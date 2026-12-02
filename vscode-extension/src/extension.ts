@@ -1,13 +1,94 @@
 import * as vscode from "vscode";
 
+import { createClient, type CallResult, type ClientConfig } from "./client";
+import { buildContextPreview } from "./contextPreview";
+import { buildTree, childrenOf, type SearchPage, type TreeNode } from "./memoryTree";
+import { applyDecision, reviewInput, reviewModel, type DiffEntry } from "./review";
+import { panelHtml } from "./reviewPanel";
+
 /**
  * UKMA extension (Tier 3, CodeGraph-style).
  *
  * Publishes the `ukma` binary as an MCP stdio server to the editor:
  * `ukma --mcp --index-cwd <workspace root>`. VS Code spawns the process,
- * speaks MCP 2024-11-05 over its stdin/stdout, and exposes all 69 UKMA
- * tools to Copilot — no hand-rolled JSON-RPC client in this extension.
+ * speaks MCP over its stdin/stdout, and exposes every UKMA tool to Copilot — no
+ * hand-rolled JSON-RPC client in this extension.
+ *
+ * M9-S12 adds the memory surfaces on top: a tree of records, a context preview
+ * that shows what an agent would actually be handed, and a review panel for
+ * extraction proposals. Those go through the HTTP gateway (the same envelope as
+ * every other client) because they need typed results, not tool calls.
  */
+
+const PREVIEW_SCHEME = "ukma-memory-preview";
+
+/** The gateway configuration this window acts with. */
+function clientConfig(): ClientConfig {
+    const configuration = vscode.workspace.getConfiguration("ukma");
+    return {
+        baseUrl: configuration.get<string>("baseUrl") ?? "http://127.0.0.1:8080",
+        tenantId: configuration.get<string>("tenantId") ?? "default",
+        projectId: configuration.get<string>("projectId") ?? "default",
+        principalId: process.env.UKMA_PRINCIPAL_ID ?? "vscode",
+        scopes: configuration.get<string[]>("scopes") ?? ["memory:read"],
+    };
+}
+
+/** The memory tree. */
+class MemoryTreeProvider implements vscode.TreeDataProvider<TreeNode> {
+    private nodes: TreeNode[] = [];
+    private lastError: string | null = null;
+    private readonly changed = new vscode.EventEmitter<TreeNode | undefined>();
+
+    readonly onDidChangeTreeData = this.changed.event;
+
+    /** Replace the tree from a search page. */
+    setPage(page: SearchPage | null): void {
+        this.nodes = buildTree(page);
+        this.lastError = null;
+        this.changed.fire(undefined);
+    }
+
+    /** Report a failure as a message rather than an empty tree. */
+    setError(message: string): void {
+        this.nodes = [];
+        this.lastError = message;
+        this.changed.fire(undefined);
+    }
+
+    /** The message the view shows when it has nothing to offer. */
+    get errorMessage(): string | undefined {
+        return this.lastError ?? undefined;
+    }
+
+    getTreeItem(node: TreeNode): vscode.TreeItem {
+        const item = new vscode.TreeItem(
+            node.label,
+            node.type === "kind"
+                ? vscode.TreeItemCollapsibleState.Expanded
+                : vscode.TreeItemCollapsibleState.None,
+        );
+        item.id = node.id;
+        item.description = node.description;
+        item.contextValue = node.type;
+        if (node.type === "memory") {
+            item.command = {
+                command: "ukma.memory.openMemory",
+                title: "Open memory",
+                arguments: [node],
+            };
+            item.tooltip = `${node.kind} ${node.memoryId}\netag ${node.etag}`;
+        }
+        return item;
+    }
+
+    getChildren(node?: TreeNode): TreeNode[] {
+        if (this.lastError) {
+            return [];
+        }
+        return childrenOf(this.nodes, node ? node.id : null);
+    }
+}
 
 export function activate(context: vscode.ExtensionContext): void {
     const output = vscode.window.createOutputChannel("UKMA");
@@ -17,6 +98,7 @@ export function activate(context: vscode.ExtensionContext): void {
     context.subscriptions.push(status);
     status.text = "$(check) UKMA";
     status.tooltip = "UKMA code-intelligence MCP server (stdio)";
+    status.show();
 
     const binary = (): string => {
         const setting =
@@ -29,47 +111,243 @@ export function activate(context: vscode.ExtensionContext): void {
     const changed = new vscode.EventEmitter<void>();
     context.subscriptions.push(changed);
 
-    const provider = vscode.lm.registerMcpServerDefinitionProvider(
-        "ukma",
-        {
-            onDidChangeMcpServerDefinitions: changed.event,
-            provideMcpServerDefinitions: (_token: vscode.CancellationToken) => {
-                const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-                const args: string[] = ["--mcp"];
-                if (root) {
-                    args.push("--index-cwd", root);
-                }
-                return [
-                    new vscode.McpStdioServerDefinition(
-                        "UKMA",
-                        binary(),
-                        args,
-                        undefined,
-                        "1.2.3"
-                    ),
-                ];
-            },
-        }
-    );
+    const provider = vscode.lm.registerMcpServerDefinitionProvider("ukma", {
+        onDidChangeMcpServerDefinitions: changed.event,
+        provideMcpServerDefinitions: (_token: vscode.CancellationToken) => {
+            const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+            const args: string[] = ["--mcp"];
+            if (root) {
+                args.push("--index-cwd", root);
+            }
+            return [new vscode.McpStdioServerDefinition("UKMA", binary(), args, undefined, "1.3.0")];
+        },
+    });
     context.subscriptions.push(provider);
 
     context.subscriptions.push(
         vscode.commands.registerCommand("ukma.indexWorkspace", () => {
-            output.appendLine(
-                "Asking the editor to restart the UKMA server with a fresh index..."
-            );
+            output.appendLine("Asking the editor to restart the UKMA server with a fresh index...");
             changed.fire();
-        })
+        }),
     );
 
     context.subscriptions.push(
         vscode.commands.registerCommand("ukma.showStatus", () => {
             output.show();
-        })
+        }),
+    );
+
+    // -- memory surfaces (M9-S12) ------------------------------------------
+
+    const tree = new MemoryTreeProvider();
+    const treeView = vscode.window.createTreeView("ukmaMemory", {
+        treeDataProvider: tree,
+        showCollapseAll: true,
+    });
+    context.subscriptions.push(treeView);
+
+    const previews = new Map<string, string>();
+    context.subscriptions.push(
+        vscode.workspace.registerTextDocumentContentProvider(PREVIEW_SCHEME, {
+            provideTextDocumentContent: (uri: vscode.Uri) => previews.get(uri.path) ?? "",
+        }),
+    );
+
+    /** The gateway client, rebuilt per call so a settings change takes effect. */
+    const client = () => createClient(clientConfig());
+
+    let lastPage: SearchPage | null = null;
+
+    const search = async (query: string): Promise<void> => {
+        const configuration = vscode.workspace.getConfiguration("ukma");
+        const limit = configuration.get<number>("searchLimit") ?? 25;
+        const result: CallResult<SearchPage> = await client().call<SearchPage>("memory.search", {
+            query: {
+                query,
+                kinds: [],
+                max_results: Math.max(1, Math.min(200, limit)),
+                detail: "summary",
+                max_tokens: 20000,
+                plan: false,
+            },
+        });
+        if (!result.ok) {
+            tree.setError(`${result.error?.code}: ${result.error?.message}`);
+            output.appendLine(
+                `memory.search failed: ${result.error?.code} ${result.error?.message}`,
+            );
+            status.text = "$(warning) UKMA";
+            return;
+        }
+        lastPage = result.data;
+        tree.setPage(result.data);
+        status.text = "$(check) UKMA";
+        output.appendLine(
+            `memory.search "${query}": ${result.data?.items?.length ?? 0} record(s)`,
+        );
+    };
+
+    context.subscriptions.push(
+        vscode.commands.registerCommand("ukma.memory.refresh", async () => {
+            const input = await vscode.window.showInputBox({
+                prompt: "Search memory",
+                placeHolder: "leave empty to list the most recent records",
+            });
+            if (input === undefined) {
+                return;
+            }
+            await search(input);
+        }),
+    );
+
+    context.subscriptions.push(
+        vscode.commands.registerCommand("ukma.memory.search", async () => {
+            const input = await vscode.window.showInputBox({ prompt: "Search memory" });
+            if (input === undefined) {
+                return;
+            }
+            await search(input);
+        }),
+    );
+
+    context.subscriptions.push(
+        vscode.commands.registerCommand("ukma.memory.openMemory", async (node: TreeNode) => {
+            if (!node?.memoryId) {
+                return;
+            }
+            const result = await client().call<Record<string, unknown>>("memory.retrieve", {
+                memory: { id: node.memoryId, kind: node.kind, etag: node.etag },
+                detail: "full",
+                max_tokens: 20000,
+            });
+            if (!result.ok) {
+                vscode.window.showWarningMessage(
+                    `UKMA: ${result.error?.code} ${result.error?.message}`,
+                );
+                return;
+            }
+            const view = result.data ?? {};
+            const facts = Array.isArray(view.key_facts)
+                ? (view.key_facts as string[]).map((fact) => `- ${fact}`)
+                : ["(none)"];
+            const document = await vscode.workspace.openTextDocument({
+                language: "markdown",
+                content: [
+                    `# ${String(view.summary ?? node.memoryId)}`,
+                    "",
+                    `- id: \`${node.memoryId}\``,
+                    `- kind: \`${node.kind}\``,
+                    `- etag: \`${node.etag ?? ""}\``,
+                    `- trust: ${String(view.trust ?? "—")}`,
+                    `- state: ${String(view.state ?? "—")}`,
+                    "",
+                    "## Content",
+                    "",
+                    String(view.content ?? "(body withheld)"),
+                    "",
+                    "## Key facts",
+                    "",
+                    ...facts,
+                ].join("\n"),
+            });
+            await vscode.window.showTextDocument(document, { preview: true });
+        }),
+    );
+
+    context.subscriptions.push(
+        vscode.commands.registerCommand("ukma.memory.previewContext", async () => {
+            const preview = buildContextPreview(lastPage, 8000, 10);
+            const path = `/${Date.now().toString(36)}.md`;
+            previews.set(
+                path,
+                [
+                    "# Memory context preview",
+                    "",
+                    `Approximate tokens: **${preview.tokens}**`,
+                    preview.omitted.length
+                        ? `Dropped for budget: ${preview.omitted.map((id) => `\`${id}\``).join(", ")}`
+                        : "Nothing was dropped for budget.",
+                    "",
+                    preview.text || "_No records._",
+                ].join("\n"),
+            );
+            const document = await vscode.workspace.openTextDocument(
+                vscode.Uri.parse(`${PREVIEW_SCHEME}:${path}`),
+            );
+            await vscode.window.showTextDocument(document, { preview: true });
+        }),
+    );
+
+    context.subscriptions.push(
+        vscode.commands.registerCommand("ukma.memory.reviewExtraction", async () => {
+            const extractionId = await vscode.window.showInputBox({
+                prompt: "Extraction id to review",
+            });
+            if (!extractionId) {
+                return;
+            }
+            const configuration = clientConfig();
+            const canReview =
+                configuration.scopes.includes("memory:review") &&
+                configuration.scopes.includes("memory:read");
+            const diff = await client().call<{ entries: DiffEntry[] }>("memory.diff", {
+                extraction_id: extractionId,
+            });
+            if (!diff.ok) {
+                vscode.window.showWarningMessage(
+                    `UKMA: ${diff.error?.code} ${diff.error?.message}`,
+                );
+                return;
+            }
+            let entries: DiffEntry[] = reviewModel(diff.data ?? { entries: [] }).proposals;
+
+            const panel = vscode.window.createWebviewPanel(
+                "ukmaMemoryReview",
+                `UKMA review ${extractionId}`,
+                vscode.ViewColumn.Active,
+                { enableScripts: true, retainContextWhenHidden: true },
+            );
+            const render = (): void => {
+                panel.webview.html = panelHtml(reviewModel({ entries }), extractionId, canReview);
+            };
+            render();
+
+            panel.webview.onDidReceiveMessage(async (message: unknown) => {
+                const payload = message as {
+                    type?: string;
+                    proposalId?: string;
+                    accept?: boolean;
+                };
+                if (payload?.type !== "decide" || !payload.proposalId) {
+                    return;
+                }
+                const accept = payload.accept === true;
+                const result = await client().call(
+                    "memory.review_extraction",
+                    reviewInput(extractionId, { proposalId: payload.proposalId, accept }),
+                    {
+                        idempotencyKey: `vscode-review-${extractionId}-${payload.proposalId}-${accept}`,
+                    },
+                );
+                if (!result.ok) {
+                    vscode.window.showWarningMessage(
+                        `UKMA: ${result.error?.code} ${result.error?.message}`,
+                    );
+                    return;
+                }
+                entries = applyDecision(entries, payload.proposalId, accept);
+                render();
+                output.appendLine(
+                    `review ${extractionId}: ${payload.proposalId} ${
+                        accept ? "accepted" : "rejected"
+                    }`,
+                );
+            });
+        }),
     );
 
     output.appendLine(
-        "UKMA extension active: the editor will spawn `ukma --mcp --index-cwd <workspace>`."
+        "UKMA extension active: the editor will spawn `ukma --mcp --index-cwd <workspace>`.",
     );
 }
 

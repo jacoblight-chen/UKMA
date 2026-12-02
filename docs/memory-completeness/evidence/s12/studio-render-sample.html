@@ -1,0 +1,85 @@
+﻿<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>UKMA Studio render</title></head><body>
+
+<section class="card">
+  <h2>sam@example.com</h2>
+  <p class="muted">acme / prod</p>
+  <p>Permissions: <span class="badge">edit</span> <span class="badge">review</span></p>
+</section>
+<section class="card">
+  <h2>Memory health</h2>
+  <table class="kv"><tr><th scope="row">Records</th><td>128</td></tr><tr><th scope="row">Folded</th><td>12</td></tr><tr><th scope="row">Tombstoned</th><td>3</td></tr><tr><th scope="row">Sessions</th><td>9</td></tr><tr><th scope="row">Facts</th><td>44</td></tr><tr><th scope="row">Summaries</th><td>128</td></tr><tr><th scope="row">Indexed</th><td>128</td></tr><tr><th scope="row">Pending extractions</th><td>2</td></tr></table>
+</section>
+
+<section class="card">
+  <form class="search" data-form="search">
+    <label for="q">Search</label>
+    <input id="q" name="q" value="deploy key" autocomplete="off"
+           placeholder="what are you looking for?" />
+    <label class="inline"><input type="checkbox" name="plan"  /> plan</label>
+    <button type="submit">Search</button>
+  </form>
+  <p class="muted">1 result(s)</p>
+  <ul class="rows">
+<li class="row is-selected" data-id="mem-1">
+  <button class="row__main" data-action="select" data-id="mem-1">
+    <span class="row__kind">episodic</span>
+    <span class="row__summary">deploy key rotates every Friday</span>
+    <span class="row__meta">trust 0.62 · 14 tokens</span>
+  </button>
+  <code class="row__uri">ukma://acme/prod/memory/episodic/mem-1</code>
+  <ul class="facts"><li>rotation is manual</li><li>staging uses a different key</li></ul>
+</li></ul>
+</section>
+
+<section class="card">
+  <h2>deploy key rotates every Friday</h2>
+  <p class="muted"><code>ukma://acme/prod/memory/episodic/mem-1</code></p>
+  <p class="muted">etag <code>etag-7f3a</code> · revision etag-7f3a · active</p>
+  
+  
+  <h3>Key facts</h3><ul class="facts"><li>rotation is manual</li><li>staging uses a different key</li></ul>
+  <label for="summary">Summary</label>
+       <input id="summary" name="summary" value="deploy key rotates every Friday" />
+       <label for="content">Content</label>
+       <textarea id="content" name="content" rows="10">rotate with terraform, then update the CI secret</textarea>
+       <div class="actions">
+         <button data-action="save" >Save</button>
+         <button data-action="diff" >Show changes</button>
+         <button data-action="revert" >Revert</button>
+       </div>
+</section>
+<section class="card"><h2>Changes</h2>
+    <p class="muted">as read → as drafted</p>
+<section class="diff">
+  <h3>content <span class="muted">+1 −1</span></h3>
+  <div class="diff__body"><div class="diff__line diff__line--del"><span class="diff__marker">-</span>rotate with the console, then update the CI secret</div><div class="diff__line diff__line--add"><span class="diff__marker">+</span>rotate with terraform, then update the CI secret</div></div>
+</section></section>
+
+<section class="card">
+  <h2>Review <code>ext-42</code></h2>
+  <p class="muted">1 pending · 0 decided · 1 no-op</p>
+  <ul class="proposals">
+<li class="proposal">
+  <div class="proposal__head">
+    <span class="badge badge--create">create</span>
+    <span>create semantic `rotation-is-manual`</span>
+  </div>
+  <p class="muted">digest <code>sha256:9c1f</code></p>
+  <div class="actions">
+           <button data-action="review" data-accept="true" data-proposal="a"
+                   data-extraction="ext-42">Accept</button>
+           <button data-action="review" data-accept="false" data-proposal="a"
+                   data-extraction="ext-42">Reject</button>
+         </div>
+</li>
+<li class="proposal">
+  <div class="proposal__head">
+    <span class="badge badge--noop">noop</span>
+    <span>no change to semantic `staging-key`</span>
+  </div>
+  <p class="muted">digest <code>sha256:77ab</code> · was <code>etag-2</code></p>
+  
+</li></ul>
+</section>
+</body></html>

@@ -264,3 +264,56 @@ fn a_cwd_indexed_server_serves_the_worktree_through_the_alias() {
     assert_eq!(response.status, 200, "the @cwd alias serves over HTTP");
     assert_eq!(body_of(&response)["status"], "ok");
 }
+
+// -- the studio (M9-S12) ----------------------------------------------------
+
+#[test]
+fn the_studio_is_served_as_html_over_get() {
+    let server = Server::in_memory();
+    let response = server.handle(HttpRequest::new("GET", "/studio", ""));
+    assert_eq!(response.status, 200);
+    assert_eq!(response.content_type, "text/html; charset=utf-8");
+    assert!(response.body.contains("UKMA Studio"));
+    // The page declares a policy that forbids inline script, so a memory whose
+    // summary contains markup cannot become code (MC-UI-06).
+    assert!(response.body.contains("script-src 'self'"));
+}
+
+#[test]
+fn every_studio_module_is_served() {
+    let server = Server::in_memory();
+    for path in ukma_server::studio::ASSET_PATHS {
+        let response = server.handle(HttpRequest::new("GET", path, ""));
+        assert_eq!(response.status, 200, "{path} should be served");
+        assert!(!response.body.is_empty(), "{path} should not be empty");
+    }
+}
+
+#[test]
+fn a_studio_module_is_javascript_so_the_browser_can_import_it() {
+    let server = Server::in_memory();
+    let response = server.handle(HttpRequest::new("GET", "/studio/src/render.js", ""));
+    assert_eq!(response.status, 200);
+    assert_eq!(response.content_type, "text/javascript; charset=utf-8");
+    assert!(response.body.contains("export function renderStudio"));
+}
+
+#[test]
+fn an_unknown_studio_path_is_a_404_and_never_a_file_read() {
+    let server = Server::in_memory();
+    for path in [
+        "/studio/package.json",
+        "/studio/../../Cargo.toml",
+        "/studio/src/secret.js",
+    ] {
+        let response = server.handle(HttpRequest::new("GET", path, ""));
+        assert_eq!(response.status, 404, "{path} must not be served");
+    }
+}
+
+#[test]
+fn the_studio_rejects_a_non_get() {
+    let server = Server::in_memory();
+    let response = server.handle(HttpRequest::new("POST", "/studio", "{}"));
+    assert_eq!(response.status, 405);
+}

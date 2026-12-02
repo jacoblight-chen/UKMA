@@ -1,15 +1,17 @@
 {
   "name": "ukma",
   "displayName": "UKMA Code Intelligence",
-  "description": "Exposes UKMA code-intelligence tools (69 operations across code, docs, memory, trace, and system domains) to Copilot in VS Code, CodeGraph-style.",
-  "version": "1.2.3",
+  "description": "Exposes UKMA code-intelligence and memory surfaces to Copilot in VS Code: an MCP stdio server, a memory tree, a context preview and an extraction review panel.",
+  "version": "1.3.0",
   "publisher": "ukma",
   "license": "Apache-2.0",
   "engines": {
     "vscode": "^1.99.0"
   },
   "main": "./out/extension.js",
-  "activationEvents": [],
+  "activationEvents": [
+    "onView:ukmaMemory"
+  ],
   "contributes": {
     "commands": [
       {
@@ -19,8 +21,55 @@
       {
         "command": "ukma.showStatus",
         "title": "UKMA: Show Status"
+      },
+      {
+        "command": "ukma.memory.refresh",
+        "title": "UKMA: Refresh Memory"
+      },
+      {
+        "command": "ukma.memory.search",
+        "title": "UKMA: Search Memory"
+      },
+      {
+        "command": "ukma.memory.openMemory",
+        "title": "UKMA: Open Memory Record"
+      },
+      {
+        "command": "ukma.memory.previewContext",
+        "title": "UKMA: Preview Memory Context"
+      },
+      {
+        "command": "ukma.memory.reviewExtraction",
+        "title": "UKMA: Review Extraction"
       }
     ],
+    "views": {
+      "explorer": [
+        {
+          "id": "ukmaMemory",
+          "name": "UKMA Memory"
+        }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "ukma.memory.refresh",
+          "when": "view == ukmaMemory",
+          "group": "navigation@1"
+        },
+        {
+          "command": "ukma.memory.search",
+          "when": "view == ukmaMemory",
+          "group": "navigation@2"
+        },
+        {
+          "command": "ukma.memory.previewContext",
+          "when": "view == ukmaMemory",
+          "group": "navigation@3"
+        }
+      ]
+    },
     "configuration": {
       "title": "UKMA",
       "properties": {
@@ -33,6 +82,36 @@
           "type": "boolean",
           "default": true,
           "description": "Start the UKMA MCP server (and auto-index the workspace) when the extension activates."
+        },
+        "ukma.baseUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:8080",
+          "description": "Gateway base URL used by the memory tree, the context preview and the review panel."
+        },
+        "ukma.tenantId": {
+          "type": "string",
+          "default": "default",
+          "description": "Tenant the memory surfaces browse."
+        },
+        "ukma.projectId": {
+          "type": "string",
+          "default": "default",
+          "description": "Project the memory surfaces browse."
+        },
+        "ukma.scopes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "memory:read"
+          ],
+          "description": "Scopes this window acts with. Read-only by default; add memory:write or memory:review deliberately."
+        },
+        "ukma.searchLimit": {
+          "type": "number",
+          "default": 25,
+          "description": "How many memories the tree lists (1-200)."
         }
       }
     },
@@ -44,7 +123,8 @@
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",
-    "compile": "tsc -p ./"
+    "compile": "tsc -p ./",
+    "test": "npm run compile && node --test \"test/*.test.mjs\""
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

@@ -1,4 +1,4 @@
-# Phase 9 status: M9-S00 through M9-S11 complete
+# Phase 9 status: M9-S00 through M9-S12 complete
 
 **Last updated:** 2026-12-03
 **Plan:** `docs/PHASE9_MEMORY_COMPLETENESS_PLAN.md` · **Tracker:** `docs/memory-completeness/plan.yaml`
@@ -19,7 +19,7 @@
 | M9-S09 | Pack / backup | **implemented** | `ledger/mc-s09.yaml`, `evidence/s09/` |
 | M9-S10 | Query planning + rerank | **implemented** | `ledger/mc-s10.yaml`, `evidence/s10/` |
 | M9-S11 | Observability | **implemented** | `ledger/mc-s11.yaml`, `evidence/s11/` | — |
-| M9-S12 | Web Studio / VS Code | proposed | — |
+| M9-S12 | Web Studio / VS Code | **implemented** | `ledger/mc-s12.yaml`, `evidence/s12/` |
 | M9-S13 | Agent hook lifecycle | proposed | — |
 | M9-S14 | Skill / Rule | proposed | — |
 | M9-S15 | Media ingestion | proposed | — |
@@ -150,6 +150,21 @@
   snapshot describes a whole scope, so a record it does not mention must not
   survive a restore. Without that, a rollback kept post-cutover records.
 
+### M9-S12 ? Web Studio and VS Code memory browser
+- `web-studio/`: eight ES modules with no build step, served by `ukma-server` at
+  `/studio` from an embedded allow-list (ADR-076). Browse, edit under the read
+  etag, diff a draft against what was read, and review an extraction.
+- `vscode-extension/`: the existing MCP-server provider is kept and extended with
+  the `ukmaMemory` tree, a context preview that reports what it dropped for
+  budget, and a review panel. Read-only by default (`ukma.scopes` =
+  `["memory:read"]`).
+- Four safety properties, each with a test: edits carry `expected_etag` and a
+  mismatch becomes a visible conflict instead of a lost update; one module per
+  surface writes markup and escapes every value; capabilities follow the scopes;
+  both surfaces ship a CSP that forbids inline script.
+- A static route is a closed allow-list: `../..`, `package.json` and unknown
+  module names are 404.
+
 ## Known non-green (pre-existing, documented)
 
 - `ukma-integration --test release_evidence`: 2 failures
@@ -157,7 +172,7 @@
   The Ed25519 signing key is not in the repository, so the committed signature
   cannot be refreshed here.
 
-Everything else is green: `cargo test --workspace` ? 142 targets, 1493 passed,
+Everything else is green: `cargo test --workspace` ? 142 targets, 1502 passed,
 only the 2 known failures above; `cargo fmt`/`check`/`clippy -D warnings` clean;
 `contract-check` 11484/0; `ukma-wire-schema --check` clean;
 `scripts/check_phase9_ledger.py` OK.
@@ -190,7 +205,12 @@ only the 2 known failures above; `cargo fmt`/`check`/`clippy -D warnings` clean;
 | M9-S11-T3 | OTLP spans across gateway and adapters | observability follow-up |
 | M9-S11-T6 | a duration histogram with percentiles | observability follow-up |
 | M9-S11-T7 | an FSRS retention histogram | needs stored FSRS state |
+| M9-S12-T6 | a tree with live paging (`memory.list` cursor) | UI follow-up |
+| M9-S12-T7 | write from the VS Code tree | UI follow-up |
+| M9-S12-T8 | headless-browser tests for the studio | CI dependency decision |
+| M9-S12-T9 | session browsing in the studio | UI follow-up |
+| M9-S12-T10 | inject the studio identity from the server | M9-S17 (needs `Directory::resolve`) |
 
 ## Next
 
-`M9-S12` (Web Studio / VS Code) ? not started.
+`M9-S13` (agent hook lifecycle) ? not started.

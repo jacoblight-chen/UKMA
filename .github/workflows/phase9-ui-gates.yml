@@ -1,0 +1,61 @@
+﻿name: phase9-ui-gates
+
+# Phase 9 UI gates (M9-S12). The studio and the VS Code extension are plain
+# JavaScript/TypeScript with no bundler, so their logic is tested with the
+# runtime's own test runner instead of a browser harness.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "web-studio/**"
+      - "vscode-extension/**"
+      - "apps/ukma-server/**"
+      - ".github/workflows/phase9-ui-gates.yml"
+  pull_request:
+    paths:
+      - "web-studio/**"
+      - "vscode-extension/**"
+      - "apps/ukma-server/**"
+  workflow_dispatch:
+
+jobs:
+  web-studio:
+    name: web-studio (MC-UI-01..06)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: test
+        working-directory: web-studio
+        run: node --test "test/*.test.js"
+
+  vscode-extension:
+    name: vscode-extension
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: install
+        working-directory: vscode-extension
+        run: npm ci --no-audit --no-fund
+      - name: compile
+        working-directory: vscode-extension
+        run: npm run compile
+      - name: test
+        working-directory: vscode-extension
+        run: node --test "test/*.test.mjs"
+
+  server-studio-routes:
+    name: studio is served (M9-S12)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: test
+        run: cargo test -p ukma-server

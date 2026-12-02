@@ -61,6 +61,52 @@ cargo build -p ukma-cli --release   # -> <workspace>\target\release\ukma
 | --- | --- |
 | `UKMA: Re-index Workspace` | Asks the editor to restart the server with a fresh index of the current tree. |
 | `UKMA: Show Status` | Opens the `UKMA` output channel (server diagnostics go to stderr and land here). |
+| `UKMA: Refresh Memory` | Searches memory and fills the **UKMA Memory** tree. |
+| `UKMA: Search Memory` | Same, always prompting for a query. |
+| `UKMA: Open Memory Record` | Opens the selected record as a Markdown preview (id, kind, etag, trust, body, key facts). |
+| `UKMA: Preview Memory Context` | Renders what an agent would actually be handed — the summaries and key facts that fit the budget, plus what was dropped for budget. |
+| `UKMA: Review Extraction` | Opens a panel listing what `memory.diff` says each proposal would change, with accept/reject. |
+
+## Memory surfaces (Phase 9 M9-S12)
+
+The tree, the preview and the review panel talk to the HTTP gateway
+(`ukma.baseUrl`, default `http://127.0.0.1:8080`) rather than to MCP, because
+they need typed results instead of tool calls. Configuration:
+
+```jsonc
+{
+  "ukma.baseUrl": "http://127.0.0.1:8080",
+  "ukma.tenantId": "acme",
+  "ukma.projectId": "prod",
+  "ukma.scopes": ["memory:read"],   // read-only by default
+  "ukma.searchLimit": 25
+}
+```
+
+Deliberate properties:
+
+- **Read-only by default.** `ukma.scopes` is `["memory:read"]`, so the review
+  panel renders proposals without offering a decision until you add
+  `memory:review`.
+- **The etag travels with every row.** Opening a record keeps the etag it was
+  read at, so a later write can present it as the precondition.
+- **The preview never truncates silently.** Records that do not fit the budget
+  are listed as dropped, because a silently shortened context is how an agent
+  ends up confidently wrong.
+- **The review panel escapes everything.** Its webview content security policy
+  allows script only from its own nonce, and every interpolated value goes
+  through `escapeHtml`.
+
+## Tests
+
+```sh
+npm test     # compiles with tsc, then node --test "test/*.test.mjs"
+```
+
+The suite covers the tree model, the context preview, review decisions, HTML
+escaping and the request envelope — the parts that can be wrong without a
+running editor.
+
 
 ## Honest boundaries
 

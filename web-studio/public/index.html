@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- No inline script and no external origin: a memory whose summary contains
+         markup can never become code (MC-UI-06). -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'"
+    />
+    <title>UKMA Studio</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <h1>UKMA Studio</h1>
+      <p class="muted">Browse and edit memory. Every edit is guarded by the revision you read.</p>
+    </header>
+
+    <main id="studio" aria-live="polite">
+      <noscript>
+        <p class="alert alert--warn">The studio needs JavaScript.</p>
+      </noscript>
+    </main>
+
+    <section class="card" id="extraction-open">
+      <h2>Open an extraction</h2>
+      <form class="search" data-form="extraction">
+        <label for="extraction_id">Extraction id</label>
+        <input id="extraction_id" name="extraction_id" autocomplete="off" />
+        <button type="submit">Open review</button>
+      </form>
+    </section>
+
+    <script type="module">
+      import { start } from './src/app.js';
+      start(document);
+    </script>
+  </body>
+</html>

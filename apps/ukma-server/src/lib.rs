@@ -13,6 +13,8 @@ use ukma_contracts::{Consistency, RequestContext, RequestEnvelope, ResponseStatu
 use ukma_mcp::rest::{self, Route};
 use ukma_mcp::{default_gateway, manifest_json, Gateway};
 
+pub mod studio;
+
 /// Largest body the server accepts, matching the gateway limit.
 pub const MAX_BODY_BYTES: usize = ukma_mcp::gateway::MAX_INPUT_BYTES;
 
@@ -166,10 +168,40 @@ impl Server {
         if request.body.len() > MAX_BODY_BYTES {
             return HttpResponse::error(400, "INVALID_SCHEMA", "request body is too large");
         }
+        // The studio is served before the API router: it is a static allow-list,
+        // not an operation, so an unknown asset must be a 404 rather than a
+        // path that reaches the dispatcher (M9-S12).
+        let path_only = request.path.split('?').next().unwrap_or(&request.path);
+        if path_only == studio::STUDIO_PREFIX
+            || path_only.starts_with(&format!("{}/", studio::STUDIO_PREFIX))
+        {
+            if !request.method.eq_ignore_ascii_case("GET") {
+                return HttpResponse::json(
+                    405,
+                    serde_json::json!({
+                        "error": {
+                            "code": "INVALID_SCHEMA",
+                            "safe_message": "the studio is read over GET",
+                            "allowed": "GET"
+                        }
+                    })
+                    .to_string(),
+                );
+            }
+            return match studio::asset(path_only) {
+                Some(found) => HttpResponse {
+                    status: 200,
+                    content_type: found.content_type,
+                    body: found.body.to_string(),
+                },
+                None => {
+                    HttpResponse::error(404, "NOT_FOUND", "no studio asset is served at this path")
+                }
+            };
+        }
         match rest::resolve(&request.method, &request.path) {
             Route::Health => HttpResponse::json(200, rest::health_json()),
-            Route::Metrics => HttpResponse::prometheus(self.gateway.metrics().prometheus_text()),
-            Route::JobStatus { job_id } => self.job_status(&request, &job_id),
+            Route::Metrics => HttpResponse::prometheus(self.gateway.metrics().prometheus_text()),            Route::JobStatus { job_id } => self.job_status(&request, &job_id),
             Route::Operation { operation_id, .. } => {
                 if !request.method.eq_ignore_ascii_case("POST") {
                     return HttpResponse::error(405, "INVALID_SCHEMA", "reads are POSTed");
