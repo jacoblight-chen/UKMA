@@ -1,6 +1,6 @@
-# Phase 9 status: M9-S00 through M9-S08 complete
+# Phase 9 status: M9-S00 through M9-S09 complete
 
-**Last updated:** 2026-12-02
+**Last updated:** 2026-12-03
 **Plan:** `docs/PHASE9_MEMORY_COMPLETENESS_PLAN.md` · **Tracker:** `docs/memory-completeness/plan.yaml`
 
 ## Slice status
@@ -16,7 +16,7 @@
 | M9-S06 | Progressive disclosure + `ukma://` | **implemented** | `ledger/mc-s06.yaml`, `evidence/s06/` |
 | M9-S07 | Identity / ACL | **implemented** | `ledger/mc-s07.yaml`, `evidence/s07/` |
 | M9-S08 | Privacy + at-rest encryption | **implemented** | `ledger/mc-s08.yaml`, `evidence/s08/` |
-| M9-S09 | Pack / backup | proposed | — |
+| M9-S09 | Pack / backup | **implemented** | `ledger/mc-s09.yaml`, `evidence/s09/` |
 | M9-S10 | Query planning + rerank | proposed | — |
 | M9-S11 | Observability | proposed | — |
 | M9-S12 | Web Studio / VS Code | proposed | — |
@@ -32,11 +32,11 @@
 | Metric | Value |
 |---|---|
 | `spec_version` | 1.3.0 |
-| operations | **153** (133 domain + 20 system) |
+| operations | **155** (133 domain + 22 system) |
 | scopes | 25 |
-| errors | 40 |
-| events | 38 |
-| contract-closure checks | **11333 passed / 0 failed** |
+| errors | 42 |
+| events | 39 |
+| contract-closure checks | **11484 passed / 0 failed** |
 
 ## What landed
 
@@ -134,6 +134,22 @@
 - An ACL prefix covers its node and descendants, never a sibling
   (`.../memory` does not cover `.../memoryx`).
 
+### M9-S09 ? pack, backup and cutover
+- New crate `crates/ukma-pack`: `PackDocument{manifest, entries, sealed}` with a
+  `spec_version`, a SHA-256 digest over a canonical rendering, `verify()` before
+  any write, resumable import (`cursor` / `resume_after`) and a
+  `skip | overwrite | rename` conflict policy.
+- Two operations (`SYS-21..22`): `system.pack_export` / `system.pack_import`,
+  both `system:manage`, both reporting the revision they touched. The event
+  `system.pack.completed` carries a closed payload schema.
+- `BackupScheduler` (interval + retention, seals with `UKMA_ENCRYPTION_KEY`) is
+  driven by `ukma worker` (`--backup-interval`, `--backup-retention`).
+  `Cutover` writes the pre-cutover pack *before* applying a target, so a rollback
+  is possible even when applying the target fails.
+- `persisted_to_state` now **replaces** each canonical map instead of merging: a
+  snapshot describes a whole scope, so a record it does not mention must not
+  survive a restore. Without that, a rollback kept post-cutover records.
+
 ## Known non-green (pre-existing, documented)
 
 - `ukma-integration --test release_evidence`: 2 failures
@@ -141,9 +157,10 @@
   The Ed25519 signing key is not in the repository, so the committed signature
   cannot be refreshed here.
 
-Everything else is green: `cargo test --workspace` → 119 targets, 1321 passed,
+Everything else is green: `cargo test --workspace` ? 140 targets, 1477 passed,
 only the 2 known failures above; `cargo fmt`/`check`/`clippy -D warnings` clean;
-`contract-check` 9837/0; `ukma-wire-schema --check` clean.
+`contract-check` 11484/0; `ukma-wire-schema --check` clean;
+`scripts/check_phase9_ledger.py` OK.
 
 ## Tracked deferrals (do not lose)
 
@@ -157,8 +174,16 @@ only the 2 known failures above; `cargo fmt`/`check`/`clippy -D warnings` clean;
 | M9-S05-T7 | consolidation needs an extraction port | ADR-065 wiring |
 | M9-S05-T8 | translation cache warming needs a cache port | cache adapter |
 | M9-S06-T6 | a generation-pinned sidecar read | M9-S11 |
-| M9-S07 | persist the directory; resolve keys at admission; enforce sub-tenant ACL prefixes | **implemented** | `ledger/mc-s07.yaml`, `evidence/s07/` |
+| M9-S07-T5 | persist the directory | identity slice follow-up |
+| M9-S07-T6 | resolve keys at admission | M9-S17 |
+| M9-S07-T7 | enforce sub-tenant ACL prefixes on namespace reads | M9-S17 |
+| M9-S08-T7 | API-configurable `never_mask` / `custom_rules` | privacy follow-up |
+| M9-S08-T8 | mask episode summaries and skill bodies | M9-S14 |
+| M9-S08-T9 | seal persisted values at the `MetadataPort` boundary | storage follow-up |
+| M9-S09-T6 | persist the cutover record | pack follow-up |
+| M9-S09-T7 | build the gateway's pack store from the composition root | M9-S17 |
+| M9-S09-T8 | length-prefixed framing for very large packs | pack follow-up |
 
 ## Next
 
-`M9-S04` (extraction activation + layering fix) — in progress.
+`M9-S10` (query planning + rerank) ? not started.

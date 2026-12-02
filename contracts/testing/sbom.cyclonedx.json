@@ -7289,6 +7289,27 @@
       "version": "0.1.0"
     },
     {
+      "bom-ref": "ukma-pack@0.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "ukma-pack",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:cargo/ukma-pack@0.1.0",
+      "scope": "required",
+      "type": "library",
+      "version": "0.1.0"
+    },
+    {
       "bom-ref": "ukma-privacy@0.1.0",
       "licenses": [
         {

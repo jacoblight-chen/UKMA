@@ -620,3 +620,22 @@ events:
   produced_by:
   - memory.review_extraction
   family: memory.extraction.*
+- event_type: system.pack.completed
+  event_version: '1'
+  aggregate_kind: system_pack
+  payload_schema_id: https://schemas.ukma.dev/v1/events/system.pack.completed.payload.schema.json
+  payload_schema_path: contracts/events/system.pack.completed/system.pack.completed.payload.schema.json
+  required_scopes:
+  - system:manage
+  producer: PackService
+  consumers:
+  - audit
+  - observability
+  ordering_key: pack_id
+  dedup_key: operation_id
+  privacy_class: internal
+  retention_policy: P2Y
+  produced_by:
+  - system.pack_export
+  - system.pack_import
+  family: system.pack.*

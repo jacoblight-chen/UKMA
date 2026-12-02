@@ -1,0 +1,23 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "pack_id": "pack-20261203",
+    "kind": "full",
+    "spec_version": "1.0.0",
+    "entries": 12,
+    "counts": {
+      "items": 10,
+      "facts": 2
+    },
+    "digest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "bytes": 4096,
+    "encrypted": false,
+    "revision": 7
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

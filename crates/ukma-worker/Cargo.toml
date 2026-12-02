@@ -10,5 +10,7 @@ description = "Durable maintenance worker: bounded thread pool over the memory j
 memory-domain = { path = "../memory-domain" }
 storage-ports = { path = "../storage-ports" }
 ukma-contracts = { path = "../ukma-contracts" }
+ukma-pack = { path = "../ukma-pack" }
+ukma-crypto = { path = "../ukma-crypto" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

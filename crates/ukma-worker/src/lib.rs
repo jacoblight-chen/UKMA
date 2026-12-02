@@ -12,6 +12,8 @@
 //!   A kind whose algorithm does not exist yet is reported as
 //!   `CAPABILITY_UNAVAILABLE`, never as a successful no-op (INV-06).
 
+pub mod backup;
+
 use std::sync::{Arc, Mutex};
 
 use memory_domain::domain::{MemoryError, Result};

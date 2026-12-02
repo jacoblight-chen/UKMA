@@ -155,7 +155,9 @@ export type OperationId =
   | 'system.acl_grant' |
   | 'system.acl_revoke' |
   | 'system.key_issue' |
-  | 'system.key_revoke';
+  | 'system.key_revoke' |
+  | 'system.pack_export' |
+  | 'system.pack_import';
 
 export interface OperationSpec {
   readonly id: OperationId;
@@ -319,4 +321,6 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'system.acl_revoke', uri: 'ukma.system.acl_revoke.v1', mcp: 'ukma_system_acl_revoke_v1', scopes: ['system:manage'], idempotency: 'required' },
   { id: 'system.key_issue', uri: 'ukma.system.key_issue.v1', mcp: 'ukma_system_key_issue_v1', scopes: ['system:manage'], idempotency: 'required' },
   { id: 'system.key_revoke', uri: 'ukma.system.key_revoke.v1', mcp: 'ukma_system_key_revoke_v1', scopes: ['system:manage'], idempotency: 'required' },
+  { id: 'system.pack_export', uri: 'ukma.system.pack_export.v1', mcp: 'ukma_system_pack_export_v1', scopes: ['system:manage'], idempotency: 'required' },
+  { id: 'system.pack_import', uri: 'ukma.system.pack_import.v1', mcp: 'ukma_system_pack_import_v1', scopes: ['system:manage'], idempotency: 'required' },
 ];

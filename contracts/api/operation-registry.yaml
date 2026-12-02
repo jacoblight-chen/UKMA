@@ -7,9 +7,9 @@ counts:
   document: 17
   memory: 41
   traceability: 13
-  system: 20
+  system: 22
   pro: 29
-  total: 153
+  total: 155
 field_contract: §41.1 — every operation MUST carry all 15 fields
 operations:
 - operation_id: code.analyze_repository
@@ -4858,4 +4858,73 @@ operations:
   operation_uri: ukma.system.key_revoke.v1
   mcp_tool: ukma_system_key_revoke_v1
   server_method: POST /api/v1/system/key_revoke
+  declaration_section: '36.4'
+- operation_id: system.pack_export
+  api_major: 1
+  domain: system
+  request_schema: https://schemas.ukma.dev/v1/system.pack_export.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/system.pack_export.response.schema.json
+  required_scopes:
+  - system:manage
+  preconditions:
+  - authorized_scope
+  - pack_store_available
+  state_machine: job_submit
+  consistency_modes: *id001
+  idempotency: required
+  concurrency: not_applicable
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - INVALID_ARGUMENT
+  - PACK_INTEGRITY_FAILED
+  - ENCRYPTION_UNAVAILABLE
+  events:
+  - system.pack.completed
+  storage_ports:
+  - ArtifactStore
+  - MetadataStore
+  tests:
+  - SYS-21
+  operation_uri: ukma.system.pack_export.v1
+  mcp_tool: ukma_system_pack_export_v1
+  server_method: POST /api/v1/system/pack_export
+  declaration_section: '36.4'
+- operation_id: system.pack_import
+  api_major: 1
+  domain: system
+  request_schema: https://schemas.ukma.dev/v1/system.pack_import.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/system.pack_import.response.schema.json
+  required_scopes:
+  - system:manage
+  preconditions:
+  - authorized_scope
+  - pack_store_available
+  state_machine: job_submit
+  consistency_modes: *id001
+  idempotency: required
+  concurrency: not_applicable
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - NOT_FOUND
+  - INVALID_ARGUMENT
+  - PACK_FORMAT_UNSUPPORTED
+  - PACK_INTEGRITY_FAILED
+  - ENCRYPTION_UNAVAILABLE
+  events:
+  - system.pack.completed
+  storage_ports:
+  - MetadataStore
+  - ArtifactStore
+  - OutboxPort
+  tests:
+  - SYS-22
+  operation_uri: ukma.system.pack_import.v1
+  mcp_tool: ukma_system_pack_import_v1
+  server_method: POST /api/v1/system/pack_import
   declaration_section: '36.4'

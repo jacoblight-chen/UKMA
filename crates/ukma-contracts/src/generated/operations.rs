@@ -389,6 +389,10 @@ pub enum OperationId {
     SystemKeyIssue,
     /// `system.key_revoke`
     SystemKeyRevoke,
+    /// `system.pack_export`
+    SystemPackExport,
+    /// `system.pack_import`
+    SystemPackImport,
 }
 
 /// All operations, in registry order.
@@ -5208,6 +5212,72 @@ pub const OPERATIONS: &[OperationSpec] = &[
         mcp_tool: "ukma_system_key_revoke_v1",
         server_method: "POST /api/v1/system/key_revoke",
     },
+    OperationSpec {
+        operation_id: "system.pack_export",
+        api_major: 1,
+        operation_uri: "ukma.system.pack_export.v1",
+        request_schema: "https://schemas.ukma.dev/v1/system.pack_export.request.schema.json",
+        response_schema: "https://schemas.ukma.dev/v1/system.pack_export.response.schema.json",
+        required_scopes: &["system:manage"],
+        preconditions: &["authorized_scope", "pack_store_available"],
+        state_machine: StateMachine::JobSubmit,
+        consistency_modes: &[
+            "eventual",
+            "read_your_writes",
+            "snapshot",
+            "strict_generation",
+        ],
+        idempotency: Idempotency::Required,
+        concurrency: Concurrency::NotApplicable,
+        error_codes: &[
+            "INVALID_SCHEMA",
+            "UNAUTHENTICATED",
+            "FORBIDDEN",
+            "INTERNAL",
+            "INVALID_ARGUMENT",
+            "PACK_INTEGRITY_FAILED",
+            "ENCRYPTION_UNAVAILABLE",
+        ],
+        events: &["system.pack.completed"],
+        storage_ports: &["ArtifactStore", "MetadataStore"],
+        tests: &["SYS-21"],
+        mcp_tool: "ukma_system_pack_export_v1",
+        server_method: "POST /api/v1/system/pack_export",
+    },
+    OperationSpec {
+        operation_id: "system.pack_import",
+        api_major: 1,
+        operation_uri: "ukma.system.pack_import.v1",
+        request_schema: "https://schemas.ukma.dev/v1/system.pack_import.request.schema.json",
+        response_schema: "https://schemas.ukma.dev/v1/system.pack_import.response.schema.json",
+        required_scopes: &["system:manage"],
+        preconditions: &["authorized_scope", "pack_store_available"],
+        state_machine: StateMachine::JobSubmit,
+        consistency_modes: &[
+            "eventual",
+            "read_your_writes",
+            "snapshot",
+            "strict_generation",
+        ],
+        idempotency: Idempotency::Required,
+        concurrency: Concurrency::NotApplicable,
+        error_codes: &[
+            "INVALID_SCHEMA",
+            "UNAUTHENTICATED",
+            "FORBIDDEN",
+            "INTERNAL",
+            "NOT_FOUND",
+            "INVALID_ARGUMENT",
+            "PACK_FORMAT_UNSUPPORTED",
+            "PACK_INTEGRITY_FAILED",
+            "ENCRYPTION_UNAVAILABLE",
+        ],
+        events: &["system.pack.completed"],
+        storage_ports: &["MetadataStore", "ArtifactStore", "OutboxPort"],
+        tests: &["SYS-22"],
+        mcp_tool: "ukma_system_pack_import_v1",
+        server_method: "POST /api/v1/system/pack_import",
+    },
 ];
 
 impl OperationId {
@@ -5385,4 +5455,6 @@ pub const OPERATION_ENUM: &[OperationId] = &[
     OperationId::SystemAclRevoke,
     OperationId::SystemKeyIssue,
     OperationId::SystemKeyRevoke,
+    OperationId::SystemPackExport,
+    OperationId::SystemPackImport,
 ];

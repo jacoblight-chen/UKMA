@@ -1,0 +1,19 @@
+﻿cargo :    Compiling ukma-worker v0.1.0 (F:\memory\UKMA\crates\ukma-worker)
+位於 線路:4 字元:1
++ cargo test -p ukma-worker --test backup_schedule 2>&1 | Out-File -Enc ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling uk...es\ukma-worker):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.01s
+     Running tests\backup_schedule.rs (target\debug\deps\backup_schedule-7742fa2033221958.exe)
+
+running 5 tests
+test mc_backup_01_the_schedule_fires_once_per_interval ... ok
+test mc_backup_03_a_cutover_reports_the_revision_it_installed ... ok
+test mc_backup_04_a_cutover_can_be_rolled_back ... ok
+test mc_backup_05_rollback_replaces_rather_than_merges ... ok
+test mc_backup_02_retention_keeps_only_the_newest_backups ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

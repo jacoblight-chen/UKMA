@@ -30,6 +30,7 @@ members = [
     "crates/ukma-integration",
     "crates/ukma-bench",
     "crates/ukma-mcp",
+    "crates/ukma-pack",
     "crates/ukma-security",
     "crates/ukma-privacy",
     "crates/ukma-crypto",
@@ -37,3 +38,5 @@ members = [
     "crates/ukma-types",
 ]
 resolver = "2"
+
+

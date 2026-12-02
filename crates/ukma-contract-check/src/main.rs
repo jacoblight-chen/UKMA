@@ -74,7 +74,7 @@ fn expected_counts() -> BTreeMap<&'static str, usize> {
         ("document", 17),
         ("memory", 41),
         ("traceability", 13),
-        ("system", 20),
+        ("system", 22),
         ("pro", 29),
     ])
 }
@@ -397,7 +397,8 @@ fn main() -> ExitCode {
     let expected_domain = expected_total - expected_counts()["system"];
     report.check("DOC-01", operations.len() == expected_total, || {
         format!(
-            "expected {expected_total} operations ({expected_domain} domain + 4 system), found {}",
+            "expected {expected_total} operations ({expected_domain} domain + {} system), found {}",
+            expected_counts()["system"],
             operations.len()
         )
     });

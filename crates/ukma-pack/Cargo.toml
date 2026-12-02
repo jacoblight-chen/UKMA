@@ -1,0 +1,16 @@
+[package]
+name = "ukma-pack"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Portable pack container: manifest, per-entry digests, streaming resumable import and conflict policy (Phase 9 M9-S09, ADR-070)."
+
+[dependencies]
+memory-domain = { path = "../memory-domain" }
+storage-ports = { path = "../storage-ports" }
+ukma-contracts = { path = "../ukma-contracts" }
+ukma-crypto = { path = "../ukma-crypto" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"

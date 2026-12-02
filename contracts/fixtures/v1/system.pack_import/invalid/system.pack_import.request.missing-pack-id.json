@@ -1,0 +1,21 @@
+{
+  "api_version": "1",
+  "operation": "ukma.system.pack_import.v1",
+  "context": {
+    "request_id": "x",
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [
+      "system:manage"
+    ],
+    "consistency": "eventual",
+    "idempotency_key": "pack-import-1"
+  },
+  "input": {
+    "conflict": "skip"
+  }
+}

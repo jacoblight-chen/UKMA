@@ -12,6 +12,7 @@ sha2 = "0.10"
 ukma-contracts = { path = "../ukma-contracts" }
 ukma-composition = { path = "../ukma-composition" }
 ukma-mcp = { path = "../ukma-mcp" }
+ukma-pack = { path = "../ukma-pack" }
 code-intelligence = { path = "../code-intelligence" }
 document-intelligence = { path = "../document-intelligence" }
 memory-domain = { path = "../memory-domain" }

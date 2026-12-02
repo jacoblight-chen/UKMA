@@ -30,5 +30,7 @@ ukma-contracts = { path = "../ukma-contracts" }
 memory-domain = { path = "../memory-domain" }
 ukma-composition = { path = "../ukma-composition" }
 ukma-worker = { path = "../ukma-worker" }
+ukma-pack = { path = "../ukma-pack" }
+ukma-crypto = { path = "../ukma-crypto" }
 ukma-mcp = { path = "../ukma-mcp" }
 ureq = { version = "2", features = ["json"] }

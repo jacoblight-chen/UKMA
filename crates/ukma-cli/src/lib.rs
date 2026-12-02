@@ -174,6 +174,10 @@ pub struct Parsed {
     pub worker_owner: Option<String>,
     /// Job kinds to run (`--kind`, repeatable); empty means every runnable kind.
     pub worker_kinds: Vec<String>,
+    /// Seconds between scheduled backups (`--backup-interval`).
+    pub worker_backup_interval: Option<u64>,
+    /// Backups to keep (`--backup-retention`).
+    pub worker_backup_retention: Option<usize>,
     /// Skip the persisted snapshot cache and rescan the tree (`--no-cache`).
     pub no_cache: bool,
     /// Enable online OSV dependency lookups (`--online`). A network operation;
@@ -246,6 +250,8 @@ pub fn parse(args: &[String]) -> Result<Parsed, CliError> {
         worker_db: None,
         worker_owner: None,
         worker_kinds: Vec::new(),
+        worker_backup_interval: None,
+        worker_backup_retention: None,
         lsp: false,
         index_cwd: None,
         workspaces: Vec::new(),
@@ -398,6 +404,30 @@ pub fn parse(args: &[String]) -> Result<Parsed, CliError> {
             }
             "--kind" => {
                 parsed.worker_kinds.push(take(args, &mut index, "--kind")?);
+            }
+            "--backup-interval" => {
+                let raw = take(args, &mut index, "--backup-interval")?;
+                let seconds: u64 = raw.parse().map_err(|_| {
+                    CliError::Usage(format!("--backup-interval expects seconds, got `{raw}`"))
+                })?;
+                if seconds == 0 {
+                    return Err(CliError::Usage(
+                        "--backup-interval must be at least 1".into(),
+                    ));
+                }
+                parsed.worker_backup_interval = Some(seconds);
+            }
+            "--backup-retention" => {
+                let raw = take(args, &mut index, "--backup-retention")?;
+                let count: usize = raw.parse().map_err(|_| {
+                    CliError::Usage(format!("--backup-retention expects a count, got `{raw}`"))
+                })?;
+                if count == 0 {
+                    return Err(CliError::Usage(
+                        "--backup-retention must be at least 1".into(),
+                    ));
+                }
+                parsed.worker_backup_retention = Some(count);
             }
             "--no-cache" => {
                 parsed.no_cache = true;
@@ -1137,13 +1167,38 @@ fn worker_loop(parsed: &Parsed) -> Result<String, CliError> {
     let worker = ukma_worker::Worker::new(
         owner.clone(),
         store,
-        ukma_worker::Maintenance::new(service),
+        ukma_worker::Maintenance::new(std::sync::Arc::clone(&service)),
         Box::new(|| now_seconds() as i64),
     );
     let recovered = worker.recover().map_err(|error| CliError::Api {
         code: error.code().to_string(),
         message: error.to_string(),
     })?;
+
+    // Scheduled backups (ADR-070). The scheduler shares the profile's metadata
+    // port, so a backup lands beside the state it snapshots and survives the
+    // process that wrote it.
+    let backup_store = std::sync::Arc::new(ukma_pack::PackStore::on(
+        ukma_composition::scope_of(&config),
+        std::sync::Arc::clone(composed.router.metadata()),
+    ));
+    let schedule = ukma_worker::backup::BackupSchedule {
+        interval_secs: parsed
+            .worker_backup_interval
+            .map(|seconds| seconds as i64)
+            .unwrap_or(24 * 60 * 60),
+        retention: parsed.worker_backup_retention.unwrap_or(7),
+        encrypt: ukma_crypto::Cipher::from_env().ok().flatten().is_some(),
+        owner: owner.clone(),
+    };
+    let mut backups = ukma_worker::backup::BackupScheduler::new(
+        backup_store,
+        std::sync::Arc::clone(&service),
+        schedule,
+    );
+    if let Ok(Some(cipher)) = ukma_crypto::Cipher::from_env() {
+        backups = backups.with_cipher(cipher);
+    }
 
     // Which kinds to run: the ones the operator named, or every kind this build
     // can actually execute. A named kind with no algorithm is reported, not
@@ -1201,6 +1256,12 @@ fn worker_loop(parsed: &Parsed) -> Result<String, CliError> {
             code: error.code().to_string(),
             message: error.to_string(),
         })?;
+        let backup = backups
+            .run(now_seconds() as i64)
+            .map_err(|error| CliError::Api {
+                code: error.code().to_string(),
+                message: error.to_string(),
+            })?;
         lines.push(
             serde_json::json!({
                 "pass": pass,
@@ -1216,6 +1277,7 @@ fn worker_loop(parsed: &Parsed) -> Result<String, CliError> {
                 "busy": report.busy,
                 "jobs": report.jobs,
                 "failures": report.failures,
+                "backup": backup,
             })
             .to_string(),
         );

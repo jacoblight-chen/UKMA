@@ -86,6 +86,7 @@ fn services_with(code: CodeIntelligenceService, document: DocumentService) -> Se
         jobs: JobIndex::new(),
         pro: Arc::new(ProService::new()),
         storage: ukma_mcp::default_storage_status(),
+        packs: Arc::new(ukma_pack::PackStore::in_memory()),
     }
 }
 
@@ -160,6 +161,7 @@ pub fn env_with_clock_and_sources(
         jobs: JobIndex::new(),
         pro: Arc::new(ProService::new()),
         storage: ukma_mcp::default_storage_status(),
+        packs: Arc::new(ukma_pack::PackStore::in_memory()),
     };
     (env_of(services), hashes)
 }

@@ -369,18 +369,18 @@ slices:
   - id: M9-S09
     ws: WS-F
     title: "Pack and backup/restore"
-    status: proposed
+    status: implemented
     estimate_pd: 10
     adrs: [ADR-070]
     deps: [M9-S01, M9-S08]
     evidence: [docs/memory-completeness/evidence/s09/]
     gate: G-MC7
     tasks:
-      - {id: M9-S09-T1, title: "New crate ukma-pack: manifest, digest, streaming import", status: proposed}
-      - {id: M9-S09-T2, title: "system.pack_export/import (SYS-21..22)", status: proposed}
-      - {id: M9-S09-T3, title: "Wire BackupScheduler into worker with retention", status: proposed}
-      - {id: M9-S09-T4, title: "Cutover rollback drill", status: proposed}
-      - {id: M9-S09-T5, title: "Round-trip, digest mismatch, unsupported version, resume tests", status: proposed}
+      - {id: M9-S09-T1, title: "New crate ukma-pack: manifest, digest, streaming import", status: done}
+      - {id: M9-S09-T2, title: "system.pack_export/import (SYS-21..22)", status: done}
+      - {id: M9-S09-T3, title: "Wire BackupScheduler into worker with retention", status: done}
+      - {id: M9-S09-T4, title: "Cutover rollback drill", status: done}
+      - {id: M9-S09-T5, title: "Round-trip, digest mismatch, unsupported version, resume tests", status: done}
 
   - id: M9-S10
     ws: WS-G
@@ -973,21 +973,21 @@ gates:
     evidence: docs/memory-completeness/evidence/claim/
 
 progress:
-  metric_revision: 8
+  metric_revision: 9
   spec_version: "1.3.0"
-  operations_registered: 153
+  operations_registered: 155
   domain_operations_registered: 133
-  system_operations_registered: 20
+  system_operations_registered: 22
   scopes_registered: 25
-  errors_registered: 40
-  events_registered: 38
-  contract_checks_passed: 11333
+  errors_registered: 42
+  events_registered: 39
+  contract_checks_passed: 11484
   workspace_tests:
-    targets: 135
-    passed: 1452
+    targets: 140
+    passed: 1477
     failed: 0
     failed_known: [the_sbom_digest_matches_the_file, a_present_sbom_signature_must_match_the_current_sbom]
-  updated_at: "2026-12-02"
+  updated_at: "2026-12-03"
   note: >
     Target deltas in `registry_delta` describe the end of Phase 9 (160 ops).
     This block records what is actually registered today.

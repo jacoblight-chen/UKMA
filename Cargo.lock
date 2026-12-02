@@ -3354,7 +3354,9 @@ dependencies = [
  "ukma-adapter-sqlite",
  "ukma-composition",
  "ukma-contracts",
+ "ukma-crypto",
  "ukma-mcp",
+ "ukma-pack",
  "ukma-worker",
  "ureq",
 ]
@@ -3437,6 +3439,7 @@ dependencies = [
  "ukma-composition",
  "ukma-contracts",
  "ukma-mcp",
+ "ukma-pack",
 ]
 
 [[package]]
@@ -3454,8 +3457,23 @@ dependencies = [
  "traceability-engine",
  "ukma-composition",
  "ukma-contracts",
+ "ukma-crypto",
+ "ukma-pack",
  "ukma-security",
  "ukma-worker",
+]
+
+[[package]]
+name = "ukma-pack"
+version = "0.1.0"
+dependencies = [
+ "memory-domain",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "storage-ports",
+ "ukma-contracts",
+ "ukma-crypto",
 ]
 
 [[package]]
@@ -3526,6 +3544,8 @@ dependencies = [
  "serde_json",
  "storage-ports",
  "ukma-contracts",
+ "ukma-crypto",
+ "ukma-pack",
 ]
 
 [[package]]

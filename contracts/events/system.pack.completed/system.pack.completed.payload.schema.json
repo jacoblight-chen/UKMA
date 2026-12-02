@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/events/system.pack.completed.payload.schema.json",
+  "title": "system.pack.completed payload",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "pack_id",
+    "kind",
+    "direction",
+    "entries",
+    "digest",
+    "encrypted",
+    "revision"
+  ],
+  "properties": {
+    "pack_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "kind": {
+      "enum": [
+        "full",
+        "backup"
+      ]
+    },
+    "direction": {
+      "enum": [
+        "export",
+        "import"
+      ]
+    },
+    "entries": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "digest": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64
+    },
+    "encrypted": {
+      "type": "boolean"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

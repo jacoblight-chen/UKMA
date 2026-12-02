@@ -4101,6 +4101,64 @@
         "INTERNAL",
         "NOT_FOUND"
       ]
+    },
+    {
+      "name": "ukma_system_pack_export_v1",
+      "description": "system.pack_export (api v1)",
+      "operation_id": "system.pack_export",
+      "operation_uri": "ukma.system.pack_export.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_pack_export_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.pack_export.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.pack_export.response.schema.json",
+      "required_scopes": [
+        "system:manage"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT",
+        "PACK_INTEGRITY_FAILED",
+        "ENCRYPTION_UNAVAILABLE"
+      ]
+    },
+    {
+      "name": "ukma_system_pack_import_v1",
+      "description": "system.pack_import (api v1)",
+      "operation_id": "system.pack_import",
+      "operation_uri": "ukma.system.pack_import.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_pack_import_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.pack_import.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.pack_import.response.schema.json",
+      "required_scopes": [
+        "system:manage"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND",
+        "INVALID_ARGUMENT",
+        "PACK_FORMAT_UNSUPPORTED",
+        "PACK_INTEGRITY_FAILED",
+        "ENCRYPTION_UNAVAILABLE"
+      ]
     }
   ]
 }

@@ -1,0 +1,20 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "pack_id": "pack-20261203",
+    "verified": true,
+    "applied": 10,
+    "skipped": 0,
+    "overwritten": 0,
+    "renamed": 2,
+    "remaining": 0,
+    "cursor": "summaries/sum-1",
+    "revision": 8
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "stale"
+}

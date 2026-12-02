@@ -1,0 +1,176 @@
+# M9-S09 ledger — pack and backup/restore (ADR-070)
+slice_id: M9-S09
+plan_version: plan-9.0
+base_commit: 558e91d
+adr: [ADR-070]
+status: implemented
+estimate_pd: 10
+
+scope: >
+  A deployment could persist its canonical state and restore it from the same
+  store, but it could not move that state anywhere: there was no container, no
+  digest, no conflict policy and no way to prove a copy was intact before
+  trusting it. This slice adds the container (`ukma-pack`), the two operations
+  that produce and consume it, a scheduler that produces them on a clock, and a
+  cutover that can be undone. The unit of the whole slice is the guarantee "a
+  pack either arrives completely or not at all".
+
+changes:
+  - kind: add
+    path: crates/ukma-pack/src/{lib.rs,digest.rs,format.rs,state.rs,store.rs}
+    rationale: >
+      `PackDocument{manifest, entries, sealed}` with a `PackManifest` carrying
+      `spec_version`, `pack_id`, `kind`, `created_by`, `created_at`, `counts`,
+      `entries`, `digest`, `includes_derived` and an optional
+      `EncryptionDescriptor`. Digests are SHA-256 over a canonical rendering
+      (sorted object keys, no whitespace), so the same state produces the same
+      bytes on any machine. `PackError` maps one-to-one onto the registered
+      error codes. Import is a two-phase design: `verify()` walks every entry
+      digest before a single write, then `import_into` applies entries in pack
+      order with `skip | overwrite | rename`, reporting a `cursor` so an
+      interrupted run resumes instead of repeating.
+  - kind: add
+    path: crates/ukma-pack/src/state.rs
+    rationale: >
+      The bridge from `PersistedState` to entries: one entry per canonical
+      record, groups named after the persisted maps, plus the three
+      single-instance records (`privacy` catalog, `privacy_enabled`,
+      `meta/sequence`, `meta/generation`). `validate_groups` refuses a pack that
+      names a group this build does not know, so a newer producer's pack is
+      rejected whole rather than partly imported.
+  - kind: add
+    path: crates/ukma-worker/src/backup.rs
+    rationale: >
+      `BackupScheduler` (interval + retention, sealing with the configured
+      cipher) and `Cutover` (writes the pre-cutover pack *before* applying the
+      target, then can restore it). Retention only ever sweeps packs of the
+      requested kind, so a scheduled policy cannot delete a hand-made export.
+  - kind: modify
+    path: crates/memory-domain/src/service.rs
+    rationale: >
+      `snapshot_state` / `apply_state` expose the persistence document the pack
+      carries. `persisted_to_state` now *replaces* each canonical map instead of
+      merging into it: a snapshot describes a whole scope, so a record it does
+      not mention must not survive a restore — without this a cutover rollback
+      silently kept records written after the cutover.
+  - kind: modify
+    path: crates/ukma-mcp/src/{handlers.rs,manifest.rs}
+    rationale: >
+      `Services.packs` plus the two operations. Export verifies the pack before
+      it stores it; import verifies before it writes. `system.pack_*` need
+      `system:manage`. Registry counts move 153 -> 155 (system 20 -> 22).
+  - kind: modify
+    path: crates/ukma-cli/src/lib.rs
+    rationale: >
+      `ukma worker` now runs the backup schedule on every pass
+      (`--backup-interval`, `--backup-retention`), seals with
+      `UKMA_ENCRYPTION_KEY` when it is set, and reports the backup outcome in
+      the pass JSON.
+  - kind: modify
+    path: contracts/api/{operation,error}-registry.yaml, contracts/events/event-registry.yaml, contracts/schema/v1/system.pack_{export,import}.*.schema.json, contracts/fixtures/v1/system.pack_{export,import}/**, contracts/events/system.pack.completed/**, contracts/mcp/**
+    rationale: >
+      Two operations with request/response schemas and fixtures (one valid
+      request and response, two negative requests, one negative response each),
+      two error codes (40 -> 42), one event with a closed payload schema
+      (38 -> 39), and regenerated MCP tool schemas, tool manifest and TypeScript
+      ids.
+
+invariants:
+  verify_before_write: >
+    `PackDocument::verify` runs to completion before `import_into` is called, so
+    a damaged pack leaves the target untouched. MC-PACK-02 asserts the target is
+    still empty after a refusal.
+  resumable: >
+    An import reports the cursor of the last applied entry; re-running with
+    `resume_after` starts at the entry after it. MC-PACK-05 asserts a resumed
+    import reaches the same state as an uninterrupted one and applies no record
+    twice.
+  deterministic: >
+    The digest is a function of the canonical entry list only. The pack id is a
+    label and does not move it (MC-PACK-06, and the drill's
+    `two_exports_of_one_scope_share_a_digest`).
+  single_instance_records: >
+    `privacy`, `privacy_enabled` and `meta` hold exactly one record, so they
+    always count as "already present": `skip` keeps the local value (making a
+    re-import idempotent), `overwrite` replaces it, and `rename` replaces it
+    rather than inventing a second sequence number.
+  encryption_fails_closed: >
+    Asking for an encrypted pack without a usable key is
+    `ENCRYPTION_UNAVAILABLE`, and opening a sealed pack without the key is the
+    same error rather than an empty record set (MC-PACK-07).
+  derived_excluded: >
+    `snapshot_state` never includes the retrieval index; `includes_derived` is a
+    manifest fact, and a restore drops and rebuilds the index from canonical
+    data.
+
+tests:
+  positive:
+    - MC-PACK-01  # export -> serialize -> parse -> import equals the source record for record
+    - MC-PACK-04  # skip keeps, overwrite replaces, rename lands beside the original
+    - MC-PACK-05  # an interrupted import resumes and reaches the same state
+    - MC-PACK-06  # the digest is reproducible; the pack id does not move it
+    - MC-PACK-07  # an encrypted pack opens with its key and equals the plaintext pack
+    - MC-PACK-08  # a stored pack reads back, still verifies, and is pruned oldest-first
+    - MC-BACKUP-01 # the schedule fires once per interval
+    - MC-BACKUP-02 # retention keeps the newest backups and never sweeps a full export
+    - MC-BACKUP-03 # a cutover reports the revision it installed
+    - MC-BACKUP-04 # a cutover can be rolled back to the prior revision
+  negative:
+    - MC-PACK-02  # a tampered entry is PACK_INTEGRITY_FAILED before any write
+    - MC-PACK-02  # a manifest digest that does not describe the entries is refused
+    - MC-PACK-03  # a different major version is PACK_FORMAT_UNSUPPORTED; a minor bump is readable
+    - MC-PACK-07  # a wrong key is a tampered pack, not a successful decrypt
+    - MC-BACKUP-04 # rolling back an unknown pack is a reported not-found
+    - MC-BACKUP-05 # a rollback replaces, so a post-cutover record does not survive it
+  surface:
+    - MC-BACKUP-02 # a real scope (three turns + a commit) survives export and import
+    - MC-BACKUP-03 # the restored revision equals the exported revision
+    - MC-BACKUP-02 # re-importing the same pack under `skip` applies nothing
+    - MC-BACKUP-06 # the pack surface needs system:manage; a missing pack is NOT_FOUND
+  configuration:
+    - MC-PACK-03  # an unknown group is refused rather than partly imported
+    - MC-BACKUP-07 # a pack kind outside the closed enum is INVALID_ARGUMENT
+  version:
+    - MC-CONTRACT-08 # registry 155 / contract-check 11484 / 0 failed
+
+gates:
+  fmt: pass
+  clippy: pass
+  wire_schema_check: pass
+  contract_check: "11484 passed / 0 failed"
+  workspace_tests: "140 targets, 1477 passed, 2 known pre-existing failures (release_evidence SBOM signature)"
+  g_mc7: "cargo test -p ukma-pack --test round_trip && cargo test -p ukma-integration --test restore_drill — both pass"
+
+remaining:
+  - id: M9-S09-T6
+    task: "Persist the cutover record"
+    detail: >
+      `Cutover` keeps its `CutoverRecord` list in memory; only the before-pack is
+      durable. A rollback after a restart therefore needs the record (or the
+      before-pack id) to be supplied by the operator. Persisting the record
+      beside the packs is a small change to `PackStore`.
+  - id: M9-S09-T7
+    task: "Certificate the durable pack store in the composition root"
+    detail: >
+      `Services.packs` defaults to an in-memory store; only `ukma worker` builds
+      a store over the profile's metadata port. Wiring the gateway's store from
+      `ukma-composition` is a one-line change once the composition root exposes
+      the port (`shared_metadata_from_env`), which no surface needs yet.
+  - id: M9-S09-T8
+    task: "Stream very large packs"
+    detail: >
+      Import iterates entries one at a time, but the document is parsed from a
+      single buffer. A pack whose serialized size does not fit in memory needs a
+      length-prefixed framing; the digest and resume semantics already allow it
+      without a format change.
+
+evidence:
+  - docs/memory-completeness/evidence/s09/pack-tests.txt
+  - docs/memory-completeness/evidence/s09/backup-schedule-tests.txt
+  - docs/memory-completeness/evidence/s09/restore-drill-tests.txt
+  - docs/memory-completeness/evidence/s09/contract-check.txt
+  - docs/memory-completeness/evidence/s09/wire-schema-check.txt
+
+review:
+  owner: ""
+  status: pending

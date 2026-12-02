@@ -588,6 +588,25 @@ impl MemoryService {
         }
     }
 
+    /// Snapshot the canonical state as a persistence document.
+    ///
+    /// This is the material a pack carries (ADR-070). Derived projections are
+    /// excluded by construction: they are rebuilt, never shipped.
+    pub fn snapshot_state(&self) -> crate::persistence::PersistedState {
+        let state = self.lock();
+        self.state_to_persisted(&state)
+    }
+
+    /// Replace the canonical state from a persistence document.
+    ///
+    /// Used by pack import and cutover rollback. The retrieval index is dropped
+    /// and marked stale, so the next search rebuilds it from the new records
+    /// instead of answering from a projection of the old ones.
+    pub fn apply_state(&self, persisted: &crate::persistence::PersistedState) {
+        let mut state = self.lock();
+        self.persisted_to_state(persisted, &mut state);
+    }
+
     fn state_to_persisted(&self, state: &ServiceState) -> crate::persistence::PersistedState {
         use crate::persistence::PersistedState;
         fn map<T: Serialize>(values: &BTreeMap<String, T>) -> BTreeMap<String, serde_json::Value> {
@@ -630,6 +649,9 @@ impl MemoryService {
             values: &BTreeMap<String, serde_json::Value>,
             target: &mut BTreeMap<String, T>,
         ) {
+            // Replace, never merge: a snapshot describes a whole scope, so a
+            // record the snapshot does not mention must not survive it.
+            target.clear();
             for (id, value) in values {
                 if let Ok(decoded) = serde_json::from_value(value.clone()) {
                     target.insert(id.clone(), decoded);
@@ -658,11 +680,10 @@ impl MemoryService {
             &mut state.extraction_requests,
         );
         restore(&persisted.summaries, &mut state.summaries);
-        if let Some(privacy) = &persisted.privacy {
-            if let Ok(catalog) = serde_json::from_value(privacy.clone()) {
-                state.privacy = catalog;
-            }
-        }
+        state.privacy = match &persisted.privacy {
+            Some(privacy) => serde_json::from_value(privacy.clone()).unwrap_or_default(),
+            None => ukma_privacy::Catalog::default(),
+        };
         state.privacy_enabled = persisted.privacy_enabled;
         // Derived projection: rebuilt from canonical data on the next search.
         state.index = crate::index::MemoryIndex::new();

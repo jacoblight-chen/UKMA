@@ -156,6 +156,14 @@ error_codes:
   retryable: false
   category: model
   description: An extraction produced no usable proposal or could not be applied.
+- code: PACK_FORMAT_UNSUPPORTED
+  retryable: false
+  category: validation
+  description: The pack's contract version, group set or entry layout is not readable by this build.
+- code: PACK_INTEGRITY_FAILED
+  retryable: false
+  category: validation
+  description: A pack digest, entry count or sealed payload did not match; nothing was written.
 - code: MODEL_UNAVAILABLE
   retryable: true
   category: model

@@ -1,0 +1,17 @@
+﻿cargo :    Compiling ukma-integration v0.1.0 (F:\memory\UKMA\crates\ukma-integration)
+位於 線路:5 字元:1
++ cargo test -p ukma-integration --test restore_drill 2>&1 | Out-File - ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling uk...ma-integration):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 13.16s
+     Running tests\restore_drill.rs (target\debug\deps\restore_drill-f800b02509e55bdd.exe)
+
+running 3 tests
+test the_pack_surface_is_guarded_and_reports_a_missing_pack ... ok
+test two_exports_of_one_scope_share_a_digest ... ok
+test a_pack_export_and_import_moves_a_real_scope ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

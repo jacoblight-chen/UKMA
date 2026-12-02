@@ -270,6 +270,8 @@ pub struct Services {
     pub pro: Arc<code_intelligence::pro::ProService>,
     /// Storage facts reported by `system.storage_status`.
     pub storage: StorageStatus,
+    /// Pack store behind `system.pack_export` / `system.pack_import`.
+    pub packs: Arc<ukma_pack::PackStore>,
 }
 
 /// Memory service used by the default wiring.
@@ -325,6 +327,7 @@ impl Services {
             jobs: JobIndex::new(),
             pro: Arc::new(code_intelligence::pro::ProService::new()),
             storage: default_storage_status(),
+            packs: Arc::new(ukma_pack::PackStore::in_memory()),
         }
     }
 
@@ -610,6 +613,7 @@ pub fn build(services: &Services) -> Result<Gateway, String> {
         &services.jobs,
         &services.memory,
         &services.storage,
+        &services.packs,
     )?;
     register_pro(&mut gateway, &services.pro)?;
     // M9-S01: the durability boundary. A persistent memory domain writes its
@@ -1531,11 +1535,26 @@ fn directory_error(error: ukma_security::DirectoryError) -> GatewayError {
     GatewayError::new(error.code(), error.to_string(), false)
 }
 
+/// Map a pack refusal onto the registered error set.
+fn pack_error(error: ukma_pack::PackError) -> GatewayError {
+    GatewayError::new(error.code(), error.message(), false)
+}
+
+/// The key used to seal and open packs, when one is configured.
+///
+/// Absent is not an error here: an unencrypted pack is a legitimate export. A
+/// caller who *asks* for encryption gets `ENCRYPTION_UNAVAILABLE` from the pack
+/// layer instead of a pack sealed with nothing.
+fn pack_cipher() -> Option<ukma_crypto::Cipher> {
+    ukma_crypto::Cipher::from_env().ok().flatten()
+}
+
 fn register_system(
     gateway: &mut Gateway,
     jobs: &JobIndex,
     memory: &Arc<memory_domain::service::MemoryService>,
     storage: &StorageStatus,
+    packs: &Arc<ukma_pack::PackStore>,
 ) -> Result<(), String> {
     {
         let status = storage.clone();
@@ -2037,6 +2056,134 @@ fn register_system(
                     "touched": outcome.touched,
                     "checkpoint": outcome.checkpoint,
                 })))
+            }),
+        )?;
+    }
+    // `system.pack_export` writes one portable pack of the canonical state.
+    //
+    // The pack is verified before it is stored: a store that accepted a damaged
+    // pack would make every later restore a gamble.
+    {
+        let exporting = Arc::clone(packs);
+        let exporting_memory = Arc::clone(memory);
+        gateway.register(
+            "system.pack_export",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                require_manage(ctx)?;
+                let kind = ukma_pack::PackKind::parse(
+                    input.get("kind").and_then(Value::as_str).unwrap_or("full"),
+                )
+                .map_err(pack_error)?;
+                let encrypt = input
+                    .get("encrypt")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let include_derived = input
+                    .get("include_derived")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let now = now_seconds();
+                let pack_id = input
+                    .get("pack_id")
+                    .and_then(Value::as_str)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string)
+                    .unwrap_or_else(|| format!("{}-{now}", kind.as_str()));
+                let snapshot = exporting_memory.snapshot_state();
+                let request = ukma_pack::ExportRequest {
+                    pack_id: pack_id.clone(),
+                    kind,
+                    created_by: "system.pack_export".to_string(),
+                    created_at: now,
+                    encrypt,
+                    includes_derived: include_derived,
+                };
+                let pack = ukma_pack::export(&snapshot, &request, pack_cipher().as_ref())
+                    .map_err(pack_error)?;
+                pack.verify().map_err(pack_error)?;
+                let bytes = pack.to_bytes().map_err(pack_error)?.len() as u64;
+                exporting.put(&pack).map_err(pack_error)?;
+                let mut data = serde_json::Map::new();
+                data.insert(
+                    "pack_id".into(),
+                    Value::String(pack.manifest.pack_id.clone()),
+                );
+                data.insert(
+                    "kind".into(),
+                    Value::String(pack.manifest.kind.as_str().to_string()),
+                );
+                data.insert(
+                    "spec_version".into(),
+                    Value::String(pack.manifest.spec_version.clone()),
+                );
+                data.insert("entries".into(), Value::from(pack.manifest.entries));
+                data.insert(
+                    "counts".into(),
+                    serde_json::to_value(&pack.manifest.counts).unwrap_or(Value::Null),
+                );
+                data.insert("digest".into(), Value::String(pack.manifest.digest.clone()));
+                data.insert("bytes".into(), Value::from(bytes));
+                data.insert(
+                    "encrypted".into(),
+                    Value::Bool(pack.manifest.encryption.is_some()),
+                );
+                if let Some(encryption) = &pack.manifest.encryption {
+                    data.insert("key_id".into(), Value::String(encryption.key_id.clone()));
+                }
+                data.insert("revision".into(), Value::from(snapshot.generation));
+                Ok(GatewayOutcome::data(Value::Object(data)))
+            }),
+        )?;
+    }
+    // `system.pack_import` applies a stored pack. Verification runs to
+    // completion first, so a damaged pack leaves the scope untouched.
+    {
+        let importing = Arc::clone(packs);
+        let importing_memory = Arc::clone(memory);
+        gateway.register(
+            "system.pack_import",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                require_manage(ctx)?;
+                let pack_id = input
+                    .get("pack_id")
+                    .and_then(Value::as_str)
+                    .filter(|value| !value.is_empty())
+                    .ok_or_else(|| GatewayError::invalid_schema("pack_id is required"))?;
+                let policy = ukma_pack::ConflictPolicy::parse(
+                    input
+                        .get("conflict")
+                        .and_then(Value::as_str)
+                        .unwrap_or("skip"),
+                )
+                .map_err(pack_error)?;
+                let resume_after = input.get("resume_after").and_then(Value::as_str);
+                let pack = importing.get(pack_id).map_err(pack_error)?.ok_or_else(|| {
+                    GatewayError::new(
+                        "NOT_FOUND",
+                        format!("pack `{pack_id}` is not stored"),
+                        false,
+                    )
+                })?;
+                let entries =
+                    ukma_pack::open_entries(&pack, pack_cipher().as_ref()).map_err(pack_error)?;
+                let mut next = importing_memory.snapshot_state();
+                let report =
+                    ukma_pack::apply_entries(&mut next, &entries, policy, resume_after, pack_id)
+                        .map_err(pack_error)?;
+                importing_memory.apply_state(&next);
+                let mut data = serde_json::Map::new();
+                data.insert("pack_id".into(), Value::String(pack_id.to_string()));
+                data.insert("verified".into(), Value::Bool(true));
+                data.insert("applied".into(), Value::from(report.applied as u64));
+                data.insert("skipped".into(), Value::from(report.skipped as u64));
+                data.insert("overwritten".into(), Value::from(report.overwritten as u64));
+                data.insert("renamed".into(), Value::from(report.renamed as u64));
+                data.insert("remaining".into(), Value::from(report.remaining as u64));
+                if let Some(cursor) = &report.cursor {
+                    data.insert("cursor".into(), Value::String(cursor.clone()));
+                }
+                data.insert("revision".into(), Value::from(next.generation));
+                Ok(GatewayOutcome::data(Value::Object(data)))
             }),
         )?;
     }
