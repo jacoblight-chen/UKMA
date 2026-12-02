@@ -30,6 +30,7 @@ ukma-contracts = { path = "../ukma-contracts" }
 memory-domain = { path = "../memory-domain" }
 ukma-composition = { path = "../ukma-composition" }
 ukma-worker = { path = "../ukma-worker" }
+ukma-hooks = { path = "../ukma-hooks" }
 ukma-pack = { path = "../ukma-pack" }
 ukma-crypto = { path = "../ukma-crypto" }
 ukma-mcp = { path = "../ukma-mcp" }

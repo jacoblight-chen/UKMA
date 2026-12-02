@@ -5,7 +5,7 @@
     "blocked": 0,
     "external": 386,
     "unlicensed": 0,
-    "workspace": 36
+    "workspace": 37
   },
   "packages": [
     {
@@ -2764,6 +2764,14 @@
       "decision": "allowed",
       "license": "Apache-2.0",
       "name": "ukma-crypto",
+      "reason": "permissive",
+      "version": "0.1.0",
+      "workspace_member": true
+    },
+    {
+      "decision": "allowed",
+      "license": "Apache-2.0",
+      "name": "ukma-hooks",
       "reason": "permissive",
       "version": "0.1.0",
       "workspace_member": true

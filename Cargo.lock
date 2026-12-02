@@ -3355,6 +3355,7 @@ dependencies = [
  "ukma-composition",
  "ukma-contracts",
  "ukma-crypto",
+ "ukma-hooks",
  "ukma-mcp",
  "ukma-pack",
  "ukma-worker",
@@ -3414,6 +3415,16 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+]
+
+[[package]]
+name = "ukma-hooks"
+version = "0.1.0"
+dependencies = [
+ "memory-domain",
+ "serde",
+ "serde_json",
+ "ukma-contracts",
 ]
 
 [[package]]

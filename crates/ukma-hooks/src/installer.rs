@@ -1,0 +1,404 @@
+//! The installer (M9-S13).
+//!
+//! Three agent runtimes, one installer. It plans the files each target needs,
+//! merges its own keys into whatever is already there, and reports what it changed
+//! — so re-running it is a no-op (`unchanged`), not a rewrite. Overwriting a
+//! developer's editor configuration to install a hook is the kind of thing that
+//! gets a plugin uninstalled instead.
+
+use serde_json::{json, Map, Value};
+
+use crate::protocol::HookEventKind;
+use crate::HOOK_COMMAND;
+
+/// An agent runtime the installer knows how to configure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HookTarget {
+    /// Claude Code: lifecycle hooks plus an MCP server.
+    ClaudeCode,
+    /// Copilot in VS Code: an MCP server only.
+    Copilot,
+    /// Codex: an MCP server only.
+    Codex,
+}
+
+impl HookTarget {
+    /// Wire token.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ClaudeCode => "claude-code",
+            Self::Copilot => "copilot",
+            Self::Codex => "codex",
+        }
+    }
+
+    /// Parse a wire token.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "claude-code" | "claude" => Some(Self::ClaudeCode),
+            "copilot" | "copilot-vscode" => Some(Self::Copilot),
+            "codex" => Some(Self::Codex),
+            _ => None,
+        }
+    }
+
+    /// Whether this runtime exposes lifecycle hooks at all.
+    ///
+    /// Copilot and Codex are configured with an MCP server; they do not give a
+    /// plugin a lifecycle callback, so the installer says so rather than writing a
+    /// hooks block nothing would ever read.
+    pub fn hooks_supported(self) -> bool {
+        matches!(self, Self::ClaudeCode)
+    }
+
+    /// The files this target owns.
+    pub fn files(self) -> &'static [&'static str] {
+        match self {
+            Self::ClaudeCode => &[".claude/settings.json", ".mcp.json"],
+            Self::Copilot => &[".vscode/mcp.json"],
+            Self::Codex => &[".codex/mcp.json"],
+        }
+    }
+}
+
+/// What a planned file is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileAction {
+    /// The lifecycle hook configuration.
+    Hooks,
+    /// The MCP server registration.
+    Mcp,
+}
+
+impl FileAction {
+    /// Wire token.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Hooks => "hooks",
+            Self::Mcp => "mcp",
+        }
+    }
+}
+
+/// One file the installer will write.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlannedFile {
+    /// Workspace-relative path.
+    pub path: String,
+    /// What the file carries.
+    pub action: FileAction,
+    /// The JSON to merge into the existing file.
+    pub content: Value,
+}
+
+/// Everything one install will touch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstallPlan {
+    /// The runtime being configured.
+    pub target: HookTarget,
+    /// The binary the hooks and the server call.
+    pub binary: String,
+    /// Files, in a stable order.
+    pub files: Vec<PlannedFile>,
+}
+
+/// The outcome of an install.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InstallReport {
+    /// Files created or updated.
+    pub written: Vec<String>,
+    /// Files already exactly right.
+    pub unchanged: Vec<String>,
+    /// Files that could not be written.
+    pub failures: Vec<(String, String)>,
+}
+
+impl InstallReport {
+    /// Whether the install left the workspace exactly as intended.
+    pub fn ok(&self) -> bool {
+        self.failures.is_empty()
+    }
+
+    /// Whether the install changed nothing at all.
+    pub fn is_noop(&self) -> bool {
+        self.written.is_empty() && self.failures.is_empty()
+    }
+}
+
+/// Where the installer reads and writes.
+///
+/// The trait exists so the whole installer can be tested without a filesystem and
+/// without clobbering a real `.claude/` directory.
+pub trait Workspace {
+    /// Read a workspace-relative file.
+    fn read(&self, path: &str) -> Option<String>;
+    /// Write a workspace-relative file.
+    fn write(&mut self, path: &str, content: &str) -> Result<(), String>;
+}
+
+/// The real filesystem, rooted at `root`.
+pub struct FsWorkspace {
+    root: std::path::PathBuf,
+}
+
+impl FsWorkspace {
+    /// Root the installer at `root`.
+    pub fn new(root: impl Into<std::path::PathBuf>) -> Self {
+        Self { root: root.into() }
+    }
+}
+
+impl Workspace for FsWorkspace {
+    fn read(&self, path: &str) -> Option<String> {
+        std::fs::read_to_string(self.root.join(path)).ok()
+    }
+
+    fn write(&mut self, path: &str, content: &str) -> Result<(), String> {
+        let full = self.root.join(path);
+        if let Some(parent) = full.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
+        }
+        std::fs::write(&full, content)
+            .map_err(|error| format!("cannot write {}: {error}", full.display()))
+    }
+}
+
+/// Plan an install for `target`.
+///
+/// The planned content is only the keys this installer owns; `install` merges them
+/// into what is already in the file.
+pub fn plan_install(target: HookTarget, binary: &str) -> InstallPlan {
+    let mut files = Vec::new();
+    if target.hooks_supported() {
+        files.push(PlannedFile {
+            path: ".claude/settings.json".to_string(),
+            action: FileAction::Hooks,
+            content: hooks_block(binary),
+        });
+    }
+    let (path, content) = match target {
+        HookTarget::ClaudeCode => (".mcp.json", mcp_block(binary, "mcpServers")),
+        HookTarget::Copilot => (".vscode/mcp.json", mcp_block(binary, "servers")),
+        HookTarget::Codex => (".codex/mcp.json", mcp_block(binary, "mcpServers")),
+    };
+    files.push(PlannedFile {
+        path: path.to_string(),
+        action: FileAction::Mcp,
+        content,
+    });
+    InstallPlan {
+        target,
+        binary: binary.to_string(),
+        files,
+    }
+}
+
+/// The lifecycle hook block.
+fn hooks_block(binary: &str) -> Value {
+    let command = HOOK_COMMAND.replace("{{binary}}", binary);
+    let entry = |event: HookEventKind| {
+        json!([{
+            "hooks": [{
+                "type": "command",
+                "command": format!("{command} --event {}", event.as_str()),
+                "timeout": crate::HOOK_TIMEOUT_MS,
+            }]
+        }])
+    };
+    json!({
+        "hooks": {
+            "SessionStart": entry(HookEventKind::SessionStart),
+            "UserPromptSubmit": entry(HookEventKind::TurnEnd),
+            "Stop": entry(HookEventKind::SessionEnd),
+        }
+    })
+}
+
+/// The MCP server registration, under the key the runtime expects.
+fn mcp_block(binary: &str, server_key: &str) -> Value {
+    json!({
+        server_key: {
+            "ukma": {
+                "command": binary,
+                "args": ["--mcp"],
+                "type": "stdio"
+            }
+        }
+    })
+}
+
+/// Merge `incoming` into `existing`, giving the incoming keys priority.
+///
+/// Objects merge recursively so an install never drops an unrelated key; arrays and
+/// scalars are replaced, because a list this installer owns has exactly one correct
+/// value.
+fn merge(existing: &mut Value, incoming: &Value) {
+    match (existing, incoming) {
+        (Value::Object(target), Value::Object(source)) => {
+            for (key, value) in source {
+                match target.get_mut(key) {
+                    Some(slot) => merge(slot, value),
+                    None => {
+                        target.insert(key.clone(), value.clone());
+                    }
+                }
+            }
+        }
+        (slot, value) => *slot = value.clone(),
+    }
+}
+
+/// Install `plan` into `workspace`.
+///
+/// A file whose merged content is byte-identical to what is already there is
+/// reported as `unchanged` and not written, which is what makes a second run a
+/// no-op.
+pub fn install(plan: &InstallPlan, workspace: &mut dyn Workspace) -> InstallReport {
+    let mut report = InstallReport::default();
+    for file in &plan.files {
+        let existing = workspace.read(&file.path);
+        let mut document = match existing
+            .as_deref()
+            .and_then(|text| serde_json::from_str::<Value>(text).ok())
+        {
+            Some(value) => value,
+            None => Value::Object(Map::new()),
+        };
+        if !document.is_object() {
+            // A non-object config cannot be merged into without destroying it, so
+            // it is reported rather than replaced.
+            report.failures.push((
+                file.path.clone(),
+                "existing file is not a JSON object; refusing to overwrite it".to_string(),
+            ));
+            continue;
+        }
+        merge(&mut document, &file.content);
+        let rendered = match serde_json::to_string_pretty(&document) {
+            Ok(text) => format!("{text}\n"),
+            Err(error) => {
+                report
+                    .failures
+                    .push((file.path.clone(), format!("cannot serialize: {error}")));
+                continue;
+            }
+        };
+        if existing.as_deref() == Some(rendered.as_str()) {
+            report.unchanged.push(file.path.clone());
+            continue;
+        }
+        match workspace.write(&file.path, &rendered) {
+            Ok(()) => report.written.push(file.path.clone()),
+            Err(error) => report.failures.push((file.path.clone(), error)),
+        }
+    }
+    report
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    #[derive(Default)]
+    struct MemoryWorkspace {
+        files: BTreeMap<String, String>,
+    }
+
+    impl Workspace for MemoryWorkspace {
+        fn read(&self, path: &str) -> Option<String> {
+            self.files.get(path).cloned()
+        }
+
+        fn write(&mut self, path: &str, content: &str) -> Result<(), String> {
+            self.files.insert(path.to_string(), content.to_string());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn every_target_is_a_known_token() {
+        for target in [
+            HookTarget::ClaudeCode,
+            HookTarget::Copilot,
+            HookTarget::Codex,
+        ] {
+            assert_eq!(HookTarget::parse(target.as_str()), Some(target));
+        }
+        assert_eq!(HookTarget::parse("emacs"), None);
+    }
+
+    #[test]
+    fn only_claude_code_gets_a_hooks_block() {
+        assert!(HookTarget::ClaudeCode.hooks_supported());
+        assert!(!HookTarget::Copilot.hooks_supported());
+        assert!(!HookTarget::Codex.hooks_supported());
+        let copilot = plan_install(HookTarget::Copilot, "ukma");
+        assert!(!copilot
+            .files
+            .iter()
+            .any(|file| file.action == FileAction::Hooks));
+    }
+
+    #[test]
+    fn the_first_install_writes_and_the_second_changes_nothing() {
+        let plan = plan_install(HookTarget::ClaudeCode, "ukma");
+        let mut workspace = MemoryWorkspace::default();
+        let first = install(&plan, &mut workspace);
+        assert!(first.ok());
+        assert_eq!(first.written.len(), 2);
+        let second = install(&plan, &mut workspace);
+        assert!(second.ok());
+        assert!(second.is_noop(), "a re-run must change nothing: {second:?}");
+        assert_eq!(second.unchanged.len(), 2);
+    }
+
+    #[test]
+    fn an_unrelated_key_survives_an_install() {
+        let mut workspace = MemoryWorkspace::default();
+        workspace.files.insert(
+            ".claude/settings.json".to_string(),
+            "{\"permissions\":{\"allow\":[\"Read\"]}}\n".to_string(),
+        );
+        let report = install(
+            &plan_install(HookTarget::ClaudeCode, "ukma"),
+            &mut workspace,
+        );
+        assert!(report.ok());
+        let written: Value =
+            serde_json::from_str(workspace.files.get(".claude/settings.json").unwrap()).unwrap();
+        assert_eq!(written["permissions"]["allow"][0], "Read");
+        assert!(written["hooks"]["SessionStart"].is_array());
+    }
+
+    #[test]
+    fn a_non_object_config_is_reported_not_destroyed() {
+        let mut workspace = MemoryWorkspace::default();
+        workspace
+            .files
+            .insert(".mcp.json".to_string(), "[1,2,3]".to_string());
+        let report = install(
+            &plan_install(HookTarget::ClaudeCode, "ukma"),
+            &mut workspace,
+        );
+        assert!(!report.ok());
+        assert_eq!(report.failures[0].0, ".mcp.json");
+        assert_eq!(workspace.files.get(".mcp.json").unwrap(), "[1,2,3]");
+    }
+
+    #[test]
+    fn the_hook_command_names_the_binary_and_the_event() {
+        let plan = plan_install(HookTarget::ClaudeCode, "/usr/local/bin/ukma");
+        let hooks = plan
+            .files
+            .iter()
+            .find(|file| file.action == FileAction::Hooks)
+            .expect("hooks file");
+        let command = hooks.content["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+            .as_str()
+            .unwrap();
+        assert!(command.contains("/usr/local/bin/ukma"));
+        assert!(command.contains("--event session_start"));
+    }
+}

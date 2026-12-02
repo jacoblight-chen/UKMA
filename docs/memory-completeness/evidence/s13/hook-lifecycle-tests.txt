@@ -1,0 +1,26 @@
+﻿cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+位於 線路:4 字元:1
++ cargo test -p ukma-hooks --test lifecycle 2>&1 | Out-File -Encoding u ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.09s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running tests\lifecycle.rs (target\debug\deps\lifecycle-ca9f27b378acdce2.exe)
+
+running 13 tests
+test mc_hook_04_a_malformed_event_payload_degrades ... ok
+test mc_hook_01_a_start_with_nothing_to_retrieve_injects_nothing ... ok
+test mc_hook_02_a_turn_is_appended_user_then_assistant ... ok
+test mc_hook_02_a_turn_without_proposals_requests_no_extraction ... ok
+test mc_hook_02_proposals_are_recorded_as_an_extraction ... ok
+test mc_hook_04_a_session_end_for_an_unknown_session_degrades ... ok
+test mc_hook_04_a_refused_scope_degrades_instead_of_failing ... ok
+test mc_hook_03_an_end_commits_the_session ... ok
+test mc_hook_06_a_second_install_is_a_noop ... ok
+test mc_hook_01_a_start_injects_at_most_top_k ... ok
+test mc_hook_06_every_target_installs_idempotently ... ok
+test mc_hook_04_an_error_event_is_reported_without_touching_memory ... ok
+test mc_hook_05_the_injected_block_respects_its_character_budget ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

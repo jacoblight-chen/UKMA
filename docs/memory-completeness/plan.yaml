@@ -443,17 +443,21 @@ slices:
   - id: M9-S13
     ws: WS-G
     title: "Agent hook lifecycle"
-    status: proposed
+    status: implemented
     estimate_pd: 10
     adrs: [ADR-067]
     deps: [M9-S03, M9-S04, M9-S05]
     evidence: [docs/memory-completeness/evidence/s13/]
     gate: G-MC9
     tasks:
-      - {id: M9-S13-T1, title: "Hook protocol: session start / turn end / session end / error", status: proposed}
-      - {id: M9-S13-T2, title: "Implement for Claude Code, Copilot, Codex", status: proposed}
-      - {id: M9-S13-T3, title: "Installer emits hooks + mcp.json idempotently", status: proposed}
-      - {id: M9-S13-T4, title: "Hook failure must not block agent; timeout guard", status: proposed}
+      - {id: M9-S13-T1, title: "Hook protocol: session start / turn end / session end / error", status: done}
+      - {id: M9-S13-T2, title: "Implement for Claude Code, Copilot, Codex", status: done}
+      - {id: M9-S13-T3, title: "Installer emits hooks + mcp.json idempotently", status: done}
+      - {id: M9-S13-T4, title: "Hook failure must not block agent; timeout guard", status: done}
+      - {id: M9-S13-T5, title: "Enforce the hook timeout inside the process", status: pending}
+      - {id: M9-S13-T6, title: "A one-proposal-per-turn extractor behind a queue", status: pending}
+      - {id: M9-S13-T7, title: "Codex and Copilot lifecycle callbacks", status: pending}
+      - {id: M9-S13-T8, title: "Pin the session across CLI invocations", status: pending}
 
   - id: M9-S14
     ws: WS-G
@@ -984,7 +988,7 @@ gates:
     evidence: docs/memory-completeness/evidence/claim/
 
 progress:
-  metric_revision: 12
+  metric_revision: 13
   spec_version: "1.3.0"
   operations_registered: 155
   domain_operations_registered: 133
@@ -994,8 +998,8 @@ progress:
   events_registered: 39
   contract_checks_passed: 11485
   workspace_tests:
-    targets: 142
-    passed: 1502
+    targets: 145
+    passed: 1527
     failed: 0
     failed_known: [the_sbom_digest_matches_the_file, a_present_sbom_signature_must_match_the_current_sbom]
   updated_at: "2026-12-03"

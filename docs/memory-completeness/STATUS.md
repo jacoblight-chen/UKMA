@@ -1,4 +1,4 @@
-# Phase 9 status: M9-S00 through M9-S12 complete
+# Phase 9 status: M9-S00 through M9-S13 complete
 
 **Last updated:** 2026-12-03
 **Plan:** `docs/PHASE9_MEMORY_COMPLETENESS_PLAN.md` · **Tracker:** `docs/memory-completeness/plan.yaml`
@@ -20,7 +20,7 @@
 | M9-S10 | Query planning + rerank | **implemented** | `ledger/mc-s10.yaml`, `evidence/s10/` |
 | M9-S11 | Observability | **implemented** | `ledger/mc-s11.yaml`, `evidence/s11/` | — |
 | M9-S12 | Web Studio / VS Code | **implemented** | `ledger/mc-s12.yaml`, `evidence/s12/` |
-| M9-S13 | Agent hook lifecycle | proposed | — |
+| M9-S13 | Agent hook lifecycle | **implemented** | `ledger/mc-s13.yaml`, `evidence/s13/` |
 | M9-S14 | Skill / Rule | proposed | — |
 | M9-S15 | Media ingestion | proposed | — |
 | M9-S16 | Compilation + eval | proposed | — |
@@ -165,6 +165,22 @@
 - A static route is a closed allow-list: `../..`, `package.json` and unknown
   module names are 404.
 
+### M9-S13 ? agent hook lifecycle
+- New crate `crates/ukma-hooks`: one JSON protocol for the four lifecycle points
+  (`session_start` / `turn_end` / `session_end` / `error`), a runner that maps each
+  onto the domain, and an idempotent installer for three runtimes.
+- `ukma hook --event <kind>` reads one event from stdin and prints one outcome.
+  **It exits 0 even when the hook degrades** ? a hook that can stop an agent is a
+  hook nobody leaves enabled. `ukma hook install --hook-target <id>` merges its own
+  keys into `.claude/settings.json` / `.vscode/mcp.json` / `.codex/mcp.json` and
+  reports `noop: true` on a re-run.
+- `session_start` injects at most `top_k` records inside a character budget;
+  `turn_end` appends user then assistant (order is the transcript) and records only
+  proposals the caller supplied; `session_end` commits and publishes an archive
+  artifact.
+- Honest boundary: only Claude Code exposes a lifecycle callback, so Copilot and
+  Codex get an MCP server and `hooks_supported: false`.
+
 ## Known non-green (pre-existing, documented)
 
 - `ukma-integration --test release_evidence`: 2 failures
@@ -172,7 +188,7 @@
   The Ed25519 signing key is not in the repository, so the committed signature
   cannot be refreshed here.
 
-Everything else is green: `cargo test --workspace` ? 142 targets, 1502 passed,
+Everything else is green: `cargo test --workspace` ? 145 targets, 1527 passed,
 only the 2 known failures above; `cargo fmt`/`check`/`clippy -D warnings` clean;
 `contract-check` 11484/0; `ukma-wire-schema --check` clean;
 `scripts/check_phase9_ledger.py` OK.
@@ -210,7 +226,11 @@ only the 2 known failures above; `cargo fmt`/`check`/`clippy -D warnings` clean;
 | M9-S12-T8 | headless-browser tests for the studio | CI dependency decision |
 | M9-S12-T9 | session browsing in the studio | UI follow-up |
 | M9-S12-T10 | inject the studio identity from the server | M9-S17 (needs `Directory::resolve`) |
+| M9-S13-T5 | enforce the hook timeout in-process | needs the HTTP runtime (S17) |
+| M9-S13-T6 | a one-proposal-per-turn extractor behind a queue | extraction follow-up |
+| M9-S13-T7 | Codex / Copilot lifecycle callbacks | waiting on those runtimes |
+| M9-S13-T8 | pin the session across CLI invocations | configure a profile |
 
 ## Next
 
-`M9-S13` (agent hook lifecycle) ? not started.
+`M9-S14` (Skill / Rule artifacts) ? not started.

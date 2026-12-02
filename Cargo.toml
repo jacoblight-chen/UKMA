@@ -35,6 +35,7 @@ members = [
     "crates/ukma-privacy",
     "crates/ukma-crypto",
     "crates/ukma-worker",
+    "crates/ukma-hooks",
     "crates/ukma-types",
 ]
 resolver = "2"

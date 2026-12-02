@@ -1,0 +1,66 @@
+﻿== ukma hook install --hook-target claude-code (first run)
+{"failures":[],"hooks_supported":true,"noop":false,"ok":true,"root":"C:\\Users\\JACOBL~1\\AppData\\Local\\Temp\\hookev-103c10b9952d4802983aa71e8cfffcaa","target":"claude-code","unchanged":[],"written":[".claude/settings.json",".mcp.json"]}
+== same install again (must be a no-op)
+{"failures":[],"hooks_supported":true,"noop":true,"ok":true,"root":"C:\\Users\\JACOBL~1\\AppData\\Local\\Temp\\hookev-103c10b9952d4802983aa71e8cfffcaa","target":"claude-code","unchanged":[".claude/settings.json",".mcp.json"],"written":[]}
+== written files
+C:\Users\jacoblight\AppData\Local\Temp\hookev-103c10b9952d4802983aa71e8cfffcaa\.mcp.json
+C:\Users\jacoblight\AppData\Local\Temp\hookev-103c10b9952d4802983aa71e8cfffcaa\.claude\settings.json
+== .claude/settings.json
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "command": "ukma hook --event session_start",
+            "timeout": 1500,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "command": "ukma hook --event session_end",
+            "timeout": 1500,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "command": "ukma hook --event turn_end",
+            "timeout": 1500,
+            "type": "command"
+          }
+        ]
+      }
+    ]
+  }
+}
+== .mcp.json
+{
+  "mcpServers": {
+    "ukma": {
+      "args": [
+        "--mcp"
+      ],
+      "command": "ukma",
+      "type": "stdio"
+    }
+  }
+}
+== ukma hook --event turn_end (in-memory profile)
+{"ok":true,"event":"turn_end","injected":0,"appended":2,"extraction_requested":false,"committed":false}
+== ukma hook --event session_end
+{"ok":false,"event":"session_end","injected":0,"appended":0,"extraction_requested":false,"committed":false,"reason":"session s1 not found","code":"NOT_FOUND"}
+== ukma hook --event error
+{"ok":true,"event":"error","injected":0,"appended":0,"extraction_requested":false,"committed":false,"reason":"model returned 500"}
+== a malformed event degrades and still exits 0
+{"ok":false,"event":"error","injected":0,"appended":0,"extraction_requested":false,"committed":false,"reason":"not a hook event: EOF while parsing an object at line 2 column 0","code":"INVALID_ARGUMENT"}
+exit code: 0

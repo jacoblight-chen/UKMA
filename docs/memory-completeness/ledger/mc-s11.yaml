@@ -2,7 +2,7 @@
 slice_id: M9-S11
 plan_version: plan-9.0
 base_commit: 0dbefc5
-adr: [ADR-072]
+adr: [ADR-074]
 status: implemented
 estimate_pd: 6
 
