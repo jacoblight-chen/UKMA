@@ -1,0 +1,19 @@
+﻿cargo :    Compiling memory-domain v0.1.0 (F:\memory\UKMA\crates\memory-domain)
+位於 線路:4 字元:1
++ cargo test -p memory-domain --lib query_plan 2>&1 | Out-File -Encodin ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling me...\memory-domain):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.22s
+     Running unittests src\lib.rs (target\debug\deps\memory_domain-007c871ae599e1bf.exe)
+
+running 5 tests
+test query_plan::tests::a_greeting_plans_no_retrieval ... ok
+test query_plan::tests::a_procedure_request_is_recognised ... ok
+test query_plan::tests::an_identifier_request_plans_a_literal_lookup ... ok
+test query_plan::tests::a_plain_question_plans_semantic_and_lexical_queries ... ok
+test query_plan::tests::duplicate_queries_are_merged_and_the_plan_is_bounded ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 154 filtered out; finished in 0.00s
+

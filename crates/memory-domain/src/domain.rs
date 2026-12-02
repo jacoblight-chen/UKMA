@@ -946,6 +946,12 @@ pub struct MemoryQuery {
     /// `tenant/project` or `tenant` prefixes.
     #[serde(default)]
     pub namespaces: Vec<String>,
+    /// Plan the request before retrieving (ADR-071).
+    ///
+    /// Defaults to `false`, which is exactly v1.2.3 behaviour: the request
+    /// string is used as the query verbatim.
+    #[serde(default)]
+    pub plan: bool,
 }
 
 /// Input of `memory.put_working_block` (§34.1).

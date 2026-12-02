@@ -64,6 +64,7 @@ fn query(text: &str, limit: u32) -> SearchMemory {
             max_tokens: 100_000,
             rerank: None,
             namespaces: Vec::new(),
+            plan: false,
         },
     }
 }

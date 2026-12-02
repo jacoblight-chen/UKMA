@@ -1160,7 +1160,52 @@ fn register_memory(
         store_episode,
         StoreEpisode
     );
-    bind!(gateway, "memory.search", service, search, SearchMemory);
+    // `memory.search` is bound by hand because `plan: true` adds the plan that
+    // was run to the page (ADR-071). Without `plan` the payload is exactly the
+    // v1.2.3 page.
+    {
+        let searcher = Arc::clone(service);
+        gateway.register(
+            "memory.search",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                typed(ctx, input, |request_context, request: SearchMemory| {
+                    let planned = request.query.plan;
+                    let (page, report) = searcher
+                        .search_detailed(request_context, &request)
+                        .map_err(from_domain)?;
+                    if !planned {
+                        return serde_json::to_value(&page).map_err(|error| {
+                            GatewayError::new(
+                                "INTERNAL",
+                                format!("cannot serialize page: {error}"),
+                                false,
+                            )
+                        });
+                    }
+                    let mut data = serde_json::to_value(&page).map_err(|error| {
+                        GatewayError::new(
+                            "INTERNAL",
+                            format!("cannot serialize page: {error}"),
+                            false,
+                        )
+                    })?;
+                    if let Some(object) = data.as_object_mut() {
+                        if let Some(plan) = &report.plan {
+                            object.insert(
+                                "query_plan".to_string(),
+                                serde_json::to_value(plan).unwrap_or(Value::Null),
+                            );
+                        }
+                        object.insert(
+                            "query_results".to_string(),
+                            serde_json::to_value(&report.query_results).unwrap_or(Value::Null),
+                        );
+                    }
+                    Ok(data)
+                })
+            }),
+        )?;
+    }
     bind!(
         gateway,
         "memory.retrieve",

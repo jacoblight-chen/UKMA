@@ -49,6 +49,10 @@ pub use extraction::{ExtractionRecord, ExtractionState, ProposalDecision, Propos
 pub use facts::{ClaimRelation, PromotionGate, SemanticFact};
 pub use fsrs::{FsrsState, RetentionGate};
 pub use procedures::{Procedure, ProcedureReview};
+pub use query_plan::{
+    HeuristicPlanner, Intent, PlannedQuery, QueryKind, QueryPlan, QueryPlanner, QueryResult,
+    SearchReport, MAX_PLANNED_QUERIES, PLAN_RRF_K,
+};
 pub use reconsolidation::{MemoryRecord, MemoryRevision, Window};
 pub use service::{FixedClock, FractalMemoryPort, MemoryService, SystemClock};
 pub use summary::{Freshness, SummarySidecar, ABSTRACT_MAX_CHARS, OVERVIEW_MAX_CHARS};

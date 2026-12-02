@@ -135,6 +135,7 @@ fn title_query(text: &str) -> MemoryQuery {
         max_tokens: 1_000,
         rerank: None,
         namespaces: Vec::new(),
+        plan: false,
     }
 }
 

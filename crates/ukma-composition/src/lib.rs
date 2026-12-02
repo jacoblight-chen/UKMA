@@ -440,6 +440,7 @@ mod tests {
                 max_tokens: 1000,
                 rerank: None,
                 namespaces: Vec::new(),
+                plan: false,
             },
         }
     }

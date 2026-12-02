@@ -1,0 +1,16 @@
+﻿cargo :    Compiling memory-domain v0.1.0 (F:\memory\UKMA\crates\memory-domain)
+位於 線路:5 字元:1
++ cargo test -p memory-domain --test scale_contract 2>&1 | Out-File -En ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling me...\memory-domain):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.77s
+     Running tests\scale_contract.rs (target\debug\deps\scale_contract-465c3984fb8d1b4b.exe)
+
+running 2 tests
+test a_changed_record_is_reindexed_rather_than_served_stale ... ok
+test a_corpus_beyond_the_candidate_limit_is_still_searchable ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s
+

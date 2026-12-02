@@ -1,4 +1,4 @@
-# Phase 9 status: M9-S00 through M9-S09 complete
+# Phase 9 status: M9-S00 through M9-S10 complete
 
 **Last updated:** 2026-12-03
 **Plan:** `docs/PHASE9_MEMORY_COMPLETENESS_PLAN.md` · **Tracker:** `docs/memory-completeness/plan.yaml`
@@ -17,7 +17,7 @@
 | M9-S07 | Identity / ACL | **implemented** | `ledger/mc-s07.yaml`, `evidence/s07/` |
 | M9-S08 | Privacy + at-rest encryption | **implemented** | `ledger/mc-s08.yaml`, `evidence/s08/` |
 | M9-S09 | Pack / backup | **implemented** | `ledger/mc-s09.yaml`, `evidence/s09/` |
-| M9-S10 | Query planning + rerank | proposed | — |
+| M9-S10 | Query planning + rerank | **implemented** | `ledger/mc-s10.yaml`, `evidence/s10/` |
 | M9-S11 | Observability | proposed | — |
 | M9-S12 | Web Studio / VS Code | proposed | — |
 | M9-S13 | Agent hook lifecycle | proposed | — |
@@ -36,7 +36,7 @@
 | scopes | 25 |
 | errors | 42 |
 | events | 39 |
-| contract-closure checks | **11484 passed / 0 failed** |
+| contract-closure checks | **11485 passed / 0 failed** |
 
 ## What landed
 
@@ -157,7 +157,7 @@
   The Ed25519 signing key is not in the repository, so the committed signature
   cannot be refreshed here.
 
-Everything else is green: `cargo test --workspace` ? 140 targets, 1477 passed,
+Everything else is green: `cargo test --workspace` ? 141 targets, 1488 passed,
 only the 2 known failures above; `cargo fmt`/`check`/`clippy -D warnings` clean;
 `contract-check` 11484/0; `ukma-wire-schema --check` clean;
 `scripts/check_phase9_ledger.py` OK.
@@ -168,7 +168,7 @@ only the 2 known failures above; `cargo fmt`/`check`/`clippy -D warnings` clean;
 |---|---|---|
 | M9-S01-T3 | scope-partitioned lazy load | M9-S05 |
 | M9-S02-T7 | persisted index warm start | M9-S05 |
-| M9-S02-T8 | cross-encoder rerank | M9-S10 |
+| M9-S02-T8 | cross-encoder rerank | done in M9-S10 |
 | M9-S03-T5 | `memory.session.*` event registration | ADR-075 batch |
 | M9-S03-T6 | archived turn bodies as an artifact | M9-S05 (worker) |
 | M9-S05-T7 | consolidation needs an extraction port | ADR-065 wiring |
@@ -183,7 +183,11 @@ only the 2 known failures above; `cargo fmt`/`check`/`clippy -D warnings` clean;
 | M9-S09-T6 | persist the cutover record | pack follow-up |
 | M9-S09-T7 | build the gateway's pack store from the composition root | M9-S17 |
 | M9-S09-T8 | length-prefixed framing for very large packs | pack follow-up |
+| M9-S10-T5 | re-run the 1M-episode bench for G-MC2 | bench follow-up |
+| M9-S10-T6 | fold the per-query search into one pass | M9-S18 |
+| M9-S10-T7 | an LLM-backed planner in `memory-extraction` | planner follow-up |
+| M9-S10-T8 | a calibrated score threshold | M9-S16 |
 
 ## Next
 
-`M9-S10` (query planning + rerank) ? not started.
+`M9-S11` (observability) ? not started.

@@ -1947,6 +1947,97 @@ impl MemoryService {
         Page::of(views, &PageRequest::new(request.query.max_results))
     }
 
+    /// `memory.search` with the plan it ran (ADR-071).
+    ///
+    /// With `plan: true` the planner decides what to retrieve: a request with no
+    /// retrieval intent returns no hits at all instead of embedding a greeting,
+    /// and each planned query is run and reported separately. The per-query
+    /// rankings are merged with the same RRF constant the channels use, so a
+    /// record found by two queries outranks a record found by one.
+    ///
+    /// With `plan: false` this is `search` plus an empty report — the wire stays
+    /// exactly v1.2.3.
+    pub fn search_detailed(
+        &self,
+        ctx: &RequestContext,
+        request: &SearchMemory,
+    ) -> Result<(Page<MemoryView>, crate::query_plan::SearchReport)> {
+        use crate::query_plan::{QueryResult, SearchReport};
+        if !request.query.plan {
+            return Ok((self.search(ctx, request)?, SearchReport::default()));
+        }
+        let plan = self.planner.plan(&request.query.query);
+        if plan.is_empty() {
+            // No retrieval intent. An empty page is the answer, and the reason
+            // travels with it so a caller can tell "nothing matched" from
+            // "nothing was asked".
+            let page = Page {
+                items: Vec::new(),
+                next_cursor: None,
+            };
+            return Ok((
+                page,
+                SearchReport {
+                    plan: Some(plan),
+                    query_results: Vec::new(),
+                    merged: 0,
+                },
+            ));
+        }
+
+        let mut scores: BTreeMap<String, f64> = BTreeMap::new();
+        let mut views: BTreeMap<String, MemoryView> = BTreeMap::new();
+        let mut query_results: Vec<QueryResult> = Vec::new();
+        for query in &plan.queries {
+            let derived = SearchMemory {
+                query: crate::domain::MemoryQuery {
+                    query: query.text.clone(),
+                    plan: false,
+                    ..request.query.clone()
+                },
+            };
+            let page = self.search(ctx, &derived)?;
+            for (rank, view) in page.items.iter().enumerate() {
+                let id = view.reference.id.clone();
+                *scores.entry(id.clone()).or_default() +=
+                    query.weight / (crate::query_plan::PLAN_RRF_K + rank as f64 + 1.0);
+                views.entry(id).or_insert_with(|| view.clone());
+            }
+            query_results.push(QueryResult {
+                kind: query.kind,
+                text: query.text.clone(),
+                weight: query.weight,
+                hits: page.items.len(),
+            });
+        }
+
+        let mut ordered: Vec<(String, f64)> = scores.into_iter().collect();
+        // A score tie breaks on the record id so the page is deterministic.
+        ordered.sort_by(|left, right| {
+            right
+                .1
+                .total_cmp(&left.1)
+                .then_with(|| left.0.cmp(&right.0))
+        });
+        ordered.truncate(request.query.max_results as usize);
+        let items: Vec<MemoryView> = ordered
+            .iter()
+            .filter_map(|(id, _)| views.get(id).cloned())
+            .collect();
+        let merged = items.len();
+        Ok((
+            Page {
+                items,
+                next_cursor: None,
+            },
+            SearchReport {
+                plan: Some(plan),
+                query_results,
+                merged,
+            },
+        ))
+    }
+
     // -- MAPI-08 -------------------------------------------------------------
 
     /// `memory.retrieve` — read one record at the requested detail.

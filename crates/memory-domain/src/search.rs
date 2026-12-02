@@ -570,6 +570,7 @@ mod tests {
             max_tokens: 10_000,
             rerank: None,
             namespaces: Vec::new(),
+            plan: false,
         }
     }
 

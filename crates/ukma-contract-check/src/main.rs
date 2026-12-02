@@ -723,6 +723,44 @@ fn main() -> ExitCode {
             _ => report.fail("FIXTURES", format!("{id}: missing valid response fixture")),
         }
 
+        // Extra valid shapes: `{id}.response.<variant>.json` covers an optional
+        // combination (for example a planned search response) that the primary
+        // fixture cannot express. A variant is validated against the same
+        // schema as its base, so it can only ever add coverage.
+        if let Ok(entries) = std::fs::read_dir(base.join("valid")) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+                    continue;
+                };
+                if !name.starts_with(&format!("{id}.")) {
+                    continue;
+                }
+                let is_request = name.contains(".request.");
+                let is_response = name.contains(".response.");
+                let is_primary =
+                    name == format!("{id}.request.json") || name == format!("{id}.response.json");
+                if is_primary || (!is_request && !is_response) {
+                    continue;
+                }
+                let schema = if is_request {
+                    request_schema.as_ref()
+                } else {
+                    response_schema.as_ref()
+                };
+                let Some(schema) = schema else { continue };
+                match load_json(&path) {
+                    Ok(instance) => {
+                        let outcome = validate(schema, &shared_defs, &wire_defs, &instance);
+                        report.check("FIXTURES", outcome.is_ok(), || {
+                            format!("{name}: valid fixture rejected: {}", outcome.unwrap_err())
+                        });
+                    }
+                    Err(error) => report.fail("FIXTURES", format!("{name}: {error}")),
+                }
+            }
+        }
+
         let invalid_dir = base.join("invalid");
         let mut invalid_count = 0;
         if let Ok(entries) = std::fs::read_dir(&invalid_dir) {

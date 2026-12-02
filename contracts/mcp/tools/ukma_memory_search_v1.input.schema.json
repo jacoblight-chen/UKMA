@@ -172,6 +172,11 @@
           },
           "type": "array"
         },
+        "plan": {
+          "default": false,
+          "description": "Plan the request before retrieving (ADR-071).\n\nDefaults to `false`, which is exactly v1.2.3 behaviour: the request string is used as the query verbatim.",
+          "type": "boolean"
+        },
         "query": {
           "description": "Free-text query.",
           "type": "string"

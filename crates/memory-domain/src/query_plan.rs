@@ -19,6 +19,12 @@ use serde::{Deserialize, Serialize};
 /// (MC-RETRIEVE-05).
 pub const MAX_PLANNED_QUERIES: usize = 4;
 
+/// RRF constant used to merge the rankings of several planned queries.
+///
+/// The same constant the channel fusion uses, so "found by two queries" and
+/// "found by two channels" mean the same thing.
+pub const PLAN_RRF_K: f64 = 60.0;
+
 /// What the caller seems to want.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -113,6 +119,35 @@ pub trait QueryPlanner: Send + Sync {
     /// Plan a request. Implementations must not fail: an unusable model means
     /// "fall back", not "return an error".
     fn plan(&self, text: &str) -> QueryPlan;
+}
+
+/// What one planned query produced.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QueryResult {
+    /// Which channel the query was for.
+    pub kind: QueryKind,
+    /// The text that was run.
+    pub text: String,
+    /// Its weight in the merge.
+    pub weight: f64,
+    /// How many hits it produced on its own.
+    pub hits: usize,
+}
+
+/// The plan a search ran and what each query found.
+///
+/// Returned only when the caller asked (`plan: true`), so the default response
+/// is exactly the v1.2.3 page (MC-RETRIEVE-06).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SearchReport {
+    /// The plan, when one was made.
+    pub plan: Option<QueryPlan>,
+    /// One row per planned query.
+    pub query_results: Vec<QueryResult>,
+    /// Hits left after de-duplication across queries.
+    pub merged: usize,
 }
 
 /// Words that carry no lookup intent on their own.

@@ -31,7 +31,115 @@
       ]
     },
     "data": {
-      "$ref": "wire.schema.json#/$defs/Page_for_MemoryView"
+      "description": "One page of results, plus the plan when the caller asked for one (ADR-071).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "wire.schema.json#/$defs/MemoryView"
+          }
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "query_plan": {
+          "description": "The plan that was run; present only when the request set `plan: true`.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "intent",
+            "queries"
+          ],
+          "properties": {
+            "intent": {
+              "enum": [
+                "chit_chat",
+                "recall",
+                "procedure",
+                "lookup"
+              ]
+            },
+            "queries": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "text",
+                  "weight"
+                ],
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "keyword",
+                      "semantic",
+                      "identifier"
+                    ]
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "weight": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1
+                  }
+                }
+              }
+            },
+            "skipped_reason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "query_results": {
+          "description": "One row per planned query, in plan order.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "text",
+              "weight",
+              "hits"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "keyword",
+                  "semantic",
+                  "identifier"
+                ]
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1
+              },
+              "weight": {
+                "type": "number"
+              },
+              "hits": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
     },
     "error": {
       "$ref": "shared.schema.json#/$defs/ErrorDetail"

@@ -56,6 +56,7 @@ fn query(text: &str, max_results: u32) -> MemoryQuery {
         max_tokens: 4096,
         rerank: None,
         namespaces: Vec::new(),
+        plan: false,
     }
 }
 

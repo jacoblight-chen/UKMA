@@ -1,0 +1,19 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "items": [],
+    "next_cursor": null,
+    "query_plan": {
+      "intent": "chit_chat",
+      "queries": [],
+      "skipped_reason": "the request carries no retrieval intent; answering it needs no memory lookup"
+    },
+    "query_results": []
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}
