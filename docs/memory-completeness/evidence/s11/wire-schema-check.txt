@@ -1,0 +1,1 @@
+﻿wire schema up to date ("contracts/schema/v1/wire.schema.json")

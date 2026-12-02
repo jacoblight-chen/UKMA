@@ -86,6 +86,15 @@ impl HttpResponse {
         }
     }
 
+    /// Prometheus text exposition (`text/plain; version=0.0.4`, ADR-072).
+    fn prometheus(body: String) -> Self {
+        Self {
+            status: 200,
+            content_type: "text/plain; version=0.0.4; charset=utf-8",
+            body,
+        }
+    }
+
     fn error(status: u16, code: &str, message: &str) -> Self {
         Self::json(
             status,
@@ -159,6 +168,7 @@ impl Server {
         }
         match rest::resolve(&request.method, &request.path) {
             Route::Health => HttpResponse::json(200, rest::health_json()),
+            Route::Metrics => HttpResponse::prometheus(self.gateway.metrics().prometheus_text()),
             Route::JobStatus { job_id } => self.job_status(&request, &job_id),
             Route::Operation { operation_id, .. } => {
                 if !request.method.eq_ignore_ascii_case("POST") {

@@ -50,6 +50,49 @@ use crate::time::{self, format_rfc3339};
 pub const SCOPE_READ: &str = "memory:read";
 /// How many fused hits a cross-encoder pass may see (ADR-071).
 pub const MAX_RERANK_CANDIDATES: usize = 32;
+/// How many records a health report samples for trust (ADR-072).
+pub const HEALTH_TRUST_SAMPLE: usize = 5_000;
+
+/// Operational health of the memory domain (ADR-072).
+///
+/// Counts and distributions only — never ids, text or principals.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct MemoryHealth {
+    /// Live records.
+    pub records: usize,
+    /// Deleted records still addressable as tombstones.
+    pub tombstoned: usize,
+    /// Records that were folded.
+    pub folds: usize,
+    /// Documents in the derived retrieval index.
+    pub indexed: usize,
+    /// Whether the index is behind the canonical state.
+    pub index_stale: bool,
+    /// Published index generation.
+    pub generation: u64,
+    /// Mean episode importance, rounded to three places.
+    pub hotness_mean: f64,
+    /// Sampled records with trust below 0.4.
+    pub trust_low: usize,
+    /// Sampled records with trust in `[0.4, 0.7)`.
+    pub trust_medium: usize,
+    /// Sampled records with trust at or above 0.7.
+    pub trust_high: usize,
+    /// How many records the trust buckets actually saw.
+    pub trust_sample: usize,
+    /// Conversation sessions.
+    pub sessions: usize,
+    /// Summary sidecars.
+    pub summaries: usize,
+    /// Semantic facts.
+    pub facts: usize,
+    /// Procedures.
+    pub procedures: usize,
+    /// Quarantined source groups.
+    pub quarantined: usize,
+    /// Extraction proposals awaiting review.
+    pub pending_extractions: usize,
+}
 /// Archive/list/delete a conversation session (?34.2, ADR-064).
 const SCOPE_SESSION_MANAGE: &str = "memory:session_manage";
 /// Scope needed to write memory.
@@ -476,6 +519,74 @@ impl MemoryService {
     /// The privacy catalog as a JSON document.
     pub fn privacy_document(&self) -> Option<serde_json::Value> {
         serde_json::to_value(&self.lock().privacy).ok()
+    }
+
+    /// Operational health of the memory domain (ADR-072, SYS-05).
+    ///
+    /// Counts and distributions only: no record ids, no text, no principal. A
+    /// diagnostic surface that echoed content would be a second copy of the
+    /// store with weaker access control.
+    ///
+    /// Trust is sampled: the view pipeline is the only place that knows it, and
+    /// running it over an unbounded store would make the diagnostic more
+    /// expensive than the workload it describes.
+    pub fn health_report(&self) -> MemoryHealth {
+        let state = self.lock();
+        let live: Vec<&MemoryItem> = state
+            .items
+            .values()
+            .filter(|item| !item.tombstoned)
+            .collect();
+        let records = live.len();
+        let tombstoned = state.items.len() - records;
+        let folds = live.iter().filter(|item| item.fold_level > 0).count();
+        let hotness_mean = if live.is_empty() {
+            0.0
+        } else {
+            let total: f64 = live.iter().map(|item| item_importance(item)).sum();
+            (total / live.len() as f64 * 1000.0).round() / 1000.0
+        };
+        let mut trust_low = 0usize;
+        let mut trust_medium = 0usize;
+        let mut trust_high = 0usize;
+        for item in live.iter().take(HEALTH_TRUST_SAMPLE) {
+            match self.view(item, DetailLevel::Summary, u32::MAX, false) {
+                Ok(view) if view.trust < 0.4 => trust_low += 1,
+                Ok(view) if view.trust < 0.7 => trust_medium += 1,
+                Ok(_) => trust_high += 1,
+                Err(_) => {}
+            }
+        }
+        let pending_extractions = state
+            .extractions
+            .values()
+            .filter(|record| {
+                matches!(
+                    record.state(),
+                    crate::extraction::ExtractionState::Pending
+                        | crate::extraction::ExtractionState::PartiallyApplied
+                )
+            })
+            .count();
+        MemoryHealth {
+            records,
+            tombstoned,
+            folds,
+            indexed: state.index.len(),
+            index_stale: state.index_stale,
+            generation: state.generation,
+            hotness_mean,
+            trust_low,
+            trust_medium,
+            trust_high,
+            trust_sample: records.min(HEALTH_TRUST_SAMPLE),
+            sessions: state.sessions.len(),
+            summaries: state.summaries.len(),
+            facts: state.facts.len(),
+            procedures: state.procedures.len(),
+            quarantined: state.quarantines.len(),
+            pending_extractions,
+        }
     }
 
     /// Whether masking is on for this service.

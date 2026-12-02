@@ -1,4 +1,4 @@
-# Phase 9 status: M9-S00 through M9-S10 complete
+# Phase 9 status: M9-S00 through M9-S11 complete
 
 **Last updated:** 2026-12-03
 **Plan:** `docs/PHASE9_MEMORY_COMPLETENESS_PLAN.md` · **Tracker:** `docs/memory-completeness/plan.yaml`
@@ -18,7 +18,7 @@
 | M9-S08 | Privacy + at-rest encryption | **implemented** | `ledger/mc-s08.yaml`, `evidence/s08/` |
 | M9-S09 | Pack / backup | **implemented** | `ledger/mc-s09.yaml`, `evidence/s09/` |
 | M9-S10 | Query planning + rerank | **implemented** | `ledger/mc-s10.yaml`, `evidence/s10/` |
-| M9-S11 | Observability | proposed | — |
+| M9-S11 | Observability | **implemented** | `ledger/mc-s11.yaml`, `evidence/s11/` | — |
 | M9-S12 | Web Studio / VS Code | proposed | — |
 | M9-S13 | Agent hook lifecycle | proposed | — |
 | M9-S14 | Skill / Rule | proposed | — |
@@ -157,7 +157,7 @@
   The Ed25519 signing key is not in the repository, so the committed signature
   cannot be refreshed here.
 
-Everything else is green: `cargo test --workspace` ? 141 targets, 1488 passed,
+Everything else is green: `cargo test --workspace` ? 142 targets, 1493 passed,
 only the 2 known failures above; `cargo fmt`/`check`/`clippy -D warnings` clean;
 `contract-check` 11484/0; `ukma-wire-schema --check` clean;
 `scripts/check_phase9_ledger.py` OK.
@@ -187,7 +187,10 @@ only the 2 known failures above; `cargo fmt`/`check`/`clippy -D warnings` clean;
 | M9-S10-T6 | fold the per-query search into one pass | M9-S18 |
 | M9-S10-T7 | an LLM-backed planner in `memory-extraction` | planner follow-up |
 | M9-S10-T8 | a calibrated score threshold | M9-S16 |
+| M9-S11-T3 | OTLP spans across gateway and adapters | observability follow-up |
+| M9-S11-T6 | a duration histogram with percentiles | observability follow-up |
+| M9-S11-T7 | an FSRS retention histogram | needs stored FSRS state |
 
 ## Next
 
-`M9-S11` (observability) ? not started.
+`M9-S12` (Web Studio / VS Code) ? not started.

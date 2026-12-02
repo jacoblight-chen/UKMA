@@ -197,6 +197,18 @@ pub struct OpMetrics {
 #[derive(Debug, Default)]
 pub struct MetricsRegistry {
     counters: std::sync::Mutex<BTreeMap<String, (u64, u64)>>,
+    durations: std::sync::Mutex<BTreeMap<String, (u64, u64)>>,
+}
+
+/// The operation class a registry id belongs to (`code`, `memory`, `system`, …).
+///
+/// Prometheus labels have to be low-cardinality: the id is per operation, the
+/// class is what a dashboard actually groups by.
+pub fn operation_class(operation_id: &str) -> &str {
+    match operation_id.split_once('.') {
+        Some((class, _)) if !class.is_empty() => class,
+        _ => "other",
+    }
 }
 
 impl MetricsRegistry {
@@ -216,6 +228,44 @@ impl MetricsRegistry {
         }
     }
 
+    /// Record how long one call took.
+    ///
+    /// Durations are kept as a sum and a count rather than a full histogram: the
+    /// exposition stays small, and `sum/count` is exactly the mean a dashboard
+    /// wants. A real histogram is a follow-up once a bucket layout is agreed.
+    pub fn record_duration(&self, operation_id: &str, millis: u64) {
+        let mut durations = self.durations.lock().expect("metrics poisoned");
+        let entry = durations.entry(operation_id.to_string()).or_insert((0, 0));
+        entry.0 += 1;
+        entry.1 += millis;
+    }
+
+    /// Per-class call totals, sorted by class.
+    pub fn class_snapshot(&self) -> Vec<(String, u64, u64)> {
+        let counters = self.counters.lock().expect("metrics poisoned");
+        let mut classes: BTreeMap<String, (u64, u64)> = BTreeMap::new();
+        for (operation_id, (success, failure)) in counters.iter() {
+            let entry = classes
+                .entry(operation_class(operation_id).to_string())
+                .or_insert((0, 0));
+            entry.0 += success;
+            entry.1 += failure;
+        }
+        classes
+            .into_iter()
+            .map(|(class, (success, failure))| (class, success, failure))
+            .collect()
+    }
+
+    /// Per-operation duration totals: `(operation_id, count, total_millis)`.
+    pub fn duration_snapshot(&self) -> Vec<(String, u64, u64)> {
+        let durations = self.durations.lock().expect("metrics poisoned");
+        durations
+            .iter()
+            .map(|(operation_id, (count, millis))| (operation_id.clone(), *count, *millis))
+            .collect()
+    }
+
     /// Snapshot, sorted by operation id.
     pub fn snapshot(&self) -> Vec<OpMetrics> {
         let counters = self.counters.lock().expect("metrics poisoned");
@@ -230,22 +280,115 @@ impl MetricsRegistry {
     }
 
     /// Render the metrics in Prometheus text exposition format.
+    ///
+    /// Every family carries `# HELP` and `# TYPE`, and label values are escaped,
+    /// so the output parses as `text/plain; version=0.0.4` (MC-OBS-01).
     pub fn prometheus_text(&self) -> String {
         let counters = self.counters.lock().expect("metrics poisoned");
+        let durations = self.durations.lock().expect("metrics poisoned");
         let mut out = String::new();
         out.push_str("# HELP ukma_operation_calls_total Total operation dispatches by outcome.\n");
         out.push_str("# TYPE ukma_operation_calls_total counter\n");
+        let mut classes: BTreeMap<&str, (u64, u64)> = BTreeMap::new();
         for (op_id, (success, failure)) in counters.iter() {
-            let label = op_id.replace('.', "_");
+            let label = escape_label(&op_id.replace('.', "_"));
+            let class = operation_class(op_id);
             out.push_str(&format!(
-                "ukma_operation_calls_total{{operation=\"{label}\",outcome=\"success\"}} {success}\n"
+                "ukma_operation_calls_total{{operation=\"{label}\",class=\"{class}\",outcome=\"success\"}} {success}\n"
             ));
             out.push_str(&format!(
-                "ukma_operation_calls_total{{operation=\"{label}\",outcome=\"failure\"}} {failure}\n"
+                "ukma_operation_calls_total{{operation=\"{label}\",class=\"{class}\",outcome=\"failure\"}} {failure}\n"
+            ));
+            let entry = classes.entry(class).or_insert((0, 0));
+            entry.0 += success;
+            entry.1 += failure;
+        }
+        out.push_str(
+            "# HELP ukma_operation_class_calls_total Dispatches grouped by operation class.\n",
+        );
+        out.push_str("# TYPE ukma_operation_class_calls_total counter\n");
+        for (class, (success, failure)) in classes {
+            out.push_str(&format!(
+                "ukma_operation_class_calls_total{{class=\"{class}\",outcome=\"success\"}} {success}\n"
+            ));
+            out.push_str(&format!(
+                "ukma_operation_class_calls_total{{class=\"{class}\",outcome=\"failure\"}} {failure}\n"
+            ));
+        }
+        out.push_str("# HELP ukma_operation_duration_milliseconds_sum Total wall time spent per operation.\n");
+        out.push_str("# TYPE ukma_operation_duration_milliseconds_sum counter\n");
+        out.push_str(
+            "# HELP ukma_operation_duration_milliseconds_count Calls timed per operation.\n",
+        );
+        out.push_str("# TYPE ukma_operation_duration_milliseconds_count counter\n");
+        for (op_id, (count, millis)) in durations.iter() {
+            let label = escape_label(&op_id.replace('.', "_"));
+            out.push_str(&format!(
+                "ukma_operation_duration_milliseconds_sum{{operation=\"{label}\"}} {millis}\n"
+            ));
+            out.push_str(&format!(
+                "ukma_operation_duration_milliseconds_count{{operation=\"{label}\"}} {count}\n"
             ));
         }
         out
     }
+}
+
+/// Escape a Prometheus label value (`\\`, `"`, newline).
+fn escape_label(value: &str) -> String {
+    value
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
+}
+
+/// Environment flag that turns per-dispatch structured logging on.
+pub const ENV_LOG_JSON: &str = "UKMA_LOG_JSON";
+
+/// Emit one structured dispatch record when `UKMA_LOG_JSON` is set.
+///
+/// The record is one JSON object per line: parseable by any log shipper and
+/// free of payload, principal and content, so it can never leak a memory
+/// (MC-OBS-04, MC-OBS-05).
+pub fn log_dispatch(
+    operation_id: &str,
+    trace_id: &str,
+    tenant_id: &str,
+    success: bool,
+    millis: u64,
+) {
+    let enabled = std::env::var(ENV_LOG_JSON)
+        .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    if !enabled {
+        return;
+    }
+    eprintln!(
+        "{}",
+        dispatch_log_line(operation_id, trace_id, tenant_id, success, millis)
+    );
+}
+
+/// The record `log_dispatch` emits, as one line.
+///
+/// Separated from the sink so the shape can be tested without capturing stderr.
+pub fn dispatch_log_line(
+    operation_id: &str,
+    trace_id: &str,
+    tenant_id: &str,
+    success: bool,
+    millis: u64,
+) -> String {
+    serde_json::json!({
+        "event": "operation",
+        "operation_id": operation_id,
+        "operation_class": operation_class(operation_id),
+        "trace_id": trace_id,
+        "tenant_id": tenant_id,
+        "outcome": if success { "success" } else { "failure" },
+        "duration_ms": millis,
+    })
+    .to_string()
 }
 
 /// Callback invoked after a successful mutating operation (M9-S01).
@@ -437,18 +580,22 @@ impl Gateway {
     /// Dispatch an untrusted request envelope.
     pub fn dispatch(&self, request: RequestEnvelope<Value>) -> ResponseEnvelope<Value> {
         let operation = request.operation.clone();
+        let trace_id = request.context.trace_id.clone();
+        let tenant_id = request.context.scope.tenant_id.clone();
+        let started = std::time::Instant::now();
         let response = self.dispatch_inner(request);
-        self.metrics.record(
-            &operation,
-            matches!(
-                response.status,
-                ResponseStatus::Ok | ResponseStatus::Partial
-            ),
-        );
-        if matches!(
+        let success = matches!(
             response.status,
             ResponseStatus::Ok | ResponseStatus::Partial
-        ) {
+        );
+        let millis = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+        self.metrics.record(&operation, success);
+        self.metrics.record_duration(&operation, millis);
+        // ADR-072: one structured line per dispatch. It carries identity and
+        // outcome only — never a payload, never a principal id — so a log sink
+        // cannot become a second copy of the memory store.
+        log_dispatch(&operation, &trace_id, &tenant_id, success, millis);
+        if success {
             self.run_post_commit(&operation);
         }
         response

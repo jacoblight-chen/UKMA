@@ -11,7 +11,9 @@ pub const API_PREFIX: &str = "/api/v1";
 pub const HEALTH_PATH: &str = "/api/v1/health";
 /// Job status route prefix.
 pub const JOB_PATH_PREFIX: &str = "/api/v1/jobs/";
-
+/// Prometheus scrape route (ADR-072). Deliberately outside `/api/v1`: it is an
+/// operator surface, not a registered operation.
+pub const METRICS_PATH: &str = "/metrics";
 /// One resolved route.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Route {
@@ -26,6 +28,8 @@ pub enum Route {
     },
     /// `GET /api/v1/health`.
     Health,
+    /// `GET /metrics` — Prometheus text exposition (ADR-072).
+    Metrics,
     /// `GET /api/v1/jobs/{id}`.
     JobStatus {
         /// Job id from the path.
@@ -59,6 +63,13 @@ pub fn resolve(method: &str, path: &str) -> Route {
     if path_only == HEALTH_PATH {
         return if method == "GET" {
             Route::Health
+        } else {
+            Route::MethodNotAllowed { allowed: "GET" }
+        };
+    }
+    if path_only == METRICS_PATH {
+        return if method == "GET" {
+            Route::Metrics
         } else {
             Route::MethodNotAllowed { allowed: "GET" }
         };

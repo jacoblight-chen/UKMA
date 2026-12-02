@@ -63,6 +63,154 @@
               "failure"
             ]
           }
+        },
+        "classes": {
+          "description": "Dispatches grouped by operation class (ADR-072).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "class",
+              "success",
+              "failure"
+            ],
+            "properties": {
+              "class": {
+                "type": "string",
+                "minLength": 1
+              },
+              "success": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "failure": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "durations": {
+          "description": "Wall time per operation: count and total milliseconds (ADR-072).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "operation_id",
+              "count",
+              "total_ms"
+            ],
+            "properties": {
+              "operation_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "total_ms": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "memory_health": {
+          "description": "Counts and distributions only; never ids, text or principals (ADR-072).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "records",
+            "tombstoned",
+            "folds",
+            "indexed",
+            "index_stale",
+            "generation",
+            "hotness_mean",
+            "trust_low",
+            "trust_medium",
+            "trust_high",
+            "trust_sample",
+            "sessions",
+            "summaries",
+            "facts",
+            "procedures",
+            "quarantined",
+            "pending_extractions"
+          ],
+          "properties": {
+            "records": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "tombstoned": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "folds": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "indexed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "index_stale": {
+              "type": "boolean"
+            },
+            "generation": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "hotness_mean": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "trust_low": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "trust_medium": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "trust_high": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "trust_sample": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "sessions": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "summaries": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "facts": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "procedures": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "quarantined": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pending_extractions": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
         }
       },
       "required": [

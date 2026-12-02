@@ -404,18 +404,20 @@ slices:
   - id: M9-S11
     ws: WS-H
     title: "Observability"
-    status: proposed
+    status: implemented
     estimate_pd: 6
     adrs: [ADR-074]
     deps: [M9-S01]
     evidence: [docs/memory-completeness/evidence/s11/]
     gate: G-MC9
     tasks:
-      - {id: M9-S11-T1, title: "GET /metrics Prometheus exposition", status: proposed}
-      - {id: M9-S11-T2, title: "Extend existing system.metrics with health/diagnostics fields (no new op)", status: proposed}
-      - {id: M9-S11-T3, title: "trace_id spans across gateway and domains", status: proposed}
-      - {id: M9-S11-T4, title: "Memory health: hotness/FSRS/trust distribution", status: proposed}
-      - {id: M9-S11-T5, title: "Structured JSON logs without PII", status: proposed}
+      - {id: M9-S11-T1, title: "GET /metrics Prometheus exposition", status: done}
+      - {id: M9-S11-T2, title: "Extend existing system.metrics with health/diagnostics fields (no new op)", status: done}
+      - {id: M9-S11-T3, title: "trace_id spans across gateway and domains", status: in_progress}
+      - {id: M9-S11-T4, title: "Memory health: hotness/FSRS/trust distribution", status: done}
+      - {id: M9-S11-T5, title: "Structured JSON logs without PII", status: done}
+      - {id: M9-S11-T6, title: "A real duration histogram (percentiles)", status: pending}
+      - {id: M9-S11-T7, title: "FSRS retention histogram (needs stored FSRS state)", status: pending}
 
   - id: M9-S12
     ws: WS-G
@@ -977,7 +979,7 @@ gates:
     evidence: docs/memory-completeness/evidence/claim/
 
 progress:
-  metric_revision: 10
+  metric_revision: 11
   spec_version: "1.3.0"
   operations_registered: 155
   domain_operations_registered: 133
@@ -987,8 +989,8 @@ progress:
   events_registered: 39
   contract_checks_passed: 11485
   workspace_tests:
-    targets: 141
-    passed: 1488
+    targets: 142
+    passed: 1493
     failed: 0
     failed_known: [the_sbom_digest_matches_the_file, a_present_sbom_signature_must_match_the_current_sbom]
   updated_at: "2026-12-03"

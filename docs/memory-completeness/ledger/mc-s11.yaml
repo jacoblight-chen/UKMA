@@ -1,0 +1,122 @@
+# M9-S11 ledger — observability (ADR-072)
+slice_id: M9-S11
+plan_version: plan-9.0
+base_commit: 0dbefc5
+adr: [ADR-072]
+status: implemented
+estimate_pd: 6
+
+scope: >
+  The gateway counted successes and failures per operation and rendered a
+  Prometheus string that nothing served. A deployment could not tell how long an
+  operation took, could not group by domain, had no view of memory health, and
+  emitted no structured log, so an incident had to be reconstructed from a
+  console. This slice makes the telemetry reachable and adds the health snapshot
+  the plan calls for, without registering a single new operation.
+
+changes:
+  - kind: modify
+    path: crates/ukma-mcp/src/gateway.rs
+    rationale: >
+      `MetricsRegistry` now also records wall time per operation
+      (`record_duration`) and exposes `class_snapshot()` /
+      `duration_snapshot()`. `prometheus_text()` was rewritten to emit
+      `# HELP` + `# TYPE` for every family, a `class` label on the call counter,
+      class totals, and `_sum`/`_count` duration series; label values are
+      escaped. `Gateway::dispatch` measures each call, records the outcome and
+      the duration, and emits one structured log line when `UKMA_LOG_JSON` is
+      set (`dispatch_log_line`, separated from the sink so its shape is testable).
+  - kind: modify
+    path: crates/ukma-mcp/src/rest.rs, apps/ukma-server/src/lib.rs
+    rationale: >
+      `GET /metrics` (`Route::Metrics`) serves the exposition as
+      `text/plain; version=0.0.4; charset=utf-8`. It sits outside `/api/v1` on
+      purpose: an operator scrape is not a registered operation, so it must not
+      appear in the operation registry.
+  - kind: modify
+    path: crates/memory-domain/src/service.rs
+    rationale: >
+      `MemoryService::health_report() -> MemoryHealth`. Counts and distributions
+      only: records, tombstones, folds, indexed documents, index staleness,
+      generation, mean hotness (episode importance), trust buckets over a bounded
+      sample (`HEALTH_TRUST_SAMPLE`), sessions, summaries, facts, procedures,
+      quarantines and pending extractions.
+  - kind: modify
+    path: crates/ukma-mcp/src/handlers.rs, contracts/schema/v1/system.metrics.response.schema.json
+    rationale: >
+      `system.metrics` gained `classes`, `durations` and `memory_health` — a
+      *widening* of an existing operation rather than a new one, exactly as the
+      plan requires (SYS-05). The response schema declares the three new optional
+      objects with `additionalProperties: false`.
+
+invariants:
+  low_cardinality: >
+    The per-operation counter carries a `class` label, and class totals are a
+    separate family. A dashboard groups by class; a per-operation series is only
+    ever bounded by the registry (155 entries).
+  no_payload_in_logs: >
+    A dispatch line carries `event`, `operation_id`, `operation_class`,
+    `trace_id`, `tenant_id`, `outcome`, `duration_ms` and nothing else
+    (MC-OBS-04/05). No principal, no input, no content — a log sink must not
+    become a second, weaker copy of the memory store.
+  health_is_anonymous: >
+    `health_report` never returns an id, a text or a principal; trust is sampled
+    so a diagnostic cannot cost more than the workload it describes.
+  scrape_is_not_an_operation: >
+    `/metrics` is a transport route. Registering it as an operation would have
+    forced a scope, a schema and a fixture onto an unauthenticated operator
+    surface; keeping it out preserves the closed registry.
+
+tests:
+  positive:
+    - MC-OBS-01 # the exposition parses: every series is typed before use and every value is numeric
+    - MC-OBS-02 # memory and system classes are observable, and every dispatched op has a duration sample
+    - MC-OBS-03 # the health snapshot counts sessions, bounds trust by its sample, and keeps hotness in [0,1]
+    - MC-OBS-04 # a dispatch line is one JSON object with a closed key set
+    - MC-OBS-06 # `GET /metrics` resolves; `POST` is method-not-allowed
+  negative:
+    - MC-OBS-05 # the log line carries no principal, payload, query or content
+  surface:
+    - MC-OBS-02 # five classes exercised through the real gateway (`memory`, `system`)
+  configuration:
+    - MC-OBS-01 # durations are summed and counted, not appended per call
+  version:
+    - MC-CONTRACT-10 # registry 155 (unchanged) / contract-check 11485 / 0 failed
+
+gates:
+  fmt: pass
+  clippy: pass
+  wire_schema_check: pass
+  contract_check: "11485 passed / 0 failed"
+  workspace_tests: "142 targets, 1493 passed, 2 known pre-existing failures (release_evidence SBOM signature)"
+
+remaining:
+  - id: M9-S11-T4
+    task: "A real duration histogram"
+    detail: >
+      Durations are a sum and a count, so the mean is exact but percentiles are
+      not available. A bucket layout should be agreed with the deployment (SLO
+      targets) before adding `_bucket` series.
+  - id: M9-S11-T5
+    task: "Spans, not just a trace id"
+    detail: >
+      `trace_id` is carried into the log line and the response envelope, but no
+      `tracing` spans exist: there is no parent/child structure across the
+      gateway, the domain and the adapters. A subscriber that exports OTLP is the
+      remaining work, and it is a dependency decision rather than a design one.
+  - id: M9-S11-T6
+    task: "FSRS retention histogram"
+    detail: >
+      The plan asks for an FSRS histogram. There is no per-record FSRS state on
+      `MemoryItem` today (`fsrs` is a module, not a stored column), so the health
+      snapshot reports mean importance ("hotness") instead of inventing a
+      retention distribution it cannot compute.
+
+evidence:
+  - docs/memory-completeness/evidence/s11/observability-tests.txt
+  - docs/memory-completeness/evidence/s11/contract-check.txt
+  - docs/memory-completeness/evidence/s11/wire-schema-check.txt
+
+review:
+  owner: ""
+  status: pending

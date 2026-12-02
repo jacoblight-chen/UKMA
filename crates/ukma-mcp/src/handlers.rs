@@ -1626,16 +1626,44 @@ fn register_system(
     }
     {
         let metrics = gateway.metrics().clone();
+        let health = Arc::clone(memory);
         gateway.register(
             "system.metrics",
             Arc::new(move |_ctx: &OpContext, _input: &Value| {
                 let per_operation = metrics.snapshot();
                 let total_success: u64 = per_operation.iter().map(|entry| entry.success).sum();
                 let total_failure: u64 = per_operation.iter().map(|entry| entry.failure).sum();
+                // ADR-072: class totals, timing and a memory health snapshot, so
+                // a dashboard can work without scraping a second surface.
+                let classes: Vec<Value> = metrics
+                    .class_snapshot()
+                    .into_iter()
+                    .map(|(class, success, failure)| {
+                        serde_json::json!({
+                            "class": class,
+                            "success": success,
+                            "failure": failure,
+                        })
+                    })
+                    .collect();
+                let durations: Vec<Value> = metrics
+                    .duration_snapshot()
+                    .into_iter()
+                    .map(|(operation_id, count, millis)| {
+                        serde_json::json!({
+                            "operation_id": operation_id,
+                            "count": count,
+                            "total_ms": millis,
+                        })
+                    })
+                    .collect();
                 Ok(GatewayOutcome::data(serde_json::json!({
                     "total_success": total_success,
                     "total_failure": total_failure,
                     "per_operation": per_operation,
+                    "classes": classes,
+                    "durations": durations,
+                    "memory_health": health.health_report(),
                 })))
             }),
         )?;
