@@ -1,0 +1,30 @@
+{
+  "api_version": "1",
+  "operation": "ukma.memory.extract.v1",
+  "context": {
+    "request_id": "x",
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "source": "session",
+    "session_id": "s1",
+    "proposals": [
+      {
+        "kind": "semantic",
+        "key": "the sky",
+        "payload": {
+          "content": "the sky is blue"
+        },
+        "confidence": 0.9
+      }
+    ]
+  },
+  "unexpected": true
+}

@@ -1,0 +1,3 @@
+﻿checks passed: 11333
+checks failed: 0
+All contract-closure checks passed.

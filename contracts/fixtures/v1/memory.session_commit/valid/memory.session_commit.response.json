@@ -1,0 +1,16 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "session_id": "s1",
+    "archive_uri": "ukma://x/x/session/s1/archive/1",
+    "archived_through": 0,
+    "job_id": null,
+    "etag": "s1:2"
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

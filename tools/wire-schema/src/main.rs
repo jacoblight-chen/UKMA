@@ -182,7 +182,33 @@ macro_rules! wire_table {
         ("memory.context", "response", mem::domain::MemoryContextResult),
         ("memory.list", "request", mem::domain::ListMemoryQuery),
         ("memory.list", "response", mem::domain::MemoryListPage),
-        ("memory.stats", "request", mem::domain::GetMemoryStats),
+        ("memory.session_append", "request", mem::domain::AppendTurn),
+        ("memory.session_append", "response", mem::domain::TurnReceipt),
+        ("memory.session_get", "request", mem::domain::GetSession),
+        ("memory.session_get", "response", mem::domain::SessionView),
+        ("memory.session_list", "request", mem::domain::ListSessions),
+        ("memory.session_list", "response", mem::domain::Page<mem::domain::SessionSummary>),
+        ("memory.session_commit", "request", mem::domain::CommitSession),
+        ("memory.session_commit", "response", mem::domain::SessionCommit),
+        ("memory.session_delete", "request", mem::domain::DeleteSession),
+        ("memory.session_delete", "response", mem::domain::SessionDeletionReceipt),
+        ("memory.extract", "request", mem::domain::StoreExtraction),
+    ("memory.extract", "response", mem::domain::ExtractionReceipt),
+    ("memory.review_extraction", "request", mem::domain::ReviewExtraction),
+    ("memory.review_extraction", "response", mem::domain::ReviewReceipt),
+    ("memory.diff", "request", mem::domain::ExtractionDiffRequest),
+    ("memory.diff", "response", mem::domain::ExtractionDiff),
+    ("memory.refresh_summary", "request", mem::domain::RefreshSummary),
+    ("memory.refresh_summary", "response", mem::domain::SummaryRefreshReceipt),
+    ("memory.privacy_upsert", "request", mem::domain::PrivacyUpsert),
+    ("memory.privacy_upsert", "response", mem::domain::PrivacyEntryView),
+    ("memory.privacy_get", "request", mem::domain::PrivacyGet),
+    ("memory.privacy_get", "response", mem::domain::PrivacyEntry),
+    ("memory.privacy_activate", "request", mem::domain::PrivacyActivate),
+    ("memory.privacy_activate", "response", mem::domain::PrivacyStateView),
+    ("memory.privacy_scan", "request", mem::domain::PrivacyScan),
+    ("memory.privacy_scan", "response", mem::domain::PrivacyScanResult),
+    ("memory.stats", "request", mem::domain::GetMemoryStats),
         ("memory.stats", "response", mem::domain::MemoryStats),
         ("traceability.accept_link", "request", tr::domain::AcceptLink),
         ("traceability.accept_link", "response", tr::domain::TraceLink),
@@ -439,7 +465,15 @@ mod tests {
             .and_then(Value::as_object)
             .expect("x-operations present");
         let ids = registry_ids();
-        assert_eq!(ids.len(), 120, "registry carries 120 domain operations");
+        let wire_operations: BTreeSet<&str> = wire_types()
+            .into_iter()
+            .map(|(operation, _, _, _)| operation)
+            .collect();
+        assert_eq!(
+            ids.len(),
+            wire_operations.len(),
+            "every non-system registry operation must have wire types"
+        );
         for id in ids {
             let entry = operations
                 .get(&id)

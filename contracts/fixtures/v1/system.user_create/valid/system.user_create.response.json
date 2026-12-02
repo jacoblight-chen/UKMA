@@ -1,0 +1,14 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "user_id": "user-1",
+    "account_id": "account-1",
+    "role": "user"
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

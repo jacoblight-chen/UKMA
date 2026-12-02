@@ -6,10 +6,13 @@
 
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
+
 use crate::domain::{MemoryError, Result};
 
 /// The nine registered maintenance jobs (§27.3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum JobKind {
     /// Expire and archive records.
     TtlSweep,
@@ -60,6 +63,11 @@ impl JobKind {
         }
     }
 
+    /// Parse a wire token.
+    pub fn parse(token: &str) -> Option<Self> {
+        JobKind::ALL.into_iter().find(|kind| kind.as_str() == token)
+    }
+
     /// Interval of the periodic run, when the job is periodic.
     pub fn interval_seconds(self) -> Option<i64> {
         match self {
@@ -70,7 +78,8 @@ impl JobKind {
 }
 
 /// Job state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum JobStatus {
     /// Waiting for a lease.
     Pending,
@@ -98,7 +107,7 @@ impl JobStatus {
 }
 
 /// Exclusive lease on a job.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Lease {
     /// Worker holding the lease.
     pub owner: String,
@@ -109,7 +118,7 @@ pub struct Lease {
 }
 
 /// One maintenance job.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Job {
     /// Job id.
     pub id: String,
@@ -346,6 +355,31 @@ impl Scheduler {
             resource: format!("job {job_id}"),
         })?;
         Ok(job.checkpoint.clone())
+    }
+
+    /// Rehydrate a job exactly as it was persisted.
+    ///
+    /// Used by the worker on start-up: the queue is durable, so a restart keeps
+    /// attempts, checkpoints and dead-letter state instead of resetting them.
+    pub fn restore(&mut self, job: Job) {
+        let key = format!(
+            "{}\u{0}{}\u{0}{}",
+            job.tenant_id,
+            job.kind.as_str(),
+            job.idempotency_key
+        );
+        self.by_key.insert(key, job.id.clone());
+        self.sequence = self.sequence.max(
+            job.id
+                .rsplit(':')
+                .next()
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(0),
+        );
+        self.fencing = self
+            .fencing
+            .max(job.lease.as_ref().map(|l| l.fencing_token).unwrap_or(0));
+        self.jobs.insert(job.id.clone(), job);
     }
 
     /// Jobs of one tenant.

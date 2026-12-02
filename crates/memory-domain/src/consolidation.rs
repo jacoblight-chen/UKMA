@@ -6,12 +6,13 @@
 //! `DEGRADED`, but it can never roll the committed fact back.
 
 use crate::domain::{MemoryError, Result};
+use serde::{Deserialize, Serialize};
 
 /// Pipeline version recorded on every stage record.
 pub const PIPELINE_VERSION: &str = "consolidation-v1";
 
 /// The nine stages of §27.1, in their only legal order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Stage {
     /// Group candidate episodes.
     Cluster,
@@ -91,7 +92,7 @@ impl Stage {
 }
 
 /// Pipeline state (§27.1 `PENDING → RUNNING → …`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PipelineStatus {
     /// Accepted but not started.
     Pending,
@@ -133,7 +134,7 @@ impl PipelineStatus {
 }
 
 /// One stage record (§27.1 fields).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StageRecord {
     /// Job the stage belongs to.
     pub job_id: String,
@@ -148,7 +149,7 @@ pub struct StageRecord {
     /// Attempt number, starting at 1.
     pub attempt: u32,
     /// Stage status token.
-    pub status: &'static str,
+    pub status: String,
     /// Checkpoint the next stage can resume from.
     pub checkpoint_uri: String,
     /// Audit reference.
@@ -202,7 +203,7 @@ fn audit_ref(job_id: &str, stage: Stage, input_hash: &str, output_hash: &str) ->
 }
 
 /// A running consolidation job.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConsolidationPipeline {
     job_id: String,
     status: PipelineStatus,
@@ -334,7 +335,7 @@ impl ConsolidationPipeline {
                     input_hash: input_hash.to_string(),
                     output_hash: output_hash.clone(),
                     attempt,
-                    status: "completed",
+                    status: "completed".to_string(),
                     checkpoint_uri: format!("checkpoint:{}/{}", self.job_id, stage.as_str()),
                     audit_ref: audit_ref(&self.job_id, stage, input_hash, &output_hash),
                 }
@@ -359,7 +360,7 @@ impl ConsolidationPipeline {
                     input_hash: input_hash.to_string(),
                     output_hash: String::new(),
                     attempt,
-                    status: "failed_retryable",
+                    status: "failed_retryable".to_string(),
                     checkpoint_uri: format!("checkpoint:{}/{}", self.job_id, stage.as_str()),
                     audit_ref: audit_ref(&self.job_id, stage, input_hash, &reason),
                 }
@@ -375,7 +376,7 @@ impl ConsolidationPipeline {
                     input_hash: input_hash.to_string(),
                     output_hash: String::new(),
                     attempt,
-                    status: "failed_final",
+                    status: "failed_final".to_string(),
                     checkpoint_uri: format!("checkpoint:{}/{}", self.job_id, stage.as_str()),
                     audit_ref: audit_ref(&self.job_id, stage, input_hash, &reason),
                 }
@@ -393,7 +394,7 @@ impl ConsolidationPipeline {
                     input_hash: input_hash.to_string(),
                     output_hash: String::new(),
                     attempt,
-                    status: "quarantined",
+                    status: "quarantined".to_string(),
                     checkpoint_uri: format!("checkpoint:{}/{}", self.job_id, stage.as_str()),
                     audit_ref: audit_ref(&self.job_id, stage, input_hash, reason.as_str()),
                 }

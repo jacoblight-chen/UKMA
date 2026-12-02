@@ -1,0 +1,169 @@
+# M9-S04 ledger — Extraction pipeline activation and layering fix (ADR-065)
+slice_id: M9-S04
+plan_version: plan-9.0
+base_commit: 92a2617ebad35b67920ac40384aa1e3045ce2d06
+adr: [ADR-065]
+status: implemented
+estimate_pd: 20
+
+scope: >
+  `intelligence-core` carried nine modules, had **no dependents**, and depended
+  on `memory-domain` — an inverted layer that made the extraction code unusable
+  from anywhere. The layers are now: `intelligence-core` (ports only) ←
+  `memory-extraction` (LLM work) → `memory-domain` (validation + canonical
+  store). Three wire operations make an extraction observable, reviewable and
+  diffable, and `memory.session_commit` records a durable extraction request.
+
+changes:
+  - kind: add
+    path: crates/memory-extraction/{Cargo.toml,src/lib.rs}
+    rationale: >
+      New crate above `memory-domain`. Depends on `memory-domain` (wire types)
+      and `intelligence-core` (LlmProvider port); nothing depends *from* the
+      domain into it.
+  - kind: move
+    path: crates/intelligence-core/src/{memory_schema,react_extractor,merge_engine,batch_merger,session_hook,consolidation_bridge}.rs -> crates/memory-extraction/src/
+    rationale: >
+      Behaviour-preserving move. Only the `crate::llm_provider` paths changed to
+      `intelligence_core::llm_provider`.
+  - kind: modify
+    path: crates/intelligence-core/{Cargo.toml,src/lib.rs}
+    rationale: >
+      The `memory-domain` dependency is **removed**; the crate is port-only
+      (`agent_hook`, `llm_provider`, `structured_log`). The inverted edge is gone.
+  - kind: add
+    path: crates/memory-extraction/src/extraction_service.rs
+    rationale: >
+      `ExtractionService` turns turns into `MemoryProposal`s through the ReAct
+      extractor. `ExtractorConfig::from_env` fails closed (`MODEL_UNAVAILABLE`)
+      on a partial `UKMA_LLM_*` configuration; `redacted()` never prints the key.
+      An empty batch or an empty model answer is `EXTRACTION_FAILED`, never a
+      successful no-op.
+  - kind: modify
+    path: crates/memory-extraction/src/memory_schema.rs
+    rationale: >
+      `MemoryTypeSchema::builtin_types()` adds the seven memory types of §21.1
+      (profile, preferences, entities, events, cases, trajectories,
+      experiences) mapped onto the four storage kinds.
+  - kind: add
+    path: crates/memory-domain/src/extraction.rs
+    rationale: >
+      `ExtractionRecord` / `ProposalRecord` / `ProposalDecision` /
+      `ExtractionState`. An extraction is inert: recording one never touches an
+      item, a decision is final, and an accepted proposal records the item id and
+      head etag so the promotion is auditable.
+  - kind: modify
+    path: crates/memory-domain/src/service.rs
+    rationale: >
+      `store_extraction` (MAPI-34), `extraction_diff` (MAPI-36) and
+      `review_extraction` (MAPI-35). Acceptance goes through the ordinary
+      revision machinery (`MemoryRecord::new` / `MemoryRecord::append`), so
+      promoting onto an existing claim is an *update*, not a duplicate.
+      `memory.diff` is a prediction: it never writes.
+  - kind: modify
+    path: crates/memory-domain/src/{persistence.rs,domain.rs,lib.rs}
+    rationale: >
+      `MemoryError::ExtractionFailed` (code `EXTRACTION_FAILED`) plus the wire
+      types. Persistence now carries `sessions`, `extractions` and
+      `extraction_requests` — S03's sessions were **not** persisted before this
+      slice, which would have lost conversations on restart.
+  - kind: modify
+    path: contracts/api/{operation,error}-registry.yaml
+    rationale: >
+      Three operations (memory 33 -> 36, total 131 -> 134) and the
+      `EXTRACTION_FAILED` error code (37 -> 38).
+  - kind: add
+    path: contracts/schema/v1/memory.{extract,review_extraction,diff}.*.schema.json, contracts/fixtures/v1/memory.{extract,review_extraction,diff}/
+    rationale: >
+      Request/response schemas plus valid and negative fixtures. The wire types
+      gained `#[serde(deny_unknown_fields)]` and a typed payload map so the
+      negative fixtures fail for structural reasons, not by convention.
+  - kind: add
+    path: contracts/events/memory.extraction.{proposed,reviewed}/
+    rationale: "Payload schemas plus registry entries (events 36 -> 38)."
+  - kind: modify
+    path: crates/ukma-mcp/src/{handlers.rs,manifest.rs}, tools/wire-schema/src/main.rs
+    rationale: "Three handler bindings, wire-table entries, domain count 125 -> 128."
+  - kind: modify
+    path: crates/ukma-composition/{Cargo.toml,src/lib.rs}
+    rationale: >
+      Composition root gains `extraction_service_from_env`, which fails closed
+      without configuration and without the `openai` feature rather than
+      substituting a fake provider.
+
+contract:
+  operations_added:
+    - memory.extract
+    - memory.review_extraction
+    - memory.diff
+  scopes_added: []
+  errors_added: [EXTRACTION_FAILED]
+  events_added: [memory.extraction.proposed, memory.extraction.reviewed]
+  registry_counts:
+    before: {memory: 33, total: 131, domain: 125, errors: 37, events: 36}
+    after: {memory: 36, total: 134, domain: 128, errors: 38, events: 38}
+
+tests:
+  positive:
+    - MC-EXTRACT-01  # recording an extraction changes no memory
+    - MC-EXTRACT-02  # accepting creates the claim
+    - MC-EXTRACT-04  # a second extraction of the same claim updates it
+    - MC-EXTRACT-06  # the diff predicts create / update / noop without writing
+  negative:
+    - MC-EXTRACT-03  # a second decision is LINK_STATE_CONFLICT
+    - MC-EXTRACT-05  # rejecting leaves memory untouched
+    - MC-EXTRACT-09  # 65 proposals is RESOURCE_LIMIT
+    - MC-EXTRACT-10  # confidence outside [0,1] is INVALID_ARGUMENT
+    - MC-EXTRACT-11  # an unknown kind is INVALID_ARGUMENT
+  authorization:
+    - MC-EXTRACT-07  # a foreign tenant sees NOT_FOUND
+    - MC-EXTRACT-08  # review without memory:write is FORBIDDEN
+  version:
+    - MC-CONTRACT-03 # registry 134 / contract-check 10096 / 0 failed
+  failure:
+    - MC-EXTRACT-12  # no model configuration is MODEL_UNAVAILABLE (fail-closed)
+    - MC-EXTRACT-13  # an empty batch or empty answer is EXTRACTION_FAILED
+    - MC-EXTRACT-14  # a low-confidence extraction is dropped
+    - MC-EXTRACT-15  # the rendered config never contains the API key
+
+gates:
+  fmt: pass
+  clippy: pass
+  wire_schema_check: pass
+  contract_check: "10096 passed / 0 failed"
+  workspace_tests: "123 targets, 1354 passed, 2 known pre-existing failures (release_evidence SBOM signature)"
+
+remaining:
+  - id: M9-S04-T7
+    task: "Emit memory.extraction.* events through the outbox"
+    detail: >
+      The two events are registered (closed set) and named on the operations, but
+      the domain does not publish them yet: publishing needs the durable outbox
+      drain that M9-S05 builds. Registering without emitting is recorded here so
+      the gap is visible rather than implied.
+  - id: M9-S04-T8
+    task: "Archive turn bodies as an artifact before scrubbing"
+    detail: >
+      Carried from M9-S03-T6. `SessionRecord::scrub_archived` exists and is
+      tested as a separate step; wiring it to the artifact writer belongs with
+      the worker, which owns durable side effects.
+  - id: M9-S04-T9
+    task: "Enable the `openai` feature in the shipped binaries"
+    detail: >
+      `extraction_service_from_env` fails closed without it. Turning it on adds
+      `ureq` to the shipped dependency tree, so it is a packaging decision for
+      M9-S05 (the worker is the process that actually extracts).
+
+evidence:
+  - docs/memory-completeness/evidence/s04/extraction-domain-tests.txt
+  - docs/memory-completeness/evidence/s04/extraction-service-tests.txt
+  - docs/memory-completeness/evidence/s04/extraction-e2e-tests.txt
+  - docs/memory-completeness/evidence/s04/wire-schema-check.txt
+  - docs/memory-completeness/evidence/s04/clippy.txt
+  - docs/memory-completeness/evidence/s04/fmt.txt
+  - docs/memory-completeness/evidence/s04-workspace-tests.txt
+  - docs/memory-completeness/evidence/contract/contract-check.txt
+
+review:
+  owner: ""
+  status: pending

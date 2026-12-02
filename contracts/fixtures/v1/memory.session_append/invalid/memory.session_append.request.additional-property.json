@@ -1,0 +1,22 @@
+{
+  "api_version": "1",
+  "operation": "ukma.memory.session_append.v1",
+  "context": {
+    "request_id": "x",
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "session_id": "s1",
+    "role": "user",
+    "text": "hello",
+    "index": null
+  },
+  "unexpected": true
+}

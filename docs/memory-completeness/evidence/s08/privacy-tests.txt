@@ -1,0 +1,15 @@
+﻿test never_mask_keeps_an_allowed_value_verbatim ... ok
+test tests::a_short_value_is_never_masked ... ok
+test tests::a_provider_key_is_detected ... ok
+test tests::a_card_number_is_detected_by_its_checksum ... ok
+test tests::a_rewrite_keeps_history ... ok
+test tests::a_category_conflict_is_refused ... ok
+test tests::an_unresolved_placeholder_is_preserved_and_reported ... ok
+test tests::a_catalog_survives_serialisation ... ok
+test tests::an_email_is_masked_and_restored ... ok
+test tests::the_same_value_produces_the_same_placeholder ... ok
+test broken_custom_rule_reports_the_config_error ... ok
+test tests::forgetting_an_entry_leaves_the_placeholder_unresolved ... ok
+test custom_rule_reports_a_company_identifier ... ok
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

@@ -35,6 +35,14 @@ pub use static_model::{
     resolve_static_model_dir, Model2VecEmbedder, StaticConfig, StaticModel,
     DEFAULT_STATIC_MODEL_NAME,
 };
+#[cfg(feature = "openai")]
+mod openai_provider;
+#[cfg(feature = "openai")]
+pub use openai_provider::OpenAiProvider;
+#[cfg(feature = "vector-space")]
+mod vector_space;
+#[cfg(feature = "vector-space")]
+pub use vector_space::{Kind, ReembedJob, VectorSpaceManager};
 
 /// Embedding/reranker failure.
 #[derive(Debug, Clone, PartialEq, Eq)]

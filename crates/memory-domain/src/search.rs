@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use embedding_engine::EmbeddingPort;
-use retrieval_engine::{Bm25Index, Fused, LangMatch};
+use retrieval_engine::{Bm25Index, LangMatch};
 
 use crate::domain::{DetailLevel, MemoryError, MemoryKind, MemoryQuery, Result};
 use crate::time::format_rfc3339;
@@ -255,12 +255,25 @@ fn passes_filter(
     true
 }
 
-/// Run the query over the candidate documents.
-pub fn search(
+/// Pre-ranked channel results handed to [`rerank_and_fuse`].
+///
+/// Candidate generation happens in [`crate::index::MemoryIndex`] so a query
+/// costs O(matches); this type is the seam between generation and scoring.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Channels {
+    /// Lexical channel: `(id, bm25 score)` best first.
+    pub lexical: Vec<(String, f64)>,
+    /// Vector channel: `(id, similarity)` best first.
+    pub vector: Vec<(String, f64)>,
+    /// What each channel actually did.
+    pub report: ChannelReport,
+}
+
+/// Fuse pre-ranked channels (RRF) and apply the memory final score (`?24.2`).
+pub fn rerank_and_fuse(
     query: &MemoryQuery,
     documents: &[SearchDocument],
-    embedder: Option<&dyn EmbeddingPort>,
-    profile_id: &str,
+    channels: Channels,
     now: i64,
 ) -> Result<SearchOutcome> {
     validate_query(query)?;
@@ -285,107 +298,48 @@ pub fn search(
             ),
         });
     }
+    let mut report = channels.report.clone();
+    let allowed: std::collections::BTreeSet<&str> = filtered
+        .iter()
+        .map(|document| document.id.as_str())
+        .collect();
+
+    let mut ranked_channels: Vec<(String, Vec<String>)> = Vec::new();
+    let lexical_ids: Vec<String> = channels
+        .lexical
+        .iter()
+        .map(|(id, _)| id.clone())
+        .filter(|id| allowed.contains(id.as_str()))
+        .collect();
+    if !lexical_ids.is_empty() || report.executed.contains(&"lexical") {
+        ranked_channels.push(("lexical".to_string(), lexical_ids));
+    }
+    let vector_ids: Vec<String> = channels
+        .vector
+        .iter()
+        .map(|(id, _)| id.clone())
+        .filter(|id| allowed.contains(id.as_str()))
+        .collect();
+    if !vector_ids.is_empty() {
+        ranked_channels.push(("vector".to_string(), vector_ids));
+    }
+    if report.executed.is_empty() {
+        report.executed.push("lexical");
+    }
+
     if filtered.is_empty() {
         return Ok(SearchOutcome {
             hits: Vec::new(),
-            report: ChannelReport {
-                executed: vec!["lexical"],
-                skipped: Vec::new(),
-                defaults: Vec::new(),
-            },
+            report,
             omitted_for_budget: 0,
         });
     }
 
-    let mut report = ChannelReport::default();
-    let query_tokens = tokenize(&query.query);
-
-    // Channel 1: BM25 over the filtered corpus.
-    let corpus: Vec<Vec<String>> = filtered
-        .iter()
-        .map(|document| tokenize(&document.text))
-        .collect();
-    let index = Bm25Index::build(&corpus);
-    let lexical_ranked =
-        index
-            .rank(&query_tokens)
-            .map_err(|detail| MemoryError::InvalidArgument {
-                field: "query".to_string(),
-                reason: detail,
-            })?;
-    let lexical_ids: Vec<String> = lexical_ranked
-        .iter()
-        .filter(|(_, score)| *score > 0.0)
-        .map(|(position, _)| filtered[*position].id.clone())
-        .collect();
-    report.executed.push("lexical");
-
-    // Channel 2: vector similarity, only when a model profile is available.
-    let mut vector_ids: Vec<String> = Vec::new();
-    match embedder {
-        None => report.skipped.push((
-            "vector",
-            "no embedding port configured; lexical channel is authoritative".to_string(),
-        )),
-        Some(port) => {
-            let texts: Vec<String> = filtered
-                .iter()
-                .map(|document| document.text.clone())
-                .collect();
-            match port.embed(profile_id, &texts) {
-                Ok(vectors) => {
-                    let query_text = vec![query.query.clone()];
-                    match port.embed(profile_id, &query_text) {
-                        Ok(query_vectors) if query_vectors.len() == 1 => {
-                            let query_vector = &query_vectors[0];
-                            let mut scored: Vec<(usize, f64)> = Vec::new();
-                            for (position, vector) in vectors.iter().enumerate() {
-                                match retrieval_engine::cosine(query_vector, vector) {
-                                    Ok(score) => scored.push((position, score)),
-                                    Err(_) => {
-                                        report.skipped.push((
-                                            "vector",
-                                            "embedding dimensions disagree with the query".into(),
-                                        ));
-                                        break;
-                                    }
-                                }
-                            }
-                            scored.sort_by(|left, right| {
-                                right
-                                    .1
-                                    .partial_cmp(&left.1)
-                                    .unwrap_or(std::cmp::Ordering::Equal)
-                                    .then_with(|| left.0.cmp(&right.0))
-                            });
-                            vector_ids = scored
-                                .into_iter()
-                                .filter(|(_, score)| *score > 0.0)
-                                .map(|(position, _)| filtered[position].id.clone())
-                                .collect();
-                            report.executed.push("vector");
-                        }
-                        Ok(_) => report.skipped.push((
-                            "vector",
-                            "embedding port returned an unexpected number of query vectors".into(),
-                        )),
-                        Err(error) => report
-                            .skipped
-                            .push(("vector", format!("MODEL_UNAVAILABLE: {error}"))),
-                    }
-                }
-                Err(error) => report
-                    .skipped
-                    .push(("vector", format!("MODEL_UNAVAILABLE: {error}"))),
-            }
-        }
-    }
-
-    let mut channels: Vec<(String, Vec<String>)> = vec![("lexical".to_string(), lexical_ids)];
-    if !vector_ids.is_empty() {
-        channels.push(("vector".to_string(), vector_ids));
-    }
-    let fused: Vec<Fused> = retrieval_engine::rrf(&channels);
+    let fused = if ranked_channels.is_empty() {
+        Vec::new()
+    } else {
+        retrieval_engine::rrf(&ranked_channels)
+    };
 
     report.defaults.push((
         "novelty_bonus",
@@ -405,12 +359,9 @@ pub fn search(
 
     let mut ranked: Vec<RankedHit> = Vec::new();
     for hit in fused {
-        let document = filtered
-            .iter()
-            .find(|document| document.id == hit.id)
-            .ok_or_else(|| MemoryError::NotFound {
-                resource: format!("search result {}", hit.id),
-            })?;
+        let Some(document) = filtered.iter().find(|document| document.id == hit.id) else {
+            continue;
+        };
         let recency =
             retrieval_engine::recency(now.saturating_sub(document.created_at) as f64 / 86_400.0);
         let score = retrieval_engine::final_score(
@@ -439,10 +390,12 @@ pub fn search(
             .then_with(|| left.id.cmp(&right.id))
     });
 
-    // Progressive detail: trim to the request's result and token ceilings.
     let token_ceiling = query.max_tokens.min(MAX_RESPONSE_TOKENS);
     let detail_multiplier = match query.detail {
         DetailLevel::Title => 1,
+        // L0/L1 are smaller than the summary they stand in for (ADR-067).
+        DetailLevel::Abstract => 1,
+        DetailLevel::Overview => 2,
         DetailLevel::Facts => 2,
         DetailLevel::Summary => 4,
         DetailLevel::Full => 1,
@@ -451,13 +404,12 @@ pub fn search(
     let mut kept = Vec::new();
     let mut omitted = 0usize;
     for hit in ranked {
-        let document = filtered
-            .iter()
-            .find(|document| document.id == hit.id)
-            .ok_or_else(|| MemoryError::NotFound {
-                resource: format!("search result {}", hit.id),
-            })?;
+        let Some(document) = filtered.iter().find(|document| document.id == hit.id) else {
+            continue;
+        };
         let cost = match query.detail {
+            DetailLevel::Abstract => document.token_count.min(80),
+            DetailLevel::Overview => document.token_count.min(400),
             DetailLevel::Full => document.token_count,
             _ => (document.token_count / detail_multiplier).max(1),
         };
@@ -482,6 +434,103 @@ pub fn search(
         report,
         omitted_for_budget: omitted,
     })
+}
+
+/// Score a corpus directly (legacy path used by tests and by callers that hold
+/// no index). Production search goes through
+/// [`crate::index::MemoryIndex`] + [`rerank_and_fuse`].
+pub fn search(
+    query: &MemoryQuery,
+    documents: &[SearchDocument],
+    embedder: Option<&dyn EmbeddingPort>,
+    profile_id: &str,
+    now: i64,
+) -> Result<SearchOutcome> {
+    let channels = score_corpus(query, documents, embedder, profile_id);
+    rerank_and_fuse(query, documents, channels, now)
+}
+
+/// Build [`Channels`] by scoring the whole corpus (legacy, O(N) path).
+///
+/// Used by tests and by callers that hold no index. Production search uses
+/// [`crate::index::MemoryIndex`] for candidate generation instead.
+pub fn score_corpus(
+    query: &MemoryQuery,
+    documents: &[SearchDocument],
+    embedder: Option<&dyn EmbeddingPort>,
+    profile_id: &str,
+) -> Channels {
+    let query_tokens = tokenize(&query.query);
+    let corpus: Vec<Vec<String>> = documents
+        .iter()
+        .map(|document| tokenize(&document.text))
+        .collect();
+    let index = Bm25Index::build(&corpus);
+    let mut out = Channels::default();
+    out.report.executed.push("lexical");
+    if let Ok(ranked) = index.rank(&query_tokens) {
+        out.lexical = ranked
+            .iter()
+            .filter(|(_, score)| *score > 0.0)
+            .map(|(position, score)| (documents[*position].id.clone(), *score))
+            .collect();
+    }
+
+    match embedder {
+        None => out.report.skipped.push((
+            "vector",
+            "no embedding port configured; lexical channel is authoritative".to_string(),
+        )),
+        Some(port) => {
+            let texts: Vec<String> = documents.iter().map(|d| d.text.clone()).collect();
+            match port.embed(profile_id, &texts) {
+                Ok(vectors) => match port.embed(profile_id, std::slice::from_ref(&query.query)) {
+                    Ok(query_vectors) if query_vectors.len() == 1 => {
+                        let query_vector = &query_vectors[0];
+                        let mut scored: Vec<(usize, f64)> = Vec::new();
+                        for (position, vector) in vectors.iter().enumerate() {
+                            match retrieval_engine::cosine(query_vector, vector) {
+                                Ok(score) => scored.push((position, score)),
+                                Err(_) => {
+                                    out.report.skipped.push((
+                                        "vector",
+                                        "embedding dimensions disagree with the query".into(),
+                                    ));
+                                    break;
+                                }
+                            }
+                        }
+                        scored.sort_by(|left, right| {
+                            right
+                                .1
+                                .partial_cmp(&left.1)
+                                .unwrap_or(std::cmp::Ordering::Equal)
+                                .then_with(|| left.0.cmp(&right.0))
+                        });
+                        out.vector = scored
+                            .into_iter()
+                            .filter(|(_, score)| *score > 0.0)
+                            .map(|(position, score)| (documents[position].id.clone(), score))
+                            .collect();
+                        out.report.executed.push("vector");
+                    }
+                    Ok(_) => out.report.skipped.push((
+                        "vector",
+                        "embedding port returned an unexpected number of query vectors".into(),
+                    )),
+                    Err(error) => out
+                        .report
+                        .skipped
+                        .push(("vector", format!("MODEL_UNAVAILABLE: {error}"))),
+                },
+                Err(error) => out
+                    .report
+                    .skipped
+                    .push(("vector", format!("MODEL_UNAVAILABLE: {error}"))),
+            }
+        }
+    }
+    out
 }
 
 /// Human-readable instant used in reports.
@@ -519,6 +568,8 @@ mod tests {
             max_results: 10,
             detail: DetailLevel::Full,
             max_tokens: 10_000,
+            rerank: None,
+            namespaces: Vec::new(),
         }
     }
 

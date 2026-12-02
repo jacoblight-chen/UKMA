@@ -6,6 +6,7 @@
 use crate::domain::{
     Evidence, MemoryError, MemoryPatch, ReconsolidationWindow, Result, WindowState,
 };
+use serde::{Deserialize, Serialize};
 
 /// Default labile window in hours (§23.4, §29.2 `window=4h`).
 pub const DEFAULT_WINDOW_HOURS: f64 = 4.0;
@@ -17,7 +18,7 @@ pub const MAX_WINDOW_HOURS: f64 = 12.0;
 pub const STRENGTH_DECAY: f64 = 0.8;
 
 /// One immutable revision of a memory record.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MemoryRevision {
     /// Monotonic revision number, starting at 1.
     pub revision: u64,
@@ -40,7 +41,7 @@ pub struct MemoryRevision {
 }
 
 /// A record addressable by revision with a logical head pointer.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MemoryRecord {
     /// Memory id.
     pub id: String,
@@ -193,7 +194,7 @@ fn revision_etag(id: &str, revision: u64, summary: &str, content: &str) -> Strin
 }
 
 /// An open reconsolidation window.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Window {
     /// Window id.
     pub window_id: String,

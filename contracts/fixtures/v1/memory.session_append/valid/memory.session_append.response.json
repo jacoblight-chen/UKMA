@@ -1,0 +1,15 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "session_id": "s1",
+    "index": 0,
+    "etag": "s1:1",
+    "appended": true
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

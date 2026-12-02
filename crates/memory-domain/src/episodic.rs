@@ -6,9 +6,10 @@
 
 use crate::domain::{EpisodeOutcome, EpisodeState, EpisodeType, MemoryError, Result, Trust};
 use crate::fsrs::{self, FsrsState, RetentionGate};
+use serde::{Deserialize, Serialize};
 
 /// One episodic memory record (§21.3).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Episode {
     /// Memory id.
     pub id: String,

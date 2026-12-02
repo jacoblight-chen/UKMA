@@ -1,0 +1,7 @@
+{
+  "api_version": "1",
+  "operation": "ukma.system.storage_status.v1",
+  "input": {
+    "target": "active"
+  }
+}

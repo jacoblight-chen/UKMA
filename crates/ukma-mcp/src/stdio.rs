@@ -612,10 +612,14 @@ mod tests {
 
     #[test]
     fn the_memory_profile_exposes_memory_and_document_tools() {
+        let memory = crate::manifest::tools()
+            .iter()
+            .filter(|tool| tool.domain == "memory" || tool.domain == "document")
+            .count();
         assert_eq!(
             list_len(crate::manifest::ToolProfile::Memory),
-            45,
-            "memory exposes all 28 memory + 17 document tools"
+            memory,
+            "the memory profile exposes every memory and document tool"
         );
     }
 

@@ -1,4 +1,4 @@
-spec_version: 1.2.3
+spec_version: 1.3.0
 api_major: 1
 source: docs/UKMA_v1.2.3_Full_Spec.md §31.5 (envelope) + §40.6 (registry fields)
 closure: closed
@@ -588,3 +588,35 @@ events:
   produced_by:
   - code.index_files
   family: code.index.*
+- event_type: memory.extraction.proposed
+  event_version: '1'
+  aggregate_kind: memory_extraction
+  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.extraction.proposed.payload.schema.json
+  payload_schema_path: contracts/events/memory.extraction.proposed/memory.extraction.proposed.payload.schema.json
+  required_scopes:
+  - memory:write
+  producer: MemoryService
+  consumers: *id004
+  ordering_key: extraction_id
+  dedup_key: operation_id
+  privacy_class: confidential
+  retention_policy: P5Y
+  produced_by:
+  - memory.extract
+  family: memory.extraction.*
+- event_type: memory.extraction.reviewed
+  event_version: '1'
+  aggregate_kind: memory_extraction
+  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.extraction.reviewed.payload.schema.json
+  payload_schema_path: contracts/events/memory.extraction.reviewed/memory.extraction.reviewed.payload.schema.json
+  required_scopes:
+  - memory:write
+  producer: MemoryService
+  consumers: *id004
+  ordering_key: extraction_id
+  dedup_key: operation_id
+  privacy_class: confidential
+  retention_policy: P5Y
+  produced_by:
+  - memory.review_extraction
+  family: memory.extraction.*

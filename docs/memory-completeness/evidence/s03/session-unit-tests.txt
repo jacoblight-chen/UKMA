@@ -1,0 +1,21 @@
+﻿cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.07s
+位於 線路:5 字元:1
++ cargo test -p memory-domain --lib session:: 2>&1 | Out-File -Encoding ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.07s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running unittests src\lib.rs (target\debug\deps\memory_domain-58a8670c3d53a728.exe)
+
+running 8 tests
+test session::tests::indexes_are_contiguous ... ok
+test session::tests::a_different_payload_at_the_same_index_is_a_conflict ... ok
+test session::tests::delete_is_a_tombstone_and_not_repeatable ... ok
+test session::tests::append_is_idempotent_on_the_same_payload ... ok
+test session::tests::raw_retention_is_opt_in ... ok
+test session::tests::scrubbing_waits_for_the_artifact ... ok
+test session::tests::commit_archives_everything_by_default ... ok
+test session::tests::retention_keeps_the_recent_turns_live ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 134 filtered out; finished in 0.00s
+

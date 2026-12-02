@@ -923,6 +923,8 @@ fn facts_are_not_silently_indexed_into_cross_document_search() {
                     max_results: 10,
                     detail: DetailLevel::Title,
                     max_tokens: 100,
+                    rerank: None,
+                    namespaces: Vec::new(),
                 },
             },
         )

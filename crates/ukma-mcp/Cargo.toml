@@ -12,6 +12,9 @@ onnx = ["embedding-engine/onnx"]
 # Real OSV dependency audit (network). Off by default; the offline manifest is
 # the fallback when off or when the network is unavailable. Enabled by `--online`.
 osv = ["code-intelligence/osv"]
+# Profile-driven persistence (M9-S01). Adds the composition root + adapters to
+# the binary; without it the gateway is in-memory only.
+profiles = ["dep:ukma-composition"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -19,8 +22,14 @@ serde_json = "1"
 sha2 = "0.10"
 storage-ports = { path = "../storage-ports" }
 ukma-contracts = { path = "../ukma-contracts" }
+ukma-worker = { path = "../ukma-worker" }
+ukma-security = { path = "../ukma-security" }
 code-intelligence = { path = "../code-intelligence" }
 embedding-engine = { path = "../embedding-engine" }
 document-intelligence = { path = "../document-intelligence" }
 memory-domain = { path = "../memory-domain" }
 traceability-engine = { path = "../traceability-engine" }
+
+[dependencies.ukma-composition]
+path = "../ukma-composition"
+optional = true

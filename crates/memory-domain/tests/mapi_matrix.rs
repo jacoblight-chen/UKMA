@@ -157,6 +157,8 @@ fn search_query(text: &str) -> MemoryQuery {
         max_results: 10,
         detail: DetailLevel::Title,
         max_tokens: 1_000,
+        rerank: None,
+        namespaces: Vec::new(),
     }
 }
 

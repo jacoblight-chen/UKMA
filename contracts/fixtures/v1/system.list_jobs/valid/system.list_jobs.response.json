@@ -1,0 +1,20 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "jobs": [
+      {
+        "job_id": "job:t:1",
+        "kind": "ttl_sweep",
+        "stage": "pending",
+        "cancellable": true
+      }
+    ],
+    "total": 1
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

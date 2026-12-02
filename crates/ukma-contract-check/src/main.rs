@@ -72,9 +72,9 @@ fn expected_counts() -> BTreeMap<&'static str, usize> {
     BTreeMap::from([
         ("code", 33),
         ("document", 17),
-        ("memory", 28),
+        ("memory", 41),
         ("traceability", 13),
-        ("system", 5),
+        ("system", 20),
         ("pro", 29),
     ])
 }
@@ -394,7 +394,7 @@ fn main() -> ExitCode {
 
     // ---------- DOC-01 / DOC-03: operation catalog ----------
     let expected_total: usize = expected_counts().values().sum();
-    let expected_domain = expected_total - 4; // the four system operations
+    let expected_domain = expected_total - expected_counts()["system"];
     report.check("DOC-01", operations.len() == expected_total, || {
         format!(
             "expected {expected_total} operations ({expected_domain} domain + 4 system), found {}",

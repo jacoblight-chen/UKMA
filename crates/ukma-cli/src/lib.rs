@@ -162,6 +162,18 @@ pub struct Parsed {
     pub profile: Option<String>,
     /// Re-index on change by polling mtimes (`--watch`).
     pub watch: bool,
+    /// `ukma worker --once`: run a single maintenance pass and exit.
+    pub worker_once: bool,
+    /// `ukma worker --loop`: run passes until interrupted.
+    pub worker_loop: bool,
+    /// Seconds between passes in `--loop` mode.
+    pub worker_interval: Option<u64>,
+    /// Database path for the worker's durable queue (`--db`).
+    pub worker_db: Option<String>,
+    /// Lease owner id (`--owner`).
+    pub worker_owner: Option<String>,
+    /// Job kinds to run (`--kind`, repeatable); empty means every runnable kind.
+    pub worker_kinds: Vec<String>,
     /// Skip the persisted snapshot cache and rescan the tree (`--no-cache`).
     pub no_cache: bool,
     /// Enable online OSV dependency lookups (`--online`). A network operation;
@@ -228,6 +240,12 @@ pub fn parse(args: &[String]) -> Result<Parsed, CliError> {
         run_tool: None,
         tool_args: None,
         mcp: false,
+        worker_once: false,
+        worker_loop: false,
+        worker_interval: None,
+        worker_db: None,
+        worker_owner: None,
+        worker_kinds: Vec::new(),
         lsp: false,
         index_cwd: None,
         workspaces: Vec::new(),
@@ -355,6 +373,31 @@ pub fn parse(args: &[String]) -> Result<Parsed, CliError> {
             }
             "--watch" => {
                 parsed.watch = true;
+            }
+            "--once" => {
+                parsed.worker_once = true;
+            }
+            "--loop" => {
+                parsed.worker_loop = true;
+            }
+            "--interval" => {
+                let value = take(args, &mut index, "--interval")?;
+                let seconds: u64 = value.parse().map_err(|_| {
+                    CliError::Usage("--interval must be a whole number of seconds".into())
+                })?;
+                if seconds == 0 {
+                    return Err(CliError::Usage("--interval must be at least 1".into()));
+                }
+                parsed.worker_interval = Some(seconds);
+            }
+            "--db" => {
+                parsed.worker_db = Some(take(args, &mut index, "--db")?);
+            }
+            "--owner" => {
+                parsed.worker_owner = Some(take(args, &mut index, "--owner")?);
+            }
+            "--kind" => {
+                parsed.worker_kinds.push(take(args, &mut index, "--kind")?);
             }
             "--no-cache" => {
                 parsed.no_cache = true;
@@ -684,6 +727,10 @@ pub fn usage() -> String {
         "  ukma manifest                            tool-manifest.json",
         "  ukma call <operation> <json> [options]   dispatch one operation",
         "",
+        "  ukma worker --once [--db <path>] [--kind <kind>]",
+        "                                           run one maintenance pass",
+        "  ukma worker --loop [--interval <secs>]   keep running passes",
+        "",
         "  ukma --run-tool <name> [--tool-args json]  run one tool and exit",
         "  ukma --mcp [--index-cwd <path>]          serve the MCP stdio protocol",
         "  ukma --lsp [--index-cwd <path>]          serve the LSP stdio protocol",
@@ -791,6 +838,7 @@ pub fn run(
         "install" => setup_install(parsed),
         "uninstall" => setup_uninstall(parsed),
         "upgrade" => setup_upgrade(parsed),
+        "worker" => worker(parsed),
         "health" => Ok(rest::health_json()),
         "manifest" => Ok(manifest::manifest_json()),
         "capabilities" => Ok(dispatch(
@@ -1050,6 +1098,181 @@ fn setup_status(parsed: &Parsed) -> Result<String, CliError> {
     Ok(text)
 }
 
+/// The maintenance worker (`ukma worker --once|--loop`).
+///
+/// The queue is durable, so the worker needs a real profile: the `memory`
+/// profile has nothing to recover. It also must not open the same SQLite file
+/// twice, so the domain and the queue share one composed router.
+fn worker(parsed: &Parsed) -> Result<String, CliError> {
+    worker_loop(parsed)
+}
+
+/// The worker loop shared by `ukma worker` and `ukma daemon start --worker`.
+fn worker_loop(parsed: &Parsed) -> Result<String, CliError> {
+    if parsed.worker_once == parsed.worker_loop {
+        return Err(CliError::Usage(
+            "worker needs exactly one of --once or --loop".into(),
+        ));
+    }
+    let config = worker_profile(parsed)?;
+    let composed = ukma_composition::build(&config).map_err(CliError::Setup)?;
+    if composed.profile == "memory" {
+        return Err(CliError::Setup(
+            "the `memory` profile has no durable queue; set UKMA_PROFILE=sqlite \
+             and UKMA_DB_PATH, or pass --db <path>"
+                .into(),
+        ));
+    }
+    let service = std::sync::Arc::new(
+        ukma_composition::memory_service_on(&composed, &config).map_err(CliError::Setup)?,
+    );
+    let owner = parsed
+        .worker_owner
+        .clone()
+        .unwrap_or_else(|| format!("ukma-worker-{}", std::process::id()));
+    let store = ukma_worker::JobStore::new(
+        ukma_composition::scope_of(&config),
+        std::sync::Arc::clone(composed.router.metadata()),
+    );
+    let worker = ukma_worker::Worker::new(
+        owner.clone(),
+        store,
+        ukma_worker::Maintenance::new(service),
+        Box::new(|| now_seconds() as i64),
+    );
+    let recovered = worker.recover().map_err(|error| CliError::Api {
+        code: error.code().to_string(),
+        message: error.to_string(),
+    })?;
+
+    // Which kinds to run: the ones the operator named, or every kind this build
+    // can actually execute. A named kind with no algorithm is reported, not
+    // silently skipped.
+    let wanted: Vec<memory_domain::jobs::JobKind> = if parsed.worker_kinds.is_empty() {
+        memory_domain::jobs::JobKind::ALL
+            .into_iter()
+            .filter(|kind| ukma_worker::Maintenance::available(*kind))
+            .collect()
+    } else {
+        let mut kinds = Vec::new();
+        for token in &parsed.worker_kinds {
+            let kind = memory_domain::jobs::JobKind::parse(token)
+                .ok_or_else(|| CliError::Usage(format!("unknown job kind `{token}`")))?;
+            kinds.push(kind);
+        }
+        kinds
+    };
+    let unavailable: Vec<&str> = memory_domain::jobs::JobKind::ALL
+        .into_iter()
+        .filter(|kind| !ukma_worker::Maintenance::available(*kind))
+        .map(|kind| kind.as_str())
+        .collect();
+
+    let tenant = config.tenant_id.clone();
+    // One job per kind per *time bucket*, not per process pass: a restarted
+    // worker must not re-run a bucket it already served, and a long-running one
+    // must not stop because a counter reset.
+    let seed = |bucket: u64| -> Result<usize, CliError> {
+        let mut submitted = 0usize;
+        for kind in &wanted {
+            worker
+                .submit(
+                    &tenant,
+                    *kind,
+                    &format!("periodic:{}:{bucket}", kind.as_str()),
+                )
+                .map_err(|error| CliError::Api {
+                    code: error.code().to_string(),
+                    message: error.to_string(),
+                })?;
+            submitted += 1;
+        }
+        Ok(submitted)
+    };
+
+    let interval = parsed.worker_interval.unwrap_or(30);
+    let mut pass = 0u64;
+    let mut lines: Vec<String> = Vec::new();
+    loop {
+        pass += 1;
+        let bucket = now_seconds() / interval;
+        let submitted = seed(bucket)?;
+        let report = worker.run_once().map_err(|error| CliError::Api {
+            code: error.code().to_string(),
+            message: error.to_string(),
+        })?;
+        lines.push(
+            serde_json::json!({
+                "pass": pass,
+                "bucket": bucket,
+                "owner": owner,
+                "profile": composed.profile,
+                "recovered": recovered,
+                "submitted": submitted,
+                "unavailable_kinds": unavailable,
+                "completed": report.completed,
+                "retried": report.retried,
+                "dead_lettered": report.dead_lettered,
+                "busy": report.busy,
+                "jobs": report.jobs,
+                "failures": report.failures,
+            })
+            .to_string(),
+        );
+        if parsed.worker_once {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_secs(interval));
+    }
+    Ok(lines.join("\n"))
+}
+
+/// Run the worker in the background of another process (the daemon, the HTTP
+/// server).
+///
+/// The thread owns the queue; a start-up failure is reported once and the thread
+/// exits, so a misconfigured worker never looks like a running one.
+fn spawn_worker_thread(parsed: &Parsed) -> Result<(), CliError> {
+    let owned = parsed.clone();
+    std::thread::Builder::new()
+        .name("ukma-worker".to_string())
+        .spawn(move || {
+            if let Err(error) = worker_loop(&owned) {
+                eprintln!("ukma: worker stopped: {error}");
+            }
+        })
+        .map(|_| ())
+        .map_err(|error| CliError::Setup(format!("cannot start the worker thread: {error}")))
+}
+
+/// Seconds since the Unix epoch, or 0 when the clock is before it.
+fn now_seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or(0)
+}
+
+/// The profile the worker runs against: `--db <path>` wins over the environment.
+fn worker_profile(parsed: &Parsed) -> Result<ukma_composition::AdapterProfileConfig, CliError> {
+    if let Some(path) = &parsed.worker_db {
+        return Ok(ukma_composition::AdapterProfileConfig {
+            kind: ukma_composition::AdapterProfileKind::Sqlite { path: path.clone() },
+            tenant_id: parsed.options.tenant_id.clone(),
+            project_id: parsed.options.project_id.clone(),
+        });
+    }
+    match ukma_composition::profile_from_env() {
+        Ok(Some(config)) => Ok(config),
+        Ok(None) => Ok(ukma_composition::AdapterProfileConfig {
+            kind: ukma_composition::AdapterProfileKind::Memory,
+            tenant_id: parsed.options.tenant_id.clone(),
+            project_id: parsed.options.project_id.clone(),
+        }),
+        Err(error) => Err(CliError::Setup(error)),
+    }
+}
+
 /// The shared per-project daemon (`ukma daemon start|stop|status`, plus the
 /// internal `serve` the starter spawns).
 fn setup_daemon(parsed: &Parsed) -> Result<String, CliError> {
@@ -1068,6 +1291,11 @@ fn setup_daemon(parsed: &Parsed) -> Result<String, CliError> {
         setup::project::effective_options(&root, &parsed.index_options()).map_err(setup_error)?;
     match verb.as_str() {
         "serve" => {
+            // `ukma daemon start --worker` runs the maintenance worker next to
+            // the index daemon: same process, same profile, one place to watch.
+            if parsed.worker_loop {
+                spawn_worker_thread(parsed)?;
+            }
             // Blocks until shutdown idles out; the starter owns the handle file.
             let code = setup::daemon::serve(&root, options, setup::daemon::idle_timeout())
                 .map_err(setup_error)?;
@@ -1078,7 +1306,15 @@ fn setup_daemon(parsed: &Parsed) -> Result<String, CliError> {
             }
         }
         "start" => {
-            let handle = setup::daemon::start(&root, &options).map_err(setup_error)?;
+            let executable = std::env::current_exe()
+                .map_err(|error| CliError::Setup(format!("locate the binary: {error}")))?;
+            let handle = setup::daemon::start_with_options(
+                &executable,
+                &root,
+                &options,
+                parsed.worker_loop,
+            )
+            .map_err(setup_error)?;
             Ok(format!(
                 "project   {}\ndaemon    running (pid {}, port {})\nhandle    {}\nnext: `ukma --mcp` in this project now delegates tool calls to it.",
                 root.display(),

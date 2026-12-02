@@ -5,6 +5,7 @@
 //! the confidence gate agree, and no contradiction is unresolved. Two documents
 //! citing each other, or one agent repeating a sentence, count as one group.
 
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 use crate::domain::{Evidence, MemoryError, Result, VerificationState};
@@ -19,7 +20,7 @@ pub const THETA_ALIGN: f64 = 0.85;
 pub const THETA_CROSS: f64 = 0.75;
 
 /// One authorised translation of a claim (§25.4).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Translation {
     /// BCP-47 target language.
     pub language: String,
@@ -30,7 +31,7 @@ pub struct Translation {
 }
 
 /// One semantic claim (§21.4).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SemanticFact {
     /// Fact id.
     pub id: String,

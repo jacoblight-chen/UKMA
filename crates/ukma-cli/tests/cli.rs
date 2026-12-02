@@ -23,33 +23,129 @@ fn output(line: &str) -> String {
 #[test]
 fn health_and_capabilities_are_reported() {
     let health = output("health");
-    assert!(health.contains("\"spec_version\":\"1.2.3\""));
+    assert!(health.contains("\"spec_version\":\"1.3.0\""));
     assert!(health.contains(&format!("\"operations\":{}", OPERATIONS.len())));
 
     let capabilities = output("capabilities");
-    assert!(capabilities.contains("\"domain_operations\": 120"));
-    assert!(capabilities.contains("\"system_operations\": 5"));
+    let domain_operations = OPERATIONS
+        .iter()
+        .filter(|spec| !spec.operation_id.starts_with("system."))
+        .count();
+    assert!(
+        capabilities.contains(&format!("\"domain_operations\": {domain_operations}")),
+        "{capabilities}"
+    );
+    let system_operations = OPERATIONS
+        .iter()
+        .filter(|spec| spec.operation_id.starts_with("system."))
+        .count();
+    assert!(
+        capabilities.contains(&format!("\"system_operations\": {system_operations}")),
+        "{capabilities}"
+    );
 }
 
 #[test]
 fn tools_list_every_tool_and_can_be_filtered() {
     let all = output("tools");
     let total_line = all.lines().last().expect("total line");
-    assert!(total_line.starts_with("total=125"), "{total_line}");
-    assert!(total_line.contains("code=33"));
-    assert!(total_line.contains("document=17"));
-    assert!(total_line.contains("memory=28"));
-    assert!(total_line.contains("pro=29"));
-    assert!(total_line.contains("traceability=13"));
-    assert!(total_line.contains("system=5"));
+    let count = |domain: &str| {
+        OPERATIONS
+            .iter()
+            .filter(|spec| spec.operation_id.split('.').next() == Some(domain))
+            .count()
+    };
+    assert!(
+        total_line.starts_with(&format!("total={}", OPERATIONS.len())),
+        "{total_line}"
+    );
+    for domain in [
+        "code",
+        "document",
+        "memory",
+        "pro",
+        "traceability",
+        "system",
+    ] {
+        assert!(
+            total_line.contains(&format!("{domain}={}", count(domain))),
+            "{total_line}"
+        );
+    }
     for spec in OPERATIONS {
         assert!(all.contains(spec.mcp_tool), "{} missing", spec.mcp_tool);
     }
 
     let memory = output("tools --domain memory");
-    assert!(memory.lines().count() <= 29);
+    // One line per tool, plus the trailing `total=` summary.
+    assert_eq!(
+        memory.lines().count(),
+        count("memory") + 1,
+        "the domain filter returns exactly the memory tools"
+    );
     assert!(memory.contains("ukma_memory_search_v1"));
     assert!(!memory.contains("ukma_code_get_symbol_v1"));
+}
+
+/// The worker needs a real profile: the `memory` profile has no durable queue,
+/// so this test runs against a throwaway SQLite file.
+fn worker_db(label: &str) -> String {
+    let dir = std::env::temp_dir().join(format!("ukma-cli-worker-{}-{label}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    dir.join("queue.sqlite").to_string_lossy().into_owned()
+}
+
+#[test]
+fn the_worker_runs_one_pass_and_reports_the_gaps() {
+    let db = worker_db("pass");
+    let _ = std::fs::remove_file(&db);
+    let parsed = parse(&format!("worker --once --db {db}"));
+    let output = run(&default_gateway(), &parsed, None).expect("pass runs");
+    let report: serde_json::Value = serde_json::from_str(&output).expect("report is JSON");
+    assert_eq!(report["profile"], "sqlite");
+    assert_eq!(
+        report["completed"], 7,
+        "the seven runnable kinds run: {report}"
+    );
+    assert_eq!(report["retried"], 0);
+    let unavailable = report["unavailable_kinds"]
+        .as_array()
+        .expect("unavailable list");
+    assert_eq!(
+        unavailable.len(),
+        2,
+        "the two kinds needing a missing port are named: {report}"
+    );
+
+    // A second pass in the same time bucket must not re-run the same jobs.
+    let again = run(
+        &default_gateway(),
+        &parse(&format!("worker --once --db {db}")),
+        None,
+    )
+    .expect("second pass");
+    let second: serde_json::Value = serde_json::from_str(&again).expect("report is JSON");
+    assert_eq!(second["recovered"], 7, "the queue is durable: {second}");
+    assert_eq!(second["completed"], 0, "same bucket, nothing new: {second}");
+}
+
+#[test]
+fn the_worker_needs_exactly_one_mode_and_a_durable_profile() {
+    let gateway = default_gateway();
+    let neither = run(&gateway, &parse("worker"), None).expect_err("no mode");
+    assert!(
+        matches!(neither, ukma_cli::CliError::Usage(_)),
+        "{neither:?}"
+    );
+
+    let both = run(&gateway, &parse("worker --once --loop"), None).expect_err("two modes");
+    assert!(matches!(both, ukma_cli::CliError::Usage(_)), "{both:?}");
+
+    // The in-memory profile has no durable queue, so it is refused rather than
+    // silently doing nothing.
+    std::env::remove_var("UKMA_PROFILE");
+    let memory = run(&gateway, &parse("worker --once"), None).expect_err("no profile");
+    assert!(matches!(memory, ukma_cli::CliError::Setup(_)), "{memory:?}");
 }
 
 #[test]

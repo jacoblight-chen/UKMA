@@ -36,6 +36,20 @@
           "type": "string"
         },
         {
+          "description": "L0: a single line (ADR-067).",
+          "enum": [
+            "abstract"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "L1: a bounded overview paragraph (ADR-067).",
+          "enum": [
+            "overview"
+          ],
+          "type": "string"
+        },
+        {
           "description": "Key facts only.",
           "enum": [
             "facts"
@@ -150,9 +164,25 @@
             "null"
           ]
         },
+        "namespaces": {
+          "default": [],
+          "description": "Restrict the search to these `ukma://` namespaces (ADR-067).\n\nAn empty list means \"the caller's own namespace\". Entries are `tenant/project` or `tenant` prefixes.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "query": {
           "description": "Free-text query.",
           "type": "string"
+        },
+        "rerank": {
+          "default": null,
+          "description": "Rerank policy (ADR-071): `auto` (default) or `off`.\n\n`off` skips the vector channel, so a caller that only wants lexical matching does not pay for a query embedding.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

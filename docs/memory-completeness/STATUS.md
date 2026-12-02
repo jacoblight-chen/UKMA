@@ -1,0 +1,164 @@
+# Phase 9 status: M9-S00 through M9-S08 complete
+
+**Last updated:** 2026-12-02
+**Plan:** `docs/PHASE9_MEMORY_COMPLETENESS_PLAN.md` · **Tracker:** `docs/memory-completeness/plan.yaml`
+
+## Slice status
+
+| Slice | Title | Status | Evidence |
+|---|---|---|---|
+| M9-S00 | Baseline adjudication + registry skeleton | **verified** | `ledger/mc-s00.yaml`, `evidence/s00/` |
+| M9-S01 | Persistence runtime wiring | **done** | `ledger/mc-s01.yaml`, `evidence/s01/` |
+| M9-S02 | Retrieval v2 | **implemented** | `ledger/mc-s02.yaml`, `evidence/s02/` |
+| M9-S03 | Session sub-domain | **implemented** | `ledger/mc-s03.yaml`, `evidence/s03/` |
+| M9-S04 | Extraction activation | **implemented** | `ledger/mc-s04.yaml`, `evidence/s04/` |
+| M9-S05 | Worker + durable job queue | **implemented** | `ledger/mc-s05.yaml`, `evidence/s05/` |
+| M9-S06 | Progressive disclosure + `ukma://` | **implemented** | `ledger/mc-s06.yaml`, `evidence/s06/` |
+| M9-S07 | Identity / ACL | **implemented** | `ledger/mc-s07.yaml`, `evidence/s07/` |
+| M9-S08 | Privacy + at-rest encryption | **implemented** | `ledger/mc-s08.yaml`, `evidence/s08/` |
+| M9-S09 | Pack / backup | proposed | — |
+| M9-S10 | Query planning + rerank | proposed | — |
+| M9-S11 | Observability | proposed | — |
+| M9-S12 | Web Studio / VS Code | proposed | — |
+| M9-S13 | Agent hook lifecycle | proposed | — |
+| M9-S14 | Skill / Rule | proposed | — |
+| M9-S15 | Media ingestion | proposed | — |
+| M9-S16 | Compilation + eval | proposed | — |
+| M9-S17 | HTTP runtime hardening | proposed | — |
+| M9-S18 | Architecture debt | proposed | — |
+
+## Registry
+
+| Metric | Value |
+|---|---|
+| `spec_version` | 1.3.0 |
+| operations | **153** (133 domain + 20 system) |
+| scopes | 25 |
+| errors | 40 |
+| events | 38 |
+| contract-closure checks | **11333 passed / 0 failed** |
+
+## What landed
+
+### M9-S00
+- 12 ADRs accepted: `ADR-064` … `ADR-075`.
+- Baseline adjudicated in `ledger/mc-s00.yaml` (27 files: land / rework / deferred).
+- `scripts/check_phase9_ledger.py` + `.github/workflows/phase9-gates.yml`.
+
+### M9-S01
+- New crate `crates/ukma-composition` (the only crate that knows adapters):
+  `memory` and `sqlite` profiles; `postgres` fails closed.
+- Persistence bridge is real: every canonical map is serde-serialised and restored
+  (the previous stub restored only counters).
+- Gateway post-commit hook flushes the memory domain after every successful
+  mutating operation on MCP, HTTP and CLI alike.
+- `system.storage_status` (SYS-06) registered end-to-end.
+
+### M9-S02 — retrieval v2
+- `crates/memory-domain/src/index.rs`: `MemoryIndex` — incremental postings +
+  document frequencies + per-kind HNSW, partition-scoped candidates, one
+  generation per rebuild, oversized match sets reported instead of truncated.
+- `retrieval_engine::Bm25Stats`: corpus-free BM25 with a parity test against the
+  legacy `Bm25Index::score`, so a search never re-scores the corpus.
+- `memory.search` now embeds **the query only**; the corpus is embedded once, at
+  index time. Additive optional fields `rerank` and `namespaces` are honoured.
+- Measured: 100k episodes → p95 10.9 ms; **1M episodes → p50 112.8 ms, p95
+  163.3 ms, p99 271.6 ms, 0 failures, RSS 5.7 GB** (`evidence/s02/bench-*.json`).
+
+### M9-S03 — session sub-domain
+- `crates/memory-domain/src/session.rs`: `SessionRecord`, `TurnRecord`,
+  `RetentionPolicy`, `SessionState` with the ADR-064 invariants.
+- Five operations `memory.session_{append,get,list,commit,delete}`
+  (MAPI-29..33, registry 126 → 131) and the `memory:session_manage` scope.
+- Defects found while verifying and fixed: retention cutoff archived one turn
+  too many; appending into a sealed range returned `LINK_STATE_CONFLICT` instead
+  of `POLICY_DENIED`; `commit` no longer destroys raw bodies — `scrub_archived`
+  is a separate step owned by whoever writes the archive artifact.
+
+### M9-S04 ? extraction activation and layering fix
+- `intelligence-core` had **no dependents** and depended on `memory-domain`.
+  It is now port-only (`agent_hook`, `llm_provider`, `structured_log`) and the
+  inverted edge is gone; the six extraction modules moved unchanged to the new
+  `crates/memory-extraction`, which sits *above* the domain.
+- Three operations: `memory.extract` (MAPI-34, records inert proposals),
+  `memory.review_extraction` (MAPI-35, accepts/rejects, promoting through the
+  ordinary revision machinery) and `memory.diff` (MAPI-36, a prediction that
+  never writes). Registry 131 ? 134; `EXTRACTION_FAILED` error added.
+- The seven built-in memory types of ?21.1 are registered, and
+  `extraction_service_from_env` fails closed (`MODEL_UNAVAILABLE`) rather than
+  substituting a fake provider.
+- **Data-integrity fix:** S03's session records were never written to storage.
+  Persistence now carries `sessions`, `extractions` and `extraction_requests`.
+
+### M9-S05 ? worker and durable job queue
+
+- New `crates/ukma-worker`: `JobStore` makes the queue durable, `Worker` claims
+  (and immediately persists the lease), runs and completes or fails each job, and
+  every pass re-reads the queue so two workers cannot run the same job.
+- `system.list_jobs` (SYS-07) and `system.run_job` (SYS-08); registry 134 ? 136.
+- **Honesty gate:** five of the nine registered job kinds have no algorithm in
+  this build and report `CAPABILITY_UNAVAILABLE` naming M9-S16 instead of
+  succeeding with no work done.
+- Entry points: `ukma worker --once|--loop`, `ukma daemon start --worker` and
+  `ukma-server serve --worker`. Periodic jobs are keyed on a time bucket, not a
+  process counter, so a restart neither re-runs nor stalls.
+- Seven of the nine job kinds run. `consolidation` needs an extraction port (the
+  domain never calls a model) and `translation_cache_warm` needs a translation
+  cache port; both report `CAPABILITY_UNAVAILABLE` with that reason.
+- Remaining: the outbox drain that would publish the registered events.
+
+### M9-S06 ? progressive disclosure and the `ukma://` namespace
+- `crates/memory-domain/src/summary.rs`: deterministic L0 abstract and L1
+  overview with a coverage block. No model, so a refresh cannot change an
+  answer; a truncated body is reported, never passed off as complete.
+- `DetailLevel::{Abstract, Overview}` are answered from the sidecar, and
+  `memory.refresh_summary` (MAPI-37) materialises it for callers that need the
+  stored copy plus its coverage.
+- `crates/ukma-mcp/src/namespace.rs` plus `system.namespace_{ls,tree,stat,grep}`
+  (SYS-09..12): one address grammar for records and sessions. A foreign
+  tenant/project is `CROSS_SCOPE_DENIED` ? a namespace can never widen
+  visibility.
+- `MemoryView` now exposes `key_facts`, which is what lets `namespace_grep` see
+  an episode: an episode keeps its substance in the facts, not the body.
+
+### M9-S07 ? identity, roles and ACL
+- `ukma-security` was an empty skeleton with no dependents. It now carries
+  `Principal`, `Account`, `User`, `Role{Root,Admin,User}`, `ApiKey`, `AclGrant`
+  and a `Directory` that owns them.
+- Eight administrative operations (`SYS-13..20`): account create/list, user
+  create/list, acl grant/revoke, key issue/revoke.
+- Invariants: a key is stored only as a sha256 digest and shown once at issue
+  time; revocation is idempotent; **a role header cannot escalate** because
+  resolution reads only the key; root is created once from `UKMA_ROOT_API_KEY`
+  and `create_user` refuses `role: root`.
+- An ACL prefix covers its node and descendants, never a sibling
+  (`.../memory` does not cover `.../memoryx`).
+
+## Known non-green (pre-existing, documented)
+
+- `ukma-integration --test release_evidence`: 2 failures
+  (`the_sbom_digest_matches_the_file`, `a_present_sbom_signature_must_match_the_current_sbom`).
+  The Ed25519 signing key is not in the repository, so the committed signature
+  cannot be refreshed here.
+
+Everything else is green: `cargo test --workspace` → 119 targets, 1321 passed,
+only the 2 known failures above; `cargo fmt`/`check`/`clippy -D warnings` clean;
+`contract-check` 9837/0; `ukma-wire-schema --check` clean.
+
+## Tracked deferrals (do not lose)
+
+| Id | What | Lands in |
+|---|---|---|
+| M9-S01-T3 | scope-partitioned lazy load | M9-S05 |
+| M9-S02-T7 | persisted index warm start | M9-S05 |
+| M9-S02-T8 | cross-encoder rerank | M9-S10 |
+| M9-S03-T5 | `memory.session.*` event registration | ADR-075 batch |
+| M9-S03-T6 | archived turn bodies as an artifact | M9-S05 (worker) |
+| M9-S05-T7 | consolidation needs an extraction port | ADR-065 wiring |
+| M9-S05-T8 | translation cache warming needs a cache port | cache adapter |
+| M9-S06-T6 | a generation-pinned sidecar read | M9-S11 |
+| M9-S07 | persist the directory; resolve keys at admission; enforce sub-tenant ACL prefixes | **implemented** | `ledger/mc-s07.yaml`, `evidence/s07/` |
+
+## Next
+
+`M9-S04` (extraction activation + layering fix) — in progress.

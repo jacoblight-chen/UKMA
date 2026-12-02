@@ -50,6 +50,18 @@
 | [ADR-061](./ADR-061.md) | Profile C adapters are real (PostgreSQL canonical, Qdrant vectors, Neo4j graph) and configuration driven; the list-prefix bug found by the new contract test | ACCEPTED | 6.2 / 6.3 / 28.2 / 29.4 |
 | [ADR-062](./ADR-062.md) | Close the last four caveats: one-run three-way parity over the four profile-C ports, PostgreSQL tsvector + exact k-NN in-database, Ed25519-signed SBOM with recorded provenance, claim level derived from evidence | ACCEPTED | 17.1 / 29.4 / 6.2 / R8 |
 | [ADR-063](./ADR-063.md) | MIG-01 永久決策：八個 grammar 偏差（七個 non-baseline pinned crate + kotlin ng fork）採 ADR-049 O-08 選項 (b)，偏差記入各 ledger slice | ACCEPTED | §32 / §7.1 / ADR-049 O-08 |
+| [ADR-064](./ADR-064.md) | Session sub-domain and conversation retention contract | ACCEPTED | SS3 / SS6 / SS10 / SS27 / SS31 / SS34 |
+| [ADR-065](./ADR-065.md) | Extraction layer placement | ACCEPTED | SS3 / SS6 / SS10 / SS27 / SS31 / SS34 |
+| [ADR-066](./ADR-066.md) | Execution model: worker threads and a durable job queue | ACCEPTED | SS3 / SS6 / SS10 / SS27 / SS31 / SS34 |
+| [ADR-067](./ADR-067.md) | Unified namespace and progressive disclosure | ACCEPTED | SS3 / SS6 / SS10 / SS27 / SS31 / SS34 |
+| [ADR-068](./ADR-068.md) | Identity, roles and resource ACL | ACCEPTED | SS3 / SS6 / SS10 / SS27 / SS31 / SS34 |
+| [ADR-069](./ADR-069.md) | Privacy masking and at-rest encryption | ACCEPTED | SS3 / SS6 / SS10 / SS27 / SS31 / SS34 |
+| [ADR-070](./ADR-070.md) | Portable pack format and restore | ACCEPTED | SS3 / SS6 / SS10 / SS27 / SS31 / SS34 |
+| [ADR-071](./ADR-071.md) | Retrieval v2: persisted index, per-kind ANN, rerank | ACCEPTED | SS3 / SS6 / SS10 / SS27 / SS31 / SS34 |
+| [ADR-072](./ADR-072.md) | Skill and Rule artifacts | ACCEPTED | SS3 / SS6 / SS10 / SS27 / SS31 / SS34 |
+| [ADR-073](./ADR-073.md) | Media ingestion: OCR, audio, video, VLM description | ACCEPTED | SS3 / SS6 / SS10 / SS27 / SS31 / SS34 |
+| [ADR-074](./ADR-074.md) | Observability, SLO and claim level | ACCEPTED | SS3 / SS6 / SS10 / SS27 / SS31 / SS34 |
+| [ADR-075](./ADR-075.md) | Registry expansion governance and v1.3.0 | ACCEPTED | SS3 / SS6 / SS10 / SS27 / SS31 / SS34 |
 
 ## 編號衝突與對照（摘要）
 

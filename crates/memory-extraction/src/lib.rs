@@ -1,0 +1,26 @@
+//! Memory extraction (ADR-065, M9-S04).
+//!
+//! This crate is the only place where an LLM touches memory. It sits **above**
+//! `memory-domain`: it produces validated proposals and hands them to the domain,
+//! never the other way round.
+//!
+//! Layering contract:
+//! - `memory-domain` never calls an LLM and never depends on this crate;
+//! - this crate depends on `memory-domain` (for the wire types) and on the
+//!   `intelligence-core` ports (for `LlmProvider`);
+//! - a failed extraction must leave existing memory byte-identical.
+
+pub mod batch_merger;
+pub mod consolidation_bridge;
+pub mod extraction_service;
+pub mod memory_schema;
+pub mod merge_engine;
+pub mod react_extractor;
+pub mod session_hook;
+
+pub use extraction_service::{
+    ConfigSource, ExtractionFailure, ExtractionOutcome, ExtractionService, ExtractorConfig,
+    MemoryProposal, ENV_API_KEY, ENV_BASE_URL, ENV_MODEL,
+};
+pub use memory_schema::{ExtractionConfig, FieldDef, MemoryType, MemoryTypeSchema};
+pub use react_extractor::{ExtractedMemory, ExtractionResult, ReactExtractor, TurnInput};

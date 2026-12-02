@@ -1,0 +1,17 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "grant_id": "grant-1",
+    "prefix": "ukma://acme/repo/memory",
+    "actions": [
+      "read",
+      "write"
+    ]
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

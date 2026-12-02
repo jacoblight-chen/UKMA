@@ -1,0 +1,18 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "uri": "ukma://x/x/memory",
+    "matches": [
+      {
+        "uri": "ukma://x/x/memory/semantic/mem:1",
+        "line": "the build uses sqlite"
+      }
+    ]
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

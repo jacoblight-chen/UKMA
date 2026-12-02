@@ -146,7 +146,10 @@ fn the_manifest_is_projected_from_the_registry_without_drift() {
         manifest["domain_operations"],
         ukma_mcp::manifest::DOMAIN_OPERATION_COUNT as u64
     );
-    assert_eq!(manifest["system_operations"], 5);
+    assert_eq!(
+        manifest["system_operations"],
+        ukma_mcp::manifest::SYSTEM_OPERATION_COUNT as u64
+    );
 
     for spec in OPERATIONS {
         let tool = tool_by_name(spec.mcp_tool).expect("every operation has a tool");
@@ -399,14 +402,21 @@ fn snapshot_reads_must_name_a_generation() {
 fn the_system_operations_describe_the_registry() {
     let gateway = default_gateway();
     let capabilities = data_of(&gateway, "system.capabilities", json!({}));
-    assert_eq!(capabilities["spec_version"], "1.2.3");
-    assert_eq!(capabilities["domain_operations"], 120);
-    assert_eq!(capabilities["system_operations"], 5);
-    assert_eq!(capabilities["domains"]["code"], 33);
-    assert_eq!(capabilities["domains"]["document"], 17);
-    assert_eq!(capabilities["domains"]["memory"], 28);
-    assert_eq!(capabilities["domains"]["traceability"], 13);
-    assert_eq!(capabilities["domains"]["pro"], 29);
+    assert_eq!(capabilities["spec_version"], "1.3.0");
+    let count = |domain: &str| {
+        ukma_contracts::generated::OPERATIONS
+            .iter()
+            .filter(|spec| spec.operation_id.split('.').next() == Some(domain))
+            .count()
+    };
+    assert_eq!(
+        capabilities["domain_operations"],
+        count("code") + count("document") + count("memory") + count("pro") + count("traceability")
+    );
+    assert_eq!(capabilities["system_operations"], count("system"));
+    for domain in ["code", "document", "memory", "traceability", "pro"] {
+        assert_eq!(capabilities["domains"][domain], count(domain), "{domain}");
+    }
 
     let described = data_of(
         &gateway,
@@ -415,7 +425,6 @@ fn the_system_operations_describe_the_registry() {
     );
     assert_eq!(described["mcp_tool"], "ukma_traceability_propose_link_v1");
     assert_eq!(described["rest"], "POST /api/v1/traceability/propose_link");
-
     assert_eq!(
         code_of(
             &gateway,
@@ -427,6 +436,46 @@ fn the_system_operations_describe_the_registry() {
     assert_eq!(
         code_of(&gateway, "system.get_job", json!({ "job_id": "job-x" })),
         "JOB_NOT_FOUND"
+    );
+}
+
+#[test]
+fn storage_status_reports_the_configured_profile() {
+    let services = Services::in_memory().with_storage_status(ukma_contracts::StorageStatus {
+        profile: "sqlite".into(),
+        durable: true,
+        encryption: "off".into(),
+        adapters: vec!["sqlite".into(), "filesystem-artifacts".into()],
+        warnings: vec!["full-text and vector are in-memory projections rebuilt on restart".into()],
+    });
+    let gateway = grant(
+        build(&services).expect("gateway builds"),
+        &["system:read".to_string()],
+    );
+
+    let summary = data_of(&gateway, "system.storage_status", json!({}));
+    assert_eq!(summary["profile"], "sqlite");
+    assert_eq!(summary["durable"], true);
+    assert_eq!(summary["encryption"], "off");
+    assert_eq!(summary["adapters"].as_array().map(Vec::len), Some(1));
+
+    let all = data_of(
+        &gateway,
+        "system.storage_status",
+        json!({ "target": "all" }),
+    );
+    assert_eq!(all["adapters"].as_array().map(Vec::len), Some(2));
+    assert!(all["warnings"]
+        .as_array()
+        .is_some_and(|warnings| warnings.len() == 1));
+}
+
+#[test]
+fn storage_status_requires_the_system_read_scope() {
+    let gateway = grant(build(&Services::in_memory()).expect("gateway"), &[]);
+    assert_eq!(
+        code_of(&gateway, "system.storage_status", json!({})),
+        "FORBIDDEN"
     );
 }
 
@@ -567,7 +616,7 @@ fn rest_routes_are_projected_and_reads_are_posted() {
 #[test]
 fn the_health_projection_reports_the_manifest() {
     let health: Value = serde_json::from_str(&rest::health_json()).expect("health is JSON");
-    assert_eq!(health["spec_version"], "1.2.3");
+    assert_eq!(health["spec_version"], "1.3.0");
     assert_eq!(health["status"], "ok");
     assert_eq!(
         health["operations"],

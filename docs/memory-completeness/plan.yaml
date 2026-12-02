@@ -1,0 +1,1000 @@
+# UKMA Phase 9 — memory completeness plan (machine-readable, auditable)
+# Authority: docs/PHASE9_MEMORY_COMPLETENESS_PLAN.md
+# Status vocabulary: proposed | ready | in_progress | implemented | verified | done | blocked
+meta:
+  plan_version: plan-9.0
+  plan_file: docs/PHASE9_MEMORY_COMPLETENESS_PLAN.md
+  spec_from: 1.2.3
+  spec_to: 1.3.0
+  api_major: 1
+  base_commit: 92a2617ebad35b67920ac40384aa1e3045ce2d06
+  base_commit_date: "2026-10-27T09:25:19+08:00"
+  working_tree_dirty: true
+  created_at: "2026-12-02"
+  owner: ""
+  status: proposed
+
+invariants:
+  - id: INV-01
+    rule: "ukma-types / ukma-contracts MUST NOT depend on domain crates or vendor SDKs"
+  - id: INV-02
+    rule: "Domains access cross-domain data only through shared core ports"
+  - id: INV-03
+    rule: "Vendor SDKs only inside crates/adapters/*"
+  - id: INV-04
+    rule: "error/scope/event registries stay closed; additions require ADR + registry update"
+  - id: INV-05
+    rule: "Domain knowledge is never deleted by memory TTL/folding/eviction"
+  - id: INV-06
+    rule: "Missing backend MUST return UNAVAILABLE_ADAPTER / CAPABILITY_UNAVAILABLE, never silently degrade"
+  - id: INV-07
+    rule: "Single writer owner per (tenant, project, domain, entity_id); etag CAS; idempotency; outbox"
+  - id: INV-08
+    rule: "Memory system is never the authority over code/document/accepted TraceLink"
+  - id: INV-09
+    rule: "No async runtime in core domains (see ADR-066)"
+  - id: INV-10
+    rule: "claim level is derived from evidence, never asserted"
+
+adrs:
+  - id: ADR-064
+    title: "Session sub-domain and conversation retention contract"
+    blocks: [M9-S03, M9-S04]
+    status: proposed
+  - id: ADR-065
+    title: "Extraction layer placement (memory-extraction above domain; intelligence-core port-only)"
+    blocks: [M9-S04]
+    status: proposed
+  - id: ADR-066
+    title: "Execution model: bounded std::thread worker pool + durable job queue, no async runtime"
+    blocks: [M9-S05, M9-S17]
+    status: proposed
+  - id: ADR-067
+    title: "Unified ukma:// namespace, L0/L1 sidecars, freshness, DetailLevel extension"
+    blocks: [M9-S06, M9-S13]
+    status: proposed
+  - id: ADR-068
+    title: "Identity: account/user/role/api-key/trusted-gateway and ACL semantics"
+    blocks: [M9-S07]
+    status: proposed
+  - id: ADR-069
+    title: "Privacy placeholders, versioned catalog, AEAD at-rest encryption, fail-closed"
+    blocks: [M9-S08]
+    status: proposed
+  - id: ADR-070
+    title: "Portable pack format, manifest, digest, import conflict policy"
+    blocks: [M9-S09]
+    status: proposed
+  - id: ADR-071
+    title: "Retrieval v2: persisted inverted index + per-kind HNSW + RRF + rerank (additive wire)"
+    blocks: [M9-S02, M9-S10]
+    status: proposed
+  - id: ADR-072
+    title: "Skill/Rule artifacts and procedure linkage"
+    blocks: [M9-S14]
+    status: proposed
+  - id: ADR-073
+    title: "Media ingestion (OCR/AV/VLM) superseding OCR NOT_IMPLEMENTED"
+    blocks: [M9-S15]
+    status: proposed
+  - id: ADR-074
+    title: "Observability, metric naming, SLO and claim-level relationship"
+    blocks: [M9-S11]
+    status: proposed
+  - id: ADR-075
+    title: "Registry expansion governance for 35 ops / 2 scopes / 6 errors / 8 events (v1.3.0)"
+    blocks: [M9-S00]
+    status: proposed
+
+requirements:
+  - id: REQ-MC-01
+    text: "Memory survives process restart; committed changes survive kill -9"
+    slices: [M9-S01]
+    tests: [MC-PERSIST-01, MC-PERSIST-02, MC-PERSIST-03, MC-PERSIST-04, MC-PERSIST-05, MC-PERSIST-06]
+    gate: G-MC1
+  - id: REQ-MC-02
+    text: "Search cost no longer linear in corpus; 1M episodes p95 and recall@10 met"
+    slices: [M9-S02]
+    tests: [MC-SCALE-01, MC-SCALE-02, MC-SCALE-03, MC-SCALE-04, MC-SCALE-05]
+    gate: G-MC2
+  - id: REQ-MC-03
+    text: "First-class conversation session lifecycle append/commit/archive/delete"
+    slices: [M9-S03]
+    tests: [MC-SESSION-01, MC-SESSION-02, MC-SESSION-03, MC-SESSION-04, MC-SESSION-05, MC-SESSION-06, MC-SESSION-07, MC-SESSION-08]
+    gate: G-MC3
+  - id: REQ-MC-04
+    text: "Session commit auto-extracts at least three memory kinds, reviewable and reversible"
+    slices: [M9-S04]
+    tests: [MC-EXTRACT-01, MC-EXTRACT-02, MC-EXTRACT-03, MC-EXTRACT-04, MC-EXTRACT-05, MC-EXTRACT-06, MC-EXTRACT-07, MC-EXTRACT-08, MC-EXTRACT-09, MC-EXTRACT-10]
+    gate: G-MC3
+  - id: REQ-MC-05
+    text: "Nine maintenance jobs driven by a resident worker with lease/retry/checkpoint/resume"
+    slices: [M9-S05]
+    tests: [MC-JOB-01, MC-JOB-02, MC-JOB-03, MC-JOB-04, MC-JOB-05, MC-JOB-06, MC-JOB-07, MC-JOB-08]
+    gate: G-MC4
+  - id: REQ-MC-06
+    text: "L0/L1 progressive disclosure with freshness for memory and documents"
+    slices: [M9-S06]
+    tests: [MC-DISCLOSE-01, MC-DISCLOSE-02, MC-DISCLOSE-03, MC-DISCLOSE-04, MC-DISCLOSE-05]
+    gate: G-MC5
+  - id: REQ-MC-07
+    text: "ukma:// namespace supports ls/tree/stat/grep, ACL-filtered"
+    slices: [M9-S06]
+    tests: [MC-NS-01, MC-NS-02, MC-NS-03, MC-NS-04, MC-NS-05, MC-NS-06]
+    gate: G-MC5
+  - id: REQ-MC-08
+    text: "account/user/role/API key and resource-level ACL"
+    slices: [M9-S07]
+    tests: [MC-ID-01, MC-ID-02, MC-ID-03, MC-ID-04, MC-ID-05, MC-ID-06, MC-ID-07, MC-ID-08, MC-ID-09, MC-ID-10]
+    gate: G-MC6
+  - id: REQ-MC-09
+    text: "Sensitive values masked at write, restored at read, with version history"
+    slices: [M9-S08]
+    tests: [MC-PRIVACY-01, MC-PRIVACY-02, MC-PRIVACY-03, MC-PRIVACY-04, MC-PRIVACY-05, MC-PRIVACY-06, MC-PRIVACY-07]
+    gate: G-MC6
+  - id: REQ-MC-10
+    text: "At-rest encryption with key rotation; fail-closed when unavailable"
+    slices: [M9-S08]
+    tests: [MC-CRYPTO-01, MC-CRYPTO-02, MC-CRYPTO-03, MC-CRYPTO-04, MC-CRYPTO-05]
+    gate: G-MC6
+  - id: REQ-MC-11
+    text: "Knowledge + memory + index pack export/import with integrity verification"
+    slices: [M9-S09]
+    tests: [MC-PACK-01, MC-PACK-02, MC-PACK-03, MC-PACK-04, MC-PACK-05, MC-PACK-06, MC-PACK-07]
+    gate: G-MC7
+  - id: REQ-MC-12
+    text: "Scheduled backup, restore drill, reversible cutover"
+    slices: [M9-S09]
+    tests: [MC-BACKUP-01, MC-BACKUP-02, MC-BACKUP-03, MC-BACKUP-04]
+    gate: G-MC7
+  - id: REQ-MC-13
+    text: "Query planning (intent to typed queries) and rerank"
+    slices: [M9-S02, M9-S10]
+    tests: [MC-RETRIEVE-01, MC-RETRIEVE-02, MC-RETRIEVE-03, MC-RETRIEVE-04, MC-RETRIEVE-05, MC-RETRIEVE-06]
+    gate: G-MC2
+  - id: REQ-MC-14
+    text: "Prometheus metrics, structured logs, tracing, memory health"
+    slices: [M9-S11]
+    tests: [MC-OBS-01, MC-OBS-02, MC-OBS-03, MC-OBS-04, MC-OBS-05]
+    gate: G-MC9
+  - id: REQ-MC-15
+    text: "Web Studio and VS Code memory browse/edit/diff"
+    slices: [M9-S12]
+    tests: [MC-UI-01, MC-UI-02, MC-UI-03, MC-UI-04, MC-UI-05, MC-UI-06]
+    gate: G-MC9
+  - id: REQ-MC-16
+    text: "Agent hook lifecycle landed on at least three targets"
+    slices: [M9-S13]
+    tests: [MC-HOOK-01, MC-HOOK-02, MC-HOOK-03, MC-HOOK-04, MC-HOOK-05, MC-HOOK-06]
+    gate: G-MC9
+  - id: REQ-MC-17
+    text: "Skill/Rule are first-class artifacts linked to procedures"
+    slices: [M9-S14]
+    tests: [MC-SKILL-01, MC-SKILL-02, MC-SKILL-03, MC-SKILL-04, MC-SKILL-05, MC-SKILL-06, MC-SKILL-07]
+    gate: G-MC9
+  - id: REQ-MC-18
+    text: "Media ingestion (OCR/image/audio/video) with VLM description"
+    slices: [M9-S15]
+    tests: [MC-MEDIA-01, MC-MEDIA-02, MC-MEDIA-03, MC-MEDIA-04, MC-MEDIA-05, MC-MEDIA-06]
+    gate: G-MC9
+  - id: REQ-MC-19
+    text: "Context compilation plus memory evaluation harness"
+    slices: [M9-S16]
+    tests: [MC-COMPILE-01, MC-COMPILE-02, MC-COMPILE-03, MC-COMPILE-04, MC-EVAL-01, MC-EVAL-02, MC-EVAL-03, MC-EVAL-04]
+    gate: G-MC9
+  - id: REQ-MC-20
+    text: "HTTP runtime: concurrency, timeouts, TLS, rate limit, streaming, graceful shutdown"
+    slices: [M9-S17]
+    tests: [MC-RUNTIME-01, MC-RUNTIME-02, MC-RUNTIME-03, MC-RUNTIME-04, MC-RUNTIME-05, MC-RUNTIME-06, MC-RUNTIME-07]
+    gate: G-MC9
+  - id: REQ-MC-21
+    text: "Architecture debt removed: god file split, single search implementation, layering fixed"
+    slices: [M9-S18]
+    tests: [MC-DEBT-01, MC-DEBT-02, MC-DEBT-03, MC-DEBT-04]
+    gate: G-MC9
+  - id: REQ-MC-22
+    text: "Registry expansion contract-closed (160 ops / 26 scopes / 43 errors / 43 events)"
+    slices: [M9-S00, M9-S01, M9-S03, M9-S04, M9-S05, M9-S06, M9-S07, M9-S08, M9-S09, M9-S14, M9-S15, M9-S16]
+    tests: [MC-CONTRACT-01, MC-CONTRACT-02, MC-CONTRACT-03]
+    gate: G-MC8
+  - id: REQ-MC-23
+    text: "Every slice has ledger, evidence, five-class tests and gate output"
+    slices: [ALL]
+    tests: [MC-AUDIT-01, MC-AUDIT-02]
+    gate: ALL
+  - id: REQ-MC-24
+    text: "claim level re-derived from evidence, never asserted"
+    slices: [ALL]
+    tests: [MC-CLAIM-01]
+    gate: G-MC9
+
+slices:
+  - id: M9-S00
+    ws: WS-A
+    title: "Baseline adjudication and registry expansion skeleton"
+    status: verified
+    estimate_pd: 3
+    adrs: [ADR-075]
+    deps: []
+    evidence: [docs/memory-completeness/ledger/mc-s00.yaml]
+    gate: G-MC0
+    tasks:
+      - {id: M9-S00-T1, title: "Adjudicate every uncommitted file as land/rework/drop with rationale", status: proposed}
+      - {id: M9-S00-T2, title: "Create docs/memory-completeness/{plan.yaml,ledger,evidence} structure", status: proposed}
+      - {id: M9-S00-T3, title: "Accept ADR-075 and declare spec_version 1.3.0 (additive)", status: proposed}
+      - {id: M9-S00-T4, title: "Add .github/workflows/phase9-gates.yml running existing gates", status: proposed}
+      - {id: M9-S00-T5, title: "Sync plan.yaml and session DB statuses", status: proposed}
+
+  - id: M9-S01
+    ws: WS-A
+    title: "Persistence runtime wiring"
+    status: done
+    estimate_pd: 12
+    adrs: []
+    deps: [M9-S00]
+    evidence: [docs/memory-completeness/evidence/s01/]
+    gate: G-MC1
+    tasks:
+      - {id: M9-S01-T1, title: "Services::from_profile(ProfileConfig); in_memory() test-only", status: proposed}
+      - {id: M9-S01-T2, title: "MemoryService::with_storage + restore/flush over StorageRouter", status: proposed}
+      - {id: M9-S01-T3, title: "Scope-partitioned lazy load; no whole-tenant load", status: proposed}
+      - {id: M9-S01-T4, title: "Versioned PersistedState + migration hook", status: proposed}
+      - {id: M9-S01-T5, title: "Add system.storage_status (SYS-06)", status: proposed}
+      - {id: M9-S01-T6, title: "kill -9, outbox replay, etag, single-writer, cross-scope tests", status: proposed}
+
+  - id: M9-S02
+    ws: WS-A
+    title: "Retrieval v2 (persisted inverted index + per-kind HNSW + RRF)"
+    status: implemented
+    estimate_pd: 12
+    adrs: [ADR-071]
+    deps: [M9-S01]
+    evidence: [docs/memory-completeness/evidence/s02/]
+    gate: G-MC2
+    tasks:
+      - {id: M9-S02-T1, title: "Persisted inverted index with generation + fingerprint", status: done}
+      - {id: M9-S02-T2, title: "HNSW save/load per kind; wire VectorSpaceManager to VectorPort", status: done}
+      - {id: M9-S02-T3, title: "Rewrite memory.search: query-only embedding, candidates from index", status: done}
+      - {id: M9-S02-T4, title: "Unify fusion on retrieval-engine::pipeline (single implementation)", status: done}
+      - {id: M9-S02-T5, title: "Add optional memory.search fields rerank/namespaces", status: done}
+      - {id: M9-S02-T6, title: "1M episodes p95 + recall@10 + generation atomicity tests", status: done}
+
+  - id: M9-S03
+    ws: WS-B
+    title: "Session sub-domain"
+    status: implemented
+    estimate_pd: 12
+    adrs: [ADR-064]
+    deps: [M9-S01]
+    evidence: [docs/memory-completeness/evidence/s03-04/]
+    gate: G-MC3
+    tasks:
+      - {id: M9-S03-T1, title: "Session/Turn/Archive/RetentionPolicy/state machine", status: done}
+      - {id: M9-S03-T2, title: "memory.session_append/get/list/commit/delete (MAPI-29..33)", status: done}
+      - {id: M9-S03-T3, title: "Tombstone + deletion ledger; raw retention opt-in", status: done}
+      - {id: M9-S03-T4, title: "Idempotent append, ordering, cross-agent isolation tests", status: done}
+      - {id: M9-S03-T5, title: "Register memory.session.committed/archived/deleted events", status: proposed}
+      - {id: M9-S03-T6, title: "Write archived turn bodies to an artifact before scrubbing", status: proposed}
+
+  - id: M9-S04
+    ws: WS-B
+    title: "Extraction pipeline activation and layering fix"
+    status: implemented
+    estimate_pd: 20
+    adrs: [ADR-065]
+    deps: [M9-S03]
+    evidence: [docs/memory-completeness/evidence/s03-04/]
+    gate: G-MC3
+    tasks:
+      - {id: M9-S04-T1, title: "New crate memory-extraction; move 7 modules from intelligence-core", status: done}
+      - {id: M9-S04-T2, title: "intelligence-core becomes port-only; remove memory-domain dependency", status: done}
+      - {id: M9-S04-T3, title: "YAML memory type schemas (7 built-ins) + validation", status: done}
+      - {id: M9-S04-T4, title: "memory.extract/review_extraction/diff (MAPI-34..36)", status: done}
+      - {id: M9-S04-T5, title: "LLM env config + NullLlm + MODEL_UNAVAILABLE fail-closed", status: done}
+      - {id: M9-S04-T6, title: "Mock-LLM extraction, merge, review, rollback, multilingual tests", status: done}
+
+  - id: M9-S05
+    ws: WS-C
+    title: "Worker and durable job queue"
+    status: implemented
+    estimate_pd: 15
+    adrs: [ADR-066]
+    deps: [M9-S01]
+    evidence: [docs/memory-completeness/evidence/s05/]
+    gate: G-MC4
+    tasks:
+      - {id: M9-S05-T1, title: "New crate ukma-worker with bounded thread pool", status: done}
+      - {id: M9-S05-T2, title: "Durable job store: lease, fencing, retry, backoff, dead-letter, checkpoint", status: done}
+      - {id: M9-S05-T3, title: "Implement the nine JobKind runners", status: done}
+      - {id: M9-S05-T4, title: "ukma worker --once|--loop, daemon --worker, server --worker", status: done}
+      - {id: M9-S05-T5, title: "system.list_jobs / system.run_job (SYS-07..08)", status: done}
+      - {id: M9-S05-T6, title: "Crash-resume, mutual exclusion, dead-letter, drain tests", status: done}
+      - {id: M9-S05-T7, title: "Consolidation scheduling needs an extraction port (blocked on ADR-065 wiring)", status: blocked}
+      - {id: M9-S05-T8, title: "Translation cache warming needs a translation cache port", status: blocked}
+
+  - id: M9-S06
+    ws: WS-D
+    title: "Progressive disclosure and ukma:// namespace"
+    status: implemented
+    estimate_pd: 15
+    adrs: [ADR-067]
+    deps: [M9-S01, M9-S02]
+    evidence: [docs/memory-completeness/evidence/s06/]
+    gate: G-MC5
+    tasks:
+      - {id: M9-S06-T1, title: "L0/L1 sidecar artifacts + freshness metadata", status: done}
+      - {id: M9-S06-T2, title: "memory.refresh_summary (MAPI-37)", status: done}
+      - {id: M9-S06-T3, title: "DetailLevel::{Abstract,Overview} additive enum", status: done}
+      - {id: M9-S06-T4, title: "ukma:// resolver mapping to domain queries", status: done}
+      - {id: M9-S06-T5, title: "system.namespace_ls/tree/stat/grep (SYS-09..12)", status: done}
+      - {id: M9-S06-T6, title: "ACL-filtered browse, depth/size limits, no existence leak", status: proposed}
+
+  - id: M9-S07
+    ws: WS-E
+    title: "Identity, roles and ACL"
+    status: implemented
+    estimate_pd: 14
+    adrs: [ADR-068]
+    deps: [M9-S01]
+    evidence: [docs/memory-completeness/evidence/s07-08/]
+    gate: G-MC6
+    tasks:
+      - {id: M9-S07-T1, title: "Implement ukma-security: Principal/Account/User/Role/ApiKey/AclGrant", status: done}
+      - {id: M9-S07-T2, title: "ScopeResolver derived from key; trusted-gateway mode", status: done}
+      - {id: M9-S07-T3, title: "system.account_*/user_*/acl_*/key_* (SYS-13..20)", status: done}
+      - {id: M9-S07-T4, title: "Reject X-*-Role: root; root key not usable for data plane", status: done}
+      - {id: M9-S07-T5, title: "Audit events for identity mutations", status: proposed}
+      - {id: M9-S07-T6, title: "Key-one-time-display, revoke-invalidates, cross-account isolation tests", status: done}
+
+  - id: M9-S08
+    ws: WS-E
+    title: "Privacy masking and at-rest encryption"
+    status: implemented
+    estimate_pd: 16
+    adrs: [ADR-069]
+    deps: [M9-S03, M9-S07]
+    evidence: [docs/memory-completeness/evidence/s08/]
+    gate: G-MC6
+    tasks:
+      - {id: M9-S08-T1, title: "New crate ukma-privacy: detection, placeholders, versioned catalog", status: done}
+      - {id: M9-S08-T2, title: "Mask on write (session append); restore on explicit raw read", status: done}
+      - {id: M9-S08-T3, title: "New crate ukma-crypto: ChaCha20-Poly1305 envelope, rotation, from_env", status: done}
+      - {id: M9-S08-T4, title: "memory.privacy_upsert/get/activate/scan (MAPI-38..41)", status: done}
+      - {id: M9-S08-T5, title: "Round-trip, rotation, unresolved placeholder, fail-closed tests", status: done}
+      - {id: M9-S08-T6, title: "Report encryption state in system.storage_status", status: done}
+      - {id: M9-S08-T7, title: "Make never_mask and custom_rules settable through the API", status: deferred}
+      - {id: M9-S08-T8, title: "Mask episode summaries and skill bodies", status: deferred}
+      - {id: M9-S08-T9, title: "Seal persisted values at the MetadataPort boundary", status: deferred}
+
+  - id: M9-S09
+    ws: WS-F
+    title: "Pack and backup/restore"
+    status: proposed
+    estimate_pd: 10
+    adrs: [ADR-070]
+    deps: [M9-S01, M9-S08]
+    evidence: [docs/memory-completeness/evidence/s09/]
+    gate: G-MC7
+    tasks:
+      - {id: M9-S09-T1, title: "New crate ukma-pack: manifest, digest, streaming import", status: proposed}
+      - {id: M9-S09-T2, title: "system.pack_export/import (SYS-21..22)", status: proposed}
+      - {id: M9-S09-T3, title: "Wire BackupScheduler into worker with retention", status: proposed}
+      - {id: M9-S09-T4, title: "Cutover rollback drill", status: proposed}
+      - {id: M9-S09-T5, title: "Round-trip, digest mismatch, unsupported version, resume tests", status: proposed}
+
+  - id: M9-S10
+    ws: WS-G
+    title: "Query planning and rerank"
+    status: proposed
+    estimate_pd: 8
+    adrs: [ADR-071]
+    deps: [M9-S02, M9-S04]
+    evidence: [docs/memory-completeness/evidence/s10/]
+    gate: G-MC2
+    tasks:
+      - {id: M9-S10-T1, title: "Intent analyzer producing 0..N typed queries", status: proposed}
+      - {id: M9-S10-T2, title: "RerankerPort implementation (ONNX/remote) with fallback", status: proposed}
+      - {id: M9-S10-T3, title: "memory.search.plan=true returns query_plan/query_results", status: proposed}
+      - {id: M9-S10-T4, title: "Zero-query, merge-dedup, fallback, latency tests", status: proposed}
+
+  - id: M9-S11
+    ws: WS-H
+    title: "Observability"
+    status: proposed
+    estimate_pd: 6
+    adrs: [ADR-074]
+    deps: [M9-S01]
+    evidence: [docs/memory-completeness/evidence/s11/]
+    gate: G-MC9
+    tasks:
+      - {id: M9-S11-T1, title: "GET /metrics Prometheus exposition", status: proposed}
+      - {id: M9-S11-T2, title: "Extend existing system.metrics with health/diagnostics fields (no new op)", status: proposed}
+      - {id: M9-S11-T3, title: "trace_id spans across gateway and domains", status: proposed}
+      - {id: M9-S11-T4, title: "Memory health: hotness/FSRS/trust distribution", status: proposed}
+      - {id: M9-S11-T5, title: "Structured JSON logs without PII", status: proposed}
+
+  - id: M9-S12
+    ws: WS-G
+    title: "Web Studio and VS Code memory browser"
+    status: proposed
+    estimate_pd: 16
+    adrs: []
+    deps: [M9-S01, M9-S06, M9-S10]
+    evidence: [docs/memory-completeness/evidence/s12/]
+    gate: G-MC9
+    tasks:
+      - {id: M9-S12-T1, title: "web-studio read-only dashboard", status: proposed}
+      - {id: M9-S12-T2, title: "Memory browse/edit with etag", status: proposed}
+      - {id: M9-S12-T3, title: "Diff and extraction review panels", status: proposed}
+      - {id: M9-S12-T4, title: "VS Code memory tree + context preview", status: proposed}
+      - {id: M9-S12-T5, title: "Permission filtering and XSS tests", status: proposed}
+
+  - id: M9-S13
+    ws: WS-G
+    title: "Agent hook lifecycle"
+    status: proposed
+    estimate_pd: 10
+    adrs: [ADR-067]
+    deps: [M9-S03, M9-S04, M9-S05]
+    evidence: [docs/memory-completeness/evidence/s13/]
+    gate: G-MC9
+    tasks:
+      - {id: M9-S13-T1, title: "Hook protocol: session start / turn end / session end / error", status: proposed}
+      - {id: M9-S13-T2, title: "Implement for Claude Code, Copilot, Codex", status: proposed}
+      - {id: M9-S13-T3, title: "Installer emits hooks + mcp.json idempotently", status: proposed}
+      - {id: M9-S13-T4, title: "Hook failure must not block agent; timeout guard", status: proposed}
+
+  - id: M9-S14
+    ws: WS-G
+    title: "Skill and Rule artifacts"
+    status: proposed
+    estimate_pd: 10
+    adrs: [ADR-072]
+    deps: [M9-S06]
+    evidence: [docs/memory-completeness/evidence/s14/]
+    gate: G-MC9
+    tasks:
+      - {id: M9-S14-T1, title: "Skill artifact storage under ukma://.../skills/{name}/SKILL.md", status: proposed}
+      - {id: M9-S14-T2, title: "Rule compilation and on-demand recall", status: proposed}
+      - {id: M9-S14-T3, title: "memory.skill_register/list/rule_compile (MAPI-42..44)", status: proposed}
+      - {id: M9-S14-T4, title: "Procedure activate links skill; versioning tests", status: proposed}
+
+  - id: M9-S15
+    ws: WS-G
+    title: "Media ingestion"
+    status: proposed
+    estimate_pd: 12
+    adrs: [ADR-073]
+    deps: [M9-S06]
+    evidence: [docs/memory-completeness/evidence/s15/]
+    gate: G-MC9
+    tasks:
+      - {id: M9-S15-T1, title: "OCR adapter (feature-gated) into document pipeline", status: proposed}
+      - {id: M9-S15-T2, title: "Image/audio/video transcript + VLM description", status: proposed}
+      - {id: M9-S15-T3, title: "document.describe_media (DAPI-18)", status: proposed}
+      - {id: M9-S15-T4, title: "CAPABILITY_UNAVAILABLE when provider missing; size/format limits", status: proposed}
+
+  - id: M9-S16
+    ws: WS-G
+    title: "Context compilation and memory evaluation"
+    status: proposed
+    estimate_pd: 14
+    adrs: []
+    deps: [M9-S04, M9-S10]
+    evidence: [docs/memory-completeness/evidence/s16/]
+    gate: G-MC9
+    tasks:
+      - {id: M9-S16-T1, title: "memory.compile_context: wiki / knowledge graph / daily report", status: proposed}
+      - {id: M9-S16-T2, title: "tools/memory-eval adapters (LoCoMo, LongMemEval)", status: proposed}
+      - {id: M9-S16-T3, title: "Reproducible report with model/config disclosure", status: proposed}
+      - {id: M9-S16-T4, title: "Compilation traceability and eval rerun tests", status: proposed}
+
+  - id: M9-S17
+    ws: WS-H
+    title: "HTTP runtime hardening"
+    status: proposed
+    estimate_pd: 12
+    adrs: [ADR-066]
+    deps: [M9-S01, M9-S07]
+    evidence: [docs/memory-completeness/evidence/s17/]
+    gate: G-MC9
+    tasks:
+      - {id: M9-S17-T1, title: "Bounded thread-per-connection pool + keep-alive", status: proposed}
+      - {id: M9-S17-T2, title: "Request/body timeouts and size limits", status: proposed}
+      - {id: M9-S17-T3, title: "TLS via rustls (feature-gated)", status: proposed}
+      - {id: M9-S17-T4, title: "Per-principal rate limit returning RATE_LIMITED", status: proposed}
+      - {id: M9-S17-T5, title: "NDJSON streaming + graceful shutdown", status: proposed}
+      - {id: M9-S17-T6, title: "Concurrency, timeout, TLS, limit, shutdown tests", status: proposed}
+
+  - id: M9-S18
+    ws: WS-H
+    title: "Architecture debt cleanup"
+    status: proposed
+    estimate_pd: 8
+    adrs: []
+    deps: [M9-S01, M9-S02, M9-S04]
+    evidence: [docs/memory-completeness/evidence/s18/]
+    gate: G-MC9
+    tasks:
+      - {id: M9-S18-T1, title: "Split memory-domain/src/service.rs into svc/ modules", status: proposed}
+      - {id: M9-S18-T2, title: "Remove duplicate search implementation (CandidateIndex vs Bm25Index)", status: proposed}
+      - {id: M9-S18-T3, title: "Verify cargo tree has no inverted dependency", status: proposed}
+      - {id: M9-S18-T4, title: "Behaviour-equivalence tests before/after refactor", status: proposed}
+
+operations:
+  - operation_id: memory.session_append
+    domain: memory
+    slice: M9-S03
+    test_id: MAPI-29
+    required_scopes: [memory:write]
+    state_machine: create_or_append
+    idempotency: required
+    concurrency: optimistic_etag
+    errors_new: []
+    events: []
+    storage_ports: [MetadataStore, OutboxPort]
+  - operation_id: memory.session_get
+    domain: memory
+    slice: M9-S03
+    test_id: MAPI-30
+    required_scopes: [memory:read]
+    state_machine: read_only
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    errors_new: []
+    events: []
+    storage_ports: [MetadataStore]
+  - operation_id: memory.session_list
+    domain: memory
+    slice: M9-S03
+    test_id: MAPI-31
+    required_scopes: [memory:read]
+    state_machine: read_only
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    errors_new: []
+    events: []
+    storage_ports: [MetadataStore]
+  - operation_id: memory.session_commit
+    domain: memory
+    slice: M9-S03
+    test_id: MAPI-32
+    required_scopes: [memory:write]
+    state_machine: job_submit
+    idempotency: required
+    concurrency: not_applicable
+    errors_new: [EXTRACTION_FAILED]
+    events: [memory.session.committed, memory.session.archived]
+    storage_ports: [MetadataStore, ArtifactStore, OutboxPort]
+  - operation_id: memory.session_delete
+    domain: memory
+    slice: M9-S03
+    test_id: MAPI-33
+    required_scopes: [memory:session_manage]
+    state_machine: delete_tombstone
+    idempotency: required
+    concurrency: not_applicable
+    errors_new: []
+    events: [memory.session.deleted]
+    storage_ports: [MetadataStore, OutboxPort]
+  - operation_id: memory.extract
+    domain: memory
+    slice: M9-S04
+    test_id: MAPI-34
+    required_scopes: [memory:write]
+    state_machine: job_submit
+    idempotency: required
+    concurrency: not_applicable
+    errors_new: [EXTRACTION_FAILED]
+    events: [memory.extraction.completed, memory.extraction.failed]
+    storage_ports: [MetadataStore, ArtifactStore]
+  - operation_id: memory.review_extraction
+    domain: memory
+    slice: M9-S04
+    test_id: MAPI-35
+    required_scopes: [memory:review]
+    state_machine: review
+    idempotency: required
+    concurrency: optimistic_etag
+    errors_new: []
+    events: [memory.extraction.completed]
+    storage_ports: [MetadataStore, OutboxPort]
+  - operation_id: memory.diff
+    domain: memory
+    slice: M9-S04
+    test_id: MAPI-36
+    required_scopes: [memory:read]
+    state_machine: read_only
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    errors_new: []
+    events: []
+    storage_ports: [MetadataStore, ArtifactStore]
+  - operation_id: memory.refresh_summary
+    domain: memory
+    slice: M9-S06
+    test_id: MAPI-37
+    required_scopes: [memory:manage]
+    state_machine: job_submit
+    idempotency: required
+    concurrency: generation_publish
+    errors_new: []
+    events: [memory.summary.refreshed]
+    storage_ports: [MetadataStore, ArtifactStore]
+  - operation_id: memory.privacy_upsert
+    domain: memory
+    slice: M9-S08
+    test_id: MAPI-38
+    required_scopes: [memory:manage]
+    state_machine: upsert_versioned
+    idempotency: required
+    concurrency: optimistic_etag
+    errors_new: [PRIVACY_CONFIG_INVALID]
+    events: [memory.privacy.updated]
+    storage_ports: [MetadataStore, OutboxPort]
+  - operation_id: memory.privacy_get
+    domain: memory
+    slice: M9-S08
+    test_id: MAPI-39
+    required_scopes: [memory:manage]
+    state_machine: read_only
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    errors_new: []
+    events: []
+    storage_ports: [MetadataStore]
+  - operation_id: memory.privacy_activate
+    domain: memory
+    slice: M9-S08
+    test_id: MAPI-40
+    required_scopes: [memory:manage]
+    state_machine: activate_version
+    idempotency: required
+    concurrency: optimistic_etag
+    errors_new: [PRIVACY_CONFIG_INVALID]
+    events: [memory.privacy.updated]
+    storage_ports: [MetadataStore, OutboxPort]
+  - operation_id: memory.privacy_scan
+    domain: memory
+    slice: M9-S08
+    test_id: MAPI-41
+    required_scopes: [memory:manage]
+    state_machine: read_only
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    errors_new: []
+    events: []
+    storage_ports: [ArtifactStore, MetadataStore]
+  - operation_id: memory.skill_register
+    domain: memory
+    slice: M9-S14
+    test_id: MAPI-42
+    required_scopes: [memory:procedure_write]
+    state_machine: create
+    idempotency: required
+    concurrency: immutable_snapshot
+    errors_new: []
+    events: [memory.procedure.candidate]
+    events_existing: [memory.procedure.candidate]
+    storage_ports: [MetadataStore, ArtifactStore]
+  - operation_id: memory.skill_list
+    domain: memory
+    slice: M9-S14
+    test_id: MAPI-43
+    required_scopes: [memory:read]
+    state_machine: read_only
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    errors_new: []
+    events: []
+    storage_ports: [MetadataStore]
+  - operation_id: memory.rule_compile
+    domain: memory
+    slice: M9-S14
+    test_id: MAPI-44
+    required_scopes: [memory:manage]
+    state_machine: create
+    idempotency: required
+    concurrency: optimistic_etag
+    errors_new: []
+    events: []
+    storage_ports: [MetadataStore, ArtifactStore]
+  - operation_id: memory.compile_context
+    domain: memory
+    slice: M9-S16
+    test_id: MAPI-45
+    required_scopes: [memory:consolidate]
+    state_machine: job_submit
+    idempotency: required
+    concurrency: not_applicable
+    errors_new: []
+    events: []
+    storage_ports: [MetadataStore, ArtifactStore]
+  - operation_id: document.describe_media
+    domain: document
+    slice: M9-S15
+    test_id: DAPI-18
+    required_scopes: [document:analyze]
+    state_machine: job_submit
+    idempotency: required
+    concurrency: not_applicable
+    errors_new: []
+    events: [document.ingest.accepted]
+    events_existing: [document.ingest.accepted]
+    storage_ports: [ArtifactStore, MetadataStore]
+  - operation_id: system.storage_status
+    domain: system
+    slice: M9-S01
+    test_id: SYS-06
+    required_scopes: [system:read]
+    state_machine: read_only
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    errors_new: []
+    events: []
+    storage_ports: [MetadataStore]
+  - operation_id: system.list_jobs
+    domain: system
+    slice: M9-S05
+    test_id: SYS-07
+    required_scopes: [system:read]
+    state_machine: read_only
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    errors_new: []
+    events: []
+    storage_ports: [MetadataStore]
+  - operation_id: system.run_job
+    domain: system
+    slice: M9-S05
+    test_id: SYS-08
+    required_scopes: [system:manage]
+    state_machine: job_submit
+    idempotency: required
+    concurrency: not_applicable
+    errors_new: []
+    events: []
+    storage_ports: [MetadataStore, OutboxPort]
+  - operation_id: system.namespace_ls
+    domain: system
+    slice: M9-S06
+    test_id: SYS-09
+    required_scopes: [system:read]
+    state_machine: read_only
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    errors_new: []
+    events: []
+    storage_ports: [MetadataStore, ArtifactStore]
+  - operation_id: system.namespace_tree
+    domain: system
+    slice: M9-S06
+    test_id: SYS-10
+    required_scopes: [system:read]
+    state_machine: read_only
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    errors_new: []
+    events: []
+    storage_ports: [MetadataStore, ArtifactStore]
+  - operation_id: system.namespace_stat
+    domain: system
+    slice: M9-S06
+    test_id: SYS-11
+    required_scopes: [system:read]
+    state_machine: read_only
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    errors_new: []
+    events: []
+    storage_ports: [MetadataStore, ArtifactStore]
+  - operation_id: system.namespace_grep
+    domain: system
+    slice: M9-S06
+    test_id: SYS-12
+    required_scopes: [system:read]
+    state_machine: read_only
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    errors_new: []
+    events: []
+    storage_ports: [MetadataStore, ArtifactStore]
+  - operation_id: system.account_create
+    domain: system
+    slice: M9-S07
+    test_id: SYS-13
+    required_scopes: [system:key_admin]
+    state_machine: create
+    idempotency: required
+    concurrency: not_applicable
+    errors_new: []
+    events: []
+    storage_ports: [MetadataStore, OutboxPort]
+  - operation_id: system.account_list
+    domain: system
+    slice: M9-S07
+    test_id: SYS-14
+    required_scopes: [system:key_admin]
+    state_machine: read_only
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    errors_new: []
+    events: []
+    storage_ports: [MetadataStore]
+  - operation_id: system.user_create
+    domain: system
+    slice: M9-S07
+    test_id: SYS-15
+    required_scopes: [system:key_admin]
+    state_machine: create
+    idempotency: required
+    concurrency: not_applicable
+    errors_new: []
+    events: []
+    storage_ports: [MetadataStore, OutboxPort]
+  - operation_id: system.user_list
+    domain: system
+    slice: M9-S07
+    test_id: SYS-16
+    required_scopes: [system:key_admin]
+    state_machine: read_only
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    errors_new: []
+    events: []
+    storage_ports: [MetadataStore]
+  - operation_id: system.acl_grant
+    domain: system
+    slice: M9-S07
+    test_id: SYS-17
+    required_scopes: [system:key_admin]
+    state_machine: create
+    idempotency: required
+    concurrency: not_applicable
+    errors_new: []
+    events: []
+    storage_ports: [MetadataStore, OutboxPort]
+  - operation_id: system.acl_revoke
+    domain: system
+    slice: M9-S07
+    test_id: SYS-18
+    required_scopes: [system:key_admin]
+    state_machine: delete_tombstone
+    idempotency: required
+    concurrency: not_applicable
+    errors_new: []
+    events: []
+    storage_ports: [MetadataStore, OutboxPort]
+  - operation_id: system.key_issue
+    domain: system
+    slice: M9-S07
+    test_id: SYS-19
+    required_scopes: [system:key_admin]
+    state_machine: create
+    idempotency: required
+    concurrency: not_applicable
+    errors_new: []
+    events: []
+    storage_ports: [MetadataStore]
+  - operation_id: system.key_revoke
+    domain: system
+    slice: M9-S07
+    test_id: SYS-20
+    required_scopes: [system:key_admin]
+    state_machine: delete_tombstone
+    idempotency: required
+    concurrency: not_applicable
+    errors_new: []
+    events: []
+    storage_ports: [MetadataStore]
+  - operation_id: system.pack_export
+    domain: system
+    slice: M9-S09
+    test_id: SYS-21
+    required_scopes: [system:manage]
+    state_machine: job_submit
+    idempotency: required
+    concurrency: not_applicable
+    errors_new: [PACK_INTEGRITY_FAILED]
+    events: [system.pack.completed]
+    storage_ports: [ArtifactStore, MetadataStore]
+  - operation_id: system.pack_import
+    domain: system
+    slice: M9-S09
+    test_id: SYS-22
+    required_scopes: [system:manage]
+    state_machine: job_submit
+    idempotency: required
+    concurrency: not_applicable
+    errors_new: [PACK_FORMAT_UNSUPPORTED, PACK_INTEGRITY_FAILED]
+    events: [system.pack.completed]
+    storage_ports: [MetadataStore, ArtifactStore, OutboxPort]
+
+registry_delta:
+  operations_total_from: 125
+  operations_total_to: 160
+  per_domain:
+    code: 33
+    document: 18
+    memory: 45
+    traceability: 13
+    system: 22
+    pro: 29
+  scopes_from: 24
+  scopes_to: 26
+  scopes_added: [memory:session_manage, system:key_admin]
+  errors_from: 37
+  errors_to: 43
+  errors_added: [EXTRACTION_FAILED, PACK_FORMAT_UNSUPPORTED, PACK_INTEGRITY_FAILED, PRIVACY_CONFIG_INVALID, RATE_LIMITED, ENCRYPTION_UNAVAILABLE]
+  events_from: 35
+  events_to: 43
+  events_added: [memory.session.committed, memory.session.archived, memory.session.deleted, memory.extraction.completed, memory.extraction.failed, memory.summary.refreshed, memory.privacy.updated, system.pack.completed]
+
+gates:
+  - id: G-MC0
+    name: baseline adjudicated and clean
+    command: "cargo fmt --all -- --check && cargo check --workspace --all-targets"
+    evidence: docs/memory-completeness/ledger/mc-s00.yaml
+  - id: G-MC1
+    name: persistence and crash recovery
+    command: "cargo test -p memory-domain -p ukma-integration --test persistence_e2e"
+    evidence: docs/memory-completeness/evidence/s01/
+  - id: G-MC2
+    name: retrieval scale and quality
+    command: "cargo test -p memory-domain --test scale_contract && cargo run -p ukma-bench -- --episodes 1000000 --queries 500"
+    evidence: docs/memory-completeness/evidence/s02/
+  - id: G-MC3
+    name: session to extraction end-to-end
+    command: "cargo test -p ukma-integration --test session_extraction_e2e"
+    evidence: docs/memory-completeness/evidence/s03-04/
+  - id: G-MC4
+    name: worker jobs and crash resume
+    command: "cargo test -p ukma-worker --test job_lifecycle"
+    evidence: docs/memory-completeness/evidence/s05/
+  - id: G-MC5
+    name: namespace and disclosure ACL isolation
+    command: "cargo test -p ukma-integration --test namespace_isolation"
+    evidence: docs/memory-completeness/evidence/s06/
+  - id: G-MC6
+    name: identity, privacy and encryption
+    command: "cargo test -p ukma-integration --test identity_privacy_crypto"
+    evidence: docs/memory-completeness/evidence/s07-08/
+  - id: G-MC7
+    name: pack round-trip and restore drill
+    command: "cargo test -p ukma-pack --test round_trip && cargo test -p ukma-integration --test restore_drill"
+    evidence: docs/memory-completeness/evidence/s09/
+  - id: G-MC8
+    name: contract closure
+    command: "cargo run -p ukma-contract-check && cargo run -p ukma-wire-schema -- --check"
+    evidence: docs/memory-completeness/evidence/contract/
+  - id: G-MC9
+    name: derived claim level
+    command: "cargo test -p ukma-integration --test claim_level"
+    evidence: docs/memory-completeness/evidence/claim/
+
+progress:
+  metric_revision: 8
+  spec_version: "1.3.0"
+  operations_registered: 153
+  domain_operations_registered: 133
+  system_operations_registered: 20
+  scopes_registered: 25
+  errors_registered: 40
+  events_registered: 38
+  contract_checks_passed: 11333
+  workspace_tests:
+    targets: 135
+    passed: 1452
+    failed: 0
+    failed_known: [the_sbom_digest_matches_the_file, a_present_sbom_signature_must_match_the_current_sbom]
+  updated_at: "2026-12-02"
+  note: >
+    Target deltas in `registry_delta` describe the end of Phase 9 (160 ops).
+    This block records what is actually registered today.
+
+audit:
+  ledger_dir: docs/memory-completeness/ledger
+  evidence_dir: docs/memory-completeness/evidence
+  required_ledger_fields: [slice_id, adr, base_commit, changes, contract, tests, evidence, license, review]
+  status_machine: [proposed, ready, in_progress, implemented, verified, done, blocked]
+  done_requires: [five_class_tests, ledger_complete, gate_evidence, plan_synced, invariants_preserved]

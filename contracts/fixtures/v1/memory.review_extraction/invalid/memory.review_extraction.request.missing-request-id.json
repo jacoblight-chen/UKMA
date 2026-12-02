@@ -1,0 +1,24 @@
+{
+  "api_version": "1",
+  "operation": "ukma.memory.review_extraction.v1",
+  "context": {
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "extraction_id": "ext:x:x:1",
+    "decisions": [
+      {
+        "proposal_id": "ext:x:x:1:0",
+        "accept": true,
+        "reason": null
+      }
+    ]
+  }
+}

@@ -11,11 +11,13 @@ description = "Fractal Memory domain: canonical memory types, FSRS/TTL, folding,
 schema = ["dep:schemars"]
 
 [dependencies]
+ukma-privacy = { path = "../ukma-privacy" }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 schemars = { version = "0.8", optional = true }
 sha2 = "0.10"
 context-engine = { path = "../context-engine" }
-embedding-engine = { path = "../embedding-engine" }
+embedding-engine = { path = "../embedding-engine", features = ["vector-space"] }
 flate2 = "1"
 retrieval-engine = { path = "../retrieval-engine" }
 storage-ports = { path = "../storage-ports" }

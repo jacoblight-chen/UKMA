@@ -1,0 +1,17 @@
+﻿cargo :     Checking memory-domain v0.1.0 (F:\memory\UKMA\crates\memory-domain)
+位於 線路:2 字元:216
++ ... "$ev\s00\fmt.txt"; cargo check --workspace --all-targets 2>&1 | Out-F ...
++                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Checking me...\memory-domain):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Checking ukma-composition v0.1.0 (F:\memory\UKMA\crates\ukma-composition)
+    Checking intelligence-core v0.1.0 (F:\memory\UKMA\crates\intelligence-core)
+    Checking ukma-wire-schema v0.1.0 (F:\memory\UKMA\tools\wire-schema)
+    Checking ukma-mcp v0.1.0 (F:\memory\UKMA\crates\ukma-mcp)
+    Checking ukma-integration v0.1.0 (F:\memory\UKMA\crates\ukma-integration)
+    Checking ukma-cli v0.1.1 (F:\memory\UKMA\crates\ukma-cli)
+    Checking ukma-server v0.1.0 (F:\memory\UKMA\apps\ukma-server)
+    Checking ukma-bench v0.1.0 (F:\memory\UKMA\crates\ukma-bench)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.33s
+check exit=0

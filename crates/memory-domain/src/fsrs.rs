@@ -4,6 +4,7 @@
 //! retrievability heuristic and is never treated as truth or authorization.
 
 use crate::time::{elapsed_days_checked, TimeError};
+use serde::{Deserialize, Serialize};
 
 /// Initial stability in days (§23.1 `S0=2.0 days`).
 pub const S0_DAYS: f64 = 2.0;
@@ -112,7 +113,7 @@ impl RetentionGate {
 }
 
 /// Durable FSRS state of one record (§21.3 `fsrs_state`).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct FsrsState {
     /// Stability in days.
     pub stability_days: f64,

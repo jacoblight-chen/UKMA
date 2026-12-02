@@ -5,6 +5,7 @@
 //! only an audited offline review with reviewer, reason and snapshot can lift it.
 
 use crate::domain::{MemoryError, Result};
+use serde::{Deserialize, Serialize};
 
 /// A trust drop beyond this z-score is a poison signal (§29.2 `poison_z=-2`).
 pub const POISON_Z_THRESHOLD: f64 = -2.0;
@@ -31,7 +32,7 @@ pub struct SourceObservation {
 }
 
 /// Why a source was quarantined.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PoisonSignal {
     /// Content changed without a revision.
     SourceMutation,
@@ -150,7 +151,7 @@ pub fn contains_instruction_pattern(text: &str) -> bool {
 }
 
 /// Audit record of an open quarantine.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuarantineRecord {
     /// Source group under quarantine.
     pub source_group: String,

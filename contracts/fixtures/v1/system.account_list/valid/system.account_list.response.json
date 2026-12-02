@@ -1,0 +1,19 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "accounts": [
+      {
+        "account_id": "account-1",
+        "tenant_id": "acme",
+        "name": "team",
+        "created_at": "2026-12-02T00:00:00Z"
+      }
+    ]
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

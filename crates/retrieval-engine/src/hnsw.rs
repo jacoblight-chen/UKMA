@@ -487,6 +487,240 @@ impl Hnsw {
         hits.truncate(k);
         Ok(hits)
     }
+    // -- persistence ----------------------------------------------------------
+
+    /// Serialize the index to a byte vector (for file storage or transport).
+    pub fn save(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        // Header: all integers are written as little-endian u32/u64 explicitly.
+        (self.config.m as u32)
+            .to_le_bytes()
+            .iter()
+            .for_each(|b| out.push(*b));
+        (self.config.m0 as u32)
+            .to_le_bytes()
+            .iter()
+            .for_each(|b| out.push(*b));
+        (self.config.ef_construction as u32)
+            .to_le_bytes()
+            .iter()
+            .for_each(|b| out.push(*b));
+        (self.config.ef_search as u32)
+            .to_le_bytes()
+            .iter()
+            .for_each(|b| out.push(*b));
+        self.config
+            .seed
+            .to_le_bytes()
+            .iter()
+            .for_each(|b| out.push(*b));
+        let metric_byte: u8 = match self.metric {
+            Metric::Cosine => 0,
+            Metric::Dot => 1,
+            Metric::L2 => 2,
+        };
+        out.push(metric_byte);
+        (self.dimensions as u32)
+            .to_le_bytes()
+            .iter()
+            .for_each(|b| out.push(*b));
+        // Use usize::MAX as the sentinel for None (a real index can never reach that).
+        let ep: u64 = match self.entry_point {
+            Some(v) => v as u64,
+            None => u64::MAX,
+        };
+        ep.to_le_bytes().iter().for_each(|b| out.push(*b));
+        (self.max_level as u32)
+            .to_le_bytes()
+            .iter()
+            .for_each(|b| out.push(*b));
+        self.rng_state
+            .to_le_bytes()
+            .iter()
+            .for_each(|b| out.push(*b));
+        // Node count.
+        (self.nodes.len() as u32)
+            .to_le_bytes()
+            .iter()
+            .for_each(|b| out.push(*b));
+        // Each node.
+        for node in &self.nodes {
+            (node.id.len() as u32)
+                .to_le_bytes()
+                .iter()
+                .for_each(|b| out.push(*b));
+            out.extend_from_slice(node.id.as_bytes());
+            (node.level as u32)
+                .to_le_bytes()
+                .iter()
+                .for_each(|b| out.push(*b));
+            out.push(if node.deleted { 1 } else { 0 });
+            (node.vector.len() as u32)
+                .to_le_bytes()
+                .iter()
+                .for_each(|b| out.push(*b));
+            for value in &node.vector {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+            (node.neighbours.len() as u32)
+                .to_le_bytes()
+                .iter()
+                .for_each(|b| out.push(*b));
+            for layer in &node.neighbours {
+                (layer.len() as u32)
+                    .to_le_bytes()
+                    .iter()
+                    .for_each(|b| out.push(*b));
+                for index in layer {
+                    (*index as u32)
+                        .to_le_bytes()
+                        .iter()
+                        .for_each(|b| out.push(*b));
+                }
+            }
+            (node.metadata.len() as u32)
+                .to_le_bytes()
+                .iter()
+                .for_each(|b| out.push(*b));
+            for (key, value) in &node.metadata {
+                (key.len() as u32)
+                    .to_le_bytes()
+                    .iter()
+                    .for_each(|b| out.push(*b));
+                out.extend_from_slice(key.as_bytes());
+                (value.len() as u32)
+                    .to_le_bytes()
+                    .iter()
+                    .for_each(|b| out.push(*b));
+                out.extend_from_slice(value.as_bytes());
+            }
+        }
+        out
+    }
+
+    /// Deserialize an index from bytes produced by [`Hnsw::save`].
+    pub fn load(data: &[u8]) -> Result<Self, String> {
+        if data.len() < 57 {
+            return Err("data too short for HNSW header".into());
+        }
+        let mut pos = 0usize;
+        fn read_u32(data: &[u8], pos: &mut usize) -> u32 {
+            let value =
+                u32::from_le_bytes([data[*pos], data[*pos + 1], data[*pos + 2], data[*pos + 3]]);
+            *pos += 4;
+            value
+        }
+        fn read_u64(data: &[u8], pos: &mut usize) -> u64 {
+            let value = u64::from_le_bytes([
+                data[*pos],
+                data[*pos + 1],
+                data[*pos + 2],
+                data[*pos + 3],
+                data[*pos + 4],
+                data[*pos + 5],
+                data[*pos + 6],
+                data[*pos + 7],
+            ]);
+            *pos += 8;
+            value
+        }
+        fn read_string(data: &[u8], pos: &mut usize) -> String {
+            let len = read_u32(data, pos) as usize;
+            let s = String::from_utf8_lossy(&data[*pos..*pos + len]).into_owned();
+            *pos += len;
+            s
+        }
+
+        let m = read_u32(data, &mut pos) as usize;
+        let m0 = read_u32(data, &mut pos) as usize;
+        let ef_construction = read_u32(data, &mut pos) as usize;
+        let ef_search = read_u32(data, &mut pos) as usize;
+        let seed = read_u64(data, &mut pos);
+        let metric_byte = data[pos];
+        pos += 1;
+        let metric = match metric_byte {
+            0 => Metric::Cosine,
+            1 => Metric::Dot,
+            2 => Metric::L2,
+            _ => return Err(format!("unknown metric byte {metric_byte}")),
+        };
+        let dimensions = read_u32(data, &mut pos) as usize;
+        let entry_point_raw = read_u64(data, &mut pos);
+        let entry_point = if entry_point_raw == u64::MAX {
+            None
+        } else {
+            Some(entry_point_raw as usize)
+        };
+        let max_level = read_u32(data, &mut pos) as usize;
+        let rng_state = read_u64(data, &mut pos);
+        let node_count = read_u32(data, &mut pos) as usize;
+
+        let config = HnswConfig {
+            m,
+            m0,
+            ef_construction,
+            ef_search,
+            seed,
+        };
+        config.validate()?;
+
+        let mut nodes = Vec::with_capacity(node_count);
+        for _ in 0..node_count {
+            let id = read_string(data, &mut pos);
+            let level = read_u32(data, &mut pos) as usize;
+            let deleted = data[pos] == 1;
+            pos += 1;
+            let vec_len = read_u32(data, &mut pos) as usize;
+            let mut vector = Vec::with_capacity(vec_len);
+            for _ in 0..vec_len {
+                let value =
+                    f32::from_le_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]);
+                pos += 4;
+                vector.push(value);
+            }
+            let layer_count = read_u32(data, &mut pos) as usize;
+            let mut neighbours = Vec::with_capacity(layer_count);
+            for _ in 0..layer_count {
+                let list_len = read_u32(data, &mut pos) as usize;
+                let mut list = Vec::with_capacity(list_len);
+                for _ in 0..list_len {
+                    let index = read_u32(data, &mut pos) as usize;
+                    list.push(index);
+                }
+                neighbours.push(list);
+            }
+            let meta_count = read_u32(data, &mut pos) as usize;
+            let mut metadata = Vec::with_capacity(meta_count);
+            for _ in 0..meta_count {
+                let key = read_string(data, &mut pos);
+                let value = read_string(data, &mut pos);
+                metadata.push((key, value));
+            }
+            nodes.push(Node {
+                id,
+                vector,
+                level,
+                neighbours,
+                deleted,
+                metadata,
+            });
+        }
+
+        Ok(Self {
+            config,
+            metric,
+            dimensions,
+            nodes,
+            entry_point,
+            max_level,
+            rng_state,
+        })
+    }
+
+    /// Number of points including tombstones (diagnostics).
+    pub fn total_points(&self) -> usize {
+        self.nodes.len()
+    }
 }
 
 #[cfg(test)]
@@ -692,5 +926,44 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(build(), build(), "same seed and order => same results");
+    }
+
+    #[test]
+    fn save_load_roundtrip_preserves_search_results() {
+        let mut index = Hnsw::new(HnswConfig::default(), Metric::Cosine, 8).unwrap();
+        let vectors: Vec<Vec<f32>> = (0..50).map(|i| deterministic_vector(i, 8)).collect();
+        for (i, vector) in vectors.iter().enumerate() {
+            index
+                .insert(
+                    &format!("v{i}"),
+                    vector,
+                    vec![(
+                        "kind".to_string(),
+                        if i % 2 == 0 { "semantic" } else { "episodic" }.to_string(),
+                    )],
+                )
+                .unwrap();
+        }
+        // Delete one point before saving.
+        assert!(index.delete("v7"));
+
+        // Save and reload.
+        let bytes = index.save();
+        let loaded = Hnsw::load(&bytes).unwrap();
+        assert_eq!(loaded.len(), index.len());
+        assert_eq!(loaded.total_points(), index.total_points());
+
+        // Search results must match.
+        let query = deterministic_vector(3, 8);
+        let original_hits = index.search(&query, 5, None).unwrap();
+        let loaded_hits = loaded.search(&query, 5, None).unwrap();
+        assert_eq!(original_hits.len(), loaded_hits.len());
+        for (a, b) in original_hits.iter().zip(loaded_hits.iter()) {
+            assert_eq!(a.id, b.id);
+            assert!((a.score - b.score).abs() < 1e-9);
+        }
+
+        // The deleted point must still be absent.
+        assert!(!loaded_hits.iter().any(|h| h.id == "v7"));
     }
 }

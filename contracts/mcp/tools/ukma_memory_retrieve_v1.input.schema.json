@@ -36,6 +36,20 @@
           "type": "string"
         },
         {
+          "description": "L0: a single line (ADR-067).",
+          "enum": [
+            "abstract"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "L1: a bounded overview paragraph (ADR-067).",
+          "enum": [
+            "overview"
+          ],
+          "type": "string"
+        },
+        {
           "description": "Key facts only.",
           "enum": [
             "facts"

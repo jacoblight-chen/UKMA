@@ -1,0 +1,20 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "profile": "sqlite",
+    "durable": true,
+    "encryption": "off",
+    "adapters": [
+      "sqlite"
+    ],
+    "warnings": [
+      "full-text and vector are in-memory projections rebuilt on restart"
+    ]
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

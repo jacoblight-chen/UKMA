@@ -1,0 +1,9 @@
+{
+  "api_version": "1",
+  "operation": "ukma.memory.session_commit.v1",
+  "input": {
+    "session_id": "s1",
+    "retain_recent_turns": null,
+    "extract": false
+  }
+}

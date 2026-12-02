@@ -1,0 +1,17 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "job_id": "gateway-job-1",
+    "kind": "index_rebuild",
+    "status": "succeeded",
+    "summary": "rebuilt retrieval index to generation 1",
+    "touched": 1,
+    "checkpoint": "index_generation:1"
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

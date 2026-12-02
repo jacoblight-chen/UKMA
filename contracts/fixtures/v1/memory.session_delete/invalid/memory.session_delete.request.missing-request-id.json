@@ -1,0 +1,8 @@
+{
+  "api_version": "1",
+  "operation": "ukma.memory.session_delete.v1",
+  "input": {
+    "session_id": "s1",
+    "reason": "user request"
+  }
+}

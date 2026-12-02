@@ -1,0 +1,135 @@
+# M9-S06 ledger — Progressive disclosure and `ukma://` (ADR-067)
+slice_id: M9-S06
+plan_version: plan-9.0
+base_commit: 92a2617ebad35b67920ac40384aa1e3045ce2d06
+adr: [ADR-067]
+status: implemented
+estimate_pd: 15
+
+scope: >
+  A caller could ask for a title, facts, a summary or the whole body, but nothing
+  in between and no cheap first look. This slice adds the two standard sidecars
+  (L0 one-line abstract, L1 bounded overview) with honest coverage metadata, the
+  `abstract`/`overview` detail levels, an admin refresh, and a `ukma://` namespace
+  so memory can be browsed the way a filesystem is — with the scope rule that a
+  namespace can never widen visibility.
+
+changes:
+  - kind: add
+    path: crates/memory-domain/src/summary.rs
+    rationale: >
+      `SummarySidecar` + `Freshness` + a deterministic extractive `summarise`.
+      No model: the abstract is the first sentence, the overview is abstract +
+      key facts + a bounded body prefix. Reproducible byte for byte, so a refresh
+      cannot silently change an answer, and a truncated body is *reported*
+      (`sampled_entries < total_entries`) rather than passed off as complete.
+  - kind: modify
+    path: crates/memory-domain/src/domain.rs
+    rationale: >
+      `DetailLevel::{Abstract, Overview}` (additive), `RefreshSummary` /
+      `SummaryView` / `SummaryRefreshReceipt`, and `MemoryView` gains
+      `abstract_line`, `overview`, `freshness` and `key_facts`. `key_facts` is
+      what makes `namespace_grep` able to see an episode at all: an episode keeps
+      its substance in the facts, not the body.
+  - kind: modify
+    path: crates/memory-domain/src/service.rs
+    rationale: >
+      `memory.refresh_summary` (MAPI-37) materialises sidecars, is idempotent in
+      text and only advances the generation; `skipped` reports records the caller
+      may not see. Reads derive the sidecar on the fly, so `detail: abstract`
+      never depends on a prior refresh having run.
+  - kind: modify
+    path: crates/memory-domain/src/{persistence.rs,search.rs}
+    rationale: >
+      Sidecars are persisted with the rest of the state; the search budget learned
+      the two new detail levels (they cost less than a summary, and the body is
+      never included).
+  - kind: add
+    path: crates/ukma-mcp/src/namespace.rs
+    rationale: >
+      `ukma://<tenant>/<project>[/memory[/<kind>[/<id>]] | /session[/<id>]]`
+      parsing plus `ls` / `tree` / `stat` / `grep`. Every entry point refuses a
+      foreign tenant/project with `CROSS_SCOPE_DENIED`; an unknown domain or kind
+      is `INVALID_ARGUMENT`.
+  - kind: modify
+    path: crates/ukma-mcp/src/{handlers.rs,manifest.rs,lib.rs}
+    rationale: >
+      Four system operations (SYS-09..12) bound to the namespace resolver, and
+      the domain/system counts updated (129 domain + 12 system).
+  - kind: add
+    path: contracts/schema/v1/{memory.refresh_summary,system.namespace_*}.*.schema.json, contracts/fixtures/v1/…
+    rationale: "Schemas, valid fixtures and four negative fixtures per operation."
+
+contract:
+  operations_added:
+    - memory.refresh_summary
+    - system.namespace_ls
+    - system.namespace_tree
+    - system.namespace_stat
+    - system.namespace_grep
+  scopes_added: []
+  errors_added: []
+  events_added: []
+  registry_counts:
+    before: {memory: 36, system: 8, total: 137}
+    after: {memory: 37, system: 12, total: 141}
+
+tests:
+  positive:
+    - MC-DISCLOSE-01  # each detail level answers from its own sidecar
+    - MC-DISCLOSE-02  # a refresh is reproducible and only bumps the generation
+    - MC-DISCLOSE-03  # a long body is sampled, and the gap is reported
+    - MC-NS-01        # the root lists the domains; memory lists every kind
+    - MC-NS-02        # a kind lists the records it holds
+    - MC-NS-03        # stat answers from the record (L0 + coverage)
+    - MC-NS-04        # grep finds a literal and reports its line
+    - MC-NS-05        # the tree walks a subtree
+  negative:
+    - MC-NS-06        # a malformed URI is INVALID_ARGUMENT
+    - MC-NS-07        # an unknown domain is INVALID_ARGUMENT
+    - MC-DISCLOSE-04  # a relative record cap is honoured
+  authorization:
+    - MC-NS-08        # a foreign namespace is CROSS_SCOPE_DENIED
+    - MC-NS-09        # the reader needs system:read
+    - MC-DISCLOSE-05  # refreshing needs memory:write
+    - MC-DISCLOSE-06  # a foreign record is skipped, not summarised
+  version:
+    - MC-CONTRACT-05  # registry 141 / contract-check 10544 / 0 failed
+  failure:
+    - MC-DISCLOSE-07  # an empty record still yields a valid sidecar
+
+gates:
+  fmt: pass
+  clippy: pass
+  wire_schema_check: pass
+  contract_check: "10544 passed / 0 failed"
+  workspace_tests: "129 targets, 1402 passed, 2 known pre-existing failures (release_evidence SBOM signature)"
+
+remaining:
+  - id: M9-S06-T6
+    task: "`memory.retrieve` serving `abstract`/`overview` from the persisted sidecar"
+    detail: >
+      Reads currently derive the sidecar (deterministic, always fresh) and the
+      persisted copy exists for auditable coverage. When a caller wants the
+      *frozen* text an earlier response reported, that needs a generation pin on
+      the request; the response already carries the coverage so nothing is
+      implied.
+  - id: M9-S06-T7
+    task: "`namespace_grep` with a pattern language"
+    detail: >
+      Matching is a literal substring, which is what the operation declares. A
+      regex dialect would need a decision on linear-time guarantees before it is
+      offered to agents.
+
+evidence:
+  - docs/memory-completeness/evidence/s06/sidecar-tests.txt
+  - docs/memory-completeness/evidence/s06/maintenance-tests.txt
+  - docs/memory-completeness/evidence/s06/namespace-tests.txt
+  - docs/memory-completeness/evidence/s06/wire-schema-check.txt
+  - docs/memory-completeness/evidence/s06/clippy.txt
+  - docs/memory-completeness/evidence/s06-workspace-tests.txt
+  - docs/memory-completeness/evidence/contract/contract-check.txt
+
+review:
+  owner: ""
+  status: pending

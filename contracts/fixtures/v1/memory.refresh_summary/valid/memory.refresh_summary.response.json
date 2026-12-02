@@ -1,0 +1,26 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "summaries": [
+      {
+        "memory_id": "mem:x:x:1",
+        "abstract_line": "the sky is blue",
+        "overview": "the sky is blue\n\nthe sky is blue",
+        "generation": 1,
+        "generated_at": "2026-12-02T00:00:00Z",
+        "freshness": {
+          "total_entries": 2,
+          "sampled_entries": 2,
+          "pending_child_changes": 0
+        }
+      }
+    ],
+    "skipped": 0
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

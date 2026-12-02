@@ -1,0 +1,19 @@
+{
+  "api_version": "1",
+  "operation": "ukma.system.key_revoke.v1",
+  "context": {
+    "request_id": "x",
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "key_id": "key-1"
+  },
+  "unexpected": true
+}

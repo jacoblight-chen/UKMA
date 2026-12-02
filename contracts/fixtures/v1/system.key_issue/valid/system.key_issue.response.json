@@ -1,0 +1,14 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "key_id": "key-1",
+    "user_id": "user-1",
+    "api_key": "ukma_sk_0000000000000001f"
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

@@ -1,12 +1,803 @@
-//! ukma-security — AuthZ context, scope checks, delegation tokens, redaction rules.
+//! Identity, accounts and ACL (ADR-068, M9-S07).
 //!
-//! **STATUS: skeleton only.** No behaviour is implemented yet. Progress and
-//! evidence are tracked in `docs/implementation-status.yaml`; the plan is
-//! `docs/UKMA_v1.2.3_IMPLEMENTATION_PLAN.md`.
+//! The gateway needs to answer three questions before any operation runs: *who
+//! is calling*, *which scopes do they hold*, and *may they touch this prefix of
+//! the namespace*. This crate answers them with plain data:
 //!
-//! Normative source: `docs/UKMA_v1.2.3_Full_Spec.md` §14, §40.7.
+//! - a [`Directory`] holds accounts, users, API keys and ACL grants;
+//! - [`Directory::resolve`] turns a presented API key into a [`Principal`], or
+//!   refuses it;
+//! - [`AclGrant`] decides access to a `ukma://` prefix.
 //!
-//! Constraints that apply to this crate from day one:
-//! - MUST NOT depend on any database SDK or vendor backend crate (ADR-021).
-//! - MUST NOT define a second public API registry or error enum (ADR-034, ADR-035).
-//! - Capability gaps MUST be reported, never silently degraded (ADR-022, ADR-038).
+//! Invariants (ADR-068):
+//! - a key is stored only as a digest, never in clear text;
+//! - a revoked key never authenticates again, and revocation is idempotent;
+//! - **headers are not credentials**: a role asserted by a request header is
+//!   ignored, so `X-UKMA-Role: root` cannot escalate anything;
+//! - root exists once, created from `UKMA_ROOT_API_KEY`, and cannot be created
+//!   by an ordinary admin call.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+/// Environment variable holding the bootstrap root API key.
+pub const ENV_ROOT_API_KEY: &str = "UKMA_ROOT_API_KEY";
+/// Prefix of every issued key, so a leaked string is recognisable.
+pub const KEY_PREFIX: &str = "ukma_sk_";
+
+/// A principal's role.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    /// Owns the deployment; may do anything.
+    Root,
+    /// Manages accounts, users, keys and grants inside its tenant.
+    Admin,
+    /// Uses the API within its scopes and grants.
+    User,
+}
+
+impl Role {
+    /// Stable token.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Role::Root => "root",
+            Role::Admin => "admin",
+            Role::User => "user",
+        }
+    }
+
+    /// Parse a wire token.
+    pub fn parse(token: &str) -> Option<Self> {
+        match token {
+            "root" => Some(Role::Root),
+            "admin" => Some(Role::Admin),
+            "user" => Some(Role::User),
+            _ => None,
+        }
+    }
+
+    /// Whether this role may manage the directory.
+    pub fn can_manage(self) -> bool {
+        matches!(self, Role::Root | Role::Admin)
+    }
+}
+
+/// An action an ACL grant can allow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    /// Read records.
+    Read,
+    /// Write records.
+    Write,
+    /// Administer the prefix (accounts, keys, deletion).
+    Admin,
+}
+
+impl Action {
+    /// Stable token.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Action::Read => "read",
+            Action::Write => "write",
+            Action::Admin => "admin",
+        }
+    }
+
+    /// Parse a wire token.
+    pub fn parse(token: &str) -> Option<Self> {
+        match token {
+            "read" => Some(Action::Read),
+            "write" => Some(Action::Write),
+            "admin" => Some(Action::Admin),
+            _ => None,
+        }
+    }
+}
+
+/// A resolved caller.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Principal {
+    /// Stable principal id (`user:<id>` or `key:<id>`).
+    pub principal_id: String,
+    /// Account the principal belongs to.
+    pub account_id: String,
+    /// Tenant the account owns.
+    pub tenant_id: String,
+    /// Project the principal defaults to.
+    pub project_id: String,
+    /// Role.
+    pub role: Role,
+    /// Scopes the principal holds.
+    pub scopes: Vec<String>,
+}
+
+impl Principal {
+    /// Whether the principal holds every one of `wanted`.
+    pub fn holds(&self, wanted: &[&str]) -> bool {
+        wanted.iter().all(|scope| {
+            self.role == Role::Root
+                || self.scopes.iter().any(|held| held == scope)
+                || self.scopes.iter().any(|held| held == "*")
+        })
+    }
+}
+
+/// An account: the billing and isolation boundary.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Account {
+    /// Account id.
+    pub account_id: String,
+    /// Tenant the account owns.
+    pub tenant_id: String,
+    /// Display name.
+    pub name: String,
+    /// Creation instant (epoch seconds).
+    pub created_at: i64,
+}
+
+/// A user inside an account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct User {
+    /// User id.
+    pub user_id: String,
+    /// Owning account.
+    pub account_id: String,
+    /// Display name.
+    pub name: String,
+    /// Role inside the account.
+    pub role: Role,
+    /// Creation instant.
+    pub created_at: i64,
+}
+
+/// An API key. The clear text is returned once, at issue time; only the digest
+/// is stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApiKey {
+    /// Key id.
+    pub key_id: String,
+    /// Owning account.
+    pub account_id: String,
+    /// User the key acts as.
+    pub user_id: String,
+    /// `sha256:` digest of the clear text.
+    pub digest: String,
+    /// Scopes the key may use.
+    pub scopes: Vec<String>,
+    /// Creation instant.
+    pub created_at: i64,
+    /// Revocation instant, when revoked.
+    pub revoked_at: Option<i64>,
+}
+
+impl ApiKey {
+    /// Whether the key is still usable.
+    pub fn is_live(&self) -> bool {
+        self.revoked_at.is_none()
+    }
+}
+
+/// An ACL grant over a `ukma://` prefix.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AclGrant {
+    /// Grant id.
+    pub grant_id: String,
+    /// Account the grant applies to.
+    pub account_id: String,
+    /// Namespace prefix, e.g. `ukma://acme/repo/memory`.
+    pub prefix: String,
+    /// Allowed actions.
+    pub actions: Vec<Action>,
+    /// Creation instant.
+    pub created_at: i64,
+}
+
+impl AclGrant {
+    /// Whether this grant allows `action` on `uri`.
+    ///
+    /// A prefix matches the node itself and everything under it, never a
+    /// sibling: `.../memory` does not cover `.../memoryx`.
+    pub fn allows(&self, uri: &str, action: Action) -> bool {
+        if !self.actions.contains(&action) {
+            return false;
+        }
+        if uri == self.prefix {
+            return true;
+        }
+        let mut prefix = self.prefix.clone();
+        if !prefix.ends_with('/') {
+            prefix.push('/');
+        }
+        uri.starts_with(&prefix)
+    }
+}
+
+/// Why an authentication failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthError {
+    /// No key was presented.
+    MissingKey,
+    /// The key is unknown.
+    UnknownKey,
+    /// The key was revoked.
+    RevokedKey,
+    /// The user behind the key is gone.
+    UnknownUser,
+}
+
+impl AuthError {
+    /// Registered error code.
+    pub fn code(self) -> &'static str {
+        match self {
+            AuthError::MissingKey | AuthError::UnknownKey | AuthError::RevokedKey => {
+                "UNAUTHENTICATED"
+            }
+            AuthError::UnknownUser => "UNAUTHENTICATED",
+        }
+    }
+}
+
+impl std::fmt::Display for AuthError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            AuthError::MissingKey => write!(f, "no API key was presented"),
+            AuthError::UnknownKey => write!(f, "unknown API key"),
+            AuthError::RevokedKey => write!(f, "the API key was revoked"),
+            AuthError::UnknownUser => write!(f, "the key's user does not exist"),
+        }
+    }
+}
+
+impl std::error::Error for AuthError {}
+
+/// Why a directory mutation was refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DirectoryError {
+    /// A field was missing or malformed.
+    Invalid(String),
+    /// The id already exists.
+    Conflict(String),
+    /// The id does not exist.
+    NotFound(String),
+    /// The root account already exists and cannot be created twice.
+    RootExists,
+}
+
+impl DirectoryError {
+    /// Registered error code.
+    pub fn code(&self) -> &'static str {
+        match self {
+            DirectoryError::Invalid(_) => "INVALID_ARGUMENT",
+            DirectoryError::Conflict(_) => "LINK_STATE_CONFLICT",
+            DirectoryError::NotFound(_) => "NOT_FOUND",
+            DirectoryError::RootExists => "POLICY_DENIED",
+        }
+    }
+}
+
+impl std::fmt::Display for DirectoryError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            DirectoryError::Invalid(detail) => write!(f, "{detail}"),
+            DirectoryError::Conflict(id) => write!(f, "{id} already exists"),
+            DirectoryError::NotFound(id) => write!(f, "{id} not found"),
+            DirectoryError::RootExists => write!(f, "the root account already exists"),
+        }
+    }
+}
+
+impl std::error::Error for DirectoryError {}
+
+/// Digest a key. Only this value is ever stored.
+pub fn digest_key(clear: &str) -> String {
+    let digest = Sha256::digest(clear.as_bytes());
+    let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("sha256:{hex}")
+}
+
+/// The account/user/key/grant store.
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+pub struct Directory {
+    accounts: BTreeMap<String, Account>,
+    users: BTreeMap<String, User>,
+    keys: BTreeMap<String, ApiKey>,
+    grants: BTreeMap<String, AclGrant>,
+    /// Root account id, once bootstrapped.
+    root_account: Option<String>,
+    sequence: u64,
+}
+
+impl Directory {
+    /// An empty directory.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Bootstrap the root account from `UKMA_ROOT_API_KEY`.
+    ///
+    /// A deployment with no root key is valid (nothing can authenticate yet);
+    /// the method then returns `None` instead of inventing a key.
+    pub fn bootstrap_root(
+        &mut self,
+        root_key: Option<&str>,
+        tenant_id: &str,
+        now: i64,
+    ) -> Option<ApiKey> {
+        let clear = root_key.filter(|key| !key.trim().is_empty())?;
+        if self.root_account.is_some() {
+            return None;
+        }
+        self.sequence += 1;
+        let account = Account {
+            account_id: format!("account-root-{}", self.sequence),
+            tenant_id: tenant_id.to_string(),
+            name: "root".to_string(),
+            created_at: now,
+        };
+        let user = User {
+            user_id: format!("user-root-{}", self.sequence),
+            account_id: account.account_id.clone(),
+            name: "root".to_string(),
+            role: Role::Root,
+            created_at: now,
+        };
+        let key = ApiKey {
+            key_id: format!("key-root-{}", self.sequence),
+            account_id: account.account_id.clone(),
+            user_id: user.user_id.clone(),
+            digest: digest_key(clear),
+            scopes: vec!["*".to_string()],
+            created_at: now,
+            revoked_at: None,
+        };
+        self.root_account = Some(account.account_id.clone());
+        self.accounts.insert(account.account_id.clone(), account);
+        self.users.insert(user.user_id.clone(), user);
+        self.keys.insert(key.key_id.clone(), key.clone());
+        Some(key)
+    }
+
+    /// The root account id, once bootstrapped.
+    pub fn root_account(&self) -> Option<&str> {
+        self.root_account.as_deref()
+    }
+
+    /// Create an account.
+    pub fn create_account(
+        &mut self,
+        account_id: &str,
+        tenant_id: &str,
+        name: &str,
+        now: i64,
+    ) -> Result<Account, DirectoryError> {
+        if account_id.trim().is_empty() || tenant_id.trim().is_empty() {
+            return Err(DirectoryError::Invalid(
+                "account_id and tenant_id are required".to_string(),
+            ));
+        }
+        if self.accounts.contains_key(account_id) {
+            return Err(DirectoryError::Conflict(account_id.to_string()));
+        }
+        let account = Account {
+            account_id: account_id.to_string(),
+            tenant_id: tenant_id.to_string(),
+            name: name.to_string(),
+            created_at: now,
+        };
+        self.accounts
+            .insert(account_id.to_string(), account.clone());
+        Ok(account)
+    }
+
+    /// One account by id.
+    pub fn account(&self, account_id: &str) -> Option<&Account> {
+        self.accounts.get(account_id)
+    }
+
+    /// Every account of a tenant.
+    pub fn accounts(&self, tenant_id: &str) -> Vec<Account> {
+        let mut rows: Vec<Account> = self
+            .accounts
+            .values()
+            .filter(|account| account.tenant_id == tenant_id)
+            .cloned()
+            .collect();
+        rows.sort_by(|left, right| left.account_id.cmp(&right.account_id));
+        rows
+    }
+
+    /// Create a user inside an account.
+    pub fn create_user(
+        &mut self,
+        account_id: &str,
+        user_id: &str,
+        name: &str,
+        role: Role,
+        now: i64,
+    ) -> Result<User, DirectoryError> {
+        if !self.accounts.contains_key(account_id) {
+            return Err(DirectoryError::NotFound(account_id.to_string()));
+        }
+        if user_id.trim().is_empty() {
+            return Err(DirectoryError::Invalid("user_id is required".to_string()));
+        }
+        if self.users.contains_key(user_id) {
+            return Err(DirectoryError::Conflict(user_id.to_string()));
+        }
+        // A second root inside an ordinary account would be an escalation.
+        if role == Role::Root && Some(account_id) != self.root_account.as_deref() {
+            return Err(DirectoryError::Invalid(
+                "root may only be created by the bootstrap path".to_string(),
+            ));
+        }
+        let user = User {
+            user_id: user_id.to_string(),
+            account_id: account_id.to_string(),
+            name: name.to_string(),
+            role,
+            created_at: now,
+        };
+        self.users.insert(user_id.to_string(), user.clone());
+        Ok(user)
+    }
+
+    /// Users of an account.
+    pub fn users(&self, account_id: &str) -> Vec<User> {
+        let mut rows: Vec<User> = self
+            .users
+            .values()
+            .filter(|user| user.account_id == account_id)
+            .cloned()
+            .collect();
+        rows.sort_by(|left, right| left.user_id.cmp(&right.user_id));
+        rows
+    }
+
+    /// Issue an API key. Returns the stored key and the clear text, once.
+    pub fn issue_key(
+        &mut self,
+        user_id: &str,
+        key_id: &str,
+        scopes: Vec<String>,
+        now: i64,
+    ) -> Result<(ApiKey, String), DirectoryError> {
+        let user = self
+            .users
+            .get(user_id)
+            .cloned()
+            .ok_or_else(|| DirectoryError::NotFound(user_id.to_string()))?;
+        if key_id.trim().is_empty() {
+            return Err(DirectoryError::Invalid("key_id is required".to_string()));
+        }
+        if self.keys.contains_key(key_id) {
+            return Err(DirectoryError::Conflict(key_id.to_string()));
+        }
+        self.sequence += 1;
+        let clear = format!("{KEY_PREFIX}{:016x}{:x}", self.sequence, now);
+        let key = ApiKey {
+            key_id: key_id.to_string(),
+            account_id: user.account_id,
+            user_id: user.user_id,
+            digest: digest_key(&clear),
+            scopes,
+            created_at: now,
+            revoked_at: None,
+        };
+        self.keys.insert(key_id.to_string(), key.clone());
+        Ok((key, clear))
+    }
+
+    /// Revoke a key. Revoking twice is idempotent.
+    pub fn revoke_key(&mut self, key_id: &str, now: i64) -> Result<ApiKey, DirectoryError> {
+        let key = self
+            .keys
+            .get_mut(key_id)
+            .ok_or_else(|| DirectoryError::NotFound(key_id.to_string()))?;
+        if key.revoked_at.is_none() {
+            key.revoked_at = Some(now);
+        }
+        Ok(key.clone())
+    }
+
+    /// A key by id.
+    pub fn key(&self, key_id: &str) -> Option<&ApiKey> {
+        self.keys.get(key_id)
+    }
+
+    /// Grant ACL actions over a prefix.
+    pub fn grant(
+        &mut self,
+        account_id: &str,
+        grant_id: &str,
+        prefix: &str,
+        actions: Vec<Action>,
+        now: i64,
+    ) -> Result<AclGrant, DirectoryError> {
+        if !self.accounts.contains_key(account_id) {
+            return Err(DirectoryError::NotFound(account_id.to_string()));
+        }
+        if !prefix.starts_with("ukma://") {
+            return Err(DirectoryError::Invalid(
+                "an ACL prefix must be a ukma:// URI".to_string(),
+            ));
+        }
+        if actions.is_empty() {
+            return Err(DirectoryError::Invalid(
+                "a grant must allow at least one action".to_string(),
+            ));
+        }
+        if self.grants.contains_key(grant_id) {
+            return Err(DirectoryError::Conflict(grant_id.to_string()));
+        }
+        let grant = AclGrant {
+            grant_id: grant_id.to_string(),
+            account_id: account_id.to_string(),
+            prefix: prefix.trim_end_matches('/').to_string(),
+            actions,
+            created_at: now,
+        };
+        self.grants.insert(grant_id.to_string(), grant.clone());
+        Ok(grant)
+    }
+
+    /// Revoke a grant by id.
+    pub fn revoke_grant(&mut self, grant_id: &str) -> Result<AclGrant, DirectoryError> {
+        self.grants
+            .remove(grant_id)
+            .ok_or_else(|| DirectoryError::NotFound(grant_id.to_string()))
+    }
+
+    /// Grants of an account.
+    pub fn grants(&self, account_id: &str) -> Vec<AclGrant> {
+        let mut rows: Vec<AclGrant> = self
+            .grants
+            .values()
+            .filter(|grant| grant.account_id == account_id)
+            .cloned()
+            .collect();
+        rows.sort_by(|left, right| left.grant_id.cmp(&right.grant_id));
+        rows
+    }
+
+    /// Whether `account` may perform `action` on `uri`.
+    pub fn authorise(&self, account_id: &str, uri: &str, action: Action) -> bool {
+        self.grants(account_id)
+            .iter()
+            .any(|grant| grant.allows(uri, action))
+    }
+
+    /// Turn a presented key into a principal.
+    ///
+    /// The comparison happens over digests: the clear text is never stored, so a
+    /// leaked directory cannot be replayed.
+    pub fn resolve(&self, presented: Option<&str>) -> Result<Principal, AuthError> {
+        let clear = presented
+            .filter(|key| !key.trim().is_empty())
+            .ok_or(AuthError::MissingKey)?;
+        let digest = digest_key(clear);
+        let key = self
+            .keys
+            .values()
+            .find(|key| key.digest == digest)
+            .ok_or(AuthError::UnknownKey)?;
+        if !key.is_live() {
+            return Err(AuthError::RevokedKey);
+        }
+        let user = self.users.get(&key.user_id).ok_or(AuthError::UnknownUser)?;
+        let account = self
+            .accounts
+            .get(&key.account_id)
+            .ok_or(AuthError::UnknownUser)?;
+        Ok(Principal {
+            principal_id: format!("user:{}", user.user_id),
+            account_id: account.account_id.clone(),
+            tenant_id: account.tenant_id.clone(),
+            project_id: "default".to_string(),
+            role: user.role,
+            scopes: key.scopes.clone(),
+        })
+    }
+
+    /// Number of stored keys (live and revoked).
+    pub fn key_count(&self) -> usize {
+        self.keys.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn directory() -> Directory {
+        let mut directory = Directory::new();
+        assert!(directory
+            .bootstrap_root(Some("root-secret"), "acme", 100)
+            .is_some());
+        directory
+    }
+
+    #[test]
+    fn the_root_key_resolves_to_a_root_principal() {
+        let directory = directory();
+        let principal = directory.resolve(Some("root-secret")).expect("resolves");
+        assert_eq!(principal.role, Role::Root);
+        assert_eq!(principal.tenant_id, "acme");
+        assert!(
+            principal.holds(&["anything:at:all"]),
+            "root holds every scope"
+        );
+    }
+
+    #[test]
+    fn a_key_is_only_stored_as_a_digest() {
+        let directory = directory();
+        let serialised = serde_json::to_string(&directory).expect("serialises");
+        assert!(
+            !serialised.contains("root-secret"),
+            "the clear key must never be stored"
+        );
+        assert!(serialised.contains("sha256:"));
+    }
+
+    #[test]
+    fn a_revoked_key_never_authenticates_again() {
+        let mut directory = directory();
+        let root = directory.root_account().expect("root").to_string();
+        let user = directory
+            .create_user(&root, "user-1", "dev", Role::User, 200)
+            .expect("user");
+        let (key, clear) = directory
+            .issue_key(&user.user_id, "key-1", vec!["memory:read".into()], 200)
+            .expect("issue");
+        assert_eq!(
+            directory.resolve(Some(&clear)).expect("live").principal_id,
+            format!("user:{}", key.user_id)
+        );
+        directory.revoke_key("key-1", 300).expect("revoke");
+        assert_eq!(
+            directory.resolve(Some(&clear)).expect_err("revoked"),
+            AuthError::RevokedKey
+        );
+        // Revoking twice is idempotent and keeps the first instant.
+        let again = directory.revoke_key("key-1", 400).expect("revoke again");
+        assert_eq!(again.revoked_at, Some(300));
+    }
+
+    #[test]
+    fn an_unknown_or_missing_key_is_unauthenticated() {
+        let directory = directory();
+        assert_eq!(
+            directory.resolve(None).expect_err("missing"),
+            AuthError::MissingKey
+        );
+        assert_eq!(
+            directory
+                .resolve(Some("ukma_sk_not_a_key"))
+                .expect_err("unknown"),
+            AuthError::UnknownKey
+        );
+    }
+
+    #[test]
+    fn a_role_header_cannot_escalate() {
+        let mut directory = directory();
+        let root = directory.root_account().expect("root").to_string();
+        directory
+            .create_user(&root, "user-1", "dev", Role::User, 200)
+            .expect("user");
+        let (_key, clear) = directory
+            .issue_key("user-1", "key-1", vec!["memory:read".into()], 200)
+            .expect("issue");
+        // Resolution only reads the directory: there is no header input at all.
+        let principal = directory.resolve(Some(&clear)).expect("resolves");
+        assert_eq!(principal.role, Role::User);
+        assert!(!principal.holds(&["memory:write"]));
+    }
+
+    #[test]
+    fn a_second_root_cannot_be_created_by_an_account_admin() {
+        let mut directory = directory();
+        directory
+            .create_account("account-1", "acme", "team", 200)
+            .expect("account");
+        let error = directory
+            .create_user("account-1", "user-root-2", "sneaky", Role::Root, 200)
+            .expect_err("escalation");
+        assert_eq!(error.code(), "INVALID_ARGUMENT");
+    }
+
+    #[test]
+    fn accounts_and_users_are_partitioned_by_tenant() {
+        let mut directory = directory();
+        directory
+            .create_account("account-1", "acme", "team", 200)
+            .expect("account");
+        directory
+            .create_account("account-2", "other", "elsewhere", 200)
+            .expect("account");
+        let acme = directory.accounts("acme");
+        assert_eq!(acme.len(), 2, "root + account-1");
+        assert!(acme.iter().all(|account| account.tenant_id == "acme"));
+        assert_eq!(directory.accounts("other").len(), 1);
+        assert_eq!(directory.users("account-1").len(), 0);
+    }
+
+    #[test]
+    fn an_acl_grant_covers_its_prefix_and_not_a_sibling() {
+        let mut directory = directory();
+        directory
+            .create_account("account-1", "acme", "team", 200)
+            .expect("account");
+        directory
+            .grant(
+                "account-1",
+                "grant-1",
+                "ukma://acme/repo/memory",
+                vec![Action::Read, Action::Write],
+                200,
+            )
+            .expect("grant");
+        assert!(directory.authorise(
+            "account-1",
+            "ukma://acme/repo/memory/semantic/1",
+            Action::Read
+        ));
+        assert!(directory.authorise("account-1", "ukma://acme/repo/memory", Action::Write));
+        assert!(
+            !directory.authorise("account-1", "ukma://acme/repo/memoryx", Action::Read),
+            "a sibling prefix is not covered"
+        );
+        assert!(!directory.authorise("account-1", "ukma://acme/repo/session/1", Action::Read));
+        assert!(
+            !directory.authorise("account-1", "ukma://acme/repo/memory", Action::Admin),
+            "an action the grant does not list"
+        );
+    }
+
+    #[test]
+    fn revoking_a_grant_removes_access() {
+        let mut directory = directory();
+        directory
+            .create_account("account-1", "acme", "team", 200)
+            .expect("account");
+        directory
+            .grant(
+                "account-1",
+                "grant-1",
+                "ukma://acme",
+                vec![Action::Read],
+                200,
+            )
+            .expect("grant");
+        directory.revoke_grant("grant-1").expect("revoke");
+        assert!(!directory.authorise("account-1", "ukma://acme/repo", Action::Read));
+        assert_eq!(
+            directory.revoke_grant("grant-1").expect_err("gone"),
+            DirectoryError::NotFound("grant-1".to_string())
+        );
+    }
+
+    #[test]
+    fn an_empty_deployment_bootstraps_nothing() {
+        let mut directory = Directory::new();
+        assert!(directory.bootstrap_root(None, "acme", 100).is_none());
+        assert_eq!(directory.key_count(), 0);
+        assert!(directory.resolve(Some("anything")).is_err());
+    }
+
+    #[test]
+    fn only_one_root_is_bootstrapped() {
+        let mut directory = directory();
+        assert!(
+            directory
+                .bootstrap_root(Some("another"), "acme", 300)
+                .is_none(),
+            "a second bootstrap does nothing"
+        );
+        assert_eq!(directory.key_count(), 1);
+    }
+}

@@ -3,9 +3,9 @@
   "command": "cargo metadata --locked --all-features --format-version 1",
   "counts": {
     "blocked": 0,
-    "external": 375,
+    "external": 386,
     "unlicensed": 0,
-    "workspace": 30
+    "workspace": 35
   },
   "packages": [
     {
@@ -14,6 +14,14 @@
       "name": "adler2",
       "reason": "permissive",
       "version": "2.0.1",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
+      "name": "aead",
+      "reason": "permissive",
+      "version": "0.5.2",
       "workspace_member": false
     },
     {
@@ -126,6 +134,14 @@
       "name": "async-trait",
       "reason": "permissive",
       "version": "0.1.92",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
+      "name": "atomic-polyfill",
+      "reason": "permissive",
+      "version": "1.0.3",
       "workspace_member": false
     },
     {
@@ -314,6 +330,22 @@
     },
     {
       "decision": "allowed",
+      "license": "Apache-2.0 OR MIT",
+      "name": "chacha20",
+      "reason": "permissive",
+      "version": "0.9.1",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "Apache-2.0 OR MIT",
+      "name": "chacha20poly1305",
+      "reason": "permissive",
+      "version": "0.10.1",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
       "license": "MIT OR Apache-2.0",
       "name": "chrono",
       "reason": "permissive",
@@ -470,6 +502,14 @@
       "name": "crc32fast",
       "reason": "permissive",
       "version": "1.5.3",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
+      "name": "critical-section",
+      "reason": "permissive",
+      "version": "1.2.0",
       "workspace_member": false
     },
     {
@@ -867,6 +907,14 @@
     {
       "decision": "allowed",
       "license": "MIT OR Apache-2.0",
+      "name": "hash32",
+      "reason": "permissive",
+      "version": "0.2.1",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
       "name": "hashbrown",
       "reason": "permissive",
       "version": "0.14.5",
@@ -886,6 +934,14 @@
       "name": "hashlink",
       "reason": "permissive",
       "version": "0.9.1",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
+      "name": "heapless",
+      "reason": "permissive",
+      "version": "0.7.17",
       "workspace_member": false
     },
     {
@@ -1314,6 +1370,14 @@
     },
     {
       "decision": "allowed",
+      "license": "Apache-2.0",
+      "name": "memory-extraction",
+      "reason": "permissive",
+      "version": "0.1.0",
+      "workspace_member": true
+    },
+    {
+      "decision": "allowed",
       "license": "MIT OR Zlib OR Apache-2.0",
       "name": "miniz_oxide",
       "reason": "permissive",
@@ -1467,6 +1531,14 @@
     {
       "decision": "allowed",
       "license": "MIT OR Apache-2.0",
+      "name": "opaque-debug",
+      "reason": "permissive",
+      "version": "0.3.1",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
       "name": "ort",
       "reason": "permissive",
       "version": "2.0.0-rc.15",
@@ -1550,6 +1622,14 @@
       "name": "pkg-config",
       "reason": "permissive",
       "version": "0.3.34",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "Apache-2.0 OR MIT",
+      "name": "poly1305",
+      "reason": "permissive",
+      "version": "0.8.0",
       "workspace_member": false
     },
     {
@@ -2022,6 +2102,14 @@
       "name": "socket2",
       "reason": "permissive",
       "version": "0.6.5",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT",
+      "name": "spin",
+      "reason": "permissive",
+      "version": "0.9.9",
       "workspace_member": false
     },
     {
@@ -2651,6 +2739,14 @@
     {
       "decision": "allowed",
       "license": "Apache-2.0",
+      "name": "ukma-composition",
+      "reason": "permissive",
+      "version": "0.1.0",
+      "workspace_member": true
+    },
+    {
+      "decision": "allowed",
+      "license": "Apache-2.0",
       "name": "ukma-contract-check",
       "reason": "permissive",
       "version": "0.1.0",
@@ -2667,6 +2763,14 @@
     {
       "decision": "allowed",
       "license": "Apache-2.0",
+      "name": "ukma-crypto",
+      "reason": "permissive",
+      "version": "0.1.0",
+      "workspace_member": true
+    },
+    {
+      "decision": "allowed",
+      "license": "Apache-2.0",
       "name": "ukma-integration",
       "reason": "permissive",
       "version": "0.1.0",
@@ -2676,6 +2780,14 @@
       "decision": "allowed",
       "license": "Apache-2.0",
       "name": "ukma-mcp",
+      "reason": "permissive",
+      "version": "0.1.0",
+      "workspace_member": true
+    },
+    {
+      "decision": "allowed",
+      "license": "Apache-2.0",
+      "name": "ukma-privacy",
       "reason": "permissive",
       "version": "0.1.0",
       "workspace_member": true
@@ -2722,6 +2834,14 @@
     },
     {
       "decision": "allowed",
+      "license": "Apache-2.0",
+      "name": "ukma-worker",
+      "reason": "permissive",
+      "version": "0.1.0",
+      "workspace_member": true
+    },
+    {
+      "decision": "allowed",
       "license": "MIT OR Apache-2.0",
       "name": "unicode-bidi",
       "reason": "permissive",
@@ -2750,6 +2870,14 @@
       "name": "unicode-properties",
       "reason": "permissive",
       "version": "0.1.4",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
+      "name": "universal-hash",
+      "reason": "permissive",
+      "version": "0.5.1",
       "workspace_member": false
     },
     {

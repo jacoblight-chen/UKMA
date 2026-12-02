@@ -1,0 +1,28 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "session_id": "s1",
+    "state": "active",
+    "turn_count": 1,
+    "archived_through": null,
+    "archives": [],
+    "created_at": "2026-01-01T00:00:00Z",
+    "updated_at": "2026-01-01T00:00:01Z",
+    "etag": "s1:1",
+    "turns": [
+      {
+        "index": 0,
+        "role": "user",
+        "text": null,
+        "redacted": true,
+        "created_at": "2026-01-01T00:00:01Z"
+      }
+    ]
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

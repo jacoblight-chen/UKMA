@@ -1,0 +1,10 @@
+{
+  "api_version": "1",
+  "operation": "ukma.memory.session_append.v1",
+  "input": {
+    "session_id": "s1",
+    "role": "user",
+    "text": "hello",
+    "index": null
+  }
+}

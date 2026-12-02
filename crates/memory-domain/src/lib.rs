@@ -20,16 +20,21 @@ pub mod deletion;
 pub mod domain;
 pub mod entropy;
 pub mod episodic;
+pub mod extraction;
 pub mod facts;
 pub mod fsrs;
+pub mod index;
 pub mod jobs;
 pub mod language;
+pub mod persistence;
 pub mod poisoning;
 pub mod procedures;
 pub mod reconsolidation;
 pub mod scope;
 pub mod search;
 pub mod service;
+pub mod session;
+pub mod summary;
 pub mod time;
 pub mod trust;
 
@@ -39,9 +44,11 @@ pub use domain::{
     Page, ProcedureState, ProcedureView, Ref, Result, Trust, WorkingState,
 };
 pub use episodic::{Episode, SweepAction, SweepDecision};
+pub use extraction::{ExtractionRecord, ExtractionState, ProposalDecision, ProposalRecord};
 pub use facts::{ClaimRelation, PromotionGate, SemanticFact};
 pub use fsrs::{FsrsState, RetentionGate};
 pub use procedures::{Procedure, ProcedureReview};
 pub use reconsolidation::{MemoryRecord, MemoryRevision, Window};
 pub use service::{FixedClock, FractalMemoryPort, MemoryService, SystemClock};
+pub use summary::{Freshness, SummarySidecar, ABSTRACT_MAX_CHARS, OVERVIEW_MAX_CHARS};
 pub use trust::{AuthzDecision, BetaState, KalmanState, TrustColumns, TrustRank};

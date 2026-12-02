@@ -1,0 +1,19 @@
+{
+  "api_version": "1",
+  "operation": "ukma.system.list_jobs.v1",
+  "context": {
+    "request_id": "x",
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "kind": null,
+    "limit": 20
+  }
+}

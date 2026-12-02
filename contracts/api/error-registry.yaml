@@ -140,10 +140,22 @@ error_codes:
   retryable: false
   category: deletion
   description: Retention/legal hold/protected reference prevents deletion.
+- code: PRIVACY_CONFIG_INVALID
+  retryable: false
+  category: validation
+  description: The privacy catalog, category token or custom rule is not usable as given.
+- code: ENCRYPTION_UNAVAILABLE
+  retryable: false
+  category: runtime
+  description: At-rest encryption was requested but no usable key or cipher is configured; refuse rather than write plaintext.
 - code: MODEL_PROFILE_MISMATCH
   retryable: false
   category: model
   description: Embedding/reranker profile dimension/metric/version mismatch.
+- code: EXTRACTION_FAILED
+  retryable: false
+  category: model
+  description: An extraction produced no usable proposal or could not be applied.
 - code: MODEL_UNAVAILABLE
   retryable: true
   category: model

@@ -85,6 +85,7 @@ fn services_with(code: CodeIntelligenceService, document: DocumentService) -> Se
         trace: Arc::new(TraceabilityService::new()),
         jobs: JobIndex::new(),
         pro: Arc::new(ProService::new()),
+        storage: ukma_mcp::default_storage_status(),
     }
 }
 
@@ -158,6 +159,7 @@ pub fn env_with_clock_and_sources(
         trace: Arc::new(TraceabilityService::new()),
         jobs: JobIndex::new(),
         pro: Arc::new(ProService::new()),
+        storage: ukma_mcp::default_storage_status(),
     };
     (env_of(services), hashes)
 }

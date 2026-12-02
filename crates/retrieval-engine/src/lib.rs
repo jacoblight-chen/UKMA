@@ -5,6 +5,7 @@
 //! never summed directly across channels (RE-003): fusion happens on ranks.
 
 pub mod hnsw;
+pub mod pipeline;
 pub mod vector_port;
 
 use std::collections::BTreeMap;
@@ -27,6 +28,74 @@ pub const ALIGN_THETA: f64 = 0.85;
 pub const BM25_K1: f64 = 1.5;
 /// BM25 length normalisation (§29.2 `BM25_b=.75`).
 pub const BM25_B: f64 = 0.75;
+
+/// Global corpus statistics for BM25 scoring without holding the corpus.
+///
+/// This is the same formula as [`Bm25Index`], exposed so a caller that maintains
+/// its own postings (an incremental index) does not need a second BM25
+/// implementation (ADR-071).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Bm25Stats {
+    /// Number of live documents.
+    pub doc_count: usize,
+    /// Sum of all document lengths, in tokens.
+    pub total_len: usize,
+    /// Document frequency per term.
+    pub doc_freq: BTreeMap<String, usize>,
+}
+
+impl Bm25Stats {
+    /// Average document length (`0.0` for an empty corpus).
+    pub fn avgdl(&self) -> f64 {
+        if self.doc_count == 0 {
+            0.0
+        } else {
+            self.total_len as f64 / self.doc_count as f64
+        }
+    }
+
+    /// Inverse document frequency of one term (non-negative variant).
+    pub fn idf(&self, term: &str) -> f64 {
+        let total = self.doc_count as f64;
+        let frequency = *self.doc_freq.get(term).unwrap_or(&0) as f64;
+        (1.0 + (total - frequency + 0.5) / (frequency + 0.5)).ln()
+    }
+
+    /// Score one document from its term frequencies and length.
+    ///
+    /// `score(D,Q) = sum IDF(q_i) * f_i*(k1+1) / (f_i + k1*(1-b+b*|D|/avgdl))`
+    /// (`§24.2`: `k1=1.5`, `b=.75`).
+    pub fn score(
+        &self,
+        query: &[String],
+        term_freqs: &BTreeMap<String, u32>,
+        doc_len: usize,
+    ) -> f64 {
+        let avgdl = self.avgdl();
+        if avgdl <= 0.0 {
+            return 0.0;
+        }
+        let dl = doc_len as f64;
+        let mut total = 0.0;
+        for term in query {
+            let tf = term_freqs.get(term).copied().unwrap_or(0);
+            if tf == 0 {
+                continue;
+            }
+            let f = f64::from(tf);
+            let denominator = f + BM25_K1 * (1.0 - BM25_B + BM25_B * dl / avgdl);
+            if denominator <= 0.0 {
+                continue;
+            }
+            total += self.idf(term) * f * (BM25_K1 + 1.0) / denominator;
+        }
+        if total.is_finite() {
+            total
+        } else {
+            0.0
+        }
+    }
+}
 
 /// BM25 over a fixed, already-tokenised corpus (§24.2).
 ///
@@ -572,6 +641,46 @@ pub fn detail_tier(calibrated_relevance: f64) -> Result<DetailTier, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `Bm25Stats` and `Bm25Index` are one formula (ADR-071).
+    #[test]
+    fn corpus_free_stats_match_the_index() {
+        let corpus = vec![
+            vec!["alpha".to_string(), "beta".to_string()],
+            vec!["beta".to_string(), "gamma".to_string(), "beta".to_string()],
+            vec!["alpha".to_string()],
+        ];
+        let index = Bm25Index::build(&corpus);
+        let query = vec!["alpha".to_string(), "beta".to_string()];
+
+        let mut stats = Bm25Stats {
+            doc_count: corpus.len(),
+            total_len: corpus.iter().map(Vec::len).sum(),
+            doc_freq: BTreeMap::new(),
+        };
+        for doc in &corpus {
+            let mut seen = std::collections::BTreeSet::new();
+            for term in doc {
+                seen.insert(term.clone());
+            }
+            for term in seen {
+                *stats.doc_freq.entry(term).or_insert(0) += 1;
+            }
+        }
+
+        for (position, doc) in corpus.iter().enumerate() {
+            let mut freqs: BTreeMap<String, u32> = BTreeMap::new();
+            for term in doc {
+                *freqs.entry(term.clone()).or_insert(0) += 1;
+            }
+            let expected = index.score(&query, position).expect("index score");
+            let actual = stats.score(&query, &freqs, doc.len());
+            assert!(
+                (expected - actual).abs() < 1e-12,
+                "doc {position}: index {expected} != stats {actual}"
+            );
+        }
+    }
 
     fn channel(name: &str, ids: &[&str]) -> (String, Vec<String>) {
         (

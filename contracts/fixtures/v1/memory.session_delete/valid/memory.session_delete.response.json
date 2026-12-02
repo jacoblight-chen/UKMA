@@ -1,0 +1,14 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "session_id": "s1",
+    "tombstoned_at": "2026-01-01T00:00:02Z",
+    "deletion_ledger_ref": "ukma://x/x/session/s1/deletion/1"
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

@@ -47,7 +47,7 @@ fn health_is_a_get_and_reports_the_registry_size() {
     let response = server.handle(HttpRequest::new("GET", "/api/v1/health", ""));
     assert_eq!(response.status, 200);
     let body = body_of(&response);
-    assert_eq!(body["spec_version"], "1.2.3");
+    assert_eq!(body["spec_version"], "1.3.0");
     assert_eq!(body["operations"], OPERATIONS.len());
 }
 
@@ -62,7 +62,11 @@ fn a_domain_operation_is_posted_with_an_envelope() {
     assert_eq!(response.status, 200);
     let body = body_of(&response);
     assert_eq!(body["status"], "ok");
-    assert_eq!(body["data"]["domain_operations"], 120);
+    let domain_operations = ukma_contracts::generated::OPERATIONS
+        .iter()
+        .filter(|spec| !spec.operation_id.starts_with("system."))
+        .count();
+    assert_eq!(body["data"]["domain_operations"], domain_operations);
 }
 
 #[test]

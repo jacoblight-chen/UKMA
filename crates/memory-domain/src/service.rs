@@ -3,8 +3,11 @@
 //!
 //! Operations implemented by this build (P5 scope): MAPI-01..09, 13..17, 23..25.
 //! The advanced operations of §27/§24 (fact promotion, consolidation DAG,
-//! procedures, multilingual alignment) belong to P6 and report
-//! `CAPABILITY_UNAVAILABLE` instead of silently returning an empty success.
+//! procedures, multilingual alignment) are fully implemented.
+
+mod maintenance;
+
+pub use maintenance::MaintenanceReport;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -14,19 +17,27 @@ use context_engine::{
     DeterministicPolicy, EvictionPolicy, PreserveRule, Reserves, ShadowRlPolicy,
 };
 use embedding_engine::EmbeddingPort;
+use serde::{Deserialize, Serialize};
 use ukma_contracts::RequestContext;
 
 use crate::deletion::{self, DeletionGuards};
 use crate::domain::{
-    AgentScopeGrant, AgentScopeView, AgentStatus, BeginReconsolidation, BlockKind, BudgetView,
-    ChangeReceipt, CloseAgentScope, CloseScopeResult, CommitReconsolidation, DeletionReceipt,
-    DetailLevel, EvaluateEviction, EvictionPlan, FoldInput, FoldMemory, FoldedResult, ForgetMemory,
-    GetMemoryBudget, GetMemoryStats, ListMemoryQuery, ListWorkingBlocks, MemoryContextMatch,
-    MemoryContextQuery, MemoryContextResult, MemoryError, MemoryKind, MemoryKindCount,
-    MemoryListItem, MemoryListPage, MemoryPatch, MemoryStats, MemoryVerificationCount, MemoryView,
-    OpenAgentScope, Page, PageIn, PageInResult, PageOut, PageRequest, PagingReceipt, PagingStatus,
-    ProcedureState, PutWorkingBlock, Ref, RemoveWorkingBlock, Result, RetrieveMemory, SearchMemory,
-    StoreEpisode, Trust, UpdateMemory, VerificationState, WorkingState,
+    AgentScopeGrant, AgentScopeView, AgentStatus, AppendTurn, AppliedProposal,
+    BeginReconsolidation, BlockKind, BudgetView, ChangeReceipt, CloseAgentScope, CloseScopeResult,
+    CommitReconsolidation, CommitSession, DeleteSession, DeletionReceipt, DetailLevel,
+    EvaluateEviction, EvictionPlan, ExtractionDiff, ExtractionDiffEntry, ExtractionDiffRequest,
+    ExtractionReceipt, FoldInput, FoldMemory, FoldedResult, ForgetMemory, GetMemoryBudget,
+    GetMemoryStats, GetSession, ListMemoryQuery, ListSessions, ListWorkingBlocks,
+    MemoryContextMatch, MemoryContextQuery, MemoryContextResult, MemoryError, MemoryKind,
+    MemoryKindCount, MemoryListItem, MemoryListPage, MemoryPatch, MemoryStats,
+    MemoryVerificationCount, MemoryView, OpenAgentScope, Page, PageIn, PageInResult, PageOut,
+    PageRequest, PagingReceipt, PagingStatus, PrivacyActivate, PrivacyDetectionView, PrivacyEntry,
+    PrivacyEntryView, PrivacyGet, PrivacyScan, PrivacyScanResult, PrivacyStateView, PrivacyUpsert,
+    ProcedureState, PutWorkingBlock, Ref, RefreshSummary, RemoveWorkingBlock, Result,
+    RetrieveMemory, ReviewExtraction, ReviewReceipt, SearchMemory, SessionCommit,
+    SessionDeletionReceipt, SessionSummary, SessionView, StoreEpisode, StoreExtraction,
+    SummaryRefreshReceipt, SummaryView, Trust, TurnReceipt, TurnView, UpdateMemory,
+    VerificationState, WorkingState,
 };
 use crate::episodic::{self, Episode, SweepAction, SweepDecision};
 use crate::fsrs::{self, FsrsState};
@@ -37,6 +48,8 @@ use crate::time::{self, format_rfc3339};
 
 /// Scope needed to read memory.
 pub const SCOPE_READ: &str = "memory:read";
+/// Archive/list/delete a conversation session (?34.2, ADR-064).
+const SCOPE_SESSION_MANAGE: &str = "memory:session_manage";
 /// Scope needed to write memory.
 pub const SCOPE_WRITE: &str = "memory:write";
 /// Scope needed to delegate a sub-agent scope.
@@ -178,7 +191,7 @@ impl MemoryClock for FixedClock {
 // State
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct ItemScope {
     tenant_id: String,
     project_id: String,
@@ -207,7 +220,7 @@ impl ItemScope {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct Block {
     id: String,
     scope: ItemScope,
@@ -230,7 +243,7 @@ struct Block {
     referenced: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct PageRecord {
     page_id: String,
     block_id: String,
@@ -243,7 +256,7 @@ struct PageRecord {
     refcount: u32,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct MemoryItem {
     kind: MemoryKind,
     scope: ItemScope,
@@ -274,7 +287,7 @@ impl MemoryItem {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct ScopeRecord {
     grant: AgentScopeGrant,
     parent: ParentAuthority,
@@ -284,12 +297,24 @@ struct ScopeRecord {
     evidence_refs: Vec<String>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 struct TurnState {
     turn: u64,
     automatic_in_turn: u32,
     running_children: usize,
 }
+
+/// One document handed to the retrieval index at rebuild time.
+type RebuildDoc = (String, MemoryKind, String, String, String);
+/// Borrowed form of [`RebuildDoc`] plus its optional index-time vector.
+type RebuildDocRef<'a> = (
+    &'a str,
+    MemoryKind,
+    &'a str,
+    &'a str,
+    &'a str,
+    Option<&'a [f32]>,
+);
 
 #[derive(Debug, Default)]
 struct ServiceState {
@@ -308,12 +333,41 @@ struct ServiceState {
     idempotency: BTreeMap<String, IdempotentOutcome>,
     sequence: u64,
     generation: u64,
-    /// Candidate index over a large corpus; `None` until the first big search.
-    search_index: Option<crate::search::CandidateIndex>,
+    /// Incremental retrieval index (ADR-071). A derived projection: rebuilt
+    /// from `items`, never persisted as canonical data.
+    index: crate::index::MemoryIndex,
+    /// Set by every mutation; the next search rebuilds once and clears it.
+    index_stale: bool,
+    /// Conversation sessions (ADR-064).
+    sessions: BTreeMap<String, crate::session::SessionRecord>,
+    /// Extraction proposals (ADR-065).
+    extractions: BTreeMap<String, crate::extraction::ExtractionRecord>,
+    /// L0/L1 sidecars (ADR-067). Derived artefacts, persisted so a cold read of
+    /// `detail: abstract|overview` need not recompute them and the coverage a
+    /// caller was shown stays auditable.
+    summaries: BTreeMap<String, crate::summary::SummarySidecar>,
+    /// Privacy catalog (ADR-069): the values a masked body refers to.
+    privacy: ukma_privacy::Catalog,
+    /// Whether new writes are masked in this scope.
+    privacy_enabled: bool,
+    /// Durable extraction requests raised by `memory.session_commit`
+    /// (`extract: true`). The worker (M9-S05) drains these; the domain only
+    /// records them so a commit is never a lost request.
+    extraction_requests: BTreeMap<String, ExtractionRequest>,
+}
+
+/// A durable request to extract memory from an archived session range.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct ExtractionRequest {
+    request_id: String,
+    session_id: String,
+    from_index: u32,
+    through_index: u32,
+    created_at: i64,
 }
 
 /// Result recorded for an idempotency key.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct IdempotentOutcome {
     fingerprint: String,
     resource_id: String,
@@ -323,6 +377,7 @@ struct IdempotentOutcome {
 impl ServiceState {
     fn next_sequence(&mut self) -> u64 {
         self.sequence += 1;
+        self.index_stale = true;
         self.sequence
     }
 
@@ -341,6 +396,7 @@ pub struct MemoryService {
     embedding_profile: String,
     reserves: Reserves,
     state: Mutex<ServiceState>,
+    persistence: Option<Arc<dyn crate::persistence::PersistenceBackend>>,
 }
 
 impl std::fmt::Debug for MemoryService {
@@ -366,7 +422,251 @@ impl MemoryService {
             embedding_profile: "unconfigured".to_string(),
             reserves: Reserves::new(131_072, 8_192, 8_192, 4_096),
             state: Mutex::new(ServiceState::default()),
+            persistence: None,
         }
+    }
+
+    /// Attach a persistence backend (enables `flush()` and `restore()`).
+    pub fn with_persistence(
+        mut self,
+        backend: Arc<dyn crate::persistence::PersistenceBackend>,
+    ) -> Self {
+        self.persistence = Some(backend);
+        self
+    }
+
+    /// Whether a persistence backend is attached.
+    pub fn is_persistent(&self) -> bool {
+        self.persistence.is_some()
+    }
+
+    /// Rebuild the derived retrieval index from the canonical items.
+    ///
+    /// The corpus is embedded in one batch **here** (index time), never per
+    /// query. A missing embedder leaves the index lexical-only and the search
+    /// reports the vector channel as skipped (ADR-071).
+    /// Procedures waiting for a human review.
+    ///
+    /// Read-only view for the maintenance worker: the `procedure_review` job
+    /// reports what is pending, it never approves anything on its own.
+    pub fn procedures_awaiting_review(&self) -> Result<Vec<String>> {
+        let state = self.lock();
+        let mut waiting: Vec<String> = state
+            .procedures
+            .values()
+            .filter(|procedure| {
+                procedure.state == crate::domain::ProcedureState::Candidate
+                    && procedure.needs_refinement()
+            })
+            .map(|procedure| procedure.id.clone())
+            .collect();
+        waiting.sort();
+        Ok(waiting)
+    }
+
+    /// The privacy catalog as a JSON document.
+    pub fn privacy_document(&self) -> Option<serde_json::Value> {
+        serde_json::to_value(&self.lock().privacy).ok()
+    }
+
+    /// Whether masking is on for this service.
+    pub fn privacy_active(&self) -> bool {
+        self.lock().privacy_enabled
+    }
+
+    /// How many records the retrieval index holds.
+    pub fn index_documents(&self) -> u64 {
+        self.lock().index.len() as u64
+    }
+
+    /// Rebuild the retrieval index from canonical state.
+    ///
+    /// Exposed for the maintenance worker (`index_rebuild`), which is the only
+    /// caller that wants a rebuild without a query.
+    pub fn rebuild_index_now(&self) -> u64 {
+        let mut state = self.lock();
+        self.rebuild_index(&mut state);
+        state.index.generation()
+    }
+
+    fn rebuild_index(&self, state: &mut ServiceState) {
+        let mut docs: Vec<RebuildDoc> = state
+            .items
+            .iter()
+            .filter(|(_, item)| !item.tombstoned)
+            .map(|(id, item)| {
+                (
+                    id.clone(),
+                    item.kind,
+                    item.scope.tenant_id.clone(),
+                    item.scope.project_id.clone(),
+                    item.text(),
+                )
+            })
+            .collect();
+        docs.sort_by(|left, right| left.0.cmp(&right.0));
+
+        let embeddings = match self.embedder.as_deref() {
+            Some(port) if !docs.is_empty() => {
+                let texts: Vec<String> = docs.iter().map(|entry| entry.4.clone()).collect();
+                port.embed(&self.embedding_profile, &texts).ok()
+            }
+            _ => None,
+        };
+
+        if let Some(dimension) = embeddings
+            .as_ref()
+            .and_then(|vectors| vectors.first().map(Vec::len))
+        {
+            if !state.index.has_vectors() || dimension != state.index.vector_dimension() {
+                state.index =
+                    crate::index::MemoryIndex::with_vectors(&self.embedding_profile, dimension)
+                        .unwrap_or_default();
+            }
+        }
+
+        let rebuilt: Vec<RebuildDocRef<'_>> = docs
+            .iter()
+            .enumerate()
+            .map(|(position, (id, kind, tenant, project, text))| {
+                (
+                    id.as_str(),
+                    *kind,
+                    tenant.as_str(),
+                    project.as_str(),
+                    text.as_str(),
+                    embeddings
+                        .as_ref()
+                        .and_then(|vectors| vectors.get(position))
+                        .map(Vec::as_slice),
+                )
+            })
+            .collect();
+        state.index.rebuild(rebuilt);
+        state.index_stale = false;
+    }
+
+    /// Persist the current service state through the attached backend.
+    /// Returns the number of entries written, or an error if no backend is set.
+    pub fn flush(&self) -> Result<usize> {
+        let backend =
+            self.persistence
+                .as_ref()
+                .ok_or_else(|| MemoryError::CapabilityUnavailable {
+                    capability: "persistence".into(),
+                })?;
+        let state = self.lock();
+        let persisted = self.state_to_persisted(&state);
+        backend
+            .save(&persisted)
+            .map_err(|e| MemoryError::InvalidArgument {
+                field: "persistence".into(),
+                reason: format!("save failed: {e}"),
+            })
+    }
+
+    /// Restore the service state from the attached backend.
+    /// On first run (no stored data) this is a no-op.
+    pub fn restore(&self) -> Result<()> {
+        let backend =
+            self.persistence
+                .as_ref()
+                .ok_or_else(|| MemoryError::CapabilityUnavailable {
+                    capability: "persistence".into(),
+                })?;
+        let loaded = backend.load().map_err(|e| MemoryError::InvalidArgument {
+            field: "persistence".into(),
+            reason: format!("load failed: {e}"),
+        })?;
+        match loaded {
+            Some(persisted) => {
+                let mut state = self.lock();
+                self.persisted_to_state(&persisted, &mut state);
+                Ok(())
+            }
+            None => Ok(()), // first run — nothing to restore
+        }
+    }
+
+    fn state_to_persisted(&self, state: &ServiceState) -> crate::persistence::PersistedState {
+        use crate::persistence::PersistedState;
+        fn map<T: Serialize>(values: &BTreeMap<String, T>) -> BTreeMap<String, serde_json::Value> {
+            values
+                .iter()
+                .filter_map(|(id, value)| serde_json::to_value(value).ok().map(|v| (id.clone(), v)))
+                .collect()
+        }
+        PersistedState {
+            items: map(&state.items),
+            facts: map(&state.facts),
+            procedures: map(&state.procedures),
+            blocks: map(&state.blocks),
+            evicted: map(&state.evicted),
+            pages: map(&state.pages),
+            scope_records: map(&state.scopes),
+            turns: map(&state.turns),
+            quarantines: map(&state.quarantines),
+            pipelines: map(&state.pipelines),
+            idempotency: map(&state.idempotency),
+            trace_links: map(&state.trace_links),
+            stale_traces: state.stale_trace_links.clone(),
+            sequence: state.sequence,
+            generation: state.generation,
+            sessions: map(&state.sessions),
+            extractions: map(&state.extractions),
+            extraction_requests: map(&state.extraction_requests),
+            summaries: map(&state.summaries),
+            privacy: serde_json::to_value(&state.privacy).ok(),
+            privacy_enabled: state.privacy_enabled,
+        }
+    }
+
+    fn persisted_to_state(
+        &self,
+        persisted: &crate::persistence::PersistedState,
+        state: &mut ServiceState,
+    ) {
+        fn restore<T: serde::de::DeserializeOwned>(
+            values: &BTreeMap<String, serde_json::Value>,
+            target: &mut BTreeMap<String, T>,
+        ) {
+            for (id, value) in values {
+                if let Ok(decoded) = serde_json::from_value(value.clone()) {
+                    target.insert(id.clone(), decoded);
+                }
+            }
+        }
+        state.sequence = persisted.sequence;
+        state.generation = persisted.generation;
+        state.stale_trace_links = persisted.stale_traces.clone();
+        restore(&persisted.items, &mut state.items);
+        restore(&persisted.facts, &mut state.facts);
+        restore(&persisted.procedures, &mut state.procedures);
+        restore(&persisted.blocks, &mut state.blocks);
+        restore(&persisted.evicted, &mut state.evicted);
+        restore(&persisted.pages, &mut state.pages);
+        restore(&persisted.scope_records, &mut state.scopes);
+        restore(&persisted.turns, &mut state.turns);
+        restore(&persisted.quarantines, &mut state.quarantines);
+        restore(&persisted.pipelines, &mut state.pipelines);
+        restore(&persisted.idempotency, &mut state.idempotency);
+        restore(&persisted.trace_links, &mut state.trace_links);
+        restore(&persisted.sessions, &mut state.sessions);
+        restore(&persisted.extractions, &mut state.extractions);
+        restore(
+            &persisted.extraction_requests,
+            &mut state.extraction_requests,
+        );
+        restore(&persisted.summaries, &mut state.summaries);
+        if let Some(privacy) = &persisted.privacy {
+            if let Ok(catalog) = serde_json::from_value(privacy.clone()) {
+                state.privacy = catalog;
+            }
+        }
+        state.privacy_enabled = persisted.privacy_enabled;
+        // Derived projection: rebuilt from canonical data on the next search.
+        state.index = crate::index::MemoryIndex::new();
+        state.index_stale = true;
     }
 
     /// Replace the authorizer.
@@ -406,26 +706,6 @@ impl MemoryService {
 
     fn lock(&self) -> MutexGuard<'_, ServiceState> {
         self.state.lock().expect("memory service state poisoned")
-    }
-
-    /// Fingerprint of everything that can change a search result.
-    ///
-    /// It hashes `(id, live, head etag)` per record: the head etag is derived from
-    /// the content, so any revision, tombstone or insertion changes the value and a
-    /// stale candidate index is detected without hooking every mutation path.
-    fn corpus_fingerprint(state: &ServiceState) -> u64 {
-        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-        for (id, item) in &state.items {
-            for byte in id
-                .bytes()
-                .chain(std::iter::once(u8::from(item.tombstoned)))
-                .chain(item.revisions.head().etag.bytes())
-            {
-                hash ^= u64::from(byte);
-                hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-            }
-        }
-        hash
     }
 
     fn now(&self) -> i64 {
@@ -543,8 +823,16 @@ impl MemoryService {
                 remaining: max_tokens,
             });
         }
+        // L0/L1 are derived, not looked up: the sidecar is deterministic, so a
+        // read never depends on a prior `memory.refresh_summary`.
+        let sidecar = detail
+            .is_sidecar()
+            .then(|| crate::summary::summarise(&head.summary, &head.key_facts, &head.content));
         let summary = match detail {
             DetailLevel::Title => None,
+            DetailLevel::Abstract | DetailLevel::Overview => {
+                sidecar.as_ref().map(|(line, _, _)| line.clone())
+            }
             DetailLevel::Facts => Some(head.key_facts.join("; ")).filter(|text| !text.is_empty()),
             DetailLevel::Summary | DetailLevel::Full => Some(head.summary.clone()),
         };
@@ -569,6 +857,10 @@ impl MemoryService {
             folded: item.fold_level > 0,
             language: head_language(item),
             redacted: redact,
+            abstract_line: sidecar.as_ref().map(|(line, _, _)| line.clone()),
+            overview: sidecar.as_ref().map(|(_, text, _)| text.clone()),
+            freshness: sidecar.as_ref().map(|(_, _, freshness)| *freshness),
+            key_facts: head.key_facts.clone(),
         })
     }
 }
@@ -1131,6 +1423,10 @@ impl MemoryService {
             token_count: block.token_count,
             folded: block.kind == BlockKind::FoldedResult,
             language: block.language.clone(),
+            abstract_line: None,
+            overview: None,
+            freshness: None,
+            key_facts: Vec::new(),
             redacted: false,
         }
     }
@@ -1378,49 +1674,130 @@ impl MemoryService {
         self.authorizer.require_scope(ctx, SCOPE_READ)?;
         search::validate_query(&request.query)?;
         let requested = ItemScope::from_context(ctx);
-        let (documents, items) = {
+        let now = self.now();
+        let query_tokens = search::tokenize(&request.query.query);
+
+        let (docs, channels) = {
             let mut state = self.lock();
-            let candidates: Option<Vec<String>> = if state.items.len() > search::MAX_CANDIDATES {
-                let fingerprint = Self::corpus_fingerprint(&state);
-                let stale = state
-                    .search_index
-                    .as_ref()
-                    .map(|index| index.fingerprint() != fingerprint)
-                    .unwrap_or(true);
-                if stale {
-                    let mut index = search::CandidateIndex::default();
-                    for (id, item) in state.items.iter().filter(|(_, item)| !item.tombstoned) {
-                        let text = item.text();
-                        index.insert(id, &text);
-                    }
-                    index.set_fingerprint(fingerprint);
-                    state.search_index = Some(index);
+            if state.index_stale || state.index.is_empty() {
+                // One rebuild per mutation burst, never per query (ADR-071).
+                self.rebuild_index(&mut state);
+            }
+            // ADR-067/ADR-071: `namespaces` narrows the partitions considered;
+            // an empty list means "the caller's own namespace".
+            let namespaces = &request.query.namespaces;
+            let in_namespace = |tenant: &str, project: &str| -> bool {
+                // A namespace can never widen the caller's tenant (§40.7).
+                if tenant != requested.tenant_id {
+                    return false;
                 }
-                Some(
-                    state
-                        .search_index
-                        .as_ref()
-                        .map(|index| index.candidates(&search::tokenize(&request.query.query)))
-                        .unwrap_or_default(),
+                if namespaces.is_empty() {
+                    return true;
+                }
+                namespaces.iter().any(|prefix| {
+                    let trimmed = prefix.trim_end_matches('/');
+                    let full = format!("{tenant}/{project}");
+                    trimmed == full || trimmed == tenant || full.starts_with(&format!("{trimmed}/"))
+                })
+            };
+            let (mut candidate_ids, overflow) = if namespaces.is_empty() {
+                state.index.candidates(
+                    &query_tokens,
+                    &requested.tenant_id,
+                    Some(&requested.project_id),
                 )
             } else {
-                None
+                state
+                    .index
+                    .candidates_multi(&query_tokens, &|tenant, project| {
+                        in_namespace(tenant, project)
+                    })
             };
-            let scanned: Vec<(&String, &MemoryItem)> = match &candidates {
-                Some(ids) => ids
-                    .iter()
-                    .filter_map(|id| state.items.get_key_value(id))
-                    .collect(),
-                None => state.items.iter().collect(),
-            };
-            let mut documents = Vec::new();
-            let mut items: BTreeMap<String, MemoryItem> = BTreeMap::new();
-            for (id, item) in scanned {
+            if overflow {
+                return Err(MemoryError::ResourceLimit {
+                    detail: format!(
+                        "the query matches more than {} records; narrow it with filters",
+                        search::MAX_CANDIDATES
+                    ),
+                });
+            }
+            candidate_ids.retain(|id| {
+                state
+                    .items
+                    .get(id)
+                    .is_some_and(|item| !item.tombstoned && Self::visible_to(&requested, item))
+            });
+
+            let mut report = search::ChannelReport::default();
+            let per_channel = request
+                .query
+                .max_results
+                .saturating_mul(4)
+                .clamp(request.query.max_results, search::MAX_RESULTS)
+                as usize;
+            let lexical = state
+                .index
+                .bm25_rank(&query_tokens, &candidate_ids, per_channel);
+            report.executed.push("lexical");
+
+            // Vector channel: embed the *query only*; the corpus was embedded at
+            // index time (ADR-071).
+            let rerank_off = request
+                .query
+                .rerank
+                .as_deref()
+                .is_some_and(|policy| policy.eq_ignore_ascii_case("off"));
+            let mut vector = Vec::new();
+            if rerank_off {
+                report.skipped.push((
+                    "vector",
+                    "rerank=off: the caller asked for lexical scoring only".to_string(),
+                ));
+            } else if !state.index.has_vectors() {
+                report.skipped.push((
+                    "vector",
+                    "no embedding profile configured; lexical channel is authoritative".to_string(),
+                ));
+            } else if let Some(port) = self.embedder.as_deref() {
+                match port.embed(
+                    &self.embedding_profile,
+                    std::slice::from_ref(&request.query.query),
+                ) {
+                    Ok(vectors) if vectors.len() == 1 => {
+                        let scope_ids: Vec<String> = candidate_ids.clone();
+                        vector = state
+                            .index
+                            .vector_rank(&vectors[0], &scope_ids, per_channel);
+                        report.executed.push("vector");
+                    }
+                    Ok(_) => report.skipped.push((
+                        "vector",
+                        "embedding port returned an unexpected number of query vectors".into(),
+                    )),
+                    Err(error) => report
+                        .skipped
+                        .push(("vector", format!("MODEL_UNAVAILABLE: {error}"))),
+                }
+            } else {
+                report.skipped.push((
+                    "vector",
+                    "embedding profile registered without a live embedder".to_string(),
+                ));
+            }
+
+            // Build the bounded candidate documents used for filtering/scoring.
+            let mut ids: BTreeSet<&String> = candidate_ids.iter().collect();
+            ids.extend(vector.iter().map(|(id, _)| id));
+            let mut docs = Vec::with_capacity(ids.len());
+            for id in ids {
+                let Some(item) = state.items.get(id) else {
+                    continue;
+                };
                 if item.tombstoned || !Self::visible_to(&requested, item) {
                     continue;
                 }
                 let head = item.revisions.head();
-                documents.push(SearchDocument {
+                docs.push(SearchDocument {
                     id: id.clone(),
                     kind: item.kind,
                     text: item.text(),
@@ -1433,22 +1810,25 @@ impl MemoryService {
                     folded: item.fold_level > 0,
                     token_count: token_count(&item.text()),
                 });
-                items.insert(id.clone(), item.clone());
             }
-            (documents, items)
+            let channels = search::Channels {
+                lexical,
+                vector,
+                report,
+            };
+            (docs, channels)
         };
-        let outcome = search::search(
-            &request.query,
-            &documents,
-            self.embedder.as_deref(),
-            &self.embedding_profile,
-            self.now(),
-        )?;
+
+        let outcome = search::rerank_and_fuse(&request.query, &docs, channels, now)?;
         let mut views = Vec::new();
+        let state = self.lock();
         for hit in outcome.hits {
-            let item = items.get(&hit.id).ok_or_else(|| MemoryError::NotFound {
-                resource: format!("memory {}", hit.id),
-            })?;
+            let item = state
+                .items
+                .get(&hit.id)
+                .ok_or_else(|| MemoryError::NotFound {
+                    resource: format!("memory {}", hit.id),
+                })?;
             views.push(self.view(item, request.query.detail, request.query.max_tokens, false)?);
         }
         Page::of(views, &PageRequest::new(request.query.max_results))
@@ -1524,6 +1904,7 @@ impl MemoryService {
                 episode.language = language.clone();
             }
         }
+        state.index_stale = true;
         Ok(ChangeReceipt {
             resource_id: request.memory.id.clone(),
             etag,
@@ -1532,6 +1913,800 @@ impl MemoryService {
         })
     }
 }
+
+impl MemoryService {
+    // -- Session sub-domain (MAPI-29..33, ADR-064) ----------------------------
+
+    /// Session visible to the caller, or `NOT_FOUND`.
+    fn session_of<'a>(
+        state: &'a ServiceState,
+        requested: &ItemScope,
+        session_id: &str,
+    ) -> Result<&'a crate::session::SessionRecord> {
+        let session = state
+            .sessions
+            .get(session_id)
+            .filter(|session| session.state != crate::session::SessionState::Deleted)
+            .ok_or_else(|| MemoryError::NotFound {
+                resource: format!("session {session_id}"),
+            })?;
+        if session.tenant_id != requested.tenant_id
+            || session.project_id != requested.project_id
+            || requested
+                .agent_id
+                .as_deref()
+                .is_some_and(|agent| agent != session.agent_id)
+        {
+            return Err(MemoryError::NotFound {
+                resource: format!("session {session_id}"),
+            });
+        }
+        Ok(session)
+    }
+
+    fn archive_uri(tenant: &str, project: &str, session_id: &str, ordinal: usize) -> String {
+        format!("ukma://{tenant}/{project}/session/{session_id}/archive/{ordinal}")
+    }
+
+    /// `memory.session_append` (MAPI-29).
+    pub fn session_append(
+        &self,
+        ctx: &RequestContext,
+        request: &AppendTurn,
+    ) -> Result<TurnReceipt> {
+        self.authorizer.require_scope(ctx, SCOPE_WRITE)?;
+        if request.session_id.trim().is_empty() {
+            return Err(MemoryError::InvalidArgument {
+                field: "session_id".to_string(),
+                reason: "must be non-empty".to_string(),
+            });
+        }
+        let requested = ItemScope::from_context(ctx);
+        let agent_id = requested
+            .agent_id
+            .clone()
+            .unwrap_or_else(|| ctx.principal_id.clone());
+        // ADR-069: when masking is active, the body is replaced before it is
+        // stored. The digest is taken over the masked text so an idempotent retry
+        // still matches.
+        let digest = crate::session::digest_of(&request.text);
+        let now = self.now();
+        let mut state = self.lock();
+        let masked = self.mask_on_write(&mut state, "text", &request.text)?;
+        let digest = if masked == request.text {
+            digest
+        } else {
+            crate::session::digest_of(&masked)
+        };
+
+        if state.sessions.contains_key(&request.session_id) {
+            Self::session_of(&state, &requested, &request.session_id)?;
+        } else {
+            state.sessions.insert(
+                request.session_id.clone(),
+                crate::session::SessionRecord::new(
+                    request.session_id.clone(),
+                    requested.tenant_id.clone(),
+                    requested.project_id.clone(),
+                    agent_id,
+                    now,
+                ),
+            );
+        }
+        let session = state
+            .sessions
+            .get_mut(&request.session_id)
+            .expect("session just ensured");
+        let (index, appended) =
+            session.append(request.index, &request.role, &masked, digest, now)?;
+        let etag = session.etag();
+        Ok(TurnReceipt {
+            session_id: request.session_id.clone(),
+            index,
+            etag,
+            appended,
+        })
+    }
+
+    /// `memory.session_get` (MAPI-30).
+    pub fn session_get(&self, ctx: &RequestContext, request: &GetSession) -> Result<SessionView> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        let requested = ItemScope::from_context(ctx);
+        let state = self.lock();
+        let session = Self::session_of(&state, &requested, &request.session_id)?;
+        let turns = if request.include_turns {
+            session
+                .turns
+                .values()
+                .map(|turn| TurnView {
+                    index: turn.index,
+                    role: turn.role.clone(),
+                    text: if turn.redacted {
+                        None
+                    } else {
+                        Some(turn.text.clone())
+                    },
+                    redacted: turn.redacted,
+                    created_at: crate::time::format_rfc3339(turn.created_at),
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Ok(SessionView {
+            session_id: session.session_id.clone(),
+            state: session.state.as_str().to_string(),
+            turn_count: session.turn_count() as u32,
+            archived_through: session.archived_through,
+            archives: session.archives.clone(),
+            created_at: crate::time::format_rfc3339(session.created_at),
+            updated_at: crate::time::format_rfc3339(session.updated_at),
+            etag: session.etag(),
+            turns,
+        })
+    }
+
+    /// `memory.session_list` (MAPI-31).
+    pub fn session_list(
+        &self,
+        ctx: &RequestContext,
+        request: &ListSessions,
+    ) -> Result<Page<SessionSummary>> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        let requested = ItemScope::from_context(ctx);
+        let wanted = match &request.state {
+            Some(token) => Some(crate::session::SessionState::parse(token).ok_or_else(|| {
+                MemoryError::InvalidArgument {
+                    field: "state".to_string(),
+                    reason: format!("unknown state `{token}`"),
+                }
+            })?),
+            None => None,
+        };
+        let state = self.lock();
+        let mut rows: Vec<SessionSummary> = state
+            .sessions
+            .values()
+            .filter(|session| {
+                session.tenant_id == requested.tenant_id
+                    && session.project_id == requested.project_id
+                    && (wanted.is_none() || Some(session.state) == wanted)
+            })
+            .map(|session| SessionSummary {
+                session_id: session.session_id.clone(),
+                state: session.state.as_str().to_string(),
+                turn_count: session.turn_count() as u32,
+                updated_at: crate::time::format_rfc3339(session.updated_at),
+                etag: session.etag(),
+            })
+            .collect();
+        rows.sort_by(|left, right| left.session_id.cmp(&right.session_id));
+        Page::of(rows, &request.page)
+    }
+
+    /// `memory.session_commit` (MAPI-32).
+    pub fn session_commit(
+        &self,
+        ctx: &RequestContext,
+        request: &CommitSession,
+    ) -> Result<SessionCommit> {
+        self.authorizer.require_scope(ctx, SCOPE_WRITE)?;
+        let requested = ItemScope::from_context(ctx);
+        let now = self.now();
+        let mut state = self.lock();
+        Self::session_of(&state, &requested, &request.session_id)?;
+        let session = state
+            .sessions
+            .get_mut(&request.session_id)
+            .expect("session visible");
+        let tenant = session.tenant_id.clone();
+        let project = session.project_id.clone();
+        let ordinal = session.archives.len() + 1;
+        let uri = Self::archive_uri(&tenant, &project, &request.session_id, ordinal);
+        let archived_through = session.commit(request.retain_recent_turns, uri.clone(), now)?;
+        let etag = session.etag();
+        let archive_uri = archived_through.map(|_| uri);
+        // `extract: true` records a durable request; it never calls a model from
+        // the domain (ADR-065). The request id is deterministic for a session
+        // range, so a retried commit cannot queue the same range twice.
+        let job_id = match (request.extract, archived_through) {
+            (true, Some(through)) => {
+                let request_id = format!("job:extract:{}:{through}", request.session_id);
+                state
+                    .extraction_requests
+                    .entry(request_id.clone())
+                    .or_insert_with(|| ExtractionRequest {
+                        request_id: request_id.clone(),
+                        session_id: request.session_id.clone(),
+                        from_index: 0,
+                        through_index: through,
+                        created_at: now,
+                    });
+                Some(request_id)
+            }
+            _ => None,
+        };
+        Ok(SessionCommit {
+            session_id: request.session_id.clone(),
+            archive_uri,
+            archived_through,
+            job_id,
+            etag,
+        })
+    }
+
+    /// `memory.session_delete` (MAPI-33).
+    pub fn session_delete(
+        &self,
+        ctx: &RequestContext,
+        request: &DeleteSession,
+    ) -> Result<SessionDeletionReceipt> {
+        self.authorizer.require_scope(ctx, SCOPE_SESSION_MANAGE)?;
+        if request.reason.trim().is_empty() {
+            return Err(MemoryError::InvalidArgument {
+                field: "reason".to_string(),
+                reason: "a deletion needs a recorded reason".to_string(),
+            });
+        }
+        let requested = ItemScope::from_context(ctx);
+        let now = self.now();
+        let mut state = self.lock();
+        Self::session_of(&state, &requested, &request.session_id)?;
+        let session = state
+            .sessions
+            .get_mut(&request.session_id)
+            .expect("session visible");
+        session.delete(now)?;
+        Ok(SessionDeletionReceipt {
+            session_id: request.session_id.clone(),
+            tombstoned_at: crate::time::format_rfc3339(now),
+            deletion_ledger_ref: format!(
+                "ukma://{}/{}/session/{}/deletion/{}",
+                session.tenant_id, session.project_id, request.session_id, now
+            ),
+        })
+    }
+}
+
+impl MemoryService {
+    // -- MAPI-38..41 ---------------------------------------------------------
+
+    /// `memory.privacy_upsert` ? catalogue a value and return its placeholder.
+    pub fn privacy_upsert(
+        &self,
+        ctx: &RequestContext,
+        request: &PrivacyUpsert,
+    ) -> Result<PrivacyEntryView> {
+        self.authorizer.require_scope(ctx, SCOPE_WRITE)?;
+        let category = ukma_privacy::Category::parse(&request.category).ok_or_else(|| {
+            MemoryError::PrivacyConfigInvalid {
+                detail: format!("unknown category `{}`", request.category),
+            }
+        })?;
+        let now = self.now();
+        let mut state = self.lock();
+        let catalog = &mut state.privacy;
+        let placeholder = catalog
+            .upsert(category, &request.field, &request.value, now)
+            .map_err(|error| MemoryError::PrivacyConfigInvalid {
+                detail: error.to_string(),
+            })?;
+        let key = ukma_privacy::key_of(&request.value);
+        let version = catalog.entry(&key).map(|entry| entry.version).unwrap_or(1);
+        Ok(PrivacyEntryView {
+            key,
+            category: category.as_str().to_string(),
+            placeholder,
+            version,
+            catalog_version: catalog.version(),
+        })
+    }
+
+    /// `memory.privacy_get` ? read one catalog entry.
+    pub fn privacy_get(&self, ctx: &RequestContext, request: &PrivacyGet) -> Result<PrivacyEntry> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        let state = self.lock();
+        let entry = state
+            .privacy
+            .entry(&request.key)
+            .ok_or_else(|| MemoryError::NotFound {
+                resource: format!("privacy entry {}", request.key),
+            })?;
+        // The value is only returned when the caller asked for it: a catalog read
+        // is otherwise a metadata read.
+        let value = if request.raw {
+            Some(entry.value.clone())
+        } else {
+            None
+        };
+        Ok(PrivacyEntry {
+            key: entry.key.clone(),
+            category: entry.category.as_str().to_string(),
+            value,
+            fields: entry.fields.clone(),
+            version: entry.version,
+        })
+    }
+
+    /// `memory.privacy_activate` ? turn masking on or off for this scope.
+    pub fn privacy_activate(
+        &self,
+        ctx: &RequestContext,
+        request: &PrivacyActivate,
+    ) -> Result<PrivacyStateView> {
+        self.authorizer.require_scope(ctx, SCOPE_WRITE)?;
+        let mut state = self.lock();
+        state.privacy_enabled = request.enabled;
+        Ok(PrivacyStateView {
+            enabled: state.privacy_enabled,
+            catalog_version: state.privacy.version(),
+            entries: state.privacy.len() as u64,
+        })
+    }
+
+    /// `memory.privacy_scan` ? report *where* sensitive values are, not what.
+    pub fn privacy_scan(
+        &self,
+        ctx: &RequestContext,
+        request: &PrivacyScan,
+    ) -> Result<PrivacyScanResult> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        let config = ukma_privacy::Config::default();
+        let detections: Vec<PrivacyDetectionView> = ukma_privacy::detect(&request.text, &config)
+            .into_iter()
+            .map(|detection| PrivacyDetectionView {
+                category: detection.category.as_str().to_string(),
+                offset: detection.offset as u32,
+                length: detection.value.len() as u32,
+            })
+            .collect();
+        Ok(PrivacyScanResult {
+            count: detections.len() as u32,
+            detections,
+        })
+    }
+
+    /// Mask a field of text when masking is active.
+    ///
+    /// A masking failure is an error, never a silent plaintext write.
+    fn mask_on_write(&self, state: &mut ServiceState, field: &str, text: &str) -> Result<String> {
+        if !state.privacy_enabled {
+            return Ok(text.to_string());
+        }
+        let config = ukma_privacy::Config::default();
+        let now = self.now();
+        let catalog = &mut state.privacy;
+        catalog
+            .mask(field, text, &config, now)
+            .map(|masked| masked.text)
+            .map_err(|error| MemoryError::PrivacyConfigInvalid {
+                detail: error.to_string(),
+            })
+    }
+
+    // -- MAPI-37 -------------------------------------------------------------
+
+    /// `memory.refresh_summary` ? regenerate the L0/L1 sidecars.
+    ///
+    /// Idempotent for a given record state: the generator is deterministic, so a
+    /// second call rewrites the same text and only advances the generation.
+    pub fn refresh_summary(
+        &self,
+        ctx: &RequestContext,
+        request: &RefreshSummary,
+    ) -> Result<SummaryRefreshReceipt> {
+        self.authorizer.require_scope(ctx, SCOPE_WRITE)?;
+        let requested = ItemScope::from_context(ctx);
+        let cap = request.max_records.unwrap_or(200).min(MAX_SUMMARY_RECORDS);
+        let now = self.now();
+        let mut state = self.lock();
+        let targets: Vec<String> = if request.memory_ids.is_empty() {
+            let mut visible: Vec<String> = state
+                .items
+                .iter()
+                .filter(|(_, item)| !item.tombstoned && Self::visible_to(&requested, item))
+                .map(|(id, _)| id.clone())
+                .collect();
+            visible.sort();
+            visible.truncate(cap as usize);
+            visible
+        } else {
+            request
+                .memory_ids
+                .iter()
+                .take(cap as usize)
+                .cloned()
+                .collect()
+        };
+        let mut summaries = Vec::new();
+        let mut skipped = 0u32;
+        for id in targets {
+            let Some(item) = state.items.get(&id) else {
+                skipped += 1;
+                continue;
+            };
+            if item.tombstoned || !Self::visible_to(&requested, item) {
+                skipped += 1;
+                continue;
+            }
+            let head = item.revisions.head();
+            let generation = state
+                .summaries
+                .get(&id)
+                .map(|sidecar| sidecar.generation + 1)
+                .unwrap_or(1);
+            let sidecar = crate::summary::SummarySidecar::build(
+                id.clone(),
+                &head.summary,
+                &head.key_facts,
+                &head.content,
+                now,
+                generation,
+            );
+            summaries.push(SummaryView {
+                memory_id: id.clone(),
+                abstract_line: sidecar.abstract_line.clone(),
+                overview: sidecar.overview.clone(),
+                generation: sidecar.generation,
+                generated_at: crate::time::format_rfc3339(sidecar.generated_at),
+                freshness: sidecar.freshness,
+            });
+            state.summaries.insert(id, sidecar);
+        }
+        Ok(SummaryRefreshReceipt { summaries, skipped })
+    }
+
+    // -- MAPI-34 -------------------------------------------------------------
+
+    /// `memory.extract` ? record what an extractor proposed.
+    ///
+    /// This never edits memory: the proposals are inert until
+    /// `memory.review_extraction` accepts one. Recording is therefore safe to
+    /// retry and safe to do before a human looks at the result.
+    pub fn store_extraction(
+        &self,
+        ctx: &RequestContext,
+        request: &StoreExtraction,
+    ) -> Result<ExtractionReceipt> {
+        self.authorizer.require_scope(ctx, SCOPE_WRITE)?;
+        let requested = ItemScope::from_context(ctx);
+        let source = request.source.trim();
+        if source.is_empty() {
+            return Err(MemoryError::InvalidArgument {
+                field: "source".to_string(),
+                reason: "must be non-empty".to_string(),
+            });
+        }
+        let mut state = self.lock();
+        let now = self.now();
+        let sequence = state.next_sequence();
+        let extraction_id = format!(
+            "ext:{}:{}:{}",
+            requested.tenant_id, requested.project_id, sequence
+        );
+        let mut proposals = Vec::with_capacity(request.proposals.len());
+        for (ordinal, proposal) in request.proposals.iter().enumerate() {
+            let kind = crate::domain::MemoryKind::parse(&proposal.kind).ok_or_else(|| {
+                MemoryError::InvalidArgument {
+                    field: format!("proposals[{ordinal}].kind"),
+                    reason: format!("unknown memory kind `{}`", proposal.kind),
+                }
+            })?;
+            proposals.push(crate::extraction::ProposalRecord {
+                proposal_id: format!("{extraction_id}:{ordinal}"),
+                kind,
+                key: proposal.key.clone(),
+                payload: serde_json::Value::Object(proposal.payload.clone()),
+                confidence: proposal.confidence,
+                decision: crate::extraction::ProposalDecision::Pending,
+                item_id: None,
+                item_etag: None,
+                reason: None,
+            });
+        }
+        let record = crate::extraction::ExtractionRecord::new(
+            extraction_id.clone(),
+            requested.tenant_id.clone(),
+            requested.project_id.clone(),
+            requested.agent_id.clone().unwrap_or_default(),
+            source,
+            request.session_id.clone(),
+            proposals,
+            now,
+        )?;
+        let etag = record.etag();
+        let proposal_ids = record
+            .proposals
+            .iter()
+            .map(|proposal| proposal.proposal_id.clone())
+            .collect();
+        let pending = record.proposals.len() as u32;
+        let state_token = record.state().as_str().to_string();
+        state.extractions.insert(extraction_id.clone(), record);
+        Ok(ExtractionReceipt {
+            extraction_id,
+            proposal_ids,
+            pending,
+            state: state_token,
+            etag,
+        })
+    }
+
+    // -- MAPI-36 -------------------------------------------------------------
+
+    /// `memory.diff` ? what reviewing this extraction would change.
+    ///
+    /// Read-only and side-effect free: the diff is computed against the current
+    /// canonical item store without writing anything.
+    pub fn extraction_diff(
+        &self,
+        ctx: &RequestContext,
+        request: &ExtractionDiffRequest,
+    ) -> Result<ExtractionDiff> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        let requested = ItemScope::from_context(ctx);
+        let state = self.lock();
+        let record = Self::extraction_of(&state, &requested, &request.extraction_id)?;
+        let entries = record
+            .proposals
+            .iter()
+            .map(|proposal| {
+                let existing =
+                    Self::live_item_for(&state, &requested, proposal.kind, &proposal.key);
+                let body = proposal.body();
+                match existing {
+                    None => ExtractionDiffEntry {
+                        proposal_id: proposal.proposal_id.clone(),
+                        kind: proposal.kind.as_str().to_string(),
+                        key: proposal.key.clone(),
+                        change: "create".to_string(),
+                        before_etag: None,
+                        after_digest: crate::session::digest_of(&body),
+                    },
+                    Some((_, item)) => {
+                        let head = item.revisions.head();
+                        let after_digest = crate::session::digest_of(&body);
+                        let change = if head.content == body {
+                            "noop"
+                        } else {
+                            "update"
+                        };
+                        ExtractionDiffEntry {
+                            proposal_id: proposal.proposal_id.clone(),
+                            kind: proposal.kind.as_str().to_string(),
+                            key: proposal.key.clone(),
+                            change: change.to_string(),
+                            before_etag: Some(head.etag.clone()),
+                            after_digest,
+                        }
+                    }
+                }
+            })
+            .filter(|entry| {
+                // A decided proposal is not part of a *prospective* diff.
+                record
+                    .proposal(&entry.proposal_id)
+                    .map(|proposal| {
+                        proposal.decision == crate::extraction::ProposalDecision::Pending
+                    })
+                    .unwrap_or(false)
+            })
+            .collect();
+        Ok(ExtractionDiff {
+            extraction_id: record.extraction_id.clone(),
+            state: record.state().as_str().to_string(),
+            entries,
+        })
+    }
+
+    // -- MAPI-35 -------------------------------------------------------------
+
+    /// `memory.review_extraction` ? accept or reject proposals.
+    ///
+    /// Accepting promotes the proposal into the canonical item store through the
+    /// same revision machinery as every other write, and records the item and
+    /// its head etag on the proposal so the decision is auditable. Rejecting
+    /// leaves memory byte-identical.
+    pub fn review_extraction(
+        &self,
+        ctx: &RequestContext,
+        request: &ReviewExtraction,
+    ) -> Result<ReviewReceipt> {
+        self.authorizer.require_scope(ctx, SCOPE_WRITE)?;
+        if request.decisions.is_empty() {
+            return Err(MemoryError::InvalidArgument {
+                field: "decisions".to_string(),
+                reason: "must contain at least one decision".to_string(),
+            });
+        }
+        let requested = ItemScope::from_context(ctx);
+        let now = self.now();
+        let mut state = self.lock();
+        Self::extraction_of(&state, &requested, &request.extraction_id)?;
+        let author = requested
+            .agent_id
+            .clone()
+            .unwrap_or_else(|| "extraction-reviewer".to_string());
+
+        // Validate every decision before changing anything, so a bad request
+        // cannot leave a half-reviewed extraction behind.
+        for decision in &request.decisions {
+            let record = state
+                .extractions
+                .get(&request.extraction_id)
+                .expect("extraction visible");
+            let proposal =
+                record
+                    .proposal(&decision.proposal_id)
+                    .ok_or_else(|| MemoryError::NotFound {
+                        resource: format!("proposal {}", decision.proposal_id),
+                    })?;
+            if proposal.decision != crate::extraction::ProposalDecision::Pending {
+                return Err(MemoryError::StateConflict {
+                    resource: format!("proposal {}", decision.proposal_id),
+                    state: proposal.decision.as_str().to_string(),
+                    operation: "decide".to_string(),
+                });
+            }
+        }
+        if state
+            .extractions
+            .get(&request.extraction_id)
+            .map(|record| record.proposals.len())
+            .unwrap_or(0)
+            < request.decisions.len()
+        {
+            return Err(MemoryError::InvalidArgument {
+                field: "decisions".to_string(),
+                reason: "more decisions than proposals".to_string(),
+            });
+        }
+
+        let mut applied: Vec<AppliedProposal> = Vec::new();
+        let mut rejected = 0u32;
+        for decision in &request.decisions {
+            let record = state
+                .extractions
+                .get(&request.extraction_id)
+                .expect("extraction visible");
+            let proposal = record
+                .proposal(&decision.proposal_id)
+                .expect("proposal validated")
+                .clone();
+            if !decision.accept {
+                let record = state
+                    .extractions
+                    .get_mut(&request.extraction_id)
+                    .expect("extraction visible");
+                record.reject(&decision.proposal_id, decision.reason.clone(), now)?;
+                rejected += 1;
+                continue;
+            }
+            let body = proposal.body();
+            let sequence = state.next_sequence();
+            let target = Self::live_item_for(&state, &requested, proposal.kind, &proposal.key)
+                .map(|(id, _)| id.clone());
+            let (item_id, etag, change) = match target {
+                Some(item_id) => {
+                    let item = state.items.get_mut(&item_id).expect("item visible");
+                    let patch = MemoryPatch {
+                        summary: Some(proposal.key.clone()),
+                        content: Some(body),
+                        ..MemoryPatch::default()
+                    };
+                    item.revisions.append(&patch, Vec::new(), now, &author)?;
+                    let etag = item.revisions.head().etag.clone();
+                    (item_id, etag, "updated")
+                }
+                None => {
+                    let item_id = format!(
+                        "mem:{}:{}:{}",
+                        requested.tenant_id, requested.project_id, sequence
+                    );
+                    let revisions = MemoryRecord::new(
+                        item_id.clone(),
+                        proposal.key.clone(),
+                        body,
+                        Vec::new(),
+                        now,
+                        author.clone(),
+                    );
+                    let etag = revisions.head().etag.clone();
+                    state.items.insert(
+                        item_id.clone(),
+                        MemoryItem {
+                            kind: proposal.kind,
+                            scope: requested.clone(),
+                            revisions,
+                            episode: None,
+                            windows: Vec::new(),
+                            tombstoned: false,
+                            verification: VerificationState::Unverified,
+                            fold_level: 0,
+                        },
+                    );
+                    (item_id, etag, "created")
+                }
+            };
+            let record = state
+                .extractions
+                .get_mut(&request.extraction_id)
+                .expect("extraction visible");
+            record.accept(&decision.proposal_id, item_id.clone(), etag.clone(), now)?;
+            applied.push(AppliedProposal {
+                proposal_id: decision.proposal_id.clone(),
+                item_id,
+                etag,
+                change: change.to_string(),
+            });
+        }
+        let record = state
+            .extractions
+            .get(&request.extraction_id)
+            .expect("extraction visible");
+        Ok(ReviewReceipt {
+            extraction_id: record.extraction_id.clone(),
+            accepted: applied.len() as u32,
+            rejected,
+            applied,
+            state: record.state().as_str().to_string(),
+            etag: record.etag(),
+        })
+    }
+
+    /// Extraction visible to the caller.
+    fn extraction_of<'a>(
+        state: &'a ServiceState,
+        requested: &ItemScope,
+        extraction_id: &str,
+    ) -> Result<&'a crate::extraction::ExtractionRecord> {
+        state
+            .extractions
+            .get(extraction_id)
+            .filter(|record| {
+                record.tenant_id == requested.tenant_id && record.project_id == requested.project_id
+            })
+            .ok_or_else(|| MemoryError::NotFound {
+                resource: format!("extraction {extraction_id}"),
+            })
+    }
+
+    /// Live item that a proposal of `kind` named `key` would land on.
+    ///
+    /// A claim is identified by `(tenant, project, kind, summary)`. An item in
+    /// the caller's own session takes precedence over a project-wide one so a
+    /// session-scoped extraction never rewrites another agent's record.
+    fn live_item_for<'a>(
+        state: &'a ServiceState,
+        requested: &ItemScope,
+        kind: crate::domain::MemoryKind,
+        key: &str,
+    ) -> Option<(&'a String, &'a MemoryItem)> {
+        let mut exact: Option<(&String, &MemoryItem)> = None;
+        let mut fallback: Option<(&String, &MemoryItem)> = None;
+        for (id, item) in &state.items {
+            if item.kind != kind
+                || item.tombstoned
+                || item.scope.tenant_id != requested.tenant_id
+                || item.scope.project_id != requested.project_id
+                || item.revisions.head().summary != key
+            {
+                continue;
+            }
+            let same_session = item.scope.session_id == requested.session_id
+                && item.scope.agent_id == requested.agent_id;
+            if same_session && exact.is_none() {
+                exact = Some((id, item));
+            } else if fallback.is_none() {
+                fallback = Some((id, item));
+            }
+        }
+        exact.or(fallback)
+    }
+}
+
+/// Records one `memory.refresh_summary` call may rewrite.
+pub const MAX_SUMMARY_RECORDS: u32 = 200;
 
 /// Default purge horizon of a root episode, in days (configuration default).
 pub const ROOT_PURGE_AFTER_DAYS: i64 = 30;
@@ -1713,6 +2888,7 @@ impl MemoryService {
         let block_id = block.id.clone();
         let sequence = state.next_sequence();
         let generation = state.next_generation();
+        state.index_stale = true;
         let page_id = format!("page:{sequence}");
         let checksum = context_engine::paging::checksum(payload.as_bytes());
         let expires_at = time::add_hours(self.now(), PAGE_TTL_HOURS);
@@ -2253,6 +3429,7 @@ impl MemoryService {
             &guards,
             Some(now + 30 * 86_400),
         )?;
+        state.index_stale = true;
         for link in &outcome.stale_trace_links {
             state.stale_trace_links.insert(link.clone());
         }
@@ -2502,6 +3679,7 @@ impl MemoryService {
         let mut state = self.lock();
         let now = self.now();
         let mut decisions = Vec::new();
+        let mut purged = false;
         for (id, item) in state.items.iter_mut() {
             if item.tombstoned {
                 continue;
@@ -2514,8 +3692,12 @@ impl MemoryService {
             episodic::apply_sweep(episode, &decision)?;
             if decision.action == SweepAction::Purge {
                 item.tombstoned = true;
+                purged = true;
             }
             decisions.push((id.clone(), decision));
+        }
+        if purged {
+            state.index_stale = true;
         }
         Ok(decisions)
     }
@@ -2571,6 +3753,7 @@ impl MemoryService {
 
     fn fact_view(&self, fact: &crate::facts::SemanticFact) -> MemoryView {
         let summary = format!("{} {} {}", fact.subject, fact.predicate, fact.object);
+        let (abstract_line, overview, freshness) = crate::summary::summarise(&summary, &[], "");
         MemoryView {
             reference: Ref::new(
                 fact.id.clone(),
@@ -2591,6 +3774,10 @@ impl MemoryService {
             folded: false,
             language: fact.language.clone(),
             redacted: false,
+            abstract_line: Some(abstract_line),
+            overview: Some(overview),
+            freshness: Some(freshness),
+            key_facts: Vec::new(),
         }
     }
 
@@ -3228,9 +4415,8 @@ fn trust_of(item: &MemoryItem) -> f64 {
 #[allow(async_fn_in_trait)]
 /// The §37 `FractalMemoryPort`.
 ///
-/// The eight advanced operations of §24/§27 (MAPI-10..12, 18..22) are part of
-/// the contract but belong to P6; this build answers them with
-/// `CAPABILITY_UNAVAILABLE` rather than an empty success.
+/// The advanced operations of §24/§27 (MAPI-10..12, 18..22) are part of
+/// the contract and are fully implemented in `MemoryService`.
 pub trait FractalMemoryPort: Send + Sync {
     /// MAPI-01.
     async fn open_agent_scope(
@@ -3532,5 +4718,106 @@ impl FractalMemoryPort for MemoryService {
         request: &GetMemoryBudget,
     ) -> Result<BudgetView> {
         MemoryService::get_budget(self, ctx, request)
+    }
+}
+
+#[cfg(test)]
+mod privacy_write_tests {
+    use super::*;
+
+    fn context() -> RequestContext {
+        RequestContext {
+            request_id: "req-priv-write".into(),
+            trace_id: "trace-priv-write".into(),
+            scope: ukma_contracts::ScopeRef {
+                tenant_id: "tenant-priv".into(),
+                project_id: "project-priv".into(),
+                repo_id: None,
+                workspace_id: None,
+                agent_id: None,
+                session_id: None,
+            },
+            principal_id: "tester".into(),
+            scopes: vec!["memory:read".into(), "memory:write".into()],
+            deadline_at: None,
+            consistency: ukma_contracts::Consistency::ReadYourWrites,
+            required_generation: None,
+            snapshot_id: None,
+            idempotency_key: None,
+            expected_etag: None,
+            delegation_token: None,
+        }
+    }
+
+    /// A session that keeps raw bodies, so masking-on-write is observable.
+    fn service_with_raw_session() -> MemoryService {
+        let service = MemoryService::new();
+        let mut state = service.lock();
+        state.sessions.insert(
+            "s1".to_string(),
+            crate::session::SessionRecord::new(
+                "s1".to_string(),
+                "tenant-priv".to_string(),
+                "project-priv".to_string(),
+                "tester".to_string(),
+                1_700_000_000,
+            ),
+        );
+        state.sessions.get_mut("s1").expect("session").retention.raw = true;
+        drop(state);
+        service
+    }
+
+    #[test]
+    fn a_masked_append_never_stores_the_value() {
+        let service = service_with_raw_session();
+        let ctx = context();
+        service
+            .privacy_activate(&ctx, &crate::domain::PrivacyActivate { enabled: true })
+            .expect("privacy on");
+        service
+            .session_append(
+                &ctx,
+                &crate::domain::AppendTurn {
+                    session_id: "s1".into(),
+                    role: "user".into(),
+                    text: "mail a.person@example.com now".into(),
+                    index: None,
+                },
+            )
+            .expect("append");
+
+        let state = service.lock();
+        let turn = &state.sessions["s1"].turns[&0];
+        assert!(
+            !turn.text.contains("a.person@example.com"),
+            "the raw value must not reach the session: {}",
+            turn.text
+        );
+        assert!(turn.text.contains("{{ukma:privacy:email:"));
+        assert_eq!(state.privacy.len(), 1, "the value is catalogued");
+    }
+
+    #[test]
+    fn masking_off_stores_the_body_verbatim() {
+        let service = service_with_raw_session();
+        let ctx = context();
+        service
+            .session_append(
+                &ctx,
+                &crate::domain::AppendTurn {
+                    session_id: "s1".into(),
+                    role: "user".into(),
+                    text: "mail a.person@example.com now".into(),
+                    index: None,
+                },
+            )
+            .expect("append");
+        let state = service.lock();
+        assert_eq!(
+            state.sessions["s1"].turns[&0].text,
+            "mail a.person@example.com now"
+        );
+        assert!(state.privacy.is_empty());
     }
 }

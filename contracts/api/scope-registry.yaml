@@ -49,6 +49,7 @@ scopes:
 - scope: memory:forget
   domain: memory
   grants: Policy-authorized deletion with deletion receipt.
+- scope: memory:session_manage
 - scope: memory:manage
   domain: memory
   grants: Evaluate eviction plans; memory administration.

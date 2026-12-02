@@ -1,0 +1,8 @@
+{
+  "api_version": "1",
+  "operation": "ukma.memory.session_get.v1",
+  "input": {
+    "session_id": "s1",
+    "include_turns": true
+  }
+}

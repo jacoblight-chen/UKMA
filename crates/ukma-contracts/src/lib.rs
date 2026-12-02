@@ -117,6 +117,25 @@ pub struct ResponseEnvelope<T> {
 
 pub mod phase2;
 
+/// Storage/profile facts reported by `system.storage_status` (SYS-06, M9-S01).
+///
+/// The point of this type is honesty: a deployment must be able to ask whether
+/// committed memory survives a restart without reading documentation.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct StorageStatus {
+    /// Active storage profile (`memory`, `sqlite`, ...).
+    pub profile: String,
+    /// Whether committed memory survives a process exit.
+    pub durable: bool,
+    /// Encryption state (`on`, `off`, `unavailable`).
+    pub encryption: String,
+    /// Adapter ids currently serving ports, in a stable order.
+    pub adapters: Vec<String>,
+    /// Honest non-fatal notes (non-durable profile, rebuildable projections).
+    pub warnings: Vec<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -127,7 +127,35 @@ export type OperationId =
   | 'memory.context' |
   | 'memory.list' |
   | 'memory.stats' |
-  | 'system.metrics';
+  | 'system.metrics' |
+  | 'system.storage_status' |
+  | 'memory.session_append' |
+  | 'memory.session_get' |
+  | 'memory.session_list' |
+  | 'memory.session_commit' |
+  | 'memory.session_delete' |
+  | 'memory.extract' |
+  | 'memory.review_extraction' |
+  | 'memory.diff' |
+  | 'system.list_jobs' |
+  | 'system.run_job' |
+  | 'memory.refresh_summary' |
+  | 'memory.privacy_upsert' |
+  | 'memory.privacy_get' |
+  | 'memory.privacy_activate' |
+  | 'memory.privacy_scan' |
+  | 'system.namespace_ls' |
+  | 'system.namespace_tree' |
+  | 'system.namespace_stat' |
+  | 'system.namespace_grep' |
+  | 'system.account_create' |
+  | 'system.account_list' |
+  | 'system.user_create' |
+  | 'system.user_list' |
+  | 'system.acl_grant' |
+  | 'system.acl_revoke' |
+  | 'system.key_issue' |
+  | 'system.key_revoke';
 
 export interface OperationSpec {
   readonly id: OperationId;
@@ -263,4 +291,32 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'memory.list', uri: 'ukma.memory.list.v1', mcp: 'ukma_memory_list_v1', scopes: ['memory:read'], idempotency: 'not_required' },
   { id: 'memory.stats', uri: 'ukma.memory.stats.v1', mcp: 'ukma_memory_stats_v1', scopes: ['memory:read'], idempotency: 'not_required' },
   { id: 'system.metrics', uri: 'ukma.system.metrics.v1', mcp: 'ukma_system_metrics_v1', scopes: ['system:read'], idempotency: 'not_required' },
+  { id: 'system.storage_status', uri: 'ukma.system.storage_status.v1', mcp: 'ukma_system_storage_status_v1', scopes: ['system:read'], idempotency: 'not_required' },
+  { id: 'memory.session_append', uri: 'ukma.memory.session_append.v1', mcp: 'ukma_memory_session_append_v1', scopes: ['memory:write'], idempotency: 'required' },
+  { id: 'memory.session_get', uri: 'ukma.memory.session_get.v1', mcp: 'ukma_memory_session_get_v1', scopes: ['memory:read'], idempotency: 'not_required' },
+  { id: 'memory.session_list', uri: 'ukma.memory.session_list.v1', mcp: 'ukma_memory_session_list_v1', scopes: ['memory:read'], idempotency: 'not_required' },
+  { id: 'memory.session_commit', uri: 'ukma.memory.session_commit.v1', mcp: 'ukma_memory_session_commit_v1', scopes: ['memory:write'], idempotency: 'required' },
+  { id: 'memory.session_delete', uri: 'ukma.memory.session_delete.v1', mcp: 'ukma_memory_session_delete_v1', scopes: ['memory:session_manage'], idempotency: 'required' },
+  { id: 'memory.extract', uri: 'ukma.memory.extract.v1', mcp: 'ukma_memory_extract_v1', scopes: ['memory:write'], idempotency: 'required' },
+  { id: 'memory.review_extraction', uri: 'ukma.memory.review_extraction.v1', mcp: 'ukma_memory_review_extraction_v1', scopes: ['memory:write'], idempotency: 'required' },
+  { id: 'memory.diff', uri: 'ukma.memory.diff.v1', mcp: 'ukma_memory_diff_v1', scopes: ['memory:read'], idempotency: 'not_required' },
+  { id: 'system.list_jobs', uri: 'ukma.system.list_jobs.v1', mcp: 'ukma_system_list_jobs_v1', scopes: ['system:read'], idempotency: 'not_required' },
+  { id: 'system.run_job', uri: 'ukma.system.run_job.v1', mcp: 'ukma_system_run_job_v1', scopes: ['system:manage'], idempotency: 'required' },
+  { id: 'memory.refresh_summary', uri: 'ukma.memory.refresh_summary.v1', mcp: 'ukma_memory_refresh_summary_v1', scopes: ['memory:write'], idempotency: 'required' },
+  { id: 'memory.privacy_upsert', uri: 'ukma.memory.privacy_upsert.v1', mcp: 'ukma_memory_privacy_upsert_v1', scopes: ['memory:write'], idempotency: 'required' },
+  { id: 'memory.privacy_get', uri: 'ukma.memory.privacy_get.v1', mcp: 'ukma_memory_privacy_get_v1', scopes: ['memory:read'], idempotency: 'not_required' },
+  { id: 'memory.privacy_activate', uri: 'ukma.memory.privacy_activate.v1', mcp: 'ukma_memory_privacy_activate_v1', scopes: ['memory:write'], idempotency: 'required' },
+  { id: 'memory.privacy_scan', uri: 'ukma.memory.privacy_scan.v1', mcp: 'ukma_memory_privacy_scan_v1', scopes: ['memory:read'], idempotency: 'not_required' },
+  { id: 'system.namespace_ls', uri: 'ukma.system.namespace_ls.v1', mcp: 'ukma_system_namespace_ls_v1', scopes: ['system:read'], idempotency: 'not_required' },
+  { id: 'system.namespace_tree', uri: 'ukma.system.namespace_tree.v1', mcp: 'ukma_system_namespace_tree_v1', scopes: ['system:read'], idempotency: 'not_required' },
+  { id: 'system.namespace_stat', uri: 'ukma.system.namespace_stat.v1', mcp: 'ukma_system_namespace_stat_v1', scopes: ['system:read'], idempotency: 'not_required' },
+  { id: 'system.namespace_grep', uri: 'ukma.system.namespace_grep.v1', mcp: 'ukma_system_namespace_grep_v1', scopes: ['system:read'], idempotency: 'not_required' },
+  { id: 'system.account_create', uri: 'ukma.system.account_create.v1', mcp: 'ukma_system_account_create_v1', scopes: ['system:manage'], idempotency: 'required' },
+  { id: 'system.account_list', uri: 'ukma.system.account_list.v1', mcp: 'ukma_system_account_list_v1', scopes: ['system:read'], idempotency: 'not_required' },
+  { id: 'system.user_create', uri: 'ukma.system.user_create.v1', mcp: 'ukma_system_user_create_v1', scopes: ['system:manage'], idempotency: 'required' },
+  { id: 'system.user_list', uri: 'ukma.system.user_list.v1', mcp: 'ukma_system_user_list_v1', scopes: ['system:read'], idempotency: 'not_required' },
+  { id: 'system.acl_grant', uri: 'ukma.system.acl_grant.v1', mcp: 'ukma_system_acl_grant_v1', scopes: ['system:manage'], idempotency: 'required' },
+  { id: 'system.acl_revoke', uri: 'ukma.system.acl_revoke.v1', mcp: 'ukma_system_acl_revoke_v1', scopes: ['system:manage'], idempotency: 'required' },
+  { id: 'system.key_issue', uri: 'ukma.system.key_issue.v1', mcp: 'ukma_system_key_issue_v1', scopes: ['system:manage'], idempotency: 'required' },
+  { id: 'system.key_revoke', uri: 'ukma.system.key_revoke.v1', mcp: 'ukma_system_key_revoke_v1', scopes: ['system:manage'], idempotency: 'required' },
 ];

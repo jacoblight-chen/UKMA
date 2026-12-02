@@ -1,0 +1,23 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "extraction_id": "ext:x:x:1",
+    "state": "pending",
+    "entries": [
+      {
+        "proposal_id": "ext:x:x:1:0",
+        "kind": "semantic",
+        "key": "the sky",
+        "change": "create",
+        "before_etag": null,
+        "after_digest": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f"
+      }
+    ]
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

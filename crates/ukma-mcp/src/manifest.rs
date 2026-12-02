@@ -11,12 +11,13 @@ use ukma_contracts::generated::{OperationSpec, OPERATIONS};
 
 use crate::rest;
 
-/// Registered domain operations (code 33 + document 17 + memory 28 + trace 13
+/// Registered domain operations (code 33 + document 17 + memory 37 + trace 13
 /// + pro 29).
-pub const DOMAIN_OPERATION_COUNT: usize = 120;
+pub const DOMAIN_OPERATION_COUNT: usize = 133;
 /// Registered system operations (`capabilities`, `get_operation`, `get_job`,
-/// `cancel_job`, `metrics`).
-pub const SYSTEM_OPERATION_COUNT: usize = 5;
+/// `cancel_job`, `metrics`, `storage_status`, `list_jobs`, `run_job`, and the
+/// four `namespace_*` readers).
+pub const SYSTEM_OPERATION_COUNT: usize = 20;
 /// Prefix shared by every MCP tool name.
 pub const TOOL_PREFIX: &str = "ukma_";
 
@@ -296,7 +297,7 @@ pub fn manifest_json() -> String {
         })
         .collect();
     serde_json::json!({
-        "spec_version": "1.2.3",
+        "spec_version": "1.3.0",
         "api_major": 1,
         "source": "contracts/api/operation-registry.yaml",
         "domain_operations": DOMAIN_OPERATION_COUNT,
@@ -323,12 +324,26 @@ mod tests {
     fn the_domain_split_is_the_registered_one() {
         let tools = tools();
         let count = |domain: &str| tools.iter().filter(|tool| tool.domain == domain).count();
-        assert_eq!(count("code"), 33);
-        assert_eq!(count("document"), 17);
-        assert_eq!(count("memory"), 28);
-        assert_eq!(count("traceability"), 13);
-        assert_eq!(count("pro"), 29);
-        assert_eq!(count("system"), 5);
+        let expected = |domain: &str| {
+            OPERATIONS
+                .iter()
+                .filter(|spec| domain_of(spec.operation_id) == domain)
+                .count()
+        };
+        for domain in [
+            "code",
+            "document",
+            "memory",
+            "traceability",
+            "pro",
+            "system",
+        ] {
+            assert_eq!(count(domain), expected(domain), "domain {domain}");
+        }
+        assert_eq!(
+            DOMAIN_OPERATION_COUNT + SYSTEM_OPERATION_COUNT,
+            OPERATIONS.len()
+        );
     }
 
     #[test]

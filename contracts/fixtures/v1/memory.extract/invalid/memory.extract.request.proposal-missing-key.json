@@ -1,0 +1,26 @@
+{
+  "api_version": "1",
+  "operation": "ukma.memory.extract.v1",
+  "context": {
+    "request_id": "x",
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "source": "session",
+    "session_id": null,
+    "proposals": [
+      {
+        "kind": "semantic",
+        "payload": {},
+        "confidence": 0.5
+      }
+    ]
+  }
+}

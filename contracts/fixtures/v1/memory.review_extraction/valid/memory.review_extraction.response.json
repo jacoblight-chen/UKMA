@@ -1,0 +1,24 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "extraction_id": "ext:x:x:1",
+    "accepted": 1,
+    "rejected": 0,
+    "applied": [
+      {
+        "proposal_id": "ext:x:x:1:0",
+        "item_id": "mem:x:x:2",
+        "etag": "mem:x:x:2:1",
+        "change": "created"
+      }
+    ],
+    "state": "applied",
+    "etag": "ext:x:x:1:1"
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

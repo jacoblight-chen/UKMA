@@ -5,6 +5,7 @@
 //! and the success rate is a bounded Beta posterior so one lucky run cannot claim
 //! a perfect skill.
 
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 use crate::domain::{Evidence, MemoryError, ProcedureState, Result};
@@ -53,7 +54,7 @@ pub enum ProcedureAction {
 }
 
 /// A learned procedure (§21.4, §34.1).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Procedure {
     /// Procedure id.
     pub id: String,

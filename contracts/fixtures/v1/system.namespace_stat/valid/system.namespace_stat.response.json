@@ -1,0 +1,15 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "uri": "ukma://x/x/memory/semantic/mem:1",
+    "kind": "record",
+    "exists": true,
+    "record_kind": "semantic"
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

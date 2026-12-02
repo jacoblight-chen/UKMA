@@ -1,0 +1,11 @@
+{
+  "api_version": "1",
+  "operation": "ukma.memory.session_list.v1",
+  "input": {
+    "state": "active",
+    "page": {
+      "cursor": null,
+      "limit": 10
+    }
+  }
+}

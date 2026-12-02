@@ -22,6 +22,7 @@ fn main() {
     let mut mode = "serve".to_string();
     let mut addr = DEFAULT_ADDR.to_string();
     let mut cwd: Option<String> = None;
+    let mut worker = false;
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
@@ -49,6 +50,7 @@ fn main() {
                     }
                 }
             }
+            "--worker" => worker = true,
             "--help" | "-h" => mode = "help".into(),
             unknown => {
                 eprintln!("ukma-server: unknown argument `{unknown}`; try --help");
@@ -85,7 +87,93 @@ fn main() {
             }
         }
         "help" => usage(),
-        _ => serve(&server, &addr),
+        _ => {
+            if worker {
+                start_worker();
+            }
+            serve(&server, &addr)
+        }
+    }
+}
+
+/// Start the maintenance worker next to the HTTP listener.
+///
+/// The server is an always-on process, so it is the natural host for the queue:
+/// the worker thread drains the durable queue of the configured profile. A
+/// misconfigured profile is reported and the listener keeps serving ? the API
+/// does not depend on the worker.
+fn start_worker() {
+    let spawned = std::thread::Builder::new()
+        .name("ukma-worker".to_string())
+        .spawn(|| {
+            let config = match ukma_composition::profile_from_env() {
+                Ok(Some(config)) => config,
+                Ok(None) => {
+                    eprintln!(
+                        "ukma-server: --worker needs a durable profile; set UKMA_PROFILE=sqlite and UKMA_DB_PATH"
+                    );
+                    return;
+                }
+                Err(error) => {
+                    eprintln!("ukma-server: worker profile: {error}");
+                    return;
+                }
+            };
+            let composed = match ukma_composition::build(&config) {
+                Ok(composed) => composed,
+                Err(error) => {
+                    eprintln!("ukma-server: worker storage: {error}");
+                    return;
+                }
+            };
+            let service = match ukma_composition::memory_service_on(&composed, &config) {
+                Ok(service) => std::sync::Arc::new(service),
+                Err(error) => {
+                    eprintln!("ukma-server: worker domain: {error}");
+                    return;
+                }
+            };
+            let store = ukma_worker::JobStore::new(
+                ukma_composition::scope_of(&config),
+                std::sync::Arc::clone(composed.router.metadata()),
+            );
+            let owner = format!("ukma-server-{}", std::process::id());
+            let worker = ukma_worker::Worker::new(
+                owner.clone(),
+                store,
+                ukma_worker::Maintenance::new(service),
+                Box::new(|| {
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|elapsed| elapsed.as_secs() as i64)
+                        .unwrap_or(0)
+                }),
+            );
+            if let Err(error) = worker.recover() {
+                eprintln!("ukma-server: worker recover: {error}");
+                return;
+            }
+            eprintln!("ukma-server: worker {owner} running");
+            loop {
+                match worker.run_once() {
+                    Ok(report) => {
+                        if report.completed > 0 || !report.failures.is_empty() {
+                            eprintln!(
+                                "ukma-server: worker pass: {} completed, {} retried, {} dead-lettered, {} failed",
+                                report.completed,
+                                report.retried,
+                                report.dead_lettered,
+                                report.failures.len()
+                            );
+                        }
+                    }
+                    Err(error) => eprintln!("ukma-server: worker pass: {error}"),
+                }
+                std::thread::sleep(std::time::Duration::from_secs(30));
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("ukma-server: cannot start the worker thread: {error}");
     }
 }
 
@@ -94,6 +182,7 @@ fn usage() {
     println!();
     println!("  ukma-server [serve] [--addr 127.0.0.1:8080]  serve the API");
     println!("  ukma-server [serve] --index-cwd <path>     index the working directory");
+    println!("  ukma-server [serve] --worker               also drain the maintenance queue");
     println!("  ukma-server --manifest                       print tool-manifest.json");
     println!("  ukma-server --health                         print the health payload");
     println!("  ukma-server --operations                     print operation ids");

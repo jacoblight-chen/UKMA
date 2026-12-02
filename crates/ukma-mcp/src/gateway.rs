@@ -9,7 +9,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde_json::Value;
-use ukma_contracts::generated::{Concurrency, Idempotency, OperationSpec, OPERATIONS};
+use ukma_contracts::generated::{
+    Concurrency, Idempotency, OperationSpec, StateMachine, OPERATIONS,
+};
 use ukma_contracts::{
     Consistency, ErrorDetail, Freshness, PartialReason, RequestEnvelope, ResponseEnvelope,
     ResponseStatus,
@@ -226,7 +228,28 @@ impl MetricsRegistry {
             })
             .collect()
     }
+
+    /// Render the metrics in Prometheus text exposition format.
+    pub fn prometheus_text(&self) -> String {
+        let counters = self.counters.lock().expect("metrics poisoned");
+        let mut out = String::new();
+        out.push_str("# HELP ukma_operation_calls_total Total operation dispatches by outcome.\n");
+        out.push_str("# TYPE ukma_operation_calls_total counter\n");
+        for (op_id, (success, failure)) in counters.iter() {
+            let label = op_id.replace('.', "_");
+            out.push_str(&format!(
+                "ukma_operation_calls_total{{operation=\"{label}\",outcome=\"success\"}} {success}\n"
+            ));
+            out.push_str(&format!(
+                "ukma_operation_calls_total{{operation=\"{label}\",outcome=\"failure\"}} {failure}\n"
+            ));
+        }
+        out
+    }
 }
+
+/// Callback invoked after a successful mutating operation (M9-S01).
+pub type PostCommitHook = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// The dispatch core.
 pub struct Gateway {
@@ -235,6 +258,7 @@ pub struct Gateway {
     scopes: Arc<dyn ScopeResolver>,
     max_input_bytes: usize,
     metrics: Arc<MetricsRegistry>,
+    post_commit: Option<PostCommitHook>,
 }
 
 impl std::fmt::Debug for Gateway {
@@ -295,6 +319,7 @@ impl Gateway {
             scopes: Arc::new(EnvelopeScopes),
             max_input_bytes: MAX_INPUT_BYTES,
             metrics: Arc::new(MetricsRegistry::new()),
+            post_commit: None,
         }
     }
 
@@ -325,6 +350,27 @@ impl Gateway {
     /// The metrics registry (shared with `system.metrics`).
     pub fn metrics(&self) -> &Arc<MetricsRegistry> {
         &self.metrics
+    }
+
+    /// Install a hook invoked after a **successful mutating** operation.
+    ///
+    /// The durability boundary of a mutable domain (M9-S01) flushes its state
+    /// here, so every surface (MCP / HTTP / CLI) gets the same guarantee without
+    /// each handler remembering to call it.
+    pub fn with_post_commit(mut self, hook: PostCommitHook) -> Self {
+        self.post_commit = Some(hook);
+        self
+    }
+
+    fn run_post_commit(&self, operation_id: &str) {
+        let Some(hook) = &self.post_commit else {
+            return;
+        };
+        if let Some(spec) = spec_of(operation_id) {
+            if !matches!(spec.state_machine, StateMachine::ReadOnly) {
+                hook(operation_id);
+            }
+        }
     }
 
     /// Register a handler for a registered operation.
@@ -366,6 +412,9 @@ impl Gateway {
     ) -> Result<GatewayOutcome, GatewayError> {
         let outcome = self.call_inner(operation_id, ctx, input);
         self.metrics.record(operation_id, outcome.is_ok());
+        if outcome.is_ok() {
+            self.run_post_commit(operation_id);
+        }
         outcome
     }
 
@@ -396,6 +445,12 @@ impl Gateway {
                 ResponseStatus::Ok | ResponseStatus::Partial
             ),
         );
+        if matches!(
+            response.status,
+            ResponseStatus::Ok | ResponseStatus::Partial
+        ) {
+            self.run_post_commit(&operation);
+        }
         response
     }
 

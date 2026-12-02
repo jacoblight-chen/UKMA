@@ -134,6 +134,17 @@ def rust_state_value(value: str) -> str:
         "revision_cas": "RevisionCas",
         "delete_tombstone": "DeleteTombstone",
         "create": "Create",
+        # ADR-064 / ADR-071 additions (Phase 9).
+        "create_or_append": "Create",
+        "optimistic_etag": "RevisionCas",
+        "generation_publish": "RevisionCas",
+        "review": "RevisionCas",
+        "upsert_versioned": "RevisionCas",
+        "activate_version": "RevisionCas",
+        # ADR-065 / ADR-072 additions (Phase 9): a state machine may be named
+        # by its transition rather than by its family.
+        "update": "RevisionCas",
+        "promote": "RevisionCas",
     }
     return mapping[value]
 
@@ -289,7 +300,10 @@ def generate_rust(ops):
 
 def main() -> None:
     ops = REG["operations"]
-    assert len(ops) == 125, len(ops)
+    # ADR-075: the registry's own count is the single source of truth; the
+    # generator must not carry a second number that can drift.
+    expected_total = int(REG["counts"]["total"])
+    assert len(ops) == expected_total, (len(ops), expected_total)
 
     GEN_DIR.mkdir(parents=True, exist_ok=True)
     (GEN_DIR / "operations.rs").write_text(generate_rust(ops), encoding="utf-8")

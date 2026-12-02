@@ -7,6 +7,8 @@
 //! ADR-051 (D-01).
 
 use serde::{Deserialize, Serialize};
+
+use crate::summary::Freshness;
 use std::fmt;
 
 use crate::time::TimeError;
@@ -39,6 +41,17 @@ impl MemoryKind {
             MemoryKind::Episodic => "episodic",
             MemoryKind::Semantic => "semantic",
             MemoryKind::Procedural => "procedural",
+        }
+    }
+
+    /// Parse a wire token.
+    pub fn parse(token: &str) -> Option<Self> {
+        match token {
+            "working" => Some(MemoryKind::Working),
+            "episodic" => Some(MemoryKind::Episodic),
+            "semantic" => Some(MemoryKind::Semantic),
+            "procedural" => Some(MemoryKind::Procedural),
+            _ => None,
         }
     }
 }
@@ -256,6 +269,10 @@ pub enum EpisodeOutcome {
 pub enum DetailLevel {
     /// Identification only.
     Title,
+    /// L0: a single line (ADR-067).
+    Abstract,
+    /// L1: a bounded overview paragraph (ADR-067).
+    Overview,
     /// Key facts only.
     Facts,
     /// Summary plus evidence references.
@@ -268,6 +285,11 @@ impl DetailLevel {
     /// Whether the level may return the record body.
     pub fn includes_content(self) -> bool {
         matches!(self, DetailLevel::Full)
+    }
+
+    /// Whether the level is answered from an L0/L1 sidecar.
+    pub fn is_sidecar(self) -> bool {
+        matches!(self, DetailLevel::Abstract | DetailLevel::Overview)
     }
 }
 
@@ -420,6 +442,474 @@ pub struct MemoryView {
     pub language: String,
     /// Whether the body was withheld by policy.
     pub redacted: bool,
+    /// L0 sidecar, when the requested detail is `abstract` (ADR-067).
+    pub abstract_line: Option<String>,
+    /// L1 sidecar, when the requested detail is `overview` (ADR-067).
+    pub overview: Option<String>,
+    /// How much of the record the sidecar saw.
+    pub freshness: Option<Freshness>,
+    /// Key facts of the head revision.
+    ///
+    /// Exposed so a reader (grep, an L1 overview, a UI list) does not have to
+    /// fetch the body to show what the record asserts.
+    #[serde(default)]
+    pub key_facts: Vec<String>,
+}
+
+/// `memory.session_delete` response (MAPI-33).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionDeletionReceipt {
+    /// Session that was tombstoned.
+    pub session_id: String,
+    /// Instant the tombstone was written.
+    pub tombstoned_at: String,
+    /// Deletion-ledger entry that keeps the action auditable.
+    pub deletion_ledger_ref: String,
+}
+
+// Session sub-domain (ADR-064, MAPI-29..33)
+
+/// `memory.session_append` request (MAPI-29).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppendTurn {
+    /// Session to append to.
+    pub session_id: String,
+    /// `user`, `assistant`, `tool` or `system`.
+    pub role: String,
+    /// Turn body.
+    pub text: String,
+    /// Explicit index; `None` appends at the end.
+    pub index: Option<u32>,
+}
+
+/// `memory.session_append` response.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnReceipt {
+    /// Session id.
+    pub session_id: String,
+    /// Index the turn occupies.
+    pub index: u32,
+    /// Session etag after the append.
+    pub etag: String,
+    /// `false` when the identical turn was already present (idempotent retry).
+    pub appended: bool,
+}
+
+/// `memory.session_get` request (MAPI-30).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GetSession {
+    /// Session id.
+    pub session_id: String,
+    /// Include turn bodies (subject to the retention policy).
+    #[serde(default)]
+    pub include_turns: bool,
+}
+
+/// One turn as returned by `memory.session_get`.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnView {
+    /// Index.
+    pub index: u32,
+    /// Role.
+    pub role: String,
+    /// Body when retained and requested.
+    pub text: Option<String>,
+    /// Whether the body was withheld.
+    pub redacted: bool,
+    /// Creation instant.
+    pub created_at: String,
+}
+
+/// `memory.session_get` response.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionView {
+    /// Session id.
+    pub session_id: String,
+    /// `active`, `archived` or `deleted`.
+    pub state: String,
+    /// Live turn count.
+    pub turn_count: u32,
+    /// Highest archived index, when any commit happened.
+    pub archived_through: Option<u32>,
+    /// Archive artifact references.
+    pub archives: Vec<String>,
+    /// Creation instant.
+    pub created_at: String,
+    /// Last mutation instant.
+    pub updated_at: String,
+    /// Session etag.
+    pub etag: String,
+    /// Turns, when requested.
+    pub turns: Vec<TurnView>,
+}
+
+/// `memory.session_list` request (MAPI-31).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListSessions {
+    /// Only sessions in this state.
+    pub state: Option<String>,
+    /// Page request.
+    pub page: PageRequest,
+}
+
+/// One row of `memory.session_list`.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionSummary {
+    /// Session id.
+    pub session_id: String,
+    /// State token.
+    pub state: String,
+    /// Live turn count.
+    pub turn_count: u32,
+    /// Last mutation instant.
+    pub updated_at: String,
+    /// Session etag.
+    pub etag: String,
+}
+
+/// `memory.session_commit` request (MAPI-32).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommitSession {
+    /// Session to archive.
+    pub session_id: String,
+    /// Turns to keep live; `None` archives every turn.
+    pub retain_recent_turns: Option<u32>,
+    /// Request memory extraction for the archived range (M9-S04).
+    #[serde(default)]
+    pub extract: bool,
+}
+
+/// `memory.session_commit` response.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionCommit {
+    /// Session id.
+    pub session_id: String,
+    /// Archive artifact reference, when a commit happened.
+    pub archive_uri: Option<String>,
+    /// Highest archived index, when a commit happened.
+    pub archived_through: Option<u32>,
+    /// Extraction job id, when `extract` was requested (M9-S04).
+    pub job_id: Option<String>,
+    /// Session etag after the commit.
+    pub etag: String,
+}
+
+/// `memory.session_delete` request (MAPI-33).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeleteSession {
+    /// Session to tombstone.
+    pub session_id: String,
+    /// Reason, recorded in the deletion ledger.
+    pub reason: String,
+}
+
+/// `memory.privacy_upsert` request (MAPI-38).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrivacyUpsert {
+    /// Category: `email` | `phone` | `card` | `iban` | `secret` | `national_id` | `custom`.
+    pub category: String,
+    /// Field the value appears in (becomes part of the placeholder).
+    pub field: String,
+    /// The value to catalogue.
+    pub value: String,
+}
+
+/// `memory.privacy_upsert` response.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrivacyEntryView {
+    /// Stable catalog key.
+    pub key: String,
+    /// Category token.
+    pub category: String,
+    /// Placeholder that replaces the value.
+    pub placeholder: String,
+    /// Entry version.
+    pub version: u64,
+    /// Catalog generation after the write.
+    pub catalog_version: u64,
+}
+
+/// `memory.privacy_get` request (MAPI-39).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrivacyGet {
+    /// Catalog key.
+    pub key: String,
+    /// Return the value itself. Off by default: a catalog read is not a secret
+    /// dump, and the audit trail should show when one was requested.
+    #[serde(default)]
+    pub raw: bool,
+}
+
+/// `memory.privacy_get` response.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrivacyEntry {
+    /// Catalog key.
+    pub key: String,
+    /// Category token.
+    pub category: String,
+    /// The value, only when `raw` was requested.
+    pub value: Option<String>,
+    /// Fields the value has appeared in.
+    pub fields: Vec<String>,
+    /// Entry version.
+    pub version: u64,
+}
+
+/// `memory.privacy_activate` request (MAPI-40).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrivacyActivate {
+    /// Whether masking is applied to new writes in this scope.
+    pub enabled: bool,
+}
+
+/// `memory.privacy_activate` response.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrivacyStateView {
+    /// Whether masking is on.
+    pub enabled: bool,
+    /// Catalog generation.
+    pub catalog_version: u64,
+    /// Catalog size.
+    pub entries: u64,
+}
+
+/// `memory.privacy_scan` request (MAPI-41).
+///
+/// Read-only: it reports *where* sensitive values are, never the values.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrivacyScan {
+    /// Text to scan.
+    pub text: String,
+}
+
+/// One detection, without the value.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrivacyDetectionView {
+    /// Category token.
+    pub category: String,
+    /// Byte offset in the scanned text.
+    pub offset: u32,
+    /// Length of the matched value.
+    pub length: u32,
+}
+
+/// `memory.privacy_scan` response.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrivacyScanResult {
+    /// Detections in ascending offset order.
+    pub detections: Vec<PrivacyDetectionView>,
+    /// How many values would be masked.
+    pub count: u32,
+}
+
+/// `memory.refresh_summary` request (MAPI-37).
+///
+/// Regenerates the L0/L1 sidecars (ADR-067). An empty `memory_ids` refreshes
+/// every live record the caller can see; the response reports what was written.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RefreshSummary {
+    /// Records to refresh; empty means every visible live record.
+    #[serde(default)]
+    pub memory_ids: Vec<String>,
+    /// Cap on the records refreshed in one call.
+    #[serde(default)]
+    pub max_records: Option<u32>,
+}
+
+/// One refreshed sidecar.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SummaryView {
+    /// Memory id.
+    pub memory_id: String,
+    /// L0 line.
+    pub abstract_line: String,
+    /// L1 overview.
+    pub overview: String,
+    /// Regeneration counter.
+    pub generation: u64,
+    /// Instant of regeneration (RFC 3339).
+    pub generated_at: String,
+    /// How much of the record the sidecar saw.
+    pub freshness: Freshness,
+}
+
+/// `memory.refresh_summary` response.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SummaryRefreshReceipt {
+    /// Refreshed sidecars.
+    pub summaries: Vec<SummaryView>,
+    /// Records skipped because they are not visible to the caller.
+    pub skipped: u32,
+}
+
+/// `memory.extract` request (MAPI-34).
+///
+/// Records what an extractor *proposed*. Recording never edits memory: the
+/// proposals are inert until `memory.review_extraction` accepts one.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StoreExtraction {
+    /// Where the proposals came from: `session`, `document` or `manual`.
+    pub source: String,
+    /// Session the proposals were extracted from, when there is one.
+    pub session_id: Option<String>,
+    /// Proposals in extraction order.
+    pub proposals: Vec<ExtractionProposal>,
+}
+
+/// One proposal inside a `memory.extract` request.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExtractionProposal {
+    /// Memory kind: `working` | `episodic` | `semantic` | `procedural`.
+    pub kind: String,
+    /// Identity of the claim; becomes the summary when promoted.
+    pub key: String,
+    /// Structured payload; `content` is used as the body when present.
+    pub payload: serde_json::Map<String, serde_json::Value>,
+    /// Model confidence in `[0,1]`.
+    pub confidence: f64,
+}
+
+/// `memory.extract` response.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtractionReceipt {
+    /// Extraction id.
+    pub extraction_id: String,
+    /// Proposal ids, in extraction order.
+    pub proposal_ids: Vec<String>,
+    /// Proposals still awaiting review.
+    pub pending: u32,
+    /// Extraction state token.
+    pub state: String,
+    /// Extraction etag.
+    pub etag: String,
+}
+
+/// `memory.review_extraction` request (MAPI-35).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewExtraction {
+    /// Extraction to review.
+    pub extraction_id: String,
+    /// One decision per proposal.
+    pub decisions: Vec<ExtractionReviewDecision>,
+}
+
+/// One review decision.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExtractionReviewDecision {
+    /// Proposal to decide.
+    pub proposal_id: String,
+    /// `true` promotes the proposal into memory.
+    pub accept: bool,
+    /// Optional reason, recorded with a rejection.
+    pub reason: Option<String>,
+}
+
+/// `memory.review_extraction` response.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewReceipt {
+    /// Extraction id.
+    pub extraction_id: String,
+    /// Proposals accepted by this call.
+    pub accepted: u32,
+    /// Proposals rejected by this call.
+    pub rejected: u32,
+    /// Memory items created or updated by this call.
+    pub applied: Vec<AppliedProposal>,
+    /// Extraction state token after the review.
+    pub state: String,
+    /// Extraction etag after the review.
+    pub etag: String,
+}
+
+/// A proposal that was promoted into memory.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppliedProposal {
+    /// The proposal that was accepted.
+    pub proposal_id: String,
+    /// Memory item it was applied to.
+    pub item_id: String,
+    /// Head etag of that item after the write.
+    pub etag: String,
+    /// `created` or `updated`.
+    pub change: String,
+}
+
+/// `memory.diff` request (MAPI-36).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExtractionDiffRequest {
+    /// Extraction to diff against current memory.
+    pub extraction_id: String,
+}
+
+/// `memory.diff` response: what reviewing the extraction would change.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtractionDiff {
+    /// Extraction id.
+    pub extraction_id: String,
+    /// Extraction state token.
+    pub state: String,
+    /// One entry per undecided proposal.
+    pub entries: Vec<ExtractionDiffEntry>,
+}
+
+/// One line of an extraction diff.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtractionDiffEntry {
+    /// Proposal this entry describes.
+    pub proposal_id: String,
+    /// Memory kind token.
+    pub kind: String,
+    /// Identity of the claim.
+    pub key: String,
+    /// `create` | `update` | `noop` | `decided`.
+    pub change: String,
+    /// Head etag of the matching memory item, when there is one.
+    pub before_etag: Option<String>,
+    /// Digest of the body the proposal would write.
+    pub after_digest: String,
 }
 
 /// Search request (§34.1 `MemoryQuery`).
@@ -444,6 +934,18 @@ pub struct MemoryQuery {
     pub detail: DetailLevel,
     /// Token budget for the response.
     pub max_tokens: u32,
+    /// Rerank policy (ADR-071): `auto` (default) or `off`.
+    ///
+    /// `off` skips the vector channel, so a caller that only wants lexical
+    /// matching does not pay for a query embedding.
+    #[serde(default)]
+    pub rerank: Option<String>,
+    /// Restrict the search to these `ukma://` namespaces (ADR-067).
+    ///
+    /// An empty list means "the caller's own namespace". Entries are
+    /// `tenant/project` or `tenant` prefixes.
+    #[serde(default)]
+    pub namespaces: Vec<String>,
 }
 
 /// Input of `memory.put_working_block` (§34.1).
@@ -1389,6 +1891,11 @@ pub enum MemoryError {
         /// Why.
         reason: String,
     },
+    /// The record was already deleted (idempotent delete surface).
+    AlreadyDeleted {
+        /// What is already gone.
+        resource: String,
+    },
     /// Retention or legal hold forbids the deletion.
     DeletionBlocked {
         /// Why.
@@ -1428,6 +1935,23 @@ pub enum MemoryError {
         /// Detail.
         detail: String,
     },
+    /// The privacy catalog configuration is inconsistent.
+    PrivacyConfigInvalid {
+        /// Detail.
+        detail: String,
+    },
+    /// Encryption was requested but no key or backend is configured.
+    EncryptionUnavailable {
+        /// Detail.
+        detail: String,
+    },
+    /// An extraction could not be produced or applied.
+    ExtractionFailed {
+        /// Stage that failed (`llm`, `schema`, `apply`).
+        stage: String,
+        /// Detail.
+        reason: String,
+    },
     /// A model or profile is required but not available.
     ModelUnavailable {
         /// Profile.
@@ -1462,6 +1986,7 @@ impl MemoryError {
             MemoryError::InsufficientContextBudget { .. } => "INSUFFICIENT_CONTEXT_BUDGET",
             MemoryError::ContextOverflowSafeFailure { .. } => "CONTEXT_OVERFLOW_SAFE_FAILURE",
             MemoryError::PolicyDenied { .. } => "POLICY_DENIED",
+            MemoryError::AlreadyDeleted { .. } => "ALREADY_DELETED",
             MemoryError::DeletionBlocked { .. } => "DELETION_BLOCKED",
             MemoryError::StaleReference { .. } => "STALE_REFERENCE",
             MemoryError::SourceUnavailable { .. } => "SOURCE_UNAVAILABLE",
@@ -1469,6 +1994,9 @@ impl MemoryError {
             MemoryError::CursorExpired { .. } => "CURSOR_EXPIRED",
             MemoryError::ResourceLimit { .. } => "RESOURCE_LIMIT",
             MemoryError::ResourceExhausted { .. } => "RESOURCE_EXHAUSTED",
+            MemoryError::ExtractionFailed { .. } => "EXTRACTION_FAILED",
+            MemoryError::PrivacyConfigInvalid { .. } => "PRIVACY_CONFIG_INVALID",
+            MemoryError::EncryptionUnavailable { .. } => "ENCRYPTION_UNAVAILABLE",
             MemoryError::ModelUnavailable { .. } => "MODEL_UNAVAILABLE",
             MemoryError::CapabilityUnavailable { .. } => "CAPABILITY_UNAVAILABLE",
         }
@@ -1490,6 +2018,15 @@ impl fmt::Display for MemoryError {
         match self {
             MemoryError::InvalidArgument { field, reason } => write!(f, "{field}: {reason}"),
             MemoryError::NotFound { resource } => write!(f, "{resource} not found"),
+            MemoryError::ExtractionFailed { stage, reason } => {
+                write!(f, "extraction failed at {stage}: {reason}")
+            }
+            MemoryError::PrivacyConfigInvalid { detail } => {
+                write!(f, "privacy configuration: {detail}")
+            }
+            MemoryError::EncryptionUnavailable { detail } => {
+                write!(f, "encryption unavailable: {detail}")
+            }
             MemoryError::Forbidden { required_scope } => {
                 write!(f, "missing scope {required_scope}")
             }
@@ -1517,6 +2054,9 @@ impl fmt::Display for MemoryError {
                 "cannot free {required} tokens without touching protected content ({freeable} freeable)"
             ),
             MemoryError::PolicyDenied { reason } => write!(f, "policy denied: {reason}"),
+            MemoryError::AlreadyDeleted { resource } => {
+                write!(f, "{resource} was already deleted")
+            }
             MemoryError::DeletionBlocked { reason } => write!(f, "deletion blocked: {reason}"),
             MemoryError::StaleReference { reference } => write!(f, "{reference} is stale"),
             MemoryError::SourceUnavailable { reference } => {

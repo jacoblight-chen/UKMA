@@ -15,6 +15,9 @@ path = "src/main.rs"
 onnx = ["ukma-mcp/onnx"]
 # Enables the real OSV dependency audit (off by default; `--online`).
 osv = ["ukma-mcp/osv"]
+# Profile-driven persistence (M9-S01): memory survives a restart when
+# UKMA_PROFILE/UKMA_DB_PATH are set.
+profiles = ["ukma-mcp/profiles"]
 
 [dependencies]
 code-intelligence = { path = "../code-intelligence" }
@@ -24,5 +27,8 @@ sha2 = "0.10"
 storage-ports = { path = "../storage-ports" }
 ukma-adapter-sqlite = { path = "../adapters/sqlite" }
 ukma-contracts = { path = "../ukma-contracts" }
+memory-domain = { path = "../memory-domain" }
+ukma-composition = { path = "../ukma-composition" }
+ukma-worker = { path = "../ukma-worker" }
 ukma-mcp = { path = "../ukma-mcp" }
 ureq = { version = "2", features = ["json"] }

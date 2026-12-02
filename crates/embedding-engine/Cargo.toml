@@ -13,6 +13,10 @@ description = "Embedding/reranker ports and model profile registry (§7.4, §25.
 # native library; the runtime + model files are provisioned by the deployment.
 # `serde_json` is a pre-existing workspace component (no new SBOM entry).
 onnx = ["dep:ort", "dep:serde_json", "dep:regex"]
+# OpenAI-compatible API provider. Requires `ureq` for HTTP and `serde_json`.
+openai = ["dep:ureq", "dep:serde_json"]
+# Multi-vector-space manager (per-memory-kind HNSW collections).
+vector-space = ["dep:retrieval-engine"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -26,3 +30,7 @@ serde_json = { version = "1", optional = true }
 # provisioned `tokenizer.json` under the `onnx` feature. `regex` 1.x is an
 # existing workspace component (no new SBOM entry).
 regex = { version = "1", optional = true }
+# HTTP client for the OpenAI-compatible API provider.
+ureq = { version = "2", optional = true }
+# HNSW index for the vector space manager.
+retrieval-engine = { path = "../retrieval-engine", optional = true }

@@ -361,6 +361,66 @@
       ],
       "type": "object"
     },
+    "AppendTurn": {
+      "description": "`memory.session_append` request (MAPI-29).",
+      "properties": {
+        "index": {
+          "description": "Explicit index; `None` appends at the end.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "role": {
+          "description": "`user`, `assistant`, `tool` or `system`.",
+          "type": "string"
+        },
+        "session_id": {
+          "description": "Session to append to.",
+          "type": "string"
+        },
+        "text": {
+          "description": "Turn body.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "session_id",
+        "text"
+      ],
+      "type": "object"
+    },
+    "AppliedProposal": {
+      "description": "A proposal that was promoted into memory.",
+      "properties": {
+        "change": {
+          "description": "`created` or `updated`.",
+          "type": "string"
+        },
+        "etag": {
+          "description": "Head etag of that item after the write.",
+          "type": "string"
+        },
+        "item_id": {
+          "description": "Memory item it was applied to.",
+          "type": "string"
+        },
+        "proposal_id": {
+          "description": "The proposal that was accepted.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "change",
+        "etag",
+        "item_id",
+        "proposal_id"
+      ],
+      "type": "object"
+    },
     "ArchitectureDoc": {
       "description": "The rendered architecture document.",
       "properties": {
@@ -1149,6 +1209,33 @@
       ],
       "type": "object"
     },
+    "CommitSession": {
+      "description": "`memory.session_commit` request (MAPI-32).",
+      "properties": {
+        "extract": {
+          "default": false,
+          "description": "Request memory extraction for the archived range (M9-S04).",
+          "type": "boolean"
+        },
+        "retain_recent_turns": {
+          "description": "Turns to keep live; `None` archives every turn.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "session_id": {
+          "description": "Session to archive.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
     "Completeness": {
       "description": "Completeness marker shared by the analysis responses.",
       "oneOf": [
@@ -1847,6 +1934,24 @@
       ],
       "type": "object"
     },
+    "DeleteSession": {
+      "description": "`memory.session_delete` request (MAPI-33).",
+      "properties": {
+        "reason": {
+          "description": "Reason, recorded in the deletion ledger.",
+          "type": "string"
+        },
+        "session_id": {
+          "description": "Session to tombstone.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason",
+        "session_id"
+      ],
+      "type": "object"
+    },
     "DeletionReceipt": {
       "description": "Receipt of a deletion (forget or working-block removal) (§34.1).",
       "properties": {
@@ -1905,6 +2010,20 @@
           "description": "Identification only.",
           "enum": [
             "title"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "L0: a single line (ADR-067).",
+          "enum": [
+            "abstract"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "L1: a bounded overview paragraph (ADR-067).",
+          "enum": [
+            "overview"
           ],
           "type": "string"
         },
@@ -3386,6 +3505,181 @@
       ],
       "type": "object"
     },
+    "ExtractionDiff": {
+      "description": "`memory.diff` response: what reviewing the extraction would change.",
+      "properties": {
+        "entries": {
+          "description": "One entry per undecided proposal.",
+          "items": {
+            "$ref": "#/$defs/ExtractionDiffEntry"
+          },
+          "type": "array"
+        },
+        "extraction_id": {
+          "description": "Extraction id.",
+          "type": "string"
+        },
+        "state": {
+          "description": "Extraction state token.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "entries",
+        "extraction_id",
+        "state"
+      ],
+      "type": "object"
+    },
+    "ExtractionDiffEntry": {
+      "description": "One line of an extraction diff.",
+      "properties": {
+        "after_digest": {
+          "description": "Digest of the body the proposal would write.",
+          "type": "string"
+        },
+        "before_etag": {
+          "description": "Head etag of the matching memory item, when there is one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "change": {
+          "description": "`create` | `update` | `noop` | `decided`.",
+          "type": "string"
+        },
+        "key": {
+          "description": "Identity of the claim.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "Memory kind token.",
+          "type": "string"
+        },
+        "proposal_id": {
+          "description": "Proposal this entry describes.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "after_digest",
+        "change",
+        "key",
+        "kind",
+        "proposal_id"
+      ],
+      "type": "object"
+    },
+    "ExtractionDiffRequest": {
+      "additionalProperties": false,
+      "description": "`memory.diff` request (MAPI-36).",
+      "properties": {
+        "extraction_id": {
+          "description": "Extraction to diff against current memory.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "extraction_id"
+      ],
+      "type": "object"
+    },
+    "ExtractionProposal": {
+      "additionalProperties": false,
+      "description": "One proposal inside a `memory.extract` request.",
+      "properties": {
+        "confidence": {
+          "description": "Model confidence in `[0,1]`.",
+          "format": "double",
+          "type": "number"
+        },
+        "key": {
+          "description": "Identity of the claim; becomes the summary when promoted.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "Memory kind: `working` | `episodic` | `semantic` | `procedural`.",
+          "type": "string"
+        },
+        "payload": {
+          "additionalProperties": true,
+          "description": "Structured payload; `content` is used as the body when present.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "confidence",
+        "key",
+        "kind",
+        "payload"
+      ],
+      "type": "object"
+    },
+    "ExtractionReceipt": {
+      "description": "`memory.extract` response.",
+      "properties": {
+        "etag": {
+          "description": "Extraction etag.",
+          "type": "string"
+        },
+        "extraction_id": {
+          "description": "Extraction id.",
+          "type": "string"
+        },
+        "pending": {
+          "description": "Proposals still awaiting review.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "proposal_ids": {
+          "description": "Proposal ids, in extraction order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "state": {
+          "description": "Extraction state token.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "etag",
+        "extraction_id",
+        "pending",
+        "proposal_ids",
+        "state"
+      ],
+      "type": "object"
+    },
+    "ExtractionReviewDecision": {
+      "additionalProperties": false,
+      "description": "One review decision.",
+      "properties": {
+        "accept": {
+          "description": "`true` promotes the proposal into memory.",
+          "type": "boolean"
+        },
+        "proposal_id": {
+          "description": "Proposal to decide.",
+          "type": "string"
+        },
+        "reason": {
+          "description": "Optional reason, recorded with a rejection.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "accept",
+        "proposal_id"
+      ],
+      "type": "object"
+    },
     "FactDecision": {
       "description": "Review decision of `memory.verify_fact` (§34.2).",
       "oneOf": [
@@ -3649,6 +3943,35 @@
       ],
       "type": "object"
     },
+    "Freshness": {
+      "description": "How much of the record a sidecar saw.",
+      "properties": {
+        "pending_child_changes": {
+          "description": "Child changes the sidecar does not reflect yet.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "sampled_entries": {
+          "description": "Parts the sidecar was built from.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "total_entries": {
+          "description": "Content parts the record has (summary, key facts, body).",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "pending_child_changes",
+        "sampled_entries",
+        "total_entries"
+      ],
+      "type": "object"
+    },
     "GapQuery": {
       "description": "`traceability.find_design_gaps` (TAPI-09).",
       "properties": {
@@ -3845,6 +4168,24 @@
     "GetMemoryStats": {
       "description": "`memory.stats` request (empty payload).",
       "type": "null"
+    },
+    "GetSession": {
+      "description": "`memory.session_get` request (MAPI-30).",
+      "properties": {
+        "include_turns": {
+          "default": false,
+          "description": "Include turn bodies (subject to the retention policy).",
+          "type": "boolean"
+        },
+        "session_id": {
+          "description": "Session id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
     },
     "GetSourceSpan": {
       "description": "`document.get_source_span` (DAPI-14).",
@@ -4560,6 +4901,30 @@
       ],
       "type": "object"
     },
+    "ListSessions": {
+      "description": "`memory.session_list` request (MAPI-31).",
+      "properties": {
+        "page": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/MemoryPageRequest"
+            }
+          ],
+          "description": "Page request."
+        },
+        "state": {
+          "description": "Only sessions in this state.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "page"
+      ],
+      "type": "object"
+    },
     "ListWorkingBlocks": {
       "description": "`memory.list_working_blocks` (MAPI-04).",
       "properties": {
@@ -5126,9 +5491,25 @@
             "null"
           ]
         },
+        "namespaces": {
+          "default": [],
+          "description": "Restrict the search to these `ukma://` namespaces (ADR-067).\n\nAn empty list means \"the caller's own namespace\". Entries are `tenant/project` or `tenant` prefixes.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "query": {
           "description": "Free-text query.",
           "type": "string"
+        },
+        "rerank": {
+          "default": null,
+          "description": "Rerank policy (ADR-071): `auto` (default) or `off`.\n\n`off` skips the vector channel, so a caller that only wants lexical matching does not pay for a query embedding.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -5239,6 +5620,13 @@
     "MemoryView": {
       "description": "Summary view of a memory record (§34.1).",
       "properties": {
+        "abstract_line": {
+          "description": "L0 sidecar, when the requested detail is `abstract` (ADR-067).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "content": {
           "description": "Body, only for [`DetailLevel::Full`].",
           "type": [
@@ -5257,6 +5645,25 @@
           "description": "Whether the record is a folded derivation.",
           "type": "boolean"
         },
+        "freshness": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Freshness"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How much of the record the sidecar saw."
+        },
+        "key_facts": {
+          "default": [],
+          "description": "Key facts of the head revision.\n\nExposed so a reader (grep, an L1 overview, a UI list) does not have to fetch the body to show what the record asserts.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "kind": {
           "allOf": [
             {
@@ -5268,6 +5675,13 @@
         "language": {
           "description": "Language of the content (BCP-47).",
           "type": "string"
+        },
+        "overview": {
+          "description": "L1 sidecar, when the requested detail is `overview` (ADR-067).",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "redacted": {
           "description": "Whether the body was withheld by policy.",
@@ -5963,6 +6377,29 @@
       ],
       "type": "object"
     },
+    "Page_for_SessionSummary": {
+      "description": "One page of results.",
+      "properties": {
+        "items": {
+          "description": "Items.",
+          "items": {
+            "$ref": "#/$defs/SessionSummary"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "description": "Cursor for the next page.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
     "Page_for_TraceLink": {
       "description": "One page of results.",
       "properties": {
@@ -6443,6 +6880,231 @@
         "signature_changes",
         "summary",
         "test_gaps"
+      ],
+      "type": "object"
+    },
+    "PrivacyActivate": {
+      "additionalProperties": false,
+      "description": "`memory.privacy_activate` request (MAPI-40).",
+      "properties": {
+        "enabled": {
+          "description": "Whether masking is applied to new writes in this scope.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "PrivacyDetectionView": {
+      "description": "One detection, without the value.",
+      "properties": {
+        "category": {
+          "description": "Category token.",
+          "type": "string"
+        },
+        "length": {
+          "description": "Length of the matched value.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "offset": {
+          "description": "Byte offset in the scanned text.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "category",
+        "length",
+        "offset"
+      ],
+      "type": "object"
+    },
+    "PrivacyEntry": {
+      "description": "`memory.privacy_get` response.",
+      "properties": {
+        "category": {
+          "description": "Category token.",
+          "type": "string"
+        },
+        "fields": {
+          "description": "Fields the value has appeared in.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "key": {
+          "description": "Catalog key.",
+          "type": "string"
+        },
+        "value": {
+          "description": "The value, only when `raw` was requested.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "description": "Entry version.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "category",
+        "fields",
+        "key",
+        "version"
+      ],
+      "type": "object"
+    },
+    "PrivacyEntryView": {
+      "description": "`memory.privacy_upsert` response.",
+      "properties": {
+        "catalog_version": {
+          "description": "Catalog generation after the write.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "category": {
+          "description": "Category token.",
+          "type": "string"
+        },
+        "key": {
+          "description": "Stable catalog key.",
+          "type": "string"
+        },
+        "placeholder": {
+          "description": "Placeholder that replaces the value.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Entry version.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "catalog_version",
+        "category",
+        "key",
+        "placeholder",
+        "version"
+      ],
+      "type": "object"
+    },
+    "PrivacyGet": {
+      "additionalProperties": false,
+      "description": "`memory.privacy_get` request (MAPI-39).",
+      "properties": {
+        "key": {
+          "description": "Catalog key.",
+          "type": "string"
+        },
+        "raw": {
+          "default": false,
+          "description": "Return the value itself. Off by default: a catalog read is not a secret dump, and the audit trail should show when one was requested.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "type": "object"
+    },
+    "PrivacyScan": {
+      "additionalProperties": false,
+      "description": "`memory.privacy_scan` request (MAPI-41).\n\nRead-only: it reports *where* sensitive values are, never the values.",
+      "properties": {
+        "text": {
+          "description": "Text to scan.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
+    },
+    "PrivacyScanResult": {
+      "description": "`memory.privacy_scan` response.",
+      "properties": {
+        "count": {
+          "description": "How many values would be masked.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "detections": {
+          "description": "Detections in ascending offset order.",
+          "items": {
+            "$ref": "#/$defs/PrivacyDetectionView"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "count",
+        "detections"
+      ],
+      "type": "object"
+    },
+    "PrivacyStateView": {
+      "description": "`memory.privacy_activate` response.",
+      "properties": {
+        "catalog_version": {
+          "description": "Catalog generation.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "enabled": {
+          "description": "Whether masking is on.",
+          "type": "boolean"
+        },
+        "entries": {
+          "description": "Catalog size.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "catalog_version",
+        "enabled",
+        "entries"
+      ],
+      "type": "object"
+    },
+    "PrivacyUpsert": {
+      "additionalProperties": false,
+      "description": "`memory.privacy_upsert` request (MAPI-38).",
+      "properties": {
+        "category": {
+          "description": "Category: `email` | `phone` | `card` | `iban` | `secret` | `national_id` | `custom`.",
+          "type": "string"
+        },
+        "field": {
+          "description": "Field the value appears in (becomes part of the placeholder).",
+          "type": "string"
+        },
+        "value": {
+          "description": "The value to catalogue.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "category",
+        "field",
+        "value"
       ],
       "type": "object"
     },
@@ -6982,6 +7644,31 @@
       ],
       "type": "object"
     },
+    "RefreshSummary": {
+      "additionalProperties": false,
+      "description": "`memory.refresh_summary` request (MAPI-37).\n\nRegenerates the L0/L1 sidecars (ADR-067). An empty `memory_ids` refreshes every live record the caller can see; the response reports what was written.",
+      "properties": {
+        "max_records": {
+          "default": null,
+          "description": "Cap on the records refreshed in one call.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "memory_ids": {
+          "default": [],
+          "description": "Records to refresh; empty means every visible live record.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "RegisterProcedure": {
       "description": "`memory.register_procedure_candidate` (MAPI-20 — implemented in P6).",
       "properties": {
@@ -7371,6 +8058,28 @@
         }
       ]
     },
+    "ReviewExtraction": {
+      "additionalProperties": false,
+      "description": "`memory.review_extraction` request (MAPI-35).",
+      "properties": {
+        "decisions": {
+          "description": "One decision per proposal.",
+          "items": {
+            "$ref": "#/$defs/ExtractionReviewDecision"
+          },
+          "type": "array"
+        },
+        "extraction_id": {
+          "description": "Extraction to review.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "decisions",
+        "extraction_id"
+      ],
+      "type": "object"
+    },
     "ReviewProcedure": {
       "description": "`memory.review_procedure` (MAPI-21 — implemented in P6).",
       "properties": {
@@ -7407,6 +8116,51 @@
         "evidence_ids",
         "expected_etag",
         "procedure"
+      ],
+      "type": "object"
+    },
+    "ReviewReceipt": {
+      "description": "`memory.review_extraction` response.",
+      "properties": {
+        "accepted": {
+          "description": "Proposals accepted by this call.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "applied": {
+          "description": "Memory items created or updated by this call.",
+          "items": {
+            "$ref": "#/$defs/AppliedProposal"
+          },
+          "type": "array"
+        },
+        "etag": {
+          "description": "Extraction etag after the review.",
+          "type": "string"
+        },
+        "extraction_id": {
+          "description": "Extraction id.",
+          "type": "string"
+        },
+        "rejected": {
+          "description": "Proposals rejected by this call.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "state": {
+          "description": "Extraction state token after the review.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "accepted",
+        "applied",
+        "etag",
+        "extraction_id",
+        "rejected",
+        "state"
       ],
       "type": "object"
     },
@@ -7662,6 +8416,170 @@
       ],
       "type": "object"
     },
+    "SessionCommit": {
+      "description": "`memory.session_commit` response.",
+      "properties": {
+        "archive_uri": {
+          "description": "Archive artifact reference, when a commit happened.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "archived_through": {
+          "description": "Highest archived index, when a commit happened.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "etag": {
+          "description": "Session etag after the commit.",
+          "type": "string"
+        },
+        "job_id": {
+          "description": "Extraction job id, when `extract` was requested (M9-S04).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "session_id": {
+          "description": "Session id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "etag",
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "SessionDeletionReceipt": {
+      "description": "`memory.session_delete` response (MAPI-33).",
+      "properties": {
+        "deletion_ledger_ref": {
+          "description": "Deletion-ledger entry that keeps the action auditable.",
+          "type": "string"
+        },
+        "session_id": {
+          "description": "Session that was tombstoned.",
+          "type": "string"
+        },
+        "tombstoned_at": {
+          "description": "Instant the tombstone was written.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "deletion_ledger_ref",
+        "session_id",
+        "tombstoned_at"
+      ],
+      "type": "object"
+    },
+    "SessionSummary": {
+      "description": "One row of `memory.session_list`.",
+      "properties": {
+        "etag": {
+          "description": "Session etag.",
+          "type": "string"
+        },
+        "session_id": {
+          "description": "Session id.",
+          "type": "string"
+        },
+        "state": {
+          "description": "State token.",
+          "type": "string"
+        },
+        "turn_count": {
+          "description": "Live turn count.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "updated_at": {
+          "description": "Last mutation instant.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "etag",
+        "session_id",
+        "state",
+        "turn_count",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "SessionView": {
+      "description": "`memory.session_get` response.",
+      "properties": {
+        "archived_through": {
+          "description": "Highest archived index, when any commit happened.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "archives": {
+          "description": "Archive artifact references.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "created_at": {
+          "description": "Creation instant.",
+          "type": "string"
+        },
+        "etag": {
+          "description": "Session etag.",
+          "type": "string"
+        },
+        "session_id": {
+          "description": "Session id.",
+          "type": "string"
+        },
+        "state": {
+          "description": "`active`, `archived` or `deleted`.",
+          "type": "string"
+        },
+        "turn_count": {
+          "description": "Live turn count.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "turns": {
+          "description": "Turns, when requested.",
+          "items": {
+            "$ref": "#/$defs/TurnView"
+          },
+          "type": "array"
+        },
+        "updated_at": {
+          "description": "Last mutation instant.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "archives",
+        "created_at",
+        "etag",
+        "session_id",
+        "state",
+        "turn_count",
+        "turns",
+        "updated_at"
+      ],
+      "type": "object"
+    },
     "Severity": {
       "description": "Diagnostic severity (`§33.1`).",
       "oneOf": [
@@ -7823,6 +8741,102 @@
       },
       "required": [
         "input"
+      ],
+      "type": "object"
+    },
+    "StoreExtraction": {
+      "additionalProperties": false,
+      "description": "`memory.extract` request (MAPI-34).\n\nRecords what an extractor *proposed*. Recording never edits memory: the proposals are inert until `memory.review_extraction` accepts one.",
+      "properties": {
+        "proposals": {
+          "description": "Proposals in extraction order.",
+          "items": {
+            "$ref": "#/$defs/ExtractionProposal"
+          },
+          "type": "array"
+        },
+        "session_id": {
+          "description": "Session the proposals were extracted from, when there is one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "description": "Where the proposals came from: `session`, `document` or `manual`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "proposals",
+        "source"
+      ],
+      "type": "object"
+    },
+    "SummaryRefreshReceipt": {
+      "description": "`memory.refresh_summary` response.",
+      "properties": {
+        "skipped": {
+          "description": "Records skipped because they are not visible to the caller.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "summaries": {
+          "description": "Refreshed sidecars.",
+          "items": {
+            "$ref": "#/$defs/SummaryView"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "skipped",
+        "summaries"
+      ],
+      "type": "object"
+    },
+    "SummaryView": {
+      "description": "One refreshed sidecar.",
+      "properties": {
+        "abstract_line": {
+          "description": "L0 line.",
+          "type": "string"
+        },
+        "freshness": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/Freshness"
+            }
+          ],
+          "description": "How much of the record the sidecar saw."
+        },
+        "generated_at": {
+          "description": "Instant of regeneration (RFC 3339).",
+          "type": "string"
+        },
+        "generation": {
+          "description": "Regeneration counter.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "memory_id": {
+          "description": "Memory id.",
+          "type": "string"
+        },
+        "overview": {
+          "description": "L1 overview.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "abstract_line",
+        "freshness",
+        "generated_at",
+        "generation",
+        "memory_id",
+        "overview"
       ],
       "type": "object"
     },
@@ -8685,6 +9699,73 @@
       ],
       "type": "object"
     },
+    "TurnReceipt": {
+      "description": "`memory.session_append` response.",
+      "properties": {
+        "appended": {
+          "description": "`false` when the identical turn was already present (idempotent retry).",
+          "type": "boolean"
+        },
+        "etag": {
+          "description": "Session etag after the append.",
+          "type": "string"
+        },
+        "index": {
+          "description": "Index the turn occupies.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "session_id": {
+          "description": "Session id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "appended",
+        "etag",
+        "index",
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "TurnView": {
+      "description": "One turn as returned by `memory.session_get`.",
+      "properties": {
+        "created_at": {
+          "description": "Creation instant.",
+          "type": "string"
+        },
+        "index": {
+          "description": "Index.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "redacted": {
+          "description": "Whether the body was withheld.",
+          "type": "boolean"
+        },
+        "role": {
+          "description": "Role.",
+          "type": "string"
+        },
+        "text": {
+          "description": "Body when retained and requested.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "created_at",
+        "index",
+        "redacted",
+        "role"
+      ],
+      "type": "object"
+    },
     "UpdateMemory": {
       "description": "`memory.update_revision` (MAPI-09).",
       "properties": {
@@ -9247,9 +10328,17 @@
       "request": "MemoryContextQuery",
       "response": "MemoryContextResult"
     },
+    "memory.diff": {
+      "request": "ExtractionDiffRequest",
+      "response": "ExtractionDiff"
+    },
     "memory.evaluate_eviction": {
       "request": "EvaluateEviction",
       "response": "EvictionPlan"
+    },
+    "memory.extract": {
+      "request": "StoreExtraction",
+      "response": "ExtractionReceipt"
     },
     "memory.find_conflicts": {
       "request": "FindConflicts",
@@ -9291,6 +10380,22 @@
       "request": "PageOut",
       "response": "PagingReceipt"
     },
+    "memory.privacy_activate": {
+      "request": "PrivacyActivate",
+      "response": "PrivacyStateView"
+    },
+    "memory.privacy_get": {
+      "request": "PrivacyGet",
+      "response": "PrivacyEntry"
+    },
+    "memory.privacy_scan": {
+      "request": "PrivacyScan",
+      "response": "PrivacyScanResult"
+    },
+    "memory.privacy_upsert": {
+      "request": "PrivacyUpsert",
+      "response": "PrivacyEntryView"
+    },
     "memory.propose_fact": {
       "request": "ProposeFact",
       "response": "MemoryRef"
@@ -9302,6 +10407,10 @@
     "memory.record_procedure_outcome": {
       "request": "RecordProcedureOutcome",
       "response": "MemoryChangeReceipt"
+    },
+    "memory.refresh_summary": {
+      "request": "RefreshSummary",
+      "response": "SummaryRefreshReceipt"
     },
     "memory.register_procedure_candidate": {
       "request": "RegisterProcedure",
@@ -9315,6 +10424,10 @@
       "request": "RetrieveMemory",
       "response": "MemoryView"
     },
+    "memory.review_extraction": {
+      "request": "ReviewExtraction",
+      "response": "ReviewReceipt"
+    },
     "memory.review_procedure": {
       "request": "ReviewProcedure",
       "response": "ProcedureView"
@@ -9322,6 +10435,26 @@
     "memory.search": {
       "request": "SearchMemory",
       "response": "Page_for_MemoryView"
+    },
+    "memory.session_append": {
+      "request": "AppendTurn",
+      "response": "TurnReceipt"
+    },
+    "memory.session_commit": {
+      "request": "CommitSession",
+      "response": "SessionCommit"
+    },
+    "memory.session_delete": {
+      "request": "DeleteSession",
+      "response": "SessionDeletionReceipt"
+    },
+    "memory.session_get": {
+      "request": "GetSession",
+      "response": "SessionView"
+    },
+    "memory.session_list": {
+      "request": "ListSessions",
+      "response": "Page_for_SessionSummary"
     },
     "memory.stats": {
       "request": "GetMemoryStats",

@@ -1,0 +1,53 @@
+﻿cargo :    Compiling intelligence-core v0.1.0 (F:\memory\UKMA\crates\intelligence-core)
+位於 線路:4 字元:1
++ cargo test -p memory-extraction 2>&1 | Out-File -Encoding utf8 docs\m ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling in...elligence-core):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   Compiling memory-extraction v0.1.0 (F:\memory\UKMA\crates\memory-extraction)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.40s
+     Running unittests src\lib.rs (target\debug\deps\memory_extraction-7c7e9b9677139b12.exe)
+
+running 32 tests
+test batch_merger::tests::single_item_batch_inserts ... ok
+test batch_merger::tests::intra_batch_dedup_removes_duplicates ... ok
+test memory_schema::tests::extraction_config_defaults_are_sane ... ok
+test memory_schema::tests::schema_validation_passes_complete_output ... ok
+test consolidation_bridge::tests::runner_completes_all_9_stages ... ok
+test consolidation_bridge::tests::null_extractor_returns_empty ... ok
+test batch_merger::tests::empty_batch_produces_empty_result ... ok
+test extraction_service::tests::an_empty_batch_is_a_failure_not_an_empty_success ... ok
+test extraction_service::tests::a_low_confidence_extraction_is_dropped ... ok
+test extraction_service::tests::a_tool_call_becomes_a_proposal_keyed_on_its_subject ... ok
+test memory_schema::tests::default_schemas_cover_all_kinds ... ok
+test extraction_service::tests::the_rendered_config_never_contains_the_key ... ok
+test merge_engine::tests::cosine_similarity_orthogonal_vectors ... ok
+test merge_engine::tests::deep_merge_arrays_deduplicate ... ok
+test merge_engine::tests::cosine_similarity_identical_vectors ... ok
+test memory_schema::tests::schema_validation_catches_missing_fields ... ok
+test memory_schema::tests::the_seven_builtin_types_cover_three_kinds ... ok
+test merge_engine::tests::different_kind_means_insert ... ok
+test extraction_service::tests::a_partial_configuration_fails_closed ... ok
+test merge_engine::tests::deep_merge_objects ... ok
+test extraction_service::tests::a_model_without_usable_output_is_a_failure ... ok
+test merge_engine::tests::execute_skip_returns_null ... ok
+test merge_engine::tests::execute_insert_returns_new_payload ... ok
+test merge_engine::tests::execute_update_merges_fields ... ok
+test merge_engine::tests::no_candidates_means_insert ... ok
+test react_extractor::tests::extract_with_null_llm_produces_no_memories ... ok
+test react_extractor::tests::extracted_memory_importance_derives_from_confidence ... ok
+test react_extractor::tests::parse_kind_round_trips ... ok
+test session_hook::tests::hook_buffers_turns ... ok
+test session_hook::tests::hook_clear_buffer ... ok
+test session_hook::tests::hook_flush_extracts_all ... ok
+test session_hook::tests::hook_triggers_extraction_at_interval ... ok
+
+test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests memory_extraction
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

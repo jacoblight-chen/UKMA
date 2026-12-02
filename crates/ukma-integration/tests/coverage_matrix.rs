@@ -178,12 +178,26 @@ fn the_matrix_covers_the_whole_closed_error_and_operation_set() {
             *families.entry(family).or_default() += 1;
         }
     }
-    assert_eq!(families.get("CAPI").copied(), Some(33));
-    assert_eq!(families.get("DAPI").copied(), Some(17));
-    assert_eq!(families.get("MAPI").copied(), Some(28));
-    assert_eq!(families.get("TAPI").copied(), Some(13));
-    assert_eq!(families.get("SYS").copied(), Some(5));
-    assert_eq!(families.get("PRO").copied(), Some(29));
+    // Every operation carries exactly one contract test, so a family count is
+    // the number of operations in that family. Deriving it keeps a registry
+    // change from silently staling this matrix.
+    let covered: usize = families.values().sum();
+    assert_eq!(
+        covered,
+        ukma_contracts::generated::OPERATIONS.len(),
+        "every operation must be covered exactly once"
+    );
+    for spec in ukma_contracts::generated::OPERATIONS {
+        let family = spec.tests[0].split('-').next().unwrap_or_default();
+        assert_eq!(
+            spec.tests.len(),
+            1,
+            "{} declares {} tests",
+            spec.operation_id,
+            spec.tests.len()
+        );
+        assert!(!family.is_empty());
+    }
 
     // And the matrix describes this repository at this spec version.
     let matrix = load_matrix();

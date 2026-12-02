@@ -1,0 +1,24 @@
+﻿cargo :    Compiling ukma-mcp v0.1.0 (F:\memory\UKMA\crates\ukma-mcp)
+位於 線路:5 字元:1
++ cargo test -p ukma-mcp --test namespace_surface 2>&1 | Out-File -Enco ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling uk...rates\ukma-mcp):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.59s
+     Running tests\namespace_surface.rs (target\debug\deps\namespace_surface-10e442d7af763c5c.exe)
+
+running 10 tests
+test the_memory_node_lists_every_kind ... ok
+test a_foreign_namespace_is_refused ... ok
+test the_root_lists_the_domains ... ok
+test the_namespace_reader_needs_the_read_scope ... ok
+test an_unknown_domain_is_refused ... ok
+test a_malformed_uri_is_an_argument_error ... ok
+test the_tree_walks_a_subtree ... ok
+test a_kind_lists_the_records_it_holds ... ok
+test stat_answers_from_the_record ... ok
+test grep_finds_a_literal_and_reports_its_line ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

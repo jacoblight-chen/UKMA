@@ -5,6 +5,7 @@
 
 use crate::domain::{AgentScopeGrant, AgentStatus, MemoryError, Result};
 use crate::time::parse_rfc3339;
+use serde::{Deserialize, Serialize};
 
 /// Maximum delegation depth (§26.4, §29.2 `max_depth=3`).
 pub const MAX_DEPTH: u32 = 3;
@@ -20,7 +21,7 @@ pub const ARCHIVE_AFTER_HOURS: i64 = 24;
 pub const PURGE_ELIGIBLE_AFTER_DAYS: i64 = 7;
 
 /// What a parent currently holds, used to attenuate a delegation.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ParentAuthority {
     /// Tenant of the parent (isolation unit component).
     pub tenant_id: String,

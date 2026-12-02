@@ -1,0 +1,12 @@
+﻿test tests::a_half_configuration_is_an_error_not_a_fallback ... ok
+test tests::a_short_key_is_refused ... ok
+test tests::an_unknown_algorithm_is_refused ... ok
+test tests::an_unknown_key_id_is_unavailable_not_plaintext ... ok
+test tests::a_payload_round_trips_within_its_scope ... ok
+test tests::a_different_scope_does_not_open ... ok
+test tests::the_ciphertext_never_contains_the_plaintext ... ok
+test tests::nonces_are_unique ... ok
+test tests::a_tampered_ciphertext_is_refused ... ok
+test tests::rotation_keeps_old_ciphertexts_readable ... ok
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

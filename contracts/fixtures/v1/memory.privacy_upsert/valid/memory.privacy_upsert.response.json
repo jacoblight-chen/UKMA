@@ -1,0 +1,16 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "key": "k1",
+    "category": "email",
+    "placeholder": "{{ukma:privacy:email:k1:text}}",
+    "version": 1,
+    "catalog_version": 1
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

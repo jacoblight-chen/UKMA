@@ -3335,6 +3335,772 @@
         "INTERNAL",
         "CAPABILITY_UNAVAILABLE"
       ]
+    },
+    {
+      "name": "ukma_system_storage_status_v1",
+      "description": "system.storage_status (api v1)",
+      "operation_id": "system.storage_status",
+      "operation_uri": "ukma.system.storage_status.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_storage_status_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.storage_status.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.storage_status.response.schema.json",
+      "required_scopes": [
+        "system:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL"
+      ]
+    },
+    {
+      "name": "ukma_memory_session_append_v1",
+      "description": "memory.session_append (api v1)",
+      "operation_id": "memory.session_append",
+      "operation_uri": "ukma.memory.session_append.v1",
+      "input_schema": "contracts/mcp/tools/ukma_memory_session_append_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/memory.session_append.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/memory.session_append.response.schema.json",
+      "required_scopes": [
+        "memory:write"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND",
+        "INVALID_ARGUMENT",
+        "CROSS_SCOPE_DENIED"
+      ]
+    },
+    {
+      "name": "ukma_memory_session_get_v1",
+      "description": "memory.session_get (api v1)",
+      "operation_id": "memory.session_get",
+      "operation_uri": "ukma.memory.session_get.v1",
+      "input_schema": "contracts/mcp/tools/ukma_memory_session_get_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/memory.session_get.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/memory.session_get.response.schema.json",
+      "required_scopes": [
+        "memory:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND",
+        "INVALID_ARGUMENT",
+        "CROSS_SCOPE_DENIED"
+      ]
+    },
+    {
+      "name": "ukma_memory_session_list_v1",
+      "description": "memory.session_list (api v1)",
+      "operation_id": "memory.session_list",
+      "operation_uri": "ukma.memory.session_list.v1",
+      "input_schema": "contracts/mcp/tools/ukma_memory_session_list_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/memory.session_list.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/memory.session_list.response.schema.json",
+      "required_scopes": [
+        "memory:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND",
+        "INVALID_ARGUMENT",
+        "CROSS_SCOPE_DENIED"
+      ]
+    },
+    {
+      "name": "ukma_memory_session_commit_v1",
+      "description": "memory.session_commit (api v1)",
+      "operation_id": "memory.session_commit",
+      "operation_uri": "ukma.memory.session_commit.v1",
+      "input_schema": "contracts/mcp/tools/ukma_memory_session_commit_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/memory.session_commit.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/memory.session_commit.response.schema.json",
+      "required_scopes": [
+        "memory:write"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND",
+        "INVALID_ARGUMENT",
+        "CROSS_SCOPE_DENIED"
+      ]
+    },
+    {
+      "name": "ukma_memory_session_delete_v1",
+      "description": "memory.session_delete (api v1)",
+      "operation_id": "memory.session_delete",
+      "operation_uri": "ukma.memory.session_delete.v1",
+      "input_schema": "contracts/mcp/tools/ukma_memory_session_delete_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/memory.session_delete.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/memory.session_delete.response.schema.json",
+      "required_scopes": [
+        "memory:session_manage"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND",
+        "INVALID_ARGUMENT",
+        "CROSS_SCOPE_DENIED"
+      ]
+    },
+    {
+      "name": "ukma_memory_extract_v1",
+      "description": "memory.extract (api v1)",
+      "operation_id": "memory.extract",
+      "operation_uri": "ukma.memory.extract.v1",
+      "input_schema": "contracts/mcp/tools/ukma_memory_extract_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/memory.extract.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/memory.extract.response.schema.json",
+      "required_scopes": [
+        "memory:write"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT",
+        "RESOURCE_LIMIT",
+        "EXTRACTION_FAILED"
+      ]
+    },
+    {
+      "name": "ukma_memory_review_extraction_v1",
+      "description": "memory.review_extraction (api v1)",
+      "operation_id": "memory.review_extraction",
+      "operation_uri": "ukma.memory.review_extraction.v1",
+      "input_schema": "contracts/mcp/tools/ukma_memory_review_extraction_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/memory.review_extraction.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/memory.review_extraction.response.schema.json",
+      "required_scopes": [
+        "memory:write"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND",
+        "INVALID_ARGUMENT",
+        "LINK_STATE_CONFLICT"
+      ]
+    },
+    {
+      "name": "ukma_memory_diff_v1",
+      "description": "memory.diff (api v1)",
+      "operation_id": "memory.diff",
+      "operation_uri": "ukma.memory.diff.v1",
+      "input_schema": "contracts/mcp/tools/ukma_memory_diff_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/memory.diff.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/memory.diff.response.schema.json",
+      "required_scopes": [
+        "memory:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND",
+        "INVALID_ARGUMENT"
+      ]
+    },
+    {
+      "name": "ukma_system_list_jobs_v1",
+      "description": "system.list_jobs (api v1)",
+      "operation_id": "system.list_jobs",
+      "operation_uri": "ukma.system.list_jobs.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_list_jobs_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.list_jobs.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.list_jobs.response.schema.json",
+      "required_scopes": [
+        "system:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT"
+      ]
+    },
+    {
+      "name": "ukma_system_run_job_v1",
+      "description": "system.run_job (api v1)",
+      "operation_id": "system.run_job",
+      "operation_uri": "ukma.system.run_job.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_run_job_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.run_job.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.run_job.response.schema.json",
+      "required_scopes": [
+        "system:manage"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT",
+        "CAPABILITY_UNAVAILABLE"
+      ]
+    },
+    {
+      "name": "ukma_memory_refresh_summary_v1",
+      "description": "memory.refresh_summary (api v1)",
+      "operation_id": "memory.refresh_summary",
+      "operation_uri": "ukma.memory.refresh_summary.v1",
+      "input_schema": "contracts/mcp/tools/ukma_memory_refresh_summary_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/memory.refresh_summary.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/memory.refresh_summary.response.schema.json",
+      "required_scopes": [
+        "memory:write"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT",
+        "CROSS_SCOPE_DENIED"
+      ]
+    },
+    {
+      "name": "ukma_memory_privacy_upsert_v1",
+      "description": "memory.privacy_upsert (api v1)",
+      "operation_id": "memory.privacy_upsert",
+      "operation_uri": "ukma.memory.privacy_upsert.v1",
+      "input_schema": "contracts/mcp/tools/ukma_memory_privacy_upsert_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/memory.privacy_upsert.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/memory.privacy_upsert.response.schema.json",
+      "required_scopes": [
+        "memory:write"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT",
+        "CROSS_SCOPE_DENIED",
+        "PRIVACY_CONFIG_INVALID"
+      ]
+    },
+    {
+      "name": "ukma_memory_privacy_get_v1",
+      "description": "memory.privacy_get (api v1)",
+      "operation_id": "memory.privacy_get",
+      "operation_uri": "ukma.memory.privacy_get.v1",
+      "input_schema": "contracts/mcp/tools/ukma_memory_privacy_get_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/memory.privacy_get.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/memory.privacy_get.response.schema.json",
+      "required_scopes": [
+        "memory:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT",
+        "CROSS_SCOPE_DENIED",
+        "PRIVACY_CONFIG_INVALID"
+      ]
+    },
+    {
+      "name": "ukma_memory_privacy_activate_v1",
+      "description": "memory.privacy_activate (api v1)",
+      "operation_id": "memory.privacy_activate",
+      "operation_uri": "ukma.memory.privacy_activate.v1",
+      "input_schema": "contracts/mcp/tools/ukma_memory_privacy_activate_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/memory.privacy_activate.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/memory.privacy_activate.response.schema.json",
+      "required_scopes": [
+        "memory:write"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT",
+        "CROSS_SCOPE_DENIED",
+        "PRIVACY_CONFIG_INVALID"
+      ]
+    },
+    {
+      "name": "ukma_memory_privacy_scan_v1",
+      "description": "memory.privacy_scan (api v1)",
+      "operation_id": "memory.privacy_scan",
+      "operation_uri": "ukma.memory.privacy_scan.v1",
+      "input_schema": "contracts/mcp/tools/ukma_memory_privacy_scan_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/memory.privacy_scan.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/memory.privacy_scan.response.schema.json",
+      "required_scopes": [
+        "memory:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT",
+        "CROSS_SCOPE_DENIED",
+        "PRIVACY_CONFIG_INVALID"
+      ]
+    },
+    {
+      "name": "ukma_system_namespace_ls_v1",
+      "description": "system.namespace_ls (api v1)",
+      "operation_id": "system.namespace_ls",
+      "operation_uri": "ukma.system.namespace_ls.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_namespace_ls_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.namespace_ls.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.namespace_ls.response.schema.json",
+      "required_scopes": [
+        "system:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT",
+        "NOT_FOUND",
+        "CROSS_SCOPE_DENIED"
+      ]
+    },
+    {
+      "name": "ukma_system_namespace_tree_v1",
+      "description": "system.namespace_tree (api v1)",
+      "operation_id": "system.namespace_tree",
+      "operation_uri": "ukma.system.namespace_tree.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_namespace_tree_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.namespace_tree.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.namespace_tree.response.schema.json",
+      "required_scopes": [
+        "system:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT",
+        "NOT_FOUND",
+        "CROSS_SCOPE_DENIED"
+      ]
+    },
+    {
+      "name": "ukma_system_namespace_stat_v1",
+      "description": "system.namespace_stat (api v1)",
+      "operation_id": "system.namespace_stat",
+      "operation_uri": "ukma.system.namespace_stat.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_namespace_stat_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.namespace_stat.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.namespace_stat.response.schema.json",
+      "required_scopes": [
+        "system:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT",
+        "NOT_FOUND",
+        "CROSS_SCOPE_DENIED"
+      ]
+    },
+    {
+      "name": "ukma_system_namespace_grep_v1",
+      "description": "system.namespace_grep (api v1)",
+      "operation_id": "system.namespace_grep",
+      "operation_uri": "ukma.system.namespace_grep.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_namespace_grep_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.namespace_grep.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.namespace_grep.response.schema.json",
+      "required_scopes": [
+        "system:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT",
+        "NOT_FOUND",
+        "CROSS_SCOPE_DENIED"
+      ]
+    },
+    {
+      "name": "ukma_system_account_create_v1",
+      "description": "system.account_create (api v1)",
+      "operation_id": "system.account_create",
+      "operation_uri": "ukma.system.account_create.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_account_create_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.account_create.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.account_create.response.schema.json",
+      "required_scopes": [
+        "system:manage"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT",
+        "LINK_STATE_CONFLICT"
+      ]
+    },
+    {
+      "name": "ukma_system_account_list_v1",
+      "description": "system.account_list (api v1)",
+      "operation_id": "system.account_list",
+      "operation_uri": "ukma.system.account_list.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_account_list_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.account_list.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.account_list.response.schema.json",
+      "required_scopes": [
+        "system:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL"
+      ]
+    },
+    {
+      "name": "ukma_system_user_create_v1",
+      "description": "system.user_create (api v1)",
+      "operation_id": "system.user_create",
+      "operation_uri": "ukma.system.user_create.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_user_create_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.user_create.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.user_create.response.schema.json",
+      "required_scopes": [
+        "system:manage"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT",
+        "NOT_FOUND",
+        "LINK_STATE_CONFLICT"
+      ]
+    },
+    {
+      "name": "ukma_system_user_list_v1",
+      "description": "system.user_list (api v1)",
+      "operation_id": "system.user_list",
+      "operation_uri": "ukma.system.user_list.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_user_list_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.user_list.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.user_list.response.schema.json",
+      "required_scopes": [
+        "system:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND"
+      ]
+    },
+    {
+      "name": "ukma_system_acl_grant_v1",
+      "description": "system.acl_grant (api v1)",
+      "operation_id": "system.acl_grant",
+      "operation_uri": "ukma.system.acl_grant.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_acl_grant_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.acl_grant.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.acl_grant.response.schema.json",
+      "required_scopes": [
+        "system:manage"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT",
+        "NOT_FOUND",
+        "LINK_STATE_CONFLICT"
+      ]
+    },
+    {
+      "name": "ukma_system_acl_revoke_v1",
+      "description": "system.acl_revoke (api v1)",
+      "operation_id": "system.acl_revoke",
+      "operation_uri": "ukma.system.acl_revoke.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_acl_revoke_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.acl_revoke.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.acl_revoke.response.schema.json",
+      "required_scopes": [
+        "system:manage"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND"
+      ]
+    },
+    {
+      "name": "ukma_system_key_issue_v1",
+      "description": "system.key_issue (api v1)",
+      "operation_id": "system.key_issue",
+      "operation_uri": "ukma.system.key_issue.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_key_issue_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.key_issue.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.key_issue.response.schema.json",
+      "required_scopes": [
+        "system:manage"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT",
+        "NOT_FOUND",
+        "LINK_STATE_CONFLICT"
+      ]
+    },
+    {
+      "name": "ukma_system_key_revoke_v1",
+      "description": "system.key_revoke (api v1)",
+      "operation_id": "system.key_revoke",
+      "operation_uri": "ukma.system.key_revoke.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_key_revoke_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.key_revoke.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.key_revoke.response.schema.json",
+      "required_scopes": [
+        "system:manage"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND"
+      ]
     }
   ]
 }

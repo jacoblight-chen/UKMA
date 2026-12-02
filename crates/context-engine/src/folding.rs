@@ -3,6 +3,7 @@
 //! Safety rules run **before** any model suggestion: a protected block is never
 //! folded, no matter what the scorer says (§22.2, `FO-003`, `PROP-05`).
 
+use serde::{Deserialize, Serialize};
 /// High threshold: `score > 0.7` means PRESERVE.
 pub const FOLD_HIGH: f64 = 0.7;
 /// Low threshold: `score <= 0.3` means FOLD.
@@ -42,7 +43,7 @@ pub fn trust_after_folding(t_original: f64, fold_level: u32) -> f64 {
 }
 
 /// The eight contents that must always be preserved (§22.2 R1–R8).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum PreserveRule {
     /// R1 explicit user instruction.
     UserInstruction,

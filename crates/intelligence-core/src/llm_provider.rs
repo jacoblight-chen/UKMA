@@ -1,0 +1,343 @@
+//! LLM provider abstraction (P3-T1, §7.5).
+//!
+//! Defines the `LlmProvider` trait and three implementations:
+//! - `OpenAiLlm`: any OpenAI-compatible chat completions endpoint.
+//! - `LocalLlm`: placeholder for local inference (candle/llama.cpp).
+//! - `NullLlm`: test double that returns a fixed response.
+
+use serde::{Deserialize, Serialize};
+
+/// A single message in a conversation.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatMessage {
+    /// Role: "system", "user", or "assistant".
+    pub role: String,
+    /// Message content.
+    pub content: String,
+}
+
+impl ChatMessage {
+    /// Create a system message.
+    pub fn system(content: impl Into<String>) -> Self {
+        Self {
+            role: "system".into(),
+            content: content.into(),
+        }
+    }
+    /// Create a user message.
+    pub fn user(content: impl Into<String>) -> Self {
+        Self {
+            role: "user".into(),
+            content: content.into(),
+        }
+    }
+    /// Create an assistant message.
+    pub fn assistant(content: impl Into<String>) -> Self {
+        Self {
+            role: "assistant".into(),
+            content: content.into(),
+        }
+    }
+}
+
+/// A tool/function definition for function-calling.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ToolDefinition {
+    /// Function name.
+    pub name: String,
+    /// JSON Schema of the parameters.
+    pub parameters: serde_json::Value,
+}
+
+/// A tool call requested by the model.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ToolCall {
+    /// The tool name to invoke.
+    pub name: String,
+    /// Arguments as a JSON object.
+    pub arguments: serde_json::Value,
+}
+
+/// The result of a chat completion.
+#[derive(Debug, Clone)]
+pub struct ChatResponse {
+    /// The assistant's text response.
+    pub content: String,
+    /// Any tool calls the model requested.
+    pub tool_calls: Vec<ToolCall>,
+    /// Token usage (if reported by the provider).
+    pub prompt_tokens: Option<u64>,
+    pub completion_tokens: Option<u64>,
+}
+
+/// Error type for LLM operations.
+#[derive(Debug, Clone)]
+pub enum LlmError {
+    /// The model/provider is not available.
+    Unavailable { reason: String },
+    /// The request was malformed.
+    InvalidRequest { field: String, reason: String },
+    /// A transport or API error.
+    Transport { reason: String },
+    /// The response could not be parsed.
+    ParseFailure { reason: String },
+}
+
+impl std::fmt::Display for LlmError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unavailable { reason } => write!(f, "LLM unavailable: {reason}"),
+            Self::InvalidRequest { field, reason } => {
+                write!(f, "invalid request ({field}): {reason}")
+            }
+            Self::Transport { reason } => write!(f, "transport error: {reason}"),
+            Self::ParseFailure { reason } => write!(f, "parse failure: {reason}"),
+        }
+    }
+}
+
+impl std::error::Error for LlmError {}
+
+/// Result alias.
+pub type LlmResult<T> = Result<T, LlmError>;
+
+/// The LLM provider trait (§7.5).
+pub trait LlmProvider: Send + Sync {
+    /// Generate a chat completion.
+    fn chat(
+        &self,
+        messages: &[ChatMessage],
+        tools: &[ToolDefinition],
+        max_tokens: Option<u32>,
+        temperature: Option<f32>,
+    ) -> LlmResult<ChatResponse>;
+
+    /// Whether the provider is currently available.
+    fn available(&self) -> bool;
+
+    /// The provider's stable identifier.
+    fn id(&self) -> &str;
+}
+
+/// Test double: always returns a fixed response.
+#[derive(Debug, Clone)]
+pub struct NullLlm {
+    response: String,
+}
+
+impl NullLlm {
+    /// Create with a fixed response string.
+    pub fn new(response: impl Into<String>) -> Self {
+        Self {
+            response: response.into(),
+        }
+    }
+}
+
+impl Default for NullLlm {
+    fn default() -> Self {
+        Self::new("ok")
+    }
+}
+
+impl LlmProvider for NullLlm {
+    fn chat(
+        &self,
+        _messages: &[ChatMessage],
+        _tools: &[ToolDefinition],
+        _max_tokens: Option<u32>,
+        _temperature: Option<f32>,
+    ) -> LlmResult<ChatResponse> {
+        Ok(ChatResponse {
+            content: self.response.clone(),
+            tool_calls: Vec::new(),
+            prompt_tokens: Some(0),
+            completion_tokens: Some(0),
+        })
+    }
+
+    fn available(&self) -> bool {
+        true
+    }
+
+    fn id(&self) -> &str {
+        "null-llm"
+    }
+}
+
+/// OpenAI-compatible chat completions provider.
+/// Requires the `openai` feature for HTTP transport.
+#[cfg(feature = "openai")]
+#[derive(Debug, Clone)]
+pub struct OpenAiLlm {
+    base_url: String,
+    api_key: String,
+    model: String,
+}
+
+#[cfg(feature = "openai")]
+impl OpenAiLlm {
+    /// Create a new provider.
+    pub fn new(base_url: &str, api_key: &str, model: &str) -> Self {
+        Self {
+            base_url: base_url.trim_end_matches('/').to_string(),
+            api_key: api_key.to_string(),
+            model: model.to_string(),
+        }
+    }
+
+    /// Build from environment (`UKMA_LLM_BASE_URL`, `UKMA_LLM_API_KEY`, `UKMA_LLM_MODEL`).
+    pub fn from_env() -> LlmResult<Self> {
+        let base_url = std::env::var("UKMA_LLM_BASE_URL").map_err(|_| LlmError::Unavailable {
+            reason: "UKMA_LLM_BASE_URL not set".into(),
+        })?;
+        let api_key = std::env::var("UKMA_LLM_API_KEY").unwrap_or_default();
+        let model = std::env::var("UKMA_LLM_MODEL").unwrap_or_else(|_| "gpt-4o-mini".to_string());
+        Ok(Self::new(&base_url, &api_key, &model))
+    }
+}
+
+#[cfg(feature = "openai")]
+impl LlmProvider for OpenAiLlm {
+    fn chat(
+        &self,
+        messages: &[ChatMessage],
+        tools: &[ToolDefinition],
+        max_tokens: Option<u32>,
+        temperature: Option<f32>,
+    ) -> LlmResult<ChatResponse> {
+        let mut body = serde_json::json!({
+            "model": self.model,
+            "messages": messages,
+        });
+        if !tools.is_empty() {
+            body["tools"] = serde_json::json!(tools);
+        }
+        if let Some(t) = max_tokens {
+            body["max_tokens"] = serde_json::json!(t);
+        }
+        if let Some(temp) = temperature {
+            body["temperature"] = serde_json::json!(temp);
+        }
+
+        let url = format!("{}/chat/completions", self.base_url);
+        let response = ureq::post(&url)
+            .set("Authorization", &format!("Bearer {}", self.api_key))
+            .set("Content-Type", "application/json")
+            .timeout(std::time::Duration::from_secs(120))
+            .send_string(&body.to_string())
+            .map_err(|e| LlmError::Transport {
+                reason: e.to_string(),
+            })?;
+
+        let raw: String = response.into_string().map_err(|e| LlmError::Transport {
+            reason: format!("read response: {e}"),
+        })?;
+        let json: serde_json::Value =
+            serde_json::from_str(&raw).map_err(|e| LlmError::ParseFailure {
+                reason: format!("non-JSON: {e}"),
+            })?;
+
+        let content = json["choices"][0]["message"]["content"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
+
+        let tool_calls: Vec<ToolCall> = json["choices"][0]["message"]["tool_calls"]
+            .as_array()
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|tc| {
+                        let name = tc["function"]["name"].as_str()?.to_string();
+                        let args_raw = tc["function"]["arguments"].as_str()?;
+                        let arguments = serde_json::from_str(args_raw)
+                            .unwrap_or(serde_json::Value::Object(Default::default()));
+                        Some(ToolCall { name, arguments })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let prompt_tokens = json["usage"]["prompt_tokens"].as_u64();
+        let completion_tokens = json["usage"]["completion_tokens"].as_u64();
+
+        Ok(ChatResponse {
+            content,
+            tool_calls,
+            prompt_tokens,
+            completion_tokens,
+        })
+    }
+
+    fn available(&self) -> bool {
+        !self.base_url.is_empty()
+    }
+
+    fn id(&self) -> &str {
+        &self.model
+    }
+}
+
+/// Placeholder for local inference (candle / llama.cpp).
+/// Returns `Unavailable` until a runtime is wired.
+#[derive(Debug, Clone, Default)]
+pub struct LocalLlm;
+
+impl LlmProvider for LocalLlm {
+    fn chat(
+        &self,
+        _messages: &[ChatMessage],
+        _tools: &[ToolDefinition],
+        _max_tokens: Option<u32>,
+        _temperature: Option<f32>,
+    ) -> LlmResult<ChatResponse> {
+        Err(LlmError::Unavailable {
+            reason: "local inference runtime not provisioned".into(),
+        })
+    }
+
+    fn available(&self) -> bool {
+        false
+    }
+
+    fn id(&self) -> &str {
+        "local-llm"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn null_llm_returns_fixed_response() {
+        let llm = NullLlm::new("hello world");
+        let response = llm
+            .chat(&[ChatMessage::user("hi")], &[], None, None)
+            .unwrap();
+        assert_eq!(response.content, "hello world");
+        assert!(llm.available());
+        assert_eq!(llm.id(), "null-llm");
+    }
+
+    #[test]
+    fn local_llm_reports_unavailable() {
+        let llm = LocalLlm;
+        assert!(!llm.available());
+        assert!(llm.chat(&[], &[], None, None).is_err());
+    }
+
+    #[cfg(feature = "openai")]
+    #[test]
+    fn openai_llm_from_env_fails_when_unset() {
+        std::env::remove_var("UKMA_LLM_BASE_URL");
+        assert!(OpenAiLlm::from_env().is_err());
+    }
+
+    #[test]
+    fn chat_message_constructors_work() {
+        let msg = ChatMessage::system("You are helpful.");
+        assert_eq!(msg.role, "system");
+        assert_eq!(msg.content, "You are helpful.");
+    }
+}

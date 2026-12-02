@@ -203,6 +203,19 @@ pub fn start_with(
     root: &Path,
     options: &IndexOptions,
 ) -> Result<DaemonHandle, SetupError> {
+    start_with_options(executable, root, options, false)
+}
+
+/// Start a daemon, optionally with the maintenance worker alongside it.
+///
+/// `--worker` is passed through to the child so the worker runs inside the
+/// daemon process: one handle, one log, one shutdown.
+pub fn start_with_options(
+    executable: &Path,
+    root: &Path,
+    options: &IndexOptions,
+    worker: bool,
+) -> Result<DaemonHandle, SetupError> {
     if let Some(handle) = running(root) {
         return Ok(handle);
     }
@@ -217,6 +230,9 @@ pub fn start_with(
     }
     let mut command = std::process::Command::new(executable);
     command.args(["daemon", "serve"]).arg(root);
+    if worker {
+        command.arg("--loop");
+    }
     if let Some(max_files) = options.max_files {
         command.args(["--max-files", &max_files.to_string()]);
     }

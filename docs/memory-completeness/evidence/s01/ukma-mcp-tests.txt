@@ -1,0 +1,165 @@
+﻿cargo :     Blocking waiting for file lock on build directory
+位於 線路:2 字元:163
++ ... $ev\contract\contract-check.txt"; cargo test -p ukma-mcp 2>&1 | Out-F ...
++                                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Blocking wa...build directory:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   Compiling code-intelligence v0.1.0 (F:\memory\UKMA\crates\code-intelligence)
+   Compiling traceability-engine v0.1.0 (F:\memory\UKMA\crates\traceability-engine)
+   Compiling document-intelligence v0.1.0 (F:\memory\UKMA\crates\document-intelligence)
+   Compiling memory-domain v0.1.0 (F:\memory\UKMA\crates\memory-domain)
+   Compiling ukma-mcp v0.1.0 (F:\memory\UKMA\crates\ukma-mcp)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 38s
+     Running unittests src\lib.rs (target\debug\deps\ukma_mcp-295b9ef11e1c2f8c.exe)
+
+running 102 tests
+test error::tests::an_unknown_code_becomes_internal_with_a_warning ... ok
+test context::tests::the_trusted_scope_comes_from_the_gateway_not_the_client ... ok
+test context::tests::same_scope_compares_tenant_and_project ... ok
+test error::tests::a_declared_code_is_passed_through ... ok
+test context::tests::projection_keeps_the_granted_scopes_and_ids ... ok
+test alias::tests::the_default_table_resolves_nothing ... ok
+test context::tests::a_hidden_resource_is_reported_as_absent ... ok
+test alias::tests::enabling_requires_the_pinned_commit_and_a_parity_test ... ok
+test gateway::tests::a_partial_outcome_sets_the_partial_status ... ok
+test error::tests::error_constructors_carry_the_registered_codes ... ok
+test error::tests::invalid_argument_becomes_invalid_schema_when_undeclared ... ok
+test gateway::tests::registration_rejects_unknown_operations_and_duplicates ... ok
+test gateway::tests::snapshot_consistency_without_a_generation_is_refused ... ok
+test gateway::tests::dispatch_denies_a_missing_scope_and_warns_about_expectations ... ok
+test gateway::tests::typed_helpers_decode_and_encode ... ok
+test gateway::tests::dispatch_enforces_deadlines_and_input_limits ... ok
+test context::tests::scope_checks_are_deny_by_default ... ok
+test gateway::tests::dispatch_requires_idempotency_and_etag_where_declared ... ok
+test gateway::tests::dispatch_validates_the_api_version_and_operation ... ok
+test handlers::tests::an_empty_job_id_is_replaced_with_a_generated_one ... ok
+test handlers::tests::retryable_codes_follow_the_error_registry ... ok
+test gateway::tests::an_undeclared_error_code_is_normalised_with_a_warning ... ok
+test handlers::tests::the_job_index_is_scoped_and_cancellable_only_once ... ok
+test hot_swap_tests::authorization_reading_requires_the_code_read_scope ... ok
+test hot_swap_tests::failure_an_unregistered_revision_is_an_error ... ok
+test hot_swap_tests::negative_a_superseded_revision_is_no_longer_resolvable ... ok
+test hot_swap_tests::version_the_cwd_alias_tracks_the_swapped_revision ... ok
+test handlers::tests::every_registered_operation_has_a_handler ... ok
+test index::tests::a_missing_directory_is_an_io_error ... ok
+test index::tests::the_glob_matcher_handles_wildcards ... ok
+test instant::tests::civil_dates_round_trip ... ok
+test lsp::tests::a_malformed_line_is_a_parse_error ... ok
+test lsp::tests::a_missing_input_is_an_invalid_params_error ... ok
+test lsp::tests::an_unknown_method_is_a_method_not_found_error ... ok
+test lsp::tests::an_unknown_operation_is_an_invalid_params_error ... ok
+test lsp::tests::notifications_carry_no_response ... ok
+test manifest::tests::idempotency_and_etag_requirements_come_from_the_registry ... ok
+test lsp::tests::a_custom_request_dispatches_through_the_gateway_and_is_counted ... ok
+test manifest::tests::the_domain_split_is_the_registered_one ... ok
+test lsp::tests::shutdown_rejects_requests_until_exit ... ok
+test manifest::tests::tools_are_named_from_the_registry ... ok
+test lsp::tests::initialize_reports_server_info_and_the_custom_request_set ... ok
+test lsp::tests::the_host_can_narrow_the_granted_scopes_and_get_forbidden ... ok
+test parse_cache::tests::a_failed_parse_is_never_cached ... ok
+test parse_cache::tests::an_older_parser_version_does_not_answer ... ok
+test parse_cache::tests::support_is_never_cached ... ok
+test manifest::tests::the_manifest_matches_the_registry_without_drift ... ok
+test parse_cache::tests::an_unreadable_payload_falls_back_to_a_real_parse ... ok
+test parse_cache::tests::changed_content_is_parsed_again ... ok
+test parse_cache::tests::the_same_content_in_another_path_is_parsed_separately ... ok
+test parse_cache::tests::a_real_parse_round_trips_through_the_cache ... ok
+test parse_cache::tests::the_second_parse_of_unchanged_content_never_reaches_the_parser ... ok
+test pending::tests::the_age_is_human_readable ... ok
+test hot_swap_tests::positive_a_hot_swap_is_visible_to_subsequent_reads ... ok
+test rest::tests::health_and_job_status_are_the_only_get_routes ... ok
+test rest::tests::reads_are_posted_and_get_is_refused ... ok
+test index::tests::an_oversized_file_is_skipped ... ok
+test rest::tests::unknown_paths_and_bad_methods_are_reported ... ok
+test sdk::tests::a_typed_call_uses_the_declared_types ... ok
+test sdk::tests::an_error_envelope_becomes_a_client_error ... ok
+test pending::tests::a_path_that_is_not_in_the_snapshot_is_ignored ... ok
+test index::tests::the_file_cap_truncates_the_scan ... ok
+test stdio::tests::a_call_to_a_tool_inside_the_active_profile_reaches_the_gateway ... ok
+test sdk::tests::the_in_process_transport_reaches_the_gateway ... ok
+test pending::tests::an_unchanged_reference_is_not_pending ... ok
+test sdk::tests::system_helpers_decode_the_registry_view ... ok
+test index::tests::exclude_globs_skip_matching_files ... ok
+test stdio::tests::a_call_to_a_tool_outside_the_active_profile_is_rejected ... ok
+test index::tests::the_scan_is_sorted_and_uses_forward_slashes ... ok
+test stdio::tests::a_pending_reference_prepends_a_banner_and_keeps_the_envelope ... ok
+test stdio::tests::a_running_daemon_serves_the_tool_call ... ok
+test stdio::tests::an_unreachable_daemon_falls_back_to_the_local_gateway ... ok
+test stdio::tests::authorization_denies_when_the_host_grants_nothing ... ok
+test stdio::tests::a_fresh_response_keeps_the_single_block_shape ... ok
+test stdio::tests::initialize_reports_the_protocol_version_and_server_info ... ok
+test stdio::tests::notifications_carry_no_response ... ok
+test pending::tests::a_deleted_reference_is_pending ... ok
+test stdio::tests::malformed_line_is_a_parse_error ... ok
+test stdio::tests::ping_replies_with_an_empty_object ... ok
+test pending::tests::an_unreferenced_changed_file_is_not_reported ... ok
+test pending::tests::a_location_string_is_recognised ... ok
+test stdio::tests::the_probe_never_changes_a_protocol_error ... ok
+test stdio::tests::the_core_profile_exposes_search_context_tools_only ... ok
+test index::tests::a_non_utf8_file_is_skipped_rather_than_failing_the_scan ... ok
+test stdio::tests::the_version_check_rejects_a_wrong_api_major ... ok
+test stdio::tests::the_graph_profile_exposes_the_structural_tools ... ok
+test stdio::tests::tools_call_reports_registry_errors_as_tool_errors ... ok
+test stdio::tests::unknown_method_is_a_jsonrpc_error ... ok
+test stdio::tests::unknown_tool_name_is_an_invalid_params_error ... ok
+test stdio::tests::the_security_profile_exposes_the_pro_analyzers ... ok
+test stdio::tests::tools_call_runs_a_system_operation_and_returns_the_envelope ... ok
+test stdio::tests::the_memory_profile_exposes_memory_and_document_tools ... ok
+test index::tests::a_scan_is_deterministic_and_skips_vendored_trees ... ok
+test index::tests::the_cwd_alias_resolves_to_the_indexed_revision ... ok
+test manifest::tests::the_manifest_json_lists_every_tool ... ok
+test index::tests::the_cwd_alias_is_inert_without_a_matching_field ... ok
+test index::tests::the_comprehensive_exclusion_set_skips_build_binary_and_secret_files ... ok
+test stdio::tests::tools_list_projects_every_registered_tool_with_a_schema_reference ... ok
+test pending::tests::a_changed_reference_is_pending_with_a_reason ... ok
+test index::tests::multiple_roots_merge_and_deduplicate_by_path ... ok
+test rest::tests::every_registered_route_parses_and_resolves ... ok
+test index::tests::the_tree_signature_changes_when_a_file_changes ... ok
+
+test result: ok. 102 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.11s
+
+     Running tests\gateway_matrix.rs (target\debug\deps\gateway_matrix-fb62390af207b2e6.exe)
+
+running 21 tests
+test a_forged_envelope_scope_does_not_grant_authority ... ok
+test idempotency_keys_are_required_where_the_registry_declares_them ... ok
+test expected_etag_is_required_where_the_registry_declares_it ... ok
+test a_foreign_scope_write_is_denied_without_leaking_existence ... ok
+test an_undeclared_domain_code_is_never_published ... ok
+test deadlines_and_input_limits_are_enforced_before_the_handler ... ok
+test the_codegraph_alias_layer_is_inert_and_unclaimed ... ok
+test the_health_projection_reports_the_manifest ... ok
+test authorization_is_deny_by_default_and_client_scopes_are_expectations ... ok
+test the_job_index_isolates_tenants ... ok
+test storage_status_requires_the_system_read_scope ... ok
+test snapshot_reads_must_name_a_generation ... ok
+test storage_status_reports_the_configured_profile ... ok
+test a_job_is_visible_only_inside_its_tenant_and_project ... ok
+test the_api_version_and_operation_name_are_validated ... ok
+test an_idempotent_replay_of_store_episode_returns_the_same_resource ... ok
+test a_stored_episode_is_readable_only_inside_its_scope ... ok
+test the_system_operations_describe_the_registry ... ok
+test every_operation_is_dispatched_and_returns_only_declared_codes ... ok
+test the_manifest_is_projected_from_the_registry_without_drift ... ok
+test rest_routes_are_projected_and_reads_are_posted ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests\sys05_metrics.rs (target\debug\deps\sys05_metrics-38bf30501d44eda8.exe)
+
+running 5 tests
+test sys05_metrics_requires_the_system_read_scope ... ok
+test sys05_metrics_positive_counts_dispatches ... ok
+test sys05_metrics_counts_authorization_failures ... ok
+test sys05_metrics_counts_failures ... ok
+test sys05_metrics_is_deterministic_and_monotonic ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ukma_mcp
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

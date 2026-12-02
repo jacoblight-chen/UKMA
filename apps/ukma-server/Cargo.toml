@@ -17,4 +17,6 @@ path = "src/main.rs"
 [dependencies]
 serde_json = "1"
 ukma-contracts = { path = "../../crates/ukma-contracts" }
-ukma-mcp = { path = "../../crates/ukma-mcp" }
+ukma-composition = { path = "../../crates/ukma-composition" }
+ukma-worker = { path = "../../crates/ukma-worker" }
+ukma-mcp = { path = "../../crates/ukma-mcp", features = ["profiles"] }

@@ -495,6 +495,9 @@ cargo test -p code-intelligence --test s2_coverage
 ## 文檔地圖
 
 - `docs/UKMA_v1.2.3_Full_Spec.md` — 權威規格
+- `docs/PHASE9_MEMORY_COMPLETENESS_PLAN.md` — **現行計畫**：記憶管理系統完備化（切片、契約變更、gate、稽核）
+- `docs/memory-completeness/plan.yaml` — Phase 9 機器可讀追蹤檔（slice / task / dep / gate / evidence）
+- `docs/memory-completeness/ledger/` 與 `evidence/` — 每切片裁決紀錄與可重跑證據
 - `docs/UKMA_v1.2.3_IMPLEMENTATION_PLAN.md` — 計畫、缺口分析與 Gate 對照
 - `docs/PHASE6R_IMPLEMENTATION_PLAN.md` / `PHASE7_CODEGRAPH_MIGRATION_PLAN.md` / `PHASE8_GAP_CLOSURE_PLAN.md` / `PHASE_6_REPORT.md` — 階段計畫與報告
 - `docs/implementation-status.yaml` — 聲明層級與 gate（由 `claim_level` gate 機器校驗）

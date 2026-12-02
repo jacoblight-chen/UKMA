@@ -1,0 +1,15 @@
+[package]
+name = "ukma-privacy"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Privacy catalog: detect sensitive values, replace them with stable placeholders, restore them on an explicit raw read (ADR-069)."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+regex = "1"
+
+[dev-dependencies]
+serde_json = "1"

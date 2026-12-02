@@ -1,0 +1,14 @@
+[package]
+name = "ukma-worker"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Durable maintenance worker: bounded thread pool over the memory job queue (Phase 9 M9-S05, ADR-066)."
+
+[dependencies]
+memory-domain = { path = "../memory-domain" }
+storage-ports = { path = "../storage-ports" }
+ukma-contracts = { path = "../ukma-contracts" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

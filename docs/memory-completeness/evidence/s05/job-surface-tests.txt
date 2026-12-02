@@ -1,0 +1,17 @@
+﻿cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s
+位於 線路:4 字元:1
++ cargo test -p ukma-mcp --test worker_jobs 2>&1 | Out-File -Encoding u ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.17s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running tests\worker_jobs.rs (target\debug\deps\worker_jobs-66131d50f96ef512.exe)
+
+running 4 tests
+test a_kind_without_an_algorithm_is_reported ... ok
+test an_unknown_kind_is_rejected ... ok
+test a_run_job_records_what_it_did ... ok
+test listing_and_running_need_their_scopes ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
