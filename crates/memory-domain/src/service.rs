@@ -48,6 +48,8 @@ use crate::time::{self, format_rfc3339};
 
 /// Scope needed to read memory.
 pub const SCOPE_READ: &str = "memory:read";
+/// How many fused hits a cross-encoder pass may see (ADR-071).
+pub const MAX_RERANK_CANDIDATES: usize = 32;
 /// Archive/list/delete a conversation session (?34.2, ADR-064).
 const SCOPE_SESSION_MANAGE: &str = "memory:session_manage";
 /// Scope needed to write memory.
@@ -393,6 +395,11 @@ pub struct MemoryService {
     delegation: Arc<dyn DelegationAuthority>,
     clock: Arc<dyn MemoryClock>,
     embedder: Option<Arc<dyn EmbeddingPort>>,
+    /// Cross-encoder reranker (ADR-071). Optional: without one the fused RRF
+    /// order is authoritative and the report says so.
+    reranker: Option<Arc<dyn embedding_engine::RerankerPort>>,
+    /// Query planner (ADR-071). Defaults to the deterministic planner.
+    planner: Arc<dyn crate::query_plan::QueryPlanner>,
     embedding_profile: String,
     reserves: Reserves,
     state: Mutex<ServiceState>,
@@ -420,6 +427,8 @@ impl MemoryService {
             clock: Arc::new(SystemClock),
             embedder: None,
             embedding_profile: "unconfigured".to_string(),
+            reranker: None,
+            planner: Arc::new(crate::query_plan::HeuristicPlanner::new()),
             reserves: Reserves::new(131_072, 8_192, 8_192, 4_096),
             state: Mutex::new(ServiceState::default()),
             persistence: None,
@@ -717,6 +726,26 @@ impl MemoryService {
         self.embedder = Some(embedder);
         self.embedding_profile = profile_id.into();
         self
+    }
+
+    /// Install a cross-encoder reranker (ADR-071).
+    ///
+    /// A reranker that fails is a quality regression, never an error: the fused
+    /// order stands and the report records the skip (INV-06).
+    pub fn with_reranker(mut self, reranker: Arc<dyn embedding_engine::RerankerPort>) -> Self {
+        self.reranker = Some(reranker);
+        self
+    }
+
+    /// Replace the query planner (ADR-071).
+    pub fn with_planner(mut self, planner: Arc<dyn crate::query_plan::QueryPlanner>) -> Self {
+        self.planner = planner;
+        self
+    }
+
+    /// The active planner.
+    pub fn planner(&self) -> &Arc<dyn crate::query_plan::QueryPlanner> {
+        &self.planner
     }
 
     /// Replace the model reserves used by the budget calculation.
@@ -1840,7 +1869,70 @@ impl MemoryService {
             (docs, channels)
         };
 
-        let outcome = search::rerank_and_fuse(&request.query, &docs, channels, now)?;
+        let mut outcome = search::rerank_and_fuse(&request.query, &docs, channels, now)?;
+        // ADR-071: an optional cross-encoder pass over the fused head.
+        //
+        // A reranker that cannot run is a quality regression, not an error: the
+        // fused order stands and the report records the skip, so a caller can
+        // tell "reranked" from "fused" without guessing.
+        let rerank_off = request
+            .query
+            .rerank
+            .as_deref()
+            .is_some_and(|policy| policy.eq_ignore_ascii_case("off"));
+        if !rerank_off {
+            if let Some(reranker) = self.reranker.as_deref() {
+                let head = outcome.hits.len().min(MAX_RERANK_CANDIDATES);
+                if head > 0 {
+                    let texts: BTreeMap<&str, &str> = docs
+                        .iter()
+                        .map(|doc| (doc.id.as_str(), doc.text.as_str()))
+                        .collect();
+                    let candidates: Vec<(String, String)> = outcome.hits[..head]
+                        .iter()
+                        .map(|hit| {
+                            (
+                                hit.id.clone(),
+                                texts
+                                    .get(hit.id.as_str())
+                                    .copied()
+                                    .unwrap_or_default()
+                                    .to_string(),
+                            )
+                        })
+                        .collect();
+                    match reranker.rerank(
+                        &self.embedding_profile,
+                        &request.query.query,
+                        &candidates,
+                    ) {
+                        Ok(ranked) => {
+                            let mut reordered: Vec<search::RankedHit> = Vec::new();
+                            for (id, score) in ranked {
+                                if let Some(position) =
+                                    outcome.hits.iter().position(|hit| hit.id == id)
+                                {
+                                    let mut hit = outcome.hits.remove(position);
+                                    hit.score = score;
+                                    hit.channel_ranks
+                                        .insert("rerank".to_string(), reordered.len() + 1);
+                                    reordered.push(hit);
+                                }
+                            }
+                            // A record the reranker did not score keeps its
+                            // fused position; dropping it would hide a match.
+                            reordered.append(&mut outcome.hits);
+                            outcome.hits = reordered;
+                            outcome.report.executed.push("rerank");
+                        }
+                        Err(error) => outcome
+                            .report
+                            .skipped
+                            .push(("rerank", format!("MODEL_UNAVAILABLE: {error}"))),
+                    }
+                }
+            }
+        }
         let mut views = Vec::new();
         let state = self.lock();
         for hit in outcome.hits {

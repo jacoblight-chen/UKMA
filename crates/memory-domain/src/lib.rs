@@ -29,6 +29,7 @@ pub mod language;
 pub mod persistence;
 pub mod poisoning;
 pub mod procedures;
+pub mod query_plan;
 pub mod reconsolidation;
 pub mod scope;
 pub mod search;

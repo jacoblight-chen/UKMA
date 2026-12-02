@@ -385,17 +385,17 @@ slices:
   - id: M9-S10
     ws: WS-G
     title: "Query planning and rerank"
-    status: proposed
+    status: in_progress
     estimate_pd: 8
     adrs: [ADR-071]
     deps: [M9-S02, M9-S04]
     evidence: [docs/memory-completeness/evidence/s10/]
     gate: G-MC2
     tasks:
-      - {id: M9-S10-T1, title: "Intent analyzer producing 0..N typed queries", status: proposed}
-      - {id: M9-S10-T2, title: "RerankerPort implementation (ONNX/remote) with fallback", status: proposed}
-      - {id: M9-S10-T3, title: "memory.search.plan=true returns query_plan/query_results", status: proposed}
-      - {id: M9-S10-T4, title: "Zero-query, merge-dedup, fallback, latency tests", status: proposed}
+      - {id: M9-S10-T1, title: "Intent analyzer producing 0..N typed queries", status: done}
+      - {id: M9-S10-T2, title: "RerankerPort implementation (ONNX/remote) with fallback", status: done}
+      - {id: M9-S10-T3, title: "memory.search.plan=true returns query_plan/query_results", status: in_progress}
+      - {id: M9-S10-T4, title: "Zero-query, merge-dedup, fallback, latency tests", status: in_progress}
 
   - id: M9-S11
     ws: WS-H
