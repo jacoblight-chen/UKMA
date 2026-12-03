@@ -15,6 +15,7 @@
 //!   crate never carries a second implementation of any of them.
 //! - Capability gaps MUST be reported, never silently degraded (ADR-022).
 
+pub mod compile;
 pub mod consolidation;
 pub mod deletion;
 pub mod domain;
@@ -40,6 +41,9 @@ pub mod summary;
 pub mod time;
 pub mod trust;
 
+pub use compile::{
+    compile, CompileKind, CompileRecord, CompiledContext, CompiledSection, CompiledSource,
+};
 pub use domain::{
     BudgetView, ChangeReceipt, DeletionReceipt, EpisodeOutcome, EpisodeState, EpisodeType,
     EvictionPlan, FoldedResult, MemoryError, MemoryKind, MemoryPatch, MemoryQuery, MemoryView,

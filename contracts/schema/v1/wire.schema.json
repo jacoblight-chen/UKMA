@@ -1236,6 +1236,36 @@
       ],
       "type": "object"
     },
+    "CompileContext": {
+      "additionalProperties": false,
+      "description": "`memory.compile_context` request (MAPI-45, M9-S16).",
+      "properties": {
+        "kind": {
+          "description": "`wiki` / `knowledge_graph` / `daily_report`.",
+          "type": "string"
+        },
+        "max_items": {
+          "description": "Record budget; the default applies when omitted.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "since": {
+          "description": "Only records created at or after this instant (RFC 3339).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
     "CompileRule": {
       "additionalProperties": false,
       "description": "`memory.rule_compile` request (MAPI-44).",
@@ -1257,6 +1287,118 @@
         "action",
         "expression",
         "name"
+      ],
+      "type": "object"
+    },
+    "CompiledContextView": {
+      "description": "A compiled context artifact.",
+      "properties": {
+        "digest": {
+          "description": "`sha256:` of the rendered artifact.",
+          "type": "string"
+        },
+        "generated_at": {
+          "description": "When it was compiled (RFC 3339).",
+          "type": "string"
+        },
+        "kind": {
+          "description": "Shape compiled.",
+          "type": "string"
+        },
+        "markdown": {
+          "description": "The rendered artifact.",
+          "type": "string"
+        },
+        "sections": {
+          "description": "Sections, in reading order.",
+          "items": {
+            "$ref": "#/$defs/CompiledSectionView"
+          },
+          "type": "array"
+        },
+        "skipped": {
+          "description": "Records in the window the budget did not reach.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "sources": {
+          "description": "Records cited, in id order.",
+          "items": {
+            "$ref": "#/$defs/CompiledSourceView"
+          },
+          "type": "array"
+        },
+        "title": {
+          "description": "Title.",
+          "type": "string"
+        },
+        "uri": {
+          "description": "`ukma://` address of the artifact.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "digest",
+        "generated_at",
+        "kind",
+        "markdown",
+        "sections",
+        "skipped",
+        "sources",
+        "title",
+        "uri"
+      ],
+      "type": "object"
+    },
+    "CompiledSectionView": {
+      "description": "One section of a compiled context.",
+      "properties": {
+        "body": {
+          "description": "Body (markdown).",
+          "type": "string"
+        },
+        "heading": {
+          "description": "Heading.",
+          "type": "string"
+        },
+        "source_ids": {
+          "description": "Records this section was built from.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "body",
+        "heading",
+        "source_ids"
+      ],
+      "type": "object"
+    },
+    "CompiledSourceView": {
+      "description": "One record a compilation cited.",
+      "properties": {
+        "kind": {
+          "description": "Kind token.",
+          "type": "string"
+        },
+        "memory_id": {
+          "description": "Memory id.",
+          "type": "string"
+        },
+        "revision": {
+          "description": "Head revision cited.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "memory_id",
+        "revision"
       ],
       "type": "object"
     },
@@ -10831,6 +10973,10 @@
     "memory.commit_reconsolidation": {
       "request": "CommitReconsolidation",
       "response": "MemoryChangeReceipt"
+    },
+    "memory.compile_context": {
+      "request": "CompileContext",
+      "response": "CompiledContextView"
     },
     "memory.consolidate": {
       "request": "Consolidate",

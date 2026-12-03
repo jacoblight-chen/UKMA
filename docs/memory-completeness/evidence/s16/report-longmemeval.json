@@ -1,0 +1,78 @@
+{
+  "aggregate": {
+    "hit_rate": 1.0,
+    "mean_answer_f1": 0.172222,
+    "mrr": 1.0,
+    "samples": 3
+  },
+  "by_category": {
+    "single-session-user": {
+      "hit_rate": 1.0,
+      "mean_answer_f1": 0.191667,
+      "mrr": 1.0,
+      "samples": 2
+    },
+    "temporal-reasoning": {
+      "hit_rate": 1.0,
+      "mean_answer_f1": 0.133333,
+      "mrr": 1.0,
+      "samples": 1
+    }
+  },
+  "config": {
+    "clock": "not recorded (the report has no timestamp)",
+    "detail": "summary",
+    "index": "lexical+vector, rebuilt per mutation burst",
+    "plan": false,
+    "rerank": "auto",
+    "top_k": 5
+  },
+  "dataset": {
+    "digest": "sha256:79110270bfd8ea32e6b38068293f3e604f7191149a0471b48a83fd564c1a84ca",
+    "format": "longmemeval",
+    "location": "benchmark/longmemeval/sample.json",
+    "samples": 3
+  },
+  "disclosure": {
+    "does_not_measure": [
+      "end-to-end question answering",
+      "reader-model quality",
+      "multi-hop reasoning"
+    ],
+    "measures": [
+      "hit@k",
+      "mrr",
+      "answer_f1 (token overlap, a lower bound)"
+    ],
+    "reader": "none (retrieval-only)",
+    "reproducible": "the same dataset and top_k produce the same report bytes"
+  },
+  "harness": "ukma-memory-eval",
+  "harness_version": "0.1.0",
+  "samples": [
+    {
+      "answer_f1": 0.133333,
+      "category": "single-session-user",
+      "hit": true,
+      "id": "benchmark/longmemeval/sample.json#0:lme-001",
+      "reciprocal_rank": 1.0,
+      "retrieved": 1
+    },
+    {
+      "answer_f1": 0.25,
+      "category": "single-session-user",
+      "hit": true,
+      "id": "benchmark/longmemeval/sample.json#1:lme-002",
+      "reciprocal_rank": 1.0,
+      "retrieved": 3
+    },
+    {
+      "answer_f1": 0.133333,
+      "category": "temporal-reasoning",
+      "hit": true,
+      "id": "benchmark/longmemeval/sample.json#2:lme-003",
+      "reciprocal_rank": 1.0,
+      "retrieved": 1
+    }
+  ]
+}

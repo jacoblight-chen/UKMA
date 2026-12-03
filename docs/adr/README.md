@@ -62,6 +62,8 @@
 | [ADR-073](./ADR-073.md) | Media ingestion: OCR, audio, video, VLM description | ACCEPTED | SS3 / SS6 / SS10 / SS27 / SS31 / SS34 |
 | [ADR-074](./ADR-074.md) | Observability, SLO and claim level | ACCEPTED | SS3 / SS6 / SS10 / SS27 / SS31 / SS34 |
 | [ADR-075](./ADR-075.md) | Registry expansion governance and v1.3.0 | ACCEPTED | SS3 / SS6 / SS10 / SS27 / SS31 / SS34 |
+| [ADR-076](./ADR-076.md) | Web Studio and VS Code review surface | ACCEPTED | SS3 / SS6 / SS10 / SS27 / SS31 / SS34 |
+| [ADR-077](./ADR-077.md) | Deterministic context compilation and retrieval-only memory evaluation | ACCEPTED | SS3 / SS6 / SS10 / SS27 / SS31 / SS34 |
 
 ## 編號衝突與對照（摘要）
 

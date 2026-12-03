@@ -145,6 +145,7 @@ export type OperationId =
   | 'memory.privacy_get' |
   | 'memory.privacy_activate' |
   | 'memory.privacy_scan' |
+  | 'memory.compile_context' |
   | 'memory.skill_register' |
   | 'memory.skill_list' |
   | 'memory.rule_compile' |
@@ -314,6 +315,7 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'memory.privacy_get', uri: 'ukma.memory.privacy_get.v1', mcp: 'ukma_memory_privacy_get_v1', scopes: ['memory:read'], idempotency: 'not_required' },
   { id: 'memory.privacy_activate', uri: 'ukma.memory.privacy_activate.v1', mcp: 'ukma_memory_privacy_activate_v1', scopes: ['memory:write'], idempotency: 'required' },
   { id: 'memory.privacy_scan', uri: 'ukma.memory.privacy_scan.v1', mcp: 'ukma_memory_privacy_scan_v1', scopes: ['memory:read'], idempotency: 'not_required' },
+  { id: 'memory.compile_context', uri: 'ukma.memory.compile_context.v1', mcp: 'ukma_memory_compile_context_v1', scopes: ['memory:read'], idempotency: 'not_required' },
   { id: 'memory.skill_register', uri: 'ukma.memory.skill_register.v1', mcp: 'ukma_memory_skill_register_v1', scopes: ['memory:procedure_write'], idempotency: 'required' },
   { id: 'memory.skill_list', uri: 'ukma.memory.skill_list.v1', mcp: 'ukma_memory_skill_list_v1', scopes: ['memory:read'], idempotency: 'not_required' },
   { id: 'memory.rule_compile', uri: 'ukma.memory.rule_compile.v1', mcp: 'ukma_memory_rule_compile_v1', scopes: ['memory:manage'], idempotency: 'required' },

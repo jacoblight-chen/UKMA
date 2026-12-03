@@ -1,0 +1,34 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "kind": "wiki",
+    "uri": "ukma://acme/billing/compile/wiki/0123456789abcdef",
+    "title": "Memory wiki (1 records)",
+    "markdown": "# Memory wiki (1 records)\n\n## episodic\n\n- **mem-1** - the build uses sqlite\n\n_Sources: mem-1_\n\n",
+    "sections": [
+      {
+        "heading": "episodic",
+        "body": "- **mem-1** - the build uses sqlite",
+        "source_ids": [
+          "mem-1"
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "memory_id": "mem-1",
+        "kind": "episodic",
+        "revision": 1
+      }
+    ],
+    "skipped": 0,
+    "digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "generated_at": "2025-01-01T00:00:00Z"
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

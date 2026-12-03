@@ -1,0 +1,22 @@
+[package]
+name = "ukma-memory-eval"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Reproducible memory evaluation: LoCoMo / LongMemEval adapters and a disclosed report (M9-S16)."
+
+[lib]
+name = "ukma_memory_eval"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ukma-memory-eval"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+memory-domain = { path = "../../crates/memory-domain" }
+ukma-contracts = { path = "../../crates/ukma-contracts" }

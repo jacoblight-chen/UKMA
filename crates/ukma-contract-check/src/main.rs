@@ -72,7 +72,7 @@ fn expected_counts() -> BTreeMap<&'static str, usize> {
     BTreeMap::from([
         ("code", 33),
         ("document", 18),
-        ("memory", 44),
+        ("memory", 45),
         ("traceability", 13),
         ("system", 22),
         ("pro", 29),

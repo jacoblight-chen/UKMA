@@ -5,11 +5,11 @@ source_file: docs/UKMA_v1.2.3_Full_Spec.md
 counts:
   code: 33
   document: 18
-  memory: 44
+  memory: 45
   traceability: 13
   system: 22
   pro: 29
-  total: 159
+  total: 160
 field_contract: §41.1 — every operation MUST carry all 15 fields
 operations:
 - operation_id: code.analyze_repository
@@ -4533,6 +4533,35 @@ operations:
   operation_uri: ukma.memory.privacy_scan.v1
   mcp_tool: ukma_memory_privacy_scan_v1
   server_method: POST /api/v1/memory/privacy_scan
+  declaration_section: '34.2'
+- operation_id: memory.compile_context
+  api_major: 1
+  domain: memory
+  request_schema: https://schemas.ukma.dev/v1/memory.compile_context.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/memory.compile_context.response.schema.json
+  required_scopes:
+  - memory:read
+  preconditions:
+  - authorized_scope
+  state_machine: read_only
+  consistency_modes: *id001
+  idempotency: not_required
+  concurrency: immutable_snapshot
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - INVALID_ARGUMENT
+  events: []
+  storage_ports:
+  - MetadataStore
+  - ArtifactStore
+  tests:
+  - MAPI-45
+  operation_uri: ukma.memory.compile_context.v1
+  mcp_tool: ukma_memory_compile_context_v1
+  server_method: POST /api/v1/memory/compile_context
   declaration_section: '34.2'
 - operation_id: memory.skill_register
   api_major: 1

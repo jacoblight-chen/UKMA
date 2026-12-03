@@ -1,0 +1,72 @@
+{
+  "aggregate": {
+    "hit_rate": 1.0,
+    "mean_answer_f1": 0.194444,
+    "mrr": 0.666667,
+    "samples": 3
+  },
+  "by_category": {
+    "single-hop": {
+      "hit_rate": 1.0,
+      "mean_answer_f1": 0.194444,
+      "mrr": 0.666667,
+      "samples": 3
+    }
+  },
+  "config": {
+    "clock": "not recorded (the report has no timestamp)",
+    "detail": "summary",
+    "index": "lexical+vector, rebuilt per mutation burst",
+    "plan": false,
+    "rerank": "auto",
+    "top_k": 5
+  },
+  "dataset": {
+    "digest": "sha256:b282d34fd358bbb1abbeba61fc0057d3821f301068a037ec6705acf1128b173b",
+    "format": "locomo",
+    "location": "benchmark/locomo/sample.json",
+    "samples": 3
+  },
+  "disclosure": {
+    "does_not_measure": [
+      "end-to-end question answering",
+      "reader-model quality",
+      "multi-hop reasoning"
+    ],
+    "measures": [
+      "hit@k",
+      "mrr",
+      "answer_f1 (token overlap, a lower bound)"
+    ],
+    "reader": "none (retrieval-only)",
+    "reproducible": "the same dataset and top_k produce the same report bytes"
+  },
+  "harness": "ukma-memory-eval",
+  "harness_version": "0.1.0",
+  "samples": [
+    {
+      "answer_f1": 0.133333,
+      "category": "single-hop",
+      "hit": true,
+      "id": "benchmark/locomo/sample.json#0:locomo-sample-001",
+      "reciprocal_rank": 0.5,
+      "retrieved": 5
+    },
+    {
+      "answer_f1": 0.25,
+      "category": "single-hop",
+      "hit": true,
+      "id": "benchmark/locomo/sample.json#1:locomo-sample-002",
+      "reciprocal_rank": 1.0,
+      "retrieved": 3
+    },
+    {
+      "answer_f1": 0.2,
+      "category": "single-hop",
+      "hit": true,
+      "id": "benchmark/locomo/sample.json#2:locomo-sample-003",
+      "reciprocal_rank": 0.5,
+      "retrieved": 2
+    }
+  ]
+}

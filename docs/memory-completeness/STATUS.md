@@ -1,4 +1,4 @@
-# Phase 9 status: M9-S00 through M9-S15 complete
+# Phase 9 status: M9-S00 through M9-S16 complete
 
 **Last updated:** 2026-12-03
 **Plan:** `docs/PHASE9_MEMORY_COMPLETENESS_PLAN.md` · **Tracker:** `docs/memory-completeness/plan.yaml`
@@ -23,7 +23,7 @@
 | M9-S13 | Agent hook lifecycle | **implemented** | `ledger/mc-s13.yaml`, `evidence/s13/` |
 | M9-S14 | Skill / Rule | **implemented** | `ledger/mc-s14.yaml`, `evidence/s14/` |
 | M9-S15 | Media ingestion | **implemented** | `ledger/mc-s15.yaml`, `evidence/s15/` |
-| M9-S16 | Compilation + eval | proposed | — |
+| M9-S16 | Compilation + eval | **implemented** | `ledger/mc-s16.yaml`, `evidence/s16/` |
 | M9-S17 | HTTP runtime hardening | proposed | — |
 | M9-S18 | Architecture debt | proposed | — |
 
@@ -32,11 +32,11 @@
 | Metric | Value |
 |---|---|
 | `spec_version` | 1.3.0 |
-| operations | **159** (137 domain + 22 system) |
+| operations | **160** (138 domain + 22 system) |
 | scopes | 25 |
 | errors | 42 |
 | events | 39 |
-| contract-closure checks | **11780 passed / 0 failed** |
+| contract-closure checks | **11852 passed / 0 failed** |
 
 ## What landed
 
@@ -222,6 +222,26 @@
   adapter is a deployment decision (an uninstalled binary or a licensed service),
   and shipping one silently would be a capability claim this build cannot keep.
 
+### M9-S16 — context compilation and memory evaluation
+- `crates/memory-domain/src/compile.rs`: three shapes (wiki / knowledge graph /
+  daily report) compiled **deterministically** from canonical state. Every section
+  carries `source_ids` and every cited id is in `sources` with its revision, so a
+  compilation is auditable line by line. No clock, no model, no map order: the same
+  store and request produce the same markdown, digest and URI.
+- The knowledge graph draws an edge only for a key fact two records share (the one
+  relation the store already holds for every record), and emits **no** section for
+  an empty store — an empty `Nodes` section would be a section citing nothing.
+- `memory.compile_context` (MAPI-45) needs only `memory:read`; `max_items` is
+  clamped to 2000 and `skipped` says how many records the budget did not reach.
+- `tools/memory-eval`: LoCoMo and LongMemEval adapters, `hit@k` / `MRR` /
+  token-overlap `answer_f1`, one fresh store per sample, and a `disclosure` block in
+  every report naming the reader as `none (retrieval-only)` and listing what is not
+  measured. Reports carry no timestamp, so two runs are byte-identical.
+- `benchmark/` holds two small hand-written fixtures (the published corpora are
+  third-party artefacts and are not vendored); `scripts/run_memory_eval.ps1` runs
+  both twice and fails on a diff.
+- Registry reaches **160 operations** — G-MC8's target.
+
 ## Known non-green (pre-existing, documented)
 
 - `ukma-integration --test release_evidence`: 2 failures
@@ -229,10 +249,10 @@
   The Ed25519 signing key is not in the repository, so the committed signature
   cannot be refreshed here.
 
-Everything else is green: `cargo test --workspace` — 149 targets, 1564 passed,
+Everything else is green: `cargo test --workspace` — 154 targets, 1593 passed,
 only the 2 known failures above; `cargo fmt`/`check`/`clippy -D warnings` clean;
-`contract-check` 11780/0; `ukma-wire-schema --check` clean;
-`scripts/check_phase9_ledger.py` OK.
+`contract-check` 11852/0; `ukma-wire-schema --check` clean;
+`scripts/check_phase9_ledger.py` OK; `scripts/run_memory_eval.ps1` reproducible.
 
 One load-sensitive flake, not a regression: `ukma-cli --test daemon
 a_client_that_sends_late_is_not_dropped` failed once in a full-suite run under
@@ -283,7 +303,11 @@ parallel load and passes on re-run (see `evidence/s15/daemon-rerun.txt`).
 | M9-S15-T6 | transcription / VLM adapters | deployment decision |
 | M9-S15-T7 | a derivation character budget | provider follow-up |
 | M9-S15-T8 | `document.ingest` accepting media in one step | document follow-up |
+| M9-S16-T5 | a model-authored compilation behind a flag | compilation follow-up |
+| M9-S16-T6 | score against dataset evidence indices | eval follow-up |
+| M9-S16-T7 | a reader-model adapter | eval follow-up |
+| M9-S16-T8 | run the published LoCoMo / LongMemEval corpora in CI | licensing decision |
 
 ## Next
 
-`M9-S16` (Context compilation and memory evaluation) — not started.
+`M9-S17` (HTTP runtime hardening) — not started.

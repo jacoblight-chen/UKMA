@@ -1,0 +1,20 @@
+﻿cargo :    Compiling memory-domain v0.1.0 (F:\memory\UKMA\crates\memory-domain)
+位於 線路:2 字元:112
++ ... 16 | Out-Null; cargo test -p memory-domain --lib compile 2>&1 | Out-F ...
++                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling me...\memory-domain):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 13.69s
+     Running unittests src\lib.rs (target\debug\deps\memory_domain-007c871ae599e1bf.exe)
+
+running 6 tests
+test compile::tests::an_empty_compilation_says_so_rather_than_rendering_nothing ... ok
+test compile::tests::the_newest_records_survive_a_small_budget_and_the_rest_are_counted ... ok
+test compile::tests::a_wiki_groups_by_the_kind_the_store_reports ... ok
+test compile::tests::the_graph_only_draws_an_edge_for_a_shared_fact ... ok
+test skill::tests::a_two_clause_rule_compiles_and_matches ... ok
+test compile::tests::every_section_names_the_records_it_used ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 166 filtered out; finished in 0.00s
+

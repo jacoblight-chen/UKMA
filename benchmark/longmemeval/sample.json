@@ -1,0 +1,50 @@
+[
+  {
+    "question_id": "lme-001",
+    "question": "Which city did Ana move to?",
+    "answer": "Lisbon",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        { "role": "user", "content": "I moved to Lisbon in March and I still have boxes to unpack." },
+        { "role": "assistant", "content": "Moving is always slower than expected." }
+      ],
+      [
+        { "role": "user", "content": "The weather here is warmer than Porto." },
+        { "role": "assistant", "content": "That sounds like a good trade." }
+      ]
+    ]
+  },
+  {
+    "question_id": "lme-002",
+    "question": "Which database did the migration land on?",
+    "answer": "sqlite",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        { "role": "user", "content": "Our migration finally landed on sqlite." },
+        { "role": "assistant", "content": "Did any queries regress?" }
+      ],
+      [
+        { "role": "user", "content": "One slow query, fixed the same week." },
+        { "role": "assistant", "content": "Good." }
+      ]
+    ]
+  },
+  {
+    "question_id": "lme-003",
+    "question": "When did Ana move to Lisbon?",
+    "answer": "March",
+    "question_type": "temporal-reasoning",
+    "haystack_sessions": [
+      [
+        { "role": "user", "content": "I moved to Lisbon in March and I still have boxes to unpack." },
+        { "role": "assistant", "content": "Moving is always slower than expected." }
+      ],
+      [
+        { "role": "user", "content": "I adopted a greyhound called Juno last spring." },
+        { "role": "assistant", "content": "Lovely." }
+      ]
+    ]
+  }
+]

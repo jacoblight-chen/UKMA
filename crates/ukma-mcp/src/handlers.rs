@@ -1122,14 +1122,14 @@ fn register_memory(
 ) -> Result<(), String> {
     use memory_domain::domain::{
         AppendTurn, BeginReconsolidation, CloseAgentScope, CommitReconsolidation, CommitSession,
-        CompileRule, Consolidate, DeleteSession, EvaluateEviction, ExtractionDiffRequest,
-        FindConflicts, FoldMemory, ForgetMemory, GetMemoryBudget, GetMemoryJob, GetMemoryStats,
-        GetSession, ListMemoryQuery, ListSessions, ListSkills, ListWorkingBlocks,
-        MemoryContextQuery, OpenAgentScope, PageIn, PageOut, PrivacyActivate, PrivacyGet,
-        PrivacyScan, PrivacyUpsert, ProposeFact, PutWorkingBlock, RecordProcedureOutcome,
-        RefreshSummary, RegisterProcedure, RegisterSkill, RemoveWorkingBlock, RetrieveMemory,
-        ReviewExtraction, ReviewProcedure, SearchMemory, StoreEpisode, StoreExtraction,
-        UpdateMemory, VerifyFact,
+        CompileContext, CompileRule, Consolidate, DeleteSession, EvaluateEviction,
+        ExtractionDiffRequest, FindConflicts, FoldMemory, ForgetMemory, GetMemoryBudget,
+        GetMemoryJob, GetMemoryStats, GetSession, ListMemoryQuery, ListSessions, ListSkills,
+        ListWorkingBlocks, MemoryContextQuery, OpenAgentScope, PageIn, PageOut, PrivacyActivate,
+        PrivacyGet, PrivacyScan, PrivacyUpsert, ProposeFact, PutWorkingBlock,
+        RecordProcedureOutcome, RefreshSummary, RegisterProcedure, RegisterSkill,
+        RemoveWorkingBlock, RetrieveMemory, ReviewExtraction, ReviewProcedure, SearchMemory,
+        StoreEpisode, StoreExtraction, UpdateMemory, VerifyFact,
     };
 
     bind!(
@@ -1442,6 +1442,13 @@ fn register_memory(
         service,
         rule_compile,
         CompileRule
+    );
+    bind!(
+        gateway,
+        "memory.compile_context",
+        service,
+        compile_context,
+        CompileContext
     );
     bind!(
         gateway,

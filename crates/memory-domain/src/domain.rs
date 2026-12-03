@@ -770,6 +770,67 @@ pub struct SummaryRefreshReceipt {
     pub skipped: u32,
 }
 
+/// `memory.compile_context` request (MAPI-45, M9-S16).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompileContext {
+    /// `wiki` / `knowledge_graph` / `daily_report`.
+    pub kind: String,
+    /// Only records created at or after this instant (RFC 3339).
+    pub since: Option<String>,
+    /// Record budget; the default applies when omitted.
+    pub max_items: Option<u32>,
+}
+
+/// One section of a compiled context.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompiledSectionView {
+    /// Heading.
+    pub heading: String,
+    /// Body (markdown).
+    pub body: String,
+    /// Records this section was built from.
+    pub source_ids: Vec<String>,
+}
+
+/// One record a compilation cited.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompiledSourceView {
+    /// Memory id.
+    pub memory_id: String,
+    /// Kind token.
+    pub kind: String,
+    /// Head revision cited.
+    pub revision: u64,
+}
+
+/// A compiled context artifact.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompiledContextView {
+    /// Shape compiled.
+    pub kind: String,
+    /// `ukma://` address of the artifact.
+    pub uri: String,
+    /// Title.
+    pub title: String,
+    /// The rendered artifact.
+    pub markdown: String,
+    /// Sections, in reading order.
+    pub sections: Vec<CompiledSectionView>,
+    /// Records cited, in id order.
+    pub sources: Vec<CompiledSourceView>,
+    /// Records in the window the budget did not reach.
+    pub skipped: u32,
+    /// `sha256:` of the rendered artifact.
+    pub digest: String,
+    /// When it was compiled (RFC 3339).
+    pub generated_at: String,
+}
+
 /// `memory.skill_register` request (MAPI-42).
 ///
 /// Registration is idempotent on `(name, digest)`: identical content returns the

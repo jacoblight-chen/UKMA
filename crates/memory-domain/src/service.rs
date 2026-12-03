@@ -24,7 +24,8 @@ use crate::deletion::{self, DeletionGuards};
 use crate::domain::{
     AgentScopeGrant, AgentScopeView, AgentStatus, AppendTurn, AppliedProposal,
     BeginReconsolidation, BlockKind, BudgetView, ChangeReceipt, CloseAgentScope, CloseScopeResult,
-    CommitReconsolidation, CommitSession, CompileRule, DeleteSession, DeletionReceipt, DetailLevel,
+    CommitReconsolidation, CommitSession, CompileContext, CompileRule, CompiledContextView,
+    CompiledSectionView, CompiledSourceView, DeleteSession, DeletionReceipt, DetailLevel,
     EvaluateEviction, EvictionPlan, ExtractionDiff, ExtractionDiffEntry, ExtractionDiffRequest,
     ExtractionReceipt, FoldInput, FoldMemory, FoldedResult, ForgetMemory, GetMemoryBudget,
     GetMemoryStats, GetSession, ListMemoryQuery, ListSessions, ListSkills, ListWorkingBlocks,
@@ -2498,6 +2499,97 @@ impl MemoryService {
 }
 
 impl MemoryService {
+    // -- MAPI-45 -------------------------------------------------------------
+
+    /// `memory.compile_context` ? compile the scope's memory into an artifact.
+    ///
+    /// Deterministic by construction (see [`crate::compile`]): the same store and
+    /// the same request produce the same bytes, which is what makes a compilation
+    /// diffable and auditable. The artifact is addressed by its digest, so two
+    /// runs that agree share an address and two runs that differ do not.
+    pub fn compile_context(
+        &self,
+        ctx: &RequestContext,
+        request: &CompileContext,
+    ) -> Result<CompiledContextView> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        let kind = crate::compile::CompileKind::parse(request.kind.trim()).ok_or_else(|| {
+            MemoryError::InvalidArgument {
+                field: "kind".to_string(),
+                reason: "must be one of `wiki`, `knowledge_graph`, `daily_report`".to_string(),
+            }
+        })?;
+        let since = match request.since.as_deref() {
+            Some(text) => Some(crate::time::parse_rfc3339(text)?),
+            None => None,
+        };
+        let budget = request
+            .max_items
+            .unwrap_or(MAX_COMPILE_ITEMS)
+            .clamp(1, MAX_COMPILE_ITEMS) as usize;
+        let requested = ItemScope::from_context(ctx);
+        let now = self.now();
+        let state = self.lock();
+
+        let mut records: Vec<crate::compile::CompileRecord> = Vec::new();
+        for (id, item) in &state.items {
+            if item.tombstoned || !Self::visible_to(&requested, item) {
+                continue;
+            }
+            let head = item.revisions.head();
+            if since.is_some_and(|since| head.created_at < since) {
+                continue;
+            }
+            records.push(crate::compile::CompileRecord {
+                id: id.clone(),
+                kind: item.kind.as_str().to_string(),
+                record: item.revisions.clone(),
+            });
+        }
+        let compiled = crate::compile::compile(kind, &records, budget);
+        let markdown = compiled.render();
+        let digest = format!(
+            "sha256:{}",
+            <sha2::Sha256 as sha2::Digest>::digest(markdown.as_bytes())
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        );
+        Ok(CompiledContextView {
+            kind: kind.as_str().to_string(),
+            uri: format!(
+                "ukma://{}/{}/compile/{}/{}",
+                requested.tenant_id,
+                requested.project_id,
+                kind.as_str(),
+                &digest["sha256:".len()..][..16]
+            ),
+            title: compiled.title.clone(),
+            markdown,
+            sections: compiled
+                .sections
+                .iter()
+                .map(|section| CompiledSectionView {
+                    heading: section.heading.clone(),
+                    body: section.body.clone(),
+                    source_ids: section.source_ids.clone(),
+                })
+                .collect(),
+            sources: compiled
+                .sources
+                .iter()
+                .map(|source| CompiledSourceView {
+                    memory_id: source.memory_id.clone(),
+                    kind: source.kind.clone(),
+                    revision: source.revision,
+                })
+                .collect(),
+            skipped: compiled.skipped,
+            digest,
+            generated_at: crate::time::format_rfc3339(now),
+        })
+    }
+
     // -- MAPI-42..44 ---------------------------------------------------------
 
     /// `memory.skill_register` — store a skill artifact (ADR-072).
@@ -3247,6 +3339,12 @@ impl MemoryService {
 
 /// Records one `memory.refresh_summary` call may rewrite.
 pub const MAX_SUMMARY_RECORDS: u32 = 200;
+
+/// Largest record budget `memory.compile_context` will honour.
+///
+/// A compilation is a document a human reads: past a few thousand records it has
+/// stopped being that, so the budget is capped rather than trusted.
+pub const MAX_COMPILE_ITEMS: u32 = 2_000;
 
 /// Default purge horizon of a root episode, in days (configuration default).
 pub const ROOT_PURGE_AFTER_DAYS: i64 = 30;

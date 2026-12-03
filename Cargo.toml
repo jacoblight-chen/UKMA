@@ -3,6 +3,7 @@ members = [
     "crates/ukma-contract-check",
     "tools/wire-schema",
     "tools/release-evidence",
+    "tools/memory-eval",
     "apps/ukma-server",
     "crates/adapters/filesystem",
     "crates/adapters/postgres",

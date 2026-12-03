@@ -1,0 +1,27 @@
+﻿cargo :    Compiling storage-ports v0.1.0 (F:\memory\UKMA\crates\storage-ports)
+位於 線路:2 字元:393
++ ... -tests.txt; cargo test -p ukma-mcp --test compile_surface 2>&1 | Out- ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling st...\storage-ports):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   Compiling retrieval-engine v0.1.0 (F:\memory\UKMA\crates\retrieval-engine)
+   Compiling traceability-engine v0.1.0 (F:\memory\UKMA\crates\traceability-engine)
+   Compiling document-intelligence v0.1.0 (F:\memory\UKMA\crates\document-intelligence)
+   Compiling embedding-engine v0.1.0 (F:\memory\UKMA\crates\embedding-engine)
+   Compiling memory-domain v0.1.0 (F:\memory\UKMA\crates\memory-domain)
+   Compiling code-intelligence v0.1.0 (F:\memory\UKMA\crates\code-intelligence)
+   Compiling ukma-pack v0.1.0 (F:\memory\UKMA\crates\ukma-pack)
+   Compiling ukma-worker v0.1.0 (F:\memory\UKMA\crates\ukma-worker)
+   Compiling ukma-mcp v0.1.0 (F:\memory\UKMA\crates\ukma-mcp)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 00s
+     Running tests\compile_surface.rs (target\debug\deps\compile_surface-678c33cd537d85f8.exe)
+
+running 4 tests
+test an_empty_store_compiles_to_an_explicit_statement ... ok
+test an_unknown_shape_is_rejected_as_an_invalid_argument ... ok
+test the_same_store_compiles_to_the_same_digest_twice ... ok
+test a_wiki_cites_the_records_it_compiled ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

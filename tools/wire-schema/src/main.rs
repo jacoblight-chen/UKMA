@@ -216,6 +216,8 @@ macro_rules! wire_table {
     ("memory.skill_list", "response", mem::domain::Page<mem::domain::SkillSummary>),
     ("memory.skill_register", "request", mem::domain::RegisterSkill),
     ("memory.skill_register", "response", mem::domain::SkillView),
+    ("memory.compile_context", "request", mem::domain::CompileContext),
+    ("memory.compile_context", "response", mem::domain::CompiledContextView),
     ("memory.stats", "request", mem::domain::GetMemoryStats),
         ("memory.stats", "response", mem::domain::MemoryStats),
         ("traceability.accept_link", "request", tr::domain::AcceptLink),

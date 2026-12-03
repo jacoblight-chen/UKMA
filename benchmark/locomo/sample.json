@@ -1,0 +1,73 @@
+[
+  {
+    "sample_id": "locomo-sample-001",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          { "speaker": "Ana", "text": "I moved to Lisbon in March and I still have boxes to unpack." },
+          { "speaker": "Bo", "text": "How is the weather there compared to Porto?" },
+          { "speaker": "Ana", "text": "Warmer, and much less rain than Porto." }
+        ]
+      },
+      {
+        "session": "session-2",
+        "turns": [
+          { "speaker": "Bo", "text": "Did you keep the same job after the move?" },
+          { "speaker": "Ana", "text": "Yes, I still work for the same company, only remotely now." },
+          { "speaker": "Bo", "text": "That sounds convenient." }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "Which city did Ana move to?",
+        "answer": "Lisbon",
+        "evidence": [0],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "locomo-sample-002",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          { "speaker": "Ana", "text": "Our migration finally landed on sqlite." },
+          { "speaker": "Bo", "text": "Any regressions from the postgres move?" },
+          { "speaker": "Ana", "text": "One slow query, and the team fixed it the same week." }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "Which database did the migration land on?",
+        "answer": "sqlite",
+        "evidence": [0],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "locomo-sample-003",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          { "speaker": "Bo", "text": "I adopted a greyhound called Juno last spring." },
+          { "speaker": "Ana", "text": "Does Juno get along with your cat?" },
+          { "speaker": "Bo", "text": "They tolerate each other, which for a greyhound is a win." }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "What is the name of Bo's greyhound?",
+        "answer": "Juno",
+        "evidence": [0],
+        "category": "single-hop"
+      }
+    ]
+  }
+]

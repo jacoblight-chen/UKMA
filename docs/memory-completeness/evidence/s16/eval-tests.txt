@@ -1,0 +1,38 @@
+﻿cargo :    Compiling ukma-memory-eval v0.1.0 (F:\memory\UKMA\tools\memory-eval)
+位於 線路:2 字元:535
++ ... ompile-gateway-tests.txt; cargo test -p ukma-memory-eval 2>&1 | Out-F ...
++                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling uk...ls\memory-eval):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.53s
+     Running unittests src\lib.rs (target\debug\deps\ukma_memory_eval-64d31cad11c52dd5.exe)
+
+running 12 tests
+test scoring::tests::an_empty_run_aggregates_to_zero_instead_of_dividing_by_zero ... ok
+test dataset::tests::a_document_that_is_not_an_array_is_refused ... ok
+test scoring::tests::no_hit_scores_zero_rather_than_failing ... ok
+test scoring::tests::an_answer_must_be_fully_present_to_count_as_a_hit ... ok
+test dataset::tests::a_locomo_record_becomes_one_sample_with_its_haystack ... ok
+test dataset::tests::a_longmemeval_record_flattens_its_sessions ... ok
+test dataset::tests::a_record_with_no_question_is_refused_rather_than_scored_zero ... ok
+test scoring::tests::a_hit_at_rank_two_scores_one_half ... ok
+test scoring::tests::f1_is_symmetric_in_overlap_not_in_length ... ok
+test tests::a_run_finds_the_turn_that_answers_the_question ... ok
+test tests::the_report_discloses_that_no_reader_model_was_used ... ok
+test tests::the_same_dataset_renders_the_same_report_twice ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (target\debug\deps\ukma_memory_eval-7f65e4aa77911935.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ukma_memory_eval
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

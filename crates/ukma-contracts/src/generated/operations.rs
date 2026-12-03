@@ -367,6 +367,8 @@ pub enum OperationId {
     MemoryPrivacyActivate,
     /// `memory.privacy_scan`
     MemoryPrivacyScan,
+    /// `memory.compile_context`
+    MemoryCompileContext,
     /// `memory.skill_register`
     MemorySkillRegister,
     /// `memory.skill_list`
@@ -4888,6 +4890,36 @@ pub const OPERATIONS: &[OperationSpec] = &[
         server_method: "POST /api/v1/memory/privacy_scan",
     },
     OperationSpec {
+        operation_id: "memory.compile_context",
+        api_major: 1,
+        operation_uri: "ukma.memory.compile_context.v1",
+        request_schema: "https://schemas.ukma.dev/v1/memory.compile_context.request.schema.json",
+        response_schema: "https://schemas.ukma.dev/v1/memory.compile_context.response.schema.json",
+        required_scopes: &["memory:read"],
+        preconditions: &["authorized_scope"],
+        state_machine: StateMachine::ReadOnly,
+        consistency_modes: &[
+            "eventual",
+            "read_your_writes",
+            "snapshot",
+            "strict_generation",
+        ],
+        idempotency: Idempotency::NotRequired,
+        concurrency: Concurrency::ImmutableSnapshot,
+        error_codes: &[
+            "INVALID_SCHEMA",
+            "UNAUTHENTICATED",
+            "FORBIDDEN",
+            "INTERNAL",
+            "INVALID_ARGUMENT",
+        ],
+        events: &[],
+        storage_ports: &["MetadataStore", "ArtifactStore"],
+        tests: &["MAPI-45"],
+        mcp_tool: "ukma_memory_compile_context_v1",
+        server_method: "POST /api/v1/memory/compile_context",
+    },
+    OperationSpec {
         operation_id: "memory.skill_register",
         api_major: 1,
         operation_uri: "ukma.memory.skill_register.v1",
@@ -5579,6 +5611,7 @@ pub const OPERATION_ENUM: &[OperationId] = &[
     OperationId::MemoryPrivacyGet,
     OperationId::MemoryPrivacyActivate,
     OperationId::MemoryPrivacyScan,
+    OperationId::MemoryCompileContext,
     OperationId::MemorySkillRegister,
     OperationId::MemorySkillList,
     OperationId::MemoryRuleCompile,

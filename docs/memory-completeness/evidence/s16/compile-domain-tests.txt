@@ -1,0 +1,21 @@
+﻿cargo :    Compiling memory-domain v0.1.0 (F:\memory\UKMA\crates\memory-domain)
+位於 線路:2 字元:247
++ ... -tests.txt; cargo test -p memory-domain --test compile_context 2>&1 | ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling me...\memory-domain):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 15.96s
+     Running tests\compile_context.rs (target\debug\deps\compile_context-d4fab85d676bd371.exe)
+
+running 7 tests
+test mc_compile_05_an_unknown_shape_is_an_invalid_argument ... ok
+test mc_compile_07_a_read_only_scope_is_enough_and_write_is_not_needed ... ok
+test mc_compile_01_every_section_cites_the_records_it_used ... ok
+test mc_compile_02_a_knowledge_graph_draws_edges_only_from_shared_key_facts ... ok
+test mc_compile_04_the_same_store_compiles_to_the_same_digest ... ok
+test mc_compile_06_a_tombstoned_record_is_not_compiled ... ok
+test mc_compile_03_the_budget_truncates_and_says_how_much_it_skipped ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
