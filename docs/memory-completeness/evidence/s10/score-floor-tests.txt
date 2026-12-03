@@ -1,0 +1,16 @@
+# M9-S10-T8 — calibrated score threshold (MC-RETRIEVE-04)
+# command: cargo test -p memory-domain --test retrieve_plan
+# result: 8 passed, 0 failed (includes the two new MC-RETRIEVE-04 tests)
+
+`MemoryService::with_score_floor(ratio)` (ratio in [0, 1]) calibrates the
+planned-merge page. A record survives only if its merged RRF score is at least
+`ratio` of the best record's score. The floor is applied before the
+`max_results` truncate, and the best record always survives (it is 100% of
+itself).
+
+It is calibrated as a *fraction of the best*, not an absolute constant, because
+the RRF scale is per-query. `0.0` (the default) disables the floor and preserves
+exact v1 behaviour, so no existing caller can observe the change.
+
+  - a unit floor (1.0) keeps at most the single best record
+  - a floor in (0, 1) keeps the best record and never adds records

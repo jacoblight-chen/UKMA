@@ -244,6 +244,12 @@ pub fn tree(
 }
 
 /// Describe one node.
+///
+/// **No-existence-leak rule (M9-S06-T6):** a `stat` never answers `exists: true`
+/// for a node the caller cannot actually see. Containers (the root, `memory`,
+/// `session`) always exist for an in-scope caller; a record or session node is
+/// answered from the domain, so a missing one is a `NOT_FOUND` — never a silent
+/// `exists: true`; and an unknown domain is an argument error, exactly like `ls`.
 pub fn stat(
     service: &Arc<MemoryService>,
     ctx: &ukma_contracts::RequestContext,
@@ -298,12 +304,39 @@ pub fn stat(
                 "etag": view.etag,
             }))
         }
-        _ => Ok(json!({
-            "uri": uri.to_string(),
-            "kind": "container",
-            "exists": true,
-        })),
+        // The root, the `memory` node and a `memory/<kind>` node are real
+        // containers for an in-scope caller (the 3-segment record path is the
+        // arm above). A path deeper than a record is not addressable — a
+        // record has no children — so it is refused rather than "exists".
+        (None, _) => Ok(container(&uri)),
+        (Some("memory"), _) => {
+            if uri.segments.len() > 3 {
+                return Err(invalid(
+                    "a record is the deepest memory address; it has no children",
+                ));
+            }
+            Ok(container(&uri))
+        }
+        (Some("session"), _) => {
+            if uri.segments.len() > 2 {
+                return Err(invalid(
+                    "a session is the deepest session address; it has no children",
+                ));
+            }
+            Ok(container(&uri))
+        }
+        // An unknown domain is refused, not "exists": claiming it would leak
+        // that a path the namespace does not define was addressed.
+        (Some(other), _) => Err(invalid(format!("unknown namespace domain `{other}`"))),
     }
+}
+
+fn container(uri: &Uri) -> Value {
+    json!({
+        "uri": uri.to_string(),
+        "kind": "container",
+        "exists": true,
+    })
 }
 
 /// Search inside a subtree for a literal pattern.

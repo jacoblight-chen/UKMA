@@ -26,22 +26,26 @@ const ENTROPY_MIN_BYTES: usize = 1024;
 impl MemoryService {
     /// Whether this build can actually run `kind`.
     ///
-    /// Two kinds stay unavailable on purpose: `consolidation` needs an
-    /// extraction port (the domain never calls a model, ADR-065) and
-    /// `translation_cache_warm` needs a translation cache port that this build
-    /// does not wire. Reporting them is the honest answer (INV-06).
-    pub fn maintenance_available(kind: JobKind) -> bool {
-        !matches!(kind, JobKind::Consolidation | JobKind::TranslationCacheWarm)
+    /// Two kinds are gated on injected ports (the domain never calls a model,
+    /// ADR-065): `consolidation` needs a `ConsolidationPort` and
+    /// `translation_cache_warm` needs a `TranslationCachePort`. Availability is
+    /// a fact about *this* service, not about the kind in general (INV-06).
+    pub fn maintenance_available(&self, kind: JobKind) -> bool {
+        match kind {
+            JobKind::Consolidation => self.consolidation.is_some(),
+            JobKind::TranslationCacheWarm => self.translation_cache.is_some(),
+            _ => true,
+        }
     }
 
     /// Why a kind is unavailable, phrased for an operator.
-    pub fn maintenance_gap(kind: JobKind) -> Option<&'static str> {
+    pub fn maintenance_gap(&self, kind: JobKind) -> Option<&'static str> {
         match kind {
-            JobKind::Consolidation => Some(
-                "consolidation needs an extraction port; the domain never calls a model (ADR-065)",
+            JobKind::Consolidation if self.consolidation.is_none() => Some(
+                "consolidation needs a ConsolidationPort; the domain never calls a model (ADR-065)",
             ),
-            JobKind::TranslationCacheWarm => {
-                Some("no translation cache port is wired in this build")
+            JobKind::TranslationCacheWarm if self.translation_cache.is_none() => {
+                Some("no TranslationCachePort is wired in this build")
             }
             _ => None,
         }
@@ -90,12 +94,76 @@ impl MemoryService {
                     checkpoint: Some(format!("procedure_review:{touched}")),
                 })
             }
-            other => Err(MemoryError::CapabilityUnavailable {
-                capability: Self::maintenance_gap(other)
-                    .unwrap_or("maintenance algorithm")
-                    .to_string(),
-            }),
+            JobKind::Consolidation => self.run_consolidation(now),
+            JobKind::TranslationCacheWarm => self.warm_translation_cache(now),
         }
+    }
+
+    /// Run one consolidation pass (ADR-065): the domain selects the redundant
+    /// candidates, the injected `ConsolidationPort` decides what to merge.
+    /// Idempotent: with no candidates the port is a no-op.
+    fn run_consolidation(&self, now: i64) -> Result<MaintenanceReport> {
+        let Some(port) = &self.consolidation else {
+            return Err(MemoryError::CapabilityUnavailable {
+                capability: self
+                    .maintenance_gap(JobKind::Consolidation)
+                    .unwrap_or("consolidation")
+                    .to_string(),
+            });
+        };
+        let candidates = self.entropy_candidates();
+        let touched = port.consolidate(&candidates, now)?;
+        Ok(MaintenanceReport {
+            summary: format!("consolidated {touched} of {} candidates", candidates.len()),
+            touched,
+            checkpoint: Some(format!("consolidation:{touched}")),
+        })
+    }
+
+    /// Warm the translation cache for the service's working language.
+    fn warm_translation_cache(&self, now: i64) -> Result<MaintenanceReport> {
+        let Some(port) = &self.translation_cache else {
+            return Err(MemoryError::CapabilityUnavailable {
+                capability: self
+                    .maintenance_gap(JobKind::TranslationCacheWarm)
+                    .unwrap_or("translation cache")
+                    .to_string(),
+            });
+        };
+        let touched = port.warm("en", now)?;
+        Ok(MaintenanceReport {
+            summary: format!("warmed {touched} translation entries"),
+            touched,
+            checkpoint: Some(format!("translation_warm:{touched}")),
+        })
+    }
+
+    /// The records the entropy scan flags as redundant, self-contained
+    /// (id + full text) so the port never reads canonical state (ADR-065).
+    fn entropy_candidates(&self) -> Vec<ConsolidationCandidate> {
+        let state = self.lock();
+        let mut candidates = Vec::new();
+        for (id, item) in state.items.iter() {
+            if item.tombstoned || item.fold_level > 0 {
+                continue;
+            }
+            let head = item.revisions.head();
+            let mut text = head.content.clone();
+            text.push_str(&head.summary);
+            for fact in &head.key_facts {
+                text.push_str(fact);
+            }
+            if text.len() < ENTROPY_MIN_BYTES {
+                continue;
+            }
+            if fsrs::entropy_signal(text.as_bytes()).is_redundant() {
+                candidates.push(ConsolidationCandidate {
+                    id: id.clone(),
+                    text,
+                });
+            }
+        }
+        candidates
     }
 
     /// Recompute every episode's active TTL from its real creation instant.

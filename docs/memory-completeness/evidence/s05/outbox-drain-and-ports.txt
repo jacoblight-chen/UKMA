@@ -1,0 +1,22 @@
+# M9-S05 closure — outbox drain + ConsolidationPort / TranslationCachePort
+# commands:
+#   cargo test -p ukma-worker
+#   cargo test -p memory-domain --test maintenance
+# results: ukma-worker 12 passed (5 lib + drain + dead-letter), maintenance green
+
+The registered events are now actually emitted and delivered:
+
+  - `MemoryService::record_event` enqueues a domain event into a durable
+    `OutboxPort` under the request scope (event_id = `<type>:<ref>:<rev>`).
+  - the worker's `OutboxDrain` projects each enqueued event to its consumers:
+    a wired service publishes and the drain projects it (deliver -> 1, second
+    pass -> 0), and a refusing projector dead-letters the event
+    (dead_lettered = 1, one entry in dead_letters).
+
+S05-T7 / S05-T8 — honest port boundaries:
+  - `consolidation` is available only when a `ConsolidationPort` is wired;
+    otherwise it reports `CAPABILITY_UNAVAILABLE` naming the missing port
+    (the domain never calls a model, ADR-065). A wired port makes the job
+    available and the run touches the candidate set.
+  - `translation_cache_warm` is available only when a `TranslationCachePort`
+    is wired; otherwise `CAPABILITY_UNAVAILABLE` names the missing port.

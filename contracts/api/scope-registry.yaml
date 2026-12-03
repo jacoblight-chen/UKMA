@@ -1,4 +1,4 @@
-spec_version: 1.2.3
+spec_version: 1.3.0
 api_major: 1
 source: docs/UKMA_v1.2.3_Full_Spec.md §32.2/§33.2/§34.2/§35.2 (auth column) + §14
 default_policy: deny_by_default
@@ -50,6 +50,8 @@ scopes:
   domain: memory
   grants: Policy-authorized deletion with deletion receipt.
 - scope: memory:session_manage
+  domain: memory
+  grants: List, commit, archive and delete conversation sessions (raw conversation is more sensitive than derived memory, so it is not covered by `memory:write`).
 - scope: memory:manage
   domain: memory
   grants: Evaluate eviction plans; memory administration.
@@ -77,3 +79,6 @@ scopes:
 - scope: system:manage
   domain: system
   grants: Cancel jobs.
+- scope: system:key_admin
+  domain: system
+  grants: Create/list accounts and users, grant/revoke ACLs, issue/revoke API keys (ADR-068); kept separate from `system:manage` so metrics/settings management never implies identity administration.

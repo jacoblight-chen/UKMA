@@ -3,7 +3,7 @@
 //! The properties under test: an account/user/key lifecycle is auditable, a key
 //! is shown once and only stored as a digest, revocation is idempotent, an ACL
 //! grant covers its prefix and nothing else, and the whole surface is
-//! administrative (`system:manage`).
+//! administrative (`system:key_admin`, ADR-068 — distinct from `system:manage`).
 
 use serde_json::{json, Value};
 use ukma_contracts::{Consistency, RequestContext, RequestEnvelope, ScopeRef};
@@ -45,7 +45,7 @@ fn gateway_with(scopes: &[&str]) -> Gateway {
 }
 
 fn gateway() -> Gateway {
-    gateway_with(&["system:read", "system:manage"])
+    gateway_with(&["system:read", "system:manage", "system:key_admin"])
 }
 
 fn call(gateway: &Gateway, operation: &str, input: Value) -> Value {
@@ -205,16 +205,21 @@ fn an_unknown_user_or_account_is_not_found() {
 
 #[test]
 fn the_identity_surface_is_administrative() {
+    // Every identity operation — the two listings included (ADR-068) — is
+    // denied to a principal that holds neither the key-admin nor the manage
+    // scope.
     let read_only = gateway_with(&["system:read"]);
     for (operation, input) in [
         (
             "system.account_create",
             json!({ "account_id": "a", "tenant_id": TENANT, "name": "n" }),
         ),
+        ("system.account_list", json!({ "limit": 5 })),
         (
             "system.user_create",
             json!({ "account_id": "a", "user_id": "u", "name": "n", "role": "user" }),
         ),
+        ("system.user_list", json!({ "account_id": "a" })),
         (
             "system.key_issue",
             json!({ "user_id": "u", "key_id": "k", "scopes": [] }),
@@ -226,9 +231,28 @@ fn the_identity_surface_is_administrative() {
             "{operation}: {response}"
         );
     }
-    // Reading is allowed with the read scope alone.
-    let listed = call(&read_only, "system.account_list", json!({ "limit": 5 }));
+    // The key property of ADR-068: metrics/settings management
+    // (`system:manage`) never implies identity administration.
+    let manage_only = gateway_with(&["system:manage"]);
+    let listed = call(&manage_only, "system.account_list", json!({ "limit": 5 }));
+    assert_eq!(listed["error"]["code"], "FORBIDDEN", "{listed}");
+    // But the key-admin scope admits the surface: it may write, and then read
+    // back, on the same surface.
+    let key_admin = gateway_with(&["system:key_admin"]);
+    ok(
+        &key_admin,
+        "system.account_create",
+        json!({ "account_id": "a", "tenant_id": TENANT, "name": "n" }),
+    );
+    let listed = call(&key_admin, "system.account_list", json!({ "limit": 5 }));
     assert_eq!(listed["status"], "ok", "{listed}");
+    ok(
+        &key_admin,
+        "system.user_create",
+        json!({ "account_id": "a", "user_id": "u", "name": "n", "role": "user" }),
+    );
+    let users = call(&key_admin, "system.user_list", json!({ "account_id": "a" }));
+    assert_eq!(users["status"], "ok", "{users}");
 }
 
 #[test]

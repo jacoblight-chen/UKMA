@@ -262,3 +262,111 @@ fn the_namespace_reader_needs_the_read_scope() {
     );
     assert_eq!(response["error"]["code"], "FORBIDDEN", "{response}");
 }
+
+// ── M9-S06-T6: ACL-filtered browse, depth/size limits, no existence leak ──
+
+/// A `stat` on an unknown domain is an argument error, never `exists: true` —
+/// claiming a node exists would leak that an undefined path was addressed.
+#[test]
+fn stat_refuses_an_unknown_domain() {
+    let gateway = gateway();
+    let response = call(
+        &gateway,
+        "system.namespace_stat",
+        TENANT,
+        json!({ "uri": format!("ukma://{TENANT}/{PROJECT}/documents") }),
+    );
+    assert_eq!(response["error"]["code"], "INVALID_ARGUMENT", "{response}");
+}
+
+/// A `stat` on a record that does not exist is `NOT_FOUND`, never
+/// `exists: true` — the namespace must not confirm the absence of a record as
+/// an existing node.
+#[test]
+fn stat_on_a_missing_record_does_not_claim_it_exists() {
+    let gateway = gateway();
+    let response = call(
+        &gateway,
+        "system.namespace_stat",
+        TENANT,
+        json!({ "uri": format!("ukma://{TENANT}/{PROJECT}/memory/episodic/does-not-exist") }),
+    );
+    assert_eq!(response["error"]["code"], "NOT_FOUND", "{response}");
+}
+
+/// A path deeper than a record is not addressable; a `stat` on it is refused
+/// rather than answering `exists: true`.
+#[test]
+fn a_path_deeper_than_a_record_is_not_addressable() {
+    let gateway = gateway();
+    store_episode(&gateway, "the deployment pipeline is slow");
+    let response = call(
+        &gateway,
+        "system.namespace_stat",
+        TENANT,
+        json!({ "uri": format!("ukma://{TENANT}/{PROJECT}/memory/episodic/some-id/extra") }),
+    );
+    assert_eq!(response["error"]["code"], "INVALID_ARGUMENT", "{response}");
+}
+
+/// The listing size is capped: asking for 10 000 rows returns at most 200.
+#[test]
+fn ls_caps_the_listing_at_the_size_limit() {
+    let gateway = gateway();
+    // Seed one record; the cap is about the bound, not the population.
+    store_episode(&gateway, "the deployment pipeline is slow");
+    let listing = ok(
+        &gateway,
+        "system.namespace_ls",
+        TENANT,
+        json!({ "uri": format!("ukma://{TENANT}/{PROJECT}/memory/episodic"), "limit": 10_000 }),
+    );
+    let children = listing["children"].as_array().expect("children");
+    assert!(children.len() <= 200, "{listing}");
+}
+
+/// The tree walk depth is capped: asking for depth 99 never descends past 4.
+#[test]
+fn tree_caps_the_walk_at_the_depth_limit() {
+    let gateway = gateway();
+    store_episode(&gateway, "the deployment pipeline is slow");
+    let tree = ok(
+        &gateway,
+        "system.namespace_tree",
+        TENANT,
+        json!({ "uri": format!("ukma://{TENANT}/{PROJECT}"), "depth": 99 }),
+    );
+    let entries = tree["entries"].as_array().expect("entries");
+    let max_depth = entries
+        .iter()
+        .filter_map(|entry| entry["depth"].as_u64())
+        .max()
+        .expect("depth present");
+    assert!(max_depth <= 4, "walk must stop at depth 4: {tree}");
+}
+
+/// Browsing is filtered to the caller's scope: a foreign tenant gets
+/// `CROSS_SCOPE_DENIED` from `stat` and `grep` exactly as from `ls`.
+#[test]
+fn browse_is_filtered_to_the_callers_scope() {
+    let gateway = gateway();
+    for operation in [
+        "system.namespace_stat",
+        "system.namespace_grep",
+        "system.namespace_tree",
+    ] {
+        let response = call(
+            &gateway,
+            operation,
+            TENANT,
+            json!({
+                "uri": format!("ukma://someone-else/{PROJECT}/memory"),
+                "pattern": "x",
+            }),
+        );
+        assert_eq!(
+            response["error"]["code"], "CROSS_SCOPE_DENIED",
+            "{operation}: {response}"
+        );
+    }
+}

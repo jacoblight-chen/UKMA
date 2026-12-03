@@ -221,6 +221,13 @@ fn start_worker() {
                 eprintln!("ukma-server: worker recover: {error}");
                 return;
             }
+            // ADR-066: the outbox drain projects the domain events the service
+            // records, acking them for at-least-once delivery.
+            let drain = ukma_worker::OutboxDrain::new(
+                ukma_composition::scope_of(&config),
+                "memory-audit",
+                std::sync::Arc::clone(composed.router.outbox()),
+            );
             eprintln!("ukma-server: worker {owner} running");
             loop {
                 match worker.run_once() {
@@ -236,6 +243,25 @@ fn start_worker() {
                         }
                     }
                     Err(error) => eprintln!("ukma-server: worker pass: {error}"),
+                }
+                match drain.run_once(&|event| {
+                    if event.event_type.is_empty() {
+                        Err(ukma_worker::MemoryError::InvalidArgument {
+                            field: "event_type".to_string(),
+                            reason: "empty event type".to_string(),
+                        })
+                    } else {
+                        Ok(())
+                    }
+                }) {
+                    Ok(events) if events.delivered > 0 => {
+                        eprintln!(
+                            "ukma-server: drained {} events ({} dead-lettered)",
+                            events.delivered, events.dead_lettered
+                        );
+                    }
+                    Err(error) => eprintln!("ukma-server: drain: {error}"),
+                    _ => {}
                 }
                 std::thread::sleep(std::time::Duration::from_secs(30));
             }

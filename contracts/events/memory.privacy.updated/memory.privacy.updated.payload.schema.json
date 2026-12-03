@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/events/memory.privacy.updated.payload.schema.json",
+  "title": "memory.privacy.updated payload",
+  "description": "Emission for both privacy_upsert (category/field/version) and privacy_activate (enabled/entries); closed to the union, so a catalogue change never carries a value.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "catalog_version"
+  ],
+  "properties": {
+    "category": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "field": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "catalog_version": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "entries": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

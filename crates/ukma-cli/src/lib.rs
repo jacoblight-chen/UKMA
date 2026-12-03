@@ -1341,6 +1341,15 @@ fn worker_loop(parsed: &Parsed) -> Result<String, CliError> {
         message: error.to_string(),
     })?;
 
+    // ADR-066: the outbox drain is the consumer side of the domain events the
+    // service records. Each pass projects the pending events (validating the
+    // type) and acks them, giving at-least-once delivery with dedup.
+    let drain = ukma_worker::OutboxDrain::new(
+        ukma_composition::scope_of(&config),
+        "memory-audit",
+        std::sync::Arc::clone(composed.router.outbox()),
+    );
+
     // Scheduled backups (ADR-070). The scheduler shares the profile's metadata
     // port, so a backup lands beside the state it snapshots and survives the
     // process that wrote it.
@@ -1367,12 +1376,13 @@ fn worker_loop(parsed: &Parsed) -> Result<String, CliError> {
     }
 
     // Which kinds to run: the ones the operator named, or every kind this build
-    // can actually execute. A named kind with no algorithm is reported, not
-    // silently skipped.
+    // can actually execute. Availability is a fact about the wired service
+    // (its injected ports), so it is queried on the same service the worker runs.
+    let availability = ukma_worker::Maintenance::new(std::sync::Arc::clone(&service));
     let wanted: Vec<memory_domain::jobs::JobKind> = if parsed.worker_kinds.is_empty() {
         memory_domain::jobs::JobKind::ALL
             .into_iter()
-            .filter(|kind| ukma_worker::Maintenance::available(*kind))
+            .filter(|kind| availability.available(*kind))
             .collect()
     } else {
         let mut kinds = Vec::new();
@@ -1385,7 +1395,7 @@ fn worker_loop(parsed: &Parsed) -> Result<String, CliError> {
     };
     let unavailable: Vec<&str> = memory_domain::jobs::JobKind::ALL
         .into_iter()
-        .filter(|kind| !ukma_worker::Maintenance::available(*kind))
+        .filter(|kind| !availability.available(*kind))
         .map(|kind| kind.as_str())
         .collect();
 
@@ -1422,6 +1432,21 @@ fn worker_loop(parsed: &Parsed) -> Result<String, CliError> {
             code: error.code().to_string(),
             message: error.to_string(),
         })?;
+        let events = drain
+            .run_once(&|event| {
+                if event.event_type.is_empty() {
+                    Err(memory_domain::domain::MemoryError::InvalidArgument {
+                        field: "event_type".to_string(),
+                        reason: "empty event type".to_string(),
+                    })
+                } else {
+                    Ok(())
+                }
+            })
+            .map_err(|error| CliError::Api {
+                code: error.code().to_string(),
+                message: error.to_string(),
+            })?;
         let backup = backups
             .run(now_seconds() as i64)
             .map_err(|error| CliError::Api {
@@ -1443,6 +1468,8 @@ fn worker_loop(parsed: &Parsed) -> Result<String, CliError> {
                 "busy": report.busy,
                 "jobs": report.jobs,
                 "failures": report.failures,
+                "events_delivered": events.delivered,
+                "events_dead_lettered": events.dead_lettered,
                 "backup": backup,
             })
             .to_string(),

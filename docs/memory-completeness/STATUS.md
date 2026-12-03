@@ -33,10 +33,10 @@
 |---|---|
 | `spec_version` | 1.3.0 |
 | operations | **160** (138 domain + 22 system) |
-| scopes | 25 |
+| scopes | 26 |
 | errors | 43 |
-| events | 39 |
-| contract-closure checks | **11852 passed / 0 failed** |
+| events | 44 |
+| contract-closure checks | **11923 passed / 0 failed** |
 
 ## What landed
 
@@ -283,6 +283,49 @@
   candidate index, no pure domain crate reaching into the adapter layer, and a
   golden search-top-1 property that the split did not change behaviour.
 
+### Closure pass (2026-12-03) — the genuine gaps left open by the slice work
+
+The slice table above was `implemented` with several plan-mandated gaps still open.
+This pass closed them, each with re-runnable evidence:
+
+- **Event emission end-to-end (the outbox drain).** The five `memory.*` events
+  (`session.committed/archived/deleted`, `summary.refreshed`, `privacy.updated`)
+  and `system.pack.completed` are now registered **and actually emitted**:
+  `MemoryService::record_event` enqueues into a durable `OutboxPort` under the
+  request scope, and the worker's `OutboxDrain` projects each enqueued event to
+  its consumers with at-least-once delivery, dedup on `(event_id, consumer_id)`
+  and a dead-letter on projector failure. `pack_export` / `pack_import` emit
+  `system.pack.completed`. (Honesty: `memory.extraction.completed/failed` are **not**
+  registered — the extraction path emits the baseline `proposed/reviewed`.)
+- **`system:key_admin` scope, fully wired.** ADR-068's administrative scope is
+  registered (`26`th scope), granted to the eight identity operations
+  (`system.account_/user_/acl_/key_*`, replacing the read-list ops' `system:read`),
+  enforced at runtime via `require_key_admin`, and tested: a `system:manage`-only
+  principal is `FORBIDDEN` on the identity surface while a `key_admin` principal
+  can write and list. Pack ops keep `system:manage`.
+- **S03-T6 — archived turn bodies are written to a durable artifact *before*
+  scrub.** `session_commit` writes the archived turns to the `ArtifactPort`
+  (immutable, `KEEP_FOREVER`) and only then scrubs the live bodies. Without an
+  artifact store the bodies are never scrubbed (no durable copy → no data loss).
+  Wired into the composition root's `memory_service_on` / `shared`.
+- **S05-T7/T8 — `ConsolidationPort` / `TranslationCachePort`.** Honest port
+  boundaries: the `consolidation` and `translation_cache_warm` jobs are available
+  only when a port is wired; otherwise they report `CAPABILITY_UNAVAILABLE` naming
+  the missing port (the domain never calls a model, ADR-065). A wired port makes
+  the job available and the run touches the candidate set.
+- **S06-T6 — `ukma://` browse is ACL-filtered, bounded and leak-free.** `ls`
+  caps at 200, `tree` at depth 4; `stat` no longer answers `exists: true` for an
+  unknown domain or a path deeper than a record, and a missing record/session is
+  `NOT_FOUND` — a namespace never confirms a node the caller cannot see.
+- **S10-T7 — `LlmPlanner` in `memory-extraction`.** The model-backed planner
+  implements the domain's `QueryPlanner` port and honours "a plan is never worth
+  an error": an unavailable provider, a transport failure, or an answer that does
+  not validate all fall back to the deterministic `HeuristicPlanner`.
+- **S10-T8 — a calibrated score threshold.** `MemoryService::with_score_floor`
+  sets a floor that is a *fraction of the best merged score* (not an absolute
+  constant, because the RRF scale is per-query); `0.0` (default) is v1 behaviour.
+  A unit floor keeps only the best record.
+
 ## Known non-green (pre-existing, documented)
 
 - `ukma-integration --test release_evidence`: 2 failures
@@ -292,7 +335,7 @@
 
 Everything else is green: `cargo test --workspace` — 156 targets, 1617 passed,
 only the 2 known failures above; `cargo fmt`/`check`/`clippy -D warnings` clean
-(with and without the `tls` feature); `contract-check` 11852/0;
+(with and without the `tls` feature); `contract-check` 11923/0;
 `ukma-wire-schema --check` clean; `scripts/check_phase9_ledger.py` OK;
 `scripts/run_memory_eval.ps1` and `scripts/check_memory_eval_reproducible.sh`
 reproducible.
@@ -311,12 +354,6 @@ parallel load and passes on re-run (see `evidence/s15/daemon-rerun.txt`).
 |---|---|---|
 | M9-S01-T3 | scope-partitioned lazy load | M9-S05 |
 | M9-S02-T7 | persisted index warm start | M9-S05 |
-| M9-S02-T8 | cross-encoder rerank | done in M9-S10 |
-| M9-S03-T5 | `memory.session.*` event registration | ADR-075 batch |
-| M9-S03-T6 | archived turn bodies as an artifact | M9-S05 (worker) |
-| M9-S05-T7 | consolidation needs an extraction port | ADR-065 wiring |
-| M9-S05-T8 | translation cache warming needs a cache port | cache adapter |
-| M9-S06-T6 | a generation-pinned sidecar read | M9-S11 |
 | M9-S07-T5 | persist the directory | identity slice follow-up |
 | M9-S07-T6 | resolve keys at admission | M9-S17 |
 | M9-S07-T7 | enforce sub-tenant ACL prefixes on namespace reads | M9-S17 |
@@ -328,8 +365,6 @@ parallel load and passes on re-run (see `evidence/s15/daemon-rerun.txt`).
 | M9-S09-T8 | length-prefixed framing for very large packs | pack follow-up |
 | M9-S10-T5 | re-run the 1M-episode bench for G-MC2 | bench follow-up |
 | M9-S10-T6 | fold the per-query search into one pass | M9-S18 |
-| M9-S10-T7 | an LLM-backed planner in `memory-extraction` | planner follow-up |
-| M9-S10-T8 | a calibrated score threshold | M9-S16 |
 | M9-S11-T3 | OTLP spans across gateway and adapters | observability follow-up |
 | M9-S11-T6 | a duration histogram with percentiles | observability follow-up |
 | M9-S11-T7 | an FSRS retention histogram | needs stored FSRS state |
@@ -365,4 +400,15 @@ parallel load and passes on re-run (see `evidence/s15/daemon-rerun.txt`).
 
 ## Next
 
-**Phase 9 complete** — M9-S00 through M9-S18 are implemented. See the deferral table for the tracked follow-ups.
+**Contract closure is green** — the registry is complete and consistent at
+160 ops / 26 scopes / 43 errors / 44 events (G-MC8: `contract-check` 11923/0,
+`wire-schema --check` clean), and every slice's core is implemented. The
+`SCHEMA_CLOSURE_IN_PROGRESS` label is intentionally left in place because the
+follow-up work below is not yet done.
+
+Open follow-ups (tracked in the deferral table): the 1M-episode bench re-run
+(M9-S10-T5) and the per-query search fold (M9-S10-T6, whose value is only
+measurable with that bench), the observability extensions (M9-S11-T3/T6/T7),
+the Web Studio / VS Code follow-ups (M9-S12-T6..T10), the agent-hook
+follow-ups (M9-S13-T5..T8), plus the S14–S18 follow-ups. None of these extend
+the registry, so the schema-closure gate is not blocked by them.

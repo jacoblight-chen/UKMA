@@ -1,0 +1,17 @@
+# M9-S10-T7 — LlmPlanner (memory-extraction)
+# command: cargo test -p memory-extraction --lib planner
+# result: 8 passed, 0 failed
+
+The model-backed planner implements the domain `QueryPlanner` port and honours
+"a plan is never worth an error". Every degradation path falls back to the
+deterministic `HeuristicPlanner` (never a raised error):
+
+  - an unavailable provider                -> heuristic plan
+  - a transport error                      -> heuristic plan
+  - a malformed answer (no query array)    -> heuristic plan
+  - an invalid intent token                -> heuristic plan
+  - every query row invalid (weight 0)     -> heuristic plan
+
+A valid, validated model answer is used (intent + bounded, de-duplicated
+queries); a model skip (empty query list) is honoured as a skip plan; and the
+query list is capped at MAX_PLANNED_QUERIES.

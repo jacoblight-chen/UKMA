@@ -15,6 +15,7 @@ pub mod consolidation_bridge;
 pub mod extraction_service;
 pub mod memory_schema;
 pub mod merge_engine;
+pub mod planner;
 pub mod react_extractor;
 pub mod session_hook;
 
@@ -23,4 +24,5 @@ pub use extraction_service::{
     MemoryProposal, ENV_API_KEY, ENV_BASE_URL, ENV_MODEL,
 };
 pub use memory_schema::{ExtractionConfig, FieldDef, MemoryType, MemoryTypeSchema};
+pub use planner::LlmPlanner;
 pub use react_extractor::{ExtractedMemory, ExtractionResult, ReactExtractor, TurnInput};

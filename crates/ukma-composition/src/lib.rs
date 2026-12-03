@@ -248,10 +248,17 @@ pub fn memory_service_on(
 ) -> Result<MemoryService, String> {
     let scope = Composed::scope(config);
     let backend: Arc<dyn PersistenceBackend> = Arc::new(MetadataBackend::new(
-        scope,
+        scope.clone(),
         Arc::clone(composed.router.metadata()),
     ));
-    let service = MemoryService::new().with_persistence(backend);
+    // ADR-066: the same durable outbox the router owns is where the domain
+    // records its events, so a restart neither loses nor duplicates them.
+    // ADR-064: the same durable artifact store is where archived turn bodies
+    // are written before they are scrubbed from the live session.
+    let service = MemoryService::new()
+        .with_persistence(backend)
+        .with_artifacts(Arc::clone(composed.router.artifact()))
+        .with_outbox(Arc::clone(composed.router.outbox()), scope);
     service.restore().map_err(|error| error.to_string())?;
     Ok(service)
 }
@@ -311,10 +318,13 @@ fn shared() -> Result<Option<&'static SharedRuntime>, String> {
     let status = storage_status(&composed);
     let scope = Composed::scope(&config);
     let backend: Arc<dyn PersistenceBackend> = Arc::new(MetadataBackend::new(
-        scope,
+        scope.clone(),
         Arc::clone(composed.router.metadata()),
     ));
-    let service = MemoryService::new().with_persistence(backend);
+    let service = MemoryService::new()
+        .with_persistence(backend)
+        .with_artifacts(Arc::clone(composed.router.artifact()))
+        .with_outbox(Arc::clone(composed.router.outbox()), scope);
     service.restore().map_err(|error| error.to_string())?;
     // A concurrent first call may have won the race; both runtimes are
     // equivalent, so prefer the installed one to keep a single writer owner.

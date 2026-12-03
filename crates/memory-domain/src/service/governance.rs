@@ -30,12 +30,31 @@ impl MemoryService {
             })?;
         let key = ukma_privacy::key_of(&request.value);
         let version = catalog.entry(&key).map(|entry| entry.version).unwrap_or(1);
+        let catalog_version = catalog.version();
+        // ADR-069: a catalogue change is an auditable domain event. The value
+        // itself is never in the payload (closed payload, §40.6) — only its
+        // identity and version.
+        let category_str = category.as_str();
+        let field = request.field.clone();
+        let rev = state.next_sequence();
+        self.record_event(
+            "memory.privacy.updated",
+            &key,
+            rev,
+            None,
+            serde_json::json!({
+                "category": category_str,
+                "field": field,
+                "version": version,
+                "catalog_version": catalog_version,
+            }),
+        );
         Ok(PrivacyEntryView {
             key,
-            category: category.as_str().to_string(),
+            category: category_str.to_string(),
             placeholder,
             version,
-            catalog_version: catalog.version(),
+            catalog_version,
         })
     }
 
@@ -74,10 +93,26 @@ impl MemoryService {
         self.authorizer.require_scope(ctx, SCOPE_WRITE)?;
         let mut state = self.lock();
         state.privacy_enabled = request.enabled;
+        let enabled = state.privacy_enabled;
+        let catalog_version = state.privacy.version();
+        let entries = state.privacy.len() as u64;
+        // ADR-069: turning masking on/off is an auditable domain event.
+        let rev = state.next_sequence();
+        self.record_event(
+            "memory.privacy.updated",
+            "privacy-activation",
+            rev,
+            None,
+            serde_json::json!({
+                "enabled": enabled,
+                "catalog_version": catalog_version,
+                "entries": entries,
+            }),
+        );
         Ok(PrivacyStateView {
-            enabled: state.privacy_enabled,
-            catalog_version: state.privacy.version(),
-            entries: state.privacy.len() as u64,
+            enabled,
+            catalog_version,
+            entries,
         })
     }
 
@@ -195,6 +230,19 @@ impl MemoryService {
             });
             state.summaries.insert(id, sidecar);
         }
+        let refreshed = summaries.len() as u64;
+        // ADR-067: regenerating sidecars is an auditable domain event.
+        let rev = state.next_sequence();
+        self.record_event(
+            "memory.summary.refreshed",
+            "summary-refresh",
+            rev,
+            None,
+            serde_json::json!({
+                "refreshed": refreshed,
+                "skipped": skipped,
+            }),
+        );
         Ok(SummaryRefreshReceipt { summaries, skipped })
     }
 
@@ -265,6 +313,23 @@ impl MemoryService {
         let pending = record.proposals.len() as u32;
         let state_token = record.state().as_str().to_string();
         state.extractions.insert(extraction_id.clone(), record);
+        // ADR-065: recording a proposal is an auditable domain event. The
+        // proposals are inert until review, so the event carries counts only.
+        let source_owned = source.to_string();
+        let rev = state.next_sequence();
+        self.record_event(
+            "memory.extraction.proposed",
+            &extraction_id,
+            rev,
+            None,
+            serde_json::json!({
+                "tenant_id": requested.tenant_id,
+                "project_id": requested.project_id,
+                "source": source_owned,
+                "session_id": request.session_id,
+                "proposal_count": pending,
+            }),
+        );
         Ok(ExtractionReceipt {
             extraction_id,
             proposal_ids,
@@ -482,13 +547,28 @@ impl MemoryService {
                 change: change.to_string(),
             });
         }
+        let extraction_id = request.extraction_id.clone();
+        let accepted = applied.len() as u32;
+        // ADR-065: a review decision is an auditable domain event; it carries
+        // counts only, never the promoted content.
+        let rev = state.next_sequence();
+        self.record_event(
+            "memory.extraction.reviewed",
+            &extraction_id,
+            rev,
+            None,
+            serde_json::json!({
+                "accepted": accepted,
+                "rejected": rejected,
+            }),
+        );
         let record = state
             .extractions
-            .get(&request.extraction_id)
+            .get(&extraction_id)
             .expect("extraction visible");
         Ok(ReviewReceipt {
-            extraction_id: record.extraction_id.clone(),
-            accepted: applied.len() as u32,
+            extraction_id,
+            accepted,
             rejected,
             applied,
             state: record.state().as_str().to_string(),

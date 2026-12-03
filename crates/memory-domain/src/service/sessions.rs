@@ -195,6 +195,48 @@ impl MemoryService {
         let ordinal = session.archives.len() + 1;
         let uri = Self::archive_uri(&tenant, &project, &request.session_id, ordinal);
         let archived_through = session.commit(request.retain_recent_turns, uri.clone(), now)?;
+        // ADR-064: an archived turn body is durable only once an artifact holds
+        // it. With an artifact store we write the bodies and then scrub them
+        // from the live session; without one we never scrub (there is no
+        // durable copy, so destroying them would lose data).
+        if let (Some(through), Some(artifacts)) = (archived_through, &self.artifacts) {
+            let bodies: Vec<serde_json::Value> = session
+                .turns
+                .values()
+                .filter(|turn| turn.index <= through && !turn.redacted)
+                .map(|turn| {
+                    serde_json::json!({
+                        "index": turn.index,
+                        "role": turn.role,
+                        "text": turn.text,
+                        "digest": turn.digest,
+                    })
+                })
+                .collect();
+            let document = serde_json::json!({
+                "session_id": request.session_id,
+                "archived_through": through,
+                "turns": bodies,
+            });
+            let bytes =
+                serde_json::to_vec(&document).map_err(|error| MemoryError::InvalidArgument {
+                    field: "archive".to_string(),
+                    reason: format!("cannot serialize archive artifact: {error}"),
+                })?;
+            artifacts
+                .put_immutable(
+                    &ctx.scope,
+                    &bytes,
+                    "application/json",
+                    Retention::KeepForever,
+                )
+                .map_err(|error| MemoryError::InvalidArgument {
+                    field: "archive".to_string(),
+                    reason: format!("cannot persist archive artifact: {error}"),
+                })?;
+            // The artifact is now durable: the live bodies may be scrubbed.
+            session.scrub_archived();
+        }
         let etag = session.etag();
         let archive_uri = archived_through.map(|_| uri);
         // `extract: true` records a durable request; it never calls a model from
@@ -217,6 +259,37 @@ impl MemoryService {
             }
             _ => None,
         };
+        // ADR-064: a commit and an archive are auditable domain events. They
+        // are recorded on the durable outbox; with no outbox (in-memory mode)
+        // this is an honest no-op.
+        let commit_rev = state.next_sequence();
+        self.record_event(
+            "memory.session.committed",
+            &request.session_id,
+            commit_rev,
+            None,
+            serde_json::json!({
+                "tenant_id": tenant,
+                "project_id": project,
+                "archived_through": archived_through,
+                "job_id": job_id,
+            }),
+        );
+        if archived_through.is_some() {
+            let archive_rev = state.next_sequence();
+            self.record_event(
+                "memory.session.archived",
+                &request.session_id,
+                archive_rev,
+                None,
+                serde_json::json!({
+                    "tenant_id": tenant,
+                    "project_id": project,
+                    "archived_through": archived_through,
+                    "archive_uri": archive_uri,
+                }),
+            );
+        }
         Ok(SessionCommit {
             session_id: request.session_id.clone(),
             archive_uri,
@@ -247,14 +320,174 @@ impl MemoryService {
             .sessions
             .get_mut(&request.session_id)
             .expect("session visible");
+        let tenant = session.tenant_id.clone();
+        let project = session.project_id.clone();
         session.delete(now)?;
+        let deletion_ledger_ref = format!(
+            "ukma://{tenant}/{project}/session/{}/deletion/{now}",
+            request.session_id
+        );
+        // ADR-064: a deletion is a tombstoned, auditable event carrying the
+        // ledger reference so the audit trail survives the raw-body purge.
+        let delete_rev = state.next_sequence();
+        self.record_event(
+            "memory.session.deleted",
+            &request.session_id,
+            delete_rev,
+            None,
+            serde_json::json!({
+                "tenant_id": tenant,
+                "project_id": project,
+                "reason": request.reason,
+                "deletion_ledger_ref": deletion_ledger_ref,
+            }),
+        );
         Ok(SessionDeletionReceipt {
             session_id: request.session_id.clone(),
             tombstoned_at: crate::time::format_rfc3339(now),
-            deletion_ledger_ref: format!(
-                "ukma://{}/{}/session/{}/deletion/{}",
-                session.tenant_id, session.project_id, request.session_id, now
-            ),
+            deletion_ledger_ref,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use storage_ports::testing::InMemoryArtifact;
+    use ukma_contracts::Consistency;
+
+    const TENANT: &str = "tenant-archive";
+    const PROJECT: &str = "project-archive";
+
+    fn ctx() -> RequestContext {
+        RequestContext {
+            request_id: "req-archive".into(),
+            trace_id: "trace-archive".into(),
+            scope: ScopeRef {
+                tenant_id: TENANT.into(),
+                project_id: PROJECT.into(),
+                repo_id: None,
+                workspace_id: None,
+                agent_id: Some("agent-archive".into()),
+                session_id: None,
+            },
+            principal_id: "tester".into(),
+            scopes: vec!["memory:read".to_string(), "memory:write".to_string()],
+            deadline_at: None,
+            consistency: Consistency::ReadYourWrites,
+            required_generation: None,
+            snapshot_id: None,
+            idempotency_key: Some("idem-archive".into()),
+            expected_etag: None,
+            delegation_token: None,
+        }
+    }
+
+    /// A service whose session keeps raw bodies, so an archive commit has real
+    /// bodies to move into the artifact (the default retention redacts on
+    /// append, which would make the archive a no-op).
+    fn raw_service(with_artifacts: bool) -> MemoryService {
+        let base = MemoryService::new();
+        let service = if with_artifacts {
+            base.with_artifacts(Arc::new(InMemoryArtifact::new()))
+        } else {
+            base
+        };
+        let mut state = service.lock();
+        state.sessions.insert(
+            "s-archive".to_string(),
+            crate::session::SessionRecord::new(
+                "s-archive".to_string(),
+                TENANT.to_string(),
+                PROJECT.to_string(),
+                "agent-archive".to_string(),
+                1_700_000_000,
+            ),
+        );
+        state
+            .sessions
+            .get_mut("s-archive")
+            .expect("session")
+            .retention
+            .raw = true;
+        drop(state);
+        service
+    }
+
+    fn append(service: &MemoryService, ctx: &RequestContext) {
+        for (index, text) in ["the deploy key rotates on Fridays", "staging is on 8081"]
+            .iter()
+            .enumerate()
+        {
+            service
+                .session_append(
+                    ctx,
+                    &AppendTurn {
+                        session_id: "s-archive".into(),
+                        role: "user".into(),
+                        text: (*text).into(),
+                        index: Some(index as u32),
+                    },
+                )
+                .expect("append");
+        }
+    }
+
+    fn commit(service: &MemoryService, ctx: &RequestContext) -> SessionCommit {
+        service
+            .session_commit(
+                ctx,
+                &CommitSession {
+                    session_id: "s-archive".into(),
+                    retain_recent_turns: None,
+                    extract: false,
+                },
+            )
+            .expect("commit")
+    }
+
+    fn redacted(service: &MemoryService, ctx: &RequestContext) -> Vec<bool> {
+        service
+            .session_get(
+                ctx,
+                &GetSession {
+                    session_id: "s-archive".into(),
+                    include_turns: true,
+                },
+            )
+            .expect("get")
+            .turns
+            .into_iter()
+            .map(|turn| turn.redacted)
+            .collect()
+    }
+
+    /// With an artifact store, a commit moves the retained bodies into a
+    /// durable artifact and only then scrubs them from the live session
+    /// (ADR-064).
+    #[test]
+    fn a_commit_writes_the_archive_then_scrubs_the_bodies() {
+        let service = raw_service(true);
+        let ctx = ctx();
+        append(&service, &ctx);
+        commit(&service, &ctx);
+        assert!(
+            redacted(&service, &ctx).iter().all(|redacted| *redacted),
+            "bodies are scrubbed only after the artifact is durable"
+        );
+    }
+
+    /// Without an artifact store there is no durable copy, so the retained
+    /// bodies are never scrubbed: destroying them would lose data (ADR-064).
+    #[test]
+    fn a_commit_without_an_artifact_store_never_scrubs() {
+        let service = raw_service(false);
+        let ctx = ctx();
+        append(&service, &ctx);
+        commit(&service, &ctx);
+        assert!(
+            redacted(&service, &ctx).iter().all(|redacted| !*redacted),
+            "bodies are retained when there is no durable artifact"
+        );
     }
 }

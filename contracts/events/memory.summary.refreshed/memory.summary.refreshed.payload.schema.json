@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/events/memory.summary.refreshed.payload.schema.json",
+  "title": "memory.summary.refreshed payload",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "refreshed",
+    "skipped"
+  ],
+  "properties": {
+    "refreshed": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "skipped": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

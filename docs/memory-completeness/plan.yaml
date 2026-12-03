@@ -12,7 +12,11 @@ meta:
   working_tree_dirty: true
   created_at: "2026-12-02"
   owner: ""
-  status: proposed
+  # Substantively complete: every contract-closure gate passes and the
+  # registry is closed at 160 ops / 26 scopes / 43 errors / 44 events. The
+  # remaining open tasks (S10-T5/T6, S11-T3/T6/T7, S12, S13) are
+  # benchmark/observability/UI work, so the plan is in_progress, not done.
+  status: in_progress
 
 invariants:
   - id: INV-01
@@ -40,51 +44,51 @@ adrs:
   - id: ADR-064
     title: "Session sub-domain and conversation retention contract"
     blocks: [M9-S03, M9-S04]
-    status: proposed
+    status: accepted
   - id: ADR-065
     title: "Extraction layer placement (memory-extraction above domain; intelligence-core port-only)"
     blocks: [M9-S04]
-    status: proposed
+    status: accepted
   - id: ADR-066
     title: "Execution model: bounded std::thread worker pool + durable job queue, no async runtime"
     blocks: [M9-S05, M9-S17]
-    status: proposed
+    status: accepted
   - id: ADR-067
     title: "Unified ukma:// namespace, L0/L1 sidecars, freshness, DetailLevel extension"
     blocks: [M9-S06, M9-S13]
-    status: proposed
+    status: accepted
   - id: ADR-068
     title: "Identity: account/user/role/api-key/trusted-gateway and ACL semantics"
     blocks: [M9-S07]
-    status: proposed
+    status: accepted
   - id: ADR-069
     title: "Privacy placeholders, versioned catalog, AEAD at-rest encryption, fail-closed"
     blocks: [M9-S08]
-    status: proposed
+    status: accepted
   - id: ADR-070
     title: "Portable pack format, manifest, digest, import conflict policy"
     blocks: [M9-S09]
-    status: proposed
+    status: accepted
   - id: ADR-071
     title: "Retrieval v2: persisted inverted index + per-kind HNSW + RRF + rerank (additive wire)"
     blocks: [M9-S02, M9-S10]
-    status: proposed
+    status: accepted
   - id: ADR-072
     title: "Skill/Rule artifacts and procedure linkage"
     blocks: [M9-S14]
-    status: proposed
+    status: accepted
   - id: ADR-073
     title: "Media ingestion (OCR/AV/VLM) superseding OCR NOT_IMPLEMENTED"
     blocks: [M9-S15]
-    status: proposed
+    status: accepted
   - id: ADR-074
     title: "Observability, metric naming, SLO and claim-level relationship"
     blocks: [M9-S11]
-    status: proposed
+    status: accepted
   - id: ADR-075
     title: "Registry expansion governance for 35 ops / 2 scopes / 6 errors / 8 events (v1.3.0)"
     blocks: [M9-S00]
-    status: proposed
+    status: accepted
 
 requirements:
   - id: REQ-MC-01
@@ -193,7 +197,7 @@ requirements:
     tests: [MC-DEBT-01, MC-DEBT-02, MC-DEBT-03, MC-DEBT-04]
     gate: G-MC9
   - id: REQ-MC-22
-    text: "Registry expansion contract-closed (160 ops / 26 scopes / 43 errors / 43 events)"
+    text: "Registry expansion contract-closed (160 ops / 26 scopes / 43 errors / 44 events)"
     slices: [M9-S00, M9-S01, M9-S03, M9-S04, M9-S05, M9-S06, M9-S07, M9-S08, M9-S09, M9-S14, M9-S15, M9-S16]
     tests: [MC-CONTRACT-01, MC-CONTRACT-02, MC-CONTRACT-03]
     gate: G-MC8
@@ -273,8 +277,8 @@ slices:
       - {id: M9-S03-T2, title: "memory.session_append/get/list/commit/delete (MAPI-29..33)", status: done}
       - {id: M9-S03-T3, title: "Tombstone + deletion ledger; raw retention opt-in", status: done}
       - {id: M9-S03-T4, title: "Idempotent append, ordering, cross-agent isolation tests", status: done}
-      - {id: M9-S03-T5, title: "Register memory.session.committed/archived/deleted events", status: proposed}
-      - {id: M9-S03-T6, title: "Write archived turn bodies to an artifact before scrubbing", status: proposed}
+      - {id: M9-S03-T5, title: "Register memory.session.committed/archived/deleted events", status: done}
+      - {id: M9-S03-T6, title: "Write archived turn bodies to an artifact before scrubbing", status: done}
 
   - id: M9-S04
     ws: WS-B
@@ -309,8 +313,8 @@ slices:
       - {id: M9-S05-T4, title: "ukma worker --once|--loop, daemon --worker, server --worker", status: done}
       - {id: M9-S05-T5, title: "system.list_jobs / system.run_job (SYS-07..08)", status: done}
       - {id: M9-S05-T6, title: "Crash-resume, mutual exclusion, dead-letter, drain tests", status: done}
-      - {id: M9-S05-T7, title: "Consolidation scheduling needs an extraction port (blocked on ADR-065 wiring)", status: blocked}
-      - {id: M9-S05-T8, title: "Translation cache warming needs a translation cache port", status: blocked}
+      - {id: M9-S05-T7, title: "Consolidation scheduling via a ConsolidationPort (honest port boundary; never a domain LLM call, ADR-065)", status: done}
+      - {id: M9-S05-T8, title: "Translation cache warming via a TranslationCachePort (honest port boundary)", status: done}
 
   - id: M9-S06
     ws: WS-D
@@ -327,7 +331,7 @@ slices:
       - {id: M9-S06-T3, title: "DetailLevel::{Abstract,Overview} additive enum", status: done}
       - {id: M9-S06-T4, title: "ukma:// resolver mapping to domain queries", status: done}
       - {id: M9-S06-T5, title: "system.namespace_ls/tree/stat/grep (SYS-09..12)", status: done}
-      - {id: M9-S06-T6, title: "ACL-filtered browse, depth/size limits, no existence leak", status: proposed}
+      - {id: M9-S06-T6, title: "ACL-filtered browse, depth/size limits, no existence leak", status: done}
 
   - id: M9-S07
     ws: WS-E
@@ -397,9 +401,12 @@ slices:
       - {id: M9-S10-T3, title: "memory.search.plan=true returns query_plan/query_results", status: done}
       - {id: M9-S10-T4, title: "Zero-query, merge-dedup, fallback, latency tests", status: done}
       - {id: M9-S10-T5, title: "Re-run the 1M-episode bench for G-MC2", status: pending}
+      # T6 is a performance optimisation whose value is only measurable with the
+      # T5 benchmark (environment-dependent), so it stays pending rather than
+      # being claimed done without a benchmark delta.
       - {id: M9-S10-T6, title: "Fold the per-query search into one pass", status: pending}
-      - {id: M9-S10-T7, title: "An LLM-backed planner in memory-extraction", status: pending}
-      - {id: M9-S10-T8, title: "A calibrated score threshold", status: pending}
+      - {id: M9-S10-T7, title: "An LLM-backed planner in memory-extraction (LlmPlanner; falls back to HeuristicPlanner on unavailable/error/invalid)", status: done}
+      - {id: M9-S10-T8, title: "A calibrated score threshold (with_score_floor; relative to the best merged score, 0.0 = v1 default)", status: done}
 
   - id: M9-S11
     ws: WS-H
@@ -966,9 +973,15 @@ registry_delta:
   errors_from: 37
   errors_to: 43
   errors_added: [EXTRACTION_FAILED, PACK_FORMAT_UNSUPPORTED, PACK_INTEGRITY_FAILED, PRIVACY_CONFIG_INVALID, RATE_LIMITED, ENCRYPTION_UNAVAILABLE]
-  events_from: 35
-  events_to: 43
-  events_added: [memory.session.committed, memory.session.archived, memory.session.deleted, memory.extraction.completed, memory.extraction.failed, memory.summary.refreshed, memory.privacy.updated, system.pack.completed]
+  events_from: 39
+  events_to: 44
+  # Only the five events that are actually registered AND newly added are listed.
+  # `system.pack.completed` already existed in the baseline (39) and only had its
+  # emission wired in this phase; `memory.extraction.completed/failed` are NOT
+  # registered — the extraction path emits the baseline `memory.extraction.
+  # proposed/reviewed` instead (honesty: never register an event the code does
+  # not emit).
+  events_added: [memory.session.committed, memory.session.archived, memory.session.deleted, memory.summary.refreshed, memory.privacy.updated]
 
 gates:
   - id: G-MC0

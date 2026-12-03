@@ -16,7 +16,7 @@ use code_intelligence::parsers::engine::UnifiedParser;
 use code_intelligence::service::{CodeIntelligenceService, InMemorySources};
 use document_intelligence::parsers::DocumentParsers;
 use document_intelligence::service::{DocumentService, InMemoryDocuments};
-use memory_domain::service::MemoryService;
+use memory_domain::service::{MemoryService, PackCompleted};
 use traceability_engine::service::TraceabilityService;
 
 use crate::context::OpContext;
@@ -1617,6 +1617,12 @@ fn require_manage(ctx: &OpContext) -> Result<(), GatewayError> {
     ctx.require(&["system:manage"])
 }
 
+/// Account / user / key / ACL administration requires `system:key_admin`
+/// (ADR-068); metrics/settings management (`system:manage`) never implies it.
+fn require_key_admin(ctx: &OpContext) -> Result<(), GatewayError> {
+    ctx.require(&["system:key_admin"])
+}
+
 /// Map a directory refusal onto the registered error set.
 fn directory_error(error: ukma_security::DirectoryError) -> GatewayError {
     GatewayError::new(error.code(), error.to_string(), false)
@@ -1881,7 +1887,7 @@ fn register_system(
         gateway.register(
             "system.account_create",
             Arc::new(move |ctx: &OpContext, input: &Value| {
-                require_manage(ctx)?;
+                require_key_admin(ctx)?;
                 let field = |name: &str| {
                     input
                         .get(name)
@@ -1928,7 +1934,7 @@ fn register_system(
         gateway.register(
             "system.user_create",
             Arc::new(move |ctx: &OpContext, input: &Value| {
-                require_manage(ctx)?;
+                require_key_admin(ctx)?;
                 let field = |name: &str| {
                     input
                         .get(name)
@@ -1991,7 +1997,7 @@ fn register_system(
         gateway.register(
             "system.acl_grant",
             Arc::new(move |ctx: &OpContext, input: &Value| {
-                require_manage(ctx)?;
+                require_key_admin(ctx)?;
                 let text = |name: &str| {
                     input
                         .get(name)
@@ -2032,7 +2038,7 @@ fn register_system(
         gateway.register(
             "system.acl_revoke",
             Arc::new(move |ctx: &OpContext, input: &Value| {
-                require_manage(ctx)?;
+                require_key_admin(ctx)?;
                 let grant_id = input
                     .get("grant_id")
                     .and_then(Value::as_str)
@@ -2048,7 +2054,7 @@ fn register_system(
         gateway.register(
             "system.key_issue",
             Arc::new(move |ctx: &OpContext, input: &Value| {
-                require_manage(ctx)?;
+                require_key_admin(ctx)?;
                 let text = |name: &str| {
                     input
                         .get(name)
@@ -2082,7 +2088,7 @@ fn register_system(
         gateway.register(
             "system.key_revoke",
             Arc::new(move |ctx: &OpContext, input: &Value| {
-                require_manage(ctx)?;
+                require_key_admin(ctx)?;
                 let key_id = input
                     .get("key_id")
                     .and_then(Value::as_str)
@@ -2218,6 +2224,15 @@ fn register_system(
                 pack.verify().map_err(pack_error)?;
                 let bytes = pack.to_bytes().map_err(pack_error)?.len() as u64;
                 exporting.put(&pack).map_err(pack_error)?;
+                exporting_memory.emit_pack_completed(&PackCompleted {
+                    pack_id: &pack.manifest.pack_id,
+                    kind: pack.manifest.kind.as_str(),
+                    direction: "export",
+                    entries: pack.manifest.entries,
+                    digest: &pack.manifest.digest,
+                    encrypted: pack.manifest.encryption.is_some(),
+                    revision: snapshot.generation,
+                });
                 let mut data = serde_json::Map::new();
                 data.insert(
                     "pack_id".into(),
@@ -2286,6 +2301,15 @@ fn register_system(
                     ukma_pack::apply_entries(&mut next, &entries, policy, resume_after, pack_id)
                         .map_err(pack_error)?;
                 importing_memory.apply_state(&next);
+                importing_memory.emit_pack_completed(&PackCompleted {
+                    pack_id,
+                    kind: pack.manifest.kind.as_str(),
+                    direction: "import",
+                    entries: pack.manifest.entries,
+                    digest: &pack.manifest.digest,
+                    encrypted: pack.manifest.encryption.is_some(),
+                    revision: next.generation,
+                });
                 let mut data = serde_json::Map::new();
                 data.insert("pack_id".into(), Value::String(pack_id.to_string()));
                 data.insert("verified".into(), Value::Bool(true));

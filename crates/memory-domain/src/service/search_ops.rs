@@ -1039,6 +1039,19 @@ impl MemoryService {
                 .total_cmp(&left.1)
                 .then_with(|| left.0.cmp(&right.0))
         });
+        // Calibrated score threshold (MC-RETRIEVE-04): when the floor is
+        // enabled, a record survives only if its merged score is at least
+        // `score_floor` of the best record's score. The floor is applied before
+        // the `max_results` truncate so a filtered page is not backfilled with
+        // below-floor records. The best record always survives.
+        if self.score_floor > 0.0 {
+            if let Some((_, best)) = ordered.first() {
+                if *best > 0.0 {
+                    let floor = best * self.score_floor;
+                    ordered.retain(|(_, score)| *score >= floor);
+                }
+            }
+        }
         ordered.truncate(request.query.max_results as usize);
         let items: Vec<MemoryView> = ordered
             .iter()

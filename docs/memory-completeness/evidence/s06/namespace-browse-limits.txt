@@ -1,0 +1,13 @@
+# M9-S06-T6 — ACL-filtered browse, depth/size limits, no existence leak
+# command: cargo test -p ukma-mcp --test namespace_surface
+# result: 16 passed, 0 failed
+
+Properties under test (M9-S06-T6):
+  - the listing size is capped at 200 (a limit of 10 000 returns at most 200);
+  - the tree walk is capped at depth 4 (a depth of 99 never descends past 4);
+  - browsing is filtered to the caller's scope — a foreign tenant gets
+    CROSS_SCOPE_DENIED from `stat`, `grep` and `tree` exactly as from `ls`;
+  - no existence leak: `stat` on an unknown domain is INVALID_ARGUMENT (not
+    `exists: true`), a missing record/session is NOT_FOUND, and a path deeper
+    than a record is refused (a record has no children) — a namespace never
+    confirms a node the caller cannot see.

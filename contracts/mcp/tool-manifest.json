@@ -4034,7 +4034,7 @@
       "input_schema_id": "https://schemas.ukma.dev/v1/system.account_create.request.schema.json",
       "output_schema_id": "https://schemas.ukma.dev/v1/system.account_create.response.schema.json",
       "required_scopes": [
-        "system:manage"
+        "system:key_admin"
       ],
       "consistency_modes": [
         "eventual",
@@ -4061,7 +4061,7 @@
       "input_schema_id": "https://schemas.ukma.dev/v1/system.account_list.request.schema.json",
       "output_schema_id": "https://schemas.ukma.dev/v1/system.account_list.response.schema.json",
       "required_scopes": [
-        "system:read"
+        "system:key_admin"
       ],
       "consistency_modes": [
         "eventual",
@@ -4086,7 +4086,7 @@
       "input_schema_id": "https://schemas.ukma.dev/v1/system.user_create.request.schema.json",
       "output_schema_id": "https://schemas.ukma.dev/v1/system.user_create.response.schema.json",
       "required_scopes": [
-        "system:manage"
+        "system:key_admin"
       ],
       "consistency_modes": [
         "eventual",
@@ -4114,7 +4114,7 @@
       "input_schema_id": "https://schemas.ukma.dev/v1/system.user_list.request.schema.json",
       "output_schema_id": "https://schemas.ukma.dev/v1/system.user_list.response.schema.json",
       "required_scopes": [
-        "system:read"
+        "system:key_admin"
       ],
       "consistency_modes": [
         "eventual",
@@ -4140,7 +4140,7 @@
       "input_schema_id": "https://schemas.ukma.dev/v1/system.acl_grant.request.schema.json",
       "output_schema_id": "https://schemas.ukma.dev/v1/system.acl_grant.response.schema.json",
       "required_scopes": [
-        "system:manage"
+        "system:key_admin"
       ],
       "consistency_modes": [
         "eventual",
@@ -4168,7 +4168,7 @@
       "input_schema_id": "https://schemas.ukma.dev/v1/system.acl_revoke.request.schema.json",
       "output_schema_id": "https://schemas.ukma.dev/v1/system.acl_revoke.response.schema.json",
       "required_scopes": [
-        "system:manage"
+        "system:key_admin"
       ],
       "consistency_modes": [
         "eventual",
@@ -4194,7 +4194,7 @@
       "input_schema_id": "https://schemas.ukma.dev/v1/system.key_issue.request.schema.json",
       "output_schema_id": "https://schemas.ukma.dev/v1/system.key_issue.response.schema.json",
       "required_scopes": [
-        "system:manage"
+        "system:key_admin"
       ],
       "consistency_modes": [
         "eventual",
@@ -4222,7 +4222,7 @@
       "input_schema_id": "https://schemas.ukma.dev/v1/system.key_revoke.request.schema.json",
       "output_schema_id": "https://schemas.ukma.dev/v1/system.key_revoke.response.schema.json",
       "required_scopes": [
-        "system:manage"
+        "system:key_admin"
       ],
       "consistency_modes": [
         "eventual",

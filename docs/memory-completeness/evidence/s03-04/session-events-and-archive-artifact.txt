@@ -1,0 +1,25 @@
+# M9-S03 closure — session events + archived turn bodies as an artifact
+# command: cargo test -p memory-domain --lib (sessions tests)
+# result: 171 passed, 0 failed (memory-domain lib)
+
+S03-T5 — the `memory.session.committed` / `memory.session.archived` /
+`memory.session.deleted` events are registered in the event registry and
+actually emitted by `session_commit` / `session_delete` through the durable
+outbox (ADR-066). `memory.summary.refreshed` and `memory.privacy.updated`
+are registered and emitted by their operations.
+
+S03-T6 — `session_commit` writes the archived turn bodies to the immutable
+`ArtifactPort` (`KEEP_FOREVER`) **before** scrubbing the live bodies. Without
+an artifact store the bodies are never scrubbed (there is no durable copy, so
+destroying them would lose data). Two tests pin both behaviours:
+  - a commit with an artifact store writes the archive, then scrubs (all
+    archived turns report `redacted = true`);
+  - a commit without an artifact store never scrubs (all turns stay
+    `redacted = false`).
+
+The composition root (`ukma-composition`) wires `with_artifacts` into
+`memory_service_on` and `shared`, so the durable artifact store is where
+archived turn bodies are written before they are scrubbed.
+
+Honesty note: `memory.extraction.completed/failed` are NOT registered — the
+extraction path emits the baseline `memory.extraction.proposed/reviewed`.

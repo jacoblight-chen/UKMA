@@ -18,7 +18,8 @@ pub(crate) use context_engine::{
 };
 pub(crate) use embedding_engine::EmbeddingPort;
 pub(crate) use serde::{Deserialize, Serialize};
-pub(crate) use ukma_contracts::RequestContext;
+pub(crate) use storage_ports::{ArtifactPort, OutboxEvent, OutboxPort, Retention};
+pub(crate) use ukma_contracts::{RequestContext, ScopeRef};
 
 pub(crate) use crate::deletion::{self, DeletionGuards};
 pub(crate) use crate::domain::{
@@ -46,6 +47,51 @@ pub(crate) use crate::reconsolidation::{MemoryRecord, Window};
 pub(crate) use crate::scope::{self, ParentAuthority};
 pub(crate) use crate::search::{self, SearchDocument};
 pub(crate) use crate::time::{self, format_rfc3339};
+
+/// One redundant candidate the domain offers to the consolidation port.
+#[derive(Debug, Clone)]
+pub struct ConsolidationCandidate {
+    /// The record id.
+    pub id: String,
+    /// The full text a reader would see (body + summary + key facts).
+    pub text: String,
+}
+
+/// The closed payload of a `system.pack.completed` event.
+#[derive(Debug, Clone, Copy)]
+pub struct PackCompleted<'a> {
+    /// The pack's id.
+    pub pack_id: &'a str,
+    /// The pack kind (`backup` / `cutover` / `export` / `import`).
+    pub kind: &'a str,
+    /// `export` or `import`.
+    pub direction: &'a str,
+    /// The entry count in the manifest.
+    pub entries: u64,
+    /// The manifest digest.
+    pub digest: &'a str,
+    /// Whether the pack is encrypted.
+    pub encrypted: bool,
+    /// The revision the operation touched.
+    pub revision: u64,
+}
+
+/// A consolidation engine the maintenance worker can call without the domain
+/// calling a model itself (ADR-065). The domain selects the redundant
+/// candidates from the canonical state; the port decides what to consolidate.
+///
+/// `candidates` are self-contained (id + text) so the port never reaches into
+/// the canonical state. The port returns the number of records it
+/// consolidated. An empty candidate set is a legitimate no-op.
+pub trait ConsolidationPort: Send + Sync {
+    fn consolidate(&self, candidates: &[ConsolidationCandidate], now: i64) -> Result<u64>;
+}
+
+/// A translation cache the maintenance worker can warm without the domain
+/// owning a model. `language` is the source language tag to warm.
+pub trait TranslationCachePort: Send + Sync {
+    fn warm(&self, language: &str, now: i64) -> Result<u64>;
+}
 
 /// Scope needed to read memory.
 pub const SCOPE_READ: &str = "memory:read";
@@ -456,6 +502,28 @@ pub struct MemoryService {
     reserves: Reserves,
     state: Mutex<ServiceState>,
     persistence: Option<Arc<dyn crate::persistence::PersistenceBackend>>,
+    /// Durable outbox for at-least-once domain event publication (ADR-066).
+    /// When `None` (in-memory mode) events are not recorded.
+    outbox: Option<Arc<dyn OutboxPort>>,
+    /// The scope every outbox event is enqueued under.
+    outbox_scope: Option<ScopeRef>,
+    /// Immutable artifact store. When `None` (in-memory mode) archived turn
+    /// bodies are never scrubbed, because there is no durable copy (ADR-064).
+    artifacts: Option<Arc<dyn ArtifactPort>>,
+    /// Consolidation engine (ADR-065 port). When `None`, the `consolidation`
+    /// job is honestly reported unavailable.
+    consolidation: Option<Arc<dyn ConsolidationPort>>,
+    /// Translation cache (ADR-065 port). When `None`, the
+    /// `translation_cache_warm` job is honestly reported unavailable.
+    translation_cache: Option<Arc<dyn TranslationCachePort>>,
+    /// Calibrated score threshold for the planned-merge page (MC-RETRIEVE-04).
+    /// A record is kept only if its merged RRF score is at least this fraction
+    /// of the best record's score. `0.0` (the default) disables the floor and
+    /// preserves exact v1 behaviour; a deployment calibrates it to its own
+    /// score distribution. The ratio, not an absolute constant, is what makes
+    /// it calibrated: the RRF scale is per-query, so a fixed number would not
+    /// transfer. The best record always survives (it is 100% of itself).
+    score_floor: f64,
 }
 
 impl std::fmt::Debug for MemoryService {
@@ -484,7 +552,26 @@ impl MemoryService {
             reserves: Reserves::new(131_072, 8_192, 8_192, 4_096),
             state: Mutex::new(ServiceState::default()),
             persistence: None,
+            outbox: None,
+            outbox_scope: None,
+            artifacts: None,
+            consolidation: None,
+            translation_cache: None,
+            score_floor: 0.0,
         }
+    }
+
+    /// Calibrate the score threshold for the planned-merge page
+    /// (MC-RETRIEVE-04). `ratio` must be in `[0.0, 1.0]`; `0.0` disables the
+    /// floor (the default, v1 behaviour). The floor is relative to the best
+    /// record's merged score, so it adapts to each query's score scale.
+    pub fn with_score_floor(mut self, ratio: f64) -> Self {
+        assert!(
+            (0.0..=1.0).contains(&ratio),
+            "score floor ratio must be in [0.0, 1.0], got {ratio}"
+        );
+        self.score_floor = ratio;
+        self
     }
 
     /// Attach a persistence backend (enables `flush()` and `restore()`).
@@ -494,6 +581,97 @@ impl MemoryService {
     ) -> Self {
         self.persistence = Some(backend);
         self
+    }
+
+    /// Attach a durable outbox under which domain events are published
+    /// at-least-once (ADR-066). Without it, mutation events are not recorded
+    /// (in-memory mode).
+    pub fn with_outbox(mut self, port: Arc<dyn OutboxPort>, scope: ScopeRef) -> Self {
+        self.outbox = Some(port);
+        self.outbox_scope = Some(scope);
+        self
+    }
+
+    /// Attach an immutable artifact store (ADR-064). With it, archived turn
+    /// bodies are written to a durable artifact *before* they are scrubbed
+    /// from the live session; without it, bodies are never scrubbed (no
+    /// durable copy, so destroying them would lose data).
+    pub fn with_artifacts(mut self, port: Arc<dyn ArtifactPort>) -> Self {
+        self.artifacts = Some(port);
+        self
+    }
+
+    /// Attach a consolidation engine (ADR-065 port). Enables the
+    /// `consolidation` maintenance job; without it the job stays
+    /// `CAPABILITY_UNAVAILABLE` (INV-06).
+    pub fn with_consolidation(mut self, port: Arc<dyn ConsolidationPort>) -> Self {
+        self.consolidation = Some(port);
+        self
+    }
+
+    /// Attach a translation cache (ADR-065 port). Enables the
+    /// `translation_cache_warm` maintenance job; without it the job stays
+    /// `CAPABILITY_UNAVAILABLE` (INV-06).
+    pub fn with_translation_cache(mut self, port: Arc<dyn TranslationCachePort>) -> Self {
+        self.translation_cache = Some(port);
+        self
+    }
+
+    /// Whether a durable outbox is attached.
+    pub fn is_evented(&self) -> bool {
+        self.outbox.is_some()
+    }
+
+    /// Emit a `system.pack.completed` event for an export or import (ADR-066).
+    /// A `None` outbox is an honest no-op (in-memory mode).
+    pub fn emit_pack_completed(&self, event: &PackCompleted<'_>) {
+        let payload = serde_json::json!({
+            "pack_id": event.pack_id,
+            "kind": event.kind,
+            "direction": event.direction,
+            "entries": event.entries,
+            "digest": event.digest,
+            "encrypted": event.encrypted,
+            "revision": event.revision,
+        });
+        self.record_event(
+            "system.pack.completed",
+            event.pack_id,
+            event.revision,
+            None,
+            payload,
+        );
+    }
+
+    /// Record one registered domain event on the durable outbox.
+    ///
+    /// A `None` outbox is an honest no-op (in-memory mode); a failed enqueue
+    /// must not lose the mutation, so it is surfaced as a logged-but-non-fatal
+    /// warning through the return value the caller may ignore.
+    fn record_event(
+        &self,
+        event_type: &str,
+        aggregate_ref: &str,
+        revision: u64,
+        idempotency_key: Option<String>,
+        payload: serde_json::Value,
+    ) {
+        if let (Some(outbox), Some(scope)) = (&self.outbox, &self.outbox_scope) {
+            let event = OutboxEvent {
+                event_id: format!("{event_type}:{aggregate_ref}:{revision}"),
+                event_type: event_type.to_string(),
+                event_version: 1,
+                aggregate_ref: aggregate_ref.to_string(),
+                aggregate_revision: revision,
+                payload,
+                idempotency_key,
+            };
+            // Enqueue failures are surfaced (INV-06: never silently degrade), but
+            // they must not abort the caller's mutation.
+            if let Err(error) = outbox.enqueue(scope, event) {
+                eprintln!("outbox enqueue failed for {event_type}: {error}");
+            }
+        }
     }
 
     /// Whether a persistence backend is attached.

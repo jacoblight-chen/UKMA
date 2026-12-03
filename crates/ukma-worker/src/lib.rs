@@ -14,13 +14,15 @@
 
 pub mod backup;
 
+pub use memory_domain::domain::MemoryError;
+
 use std::sync::{Arc, Mutex};
 
-use memory_domain::domain::{MemoryError, Result};
+use memory_domain::domain::Result;
 use memory_domain::jobs::{Job, JobKind, JobStatus, Lease, Scheduler, MAX_ATTEMPTS};
 use memory_domain::service::MemoryService;
 use serde::{Deserialize, Serialize};
-use storage_ports::MetadataPort;
+use storage_ports::{MetadataPort, OutboxEvent, OutboxPort};
 use ukma_contracts::ScopeRef;
 
 /// Key prefix for job records.
@@ -71,9 +73,10 @@ impl Maintenance {
     /// Whether this build can actually run `kind`.
     ///
     /// Delegated to the domain: the algorithms live with the state they read, so
-    /// the answer cannot drift from what `run` does.
-    pub fn available(kind: JobKind) -> bool {
-        MemoryService::maintenance_available(kind)
+    /// the answer cannot drift from what `run` does. Availability is a fact about
+    /// the wired service (its injected ports), not the kind in general (INV-06).
+    pub fn available(&self, kind: JobKind) -> bool {
+        self.service.maintenance_available(kind)
     }
 
     /// Run one job kind.
@@ -366,11 +369,97 @@ impl Worker {
     }
 }
 
+/// The durable outbox drain (M9-S05, ADR-066).
+///
+/// The memory domain records domain events on the durable outbox; this is the
+/// consumer side that moves them from *pending* to *projected*. For one pass it
+/// reads every pending event for a consumer, hands each to a projector, and
+/// either `ack`s (projected) or `dead_letter`s (projector refused). Because the
+/// outbox is at-least-once with `(event_id, consumer)` dedup, a crash between
+/// projection and `ack` re-delivers the event on the next pass; a projector
+/// therefore must be idempotent in `event_id`.
+pub struct OutboxDrain {
+    scope: ScopeRef,
+    consumer: String,
+    port: std::sync::Arc<dyn OutboxPort>,
+}
+
+/// What one drain pass delivered.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DrainReport {
+    /// Events projected and acked.
+    pub delivered: usize,
+    /// Events the projector refused (dead-lettered).
+    pub dead_lettered: usize,
+    /// The event ids projected, in order.
+    pub event_ids: Vec<String>,
+}
+
+impl OutboxDrain {
+    /// Build a drain for one scope and consumer name.
+    pub fn new(
+        scope: ScopeRef,
+        consumer: impl Into<String>,
+        port: std::sync::Arc<dyn OutboxPort>,
+    ) -> Self {
+        Self {
+            scope,
+            consumer: consumer.into(),
+            port,
+        }
+    }
+
+    /// The consumer name this drain projects under.
+    pub fn consumer(&self) -> &str {
+        &self.consumer
+    }
+
+    /// Run one drain pass with the given projector.
+    ///
+    /// `project` is invoked per pending event; a `Result::Err` dead-letters the
+    /// event (with the message as the reason) and does not abort the pass.
+    pub fn run_once(&self, project: &dyn Fn(&OutboxEvent) -> Result<()>) -> Result<DrainReport> {
+        let fail = |what: &str, error: storage_ports::StorageError| MemoryError::InvalidArgument {
+            field: "outbox".to_string(),
+            reason: format!("{what}: {error}"),
+        };
+        let pending = self
+            .port
+            .pending(&self.scope, &self.consumer, 200)
+            .map_err(|error| fail("pending", error))?;
+        let mut report = DrainReport::default();
+        for event in pending {
+            match project(&event) {
+                Ok(()) => {
+                    self.port
+                        .ack(&self.scope, &self.consumer, &event.event_id)
+                        .map_err(|error| fail("ack", error))?;
+                    report.event_ids.push(event.event_id);
+                    report.delivered += 1;
+                }
+                Err(error) => {
+                    self.port
+                        .dead_letter(
+                            &self.scope,
+                            &self.consumer,
+                            &event.event_id,
+                            &error.to_string(),
+                        )
+                        .map_err(|error| fail("dead_letter", error))?;
+                    report.dead_lettered += 1;
+                }
+            }
+        }
+        Ok(report)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use memory_domain::service::PackCompleted;
     use std::sync::atomic::{AtomicI64, Ordering};
-    use storage_ports::testing::InMemoryMetadata;
+    use storage_ports::testing::{InMemoryMetadata, InMemoryOutbox};
 
     /// A shared clock the tests can move.
     #[derive(Clone)]
@@ -447,7 +536,7 @@ mod tests {
             job.last_error
                 .as_deref()
                 .unwrap_or_default()
-                .contains("translation cache port"),
+                .contains("TranslationCachePort"),
             "{:?}",
             job.last_error
         );
@@ -573,9 +662,10 @@ mod tests {
 
     #[test]
     fn only_implemented_kinds_are_available() {
+        let maintenance = Maintenance::new(Arc::new(MemoryService::new()));
         for kind in JobKind::ALL {
-            let available = Maintenance::available(kind);
-            let result = Maintenance::new(Arc::new(MemoryService::new())).run(kind, None);
+            let available = maintenance.available(kind);
+            let result = maintenance.run(kind, None);
             assert_eq!(
                 available,
                 result.is_ok(),
@@ -583,5 +673,99 @@ mod tests {
                 kind.as_str()
             );
         }
+    }
+
+    /// Wiring a consolidation port flips the `consolidation` job from
+    /// unavailable to runnable (ADR-065); the runner and the gate agree.
+    #[test]
+    fn wiring_a_consolidation_port_makes_the_job_available() {
+        struct Stub;
+        impl memory_domain::service::ConsolidationPort for Stub {
+            fn consolidate(
+                &self,
+                _candidates: &[memory_domain::service::ConsolidationCandidate],
+                _now: i64,
+            ) -> Result<u64> {
+                Ok(2)
+            }
+        }
+        let service = Arc::new(MemoryService::new().with_consolidation(Arc::new(Stub)));
+        let maintenance = Maintenance::new(service);
+        assert!(
+            !Maintenance::new(Arc::new(MemoryService::new())).available(JobKind::Consolidation),
+            "no port -> unavailable"
+        );
+        assert!(
+            maintenance.available(JobKind::Consolidation),
+            "port wired -> available"
+        );
+        let outcome = maintenance
+            .run(JobKind::Consolidation, None)
+            .expect("runs when the port is wired");
+        assert_eq!(outcome.touched, 2);
+    }
+
+    /// A `MemoryService` wired to a durable outbox publishes its events, and an
+    /// `OutboxDrain` projects them at-least-once with per-consumer dedup.
+    #[test]
+    fn a_wired_service_publishes_and_the_drain_projects_it() {
+        let scope = scope();
+        let concrete = Arc::new(InMemoryOutbox::new());
+        let outbox: Arc<dyn OutboxPort> = concrete.clone();
+        let service = MemoryService::new().with_outbox(outbox.clone(), scope.clone());
+        assert!(service.is_evented());
+        let digest = "a".repeat(64);
+        service.emit_pack_completed(&PackCompleted {
+            pack_id: "pack-1",
+            kind: "full",
+            direction: "export",
+            entries: 3,
+            digest: &digest,
+            encrypted: false,
+            revision: 7,
+        });
+        assert_eq!(concrete.len(&scope), 1, "the mutation is published");
+
+        let drain = OutboxDrain::new(scope.clone(), "audit-test", outbox.clone());
+        let report = drain.run_once(&|_event| Ok(())).expect("drain");
+        assert_eq!(report.delivered, 1, "the event is projected");
+        assert_eq!(report.dead_lettered, 0);
+        // A second pass for the same consumer re-delivers nothing.
+        let again = drain.run_once(&|_event| Ok(())).expect("drain");
+        assert_eq!(again.delivered, 0, "acked events are deduplicated");
+    }
+
+    /// A projector that refuses an event dead-letters it rather than dropping it.
+    #[test]
+    fn a_refusing_projector_dead_letters_the_event() {
+        let scope = scope();
+        let concrete = Arc::new(InMemoryOutbox::new());
+        let outbox: Arc<dyn OutboxPort> = concrete.clone();
+        let service = MemoryService::new().with_outbox(outbox.clone(), scope.clone());
+        let digest = "b".repeat(64);
+        service.emit_pack_completed(&PackCompleted {
+            pack_id: "pack-2",
+            kind: "full",
+            direction: "import",
+            entries: 1,
+            digest: &digest,
+            encrypted: true,
+            revision: 8,
+        });
+        let drain = OutboxDrain::new(scope.clone(), "audit-test", outbox.clone());
+        let report = drain
+            .run_once(&|_event| {
+                Err(MemoryError::InvalidArgument {
+                    field: "payload".to_string(),
+                    reason: "refused".to_string(),
+                })
+            })
+            .expect("drain");
+        assert_eq!(report.delivered, 0);
+        assert_eq!(report.dead_lettered, 1);
+        let dead = outbox
+            .dead_letters(&scope, "audit-test")
+            .expect("dead letters");
+        assert_eq!(dead.len(), 1);
     }
 }

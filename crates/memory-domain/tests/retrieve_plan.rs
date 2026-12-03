@@ -175,6 +175,58 @@ fn mc_retrieve_05_the_merged_page_is_bounded() {
     assert!(plan.queries.len() <= memory_domain::query_plan::MAX_PLANNED_QUERIES);
 }
 
+// MC-RETRIEVE-04
+#[test]
+fn mc_retrieve_04_the_calibrated_floor_filters_below_the_threshold() {
+    // Baseline: the default (disabled, `0.0`) floor returns every record found.
+    let baseline = seeded_service();
+    let (plain_page, plain_report) = baseline
+        .search_detailed(&context(), &query("deploy key staging rollback", 10, true))
+        .expect("search");
+    assert!(
+        plain_page.items.len() >= 2,
+        "the query must find several records so a filter has something to remove: {plain_report:?}"
+    );
+
+    // A calibrated floor of `1.0` keeps only the single best record.
+    let service = seeded_service().with_score_floor(1.0);
+    let (page, report) = service
+        .search_detailed(&context(), &query("deploy key staging rollback", 10, true))
+        .expect("search");
+    assert!(
+        page.items.len() <= 1,
+        "a unit floor keeps at most the best record: {report:?}"
+    );
+    assert_eq!(report.merged, page.items.len());
+    assert!(
+        page.items.len() <= plain_page.items.len(),
+        "the floor must not add records"
+    );
+}
+
+// MC-RETRIEVE-04 (configuration)
+#[test]
+fn mc_retrieve_04_the_floor_is_a_fraction_of_the_best() {
+    // A floor strictly between 0 and 1 is a valid calibration and must keep the
+    // best record (it is 100% of itself, so it always survives).
+    let service = seeded_service().with_score_floor(0.5);
+    let (baseline_page, _baseline) = seeded_service()
+        .search_detailed(&context(), &query("deploy key staging rollback", 10, true))
+        .expect("search");
+    let (page, _report) = service
+        .search_detailed(&context(), &query("deploy key staging rollback", 10, true))
+        .expect("search");
+    assert!(
+        page.items.len() <= baseline_page.items.len(),
+        "a floor never adds records"
+    );
+    // The best record of the unfiltered page is the highest merged score, so it
+    // is the first item; the floor keeps it.
+    if let (Some(best), Some(first)) = (baseline_page.items.first(), page.items.first()) {
+        assert_eq!(best.reference.id, first.reference.id);
+    }
+}
+
 // MC-RETRIEVE-06
 #[test]
 fn mc_retrieve_06_planning_off_is_the_v1_behaviour() {

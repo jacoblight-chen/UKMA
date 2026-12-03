@@ -76,10 +76,11 @@ fn store_episode(
 
 #[test]
 fn availability_and_gaps_agree() {
+    let service = MemoryService::new();
     let mut available = 0;
     for kind in JobKind::ALL {
-        let is_available = MemoryService::maintenance_available(kind);
-        let gap = MemoryService::maintenance_gap(kind);
+        let is_available = service.maintenance_available(kind);
+        let gap = service.maintenance_gap(kind);
         assert_eq!(
             is_available,
             gap.is_none(),
@@ -90,14 +91,16 @@ fn availability_and_gaps_agree() {
             available += 1;
         }
     }
+    // The default service wires no ports, so the two port-gated kinds are
+    // unavailable; the other seven always run.
     assert_eq!(available, 7, "seven of the nine kinds are implemented");
     assert_eq!(
-        MemoryService::maintenance_gap(JobKind::Consolidation),
-        Some("consolidation needs an extraction port; the domain never calls a model (ADR-065)")
+        service.maintenance_gap(JobKind::Consolidation),
+        Some("consolidation needs a ConsolidationPort; the domain never calls a model (ADR-065)")
     );
     assert_eq!(
-        MemoryService::maintenance_gap(JobKind::TranslationCacheWarm),
-        Some("no translation cache port is wired in this build")
+        service.maintenance_gap(JobKind::TranslationCacheWarm),
+        Some("no TranslationCachePort is wired in this build")
     );
 }
 
@@ -106,7 +109,7 @@ fn a_maintenance_run_is_idempotent() {
     let service = service_at(1_700_000_000);
     store_episode(&service, "the build uses sqlite", "sqlite");
     for kind in JobKind::ALL {
-        if !MemoryService::maintenance_available(kind) {
+        if !service.maintenance_available(kind) {
             continue;
         }
         let first = service
