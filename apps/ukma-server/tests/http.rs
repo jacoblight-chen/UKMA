@@ -101,7 +101,14 @@ fn an_oversized_body_is_refused() {
     let server = Server::in_memory();
     let huge = "x".repeat(MAX_BODY_BYTES + 1);
     let response = server.handle(HttpRequest::new("POST", "/api/v1/memory/search", &huge));
-    assert_eq!(response.status, 400);
+    // 413 and the registry's own code for "too large", not a generic 400: a caller
+    // that can read the code knows retrying unchanged will not help.
+    assert_eq!(response.status, 413);
+    assert!(
+        response.body.contains("SOURCE_TOO_LARGE"),
+        "{}",
+        response.body
+    );
 }
 
 #[test]

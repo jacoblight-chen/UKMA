@@ -1,4 +1,4 @@
-# Phase 9 status: M9-S00 through M9-S16 complete
+# Phase 9 status: M9-S00 through M9-S17 complete
 
 **Last updated:** 2026-12-03
 **Plan:** `docs/PHASE9_MEMORY_COMPLETENESS_PLAN.md` · **Tracker:** `docs/memory-completeness/plan.yaml`
@@ -24,7 +24,7 @@
 | M9-S14 | Skill / Rule | **implemented** | `ledger/mc-s14.yaml`, `evidence/s14/` |
 | M9-S15 | Media ingestion | **implemented** | `ledger/mc-s15.yaml`, `evidence/s15/` |
 | M9-S16 | Compilation + eval | **implemented** | `ledger/mc-s16.yaml`, `evidence/s16/` |
-| M9-S17 | HTTP runtime hardening | proposed | — |
+| M9-S17 | HTTP runtime hardening | **implemented** | `ledger/mc-s17.yaml`, `evidence/s17/` |
 | M9-S18 | Architecture debt | proposed | — |
 
 ## Registry
@@ -34,7 +34,7 @@
 | `spec_version` | 1.3.0 |
 | operations | **160** (138 domain + 22 system) |
 | scopes | 25 |
-| errors | 42 |
+| errors | 43 |
 | events | 39 |
 | contract-closure checks | **11852 passed / 0 failed** |
 
@@ -242,6 +242,30 @@
   both twice and fails on a diff.
 - Registry reaches **160 operations** — G-MC8's target.
 
+### M9-S17 — HTTP runtime hardening
+- `apps/ukma-server/src/pool.rs`: a fixed worker pool over a bounded queue, with
+  keep-alive budget and idle timeout. A full queue hands the socket **back** so the
+  accept loop can answer 503, and `close()` leaves queued work servable, so a
+  shutdown loses no accepted connection.
+- `apps/ukma-server/src/ratelimit.rs`: a token bucket per principal, capped at 4096
+  tracked principals by evicting the least-recently-seen. A refusal carries
+  `retry-after`, because a 429 without one invites a hot loop.
+- The budget is checked **before** the body is parsed or the route resolved, and an
+  oversized body is `413 SOURCE_TOO_LARGE` that costs no token — a giant body must
+  not be able to exhaust a principal's budget by never being read.
+- `GET /api/v1/jobs/{id}/stream` emits NDJSON: one complete object per line, a `done`
+  line naming its reason, an early end at a terminal stage, and a 64-line ceiling so
+  a stream cannot follow a job that never finishes.
+- `apps/ukma-server/src/tls.rs` (feature `tls`, off by default): rustls termination
+  from a PEM chain and key. There is no self-signed default — a self-signed
+  certificate presented as "TLS" teaches a client to ignore a certificate error —
+  and a misconfiguration refuses to start rather than serve plaintext.
+- `RATE_LIMITED` registered (42 — 43 errors, G-MC8's target). It is declared on no
+  operation on purpose: the refusal happens in the HTTP layer, before an envelope
+  exists.
+- New CI jobs `G-MC10` (runtime + TLS feature build/clippy) and `G-MC11` (evaluation
+  reports reproducible), plus `scripts/check_memory_eval_reproducible.sh`.
+
 ## Known non-green (pre-existing, documented)
 
 - `ukma-integration --test release_evidence`: 2 failures
@@ -249,10 +273,16 @@
   The Ed25519 signing key is not in the repository, so the committed signature
   cannot be refreshed here.
 
-Everything else is green: `cargo test --workspace` — 154 targets, 1593 passed,
-only the 2 known failures above; `cargo fmt`/`check`/`clippy -D warnings` clean;
-`contract-check` 11852/0; `ukma-wire-schema --check` clean;
-`scripts/check_phase9_ledger.py` OK; `scripts/run_memory_eval.ps1` reproducible.
+Everything else is green: `cargo test --workspace` — 155 targets, 1616 passed,
+only the 2 known failures above; `cargo fmt`/`check`/`clippy -D warnings` clean
+(with and without the `tls` feature); `contract-check` 11852/0;
+`ukma-wire-schema --check` clean; `scripts/check_phase9_ledger.py` OK;
+`scripts/run_memory_eval.ps1` and `scripts/check_memory_eval_reproducible.sh`
+reproducible.
+
+A full-suite run once failed with `LNK1102: out of memory` while linking
+`ukma-integration --test port_parity`; the run is green when repeated with `-j 3`.
+That is a machine limit, not a code defect.
 
 One load-sensitive flake, not a regression: `ukma-cli --test daemon
 a_client_that_sends_late_is_not_dropped` failed once in a full-suite run under
@@ -307,7 +337,12 @@ parallel load and passes on re-run (see `evidence/s15/daemon-rerun.txt`).
 | M9-S16-T6 | score against dataset evidence indices | eval follow-up |
 | M9-S16-T7 | a reader-model adapter | eval follow-up |
 | M9-S16-T8 | run the published LoCoMo / LongMemEval corpora in CI | licensing decision |
+| M9-S17-T7 | resolve keys at admission (`Directory::resolve`) | identity follow-up |
+| M9-S17-T8 | enforce the sub-tenant ACL on namespace reads | identity follow-up |
+| M9-S17-T9 | build the gateway pack store from the composition root | composition follow-up |
+| M9-S17-T10 | rate-limit by connection as well as principal | needs authenticated principals |
+| M9-S17-T11 | a real TLS handshake in the tests | needs a test certificate |
 
 ## Next
 
-`M9-S17` (HTTP runtime hardening) — not started.
+`M9-S18` (Architecture debt cleanup) — not started.

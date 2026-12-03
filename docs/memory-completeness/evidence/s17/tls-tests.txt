@@ -1,0 +1,86 @@
+﻿cargo :    Compiling ukma-server v0.1.0 (F:\memory\UKMA\apps\ukma-server)
+位於 線路:2 字元:241
++ ... time-tests.txt; cargo test -p ukma-server --features tls 2>&1 | Out-F ...
++                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling uk...ps\ukma-server):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.94s
+     Running unittests src\lib.rs (target\debug\deps\ukma_server-7e2c3deae7e236c1.exe)
+
+running 23 tests
+test pool::tests::a_client_that_asks_to_close_or_a_shutdown_closes_the_connection ... ok
+test pool::tests::a_zero_configuration_is_sanitised_into_a_working_pool ... ok
+test studio::tests::an_unknown_path_is_not_a_file_read ... ok
+test studio::tests::the_index_is_served_at_the_bare_prefix ... ok
+test pool::tests::a_connection_is_reused_until_its_budget_is_spent ... ok
+test studio::tests::the_page_carries_a_content_security_policy ... ok
+test tls::tests::one_path_without_the_other_is_a_misconfiguration_not_plaintext ... ok
+test studio::tests::every_advertised_path_resolves ... ok
+test pool::tests::the_close_header_is_recognised_case_insensitively ... ok
+test ratelimit::tests::a_burst_is_allowed_then_refused ... ok
+test ratelimit::tests::principals_do_not_share_a_budget ... ok
+test ratelimit::tests::a_refused_caller_is_allowed_again_after_a_second ... ok
+test pool::tests::the_queue_refuses_beyond_its_capacity_instead_of_growing ... ok
+test tls::tests::a_missing_certificate_file_is_a_startup_error ... ok
+test ratelimit::tests::the_tracked_map_is_capped_by_evicting_the_oldest_principal ... ok
+test tls::tests::a_chain_with_no_certificate_in_it_is_refused ... ok
+test pool::tests::closing_lets_queued_work_finish_and_then_stops_the_worker ... ok
+test stream::tests::a_terminal_stage_ends_the_stream_early ... ok
+test stream::tests::every_line_is_a_complete_json_object ... ok
+test stream::tests::the_line_budget_bounds_a_job_that_never_finishes ... ok
+test stream::tests::the_line_budget_cannot_be_raised_past_its_ceiling ... ok
+test tests::health_and_unknown_routes_are_distinguished ... ok
+test tests::every_registry_operation_has_a_route_with_a_status_mapping ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running unittests src\main.rs (target\debug\deps\ukma_server-cc1cd207f80fd160.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\http.rs (target\debug\deps\http-5600992a1d9523e4.exe)
+
+running 16 tests
+test the_status_mapping_covers_the_closed_error_set ... ok
+test the_studio_rejects_a_non_get ... ok
+test health_is_a_get_and_reports_the_registry_size ... ok
+test every_studio_module_is_served ... ok
+test the_studio_is_served_as_html_over_get ... ok
+test a_broken_body_is_rejected_before_dispatch ... ok
+test an_unknown_studio_path_is_a_404_and_never_a_file_read ... ok
+test a_studio_module_is_javascript_so_the_browser_can_import_it ... ok
+test job_status_reads_context_from_headers ... ok
+test authorization_failures_map_to_403 ... ok
+test an_oversized_body_is_refused ... ok
+test the_path_and_the_body_must_name_the_same_operation ... ok
+test a_domain_operation_is_posted_with_an_envelope ... ok
+test method_and_route_errors_are_distinct ... ok
+test a_cwd_indexed_server_serves_the_worktree_through_the_alias ... ok
+test every_operation_is_reachable_over_http ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests\runtime.rs (target\debug\deps\runtime-846713910de07a68.exe)
+
+running 9 tests
+test a_full_queue_refuses_and_hands_the_item_back ... ok
+test keep_alive_is_bounded_and_a_client_close_wins ... ok
+test a_bounded_pool_serves_everything_queued_and_then_stops ... ok
+test a_principal_over_its_budget_gets_rate_limited ... ok
+test an_oversized_body_is_a_413_and_costs_no_token ... ok
+test a_job_stream_is_ndjson_and_terminates ... ok
+test the_stream_route_answers_over_a_real_socket ... ok
+test a_shutdown_drains_the_queue_instead_of_dropping_it ... ok
+test the_limiter_stays_bounded_under_distinct_principals ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+   Doc-tests ukma_server
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

@@ -3,7 +3,7 @@
   "command": "cargo metadata --locked --all-features --format-version 1",
   "counts": {
     "blocked": 0,
-    "external": 386,
+    "external": 387,
     "unlicensed": 0,
     "workspace": 38
   },
@@ -1894,6 +1894,14 @@
       "name": "rustls",
       "reason": "permissive",
       "version": "0.23.46",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "Apache-2.0 OR ISC OR MIT",
+      "name": "rustls-pemfile",
+      "reason": "permissive",
+      "version": "2.2.0",
       "workspace_member": false
     },
     {

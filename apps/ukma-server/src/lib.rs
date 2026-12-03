@@ -13,7 +13,27 @@ use ukma_contracts::{Consistency, RequestContext, RequestEnvelope, ResponseStatu
 use ukma_mcp::rest::{self, Route};
 use ukma_mcp::{default_gateway, manifest_json, Gateway};
 
+pub mod pool;
+pub mod ratelimit;
+pub mod stream;
 pub mod studio;
+
+#[cfg(feature = "tls")]
+pub mod tls;
+
+use pool::PoolConfig;
+use ratelimit::RateLimiter;
+
+/// Seconds since the Unix epoch, or 0 before it.
+///
+/// A clock that cannot be read is not a reason to refuse traffic; the limiter
+/// simply sees no elapsed time and refills nothing.
+pub fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs() as i64)
+        .unwrap_or(0)
+}
 
 /// Largest body the server accepts, matching the gateway limit.
 pub const MAX_BODY_BYTES: usize = ukma_mcp::gateway::MAX_INPUT_BYTES;
@@ -77,6 +97,8 @@ pub struct HttpResponse {
     pub content_type: &'static str,
     /// Body.
     pub body: String,
+    /// Extra response headers, in the order they should be written.
+    pub headers: Vec<(String, String)>,
 }
 
 impl HttpResponse {
@@ -85,6 +107,7 @@ impl HttpResponse {
             status,
             content_type: "application/json",
             body,
+            headers: Vec::new(),
         }
     }
 
@@ -94,7 +117,23 @@ impl HttpResponse {
             status: 200,
             content_type: "text/plain; version=0.0.4; charset=utf-8",
             body,
+            headers: Vec::new(),
         }
+    }
+
+    /// NDJSON stream (M9-S17).
+    fn ndjson(body: String) -> Self {
+        Self {
+            status: 200,
+            content_type: NDJSON_CONTENT_TYPE,
+            body,
+            headers: Vec::new(),
+        }
+    }
+
+    fn with_header(mut self, name: &str, value: &str) -> Self {
+        self.headers.push((name.to_string(), value.to_string()));
+        self
     }
 
     fn error(status: u16, code: &str, message: &str) -> Self {
@@ -142,15 +181,44 @@ pub fn status_for(code: &str) -> u16 {
     }
 }
 
+/// Content type of an NDJSON stream (M9-S17).
+pub const NDJSON_CONTENT_TYPE: &str = "application/x-ndjson";
+
 /// The gateway plus its HTTP projection.
 pub struct Server {
     gateway: Gateway,
+    /// Per-principal request budget. `None` means unlimited (tests, and a
+    /// deployment behind a proxy that already limits).
+    limiter: Option<RateLimiter>,
+    /// Connection bounds, reported by `handle` so a caller can see them.
+    pool: PoolConfig,
 }
 
 impl Server {
     /// Serve a gateway.
     pub fn new(gateway: Gateway) -> Self {
-        Self { gateway }
+        Self {
+            gateway,
+            limiter: None,
+            pool: PoolConfig::default(),
+        }
+    }
+
+    /// Apply a per-principal request budget (M9-S17).
+    pub fn with_rate_limiter(mut self, limiter: RateLimiter) -> Self {
+        self.limiter = Some(limiter);
+        self
+    }
+
+    /// Apply connection bounds (M9-S17).
+    pub fn with_pool_config(mut self, pool: PoolConfig) -> Self {
+        self.pool = pool.sanitised();
+        self
+    }
+
+    /// Connection bounds in effect.
+    pub fn pool_config(&self) -> PoolConfig {
+        self.pool
     }
 
     /// Serve the in-memory development gateway.
@@ -165,8 +233,34 @@ impl Server {
 
     /// Dispatch one HTTP request.
     pub fn handle(&self, request: HttpRequest) -> HttpResponse {
+        self.handle_at(request, now_secs())
+    }
+
+    /// Dispatch one HTTP request at a stated instant (so a rate limit is testable).
+    pub fn handle_at(&self, request: HttpRequest, now: i64) -> HttpResponse {
         if request.body.len() > MAX_BODY_BYTES {
-            return HttpResponse::error(400, "INVALID_SCHEMA", "request body is too large");
+            return HttpResponse::error(413, "SOURCE_TOO_LARGE", "request body is too large");
+        }
+        // The budget is checked before anything else: a caller over its limit must
+        // not be able to make the server parse a body, resolve a route or reach the
+        // gateway.
+        if let Some(limiter) = &self.limiter {
+            let principal = request.header(PRINCIPAL_HEADER).unwrap_or("anonymous");
+            let decision = limiter.check(principal, now);
+            if !decision.allowed {
+                return HttpResponse::json(
+                    429,
+                    serde_json::json!({
+                        "error": {
+                            "code": "RATE_LIMITED",
+                            "safe_message": "request budget exhausted for this principal"
+                        }
+                    })
+                    .to_string(),
+                )
+                .with_header("retry-after", &ratelimit::RETRY_AFTER_SECONDS.to_string())
+                .with_header("x-ratelimit-remaining", "0");
+            }
         }
         // The studio is served before the API router: it is a static allow-list,
         // not an operation, so an unknown asset must be a 404 rather than a
@@ -193,6 +287,7 @@ impl Server {
                     status: 200,
                     content_type: found.content_type,
                     body: found.body.to_string(),
+                    headers: Vec::new(),
                 },
                 None => {
                     HttpResponse::error(404, "NOT_FOUND", "no studio asset is served at this path")
@@ -201,7 +296,11 @@ impl Server {
         }
         match rest::resolve(&request.method, &request.path) {
             Route::Health => HttpResponse::json(200, rest::health_json()),
-            Route::Metrics => HttpResponse::prometheus(self.gateway.metrics().prometheus_text()),            Route::JobStatus { job_id } => self.job_status(&request, &job_id),
+            Route::Metrics => {
+                HttpResponse::prometheus(self.gateway.metrics().prometheus_text())
+            }
+            Route::JobStatus { job_id } => self.job_status(&request, &job_id),
+            Route::JobStream { job_id } => self.job_stream(&request, &job_id),
             Route::Operation { operation_id, .. } => {
                 if !request.method.eq_ignore_ascii_case("POST") {
                     return HttpResponse::error(405, "INVALID_SCHEMA", "reads are POSTed");
@@ -309,6 +408,92 @@ impl Server {
             input: serde_json::json!({ "job_id": job_id }),
         });
         Self::render(response)
+    }
+
+    /// Stream a job's progress as NDJSON (M9-S17).
+    ///
+    /// The snapshots come from `system.get_job`, read repeatedly. A job that
+    /// finishes ends the stream; a job that does not is bounded by
+    /// [`stream::MAX_STREAM_LINES`], because a stream that follows a stuck job
+    /// forever is a connection leak with extra steps.
+    fn job_stream(&self, request: &HttpRequest, job_id: &str) -> HttpResponse {
+        let Some(context) = self.context_from_headers(request, job_id) else {
+            return HttpResponse::error(
+                400,
+                "INVALID_SCHEMA",
+                "job streaming needs the x-ukma-tenant-id and x-ukma-project-id headers",
+            );
+        };
+        let mut snapshots: Vec<(String, Value)> = Vec::new();
+        for _ in 0..stream::MAX_STREAM_LINES {
+            let response = self.gateway.dispatch(RequestEnvelope {
+                api_version: API_VERSION.to_string(),
+                operation: "system.get_job".to_string(),
+                context: context.clone(),
+                input: serde_json::json!({ "job_id": job_id }),
+            });
+            let payload = serde_json::to_value(&response).unwrap_or(Value::Null);
+            let stage = response
+                .data
+                .as_ref()
+                .and_then(|data| data.get("stage"))
+                .and_then(Value::as_str)
+                .unwrap_or("unknown")
+                .to_string();
+            let terminal =
+                stream::is_terminal(&stage) || matches!(response.status, ResponseStatus::Error);
+            snapshots.push((stage, payload));
+            if terminal {
+                break;
+            }
+        }
+        HttpResponse::ndjson(stream::render_stream(
+            job_id,
+            &snapshots,
+            stream::MAX_STREAM_LINES,
+        ))
+    }
+
+    /// The request context a context-free route builds from headers.
+    fn context_from_headers(&self, request: &HttpRequest, id: &str) -> Option<RequestContext> {
+        let tenant_id = request.header(TENANT_HEADER)?;
+        let project_id = request.header(PROJECT_HEADER)?;
+        let principal_id = request.header(PRINCIPAL_HEADER).unwrap_or("anonymous");
+        let scopes: Vec<String> = request
+            .header(SCOPES_HEADER)
+            .map(|value| {
+                value
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|scope| !scope.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        Some(RequestContext {
+            request_id: format!("http-{id}"),
+            trace_id: request
+                .header(TRACE_HEADER)
+                .unwrap_or("trace-http")
+                .to_string(),
+            scope: ScopeRef {
+                tenant_id: tenant_id.to_string(),
+                project_id: project_id.to_string(),
+                repo_id: None,
+                workspace_id: None,
+                agent_id: None,
+                session_id: None,
+            },
+            principal_id: principal_id.to_string(),
+            scopes,
+            deadline_at: None,
+            consistency: Consistency::Eventual,
+            required_generation: None,
+            snapshot_id: None,
+            idempotency_key: None,
+            expected_etag: None,
+            delegation_token: None,
+        })
     }
 
     fn render(response: ukma_contracts::ResponseEnvelope<Value>) -> HttpResponse {

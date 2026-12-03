@@ -14,9 +14,17 @@ path = "src/lib.rs"
 name = "ukma-server"
 path = "src/main.rs"
 
+[features]
+# TLS termination via rustls (M9-S17). Off by default: a deployment behind a
+# terminating proxy does not need it, and a self-signed default would be worse
+# than no TLS at all.
+tls = ["dep:rustls", "dep:rustls-pemfile"]
+
 [dependencies]
 serde_json = "1"
 ukma-contracts = { path = "../../crates/ukma-contracts" }
 ukma-composition = { path = "../../crates/ukma-composition" }
 ukma-worker = { path = "../../crates/ukma-worker" }
 ukma-mcp = { path = "../../crates/ukma-mcp", features = ["profiles"] }
+rustls = { version = "0.23", optional = true, default-features = false, features = ["std", "ring"] }
+rustls-pemfile = { version = "2", optional = true }

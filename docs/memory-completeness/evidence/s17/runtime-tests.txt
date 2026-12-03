@@ -1,0 +1,23 @@
+﻿cargo :    Compiling ukma-server v0.1.0 (F:\memory\UKMA\apps\ukma-server)
+位於 線路:2 字元:112
++ ... s17 | Out-Null; cargo test -p ukma-server --test runtime 2>&1 | Out-F ...
++                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling uk...ps\ukma-server):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 33.14s
+     Running tests\runtime.rs (target\debug\deps\runtime-8cf3ffae3dc815b5.exe)
+
+running 9 tests
+test keep_alive_is_bounded_and_a_client_close_wins ... ok
+test a_full_queue_refuses_and_hands_the_item_back ... ok
+test a_bounded_pool_serves_everything_queued_and_then_stops ... ok
+test a_principal_over_its_budget_gets_rate_limited ... ok
+test an_oversized_body_is_a_413_and_costs_no_token ... ok
+test a_job_stream_is_ndjson_and_terminates ... ok
+test the_stream_route_answers_over_a_real_socket ... ok
+test a_shutdown_drains_the_queue_instead_of_dropping_it ... ok
+test the_limiter_stays_bounded_under_distinct_principals ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+

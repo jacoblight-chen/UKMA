@@ -4958,6 +4958,27 @@
       "version": "0.23.46"
     },
     {
+      "bom-ref": "rustls-pemfile@2.2.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0 OR ISC OR MIT"
+          }
+        }
+      ],
+      "name": "rustls-pemfile",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/rustls-pemfile@2.2.0",
+      "scope": "required",
+      "type": "library",
+      "version": "2.2.0"
+    },
+    {
       "bom-ref": "rustls-pki-types@1.15.1",
       "licenses": [
         {

@@ -6,16 +6,29 @@
 //! - `ukma-server --health` — print the health payload
 //! - `ukma-server --operations` — print the exposed operation ids
 //!
-//! The runtime is Rust with no async runtime dependency: one thread, one request
-//! per connection, `Connection: close`.
+//! The runtime is Rust with no async runtime dependency: a fixed pool of worker
+//! threads over a bounded connection queue, keep-alive between requests, a read
+//! timeout per request, and a graceful shutdown that answers the request in flight
+//! before the process exits (M9-S17).
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use ukma_server::{HttpRequest, Server};
+use ukma_server::pool::{ConnectionState, Pool, PoolConfig};
+use ukma_server::ratelimit::RateLimiter;
+use ukma_server::{HttpRequest, HttpResponse, Server};
 
 const DEFAULT_ADDR: &str = "127.0.0.1:8080";
+
+/// How long one request may take to arrive before the connection is dropped.
+///
+/// A socket that is open and silent is the cheapest way to exhaust a bounded
+/// pool, so the read timeout is the limit on how long that is worth.
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -23,6 +36,10 @@ fn main() {
     let mut addr = DEFAULT_ADDR.to_string();
     let mut cwd: Option<String> = None;
     let mut worker = false;
+    let mut pool = PoolConfig::default();
+    let mut rate_limit: Option<u32> = None;
+    let mut tls_cert: Option<String> = None;
+    let mut tls_key: Option<String> = None;
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
@@ -32,25 +49,43 @@ fn main() {
             "serve" => mode = "serve".into(),
             "--addr" => {
                 index += 1;
-                match args.get(index) {
-                    Some(value) => addr = value.clone(),
-                    None => {
-                        eprintln!("ukma-server: --addr needs a value");
-                        std::process::exit(2);
-                    }
-                }
+                addr = required(&args, index, "--addr");
             }
             "--index-cwd" => {
                 index += 1;
-                match args.get(index) {
-                    Some(value) => cwd = Some(value.clone()),
-                    None => {
-                        eprintln!("ukma-server: --index-cwd needs a value");
-                        std::process::exit(2);
-                    }
-                }
+                cwd = Some(required(&args, index, "--index-cwd"));
             }
             "--worker" => worker = true,
+            "--http-workers" => {
+                index += 1;
+                pool.workers = positive(&args, index, "--http-workers");
+            }
+            "--queue-capacity" => {
+                index += 1;
+                pool.queue_capacity = positive(&args, index, "--queue-capacity");
+            }
+            "--max-requests-per-connection" => {
+                index += 1;
+                pool.max_requests_per_connection =
+                    positive(&args, index, "--max-requests-per-connection") as u32;
+            }
+            "--idle-timeout" => {
+                index += 1;
+                pool.idle_timeout =
+                    Duration::from_secs(positive(&args, index, "--idle-timeout") as u64);
+            }
+            "--rate-limit" => {
+                index += 1;
+                rate_limit = Some(positive(&args, index, "--rate-limit") as u32);
+            }
+            "--tls-cert" => {
+                index += 1;
+                tls_cert = Some(required(&args, index, "--tls-cert"));
+            }
+            "--tls-key" => {
+                index += 1;
+                tls_key = Some(required(&args, index, "--tls-key"));
+            }
             "--help" | "-h" => mode = "help".into(),
             unknown => {
                 eprintln!("ukma-server: unknown argument `{unknown}`; try --help");
@@ -60,7 +95,7 @@ fn main() {
         index += 1;
     }
 
-    let server = match cwd {
+    let mut server = match cwd {
         Some(path) => match ukma_mcp::gateway_with_indexed_cwd(std::path::Path::new(&path)) {
             Ok((gateway, index)) => {
                 // Diagnostics go to stderr so they never mix into the HTTP
@@ -69,7 +104,7 @@ fn main() {
                     "ukma-server: indexed {} files at revision {}",
                     index.files, index.commit_sha
                 );
-                ukma_server::Server::new(gateway)
+                Server::new(gateway)
             }
             Err(error) => {
                 eprintln!("ukma-server: {error}");
@@ -78,6 +113,13 @@ fn main() {
         },
         None => Server::in_memory(),
     };
+    server = server.with_pool_config(pool);
+    if let Some(capacity) = rate_limit {
+        // One refill per second: a burst, then a steady trickle. A deployment
+        // behind a proxy that already limits passes nothing here.
+        server = server.with_rate_limiter(RateLimiter::new(capacity, 1.0));
+    }
+
     match mode.as_str() {
         "manifest" => println!("{}", server.manifest()),
         "health" => println!("{}", ukma_mcp::rest::health_json()),
@@ -91,7 +133,33 @@ fn main() {
             if worker {
                 start_worker();
             }
-            serve(&server, &addr)
+            serve(
+                Arc::new(server),
+                &addr,
+                tls_cert.as_deref(),
+                tls_key.as_deref(),
+            )
+        }
+    }
+}
+
+fn required(args: &[String], index: usize, flag: &str) -> String {
+    match args.get(index) {
+        Some(value) => value.clone(),
+        None => {
+            eprintln!("ukma-server: {flag} needs a value");
+            std::process::exit(2);
+        }
+    }
+}
+
+fn positive(args: &[String], index: usize, flag: &str) -> usize {
+    let value = required(args, index, flag);
+    match value.parse::<usize>() {
+        Ok(parsed) if parsed > 0 => parsed,
+        _ => {
+            eprintln!("ukma-server: {flag} `{value}` is not a positive number");
+            std::process::exit(2);
         }
     }
 }
@@ -100,8 +168,8 @@ fn main() {
 ///
 /// The server is an always-on process, so it is the natural host for the queue:
 /// the worker thread drains the durable queue of the configured profile. A
-/// misconfigured profile is reported and the listener keeps serving ? the API
-/// does not depend on the worker.
+/// misconfigured profile is reported and the listener keeps serving — the API does
+/// not depend on the worker.
 fn start_worker() {
     let spawned = std::thread::Builder::new()
         .name("ukma-worker".to_string())
@@ -181,14 +249,22 @@ fn usage() {
     println!("ukma-server — UKMA HTTP surface (spec 1.2.3)");
     println!();
     println!("  ukma-server [serve] [--addr 127.0.0.1:8080]  serve the API");
-    println!("  ukma-server [serve] --index-cwd <path>     index the working directory");
-    println!("  ukma-server [serve] --worker               also drain the maintenance queue");
+    println!("  ukma-server [serve] --index-cwd <path>       index the working directory");
+    println!("  ukma-server [serve] --worker                 also drain the maintenance queue");
     println!("  ukma-server --manifest                       print tool-manifest.json");
     println!("  ukma-server --health                         print the health payload");
     println!("  ukma-server --operations                     print operation ids");
+    println!();
+    println!("runtime:");
+    println!("  --http-workers <n>                    worker threads (default 8)");
+    println!("  --queue-capacity <n>                  connections that may wait (default 256)");
+    println!("  --max-requests-per-connection <n>     keep-alive budget (default 32)");
+    println!("  --idle-timeout <seconds>              keep-alive idle limit (default 15)");
+    println!("  --rate-limit <burst>                  per-principal burst budget; 1/s refill");
+    println!("  --tls-cert <pem> --tls-key <pem>      terminate TLS (needs the `tls` feature)");
 }
 
-fn serve(server: &Server, addr: &str) {
+fn serve(server: Arc<Server>, addr: &str, cert: Option<&str>, key: Option<&str>) {
     let listener = match TcpListener::bind(addr) {
         Ok(listener) => listener,
         Err(error) => {
@@ -199,27 +275,169 @@ fn serve(server: &Server, addr: &str) {
     if let Ok(local) = listener.local_addr() {
         println!("ukma-server listening on http://{local}");
     }
+
+    // TLS configuration is resolved once, before the first connection: a
+    // misconfigured certificate is a startup error, not a per-request one.
+    let tls: Option<Arc<Tls>> = match (cert, key) {
+        (Some(cert), Some(key)) => Some(Arc::new(load_tls(cert, key))),
+        _ => None,
+    };
+
+    let pool: Pool<TcpStream> = Pool::new(server.pool_config());
+    let config = pool.config();
+    eprintln!(
+        "ukma-server: {} workers, queue {}, keep-alive {} requests, idle {:?}",
+        config.workers,
+        config.queue_capacity,
+        config.max_requests_per_connection,
+        config.idle_timeout
+    );
+
+    // The workers are the concurrency: the accept loop never serves a request
+    // itself, so a slow connection delays at most the workers it occupies.
+    let handles = {
+        let server = Arc::clone(&server);
+        let tls = tls.clone();
+        pool.spawn(move |stream| {
+            if let Err(error) = serve_connection(&server, stream, tls.as_deref()) {
+                eprintln!("ukma-server: connection error: {error}");
+            }
+        })
+    };
+
+    let queue = pool.queue();
+    let shutdown = pool.shutdown();
+    let refused = AtomicUsize::new(0);
     for stream in listener.incoming() {
+        if shutdown.requested() {
+            break;
+        }
         match stream {
             Ok(stream) => {
-                if let Err(error) = handle_connection(server, stream) {
-                    eprintln!("ukma-server: connection error: {error}");
+                // A read timeout per request: a socket that is open and silent is
+                // the cheapest way to hold a worker, so it is bounded.
+                let _ = stream.set_read_timeout(Some(config.idle_timeout));
+                let _ = stream.set_write_timeout(Some(REQUEST_TIMEOUT));
+                if let Err((stream, ukma_server::pool::EnqueueError::Full)) =
+                    queue.enqueue(stream, config.queue_capacity)
+                {
+                    refused.fetch_add(1, Ordering::SeqCst);
+                    let _ = refuse(stream);
                 }
             }
             Err(error) => eprintln!("ukma-server: accept error: {error}"),
         }
     }
+    pool.shutdown_and_join(handles);
+    eprintln!(
+        "ukma-server: shut down after {} connections served and {} refusals",
+        queue.served(),
+        refused.load(Ordering::SeqCst)
+    );
 }
 
-fn handle_connection(server: &Server, stream: TcpStream) -> std::io::Result<()> {
-    let mut reader = BufReader::new(stream.try_clone()?);
+/// Answer a connection we cannot serve, so the client learns immediately.
+fn refuse(stream: TcpStream) -> std::io::Result<()> {
+    let body =
+        "{\"error\":{\"code\":\"STORAGE_UNAVAILABLE\",\"safe_message\":\"server is at capacity\"}}";
+    let response = HttpResponse {
+        status: 503,
+        content_type: "application/json",
+        body: body.to_string(),
+        headers: Vec::new(),
+    };
+    let mut stream = stream;
+    write_response(&mut stream, &response, "close")
+}
+
+/// A TLS configuration, or a startup failure.
+#[derive(Clone)]
+enum Tls {
+    /// rustls server configuration.
+    #[cfg(feature = "tls")]
+    Rustls(Arc<rustls::ServerConfig>),
+    /// The feature is off, so TLS cannot be configured.
+    #[allow(dead_code)]
+    Unsupported,
+}
+
+#[cfg(feature = "tls")]
+fn load_tls(cert: &str, key: &str) -> Tls {
+    match ukma_server::tls::config_from_pem(std::path::Path::new(cert), std::path::Path::new(key)) {
+        Ok(config) => Tls::Rustls(config),
+        Err(error) => {
+            eprintln!("ukma-server: {error}");
+            std::process::exit(2);
+        }
+    }
+}
+
+#[cfg(not(feature = "tls"))]
+fn load_tls(_cert: &str, _key: &str) -> Tls {
+    eprintln!("ukma-server: --tls-cert/--tls-key need a build with the `tls` feature");
+    std::process::exit(2);
+}
+
+fn serve_connection(server: &Server, stream: TcpStream, tls: Option<&Tls>) -> std::io::Result<()> {
+    #[cfg(feature = "tls")]
+    if let Some(Tls::Rustls(config)) = tls {
+        let connection = rustls::ServerConnection::new(Arc::clone(config))
+            .map_err(|error| std::io::Error::other(error.to_string()))?;
+        let mut stream = rustls::StreamOwned::new(connection, stream);
+        return serve_on(server, &mut stream);
+    }
+    #[cfg(not(feature = "tls"))]
+    let _ = tls;
+
+    let mut stream = stream;
+    serve_on(server, &mut stream)
+}
+
+/// Serve requests on one connection, honouring keep-alive.
+fn serve_on<R>(server: &Server, stream: &mut R) -> std::io::Result<()>
+where
+    R: Read + Write,
+{
+    let mut state = ConnectionState::new(server.pool_config());
+    let started = Instant::now();
+    while state.reusable() {
+        let Some((method, path, headers, body)) = read_request(stream)? else {
+            return Ok(());
+        };
+        let wants_close = ukma_server::pool::wants_close(&headers);
+        let mut request = HttpRequest::new(&method, &path, &body);
+        request.headers = headers;
+        let response = server.handle(request);
+        write_response(stream, &response, state.header())?;
+        state.record_request(wants_close, false);
+        if started.elapsed() > REQUEST_TIMEOUT * 64 {
+            // A connection that has been open for hours is not wrong, but bounding
+            // it keeps a proxy's sticky socket from pinning a slot forever.
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// A request as read off the wire: method, path, headers, body.
+type WireRequest = (String, String, BTreeMap<String, String>, String);
+
+/// Read one request, or `None` when the peer closed.
+fn read_request<R>(stream: &mut R) -> std::io::Result<Option<WireRequest>>
+where
+    R: Read,
+{
+    let mut reader = BufReader::new(stream);
     let mut request_line = String::new();
     if reader.read_line(&mut request_line)? == 0 {
-        return Ok(());
+        return Ok(None);
     }
     let mut parts = request_line.split_whitespace();
     let method = parts.next().unwrap_or_default().to_string();
     let path = parts.next().unwrap_or_default().to_string();
+    if method.is_empty() || path.is_empty() {
+        return Ok(None);
+    }
 
     let mut headers = BTreeMap::new();
     loop {
@@ -243,13 +461,40 @@ fn handle_connection(server: &Server, stream: TcpStream) -> std::io::Result<()> 
     if length > 0 {
         reader.read_exact(&mut body)?;
     }
+    Ok(Some((
+        method,
+        path,
+        headers,
+        String::from_utf8_lossy(&body).to_string(),
+    )))
+}
 
-    let mut request = HttpRequest::new(&method, &path, &String::from_utf8_lossy(&body));
-    request.headers = headers;
-    let response = server.handle(request);
+fn write_response<R>(
+    stream: &mut R,
+    response: &HttpResponse,
+    connection: &str,
+) -> std::io::Result<()>
+where
+    R: Write,
+{
+    let mut head = format!(
+        "HTTP/1.1 {} {}\r\ncontent-type: {}\r\ncontent-length: {}\r\nconnection: {connection}\r\n",
+        response.status,
+        reason(response.status),
+        response.content_type,
+        response.body.len()
+    );
+    for (name, value) in &response.headers {
+        head.push_str(&format!("{name}: {value}\r\n"));
+    }
+    head.push_str("\r\n");
+    stream.write_all(head.as_bytes())?;
+    stream.write_all(response.body.as_bytes())?;
+    stream.flush()
+}
 
-    let mut stream = stream;
-    let reason = match response.status {
+fn reason(status: u16) -> &'static str {
+    match status {
         200 => "OK",
         400 => "Bad Request",
         401 => "Unauthorized",
@@ -260,18 +505,10 @@ fn handle_connection(server: &Server, stream: TcpStream) -> std::io::Result<()> 
         410 => "Gone",
         413 => "Payload Too Large",
         422 => "Unprocessable Content",
+        429 => "Too Many Requests",
         500 => "Internal Server Error",
         503 => "Service Unavailable",
         504 => "Gateway Timeout",
         _ => "Unknown",
-    };
-    write!(
-        stream,
-        "HTTP/1.1 {} {reason}\r\ncontent-type: {}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
-        response.status,
-        response.content_type,
-        response.body.len(),
-        response.body
-    )?;
-    stream.flush()
+    }
 }

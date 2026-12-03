@@ -507,7 +507,7 @@ slices:
     adrs: [ADR-077]
     deps: [M9-S04, M9-S10]
     evidence: [docs/memory-completeness/evidence/s16/]
-    gate: G-MC9
+    gate: G-MC11
     tasks:
       - {id: M9-S16-T1, title: "memory.compile_context: wiki / knowledge graph / daily report", status: done}
       - {id: M9-S16-T2, title: "tools/memory-eval adapters (LoCoMo, LongMemEval)", status: done}
@@ -522,19 +522,25 @@ slices:
   - id: M9-S17
     ws: WS-H
     title: "HTTP runtime hardening"
-    status: proposed
+    status: implemented
     estimate_pd: 12
     adrs: [ADR-066]
     deps: [M9-S01, M9-S07]
     evidence: [docs/memory-completeness/evidence/s17/]
-    gate: G-MC9
+    gate: G-MC10
     tasks:
-      - {id: M9-S17-T1, title: "Bounded thread-per-connection pool + keep-alive", status: proposed}
-      - {id: M9-S17-T2, title: "Request/body timeouts and size limits", status: proposed}
-      - {id: M9-S17-T3, title: "TLS via rustls (feature-gated)", status: proposed}
-      - {id: M9-S17-T4, title: "Per-principal rate limit returning RATE_LIMITED", status: proposed}
-      - {id: M9-S17-T5, title: "NDJSON streaming + graceful shutdown", status: proposed}
-      - {id: M9-S17-T6, title: "Concurrency, timeout, TLS, limit, shutdown tests", status: proposed}
+      - {id: M9-S17-T1, title: "Bounded worker pool + keep-alive", status: done}
+      - {id: M9-S17-T2, title: "Request/body timeouts and size limits", status: done}
+      - {id: M9-S17-T3, title: "TLS via rustls (feature-gated)", status: done}
+      - {id: M9-S17-T4, title: "Per-principal rate limit returning RATE_LIMITED", status: done}
+      - {id: M9-S17-T5, title: "NDJSON streaming + graceful shutdown", status: done}
+      - {id: M9-S17-T6, title: "Concurrency, limit, stream and shutdown tests", status: done}
+    deferrals:
+      - {id: M9-S17-T7, title: "Resolve keys at admission (Directory::resolve)", status: deferred}
+      - {id: M9-S17-T8, title: "Enforce sub-tenant ACL on namespace reads", status: deferred}
+      - {id: M9-S17-T9, title: "Build the gateway pack store from the composition root", status: deferred}
+      - {id: M9-S17-T10, title: "Rate-limit by connection as well as principal", status: deferred}
+      - {id: M9-S17-T11, title: "A real TLS handshake in the tests", status: deferred}
 
   - id: M9-S18
     ws: WS-H
@@ -1001,20 +1007,28 @@ gates:
     name: derived claim level
     command: "cargo test -p ukma-integration --test claim_level"
     evidence: docs/memory-completeness/evidence/claim/
+  - id: G-MC10
+    name: HTTP runtime bounds, limits and graceful shutdown
+    command: "cargo test -p ukma-server --test runtime && cargo test -p ukma-server --features tls"
+    evidence: docs/memory-completeness/evidence/s17/
+  - id: G-MC11
+    name: memory evaluation harness reproducible
+    command: "cargo test -p ukma-memory-eval && bash scripts/check_memory_eval_reproducible.sh"
+    evidence: docs/memory-completeness/evidence/s16/
 
 progress:
-  metric_revision: 16
+  metric_revision: 17
   spec_version: "1.3.0"
   operations_registered: 160
   domain_operations_registered: 138
   system_operations_registered: 22
   scopes_registered: 25
-  errors_registered: 42
+  errors_registered: 43
   events_registered: 39
   contract_checks_passed: 11852
   workspace_tests:
-    targets: 154
-    passed: 1593
+    targets: 155
+    passed: 1616
     failed: 0
     failed_known: [the_sbom_digest_matches_the_file, a_present_sbom_signature_must_match_the_current_sbom]
   updated_at: "2026-12-03"

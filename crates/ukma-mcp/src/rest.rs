@@ -11,6 +11,11 @@ pub const API_PREFIX: &str = "/api/v1";
 pub const HEALTH_PATH: &str = "/api/v1/health";
 /// Job status route prefix.
 pub const JOB_PATH_PREFIX: &str = "/api/v1/jobs/";
+/// Job progress stream route suffix (M9-S17): `GET /api/v1/jobs/{id}/stream`.
+///
+/// NDJSON rather than a single body, so a caller can watch a long job without
+/// holding a request open on a snapshot that will be stale by the time it lands.
+pub const JOB_STREAM_SUFFIX: &str = "/stream";
 /// Prometheus scrape route (ADR-072). Deliberately outside `/api/v1`: it is an
 /// operator surface, not a registered operation.
 pub const METRICS_PATH: &str = "/metrics";
@@ -32,6 +37,11 @@ pub enum Route {
     Metrics,
     /// `GET /api/v1/jobs/{id}`.
     JobStatus {
+        /// Job id from the path.
+        job_id: String,
+    },
+    /// `GET /api/v1/jobs/{id}/stream` ? one JSON object per line (M9-S17).
+    JobStream {
         /// Job id from the path.
         job_id: String,
     },
@@ -74,11 +84,23 @@ pub fn resolve(method: &str, path: &str) -> Route {
             Route::MethodNotAllowed { allowed: "GET" }
         };
     }
-    if let Some(job_id) = path_only.strip_prefix(JOB_PATH_PREFIX) {
-        if !job_id.is_empty() && !job_id.contains('/') {
+    if let Some(rest) = path_only.strip_prefix(JOB_PATH_PREFIX) {
+        if let Some(job_id) = rest.strip_suffix(JOB_STREAM_SUFFIX) {
+            if !job_id.is_empty() && !job_id.contains('/') {
+                return if method == "GET" {
+                    Route::JobStream {
+                        job_id: job_id.to_string(),
+                    }
+                } else {
+                    Route::MethodNotAllowed { allowed: "GET" }
+                };
+            }
+            return Route::NotFound;
+        }
+        if !rest.is_empty() && !rest.contains('/') {
             return if method == "GET" {
                 Route::JobStatus {
-                    job_id: job_id.to_string(),
+                    job_id: rest.to_string(),
                 }
             } else {
                 Route::MethodNotAllowed { allowed: "GET" }
@@ -188,6 +210,18 @@ mod tests {
             Route::MethodNotAllowed { allowed: "POST" }
         );
         assert_eq!(resolve("GET", "/api/v1/jobs/"), Route::NotFound);
+        assert_eq!(
+            resolve("GET", "/api/v1/jobs/job-1/stream"),
+            Route::JobStream {
+                job_id: "job-1".to_string()
+            }
+        );
+        assert_eq!(
+            resolve("POST", "/api/v1/jobs/job-1/stream"),
+            Route::MethodNotAllowed { allowed: "GET" }
+        );
+        // A stream request for a missing id is a 404, not a status read.
+        assert_eq!(resolve("GET", "/api/v1/jobs//stream"), Route::NotFound);
         assert!(route_of("GET /health").is_none());
         assert!(route_of("POST /api/v1/x extra").is_none());
         // Query strings are ignored.

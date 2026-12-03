@@ -32,8 +32,56 @@ jobs:
         run: cargo test --workspace --all-targets --no-fail-fast
       - name: contract-check
         run: cargo run -p ukma-contract-check
+      - name: memory-eval tests
+        run: cargo test -p ukma-memory-eval
       - name: wire-schema
         run: cargo run -p ukma-wire-schema -- --check
+
+  runtime:
+    name: G-MC10 HTTP runtime (M9-S17)
+    runs-on: ubuntu-latest
+    needs: baseline
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: runtime tests
+        run: cargo test -p ukma-server --test runtime
+      - name: tls build and tests
+        # The `tls` feature is off by default, so without this job it would only
+        # be compiled by whoever happened to enable it.
+        run: cargo test -p ukma-server --features tls
+      - name: tls clippy
+        run: cargo clippy -p ukma-server --all-targets --features tls -- -D warnings
+
+  memory-eval:
+    name: G-MC11 memory evaluation (M9-S16)
+    runs-on: ubuntu-latest
+    needs: baseline
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: harness tests
+        run: cargo test -p ukma-memory-eval
+      - name: reported metrics are reproducible
+        run: |
+          cargo run -q -p ukma-memory-eval -- --format locomo --input benchmark/locomo/sample.json > /tmp/a.json
+          cargo run -q -p ukma-memory-eval -- --format locomo --input benchmark/locomo/sample.json > /tmp/b.json
+          diff /tmp/a.json /tmp/b.json
+          cargo run -q -p ukma-memory-eval -- --format longmemeval --input benchmark/longmemeval/sample.json > /tmp/c.json
+          cargo run -q -p ukma-memory-eval -- --format longmemeval --input benchmark/longmemeval/sample.json > /tmp/d.json
+          diff /tmp/c.json /tmp/d.json
+          python - <<'PY'
+          import json
+          for path in ("/tmp/a.json", "/tmp/c.json"):
+              report = json.load(open(path))
+              assert report["disclosure"]["reader"] == "none (retrieval-only)", path
+              assert report["aggregate"]["samples"] > 0, path
+          print("eval reports disclose retrieval-only")
+          PY
 
   phase9:
     name: Phase 9 slice gates

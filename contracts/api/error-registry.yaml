@@ -172,6 +172,10 @@ error_codes:
   retryable: true
   category: runtime
   description: Operation deadline exceeded.
+- code: RATE_LIMITED
+  retryable: true
+  category: runtime
+  description: Caller exceeded its per-principal request budget; retry after the stated interval.
 - code: INTERNAL
   retryable: true
   category: runtime
