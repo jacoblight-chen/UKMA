@@ -1,0 +1,16 @@
+﻿UKMA v1.2.3 contract-closure check
+------------------------------------------------------------
+DOC-02       PASS  ok=1094  failed=0
+SCHEMA-02    PASS  ok=548   failed=0
+DOC-01       PASS  ok=7     failed=0
+DOC-03       PASS  ok=2880  failed=0
+SCHEMA-01    PASS  ok=3814  failed=0
+SCHEMA-03    PASS  ok=1313  failed=0
+FIXTURES     PASS  ok=1070  failed=0
+DRIFT        PASS  ok=1123  failed=0
+DOC-04       PASS  ok=3     failed=0
+------------------------------------------------------------
+checks passed: 11852
+checks failed: 0
+
+All contract-closure checks passed.

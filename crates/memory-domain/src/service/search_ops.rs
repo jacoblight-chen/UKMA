@@ -1,0 +1,1139 @@
+//! Search, retrieve, update and the fact/conflict operations (MAPI-01..09).
+//!
+//! Split out of `service/mod.rs`. A child module may read its parent's
+//! private names, so nothing here is more public than it was before.
+
+use super::governance::ROOT_PURGE_AFTER_DAYS;
+use super::*;
+
+impl MemoryService {
+    // -- MAPI-01 -------------------------------------------------------------
+
+    /// `memory.open_agent_scope` — open a sub-agent scope with attenuated rights.
+    pub fn open_agent_scope(
+        &self,
+        ctx: &RequestContext,
+        request: &OpenAgentScope,
+    ) -> Result<AgentScopeView> {
+        self.authorizer.require_scope(ctx, SCOPE_DELEGATE)?;
+        let grant = &request.grant;
+        if let Some(session_id) = &ctx.scope.session_id {
+            if session_id != &grant.session_id {
+                return Err(MemoryError::CrossScopeDenied {
+                    requested: grant.session_id.clone(),
+                    actual: session_id.clone(),
+                });
+            }
+        }
+        let mut parent = self.delegation.authority(ctx);
+        let mut state = self.lock();
+        parent.depth = self.depth_of(&state, ctx);
+        let expires_at = scope::validate_grant(&parent, grant)?;
+        scope::check_concurrency(
+            state
+                .scopes
+                .values()
+                .filter(|record| {
+                    !record.closed
+                        && record.parent.tenant_id == parent.tenant_id
+                        && !record.status.is_terminal()
+                })
+                .count(),
+        )?;
+        let budget = self.budget_for(&state, grant.depth)?;
+        if grant.max_context_tokens > budget.agent_budget {
+            return Err(MemoryError::ContextBudgetExceeded {
+                requested: grant.max_context_tokens,
+                remaining: budget.agent_budget,
+            });
+        }
+        let scope_id = scope::scope_key(&parent.tenant_id, &grant.child_agent_id, &grant.task_id);
+        if state.scopes.contains_key(&scope_id) {
+            return Err(MemoryError::StateConflict {
+                resource: scope_id,
+                state: "already_open".to_string(),
+                operation: "open_agent_scope".to_string(),
+            });
+        }
+        state.scopes.insert(
+            scope_id.clone(),
+            ScopeRecord {
+                grant: grant.clone(),
+                parent: parent.clone(),
+                status: AgentStatus::Starting,
+                opened_at: self.now(),
+                closed: false,
+                evidence_refs: Vec::new(),
+            },
+        );
+        let key = format!("{}:{}", parent.tenant_id, parent.agent_instance_id);
+        if let Some(turn) = state.turns.get_mut(&key) {
+            turn.running_children += 1;
+        } else {
+            state.turns.insert(
+                key,
+                TurnState {
+                    turn: 0,
+                    automatic_in_turn: 0,
+                    running_children: 1,
+                },
+            );
+        }
+        Ok(AgentScopeView {
+            scope_id,
+            expires_at: format_rfc3339(expires_at),
+        })
+    }
+
+    /// Drive the lifecycle of an open scope (runtime seam, §26.4).
+    pub fn transition_scope(
+        &self,
+        ctx: &RequestContext,
+        scope_id: &str,
+        next: AgentStatus,
+    ) -> Result<AgentStatus> {
+        self.authorizer.require_scope(ctx, SCOPE_DELEGATE)?;
+        let mut state = self.lock();
+        let record = state
+            .scopes
+            .get_mut(scope_id)
+            .ok_or_else(|| MemoryError::NotFound {
+                resource: format!("scope {scope_id}"),
+            })?;
+        if record.parent.tenant_id != ctx.scope.tenant_id {
+            return Err(MemoryError::CrossScopeDenied {
+                requested: scope_id.to_string(),
+                actual: format!("tenant:{}", ctx.scope.tenant_id),
+            });
+        }
+        record.status = scope::transition_status(record.status, next)?;
+        Ok(record.status)
+    }
+
+    // -- MAPI-02 -------------------------------------------------------------
+
+    /// `memory.close_agent_scope` — seal a child scope and hand over a folded result.
+    pub fn close_agent_scope(
+        &self,
+        ctx: &RequestContext,
+        request: &CloseAgentScope,
+    ) -> Result<CloseScopeResult> {
+        self.authorizer.require_scope(ctx, SCOPE_DELEGATE)?;
+        if request.reason.trim().is_empty() {
+            return Err(MemoryError::InvalidArgument {
+                field: "reason".to_string(),
+                reason: "must be non-empty".to_string(),
+            });
+        }
+        let (grant, already_closed, status) = {
+            let state = self.lock();
+            let record =
+                state
+                    .scopes
+                    .get(&request.scope_id)
+                    .ok_or_else(|| MemoryError::NotFound {
+                        resource: format!("scope {}", request.scope_id),
+                    })?;
+            if record.parent.tenant_id != ctx.scope.tenant_id
+                || ctx.scope.agent_id.as_deref() != Some(record.grant.parent_agent_id.as_str())
+            {
+                return Err(MemoryError::CrossScopeDenied {
+                    requested: request.scope_id.clone(),
+                    actual: format!("tenant:{}", ctx.scope.tenant_id),
+                });
+            }
+            (record.grant.clone(), record.closed, record.status)
+        };
+        if already_closed {
+            return Ok(CloseScopeResult {
+                closed: false,
+                folded_result: None,
+                status,
+                evidence_refs: Vec::new(),
+            });
+        }
+
+        let mut evidence_refs: Vec<String> = Vec::new();
+        let folded_result = if request.fold_on_close {
+            let refs: Vec<Ref> = {
+                let state = self.lock();
+                state
+                    .items
+                    .values()
+                    .filter(|item| {
+                        !item.tombstoned
+                            && item.scope.agent_id.as_deref() == Some(grant.child_agent_id.as_str())
+                            && item.scope.session_id.as_deref() == Some(grant.session_id.as_str())
+                    })
+                    .map(|item| item.reference())
+                    .collect()
+            };
+            if refs.is_empty() {
+                None
+            } else {
+                let source_refs: Vec<String> =
+                    refs.iter().map(|reference| reference.id.clone()).collect();
+                let fold_input = FoldInput {
+                    episode_refs: refs,
+                    policy_id: "close-scope".to_string(),
+                    max_tokens: grant.max_context_tokens,
+                    target_agent_id: grant.parent_agent_id.clone(),
+                };
+                let sources: Vec<MemoryItem> = {
+                    let state = self.lock();
+                    fold_input
+                        .episode_refs
+                        .iter()
+                        .filter_map(|reference| state.items.get(&reference.id).cloned())
+                        .collect()
+                };
+                let result = MemoryService::fold_sources(&sources, &fold_input, None)?;
+                evidence_refs = result.protected_evidence_refs.clone();
+                let _ = source_refs;
+                Some(result)
+            }
+        } else {
+            None
+        };
+
+        let mut state = self.lock();
+        let record =
+            state
+                .scopes
+                .get_mut(&request.scope_id)
+                .ok_or_else(|| MemoryError::NotFound {
+                    resource: format!("scope {}", request.scope_id),
+                })?;
+        let terminal = if record.status.is_terminal() {
+            record.status
+        } else {
+            let running = if record.status == AgentStatus::Starting {
+                scope::transition_status(record.status, AgentStatus::Running)?
+            } else {
+                record.status
+            };
+            scope::transition_status(running, AgentStatus::Partial)?
+        };
+        record.status = scope::transition_status(terminal, AgentStatus::Folding)?;
+        record.status = scope::transition_status(AgentStatus::Folding, AgentStatus::Sealed)?;
+        record.closed = true;
+        record.evidence_refs = evidence_refs.clone();
+        let status = record.status;
+        let key = format!(
+            "{}:{}",
+            record.parent.tenant_id, record.grant.parent_agent_id
+        );
+        if let Some(turn) = state.turns.get_mut(&key) {
+            turn.running_children = turn.running_children.saturating_sub(1);
+        }
+        Ok(CloseScopeResult {
+            closed: true,
+            folded_result,
+            status,
+            evidence_refs,
+        })
+    }
+
+    // -- MAPI-03 -------------------------------------------------------------
+
+    /// `memory.put_working_block` — write a working-memory block inside the budget.
+    pub fn put_working_block(
+        &self,
+        ctx: &RequestContext,
+        request: &PutWorkingBlock,
+    ) -> Result<Ref> {
+        self.authorizer.require_scope(ctx, SCOPE_WRITE)?;
+        let input = &request.input;
+        if input.session_id.trim().is_empty() || input.agent_id.trim().is_empty() {
+            return Err(MemoryError::InvalidArgument {
+                field: "input.session_id".to_string(),
+                reason: "session and agent ids must be non-empty".to_string(),
+            });
+        }
+        if input.content.trim().is_empty() {
+            return Err(MemoryError::InvalidArgument {
+                field: "input.content".to_string(),
+                reason: "must be non-empty".to_string(),
+            });
+        }
+        if input.language.trim().is_empty() {
+            return Err(MemoryError::InvalidArgument {
+                field: "input.language".to_string(),
+                reason: "must be a BCP-47 tag".to_string(),
+            });
+        }
+        if !input.priority.is_finite() || !(0.0..=1.0).contains(&input.priority) {
+            return Err(MemoryError::InvalidArgument {
+                field: "input.priority".to_string(),
+                reason: format!("must be in [0,1], got {}", input.priority),
+            });
+        }
+        let mut state = self.lock();
+        let requested = ItemScope::from_context(ctx);
+        if let Some(session_id) = &requested.session_id {
+            if session_id != &input.session_id {
+                return Err(MemoryError::CrossScopeDenied {
+                    requested: input.session_id.clone(),
+                    actual: session_id.clone(),
+                });
+            }
+        }
+        if let Some(agent_id) = &requested.agent_id {
+            if agent_id != &input.agent_id {
+                return Err(MemoryError::CrossScopeDenied {
+                    requested: input.agent_id.clone(),
+                    actual: agent_id.clone(),
+                });
+            }
+        }
+        let depth = self.depth_of(&state, ctx);
+        let budget = self.budget_for(&state, depth)?;
+        let used = Self::used_tokens(&state, &input.session_id, &input.agent_id);
+        let tokens = token_count(&input.content);
+        let remaining = budget.wm.saturating_sub(used);
+        check_allocation(remaining, tokens)?;
+
+        let turn_key = Self::turn_key(&input.session_id, &input.agent_id);
+        if request.automatic {
+            let turn = state.turns.entry(turn_key.clone()).or_default();
+            if turn.automatic_in_turn >= crate::domain::MAX_BLOCKS_PER_TURN {
+                return Err(MemoryError::ResourceLimit {
+                    detail: format!(
+                        "at most {} automatic blocks per turn (§21.2)",
+                        crate::domain::MAX_BLOCKS_PER_TURN
+                    ),
+                });
+            }
+            turn.automatic_in_turn += 1;
+        }
+        let current_turn = state.turns.entry(turn_key).or_default().turn;
+        let sequence = state.next_sequence();
+        let block_id = format!(
+            "wmb:{}:{}:{}",
+            requested.tenant_id, requested.project_id, sequence
+        );
+        let etag = block_etag(&block_id, 1);
+        let block = Block {
+            id: block_id.clone(),
+            scope: ItemScope {
+                session_id: Some(input.session_id.clone()),
+                agent_id: Some(input.agent_id.clone()),
+                ..requested
+            },
+            kind: input.block_type,
+            content: input.content.clone(),
+            language: input.language.clone(),
+            priority: input.priority,
+            protected: input.protected,
+            preserve_rules: if input.protected {
+                vec![PreserveRule::UserPin]
+            } else {
+                Vec::new()
+            },
+            expires_after_turns: input.expires_after_turns,
+            state: WorkingState::Staged,
+            revision: 1,
+            etag: etag.clone(),
+            token_count: tokens,
+            created_at: self.now(),
+            page_id: None,
+            evidence_refs: Vec::new(),
+            automatic: request.automatic,
+            turn: current_turn,
+            referenced: false,
+        };
+        state.blocks.insert(block_id.clone(), block);
+        if let Some(block) = state.blocks.get_mut(&block_id) {
+            block.state = WorkingState::Active;
+        }
+        Ok(Ref::new(block_id, MemoryKind::Working, etag))
+    }
+
+    /// Start a new turn for a session/agent pair.
+    ///
+    /// Blocks written with `expires_after_turns = n` leave working memory once
+    /// `n` turns have elapsed (§21.2), and the automatic-block cap of the turn
+    /// is reset.
+    pub fn begin_turn(&self, session_id: &str, agent_id: &str) -> u64 {
+        let mut state = self.lock();
+        let key = Self::turn_key(session_id, agent_id);
+        let turn = state.turns.entry(key).or_default();
+        turn.turn += 1;
+        turn.automatic_in_turn = 0;
+        let current = turn.turn;
+        let mut expired: Vec<String> = Vec::new();
+        for block in state.blocks.values() {
+            if block.scope.session_id.as_deref() != Some(session_id)
+                || block.scope.agent_id.as_deref() != Some(agent_id)
+                || block.state != WorkingState::Active
+            {
+                continue;
+            }
+            if let Some(limit) = block.expires_after_turns {
+                if current.saturating_sub(block.turn) >= u64::from(limit) {
+                    expired.push(block.id.clone());
+                }
+            }
+        }
+        for id in expired {
+            if let Some(mut block) = state.blocks.remove(&id) {
+                block.state = WorkingState::Evicted;
+                state.evicted.insert(id, block);
+            }
+        }
+        current
+    }
+
+    // -- MAPI-04 -------------------------------------------------------------
+
+    /// `memory.list_working_blocks` — list the blocks of one sandbox.
+    pub fn list_working_blocks(
+        &self,
+        ctx: &RequestContext,
+        request: &ListWorkingBlocks,
+    ) -> Result<Page<MemoryView>> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        request.page.validate()?;
+        let state = self.lock();
+        let requested = ItemScope::from_context(ctx);
+        if let Some(session_id) = &requested.session_id {
+            if session_id != &request.session_id {
+                return Err(MemoryError::CrossScopeDenied {
+                    requested: request.session_id.clone(),
+                    actual: session_id.clone(),
+                });
+            }
+        }
+        if let Some(agent_id) = &requested.agent_id {
+            if agent_id != &request.agent_id {
+                return Err(MemoryError::CrossScopeDenied {
+                    requested: request.agent_id.clone(),
+                    actual: agent_id.clone(),
+                });
+            }
+        }
+        let mut blocks: Vec<&Block> = state
+            .blocks
+            .iter()
+            .filter(|(_, block)| {
+                block.state == WorkingState::Active
+                    && block.scope.session_id.as_deref() == Some(request.session_id.as_str())
+                    && block.scope.agent_id.as_deref() == Some(request.agent_id.as_str())
+                    && block.scope.tenant_id == requested.tenant_id
+                    && block.scope.project_id == requested.project_id
+            })
+            .map(|(_, block)| block)
+            .collect();
+        blocks.sort_by(|left, right| {
+            right
+                .created_at
+                .cmp(&left.created_at)
+                .then_with(|| left.etag.cmp(&right.etag))
+        });
+        let views: Vec<MemoryView> = blocks
+            .into_iter()
+            .map(|block| self.block_view(block))
+            .collect();
+        Page::of(views, &request.page)
+    }
+
+    /// Turn on which the block was written.
+    pub fn block_turn(&self, block_id: &str) -> Option<u64> {
+        self.lock().blocks.get(block_id).map(|block| block.turn)
+    }
+
+    /// Whether a block was written automatically by the runtime.
+    pub fn block_is_automatic(&self, block_id: &str) -> Option<bool> {
+        self.lock()
+            .blocks
+            .get(block_id)
+            .map(|block| block.automatic)
+    }
+
+    /// Evidence references attached to a block.
+    pub fn block_evidence(&self, block_id: &str) -> Vec<String> {
+        self.lock()
+            .blocks
+            .get(block_id)
+            .map(|block| block.evidence_refs.clone())
+            .unwrap_or_default()
+    }
+
+    /// Instant the page stops being openable.
+    pub fn page_expires_at(&self, page_id: &str) -> Option<i64> {
+        self.lock().pages.get(page_id).map(|page| page.expires_at)
+    }
+
+    /// Index generation the page was written under.
+    pub fn page_generation(&self, page_id: &str) -> Option<String> {
+        self.lock()
+            .pages
+            .get(page_id)
+            .map(|page| page.generation.clone())
+    }
+
+    /// Instant the scope was opened.
+    pub fn scope_opened_at(&self, scope_id: &str) -> Option<i64> {
+        self.lock()
+            .scopes
+            .get(scope_id)
+            .map(|record| record.opened_at)
+    }
+
+    pub(super) fn block_view(&self, block: &Block) -> MemoryView {
+        MemoryView {
+            reference: Ref::new(block.id.clone(), MemoryKind::Working, block.etag.clone()),
+            kind: MemoryKind::Working,
+            state: block.state.as_str().to_string(),
+            summary: Some(block.content.clone()),
+            content: Some(block.content.clone()),
+            evidence: Vec::new(),
+            trust: block.priority.clamp(0.0, 1.0),
+            version: block.etag.clone(),
+            token_count: block.token_count,
+            folded: block.kind == BlockKind::FoldedResult,
+            language: block.language.clone(),
+            abstract_line: None,
+            overview: None,
+            freshness: None,
+            key_facts: Vec::new(),
+            redacted: false,
+        }
+    }
+
+    // -- MAPI-05 -------------------------------------------------------------
+
+    /// `memory.remove_working_block` — remove a block, refusing protected ones.
+    pub fn remove_working_block(
+        &self,
+        ctx: &RequestContext,
+        request: &RemoveWorkingBlock,
+    ) -> Result<DeletionReceipt> {
+        self.authorizer.require_scope(ctx, SCOPE_WRITE)?;
+        let mut state = self.lock();
+        let requested = ItemScope::from_context(ctx);
+        let block = state
+            .blocks
+            .get(&request.block.id)
+            .ok_or_else(|| MemoryError::NotFound {
+                resource: format!("block {}", request.block.id),
+            })?;
+        if !requested.same_tenant_project(&block.scope) {
+            return Err(MemoryError::CrossScopeDenied {
+                requested: format!("{}/{}", requested.tenant_id, requested.project_id),
+                actual: format!("{}/{}", block.scope.tenant_id, block.scope.project_id),
+            });
+        }
+        if block.protected || !block.preserve_rules.is_empty() {
+            return Err(MemoryError::PolicyDenied {
+                reason: "block is protected by a preserve rule (§22.2 R1–R8)".to_string(),
+            });
+        }
+        if request.expected_etag != block.etag {
+            return Err(MemoryError::EtagMismatch {
+                expected: request.expected_etag.clone(),
+                actual: block.etag.clone(),
+            });
+        }
+        let revision = block.revision;
+        let reference = Ref::new(
+            request.block.id.clone(),
+            MemoryKind::Working,
+            block.etag.clone(),
+        );
+        let mut removed =
+            state
+                .blocks
+                .remove(&request.block.id)
+                .ok_or_else(|| MemoryError::NotFound {
+                    resource: format!("block {}", request.block.id),
+                })?;
+        removed.state = WorkingState::Evicted;
+        let tombstone = deletion::tombstone_revision(&request.block.id, revision);
+        state.evicted.insert(request.block.id.clone(), removed);
+        let outcome =
+            deletion::build_receipt(reference, tombstone, &DeletionGuards::default(), None)?;
+        Ok(outcome.receipt)
+    }
+
+    // -- MAPI-06 -------------------------------------------------------------
+
+    /// `memory.store_episode` — persist an episode under idempotency.
+    pub fn store_episode(
+        &self,
+        ctx: &RequestContext,
+        request: &StoreEpisode,
+    ) -> Result<ChangeReceipt> {
+        self.authorizer.require_scope(ctx, SCOPE_WRITE)?;
+        let input = &request.input;
+        if input.session_id.trim().is_empty() || input.agent_id.trim().is_empty() {
+            return Err(MemoryError::InvalidArgument {
+                field: "input.session_id".to_string(),
+                reason: "session and agent ids must be non-empty".to_string(),
+            });
+        }
+        if input.summary.trim().is_empty() {
+            return Err(MemoryError::InvalidArgument {
+                field: "input.summary".to_string(),
+                reason: "must be non-empty".to_string(),
+            });
+        }
+        if !input.importance_score.is_finite() || !(0.0..=1.0).contains(&input.importance_score) {
+            return Err(MemoryError::InvalidArgument {
+                field: "input.importance_score".to_string(),
+                reason: format!("must be in [0,1], got {}", input.importance_score),
+            });
+        }
+        if input.agent_depth > scope::MAX_DEPTH {
+            return Err(MemoryError::PolicyDenied {
+                reason: format!(
+                    "agent_depth {} exceeds max_depth {} (§26.4)",
+                    input.agent_depth,
+                    scope::MAX_DEPTH
+                ),
+            });
+        }
+        let requested = ItemScope::from_context(ctx);
+        if let Some(session_id) = &requested.session_id {
+            if session_id != &input.session_id {
+                return Err(MemoryError::CrossScopeDenied {
+                    requested: input.session_id.clone(),
+                    actual: session_id.clone(),
+                });
+            }
+        }
+        if let Some(agent_id) = &requested.agent_id {
+            if agent_id != &input.agent_id {
+                return Err(MemoryError::CrossScopeDenied {
+                    requested: input.agent_id.clone(),
+                    actual: agent_id.clone(),
+                });
+            }
+        }
+        for item in &input.evidence {
+            item.validate()?;
+        }
+        let fingerprint = request_fingerprint(
+            "memory.store_episode",
+            &format!(
+                "{}|{}|{}|{:?}",
+                input.session_id, input.agent_id, input.summary, input.episode_type
+            ),
+        );
+        let mut state = self.lock();
+        if let Some(key) = &ctx.idempotency_key {
+            if let Some(previous) = state.idempotency.get(key) {
+                if previous.fingerprint != fingerprint {
+                    return Err(MemoryError::IdempotencyConflict { key: key.clone() });
+                }
+                return Ok(ChangeReceipt {
+                    resource_id: previous.resource_id.clone(),
+                    etag: previous.etag.clone(),
+                    changed: false,
+                    events: Vec::new(),
+                });
+            }
+        }
+        let requested = ItemScope::from_context(ctx);
+        let now = self.now();
+        let sequence = state.next_sequence();
+        let id = format!(
+            "mem:{}:{}:{}",
+            requested.tenant_id, requested.project_id, sequence
+        );
+        let mut revisions = MemoryRecord::new(
+            id.clone(),
+            input.summary.clone(),
+            String::new(),
+            input.evidence.clone(),
+            now,
+            input.agent_id.clone(),
+        );
+        if !input.key_facts.is_empty() {
+            revisions.append(
+                &MemoryPatch {
+                    key_facts: Some(input.key_facts.clone()),
+                    ..MemoryPatch::default()
+                },
+                Vec::new(),
+                now,
+                &input.agent_id,
+            )?;
+        }
+        let etag = revisions.head().etag.clone();
+        let episode = Episode {
+            id: id.clone(),
+            session_id: input.session_id.clone(),
+            task_id: ctx
+                .scope
+                .workspace_id
+                .clone()
+                .unwrap_or_else(|| "task-unspecified".to_string()),
+            agent_id: input.agent_id.clone(),
+            depth: input.agent_depth,
+            created_at: now,
+            episode_type: input.episode_type,
+            summary: input.summary.clone(),
+            full_text_ref: input.full_text_ref.clone(),
+            key_facts: input.key_facts.clone(),
+            outcome: input.outcome,
+            importance_score: input.importance_score,
+            fold_level: 0,
+            parent_episode_id: None,
+            source_refs: input.source_refs.clone(),
+            trust: Trust::default(),
+            state: crate::domain::EpisodeState::Active,
+            held_from: None,
+            active_until: fsrs::effective_active_until(now, None, input.agent_depth),
+            purge_after: now + ROOT_PURGE_AFTER_DAYS * 86_400,
+            fsrs: FsrsState::default(),
+            last_review: now,
+            legal_hold: false,
+            pinned: false,
+            pending_review: false,
+            active_job: false,
+            protected_refs: Vec::new(),
+            language: input.language.clone(),
+        };
+        episode.validate()?;
+        state.items.insert(
+            id.clone(),
+            MemoryItem {
+                kind: MemoryKind::Episodic,
+                scope: ItemScope {
+                    session_id: Some(input.session_id.clone()),
+                    agent_id: Some(input.agent_id.clone()),
+                    ..requested
+                },
+                revisions,
+                episode: Some(episode),
+                windows: Vec::new(),
+                tombstoned: false,
+                verification: VerificationState::Unverified,
+                fold_level: 0,
+            },
+        );
+        if let Some(key) = &ctx.idempotency_key {
+            state.idempotency.insert(
+                key.clone(),
+                IdempotentOutcome {
+                    fingerprint,
+                    resource_id: id.clone(),
+                    etag: etag.clone(),
+                },
+            );
+        }
+        Ok(ChangeReceipt {
+            resource_id: id,
+            etag,
+            changed: true,
+            events: vec!["memory.episode.committed".to_string()],
+        })
+    }
+
+    // -- MAPI-07 -------------------------------------------------------------
+
+    /// `memory.search` — search every store the caller may read.
+    ///
+    /// Small corpora are scanned directly (exact BM25 statistics over the visible
+    /// set). Above [`search::MAX_CANDIDATES`] records the candidate index selects
+    /// the documents that contain a query term first, so the resource limit applies
+    /// to **matches** rather than to the whole store, and a 1M-record corpus stays
+    /// queryable.
+    pub fn search(&self, ctx: &RequestContext, request: &SearchMemory) -> Result<Page<MemoryView>> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        search::validate_query(&request.query)?;
+        let requested = ItemScope::from_context(ctx);
+        let now = self.now();
+        let query_tokens = search::tokenize(&request.query.query);
+
+        let (docs, channels) = {
+            let mut state = self.lock();
+            if state.index_stale || state.index.is_empty() {
+                // One rebuild per mutation burst, never per query (ADR-071).
+                self.rebuild_index(&mut state);
+            }
+            // ADR-067/ADR-071: `namespaces` narrows the partitions considered;
+            // an empty list means "the caller's own namespace".
+            let namespaces = &request.query.namespaces;
+            let in_namespace = |tenant: &str, project: &str| -> bool {
+                // A namespace can never widen the caller's tenant (§40.7).
+                if tenant != requested.tenant_id {
+                    return false;
+                }
+                if namespaces.is_empty() {
+                    return true;
+                }
+                namespaces.iter().any(|prefix| {
+                    let trimmed = prefix.trim_end_matches('/');
+                    let full = format!("{tenant}/{project}");
+                    trimmed == full || trimmed == tenant || full.starts_with(&format!("{trimmed}/"))
+                })
+            };
+            let (mut candidate_ids, overflow) = if namespaces.is_empty() {
+                state.index.candidates(
+                    &query_tokens,
+                    &requested.tenant_id,
+                    Some(&requested.project_id),
+                )
+            } else {
+                state
+                    .index
+                    .candidates_multi(&query_tokens, &|tenant, project| {
+                        in_namespace(tenant, project)
+                    })
+            };
+            if overflow {
+                return Err(MemoryError::ResourceLimit {
+                    detail: format!(
+                        "the query matches more than {} records; narrow it with filters",
+                        search::MAX_CANDIDATES
+                    ),
+                });
+            }
+            candidate_ids.retain(|id| {
+                state
+                    .items
+                    .get(id)
+                    .is_some_and(|item| !item.tombstoned && Self::visible_to(&requested, item))
+            });
+
+            let mut report = search::ChannelReport::default();
+            let per_channel = request
+                .query
+                .max_results
+                .saturating_mul(4)
+                .clamp(request.query.max_results, search::MAX_RESULTS)
+                as usize;
+            let lexical = state
+                .index
+                .bm25_rank(&query_tokens, &candidate_ids, per_channel);
+            report.executed.push("lexical");
+
+            // Vector channel: embed the *query only*; the corpus was embedded at
+            // index time (ADR-071).
+            let rerank_off = request
+                .query
+                .rerank
+                .as_deref()
+                .is_some_and(|policy| policy.eq_ignore_ascii_case("off"));
+            let mut vector = Vec::new();
+            if rerank_off {
+                report.skipped.push((
+                    "vector",
+                    "rerank=off: the caller asked for lexical scoring only".to_string(),
+                ));
+            } else if !state.index.has_vectors() {
+                report.skipped.push((
+                    "vector",
+                    "no embedding profile configured; lexical channel is authoritative".to_string(),
+                ));
+            } else if let Some(port) = self.embedder.as_deref() {
+                match port.embed(
+                    &self.embedding_profile,
+                    std::slice::from_ref(&request.query.query),
+                ) {
+                    Ok(vectors) if vectors.len() == 1 => {
+                        let scope_ids: Vec<String> = candidate_ids.clone();
+                        vector = state
+                            .index
+                            .vector_rank(&vectors[0], &scope_ids, per_channel);
+                        report.executed.push("vector");
+                    }
+                    Ok(_) => report.skipped.push((
+                        "vector",
+                        "embedding port returned an unexpected number of query vectors".into(),
+                    )),
+                    Err(error) => report
+                        .skipped
+                        .push(("vector", format!("MODEL_UNAVAILABLE: {error}"))),
+                }
+            } else {
+                report.skipped.push((
+                    "vector",
+                    "embedding profile registered without a live embedder".to_string(),
+                ));
+            }
+
+            // Build the bounded candidate documents used for filtering/scoring.
+            let mut ids: BTreeSet<&String> = candidate_ids.iter().collect();
+            ids.extend(vector.iter().map(|(id, _)| id));
+            let mut docs = Vec::with_capacity(ids.len());
+            for id in ids {
+                let Some(item) = state.items.get(id) else {
+                    continue;
+                };
+                if item.tombstoned || !Self::visible_to(&requested, item) {
+                    continue;
+                }
+                let head = item.revisions.head();
+                docs.push(SearchDocument {
+                    id: id.clone(),
+                    kind: item.kind,
+                    text: item.text(),
+                    created_at: head.created_at,
+                    trust: self
+                        .view(item, DetailLevel::Summary, u32::MAX, false)?
+                        .trust,
+                    importance: item_importance(item),
+                    language: head_language(item),
+                    folded: item.fold_level > 0,
+                    token_count: token_count(&item.text()),
+                });
+            }
+            let channels = search::Channels {
+                lexical,
+                vector,
+                report,
+            };
+            (docs, channels)
+        };
+
+        let mut outcome = search::rerank_and_fuse(&request.query, &docs, channels, now)?;
+        // ADR-071: an optional cross-encoder pass over the fused head.
+        //
+        // A reranker that cannot run is a quality regression, not an error: the
+        // fused order stands and the report records the skip, so a caller can
+        // tell "reranked" from "fused" without guessing.
+        let rerank_off = request
+            .query
+            .rerank
+            .as_deref()
+            .is_some_and(|policy| policy.eq_ignore_ascii_case("off"));
+        if !rerank_off {
+            if let Some(reranker) = self.reranker.as_deref() {
+                let head = outcome.hits.len().min(MAX_RERANK_CANDIDATES);
+                if head > 0 {
+                    let texts: BTreeMap<&str, &str> = docs
+                        .iter()
+                        .map(|doc| (doc.id.as_str(), doc.text.as_str()))
+                        .collect();
+                    let candidates: Vec<(String, String)> = outcome.hits[..head]
+                        .iter()
+                        .map(|hit| {
+                            (
+                                hit.id.clone(),
+                                texts
+                                    .get(hit.id.as_str())
+                                    .copied()
+                                    .unwrap_or_default()
+                                    .to_string(),
+                            )
+                        })
+                        .collect();
+                    match reranker.rerank(
+                        &self.embedding_profile,
+                        &request.query.query,
+                        &candidates,
+                    ) {
+                        Ok(ranked) => {
+                            let mut reordered: Vec<search::RankedHit> = Vec::new();
+                            for (id, score) in ranked {
+                                if let Some(position) =
+                                    outcome.hits.iter().position(|hit| hit.id == id)
+                                {
+                                    let mut hit = outcome.hits.remove(position);
+                                    hit.score = score;
+                                    hit.channel_ranks
+                                        .insert("rerank".to_string(), reordered.len() + 1);
+                                    reordered.push(hit);
+                                }
+                            }
+                            // A record the reranker did not score keeps its
+                            // fused position; dropping it would hide a match.
+                            reordered.append(&mut outcome.hits);
+                            outcome.hits = reordered;
+                            outcome.report.executed.push("rerank");
+                        }
+                        Err(error) => outcome
+                            .report
+                            .skipped
+                            .push(("rerank", format!("MODEL_UNAVAILABLE: {error}"))),
+                    }
+                }
+            }
+        }
+        let mut views = Vec::new();
+        let state = self.lock();
+        for hit in outcome.hits {
+            let item = state
+                .items
+                .get(&hit.id)
+                .ok_or_else(|| MemoryError::NotFound {
+                    resource: format!("memory {}", hit.id),
+                })?;
+            views.push(self.view(item, request.query.detail, request.query.max_tokens, false)?);
+        }
+        Page::of(views, &PageRequest::new(request.query.max_results))
+    }
+
+    /// `memory.search` with the plan it ran (ADR-071).
+    ///
+    /// With `plan: true` the planner decides what to retrieve: a request with no
+    /// retrieval intent returns no hits at all instead of embedding a greeting,
+    /// and each planned query is run and reported separately. The per-query
+    /// rankings are merged with the same RRF constant the channels use, so a
+    /// record found by two queries outranks a record found by one.
+    ///
+    /// With `plan: false` this is `search` plus an empty report — the wire stays
+    /// exactly v1.2.3.
+    pub fn search_detailed(
+        &self,
+        ctx: &RequestContext,
+        request: &SearchMemory,
+    ) -> Result<(Page<MemoryView>, crate::query_plan::SearchReport)> {
+        use crate::query_plan::{QueryResult, SearchReport};
+        if !request.query.plan {
+            return Ok((self.search(ctx, request)?, SearchReport::default()));
+        }
+        let plan = self.planner.plan(&request.query.query);
+        if plan.is_empty() {
+            // No retrieval intent. An empty page is the answer, and the reason
+            // travels with it so a caller can tell "nothing matched" from
+            // "nothing was asked".
+            let page = Page {
+                items: Vec::new(),
+                next_cursor: None,
+            };
+            return Ok((
+                page,
+                SearchReport {
+                    plan: Some(plan),
+                    query_results: Vec::new(),
+                    merged: 0,
+                },
+            ));
+        }
+
+        let mut scores: BTreeMap<String, f64> = BTreeMap::new();
+        let mut views: BTreeMap<String, MemoryView> = BTreeMap::new();
+        let mut query_results: Vec<QueryResult> = Vec::new();
+        for query in &plan.queries {
+            let derived = SearchMemory {
+                query: crate::domain::MemoryQuery {
+                    query: query.text.clone(),
+                    plan: false,
+                    ..request.query.clone()
+                },
+            };
+            let page = self.search(ctx, &derived)?;
+            for (rank, view) in page.items.iter().enumerate() {
+                let id = view.reference.id.clone();
+                *scores.entry(id.clone()).or_default() +=
+                    query.weight / (crate::query_plan::PLAN_RRF_K + rank as f64 + 1.0);
+                views.entry(id).or_insert_with(|| view.clone());
+            }
+            query_results.push(QueryResult {
+                kind: query.kind,
+                text: query.text.clone(),
+                weight: query.weight,
+                hits: page.items.len(),
+            });
+        }
+
+        let mut ordered: Vec<(String, f64)> = scores.into_iter().collect();
+        // A score tie breaks on the record id so the page is deterministic.
+        ordered.sort_by(|left, right| {
+            right
+                .1
+                .total_cmp(&left.1)
+                .then_with(|| left.0.cmp(&right.0))
+        });
+        ordered.truncate(request.query.max_results as usize);
+        let items: Vec<MemoryView> = ordered
+            .iter()
+            .filter_map(|(id, _)| views.get(id).cloned())
+            .collect();
+        let merged = items.len();
+        Ok((
+            Page {
+                items,
+                next_cursor: None,
+            },
+            SearchReport {
+                plan: Some(plan),
+                query_results,
+                merged,
+            },
+        ))
+    }
+
+    // -- MAPI-08 -------------------------------------------------------------
+
+    /// `memory.retrieve` — read one record at the requested detail.
+    pub fn retrieve(&self, ctx: &RequestContext, request: &RetrieveMemory) -> Result<MemoryView> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        if request.max_tokens == 0 {
+            return Err(MemoryError::InvalidArgument {
+                field: "max_tokens".to_string(),
+                reason: "must be greater than zero".to_string(),
+            });
+        }
+        let state = self.lock();
+        let item = self.item(&state, &request.memory.id)?;
+        self.require_item_scope(ctx, item)?;
+        self.view(item, request.detail, request.max_tokens, false)
+    }
+
+    // -- MAPI-09 -------------------------------------------------------------
+
+    /// `memory.update_revision` — append an immutable revision.
+    pub fn update_revision(
+        &self,
+        ctx: &RequestContext,
+        request: &UpdateMemory,
+    ) -> Result<ChangeReceipt> {
+        self.authorizer.require_scope(ctx, SCOPE_WRITE)?;
+        request.patch.validate()?;
+        let mut state = self.lock();
+        let requested = ItemScope::from_context(ctx);
+        let now = self.now();
+        let author = ctx
+            .scope
+            .agent_id
+            .clone()
+            .unwrap_or_else(|| ctx.principal_id.clone());
+        let item = state
+            .items
+            .get_mut(&request.memory.id)
+            .filter(|item| !item.tombstoned)
+            .ok_or_else(|| MemoryError::NotFound {
+                resource: format!("memory {}", request.memory.id),
+            })?;
+        if !Self::visible_to(&requested, item) {
+            return Err(MemoryError::CrossScopeDenied {
+                requested: format!("{}/{}", requested.tenant_id, requested.project_id),
+                actual: format!("{}/{}", item.scope.tenant_id, item.scope.project_id),
+            });
+        }
+        Self::check_etag(&request.expected_etag, item)?;
+        let revision = item
+            .revisions
+            .append(&request.patch, Vec::new(), now, &author)?;
+        let etag = revision.etag.clone();
+        if let Some(episode) = item.episode.as_mut() {
+            if let Some(summary) = &request.patch.summary {
+                episode.summary = summary.clone();
+            }
+            if let Some(facts) = &request.patch.key_facts {
+                episode.key_facts = facts.clone();
+            }
+            if let Some(importance) = request.patch.importance_score {
+                episode.importance_score = importance;
+            }
+            if let Some(trust) = request.patch.trust {
+                episode.trust = trust;
+            }
+            if let Some(language) = &request.patch.language {
+                episode.language = language.clone();
+            }
+        }
+        state.index_stale = true;
+        Ok(ChangeReceipt {
+            resource_id: request.memory.id.clone(),
+            etag,
+            changed: true,
+            events: vec!["memory.revision.committed".to_string()],
+        })
+    }
+}

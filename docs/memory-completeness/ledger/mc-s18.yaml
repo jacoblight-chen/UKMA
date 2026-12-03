@@ -1,0 +1,143 @@
+# M9-S18 ledger — architecture debt cleanup (M9-S18)
+slice_id: M9-S18
+plan_version: plan-9.0
+base_commit: 095124a
+adr: []
+status: implemented
+estimate_pd: 8
+
+scope: >
+  `memory-domain/src/service.rs` was 5 461 lines: every operation in the crate,
+  one file, no seam. `search.rs` still carried `CandidateIndex`, a second inverted
+  index that nothing in production used, and `intelligence-core` still declared a
+  dependency on `memory-domain` while its own module doc said it "must not depend
+  on a domain crate". This slice splits the file, deletes the dead index, removes
+  the inverted edge, and — the part that matters — turns all four claims into
+  tests, so the debt cannot silently return.
+
+changes:
+  - kind: modify
+    path: crates/memory-domain/src/service.rs -> src/service/{mod,search_ops,sessions,skills,governance,knowledge,lifecycle}.rs
+    rationale: >
+      Split along the operation families the file already grouped by its
+      `// -- MAPInn --` headings, with no change to any signature or behaviour. Six
+      `impl MemoryService` blocks moved; `mod.rs` keeps the state, the authorisers
+      and the `§37` port. A child module may read its parent's private names, so the
+      imports became `pub(crate) use` and every module starts with `use super::*;`
+      — nothing became more public than it was.
+  - kind: modify
+    path: crates/memory-domain/src/service/{knowledge,lifecycle,search_ops}.rs
+    rationale: >
+      Seven free items were referenced across the new module boundary, so each
+      definition is now `pub(super)` with an explicit `use super::{...}` at the
+      consuming site — `fact_etag`, `short_hash` (knowledge), `trust_of`,
+      `compression_stage_name`, `FractalMemoryPort` (lifecycle),
+      `ROOT_PURGE_AFTER_DAYS` and `MAX_COMPILE_ITEMS` (governance). Three methods
+      used across modules likewise became `pub(super)`: `fold_sources`,
+      `mask_on_write`, `block_view`.
+  - kind: remove
+    path: crates/memory-domain/src/search.rs (`CandidateIndex` and its three tests)
+    rationale: >
+      It was a second inverted index. Its only references were its own unit tests —
+      ADR-071's `index::MemoryIndex` had already replaced it in the search path, and
+      the file's own doc comment said so. Deleting it is what makes "one retrieval
+      implementation" true rather than aspirational.
+  - kind: modify
+    path: crates/intelligence-core/Cargo.toml
+    rationale: >
+      Dropped `memory-domain`. No source file in the crate referenced it, and the
+      module doc states the rule it was breaking. The inverted edge is gone and the
+      crate now matches what it documents.
+  - kind: add
+    path: crates/memory-domain/tests/architecture.rs
+    rationale: >
+      Four checks that fail when the debt returns: no source file over 2 000 lines
+      (with a bounded allow-list for the six files that are still over, each with its
+      measured ceiling), exactly one candidate index, no pure domain crate reaching
+      into the adapter layer and no `intelligence-core` domain dependency, and a
+      golden search-top-1 property that the split did not change behaviour.
+
+invariants:
+  behaviour_unchanged: >
+    Every signature is byte-identical; the full suite goes from 1 616 to 1 617
+    passing with the three `CandidateIndex` tests removed and the four architecture
+    tests added, and the two pre-existing SBOM-signature failures are unchanged.
+  one_retrieval_implementation: >
+    `CandidateIndex` is gone; `index::MemoryIndex` is the only candidate index, and
+    `MC-DEBT-02` fails if a second one appears.
+  layering: >
+    `intelligence-core` no longer depends on `memory-domain`; `MC-DEBT-03` also
+    fails if any of fourteen pure domain crates gains an adapter or
+    `storage-router` dependency.
+  size_is_bounded: >
+    `MC-DEBT-01` fails if a listed file grows past its recorded ceiling or if a new
+    file crosses 2 000 lines, so the remaining debt is measured rather than
+    forgotten.
+  no_new_public_api: >
+    The split added no operation, scope, error or event; the registry stays at 160
+    operations and contract-check at 11 852 passed / 0 failed.
+
+tests:
+  positive:
+    - MC-DEBT-01 # no source file carries a whole domain; the six split modules exist
+    - MC-DEBT-02 # exactly one candidate index (`index::MemoryIndex`)
+    - MC-DEBT-03 # no pure domain crate depends on the adapter layer
+    - MC-DEBT-04 # search top-1 survives the split, for two different queries
+  negative:
+    - MC-DEBT-01 # a listed file growing past its ceiling fails the test
+    - MC-DEBT-01 # `service.rs` existing again fails the test
+    - MC-DEBT-03 # a new `memory-domain` dependency in `intelligence-core` fails
+  authorization:
+    - MC-DEBT-04 # same scopes as before the split; no scope was widened
+  version:
+    - MC-CONTRACT-12 # 160 operations (unchanged) / contract-check 11852 passed, 0 failed
+  failure:
+    - MC-DEBT-02 # a reintroduced second index fails the test
+
+gates:
+  fmt: pass
+  clippy: pass
+  wire_schema_check: pass
+  contract_check: "11852 passed / 0 failed"
+  workspace_tests: "156 targets, 1617 passed, 2 known pre-existing failures (release_evidence SBOM signature)"
+  architecture_tests: "4, 0 failed"
+
+remaining:
+  - id: M9-S18-T5
+    task: "Split the four remaining oversized files"
+    detail: >
+      `code-intelligence/src/service.rs` (4 114), `embedding-engine/src/onnx_runtime.rs`
+      (3 201), `ukma-mcp/src/handlers.rs` (2 662), `memory-domain/src/domain.rs`
+      (2 604), plus `ukma-cli/src/lib.rs` (2 155) and
+      `document-intelligence/src/service.rs` (2 147). They are on the bounded
+      allow-list, so this is tracked rather than lost: the same split technique
+      works, and `handlers.rs` in particular is mostly `bind!` boilerplate.
+  - id: M9-S18-T6
+    task: "Retire the corpus-mode search path"
+    detail: >
+      `search::search` / `search::score_corpus` are reachable only from their own
+      tests. They are kept deliberately: they are the reference oracle the
+      incremental index is checked against, and deleting the oracle would leave the
+      index untested against the formula it implements. Full retirement needs the
+      parity test to move into `retrieval-engine` first.
+  - id: M9-S18-T7
+    task: "Give `intelligence-core` a consumer or retire it"
+    detail: >
+      It now has two dependents (`memory-extraction`, `ukma-composition`) and no
+      inverted edge, but its `agent_hook` trait is superseded by `ukma-hooks`
+      (M9-S13). Retiring it means moving `llm_provider` and `structured_log` to their
+      real owners — a rename with history, not a deletion, so it needs its own
+      decision.
+
+evidence:
+  - docs/memory-completeness/evidence/s18/architecture-tests.txt
+  - docs/memory-completeness/evidence/s18/service-module-sizes.txt
+  - docs/memory-completeness/evidence/s18/memory-domain-tests.txt
+  - docs/memory-completeness/evidence/s18/cargo-tree-memory-domain.txt
+  - docs/memory-completeness/evidence/s18/cargo-tree-intelligence-core.txt
+  - docs/memory-completeness/evidence/s18/contract-check.txt
+  - docs/memory-completeness/evidence/s18/workspace-tests.txt
+
+review:
+  owner: ""
+  status: pending

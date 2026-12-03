@@ -1,0 +1,1390 @@
+//! The memory service: working memory, episodic lifecycle, folding, eviction,
+//! paging, reconsolidation, agent scopes and deletion.
+//!
+//! Operations implemented by this build (P5 scope): MAPI-01..09, 13..17, 23..25.
+//! The advanced operations of §27/§24 (fact promotion, consolidation DAG,
+//! procedures, multilingual alignment) are fully implemented.
+
+mod maintenance;
+
+pub use maintenance::MaintenanceReport;
+
+pub(crate) use std::collections::{BTreeMap, BTreeSet};
+pub(crate) use std::sync::{Arc, Mutex, MutexGuard};
+
+pub(crate) use context_engine::{
+    allocate, b_eff, check_allocation, next_compression_stage, Candidate, CompressionStage,
+    DeterministicPolicy, EvictionPolicy, PreserveRule, Reserves, ShadowRlPolicy,
+};
+pub(crate) use embedding_engine::EmbeddingPort;
+pub(crate) use serde::{Deserialize, Serialize};
+pub(crate) use ukma_contracts::RequestContext;
+
+pub(crate) use crate::deletion::{self, DeletionGuards};
+pub(crate) use crate::domain::{
+    AgentScopeGrant, AgentScopeView, AgentStatus, AppendTurn, AppliedProposal,
+    BeginReconsolidation, BlockKind, BudgetView, ChangeReceipt, CloseAgentScope, CloseScopeResult,
+    CommitReconsolidation, CommitSession, CompileContext, CompileRule, CompiledContextView,
+    CompiledSectionView, CompiledSourceView, DeleteSession, DeletionReceipt, DetailLevel,
+    EvaluateEviction, EvictionPlan, ExtractionDiff, ExtractionDiffEntry, ExtractionDiffRequest,
+    ExtractionReceipt, FoldInput, FoldMemory, FoldedResult, ForgetMemory, GetMemoryBudget,
+    GetMemoryStats, GetSession, ListMemoryQuery, ListSessions, ListSkills, ListWorkingBlocks,
+    MemoryContextMatch, MemoryContextQuery, MemoryContextResult, MemoryError, MemoryKind,
+    MemoryKindCount, MemoryListItem, MemoryListPage, MemoryPatch, MemoryStats,
+    MemoryVerificationCount, MemoryView, OpenAgentScope, Page, PageIn, PageInResult, PageOut,
+    PageRequest, PagingReceipt, PagingStatus, PrivacyActivate, PrivacyDetectionView, PrivacyEntry,
+    PrivacyEntryView, PrivacyGet, PrivacyScan, PrivacyScanResult, PrivacyStateView, PrivacyUpsert,
+    ProcedureState, PutWorkingBlock, Ref, RefreshSummary, RegisterSkill, RemoveWorkingBlock,
+    Result, RetrieveMemory, ReviewExtraction, ReviewReceipt, RuleView, SearchMemory, SessionCommit,
+    SessionDeletionReceipt, SessionSummary, SessionView, SkillSummary, SkillView, StoreEpisode,
+    StoreExtraction, SummaryRefreshReceipt, SummaryView, Trust, TurnReceipt, TurnView,
+    UpdateMemory, VerificationState, WorkingState,
+};
+pub(crate) use crate::episodic::{self, Episode, SweepAction, SweepDecision};
+pub(crate) use crate::fsrs::{self, FsrsState};
+pub(crate) use crate::reconsolidation::{MemoryRecord, Window};
+pub(crate) use crate::scope::{self, ParentAuthority};
+pub(crate) use crate::search::{self, SearchDocument};
+pub(crate) use crate::time::{self, format_rfc3339};
+
+/// Scope needed to read memory.
+pub const SCOPE_READ: &str = "memory:read";
+/// How many fused hits a cross-encoder pass may see (ADR-071).
+pub const MAX_RERANK_CANDIDATES: usize = 32;
+/// How many records a health report samples for trust (ADR-072).
+pub const HEALTH_TRUST_SAMPLE: usize = 5_000;
+
+/// Operational health of the memory domain (ADR-072).
+///
+/// Counts and distributions only — never ids, text or principals.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct MemoryHealth {
+    /// Live records.
+    pub records: usize,
+    /// Deleted records still addressable as tombstones.
+    pub tombstoned: usize,
+    /// Records that were folded.
+    pub folds: usize,
+    /// Documents in the derived retrieval index.
+    pub indexed: usize,
+    /// Whether the index is behind the canonical state.
+    pub index_stale: bool,
+    /// Published index generation.
+    pub generation: u64,
+    /// Mean episode importance, rounded to three places.
+    pub hotness_mean: f64,
+    /// Sampled records with trust below 0.4.
+    pub trust_low: usize,
+    /// Sampled records with trust in `[0.4, 0.7)`.
+    pub trust_medium: usize,
+    /// Sampled records with trust at or above 0.7.
+    pub trust_high: usize,
+    /// How many records the trust buckets actually saw.
+    pub trust_sample: usize,
+    /// Conversation sessions.
+    pub sessions: usize,
+    /// Summary sidecars.
+    pub summaries: usize,
+    /// Semantic facts.
+    pub facts: usize,
+    /// Procedures.
+    pub procedures: usize,
+    /// Quarantined source groups.
+    pub quarantined: usize,
+    /// Extraction proposals awaiting review.
+    pub pending_extractions: usize,
+    /// Registered skill artifacts.
+    pub skills: usize,
+    /// Compiled rules.
+    pub rules: usize,
+}
+/// Archive/list/delete a conversation session (?34.2, ADR-064).
+const SCOPE_SESSION_MANAGE: &str = "memory:session_manage";
+/// Scope needed to write memory.
+pub const SCOPE_WRITE: &str = "memory:write";
+/// Scope needed to delegate a sub-agent scope.
+pub const SCOPE_DELEGATE: &str = "memory:delegate";
+/// Scope needed to fold.
+pub const SCOPE_FOLD: &str = "memory:fold";
+/// Scope needed to plan eviction.
+pub const SCOPE_MANAGE: &str = "memory:manage";
+/// Scope needed to delete memory.
+pub const SCOPE_FORGET: &str = "memory:forget";
+/// Scope needed to review a fact (§34.2 MAPI-11).
+pub const SCOPE_REVIEW: &str = "memory:review";
+/// Scope needed to consolidate (§34.2 MAPI-18).
+pub const SCOPE_CONSOLIDATE: &str = "memory:consolidate";
+/// Scope needed to write a procedure (§34.2 MAPI-20/22).
+pub const SCOPE_PROCEDURE_WRITE: &str = "memory:procedure_write";
+/// Scope needed to review a procedure (§34.2 MAPI-21).
+pub const SCOPE_PROCEDURE_REVIEW: &str = "memory:procedure_review";
+
+/// Deterministic policy identifier (§22.3).
+pub const POLICY_DETERMINISTIC: &str = "deterministic-v1";
+/// Shadow RL policy identifier (§22.3).
+pub const POLICY_SHADOW_RL: &str = "shadow-rl-v1";
+/// Default page lifetime in hours (§22.4 page-cache TTL).
+pub const PAGE_TTL_HOURS: f64 = 24.0;
+
+/// Authorization decisions.
+pub trait MemoryAuthorizer: Send + Sync {
+    /// Require `scope` on the context.
+    fn require_scope(&self, ctx: &RequestContext, scope: &str) -> Result<()>;
+}
+
+/// Default authorizer: the delegated scope must be present.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ScopeAuthorizer;
+
+impl MemoryAuthorizer for ScopeAuthorizer {
+    fn require_scope(&self, ctx: &RequestContext, scope: &str) -> Result<()> {
+        if ctx.scopes.iter().any(|granted| granted == scope) {
+            Ok(())
+        } else {
+            Err(MemoryError::Forbidden {
+                required_scope: scope.to_string(),
+            })
+        }
+    }
+}
+
+/// Supplies the rights a caller may delegate.
+///
+/// The default implementation derives them from the request context and holds
+/// no tools, so tool delegation is refused until a capability registry is
+/// wired: an unverifiable attenuation is never accepted.
+pub trait DelegationAuthority: Send + Sync {
+    /// Authority held by the caller.
+    fn authority(&self, ctx: &RequestContext) -> ParentAuthority;
+}
+
+/// Derives delegation rights from the request context.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ContextDelegation;
+
+impl DelegationAuthority for ContextDelegation {
+    fn authority(&self, ctx: &RequestContext) -> ParentAuthority {
+        ParentAuthority {
+            tenant_id: ctx.scope.tenant_id.clone(),
+            agent_instance_id: ctx
+                .scope
+                .agent_id
+                .clone()
+                .unwrap_or_else(|| "agent-root".to_string()),
+            depth: 0,
+            scopes: ctx.scopes.clone(),
+            tools: Vec::new(),
+            max_context_tokens: ctx
+                .required_generation
+                .as_ref()
+                .and_then(|value| value.parse::<u32>().ok())
+                .unwrap_or(u32::MAX),
+            expires_at: i64::MAX,
+            remaining_tokens: u32::MAX,
+        }
+    }
+}
+
+/// Time source.
+pub trait MemoryClock: Send + Sync {
+    /// Current instant in Unix seconds.
+    fn now(&self) -> i64;
+}
+
+/// Wall clock.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct SystemClock;
+
+impl MemoryClock for SystemClock {
+    fn now(&self) -> i64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_secs() as i64)
+            .unwrap_or(0)
+    }
+}
+
+/// Test/controlled clock.
+#[derive(Debug, Default)]
+pub struct FixedClock {
+    now: Mutex<i64>,
+}
+
+impl FixedClock {
+    /// Clock pinned at an instant.
+    pub fn new(now: i64) -> Self {
+        Self {
+            now: Mutex::new(now),
+        }
+    }
+
+    /// Move the clock forward.
+    pub fn advance(&self, seconds: i64) {
+        let mut guard = self.now.lock().expect("clock poisoned");
+        *guard += seconds;
+    }
+
+    /// Set the clock.
+    pub fn set(&self, seconds: i64) {
+        let mut guard = self.now.lock().expect("clock poisoned");
+        *guard = seconds;
+    }
+}
+
+impl MemoryClock for FixedClock {
+    fn now(&self) -> i64 {
+        *self.now.lock().expect("clock poisoned")
+    }
+}
+
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct ItemScope {
+    tenant_id: String,
+    project_id: String,
+    session_id: Option<String>,
+    agent_id: Option<String>,
+}
+
+impl ItemScope {
+    fn from_context(ctx: &RequestContext) -> Self {
+        Self {
+            tenant_id: ctx.scope.tenant_id.clone(),
+            project_id: ctx.scope.project_id.clone(),
+            session_id: ctx.scope.session_id.clone(),
+            agent_id: ctx.scope.agent_id.clone(),
+        }
+    }
+
+    fn same_tenant_project(&self, other: &ItemScope) -> bool {
+        self.tenant_id == other.tenant_id && self.project_id == other.project_id
+    }
+
+    fn same_sandbox(&self, other: &ItemScope) -> bool {
+        self.same_tenant_project(other)
+            && self.session_id == other.session_id
+            && self.agent_id == other.agent_id
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Block {
+    id: String,
+    scope: ItemScope,
+    kind: BlockKind,
+    content: String,
+    language: String,
+    priority: f64,
+    protected: bool,
+    preserve_rules: Vec<PreserveRule>,
+    expires_after_turns: Option<u32>,
+    state: WorkingState,
+    revision: u64,
+    etag: String,
+    token_count: u32,
+    created_at: i64,
+    page_id: Option<String>,
+    evidence_refs: Vec<String>,
+    automatic: bool,
+    turn: u64,
+    referenced: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PageRecord {
+    page_id: String,
+    block_id: String,
+    scope: ItemScope,
+    payload: String,
+    checksum: String,
+    memory_revision: u64,
+    generation: String,
+    expires_at: i64,
+    refcount: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct MemoryItem {
+    kind: MemoryKind,
+    scope: ItemScope,
+    revisions: MemoryRecord,
+    episode: Option<Episode>,
+    windows: Vec<Window>,
+    tombstoned: bool,
+    verification: VerificationState,
+    fold_level: u32,
+}
+
+impl MemoryItem {
+    fn etag(&self) -> String {
+        self.revisions.head().etag.clone()
+    }
+
+    fn reference(&self) -> Ref {
+        Ref::new(
+            self.revisions.id.clone(),
+            self.kind,
+            self.revisions.head().etag.clone(),
+        )
+    }
+
+    fn text(&self) -> String {
+        let head = self.revisions.head();
+        format!("{} {}", head.summary, head.content)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ScopeRecord {
+    grant: AgentScopeGrant,
+    parent: ParentAuthority,
+    status: AgentStatus,
+    opened_at: i64,
+    closed: bool,
+    evidence_refs: Vec<String>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct TurnState {
+    turn: u64,
+    automatic_in_turn: u32,
+    running_children: usize,
+}
+
+/// One document handed to the retrieval index at rebuild time.
+type RebuildDoc = (String, MemoryKind, String, String, String);
+/// Borrowed form of [`RebuildDoc`] plus its optional index-time vector.
+type RebuildDocRef<'a> = (
+    &'a str,
+    MemoryKind,
+    &'a str,
+    &'a str,
+    &'a str,
+    Option<&'a [f32]>,
+);
+
+#[derive(Debug, Default)]
+struct ServiceState {
+    blocks: BTreeMap<String, Block>,
+    evicted: BTreeMap<String, Block>,
+    pages: BTreeMap<String, PageRecord>,
+    items: BTreeMap<String, MemoryItem>,
+    facts: BTreeMap<String, crate::facts::SemanticFact>,
+    procedures: BTreeMap<String, crate::procedures::Procedure>,
+    pipelines: BTreeMap<String, crate::consolidation::ConsolidationPipeline>,
+    quarantines: BTreeMap<String, crate::poisoning::QuarantineRecord>,
+    scopes: BTreeMap<String, ScopeRecord>,
+    turns: BTreeMap<String, TurnState>,
+    trace_links: BTreeMap<String, BTreeSet<String>>,
+    stale_trace_links: BTreeSet<String>,
+    idempotency: BTreeMap<String, IdempotentOutcome>,
+    sequence: u64,
+    generation: u64,
+    /// Incremental retrieval index (ADR-071). A derived projection: rebuilt
+    /// from `items`, never persisted as canonical data.
+    index: crate::index::MemoryIndex,
+    /// Set by every mutation; the next search rebuilds once and clears it.
+    index_stale: bool,
+    /// Conversation sessions (ADR-064).
+    sessions: BTreeMap<String, crate::session::SessionRecord>,
+    /// Extraction proposals (ADR-065).
+    extractions: BTreeMap<String, crate::extraction::ExtractionRecord>,
+    /// Skill artifacts (ADR-072), keyed by name.
+    skills: BTreeMap<String, crate::skill::Skill>,
+    /// Compiled rules (ADR-072), keyed by `rule:{name}`.
+    rules: BTreeMap<String, crate::skill::Rule>,
+    /// L0/L1 sidecars (ADR-067). Derived artefacts, persisted so a cold read of
+    /// `detail: abstract|overview` need not recompute them and the coverage a
+    /// caller was shown stays auditable.
+    summaries: BTreeMap<String, crate::summary::SummarySidecar>,
+    /// Privacy catalog (ADR-069): the values a masked body refers to.
+    privacy: ukma_privacy::Catalog,
+    /// Whether new writes are masked in this scope.
+    privacy_enabled: bool,
+    /// Durable extraction requests raised by `memory.session_commit`
+    /// (`extract: true`). The worker (M9-S05) drains these; the domain only
+    /// records them so a commit is never a lost request.
+    extraction_requests: BTreeMap<String, ExtractionRequest>,
+}
+
+/// A durable request to extract memory from an archived session range.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct ExtractionRequest {
+    request_id: String,
+    session_id: String,
+    from_index: u32,
+    through_index: u32,
+    created_at: i64,
+}
+
+/// Result recorded for an idempotency key.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct IdempotentOutcome {
+    fingerprint: String,
+    resource_id: String,
+    etag: String,
+}
+
+impl ServiceState {
+    fn next_sequence(&mut self) -> u64 {
+        self.sequence += 1;
+        self.index_stale = true;
+        self.sequence
+    }
+
+    fn next_generation(&mut self) -> String {
+        self.generation += 1;
+        format!("mem-gen-{}", self.generation)
+    }
+}
+
+/// Reference implementation of the memory domain service.
+pub struct MemoryService {
+    authorizer: Arc<dyn MemoryAuthorizer>,
+    delegation: Arc<dyn DelegationAuthority>,
+    clock: Arc<dyn MemoryClock>,
+    embedder: Option<Arc<dyn EmbeddingPort>>,
+    /// Cross-encoder reranker (ADR-071). Optional: without one the fused RRF
+    /// order is authoritative and the report says so.
+    reranker: Option<Arc<dyn embedding_engine::RerankerPort>>,
+    /// Query planner (ADR-071). Defaults to the deterministic planner.
+    planner: Arc<dyn crate::query_plan::QueryPlanner>,
+    embedding_profile: String,
+    reserves: Reserves,
+    state: Mutex<ServiceState>,
+    persistence: Option<Arc<dyn crate::persistence::PersistenceBackend>>,
+}
+
+impl std::fmt::Debug for MemoryService {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MemoryService").finish()
+    }
+}
+
+impl Default for MemoryService {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl MemoryService {
+    /// Service with the registered 128K profile of §22.1.
+    pub fn new() -> Self {
+        Self {
+            authorizer: Arc::new(ScopeAuthorizer),
+            delegation: Arc::new(ContextDelegation),
+            clock: Arc::new(SystemClock),
+            embedder: None,
+            embedding_profile: "unconfigured".to_string(),
+            reranker: None,
+            planner: Arc::new(crate::query_plan::HeuristicPlanner::new()),
+            reserves: Reserves::new(131_072, 8_192, 8_192, 4_096),
+            state: Mutex::new(ServiceState::default()),
+            persistence: None,
+        }
+    }
+
+    /// Attach a persistence backend (enables `flush()` and `restore()`).
+    pub fn with_persistence(
+        mut self,
+        backend: Arc<dyn crate::persistence::PersistenceBackend>,
+    ) -> Self {
+        self.persistence = Some(backend);
+        self
+    }
+
+    /// Whether a persistence backend is attached.
+    pub fn is_persistent(&self) -> bool {
+        self.persistence.is_some()
+    }
+
+    /// Rebuild the derived retrieval index from the canonical items.
+    ///
+    /// The corpus is embedded in one batch **here** (index time), never per
+    /// query. A missing embedder leaves the index lexical-only and the search
+    /// reports the vector channel as skipped (ADR-071).
+    /// Procedures waiting for a human review.
+    ///
+    /// Read-only view for the maintenance worker: the `procedure_review` job
+    /// reports what is pending, it never approves anything on its own.
+    pub fn procedures_awaiting_review(&self) -> Result<Vec<String>> {
+        let state = self.lock();
+        let mut waiting: Vec<String> = state
+            .procedures
+            .values()
+            .filter(|procedure| {
+                procedure.state == crate::domain::ProcedureState::Candidate
+                    && procedure.needs_refinement()
+            })
+            .map(|procedure| procedure.id.clone())
+            .collect();
+        waiting.sort();
+        Ok(waiting)
+    }
+
+    /// The privacy catalog as a JSON document.
+    pub fn privacy_document(&self) -> Option<serde_json::Value> {
+        serde_json::to_value(&self.lock().privacy).ok()
+    }
+
+    /// Operational health of the memory domain (ADR-072, SYS-05).
+    ///
+    /// Counts and distributions only: no record ids, no text, no principal. A
+    /// diagnostic surface that echoed content would be a second copy of the
+    /// store with weaker access control.
+    ///
+    /// Trust is sampled: the view pipeline is the only place that knows it, and
+    /// running it over an unbounded store would make the diagnostic more
+    /// expensive than the workload it describes.
+    pub fn health_report(&self) -> MemoryHealth {
+        let state = self.lock();
+        let live: Vec<&MemoryItem> = state
+            .items
+            .values()
+            .filter(|item| !item.tombstoned)
+            .collect();
+        let records = live.len();
+        let tombstoned = state.items.len() - records;
+        let folds = live.iter().filter(|item| item.fold_level > 0).count();
+        let hotness_mean = if live.is_empty() {
+            0.0
+        } else {
+            let total: f64 = live.iter().map(|item| item_importance(item)).sum();
+            (total / live.len() as f64 * 1000.0).round() / 1000.0
+        };
+        let mut trust_low = 0usize;
+        let mut trust_medium = 0usize;
+        let mut trust_high = 0usize;
+        for item in live.iter().take(HEALTH_TRUST_SAMPLE) {
+            match self.view(item, DetailLevel::Summary, u32::MAX, false) {
+                Ok(view) if view.trust < 0.4 => trust_low += 1,
+                Ok(view) if view.trust < 0.7 => trust_medium += 1,
+                Ok(_) => trust_high += 1,
+                Err(_) => {}
+            }
+        }
+        let pending_extractions = state
+            .extractions
+            .values()
+            .filter(|record| {
+                matches!(
+                    record.state(),
+                    crate::extraction::ExtractionState::Pending
+                        | crate::extraction::ExtractionState::PartiallyApplied
+                )
+            })
+            .count();
+        MemoryHealth {
+            records,
+            tombstoned,
+            folds,
+            indexed: state.index.len(),
+            index_stale: state.index_stale,
+            generation: state.generation,
+            hotness_mean,
+            trust_low,
+            trust_medium,
+            trust_high,
+            trust_sample: records.min(HEALTH_TRUST_SAMPLE),
+            sessions: state.sessions.len(),
+            summaries: state.summaries.len(),
+            facts: state.facts.len(),
+            procedures: state.procedures.len(),
+            quarantined: state.quarantines.len(),
+            pending_extractions,
+            skills: state.skills.len(),
+            rules: state.rules.len(),
+        }
+    }
+
+    /// Whether masking is on for this service.
+    pub fn privacy_active(&self) -> bool {
+        self.lock().privacy_enabled
+    }
+
+    /// How many records the retrieval index holds.
+    pub fn index_documents(&self) -> u64 {
+        self.lock().index.len() as u64
+    }
+
+    /// Rebuild the retrieval index from canonical state.
+    ///
+    /// Exposed for the maintenance worker (`index_rebuild`), which is the only
+    /// caller that wants a rebuild without a query.
+    pub fn rebuild_index_now(&self) -> u64 {
+        let mut state = self.lock();
+        self.rebuild_index(&mut state);
+        state.index.generation()
+    }
+
+    fn rebuild_index(&self, state: &mut ServiceState) {
+        let mut docs: Vec<RebuildDoc> = state
+            .items
+            .iter()
+            .filter(|(_, item)| !item.tombstoned)
+            .map(|(id, item)| {
+                (
+                    id.clone(),
+                    item.kind,
+                    item.scope.tenant_id.clone(),
+                    item.scope.project_id.clone(),
+                    item.text(),
+                )
+            })
+            .collect();
+        docs.sort_by(|left, right| left.0.cmp(&right.0));
+
+        let embeddings = match self.embedder.as_deref() {
+            Some(port) if !docs.is_empty() => {
+                let texts: Vec<String> = docs.iter().map(|entry| entry.4.clone()).collect();
+                port.embed(&self.embedding_profile, &texts).ok()
+            }
+            _ => None,
+        };
+
+        if let Some(dimension) = embeddings
+            .as_ref()
+            .and_then(|vectors| vectors.first().map(Vec::len))
+        {
+            if !state.index.has_vectors() || dimension != state.index.vector_dimension() {
+                state.index =
+                    crate::index::MemoryIndex::with_vectors(&self.embedding_profile, dimension)
+                        .unwrap_or_default();
+            }
+        }
+
+        let rebuilt: Vec<RebuildDocRef<'_>> = docs
+            .iter()
+            .enumerate()
+            .map(|(position, (id, kind, tenant, project, text))| {
+                (
+                    id.as_str(),
+                    *kind,
+                    tenant.as_str(),
+                    project.as_str(),
+                    text.as_str(),
+                    embeddings
+                        .as_ref()
+                        .and_then(|vectors| vectors.get(position))
+                        .map(Vec::as_slice),
+                )
+            })
+            .collect();
+        state.index.rebuild(rebuilt);
+        state.index_stale = false;
+    }
+
+    /// Persist the current service state through the attached backend.
+    /// Returns the number of entries written, or an error if no backend is set.
+    pub fn flush(&self) -> Result<usize> {
+        let backend =
+            self.persistence
+                .as_ref()
+                .ok_or_else(|| MemoryError::CapabilityUnavailable {
+                    capability: "persistence".into(),
+                })?;
+        let state = self.lock();
+        let persisted = self.state_to_persisted(&state);
+        backend
+            .save(&persisted)
+            .map_err(|e| MemoryError::InvalidArgument {
+                field: "persistence".into(),
+                reason: format!("save failed: {e}"),
+            })
+    }
+
+    /// Restore the service state from the attached backend.
+    /// On first run (no stored data) this is a no-op.
+    pub fn restore(&self) -> Result<()> {
+        let backend =
+            self.persistence
+                .as_ref()
+                .ok_or_else(|| MemoryError::CapabilityUnavailable {
+                    capability: "persistence".into(),
+                })?;
+        let loaded = backend.load().map_err(|e| MemoryError::InvalidArgument {
+            field: "persistence".into(),
+            reason: format!("load failed: {e}"),
+        })?;
+        match loaded {
+            Some(persisted) => {
+                let mut state = self.lock();
+                self.persisted_to_state(&persisted, &mut state);
+                Ok(())
+            }
+            None => Ok(()), // first run — nothing to restore
+        }
+    }
+
+    /// Snapshot the canonical state as a persistence document.
+    ///
+    /// This is the material a pack carries (ADR-070). Derived projections are
+    /// excluded by construction: they are rebuilt, never shipped.
+    pub fn snapshot_state(&self) -> crate::persistence::PersistedState {
+        let state = self.lock();
+        self.state_to_persisted(&state)
+    }
+
+    /// Replace the canonical state from a persistence document.
+    ///
+    /// Used by pack import and cutover rollback. The retrieval index is dropped
+    /// and marked stale, so the next search rebuilds it from the new records
+    /// instead of answering from a projection of the old ones.
+    pub fn apply_state(&self, persisted: &crate::persistence::PersistedState) {
+        let mut state = self.lock();
+        self.persisted_to_state(persisted, &mut state);
+    }
+
+    fn state_to_persisted(&self, state: &ServiceState) -> crate::persistence::PersistedState {
+        use crate::persistence::PersistedState;
+        fn map<T: Serialize>(values: &BTreeMap<String, T>) -> BTreeMap<String, serde_json::Value> {
+            values
+                .iter()
+                .filter_map(|(id, value)| serde_json::to_value(value).ok().map(|v| (id.clone(), v)))
+                .collect()
+        }
+        PersistedState {
+            items: map(&state.items),
+            facts: map(&state.facts),
+            procedures: map(&state.procedures),
+            blocks: map(&state.blocks),
+            evicted: map(&state.evicted),
+            pages: map(&state.pages),
+            scope_records: map(&state.scopes),
+            turns: map(&state.turns),
+            quarantines: map(&state.quarantines),
+            pipelines: map(&state.pipelines),
+            idempotency: map(&state.idempotency),
+            trace_links: map(&state.trace_links),
+            stale_traces: state.stale_trace_links.clone(),
+            sequence: state.sequence,
+            generation: state.generation,
+            sessions: map(&state.sessions),
+            extractions: map(&state.extractions),
+            extraction_requests: map(&state.extraction_requests),
+            summaries: map(&state.summaries),
+            skills: map(&state.skills),
+            rules: map(&state.rules),
+            privacy: serde_json::to_value(&state.privacy).ok(),
+            privacy_enabled: state.privacy_enabled,
+        }
+    }
+
+    fn persisted_to_state(
+        &self,
+        persisted: &crate::persistence::PersistedState,
+        state: &mut ServiceState,
+    ) {
+        fn restore<T: serde::de::DeserializeOwned>(
+            values: &BTreeMap<String, serde_json::Value>,
+            target: &mut BTreeMap<String, T>,
+        ) {
+            // Replace, never merge: a snapshot describes a whole scope, so a
+            // record the snapshot does not mention must not survive it.
+            target.clear();
+            for (id, value) in values {
+                if let Ok(decoded) = serde_json::from_value(value.clone()) {
+                    target.insert(id.clone(), decoded);
+                }
+            }
+        }
+        state.sequence = persisted.sequence;
+        state.generation = persisted.generation;
+        state.stale_trace_links = persisted.stale_traces.clone();
+        restore(&persisted.items, &mut state.items);
+        restore(&persisted.facts, &mut state.facts);
+        restore(&persisted.procedures, &mut state.procedures);
+        restore(&persisted.blocks, &mut state.blocks);
+        restore(&persisted.evicted, &mut state.evicted);
+        restore(&persisted.pages, &mut state.pages);
+        restore(&persisted.scope_records, &mut state.scopes);
+        restore(&persisted.turns, &mut state.turns);
+        restore(&persisted.quarantines, &mut state.quarantines);
+        restore(&persisted.pipelines, &mut state.pipelines);
+        restore(&persisted.idempotency, &mut state.idempotency);
+        restore(&persisted.trace_links, &mut state.trace_links);
+        restore(&persisted.sessions, &mut state.sessions);
+        restore(&persisted.extractions, &mut state.extractions);
+        restore(
+            &persisted.extraction_requests,
+            &mut state.extraction_requests,
+        );
+        restore(&persisted.summaries, &mut state.summaries);
+        restore(&persisted.skills, &mut state.skills);
+        restore(&persisted.rules, &mut state.rules);
+        state.privacy = match &persisted.privacy {
+            Some(privacy) => serde_json::from_value(privacy.clone()).unwrap_or_default(),
+            None => ukma_privacy::Catalog::default(),
+        };
+        state.privacy_enabled = persisted.privacy_enabled;
+        // Derived projection: rebuilt from canonical data on the next search.
+        state.index = crate::index::MemoryIndex::new();
+        state.index_stale = true;
+    }
+
+    /// Replace the authorizer.
+    pub fn with_authorizer(mut self, authorizer: Arc<dyn MemoryAuthorizer>) -> Self {
+        self.authorizer = authorizer;
+        self
+    }
+
+    /// Replace the delegation authority.
+    pub fn with_delegation(mut self, delegation: Arc<dyn DelegationAuthority>) -> Self {
+        self.delegation = delegation;
+        self
+    }
+
+    /// Replace the clock.
+    pub fn with_clock(mut self, clock: Arc<dyn MemoryClock>) -> Self {
+        self.clock = clock;
+        self
+    }
+
+    /// Configure an embedding profile for retrieval.
+    pub fn with_embedder(
+        mut self,
+        embedder: Arc<dyn EmbeddingPort>,
+        profile_id: impl Into<String>,
+    ) -> Self {
+        self.embedder = Some(embedder);
+        self.embedding_profile = profile_id.into();
+        self
+    }
+
+    /// Install a cross-encoder reranker (ADR-071).
+    ///
+    /// A reranker that fails is a quality regression, never an error: the fused
+    /// order stands and the report records the skip (INV-06).
+    pub fn with_reranker(mut self, reranker: Arc<dyn embedding_engine::RerankerPort>) -> Self {
+        self.reranker = Some(reranker);
+        self
+    }
+
+    /// Replace the query planner (ADR-071).
+    pub fn with_planner(mut self, planner: Arc<dyn crate::query_plan::QueryPlanner>) -> Self {
+        self.planner = planner;
+        self
+    }
+
+    /// The active planner.
+    pub fn planner(&self) -> &Arc<dyn crate::query_plan::QueryPlanner> {
+        &self.planner
+    }
+
+    /// Replace the model reserves used by the budget calculation.
+    pub fn with_reserves(mut self, reserves: Reserves) -> Self {
+        self.reserves = reserves;
+        self
+    }
+
+    fn lock(&self) -> MutexGuard<'_, ServiceState> {
+        self.state.lock().expect("memory service state poisoned")
+    }
+
+    fn now(&self) -> i64 {
+        self.clock.now()
+    }
+
+    // -- helpers ------------------------------------------------------------
+
+    fn depth_of(&self, state: &ServiceState, ctx: &RequestContext) -> u32 {
+        let key = format!(
+            "{}:{}",
+            ctx.scope.tenant_id,
+            ctx.scope.agent_id.clone().unwrap_or_default()
+        );
+        state
+            .scopes
+            .values()
+            .find(|scope| {
+                scope.grant.child_agent_id == ctx.scope.agent_id.clone().unwrap_or_default()
+                    && !scope.closed
+                    && format!("{}:{}", scope.parent.tenant_id, scope.grant.child_agent_id) == key
+            })
+            .map(|scope| scope.grant.depth)
+            .unwrap_or(0)
+    }
+
+    fn budget_for(&self, _state: &ServiceState, depth: u32) -> Result<BudgetView> {
+        let c_usable = self.reserves.c_usable()?;
+        let agent_budget = b_eff(c_usable, depth)?;
+        let allocation = allocate(agent_budget, depth);
+        Ok(BudgetView {
+            model_context: self.reserves.w_model,
+            available: c_usable,
+            agent_budget,
+            wm: allocation.wm,
+            core: allocation.core,
+            ring: allocation.ring,
+            used: 0,
+        })
+    }
+
+    fn used_tokens(state: &ServiceState, session_id: &str, agent_id: &str) -> u32 {
+        state
+            .blocks
+            .values()
+            .filter(|block| {
+                block.state == WorkingState::Active
+                    && block.scope.session_id.as_deref() == Some(session_id)
+                    && block.scope.agent_id.as_deref() == Some(agent_id)
+            })
+            .map(|block| block.token_count)
+            .sum()
+    }
+
+    fn turn_key(session_id: &str, agent_id: &str) -> String {
+        format!("{session_id}\u{0}{agent_id}")
+    }
+
+    fn item<'a>(&'a self, state: &'a ServiceState, id: &str) -> Result<&'a MemoryItem> {
+        state
+            .items
+            .get(id)
+            .filter(|item| !item.tombstoned)
+            .ok_or_else(|| MemoryError::NotFound {
+                resource: format!("memory {id}"),
+            })
+    }
+
+    fn visible_to(requested: &ItemScope, item: &MemoryItem) -> bool {
+        match item.kind {
+            // Semantic memory is shared inside the tenant/project through a
+            // delegation; working and episodic memory stay inside the sandbox
+            // that created them (§26.4, §34.3).
+            MemoryKind::Semantic => requested.same_tenant_project(&item.scope),
+            _ => requested.same_sandbox(&item.scope),
+        }
+    }
+
+    fn require_item_scope(&self, ctx: &RequestContext, item: &MemoryItem) -> Result<()> {
+        let requested = ItemScope::from_context(ctx);
+        if Self::visible_to(&requested, item) {
+            Ok(())
+        } else {
+            Err(MemoryError::CrossScopeDenied {
+                requested: format!("{}/{}", requested.tenant_id, requested.project_id),
+                actual: format!("{}/{}", item.scope.tenant_id, item.scope.project_id),
+            })
+        }
+    }
+
+    fn check_etag(expected: &str, item: &MemoryItem) -> Result<()> {
+        let actual = item.etag();
+        if expected == actual {
+            Ok(())
+        } else {
+            Err(MemoryError::EtagMismatch {
+                expected: expected.to_string(),
+                actual,
+            })
+        }
+    }
+
+    fn view(
+        &self,
+        item: &MemoryItem,
+        detail: DetailLevel,
+        max_tokens: u32,
+        redact: bool,
+    ) -> Result<MemoryView> {
+        let head = item.revisions.head();
+        let token_count = token_count(&item.text());
+        if detail == DetailLevel::Full && !redact && token_count > max_tokens {
+            return Err(MemoryError::ContextBudgetExceeded {
+                requested: token_count,
+                remaining: max_tokens,
+            });
+        }
+        // L0/L1 are derived, not looked up: the sidecar is deterministic, so a
+        // read never depends on a prior `memory.refresh_summary`.
+        let sidecar = detail
+            .is_sidecar()
+            .then(|| crate::summary::summarise(&head.summary, &head.key_facts, &head.content));
+        let summary = match detail {
+            DetailLevel::Title => None,
+            DetailLevel::Abstract | DetailLevel::Overview => {
+                sidecar.as_ref().map(|(line, _, _)| line.clone())
+            }
+            DetailLevel::Facts => Some(head.key_facts.join("; ")).filter(|text| !text.is_empty()),
+            DetailLevel::Summary | DetailLevel::Full => Some(head.summary.clone()),
+        };
+        let content = if detail.includes_content() && !redact {
+            Some(head.content.clone())
+        } else {
+            None
+        };
+        Ok(MemoryView {
+            reference: item.reference(),
+            kind: item.kind,
+            state: item.episode.as_ref().map_or_else(
+                || item.verification.as_str().to_string(),
+                |episode| episode.state.as_str().to_string(),
+            ),
+            summary,
+            content,
+            evidence: head.evidence.clone(),
+            trust: trust_rank(head, item),
+            version: head.etag.clone(),
+            token_count,
+            folded: item.fold_level > 0,
+            language: head_language(item),
+            redacted: redact,
+            abstract_line: sidecar.as_ref().map(|(line, _, _)| line.clone()),
+            overview: sidecar.as_ref().map(|(_, text, _)| text.clone()),
+            freshness: sidecar.as_ref().map(|(_, _, freshness)| *freshness),
+            key_facts: head.key_facts.clone(),
+        })
+    }
+}
+
+fn head_language(item: &MemoryItem) -> String {
+    item.episode
+        .as_ref()
+        .map(|episode| episode.language.clone())
+        .unwrap_or_else(|| "en".to_string())
+}
+
+fn trust_rank(head: &crate::reconsolidation::MemoryRevision, item: &MemoryItem) -> f64 {
+    item.episode
+        .as_ref()
+        .map(|episode| episode.trust.rank())
+        .unwrap_or_else(|| {
+            if head.evidence.is_empty() {
+                0.5
+            } else {
+                let total: f64 = head.evidence.iter().map(|item| item.confidence).sum();
+                (total / head.evidence.len() as f64).clamp(0.0, 1.0)
+            }
+        })
+}
+
+fn token_count(text: &str) -> u32 {
+    search::tokenize(text).len().max(1) as u32
+}
+
+fn block_etag(block_id: &str, revision: u64) -> String {
+    format!("\"{block_id}-{revision}\"")
+}
+
+fn preserve_rules(item: &MemoryItem) -> Vec<PreserveRule> {
+    let mut rules = Vec::new();
+    if let Some(episode) = &item.episode {
+        if episode.legal_hold {
+            rules.push(PreserveRule::LegalHold);
+        }
+        if episode.pinned {
+            rules.push(PreserveRule::UserPin);
+        }
+        if episode.active_job {
+            rules.push(PreserveRule::TaskState);
+        }
+        if item.verification == VerificationState::Verified
+            && !item.revisions.head().evidence.is_empty()
+        {
+            rules.push(PreserveRule::AuthorityEvidence);
+        }
+    }
+    rules
+}
+
+fn item_importance(item: &MemoryItem) -> f64 {
+    item.episode
+        .as_ref()
+        .map(|episode| episode.importance_score)
+        .unwrap_or(0.5)
+}
+
+fn request_fingerprint(operation: &str, request: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(operation.as_bytes());
+    hasher.update([0u8]);
+    hasher.update(request.as_bytes());
+    let digest = hasher.finalize();
+    let mut out = String::with_capacity(32);
+    for byte in &digest[..16] {
+        out.push_str(&format!("{byte:02x}"));
+    }
+    out
+}
+
+pub use governance::MAX_COMPILE_ITEMS;
+pub use lifecycle::FractalMemoryPort;
+
+mod governance;
+mod knowledge;
+mod lifecycle;
+mod search_ops;
+mod sessions;
+mod skills;
+
+impl FractalMemoryPort for MemoryService {
+    async fn open_agent_scope(
+        &self,
+        ctx: &RequestContext,
+        request: &OpenAgentScope,
+    ) -> Result<AgentScopeView> {
+        MemoryService::open_agent_scope(self, ctx, request)
+    }
+    async fn close_agent_scope(
+        &self,
+        ctx: &RequestContext,
+        request: &CloseAgentScope,
+    ) -> Result<CloseScopeResult> {
+        MemoryService::close_agent_scope(self, ctx, request)
+    }
+    async fn put_working_block(
+        &self,
+        ctx: &RequestContext,
+        request: &PutWorkingBlock,
+    ) -> Result<Ref> {
+        MemoryService::put_working_block(self, ctx, request)
+    }
+    async fn list_working_blocks(
+        &self,
+        ctx: &RequestContext,
+        request: &ListWorkingBlocks,
+    ) -> Result<Page<MemoryView>> {
+        MemoryService::list_working_blocks(self, ctx, request)
+    }
+    async fn remove_working_block(
+        &self,
+        ctx: &RequestContext,
+        request: &RemoveWorkingBlock,
+    ) -> Result<DeletionReceipt> {
+        MemoryService::remove_working_block(self, ctx, request)
+    }
+    async fn store_episode(
+        &self,
+        ctx: &RequestContext,
+        request: &StoreEpisode,
+    ) -> Result<ChangeReceipt> {
+        MemoryService::store_episode(self, ctx, request)
+    }
+    async fn search(
+        &self,
+        ctx: &RequestContext,
+        request: &SearchMemory,
+    ) -> Result<Page<MemoryView>> {
+        MemoryService::search(self, ctx, request)
+    }
+    async fn retrieve(&self, ctx: &RequestContext, request: &RetrieveMemory) -> Result<MemoryView> {
+        MemoryService::retrieve(self, ctx, request)
+    }
+    async fn update_revision(
+        &self,
+        ctx: &RequestContext,
+        request: &UpdateMemory,
+    ) -> Result<ChangeReceipt> {
+        MemoryService::update_revision(self, ctx, request)
+    }
+    async fn propose_fact(
+        &self,
+        ctx: &RequestContext,
+        request: &crate::domain::ProposeFact,
+    ) -> Result<Ref> {
+        MemoryService::propose_fact(self, ctx, request)
+    }
+    async fn verify_fact(
+        &self,
+        ctx: &RequestContext,
+        request: &crate::domain::VerifyFact,
+    ) -> Result<ChangeReceipt> {
+        MemoryService::verify_fact(self, ctx, request)
+    }
+    async fn find_conflicts(
+        &self,
+        ctx: &RequestContext,
+        request: &crate::domain::FindConflicts,
+    ) -> Result<Page<MemoryView>> {
+        MemoryService::find_conflicts(self, ctx, request)
+    }
+    async fn fold(&self, ctx: &RequestContext, request: &FoldMemory) -> Result<FoldedResult> {
+        MemoryService::fold(self, ctx, request)
+    }
+    async fn page_out(&self, ctx: &RequestContext, request: &PageOut) -> Result<PagingReceipt> {
+        MemoryService::page_out(self, ctx, request)
+    }
+    async fn page_in(
+        &self,
+        ctx: &RequestContext,
+        request: &PageIn,
+    ) -> Result<crate::domain::PageInResult> {
+        MemoryService::page_in(self, ctx, request)
+    }
+    async fn begin_reconsolidation(
+        &self,
+        ctx: &RequestContext,
+        request: &BeginReconsolidation,
+    ) -> Result<crate::domain::ReconsolidationWindow> {
+        MemoryService::begin_reconsolidation(self, ctx, request)
+    }
+    async fn commit_reconsolidation(
+        &self,
+        ctx: &RequestContext,
+        request: &CommitReconsolidation,
+    ) -> Result<ChangeReceipt> {
+        MemoryService::commit_reconsolidation(self, ctx, request)
+    }
+    async fn consolidate(
+        &self,
+        ctx: &RequestContext,
+        request: &crate::domain::Consolidate,
+    ) -> Result<crate::domain::JobHandle> {
+        MemoryService::consolidate(self, ctx, request)
+    }
+    async fn get_consolidation_job(
+        &self,
+        ctx: &RequestContext,
+        request: &crate::domain::GetMemoryJob,
+    ) -> Result<crate::domain::JobView> {
+        MemoryService::get_consolidation_job(self, ctx, request)
+    }
+    async fn register_procedure_candidate(
+        &self,
+        ctx: &RequestContext,
+        request: &crate::domain::RegisterProcedure,
+    ) -> Result<crate::domain::ProcedureView> {
+        MemoryService::register_procedure_candidate(self, ctx, request)
+    }
+    async fn review_procedure(
+        &self,
+        ctx: &RequestContext,
+        request: &crate::domain::ReviewProcedure,
+    ) -> Result<crate::domain::ProcedureView> {
+        MemoryService::review_procedure(self, ctx, request)
+    }
+    async fn record_procedure_outcome(
+        &self,
+        ctx: &RequestContext,
+        request: &crate::domain::RecordProcedureOutcome,
+    ) -> Result<ChangeReceipt> {
+        MemoryService::record_procedure_outcome(self, ctx, request)
+    }
+    async fn forget(
+        &self,
+        ctx: &RequestContext,
+        request: &ForgetMemory,
+    ) -> Result<DeletionReceipt> {
+        MemoryService::forget(self, ctx, request)
+    }
+    async fn evaluate_eviction(
+        &self,
+        ctx: &RequestContext,
+        request: &EvaluateEviction,
+    ) -> Result<EvictionPlan> {
+        MemoryService::evaluate_eviction(self, ctx, request)
+    }
+    async fn get_budget(
+        &self,
+        ctx: &RequestContext,
+        request: &GetMemoryBudget,
+    ) -> Result<BudgetView> {
+        MemoryService::get_budget(self, ctx, request)
+    }
+}
+
+#[cfg(test)]
+mod privacy_write_tests {
+    use super::*;
+
+    fn context() -> RequestContext {
+        RequestContext {
+            request_id: "req-priv-write".into(),
+            trace_id: "trace-priv-write".into(),
+            scope: ukma_contracts::ScopeRef {
+                tenant_id: "tenant-priv".into(),
+                project_id: "project-priv".into(),
+                repo_id: None,
+                workspace_id: None,
+                agent_id: None,
+                session_id: None,
+            },
+            principal_id: "tester".into(),
+            scopes: vec!["memory:read".into(), "memory:write".into()],
+            deadline_at: None,
+            consistency: ukma_contracts::Consistency::ReadYourWrites,
+            required_generation: None,
+            snapshot_id: None,
+            idempotency_key: None,
+            expected_etag: None,
+            delegation_token: None,
+        }
+    }
+
+    /// A session that keeps raw bodies, so masking-on-write is observable.
+    fn service_with_raw_session() -> MemoryService {
+        let service = MemoryService::new();
+        let mut state = service.lock();
+        state.sessions.insert(
+            "s1".to_string(),
+            crate::session::SessionRecord::new(
+                "s1".to_string(),
+                "tenant-priv".to_string(),
+                "project-priv".to_string(),
+                "tester".to_string(),
+                1_700_000_000,
+            ),
+        );
+        state.sessions.get_mut("s1").expect("session").retention.raw = true;
+        drop(state);
+        service
+    }
+
+    #[test]
+    fn a_masked_append_never_stores_the_value() {
+        let service = service_with_raw_session();
+        let ctx = context();
+        service
+            .privacy_activate(&ctx, &crate::domain::PrivacyActivate { enabled: true })
+            .expect("privacy on");
+        service
+            .session_append(
+                &ctx,
+                &crate::domain::AppendTurn {
+                    session_id: "s1".into(),
+                    role: "user".into(),
+                    text: "mail a.person@example.com now".into(),
+                    index: None,
+                },
+            )
+            .expect("append");
+
+        let state = service.lock();
+        let turn = &state.sessions["s1"].turns[&0];
+        assert!(
+            !turn.text.contains("a.person@example.com"),
+            "the raw value must not reach the session: {}",
+            turn.text
+        );
+        assert!(turn.text.contains("{{ukma:privacy:email:"));
+        assert_eq!(state.privacy.len(), 1, "the value is catalogued");
+    }
+
+    #[test]
+    fn masking_off_stores_the_body_verbatim() {
+        let service = service_with_raw_session();
+        let ctx = context();
+        service
+            .session_append(
+                &ctx,
+                &crate::domain::AppendTurn {
+                    session_id: "s1".into(),
+                    role: "user".into(),
+                    text: "mail a.person@example.com now".into(),
+                    index: None,
+                },
+            )
+            .expect("append");
+        let state = service.lock();
+        assert_eq!(
+            state.sessions["s1"].turns[&0].text,
+            "mail a.person@example.com now"
+        );
+        assert!(state.privacy.is_empty());
+    }
+}

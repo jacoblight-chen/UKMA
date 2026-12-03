@@ -545,17 +545,21 @@ slices:
   - id: M9-S18
     ws: WS-H
     title: "Architecture debt cleanup"
-    status: proposed
+    status: implemented
     estimate_pd: 8
     adrs: []
     deps: [M9-S01, M9-S02, M9-S04]
     evidence: [docs/memory-completeness/evidence/s18/]
-    gate: G-MC9
+    gate: G-MC12
     tasks:
-      - {id: M9-S18-T1, title: "Split memory-domain/src/service.rs into svc/ modules", status: proposed}
-      - {id: M9-S18-T2, title: "Remove duplicate search implementation (CandidateIndex vs Bm25Index)", status: proposed}
-      - {id: M9-S18-T3, title: "Verify cargo tree has no inverted dependency", status: proposed}
-      - {id: M9-S18-T4, title: "Behaviour-equivalence tests before/after refactor", status: proposed}
+      - {id: M9-S18-T1, title: "Split memory-domain/src/service.rs into service/ modules", status: done}
+      - {id: M9-S18-T2, title: "Remove the duplicate candidate index (CandidateIndex)", status: done}
+      - {id: M9-S18-T3, title: "Remove the inverted intelligence-core dependency", status: done}
+      - {id: M9-S18-T4, title: "Behaviour-equivalence and architecture tests", status: done}
+    deferrals:
+      - {id: M9-S18-T5, title: "Split the six remaining oversized files", status: deferred}
+      - {id: M9-S18-T6, title: "Retire the corpus-mode search oracle", status: deferred}
+      - {id: M9-S18-T7, title: "Give intelligence-core a consumer or retire it", status: deferred}
 
 operations:
   - operation_id: memory.session_append
@@ -1015,9 +1019,13 @@ gates:
     name: memory evaluation harness reproducible
     command: "cargo test -p ukma-memory-eval && bash scripts/check_memory_eval_reproducible.sh"
     evidence: docs/memory-completeness/evidence/s16/
+  - id: G-MC12
+    name: architecture bounds, one retrieval path, clean layering
+    command: "cargo test -p memory-domain --test architecture"
+    evidence: docs/memory-completeness/evidence/s18/
 
 progress:
-  metric_revision: 17
+  metric_revision: 18
   spec_version: "1.3.0"
   operations_registered: 160
   domain_operations_registered: 138
@@ -1027,8 +1035,8 @@ progress:
   events_registered: 39
   contract_checks_passed: 11852
   workspace_tests:
-    targets: 155
-    passed: 1616
+    targets: 156
+    passed: 1617
     failed: 0
     failed_known: [the_sbom_digest_matches_the_file, a_present_sbom_signature_must_match_the_current_sbom]
   updated_at: "2026-12-03"

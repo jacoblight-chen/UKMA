@@ -1371,7 +1371,6 @@ dependencies = [
 name = "intelligence-core"
 version = "0.1.0"
 dependencies = [
- "memory-domain",
  "serde",
  "serde_json",
  "ureq",

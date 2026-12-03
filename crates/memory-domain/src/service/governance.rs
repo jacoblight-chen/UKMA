@@ -1,0 +1,560 @@
+//! Privacy, summary sidecars and extraction review (MAPI-34..41).
+//!
+//! Split out of `service/mod.rs`. A child module may read its parent's
+//! private names, so nothing here is more public than it was before.
+
+use super::*;
+
+impl MemoryService {
+    // -- MAPI-38..41 ---------------------------------------------------------
+
+    /// `memory.privacy_upsert` ? catalogue a value and return its placeholder.
+    pub fn privacy_upsert(
+        &self,
+        ctx: &RequestContext,
+        request: &PrivacyUpsert,
+    ) -> Result<PrivacyEntryView> {
+        self.authorizer.require_scope(ctx, SCOPE_WRITE)?;
+        let category = ukma_privacy::Category::parse(&request.category).ok_or_else(|| {
+            MemoryError::PrivacyConfigInvalid {
+                detail: format!("unknown category `{}`", request.category),
+            }
+        })?;
+        let now = self.now();
+        let mut state = self.lock();
+        let catalog = &mut state.privacy;
+        let placeholder = catalog
+            .upsert(category, &request.field, &request.value, now)
+            .map_err(|error| MemoryError::PrivacyConfigInvalid {
+                detail: error.to_string(),
+            })?;
+        let key = ukma_privacy::key_of(&request.value);
+        let version = catalog.entry(&key).map(|entry| entry.version).unwrap_or(1);
+        Ok(PrivacyEntryView {
+            key,
+            category: category.as_str().to_string(),
+            placeholder,
+            version,
+            catalog_version: catalog.version(),
+        })
+    }
+
+    /// `memory.privacy_get` ? read one catalog entry.
+    pub fn privacy_get(&self, ctx: &RequestContext, request: &PrivacyGet) -> Result<PrivacyEntry> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        let state = self.lock();
+        let entry = state
+            .privacy
+            .entry(&request.key)
+            .ok_or_else(|| MemoryError::NotFound {
+                resource: format!("privacy entry {}", request.key),
+            })?;
+        // The value is only returned when the caller asked for it: a catalog read
+        // is otherwise a metadata read.
+        let value = if request.raw {
+            Some(entry.value.clone())
+        } else {
+            None
+        };
+        Ok(PrivacyEntry {
+            key: entry.key.clone(),
+            category: entry.category.as_str().to_string(),
+            value,
+            fields: entry.fields.clone(),
+            version: entry.version,
+        })
+    }
+
+    /// `memory.privacy_activate` ? turn masking on or off for this scope.
+    pub fn privacy_activate(
+        &self,
+        ctx: &RequestContext,
+        request: &PrivacyActivate,
+    ) -> Result<PrivacyStateView> {
+        self.authorizer.require_scope(ctx, SCOPE_WRITE)?;
+        let mut state = self.lock();
+        state.privacy_enabled = request.enabled;
+        Ok(PrivacyStateView {
+            enabled: state.privacy_enabled,
+            catalog_version: state.privacy.version(),
+            entries: state.privacy.len() as u64,
+        })
+    }
+
+    /// `memory.privacy_scan` ? report *where* sensitive values are, not what.
+    pub fn privacy_scan(
+        &self,
+        ctx: &RequestContext,
+        request: &PrivacyScan,
+    ) -> Result<PrivacyScanResult> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        let config = ukma_privacy::Config::default();
+        let detections: Vec<PrivacyDetectionView> = ukma_privacy::detect(&request.text, &config)
+            .into_iter()
+            .map(|detection| PrivacyDetectionView {
+                category: detection.category.as_str().to_string(),
+                offset: detection.offset as u32,
+                length: detection.value.len() as u32,
+            })
+            .collect();
+        Ok(PrivacyScanResult {
+            count: detections.len() as u32,
+            detections,
+        })
+    }
+
+    /// Mask a field of text when masking is active.
+    ///
+    /// A masking failure is an error, never a silent plaintext write.
+    pub(super) fn mask_on_write(
+        &self,
+        state: &mut ServiceState,
+        field: &str,
+        text: &str,
+    ) -> Result<String> {
+        if !state.privacy_enabled {
+            return Ok(text.to_string());
+        }
+        let config = ukma_privacy::Config::default();
+        let now = self.now();
+        let catalog = &mut state.privacy;
+        catalog
+            .mask(field, text, &config, now)
+            .map(|masked| masked.text)
+            .map_err(|error| MemoryError::PrivacyConfigInvalid {
+                detail: error.to_string(),
+            })
+    }
+
+    // -- MAPI-37 -------------------------------------------------------------
+
+    /// `memory.refresh_summary` ? regenerate the L0/L1 sidecars.
+    ///
+    /// Idempotent for a given record state: the generator is deterministic, so a
+    /// second call rewrites the same text and only advances the generation.
+    pub fn refresh_summary(
+        &self,
+        ctx: &RequestContext,
+        request: &RefreshSummary,
+    ) -> Result<SummaryRefreshReceipt> {
+        self.authorizer.require_scope(ctx, SCOPE_WRITE)?;
+        let requested = ItemScope::from_context(ctx);
+        let cap = request.max_records.unwrap_or(200).min(MAX_SUMMARY_RECORDS);
+        let now = self.now();
+        let mut state = self.lock();
+        let targets: Vec<String> = if request.memory_ids.is_empty() {
+            let mut visible: Vec<String> = state
+                .items
+                .iter()
+                .filter(|(_, item)| !item.tombstoned && Self::visible_to(&requested, item))
+                .map(|(id, _)| id.clone())
+                .collect();
+            visible.sort();
+            visible.truncate(cap as usize);
+            visible
+        } else {
+            request
+                .memory_ids
+                .iter()
+                .take(cap as usize)
+                .cloned()
+                .collect()
+        };
+        let mut summaries = Vec::new();
+        let mut skipped = 0u32;
+        for id in targets {
+            let Some(item) = state.items.get(&id) else {
+                skipped += 1;
+                continue;
+            };
+            if item.tombstoned || !Self::visible_to(&requested, item) {
+                skipped += 1;
+                continue;
+            }
+            let head = item.revisions.head();
+            let generation = state
+                .summaries
+                .get(&id)
+                .map(|sidecar| sidecar.generation + 1)
+                .unwrap_or(1);
+            let sidecar = crate::summary::SummarySidecar::build(
+                id.clone(),
+                &head.summary,
+                &head.key_facts,
+                &head.content,
+                now,
+                generation,
+            );
+            summaries.push(SummaryView {
+                memory_id: id.clone(),
+                abstract_line: sidecar.abstract_line.clone(),
+                overview: sidecar.overview.clone(),
+                generation: sidecar.generation,
+                generated_at: crate::time::format_rfc3339(sidecar.generated_at),
+                freshness: sidecar.freshness,
+            });
+            state.summaries.insert(id, sidecar);
+        }
+        Ok(SummaryRefreshReceipt { summaries, skipped })
+    }
+
+    // -- MAPI-34 -------------------------------------------------------------
+
+    /// `memory.extract` ? record what an extractor proposed.
+    ///
+    /// This never edits memory: the proposals are inert until
+    /// `memory.review_extraction` accepts one. Recording is therefore safe to
+    /// retry and safe to do before a human looks at the result.
+    pub fn store_extraction(
+        &self,
+        ctx: &RequestContext,
+        request: &StoreExtraction,
+    ) -> Result<ExtractionReceipt> {
+        self.authorizer.require_scope(ctx, SCOPE_WRITE)?;
+        let requested = ItemScope::from_context(ctx);
+        let source = request.source.trim();
+        if source.is_empty() {
+            return Err(MemoryError::InvalidArgument {
+                field: "source".to_string(),
+                reason: "must be non-empty".to_string(),
+            });
+        }
+        let mut state = self.lock();
+        let now = self.now();
+        let sequence = state.next_sequence();
+        let extraction_id = format!(
+            "ext:{}:{}:{}",
+            requested.tenant_id, requested.project_id, sequence
+        );
+        let mut proposals = Vec::with_capacity(request.proposals.len());
+        for (ordinal, proposal) in request.proposals.iter().enumerate() {
+            let kind = crate::domain::MemoryKind::parse(&proposal.kind).ok_or_else(|| {
+                MemoryError::InvalidArgument {
+                    field: format!("proposals[{ordinal}].kind"),
+                    reason: format!("unknown memory kind `{}`", proposal.kind),
+                }
+            })?;
+            proposals.push(crate::extraction::ProposalRecord {
+                proposal_id: format!("{extraction_id}:{ordinal}"),
+                kind,
+                key: proposal.key.clone(),
+                payload: serde_json::Value::Object(proposal.payload.clone()),
+                confidence: proposal.confidence,
+                decision: crate::extraction::ProposalDecision::Pending,
+                item_id: None,
+                item_etag: None,
+                reason: None,
+            });
+        }
+        let record = crate::extraction::ExtractionRecord::new(
+            extraction_id.clone(),
+            requested.tenant_id.clone(),
+            requested.project_id.clone(),
+            requested.agent_id.clone().unwrap_or_default(),
+            source,
+            request.session_id.clone(),
+            proposals,
+            now,
+        )?;
+        let etag = record.etag();
+        let proposal_ids = record
+            .proposals
+            .iter()
+            .map(|proposal| proposal.proposal_id.clone())
+            .collect();
+        let pending = record.proposals.len() as u32;
+        let state_token = record.state().as_str().to_string();
+        state.extractions.insert(extraction_id.clone(), record);
+        Ok(ExtractionReceipt {
+            extraction_id,
+            proposal_ids,
+            pending,
+            state: state_token,
+            etag,
+        })
+    }
+
+    // -- MAPI-36 -------------------------------------------------------------
+
+    /// `memory.diff` ? what reviewing this extraction would change.
+    ///
+    /// Read-only and side-effect free: the diff is computed against the current
+    /// canonical item store without writing anything.
+    pub fn extraction_diff(
+        &self,
+        ctx: &RequestContext,
+        request: &ExtractionDiffRequest,
+    ) -> Result<ExtractionDiff> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        let requested = ItemScope::from_context(ctx);
+        let state = self.lock();
+        let record = Self::extraction_of(&state, &requested, &request.extraction_id)?;
+        let entries = record
+            .proposals
+            .iter()
+            .map(|proposal| {
+                let existing =
+                    Self::live_item_for(&state, &requested, proposal.kind, &proposal.key);
+                let body = proposal.body();
+                match existing {
+                    None => ExtractionDiffEntry {
+                        proposal_id: proposal.proposal_id.clone(),
+                        kind: proposal.kind.as_str().to_string(),
+                        key: proposal.key.clone(),
+                        change: "create".to_string(),
+                        before_etag: None,
+                        after_digest: crate::session::digest_of(&body),
+                    },
+                    Some((_, item)) => {
+                        let head = item.revisions.head();
+                        let after_digest = crate::session::digest_of(&body);
+                        let change = if head.content == body {
+                            "noop"
+                        } else {
+                            "update"
+                        };
+                        ExtractionDiffEntry {
+                            proposal_id: proposal.proposal_id.clone(),
+                            kind: proposal.kind.as_str().to_string(),
+                            key: proposal.key.clone(),
+                            change: change.to_string(),
+                            before_etag: Some(head.etag.clone()),
+                            after_digest,
+                        }
+                    }
+                }
+            })
+            .filter(|entry| {
+                // A decided proposal is not part of a *prospective* diff.
+                record
+                    .proposal(&entry.proposal_id)
+                    .map(|proposal| {
+                        proposal.decision == crate::extraction::ProposalDecision::Pending
+                    })
+                    .unwrap_or(false)
+            })
+            .collect();
+        Ok(ExtractionDiff {
+            extraction_id: record.extraction_id.clone(),
+            state: record.state().as_str().to_string(),
+            entries,
+        })
+    }
+
+    // -- MAPI-35 -------------------------------------------------------------
+
+    /// `memory.review_extraction` ? accept or reject proposals.
+    ///
+    /// Accepting promotes the proposal into the canonical item store through the
+    /// same revision machinery as every other write, and records the item and
+    /// its head etag on the proposal so the decision is auditable. Rejecting
+    /// leaves memory byte-identical.
+    pub fn review_extraction(
+        &self,
+        ctx: &RequestContext,
+        request: &ReviewExtraction,
+    ) -> Result<ReviewReceipt> {
+        self.authorizer.require_scope(ctx, SCOPE_WRITE)?;
+        if request.decisions.is_empty() {
+            return Err(MemoryError::InvalidArgument {
+                field: "decisions".to_string(),
+                reason: "must contain at least one decision".to_string(),
+            });
+        }
+        let requested = ItemScope::from_context(ctx);
+        let now = self.now();
+        let mut state = self.lock();
+        Self::extraction_of(&state, &requested, &request.extraction_id)?;
+        let author = requested
+            .agent_id
+            .clone()
+            .unwrap_or_else(|| "extraction-reviewer".to_string());
+
+        // Validate every decision before changing anything, so a bad request
+        // cannot leave a half-reviewed extraction behind.
+        for decision in &request.decisions {
+            let record = state
+                .extractions
+                .get(&request.extraction_id)
+                .expect("extraction visible");
+            let proposal =
+                record
+                    .proposal(&decision.proposal_id)
+                    .ok_or_else(|| MemoryError::NotFound {
+                        resource: format!("proposal {}", decision.proposal_id),
+                    })?;
+            if proposal.decision != crate::extraction::ProposalDecision::Pending {
+                return Err(MemoryError::StateConflict {
+                    resource: format!("proposal {}", decision.proposal_id),
+                    state: proposal.decision.as_str().to_string(),
+                    operation: "decide".to_string(),
+                });
+            }
+        }
+        if state
+            .extractions
+            .get(&request.extraction_id)
+            .map(|record| record.proposals.len())
+            .unwrap_or(0)
+            < request.decisions.len()
+        {
+            return Err(MemoryError::InvalidArgument {
+                field: "decisions".to_string(),
+                reason: "more decisions than proposals".to_string(),
+            });
+        }
+
+        let mut applied: Vec<AppliedProposal> = Vec::new();
+        let mut rejected = 0u32;
+        for decision in &request.decisions {
+            let record = state
+                .extractions
+                .get(&request.extraction_id)
+                .expect("extraction visible");
+            let proposal = record
+                .proposal(&decision.proposal_id)
+                .expect("proposal validated")
+                .clone();
+            if !decision.accept {
+                let record = state
+                    .extractions
+                    .get_mut(&request.extraction_id)
+                    .expect("extraction visible");
+                record.reject(&decision.proposal_id, decision.reason.clone(), now)?;
+                rejected += 1;
+                continue;
+            }
+            let body = proposal.body();
+            let sequence = state.next_sequence();
+            let target = Self::live_item_for(&state, &requested, proposal.kind, &proposal.key)
+                .map(|(id, _)| id.clone());
+            let (item_id, etag, change) = match target {
+                Some(item_id) => {
+                    let item = state.items.get_mut(&item_id).expect("item visible");
+                    let patch = MemoryPatch {
+                        summary: Some(proposal.key.clone()),
+                        content: Some(body),
+                        ..MemoryPatch::default()
+                    };
+                    item.revisions.append(&patch, Vec::new(), now, &author)?;
+                    let etag = item.revisions.head().etag.clone();
+                    (item_id, etag, "updated")
+                }
+                None => {
+                    let item_id = format!(
+                        "mem:{}:{}:{}",
+                        requested.tenant_id, requested.project_id, sequence
+                    );
+                    let revisions = MemoryRecord::new(
+                        item_id.clone(),
+                        proposal.key.clone(),
+                        body,
+                        Vec::new(),
+                        now,
+                        author.clone(),
+                    );
+                    let etag = revisions.head().etag.clone();
+                    state.items.insert(
+                        item_id.clone(),
+                        MemoryItem {
+                            kind: proposal.kind,
+                            scope: requested.clone(),
+                            revisions,
+                            episode: None,
+                            windows: Vec::new(),
+                            tombstoned: false,
+                            verification: VerificationState::Unverified,
+                            fold_level: 0,
+                        },
+                    );
+                    (item_id, etag, "created")
+                }
+            };
+            let record = state
+                .extractions
+                .get_mut(&request.extraction_id)
+                .expect("extraction visible");
+            record.accept(&decision.proposal_id, item_id.clone(), etag.clone(), now)?;
+            applied.push(AppliedProposal {
+                proposal_id: decision.proposal_id.clone(),
+                item_id,
+                etag,
+                change: change.to_string(),
+            });
+        }
+        let record = state
+            .extractions
+            .get(&request.extraction_id)
+            .expect("extraction visible");
+        Ok(ReviewReceipt {
+            extraction_id: record.extraction_id.clone(),
+            accepted: applied.len() as u32,
+            rejected,
+            applied,
+            state: record.state().as_str().to_string(),
+            etag: record.etag(),
+        })
+    }
+
+    /// Extraction visible to the caller.
+    fn extraction_of<'a>(
+        state: &'a ServiceState,
+        requested: &ItemScope,
+        extraction_id: &str,
+    ) -> Result<&'a crate::extraction::ExtractionRecord> {
+        state
+            .extractions
+            .get(extraction_id)
+            .filter(|record| {
+                record.tenant_id == requested.tenant_id && record.project_id == requested.project_id
+            })
+            .ok_or_else(|| MemoryError::NotFound {
+                resource: format!("extraction {extraction_id}"),
+            })
+    }
+
+    /// Live item that a proposal of `kind` named `key` would land on.
+    ///
+    /// A claim is identified by `(tenant, project, kind, summary)`. An item in
+    /// the caller's own session takes precedence over a project-wide one so a
+    /// session-scoped extraction never rewrites another agent's record.
+    fn live_item_for<'a>(
+        state: &'a ServiceState,
+        requested: &ItemScope,
+        kind: crate::domain::MemoryKind,
+        key: &str,
+    ) -> Option<(&'a String, &'a MemoryItem)> {
+        let mut exact: Option<(&String, &MemoryItem)> = None;
+        let mut fallback: Option<(&String, &MemoryItem)> = None;
+        for (id, item) in &state.items {
+            if item.kind != kind
+                || item.tombstoned
+                || item.scope.tenant_id != requested.tenant_id
+                || item.scope.project_id != requested.project_id
+                || item.revisions.head().summary != key
+            {
+                continue;
+            }
+            let same_session = item.scope.session_id == requested.session_id
+                && item.scope.agent_id == requested.agent_id;
+            if same_session && exact.is_none() {
+                exact = Some((id, item));
+            } else if fallback.is_none() {
+                fallback = Some((id, item));
+            }
+        }
+        exact.or(fallback)
+    }
+}
+
+/// Records one `memory.refresh_summary` call may rewrite.
+pub const MAX_SUMMARY_RECORDS: u32 = 200;
+
+/// Largest record budget `memory.compile_context` will honour.
+///
+/// A compilation is a document a human reads: past a few thousand records it has
+/// stopped being that, so the budget is capped rather than trusted.
+pub const MAX_COMPILE_ITEMS: u32 = 2_000;
+
+/// Default purge horizon of a root episode, in days (configuration default).
+pub const ROOT_PURGE_AFTER_DAYS: i64 = 30;

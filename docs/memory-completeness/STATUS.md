@@ -1,4 +1,4 @@
-# Phase 9 status: M9-S00 through M9-S17 complete
+# Phase 9 status: M9-S00 through M9-S18 complete
 
 **Last updated:** 2026-12-03
 **Plan:** `docs/PHASE9_MEMORY_COMPLETENESS_PLAN.md` · **Tracker:** `docs/memory-completeness/plan.yaml`
@@ -25,7 +25,7 @@
 | M9-S15 | Media ingestion | **implemented** | `ledger/mc-s15.yaml`, `evidence/s15/` |
 | M9-S16 | Compilation + eval | **implemented** | `ledger/mc-s16.yaml`, `evidence/s16/` |
 | M9-S17 | HTTP runtime hardening | **implemented** | `ledger/mc-s17.yaml`, `evidence/s17/` |
-| M9-S18 | Architecture debt | proposed | — |
+| M9-S18 | Architecture debt | **implemented** | `ledger/mc-s18.yaml`, `evidence/s18/` |
 
 ## Registry
 
@@ -266,6 +266,23 @@
 - New CI jobs `G-MC10` (runtime + TLS feature build/clippy) and `G-MC11` (evaluation
   reports reproducible), plus `scripts/check_memory_eval_reproducible.sh`.
 
+### M9-S18 — architecture debt cleanup
+- `crates/memory-domain/src/service.rs` (5 461 lines) is now
+  `service/{mod,search_ops,sessions,skills,governance,knowledge,lifecycle}.rs`,
+  split along the operation families the file already grouped itself by, with no
+  signature change. A child module may read its parent's private names, so the
+  imports became `pub(crate) use` and nothing became more public.
+- `search.rs::CandidateIndex` — a second inverted index whose only references
+  were its own tests — is deleted; `index::MemoryIndex` is the only candidate
+  index.
+- `intelligence-core` no longer depends on `memory-domain`: no source file used it
+  and the crate's own doc said it must not.
+- `crates/memory-domain/tests/architecture.rs` turns all four claims into tests:
+  a 2 000-line ceiling with a **bounded allow-list** (six files still over, each
+  with its measured ceiling, so the remaining debt fails when it grows), one
+  candidate index, no pure domain crate reaching into the adapter layer, and a
+  golden search-top-1 property that the split did not change behaviour.
+
 ## Known non-green (pre-existing, documented)
 
 - `ukma-integration --test release_evidence`: 2 failures
@@ -273,7 +290,7 @@
   The Ed25519 signing key is not in the repository, so the committed signature
   cannot be refreshed here.
 
-Everything else is green: `cargo test --workspace` — 155 targets, 1616 passed,
+Everything else is green: `cargo test --workspace` — 156 targets, 1617 passed,
 only the 2 known failures above; `cargo fmt`/`check`/`clippy -D warnings` clean
 (with and without the `tls` feature); `contract-check` 11852/0;
 `ukma-wire-schema --check` clean; `scripts/check_phase9_ledger.py` OK;
@@ -342,7 +359,10 @@ parallel load and passes on re-run (see `evidence/s15/daemon-rerun.txt`).
 | M9-S17-T9 | build the gateway pack store from the composition root | composition follow-up |
 | M9-S17-T10 | rate-limit by connection as well as principal | needs authenticated principals |
 | M9-S17-T11 | a real TLS handshake in the tests | needs a test certificate |
+| M9-S18-T5 | split the six remaining oversized files | architecture follow-up |
+| M9-S18-T6 | retire the corpus-mode search oracle | needs the parity test moved |
+| M9-S18-T7 | give `intelligence-core` a consumer or retire it | needs its own decision |
 
 ## Next
 
-`M9-S18` (Architecture debt cleanup) — not started.
+**Phase 9 complete** — M9-S00 through M9-S18 are implemented. See the deferral table for the tracked follow-ups.
