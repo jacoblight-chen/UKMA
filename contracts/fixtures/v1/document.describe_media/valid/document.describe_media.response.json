@@ -1,0 +1,23 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "capability": "ocr",
+    "text": "# Receipt\n\nTotal 42.00\n",
+    "artifact_ref": "derived:ocr:0123456789abcdef",
+    "derived_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "source_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "derived_media_type": "text/markdown",
+    "provider": "tesseract",
+    "model": "5.3.0",
+    "cost_units": 7,
+    "truncated": false,
+    "produced_at": "2025-01-01T00:00:00Z",
+    "document_id": "doc-0001"
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

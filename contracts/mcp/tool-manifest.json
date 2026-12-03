@@ -716,6 +716,38 @@
       ]
     },
     {
+      "name": "ukma_document_describe_media_v1",
+      "description": "document.describe_media (api v1)",
+      "operation_id": "document.describe_media",
+      "operation_uri": "ukma.document.describe_media.v1",
+      "input_schema": "contracts/mcp/tools/ukma_document_describe_media_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/document.describe_media.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/document.describe_media.response.schema.json",
+      "required_scopes": [
+        "document:index"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT",
+        "UNSUPPORTED_MEDIA_TYPE",
+        "SOURCE_TOO_LARGE",
+        "SOURCE_UNAVAILABLE",
+        "SOURCE_PARSE_FAILED",
+        "CAPABILITY_UNAVAILABLE",
+        "RESOURCE_LIMIT"
+      ]
+    },
+    {
       "name": "ukma_memory_open_agent_scope_v1",
       "description": "memory.open_agent_scope (api v1)",
       "operation_id": "memory.open_agent_scope",

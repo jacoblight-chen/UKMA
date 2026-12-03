@@ -1,0 +1,19 @@
+﻿cargo :    Compiling document-intelligence v0.1.0 (F:\memory\UKMA\crates\document-intelligence)
+位於 線路:2 字元:392
++ ... -tests.txt; cargo test -p document-intelligence --lib media 2>&1 | Ou ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling do...t-intelligence):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.91s
+     Running unittests src\lib.rs (target\debug\deps\document_intelligence-d27a01b04a24c255.exe)
+
+running 5 tests
+test media::tests::a_capability_only_accepts_its_own_media_types ... ok
+test media::tests::the_epoch_formats_as_an_rfc3339_instant ... ok
+test media::tests::an_unsupported_media_type_names_the_type ... ok
+test media::tests::a_derived_reference_is_stable_per_source_and_capability ... ok
+test media::tests::the_in_memory_store_round_trips_a_derivation ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

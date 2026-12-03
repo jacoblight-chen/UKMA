@@ -1,0 +1,27 @@
+{
+  "api_version": "1",
+  "operation": "ukma.document.describe_media.v1",
+  "context": {
+    "request_id": "x",
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "source": {
+      "source_uri": "ukma://acme/billing/receipts/0001.png",
+      "media_type": "image/png",
+      "content_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": "r1",
+      "language_hint": "en",
+      "artifact_ref": "artifact-receipt-0001"
+    },
+    "capability": "ocr",
+    "extra": 1
+  }
+}

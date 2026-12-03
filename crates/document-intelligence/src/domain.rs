@@ -684,6 +684,10 @@ pub struct DocumentView {
     pub completeness: String,
     /// Artifact etag for optimistic concurrency.
     pub etag: String,
+    /// Set when the blocks were derived from media rather than read from a
+    /// text-bearing artifact (ADR-073).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media: Option<MediaProvenance>,
 }
 
 /// Analysis manifest of a parsed document.
@@ -711,6 +715,10 @@ pub struct DocumentManifest {
     pub etag: String,
     /// Published generation.
     pub generation: String,
+    /// Set when the text was derived from media rather than read from a
+    /// text-bearing artifact (ADR-073).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media: Option<MediaProvenance>,
 }
 
 /// `document.parse_preview` (DAPI-05): parse without persisting.
@@ -1015,6 +1023,22 @@ pub enum DocumentError {
         /// Detail.
         detail: String,
     },
+    /// No provider offers the requested media capability (ADR-073).
+    ///
+    /// Distinct from `UnsupportedMediaType`: the format is fine, the deployment
+    /// simply has no OCR/VLM/transcriber configured. Reporting the difference is
+    /// what keeps a missing model from looking like an empty document.
+    CapabilityUnavailable {
+        /// Capability token.
+        capability: String,
+    },
+    /// A request would cost more than its ceiling allows.
+    CostCeilingExceeded {
+        /// Requested ceiling.
+        ceiling: u32,
+        /// Cost the provider reported.
+        actual: u32,
+    },
 }
 
 impl DocumentError {
@@ -1043,6 +1067,8 @@ impl DocumentError {
             DocumentError::AlreadyDeleted { .. } => "ALREADY_DELETED",
             DocumentError::DeletionBlocked { .. } => "DELETION_BLOCKED",
             DocumentError::ResourceLimit { .. } => "RESOURCE_LIMIT",
+            DocumentError::CapabilityUnavailable { .. } => "CAPABILITY_UNAVAILABLE",
+            DocumentError::CostCeilingExceeded { .. } => "RESOURCE_LIMIT",
         }
     }
 }
@@ -1107,6 +1133,14 @@ impl std::fmt::Display for DocumentError {
                 )
             }
             DocumentError::ResourceLimit { detail } => write!(f, "resource limit: {detail}"),
+            DocumentError::CapabilityUnavailable { capability } => write!(
+                f,
+                "no provider offers the `{capability}` capability in this deployment"
+            ),
+            DocumentError::CostCeilingExceeded { ceiling, actual } => write!(
+                f,
+                "derivation cost {actual} exceeds the ceiling of {ceiling}"
+            ),
         }
     }
 }
@@ -1119,6 +1153,72 @@ pub type Result<T> = std::result::Result<T, DocumentError>;
 // ---------------------------------------------------------------------------
 // Parity operations (CodeGraph gap closure, spec v1.2.3)
 // ---------------------------------------------------------------------------
+
+/// `document.describe_media` request (DAPI-18, ADR-073).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DescribeMedia {
+    /// The media artifact to read.
+    pub source: DocumentSource,
+    /// `ocr` / `transcription` / `description`.
+    pub capability: String,
+    /// Cost ceiling in provider-defined units; the default applies when omitted.
+    pub max_cost_units: Option<u32>,
+}
+
+/// The text a media capability derived, plus its provenance.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaDescription {
+    /// Capability that produced the text.
+    pub capability: String,
+    /// Document id the derivation was indexed under.
+    pub document_id: String,
+    /// Derived text (markdown).
+    pub text: String,
+    /// Artifact the text was stored under.
+    pub artifact_ref: String,
+    /// `sha256:` of the derived artifact.
+    pub derived_hash: String,
+    /// `sha256:` of the media the text was derived from.
+    pub source_hash: String,
+    /// Media type of the derivation.
+    pub derived_media_type: String,
+    /// Provider id.
+    pub provider: String,
+    /// Model (or binary version) id.
+    pub model: String,
+    /// Cost the provider reported, in its own units.
+    pub cost_units: u32,
+    /// Whether the text hit the derivation's character budget.
+    pub truncated: bool,
+    /// When the derivation was produced (RFC 3339).
+    pub produced_at: String,
+}
+
+/// Where a document's text came from, when it was derived rather than read
+/// (ADR-073).
+///
+/// Carried on the manifest so a reader can always tell a document that was
+/// transcribed from one that was parsed: the text is derived, the original
+/// artifact is not replaced, and the provider is named.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaProvenance {
+    /// Capability that produced the text.
+    pub capability: String,
+    /// Provider id.
+    pub provider: String,
+    /// Model (or binary version) id.
+    pub model: String,
+    /// `sha256:` of the media the text was derived from.
+    pub source_hash: String,
+    /// Artifact the derivation was stored under.
+    pub artifact_ref: String,
+    /// When the derivation was produced (RFC 3339).
+    pub produced_at: String,
+}
 
 /// `document.list_doc_sources`: list every ingested document source.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

@@ -1,4 +1,4 @@
-# Phase 9 status: M9-S00 through M9-S14 complete
+# Phase 9 status: M9-S00 through M9-S15 complete
 
 **Last updated:** 2026-12-03
 **Plan:** `docs/PHASE9_MEMORY_COMPLETENESS_PLAN.md` · **Tracker:** `docs/memory-completeness/plan.yaml`
@@ -22,7 +22,7 @@
 | M9-S12 | Web Studio / VS Code | **implemented** | `ledger/mc-s12.yaml`, `evidence/s12/` |
 | M9-S13 | Agent hook lifecycle | **implemented** | `ledger/mc-s13.yaml`, `evidence/s13/` |
 | M9-S14 | Skill / Rule | **implemented** | `ledger/mc-s14.yaml`, `evidence/s14/` |
-| M9-S15 | Media ingestion | proposed | — |
+| M9-S15 | Media ingestion | **implemented** | `ledger/mc-s15.yaml`, `evidence/s15/` |
 | M9-S16 | Compilation + eval | proposed | — |
 | M9-S17 | HTTP runtime hardening | proposed | — |
 | M9-S18 | Architecture debt | proposed | — |
@@ -32,11 +32,11 @@
 | Metric | Value |
 |---|---|
 | `spec_version` | 1.3.0 |
-| operations | **158** (136 domain + 22 system) |
+| operations | **159** (137 domain + 22 system) |
 | scopes | 25 |
 | errors | 42 |
 | events | 39 |
-| contract-closure checks | **11703 passed / 0 failed** |
+| contract-closure checks | **11780 passed / 0 failed** |
 
 ## What landed
 
@@ -203,6 +203,25 @@
   `MemoryPersistence::save` was collapsed into `save(port, &PersistedState)` after
   it was edited wrong once during this slice.
 
+### M9-S15 — media ingestion
+- `crates/document-intelligence/src/media.rs`: `MediaCapability` (ocr /
+  transcription / description) with a per-capability media allow-list,
+  `MAX_MEDIA_BYTES` (64 MiB) and a default cost ceiling, the `MediaProvider` port
+  and the `DerivedArtifactPort` port with an in-memory implementation.
+- `document.describe_media` (DAPI-18) checks in contract order — capability token,
+  allow-list, provider presence, then the bytes — so a deployment never touches
+  bytes it cannot describe. No provider is `CAPABILITY_UNAVAILABLE`, never an empty
+  document, and blank text is `SOURCE_PARSE_FAILED`.
+- A derivation is written to the artifact port and indexed as markdown with
+  `MediaProvenance` (capability / provider / model / source hash / artifact ref /
+  produced at) attached, so "did the OCR text become searchable?" has an answer and
+  derived text can never be mistaken for the original.
+- The same bytes, capability and model land on the same `derived:` reference, so a
+  re-run or an import does not accumulate artifacts.
+- Honest boundary: the port ships, no engine does. A concrete OCR/transcription/VLM
+  adapter is a deployment decision (an uninstalled binary or a licensed service),
+  and shipping one silently would be a capability claim this build cannot keep.
+
 ## Known non-green (pre-existing, documented)
 
 - `ukma-integration --test release_evidence`: 2 failures
@@ -210,10 +229,14 @@
   The Ed25519 signing key is not in the repository, so the committed signature
   cannot be refreshed here.
 
-Everything else is green: `cargo test --workspace` — 147 targets, 1549 passed,
+Everything else is green: `cargo test --workspace` — 149 targets, 1564 passed,
 only the 2 known failures above; `cargo fmt`/`check`/`clippy -D warnings` clean;
-`contract-check` 11703/0; `ukma-wire-schema --check` clean;
+`contract-check` 11780/0; `ukma-wire-schema --check` clean;
 `scripts/check_phase9_ledger.py` OK.
+
+One load-sensitive flake, not a regression: `ukma-cli --test daemon
+a_client_that_sends_late_is_not_dropped` failed once in a full-suite run under
+parallel load and passes on re-run (see `evidence/s15/daemon-rerun.txt`).
 
 ## Tracked deferrals (do not lose)
 
@@ -256,7 +279,11 @@ only the 2 known failures above; `cargo fmt`/`check`/`clippy -D warnings` clean;
 | M9-S14-T6 | index a skill body for `memory.search` | M9-S16 |
 | M9-S14-T7 | a rule action referencing a skill | procedure follow-up |
 | M9-S14-T8 | rule evaluation over a result set | M9-S16 |
+| M9-S15-T5 | a concrete OCR adapter | deployment decision |
+| M9-S15-T6 | transcription / VLM adapters | deployment decision |
+| M9-S15-T7 | a derivation character budget | provider follow-up |
+| M9-S15-T8 | `document.ingest` accepting media in one step | document follow-up |
 
 ## Next
 
-`M9-S15` (Media ingestion) — not started.
+`M9-S16` (Context compilation and memory evaluation) — not started.

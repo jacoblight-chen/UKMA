@@ -30,6 +30,7 @@ export type OperationId =
   | 'document.compare_revisions' |
   | 'document.invalidate_revision' |
   | 'document.get_source_span' |
+  | 'document.describe_media' |
   | 'memory.open_agent_scope' |
   | 'memory.close_agent_scope' |
   | 'memory.put_working_block' |
@@ -198,6 +199,7 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'document.compare_revisions', uri: 'ukma.document.compare_revisions.v1', mcp: 'ukma_document_compare_revisions_v1', scopes: ['document:read'], idempotency: 'not_required' },
   { id: 'document.invalidate_revision', uri: 'ukma.document.invalidate_revision.v1', mcp: 'ukma_document_invalidate_revision_v1', scopes: ['document:index_admin'], idempotency: 'required' },
   { id: 'document.get_source_span', uri: 'ukma.document.get_source_span.v1', mcp: 'ukma_document_get_source_span_v1', scopes: ['document:read'], idempotency: 'not_required' },
+  { id: 'document.describe_media', uri: 'ukma.document.describe_media.v1', mcp: 'ukma_document_describe_media_v1', scopes: ['document:index'], idempotency: 'required' },
   { id: 'memory.open_agent_scope', uri: 'ukma.memory.open_agent_scope.v1', mcp: 'ukma_memory_open_agent_scope_v1', scopes: ['memory:delegate'], idempotency: 'required' },
   { id: 'memory.close_agent_scope', uri: 'ukma.memory.close_agent_scope.v1', mcp: 'ukma_memory_close_agent_scope_v1', scopes: ['memory:delegate'], idempotency: 'required' },
   { id: 'memory.put_working_block', uri: 'ukma.memory.put_working_block.v1', mcp: 'ukma_memory_put_working_block_v1', scopes: ['memory:write'], idempotency: 'required' },

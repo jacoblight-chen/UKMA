@@ -71,7 +71,7 @@ const REQUIRED_EVENT_FIELDS: [&str; 11] = [
 fn expected_counts() -> BTreeMap<&'static str, usize> {
     BTreeMap::from([
         ("code", 33),
-        ("document", 17),
+        ("document", 18),
         ("memory", 44),
         ("traceability", 13),
         ("system", 22),

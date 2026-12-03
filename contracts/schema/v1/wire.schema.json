@@ -2027,6 +2027,38 @@
       ],
       "type": "object"
     },
+    "DescribeMedia": {
+      "additionalProperties": false,
+      "description": "`document.describe_media` request (DAPI-18, ADR-073).",
+      "properties": {
+        "capability": {
+          "description": "`ocr` / `transcription` / `description`.",
+          "type": "string"
+        },
+        "max_cost_units": {
+          "description": "Cost ceiling in provider-defined units; the default applies when omitted.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "source": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/DocumentSource"
+            }
+          ],
+          "description": "The media artifact to read."
+        }
+      },
+      "required": [
+        "capability",
+        "source"
+      ],
+      "type": "object"
+    },
     "DetailLevel": {
       "description": "Requested response detail (§34.1 `MemoryQuery.detail`).",
       "oneOf": [
@@ -2800,6 +2832,17 @@
         "etag": {
           "description": "Artifact etag for optimistic concurrency.",
           "type": "string"
+        },
+        "media": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MediaProvenance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Set when the blocks were derived from media rather than read from a text-bearing artifact (ADR-073)."
         },
         "source": {
           "allOf": [
@@ -4991,6 +5034,114 @@
         "agent_id",
         "page",
         "session_id"
+      ],
+      "type": "object"
+    },
+    "MediaDescription": {
+      "description": "The text a media capability derived, plus its provenance.",
+      "properties": {
+        "artifact_ref": {
+          "description": "Artifact the text was stored under.",
+          "type": "string"
+        },
+        "capability": {
+          "description": "Capability that produced the text.",
+          "type": "string"
+        },
+        "cost_units": {
+          "description": "Cost the provider reported, in its own units.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "derived_hash": {
+          "description": "`sha256:` of the derived artifact.",
+          "type": "string"
+        },
+        "derived_media_type": {
+          "description": "Media type of the derivation.",
+          "type": "string"
+        },
+        "document_id": {
+          "description": "Document id the derivation was indexed under.",
+          "type": "string"
+        },
+        "model": {
+          "description": "Model (or binary version) id.",
+          "type": "string"
+        },
+        "produced_at": {
+          "description": "When the derivation was produced (RFC 3339).",
+          "type": "string"
+        },
+        "provider": {
+          "description": "Provider id.",
+          "type": "string"
+        },
+        "source_hash": {
+          "description": "`sha256:` of the media the text was derived from.",
+          "type": "string"
+        },
+        "text": {
+          "description": "Derived text (markdown).",
+          "type": "string"
+        },
+        "truncated": {
+          "description": "Whether the text hit the derivation's character budget.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "artifact_ref",
+        "capability",
+        "cost_units",
+        "derived_hash",
+        "derived_media_type",
+        "document_id",
+        "model",
+        "produced_at",
+        "provider",
+        "source_hash",
+        "text",
+        "truncated"
+      ],
+      "type": "object"
+    },
+    "MediaProvenance": {
+      "description": "Where a document's text came from, when it was derived rather than read (ADR-073).\n\nCarried on the manifest so a reader can always tell a document that was transcribed from one that was parsed: the text is derived, the original artifact is not replaced, and the provider is named.",
+      "properties": {
+        "artifact_ref": {
+          "description": "Artifact the derivation was stored under.",
+          "type": "string"
+        },
+        "capability": {
+          "description": "Capability that produced the text.",
+          "type": "string"
+        },
+        "model": {
+          "description": "Model (or binary version) id.",
+          "type": "string"
+        },
+        "produced_at": {
+          "description": "When the derivation was produced (RFC 3339).",
+          "type": "string"
+        },
+        "provider": {
+          "description": "Provider id.",
+          "type": "string"
+        },
+        "source_hash": {
+          "description": "`sha256:` of the media the text was derived from.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "artifact_ref",
+        "capability",
+        "model",
+        "produced_at",
+        "provider",
+        "source_hash"
       ],
       "type": "object"
     },
@@ -10604,6 +10755,10 @@
     "document.compare_revisions": {
       "request": "DocumentRevisionDiff",
       "response": "DocDiff"
+    },
+    "document.describe_media": {
+      "request": "DescribeMedia",
+      "response": "MediaDescription"
     },
     "document.extract_relations": {
       "request": "ExtractRelations",

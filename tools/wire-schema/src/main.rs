@@ -128,6 +128,8 @@ macro_rules! wire_table {
         ("document.verify_consistency", "response", di::domain::ConsistencyReport),
         ("document.remove_source", "request", di::domain::RemoveDocSource),
         ("document.remove_source", "response", di::domain::DocDeletionReceipt),
+        ("document.describe_media", "request", di::domain::DescribeMedia),
+        ("document.describe_media", "response", di::domain::MediaDescription),
         ("memory.begin_reconsolidation", "request", mem::domain::BeginReconsolidation),
         ("memory.begin_reconsolidation", "response", mem::domain::ReconsolidationWindow),
         ("memory.close_agent_scope", "request", mem::domain::CloseAgentScope),

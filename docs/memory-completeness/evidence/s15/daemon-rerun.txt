@@ -1,0 +1,25 @@
+﻿cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.21s
+位於 線路:2 字元:792
++ ... e-schema-check.txt; cargo test -p ukma-cli --test daemon 2>&1 | Out-F ...
++                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.21s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running tests\daemon.rs (target\debug\deps\daemon-9b3e3f8ed82e9c30.exe)
+
+running 12 tests
+test stop_removes_the_handle_and_is_idempotent ... ok
+test the_wrong_token_is_refused_but_a_call_still_falls_back_locally ... ok
+test a_daemon_answers_status_and_serves_the_same_answers_as_a_local_gateway ... ok
+test a_request_with_the_wrong_token_is_refused ... ok
+test a_piped_daemon_start_returns_instead_of_waiting_for_the_daemon ... ok
+test a_silent_connection_does_not_block_other_clients ... ok
+test an_idle_daemon_exits_and_leaves_no_handle ... ok
+test several_clients_are_served_at_once ... ok
+test a_spawned_daemon_is_reachable_and_stoppable ... ok
+test the_warm_index_follows_the_tree_without_a_new_session ... ok
+test the_native_watcher_refreshes_faster_than_the_safety_poll ... ok
+test a_client_that_sends_late_is_not_dropped ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.68s
+

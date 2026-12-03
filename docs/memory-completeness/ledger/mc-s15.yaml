@@ -1,0 +1,175 @@
+# M9-S15 ledger — media ingestion (M9-S15)
+slice_id: M9-S15
+plan_version: plan-9.0
+base_commit: 51239cd
+adr: [ADR-073]
+status: implemented
+estimate_pd: 12
+
+scope: >
+  ADR-048 left OCR as `NOT_IMPLEMENTED`, so an image, an audio file or a video
+  could not become memory at all — and the `document` domain had no way to say
+  "this deployment cannot read that" other than `UNSUPPORTED_MEDIA_TYPE`, which
+  is a different fact. This slice makes OCR, transcription and VLM description
+  **optional capabilities** with a port, a closed capability vocabulary, an
+  explicit `CAPABILITY_UNAVAILABLE`, and an indexed, provenance-bearing
+  derivation. The design constraint is stated in the type signatures: a
+  deployment with no provider must say so, never return an empty document.
+
+changes:
+  - kind: add
+    path: crates/document-intelligence/src/media.rs
+    rationale: >
+      `MediaCapability` (ocr / transcription / description) with a per-capability
+      media allow-list, `MAX_MEDIA_BYTES` (64 MiB) and `DEFAULT_MAX_COST_UNITS`
+      (100); the `MediaProvider` port (`capabilities` / `supports` / `describe`)
+      and the `DerivedArtifactPort` port with its in-memory implementation;
+      `derived_artifact_ref`, which keys a derivation on
+      `(source_hash, capability, model)` so re-deriving the same bytes does not
+      accumulate artifacts; and a dependency-free `rfc3339_utc` for provenance
+      timestamps (the crate has no calendar dependency, and a hand-rolled
+      calendar is worth four lines of test).
+  - kind: modify
+    path: crates/document-intelligence/src/domain.rs
+    rationale: >
+      `DocumentError::CapabilityUnavailable { capability }` → `CAPABILITY_UNAVAILABLE`
+      and `DocumentError::CostCeilingExceeded { ceiling, actual }` → `RESOURCE_LIMIT`,
+      both already in the closed error registry. Wire types `DescribeMedia` and
+      `MediaDescription` (DAPI-18), and `MediaProvenance`, carried on
+      `DocumentView` and `DocumentManifest` so a reader can always tell a document
+      that was transcribed from one that was parsed.
+  - kind: modify
+    path: crates/document-intelligence/src/service.rs
+    rationale: >
+      `DocumentService::with_media(provider, artifacts)` — both halves, because a
+      provider with nowhere to write its derivation would hand back text no
+      `ukma://` address can reach — and `media_capabilities()` so a caller can ask
+      before it asks. `describe_media` checks in contract order: capability token,
+      media allow-list, provider presence, then the bytes. The derivation is
+      written to the artifact port and indexed as a markdown document with its
+      provenance attached, so "did the OCR text become searchable?" has an answer.
+  - kind: modify
+    path: crates/ukma-mcp/src/handlers.rs
+    rationale: >
+      `bind!` for `document.describe_media`, plus `Services::with_document` so a
+      deployment (or a test) can inject a service that has media wired.
+  - kind: modify
+    path: contracts/api/operation-registry.yaml
+    rationale: >
+      `document.describe_media` (DAPI-18, `document:index`, `create`,
+      `immutable_snapshot`, 11 error codes including `CAPABILITY_UNAVAILABLE`).
+      Counts: document 17 → 18, total 158 → 159.
+  - kind: add
+    path: contracts/schema/v1/document.describe_media.{request,response}.schema.json
+    rationale: Two operation schemas over the two new wire defs.
+  - kind: add
+    path: contracts/fixtures/v1/document.describe_media/
+    rationale: >
+      One valid request/response pair and four negative fixtures (additional
+      property, wrong `operation`, missing `input`, `ok` without `data`).
+  - kind: modify
+    path: tools/wire-schema/src/main.rs
+    rationale: Two wire-table rows, so the payload schema is generated from the type.
+  - kind: modify
+    path: crates/ukma-contract-check/src/main.rs, crates/ukma-mcp/src/manifest.rs
+    rationale: Count constants: document 17 → 18, domain operations 136 → 137.
+
+invariants:
+  never_silently_empty: >
+    No provider, or a provider without the requested capability, is
+    `CAPABILITY_UNAVAILABLE` before the artifact is even read (MC-MEDIA-01,
+    MC-MEDIA-02, and through the gateway in
+    `the_default_deployment_reports_capability_unavailable`). A provider that
+    returns blank text is `SOURCE_PARSE_FAILED`, not a success.
+  allow_list_before_read: >
+    The media type is checked against the capability's list before
+    `DocumentSourcePort::read`, so a deployment never touches bytes it cannot
+    describe — asserted by the stub's call counter staying at zero (MC-MEDIA-02,
+    MC-MEDIA-03).
+  ceiling_after_the_fact: >
+    A cost ceiling cannot be enforced by a provider that does not know it, so the
+    service enforces it on what the provider reports and refuses to store the
+    derivation when it is exceeded (MC-MEDIA-06).
+  derived_is_labelled: >
+    `MediaProvenance` (capability, provider, model, source hash, artifact ref,
+    produced at) is stored with the document and returned on `get_document`, so
+    derived text can never be mistaken for the original (MC-MEDIA-08). The
+    original artifact is not replaced.
+  stable_artifact_reference: >
+    The same bytes with the same capability and model land on the same
+    `derived:{capability}:{digest}` reference, so a re-run or an import does not
+    accumulate artifacts (MC-MEDIA-09).
+  scope: >
+    `document:index` is required; `document:read` is refused (MC-MEDIA-05).
+
+tests:
+  positive:
+    - MC-MEDIA-08 # a derivation is indexed, labelled and readable with its provenance
+    - MC-MEDIA-09 # the same bytes produce the same artifact reference
+    - "gateway: a wired provider produces a marked derivation"
+  negative:
+    - MC-MEDIA-01 # no provider → CAPABILITY_UNAVAILABLE
+    - MC-MEDIA-02 # a provider without the capability → CAPABILITY_UNAVAILABLE, not reached
+    - MC-MEDIA-03 # an unsupported media type is refused before any read
+    - MC-MEDIA-04 # an unknown capability token → INVALID_ARGUMENT{capability}
+    - MC-MEDIA-06 # a derivation over the cost ceiling → RESOURCE_LIMIT
+    - MC-MEDIA-07 # a missing artifact → SOURCE_UNAVAILABLE, never empty
+    - "gateway: the default deployment reports CAPABILITY_UNAVAILABLE"
+  authorization:
+    - MC-MEDIA-05 # document:read cannot describe media
+  version:
+    - MC-CONTRACT-12 # registry 159 / contract-check 11780 passed, 0 failed
+  failure:
+    - MC-MEDIA-07 # the artifact port failing is a reported error, not a degradation
+
+gates:
+  fmt: pass
+  clippy: pass
+  wire_schema_check: pass
+  contract_check: "11780 passed / 0 failed"
+  workspace_tests: "149 targets, 1564 passed, 2 known pre-existing failures (release_evidence SBOM signature) + 1 load-sensitive flake (ukma-cli daemon a_client_that_sends_late_is_not_dropped, green on re-run)"
+  media_tests: "4 unit + 9 domain + 2 gateway, 0 failed"
+
+remaining:
+  - id: M9-S15-T1
+    task: "Ship a concrete OCR adapter"
+    detail: >
+      The port, the allow-list, the limits and the error are in place; no engine is.
+      `MediaProvider` is the only thing to implement, and the choice is a
+      deployment decision (a `tesseract` binary that may not be installed, or a
+      service that must be licensed and configured). Shipping one silently would
+      mean shipping a capability claim this build cannot keep.
+  - id: M9-S15-T2
+    task: "Ship a transcription and a VLM adapter"
+    detail: >
+      Same reason as T1. Both are network calls to a model this repository does not
+      own, and ADR-069 requires that no bytes leave the machine unless a provider
+      is explicitly configured — which is exactly what `with_media` is for.
+  - id: M9-S15-T3
+    task: "Derivation character budget"
+    detail: >
+      `MediaDerivation.truncated` is carried end to end and surfaced on the
+      response, but the budget itself belongs to the provider: the domain cannot
+      know how much of a video one model will describe in one call.
+  - id: M9-S15-T4
+    task: "document.ingest accepting media types directly"
+    detail: >
+      ADR-073 says ingest accepts media when the capability is present. This slice
+      deliberately kept it two-step (`describe_media` → the derived document) so
+      provenance cannot be lost between a derivation and an ingest: a one-step
+      ingest would have to thread `MediaProvenance` through `run_ingest`'s job
+      record. `describe_media` already indexes its output, so the practical gap is
+      small.
+
+evidence:
+  - docs/memory-completeness/evidence/s15/media-unit-tests.txt
+  - docs/memory-completeness/evidence/s15/media-domain-tests.txt
+  - docs/memory-completeness/evidence/s15/media-gateway-tests.txt
+  - docs/memory-completeness/evidence/s15/contract-check.txt
+  - docs/memory-completeness/evidence/s15/wire-schema-check.txt
+  - docs/memory-completeness/evidence/s15/workspace-tests.txt
+  - docs/memory-completeness/evidence/s15/daemon-rerun.txt
+
+review:
+  owner: ""
+  status: pending

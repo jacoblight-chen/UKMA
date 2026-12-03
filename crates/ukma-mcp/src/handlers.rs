@@ -331,6 +331,12 @@ impl Services {
         }
     }
 
+    /// Replace the document service (e.g. one wired with media capabilities).
+    pub fn with_document(mut self, document: Arc<DocumentService>) -> Self {
+        self.document = document;
+        self
+    }
+
     /// Replace the storage facts reported by `system.storage_status`.
     pub fn with_storage_status(mut self, storage: StorageStatus) -> Self {
         self.storage = storage;
@@ -967,10 +973,10 @@ fn register_document(
     jobs: &JobIndex,
 ) -> Result<(), String> {
     use document_intelligence::domain::{
-        CancelJob, DocumentIngest, DocumentRevisionDiff, ExtractRelations, ExtractRequirements,
-        GenerateArchitectureDoc, GetDocument, GetJob, GetSourceSpan, InvalidateDocumentRevision,
-        ListDocSources, ListRequirements, ParsePreview, RemoveDocSource, ReviewRequirement,
-        SearchDocument, VerifyConsistency,
+        CancelJob, DescribeMedia, DocumentIngest, DocumentRevisionDiff, ExtractRelations,
+        ExtractRequirements, GenerateArchitectureDoc, GetDocument, GetJob, GetSourceSpan,
+        InvalidateDocumentRevision, ListDocSources, ListRequirements, ParsePreview,
+        RemoveDocSource, ReviewRequirement, SearchDocument, VerifyConsistency,
     };
 
     {
@@ -1096,6 +1102,13 @@ fn register_document(
         service,
         remove_source,
         RemoveDocSource
+    );
+    bind!(
+        gateway,
+        "document.describe_media",
+        service,
+        describe_media,
+        DescribeMedia
     );
     Ok(())
 }

@@ -482,17 +482,22 @@ slices:
   - id: M9-S15
     ws: WS-G
     title: "Media ingestion"
-    status: proposed
+    status: implemented
     estimate_pd: 12
     adrs: [ADR-073]
     deps: [M9-S06]
     evidence: [docs/memory-completeness/evidence/s15/]
     gate: G-MC9
     tasks:
-      - {id: M9-S15-T1, title: "OCR adapter (feature-gated) into document pipeline", status: proposed}
-      - {id: M9-S15-T2, title: "Image/audio/video transcript + VLM description", status: proposed}
-      - {id: M9-S15-T3, title: "document.describe_media (DAPI-18)", status: proposed}
-      - {id: M9-S15-T4, title: "CAPABILITY_UNAVAILABLE when provider missing; size/format limits", status: proposed}
+      - {id: M9-S15-T1, title: "Media provider port with a closed capability vocabulary", status: done}
+      - {id: M9-S15-T2, title: "Derived-artifact port and indexed, provenance-bearing derivations", status: done}
+      - {id: M9-S15-T3, title: "document.describe_media (DAPI-18)", status: done}
+      - {id: M9-S15-T4, title: "CAPABILITY_UNAVAILABLE when provider missing; size/format/cost limits", status: done}
+    deferrals:
+      - {id: M9-S15-T5, title: "Ship a concrete OCR adapter", status: deferred}
+      - {id: M9-S15-T6, title: "Ship transcription and VLM adapters", status: deferred}
+      - {id: M9-S15-T7, title: "Derivation character budget owned by the provider", status: deferred}
+      - {id: M9-S15-T8, title: "document.ingest accepting media types in one step", status: deferred}
 
   - id: M9-S16
     ws: WS-G
@@ -993,18 +998,18 @@ gates:
     evidence: docs/memory-completeness/evidence/claim/
 
 progress:
-  metric_revision: 14
+  metric_revision: 15
   spec_version: "1.3.0"
-  operations_registered: 158
-  domain_operations_registered: 136
+  operations_registered: 159
+  domain_operations_registered: 137
   system_operations_registered: 22
   scopes_registered: 25
   errors_registered: 42
   events_registered: 39
-  contract_checks_passed: 11703
+  contract_checks_passed: 11780
   workspace_tests:
-    targets: 147
-    passed: 1549
+    targets: 149
+    passed: 1564
     failed: 0
     failed_known: [the_sbom_digest_matches_the_file, a_present_sbom_signature_must_match_the_current_sbom]
   updated_at: "2026-12-03"
