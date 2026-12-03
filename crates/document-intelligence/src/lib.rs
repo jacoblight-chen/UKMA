@@ -12,6 +12,7 @@
 
 pub mod domain;
 pub mod media;
+pub mod media_provider;
 pub mod parsers;
 pub mod service;
 
@@ -23,4 +24,5 @@ pub use media::{
     derived_artifact_ref, DerivedArtifactPort, InMemoryDerivedArtifacts, MediaCapability,
     MediaDerivation, MediaProvider, MediaSpec, DEFAULT_MAX_COST_UNITS, MAX_MEDIA_BYTES,
 };
+pub use media_provider::{media_provider_from_env, CompositeMediaProvider};
 pub use service::{ArchitectureFacts, ArchitectureFactsPort};

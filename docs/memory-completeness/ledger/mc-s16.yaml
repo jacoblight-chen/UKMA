@@ -195,5 +195,16 @@ evidence:
   - docs/memory-completeness/evidence/s16/workspace-tests.txt
 
 review:
-  owner: ""
-  status: pending
+  owner: "jacoblight-chen"
+  status: passed
+  evidence: closure gate re-run 2026-12-03, evidence/closure-2026-12-03/gates-full.log
+
+deferral_closure:
+  date: "2026-12-03"
+  note: >
+    The deferral-closure pass (STATUS.md) resolved T1 (model-authored
+    compilation behind an explicit flag, deterministic fallback), T2 (score
+    against the dataset evidence indices, with the `retrieval_granularity`
+    disclosure) and T3 (the `ReaderModelPort` with a `Null` and an
+    OpenAI-backed implementation). T4 (published corpora in CI) remains
+    deferred on a licensing decision.

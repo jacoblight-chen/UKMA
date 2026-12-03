@@ -19,6 +19,7 @@ pub mod compile;
 pub mod consolidation;
 pub mod deletion;
 pub mod domain;
+mod domain_privacy;
 pub mod entropy;
 pub mod episodic;
 pub mod extraction;

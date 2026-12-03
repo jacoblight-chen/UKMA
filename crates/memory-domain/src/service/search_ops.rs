@@ -613,14 +613,18 @@ impl MemoryService {
         for item in &input.evidence {
             item.validate()?;
         }
+        let mut state = self.lock();
+        // M9-S08-T8: an episode summary is a write like any other, so the
+        // masking policy applies to it. Masking before the idempotency
+        // fingerprint means a retry of the same plaintext is still one request.
+        let masked_summary = self.mask_on_write(&mut state, "summary", &input.summary)?;
         let fingerprint = request_fingerprint(
             "memory.store_episode",
             &format!(
                 "{}|{}|{}|{:?}",
-                input.session_id, input.agent_id, input.summary, input.episode_type
+                input.session_id, input.agent_id, masked_summary, input.episode_type
             ),
         );
-        let mut state = self.lock();
         if let Some(key) = &ctx.idempotency_key {
             if let Some(previous) = state.idempotency.get(key) {
                 if previous.fingerprint != fingerprint {
@@ -643,7 +647,7 @@ impl MemoryService {
         );
         let mut revisions = MemoryRecord::new(
             id.clone(),
-            input.summary.clone(),
+            masked_summary.clone(),
             String::new(),
             input.evidence.clone(),
             now,
@@ -673,7 +677,7 @@ impl MemoryService {
             depth: input.agent_depth,
             created_at: now,
             episode_type: input.episode_type,
-            summary: input.summary.clone(),
+            summary: masked_summary.clone(),
             full_text_ref: input.full_text_ref.clone(),
             key_facts: input.key_facts.clone(),
             outcome: input.outcome,
@@ -1005,30 +1009,198 @@ impl MemoryService {
             ));
         }
 
+        // M9-S10-T6: fold the per-query search into one pass. The index is
+        // rebuilt once (not per query), and every planned query's candidates are
+        // collected from that single index state before scoring. This removes
+        // the N× lock acquisition and N× index rebuild of the naive loop while
+        // keeping the RRF merge identical.
+        let all_query_tokens: Vec<Vec<String>> = plan
+            .queries
+            .iter()
+            .map(|q| search::tokenize(&q.text))
+            .collect();
+
+        let (docs, per_query_channels) = {
+            let mut state = self.lock();
+            if state.index_stale || state.index.is_empty() {
+                self.rebuild_index(&mut state);
+            }
+            let requested_scope = ItemScope::from_context(ctx);
+            let namespaces = &request.query.namespaces;
+            let in_namespace = |tenant: &str, project: &str| -> bool {
+                if tenant != requested_scope.tenant_id {
+                    return false;
+                }
+                if namespaces.is_empty() {
+                    return true;
+                }
+                namespaces.iter().any(|prefix| {
+                    let trimmed = prefix.trim_end_matches('/');
+                    let full = format!("{tenant}/{project}");
+                    trimmed == full || trimmed == tenant || full.starts_with(&format!("{trimmed}/"))
+                })
+            };
+
+            // Collect candidates for every query in one pass over the index.
+            let mut all_candidate_ids: BTreeSet<String> = BTreeSet::new();
+            let mut per_query_candidates: Vec<(Vec<String>, bool)> =
+                Vec::with_capacity(all_query_tokens.len());
+            for tokens in &all_query_tokens {
+                let (candidate_ids, overflow) = if namespaces.is_empty() {
+                    state.index.candidates(
+                        tokens,
+                        &requested_scope.tenant_id,
+                        Some(&requested_scope.project_id),
+                    )
+                } else {
+                    state
+                        .index
+                        .candidates_multi(tokens, &|tenant, project| in_namespace(tenant, project))
+                };
+                if overflow {
+                    return Err(MemoryError::ResourceLimit {
+                        detail: format!(
+                            "a planned query matches more than {} records; narrow it with filters",
+                            search::MAX_CANDIDATES
+                        ),
+                    });
+                }
+                let visible: Vec<String> = candidate_ids
+                    .into_iter()
+                    .filter(|id| {
+                        state.items.get(id).is_some_and(|item| {
+                            !item.tombstoned && Self::visible_to(&requested_scope, item)
+                        })
+                    })
+                    .collect();
+                all_candidate_ids.extend(visible.iter().cloned());
+                per_query_candidates.push((visible, false));
+            }
+
+            // Build the document set once, shared by every query's scoring.
+            let mut docs = Vec::with_capacity(all_candidate_ids.len());
+            for id in &all_candidate_ids {
+                let Some(item) = state.items.get(id) else {
+                    continue;
+                };
+                if item.tombstoned || !Self::visible_to(&requested_scope, item) {
+                    continue;
+                }
+                let head = item.revisions.head();
+                docs.push(SearchDocument {
+                    id: id.clone(),
+                    kind: item.kind,
+                    text: item.text(),
+                    created_at: head.created_at,
+                    trust: self
+                        .view(item, DetailLevel::Summary, u32::MAX, false)?
+                        .trust,
+                    importance: item_importance(item),
+                    language: head_language(item),
+                    folded: item.fold_level > 0,
+                    token_count: token_count(&item.text()),
+                });
+            }
+
+            // Score each query against the shared doc set.
+            let rerank_off = request
+                .query
+                .rerank
+                .as_deref()
+                .is_some_and(|policy| policy.eq_ignore_ascii_case("off"));
+            let per_channel_cap = request
+                .query
+                .max_results
+                .saturating_mul(4)
+                .clamp(request.query.max_results, search::MAX_RESULTS)
+                as usize;
+
+            let mut per_query_channels: Vec<search::Channels> =
+                Vec::with_capacity(all_query_tokens.len());
+            for (tokens, (candidates, _)) in
+                all_query_tokens.iter().zip(per_query_candidates.iter())
+            {
+                let lexical = state.index.bm25_rank(tokens, candidates, per_channel_cap);
+                let mut vector = Vec::new();
+                let mut report = search::ChannelReport::default();
+                report.executed.push("lexical");
+                if !rerank_off && state.index.has_vectors() {
+                    if let Some(port) = self.embedder.as_deref() {
+                        match port.embed(
+                            &self.embedding_profile,
+                            std::slice::from_ref(&plan.queries[per_query_channels.len()].text),
+                        ) {
+                            Ok(vectors) if vectors.len() == 1 => {
+                                vector = state.index.vector_rank(
+                                    &vectors[0],
+                                    candidates,
+                                    per_channel_cap,
+                                );
+                                report.executed.push("vector");
+                            }
+                            Ok(_) => report
+                                .skipped
+                                .push(("vector", "unexpected vector count".into())),
+                            Err(error) => report
+                                .skipped
+                                .push(("vector", format!("MODEL_UNAVAILABLE: {error}"))),
+                        }
+                    }
+                } else if !rerank_off && !state.index.has_vectors() {
+                    report
+                        .skipped
+                        .push(("vector", "no embedding profile configured".into()));
+                }
+                per_query_channels.push(search::Channels {
+                    lexical,
+                    vector,
+                    report,
+                });
+            }
+            (docs, per_query_channels)
+        };
+
+        // Fuse each query's channels, then merge the per-query rankings with RRF.
+        let now = self.now();
         let mut scores: BTreeMap<String, f64> = BTreeMap::new();
         let mut views: BTreeMap<String, MemoryView> = BTreeMap::new();
         let mut query_results: Vec<QueryResult> = Vec::new();
-        for query in &plan.queries {
-            let derived = SearchMemory {
-                query: crate::domain::MemoryQuery {
+        for (query, channels) in plan.queries.iter().zip(per_query_channels.iter()) {
+            let outcome = search::rerank_and_fuse(
+                &crate::domain::MemoryQuery {
                     query: query.text.clone(),
                     plan: false,
                     ..request.query.clone()
                 },
-            };
-            let page = self.search(ctx, &derived)?;
-            for (rank, view) in page.items.iter().enumerate() {
-                let id = view.reference.id.clone();
+                &docs,
+                channels.clone(),
+                now,
+            )?;
+            for (rank, hit) in outcome.hits.iter().enumerate() {
+                let id = hit.id.clone();
                 *scores.entry(id.clone()).or_default() +=
                     query.weight / (crate::query_plan::PLAN_RRF_K + rank as f64 + 1.0);
-                views.entry(id).or_insert_with(|| view.clone());
             }
             query_results.push(QueryResult {
                 kind: query.kind,
                 text: query.text.clone(),
                 weight: query.weight,
-                hits: page.items.len(),
+                hits: outcome.hits.len(),
             });
+        }
+        // Resolve the merged ids to views in one pass.
+        let state = self.lock();
+        for id in scores.keys() {
+            if views.contains_key(id) {
+                continue;
+            }
+            let item = state.items.get(id).ok_or_else(|| MemoryError::NotFound {
+                resource: format!("memory {id}"),
+            })?;
+            views.insert(
+                id.clone(),
+                self.view(item, request.query.detail, request.query.max_tokens, false)?,
+            );
         }
 
         let mut ordered: Vec<(String, f64)> = scores.into_iter().collect();

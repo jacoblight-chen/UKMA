@@ -40,6 +40,14 @@
         "name": {
           "description": "Unique name inside the scope.",
           "type": "string"
+        },
+        "skill_ref": {
+          "default": null,
+          "description": "Optional skill the action references (M9-S14-T7). When set, the action is a `skill:<name>` reference and the named skill must already be registered in the same scope; an unknown or deleted skill is refused at compile time, so a rule never recalls against a skill that does not exist.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

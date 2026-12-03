@@ -128,6 +128,8 @@ fn ingest(svc: &DocumentService, ctx: &RequestContext) {
                 parser_profile: "markdown/1".to_string(),
                 include_images: true,
                 asynchronous: true,
+                max_characters: None,
+                media_capability: None,
             },
         )
         .expect("ingest");

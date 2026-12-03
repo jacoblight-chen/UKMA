@@ -778,13 +778,16 @@ dependencies = [
 name = "document-intelligence"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "indexing-engine",
  "lopdf",
  "quick-xml",
  "schemars",
  "serde",
+ "serde_json",
  "sha2 0.10.9",
  "ukma-contracts",
+ "ureq",
  "zip",
 ]
 
@@ -1672,6 +1675,7 @@ dependencies = [
  "sha2 0.10.9",
  "storage-ports",
  "ukma-contracts",
+ "ukma-crypto",
  "ukma-privacy",
 ]
 
@@ -3393,6 +3397,7 @@ dependencies = [
  "ukma-adapter-sqlite",
  "ukma-contracts",
  "ukma-crypto",
+ "ukma-pack",
 ]
 
 [[package]]
@@ -3546,6 +3551,7 @@ dependencies = [
  "ukma-composition",
  "ukma-contracts",
  "ukma-mcp",
+ "ukma-security",
  "ukma-worker",
 ]
 

@@ -6,6 +6,9 @@
 use super::governance::MAX_COMPILE_ITEMS;
 use super::*;
 
+/// Rule matches for one record, in input order (M9-S14-T8).
+pub type RuleMatchesByRecord = Vec<(String, Vec<(String, String)>)>;
+
 impl MemoryService {
     // -- MAPI-45 -------------------------------------------------------------
 
@@ -126,7 +129,48 @@ impl MemoryService {
                 reason: "must not contain `/` or whitespace".to_string(),
             });
         }
-        if request.body.trim().is_empty() {
+        // M9-S14-T5: resolve the canonical body. With `body_ref` the body is
+        // read from the artifact store (and its content address verified);
+        // without one the inline body is stored in the artifact store when one
+        // is attached, so the canonical copy is durable rather than only in the
+        // snapshot. Without an artifact store the inline body is the only copy
+        // and is kept inline (in-memory mode).
+        let resolved_body = match &request.body_ref {
+            Some(reference) => {
+                let artifacts =
+                    self.artifacts
+                        .as_ref()
+                        .ok_or_else(|| MemoryError::CapabilityUnavailable {
+                            capability: "artifact_store".to_string(),
+                        })?;
+                let bytes = artifacts.get(&ctx.scope, reference).map_err(|error| {
+                    MemoryError::InvalidArgument {
+                        field: "body_ref".to_string(),
+                        reason: format!("cannot read skill body artifact: {error}"),
+                    }
+                })?;
+                let text = String::from_utf8(bytes).map_err(|_| MemoryError::InvalidArgument {
+                    field: "body_ref".to_string(),
+                    reason: "skill body artifact is not valid UTF-8".to_string(),
+                })?;
+                let expected = format!("sha256:{}", crate::skill::skill_digest(&text));
+                if &expected != reference {
+                    return Err(MemoryError::InvalidArgument {
+                        field: "body_ref".to_string(),
+                        reason: "artifact hash does not match its content".to_string(),
+                    });
+                }
+                if !request.body.trim().is_empty() && request.body != text {
+                    return Err(MemoryError::InvalidArgument {
+                        field: "body".to_string(),
+                        reason: "disagrees with the artifact referenced by body_ref".to_string(),
+                    });
+                }
+                text
+            }
+            None => request.body.clone(),
+        };
+        if resolved_body.trim().is_empty() {
             return Err(MemoryError::InvalidArgument {
                 field: "body".to_string(),
                 reason: "must be non-empty".to_string(),
@@ -135,14 +179,35 @@ impl MemoryService {
         let requested = ItemScope::from_context(ctx);
         let now = self.now();
         let mut state = self.lock();
-        let digest = crate::skill::skill_digest(&request.body);
+        // M9-S08-T8: a skill body is a write like any other, so the masking
+        // policy applies to it. A body that is masked is re-stored as an
+        // artifact of its masked form, so the durable copy never holds the
+        // plaintext the mask removed.
+        let body = self.mask_on_write(&mut state, "skill_body", &resolved_body)?;
+        let masking_changed = body != resolved_body;
+        let body_ref = match (&request.body_ref, self.artifacts.as_ref()) {
+            (Some(reference), _) if !masking_changed => Some(reference.clone()),
+            (_, Some(artifacts)) => Some(
+                artifacts
+                    .put_immutable(
+                        &ctx.scope,
+                        body.as_bytes(),
+                        "text/markdown",
+                        Retention::KeepForever,
+                    )
+                    .map_err(|error| MemoryError::InvalidArgument {
+                        field: "body".to_string(),
+                        reason: format!("cannot persist skill body artifact: {error}"),
+                    })?
+                    .hash,
+            ),
+            (None, None) => None,
+            (Some(_), None) => unreachable!("body_ref resolution requires an artifact store"),
+        };
+        let digest = crate::skill::skill_digest(&body);
         let (skill, created) = match state.skills.get(name) {
             Some(existing)
-                if !existing.would_change(
-                    &request.description,
-                    &request.body,
-                    &request.requires,
-                ) =>
+                if !existing.would_change(&request.description, &body, &request.requires) =>
             {
                 (existing.clone(), false)
             }
@@ -151,7 +216,8 @@ impl MemoryService {
                     name: name.to_string(),
                     version: existing.version + 1,
                     description: request.description.clone(),
-                    body: request.body.clone(),
+                    body: body.clone(),
+                    body_ref: body_ref.clone(),
                     digest,
                     requires: request.requires.clone(),
                     created_at: existing.created_at,
@@ -165,7 +231,8 @@ impl MemoryService {
                     name: name.to_string(),
                     version: 1,
                     description: request.description.clone(),
-                    body: request.body.clone(),
+                    body: body.clone(),
+                    body_ref: body_ref.clone(),
                     digest,
                     requires: request.requires.clone(),
                     created_at: now,
@@ -205,6 +272,42 @@ impl MemoryService {
         })
     }
 
+    /// The canonical body of a registered skill (M9-S14-T5).
+    ///
+    /// When the skill was registered with an artifact-backed body this reads
+    /// the artifact; otherwise it returns the inline body. A skill whose
+    /// artifact has gone missing is `SOURCE_UNAVAILABLE`, never an empty body
+    /// that a caller could mistake for content.
+    pub fn skill_body(&self, ctx: &RequestContext, name: &str) -> Result<String> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        let state = self.lock();
+        let skill = state
+            .skills
+            .get(name)
+            .filter(|skill| !skill.deleted)
+            .ok_or_else(|| MemoryError::NotFound {
+                resource: format!("skill {name}"),
+            })?;
+        let Some(reference) = skill.body_ref.as_deref() else {
+            return Ok(skill.body.clone());
+        };
+        let artifacts =
+            self.artifacts
+                .as_ref()
+                .ok_or_else(|| MemoryError::CapabilityUnavailable {
+                    capability: "artifact_store".to_string(),
+                })?;
+        let bytes =
+            artifacts
+                .get(&ctx.scope, reference)
+                .map_err(|_| MemoryError::SourceUnavailable {
+                    reference: reference.to_string(),
+                })?;
+        String::from_utf8(bytes).map_err(|_| MemoryError::SourceUnavailable {
+            reference: reference.to_string(),
+        })
+    }
+
     /// `memory.skill_list` — every skill in the scope, name-ordered.
     pub fn skill_list(
         &self,
@@ -240,11 +343,27 @@ impl MemoryService {
             request.name.trim(),
             &request.expression,
             &request.action,
+            request.skill_ref.as_deref(),
             now,
         )?;
+        // A referenced skill must exist in this scope and not be deleted: a rule
+        // that recalls against a missing skill would fire with no target.
+        if let Some(skill_name) = &rule.skill_ref {
+            match state.skills.get(skill_name) {
+                Some(skill) if !skill.deleted => {}
+                _ => {
+                    return Err(MemoryError::InvalidArgument {
+                        field: "skill_ref".to_string(),
+                        reason: format!("skill `{skill_name}` is not registered in this scope"),
+                    });
+                }
+            }
+        }
         let (version, created) = match state.rules.get(&rule.rule_id) {
             Some(existing)
-                if existing.expression == rule.expression && existing.action == rule.action =>
+                if existing.expression == rule.expression
+                    && existing.action == rule.action
+                    && existing.skill_ref == rule.skill_ref =>
             {
                 (existing.version, false)
             }
@@ -264,6 +383,7 @@ impl MemoryService {
             expression: rule.expression,
             clauses: rule.clauses,
             action: rule.action,
+            skill_ref: rule.skill_ref,
             created,
         })
     }
@@ -305,5 +425,45 @@ impl MemoryService {
     /// Every compiled rule, for a listing surface.
     pub fn rules(&self) -> Vec<crate::skill::Rule> {
         self.lock().rules.values().cloned().collect()
+    }
+
+    // -- M9-S14-T8: batch rule evaluation over a result set -------------------
+
+    /// Evaluate all compiled rules against a set of records in one pass.
+    ///
+    /// Returns `(memory_id, matches)` pairs in the same order as the input, so
+    /// a caller can attach rule actions to search results without re-locking per
+    /// record. Records with no matching rules get an empty vec.
+    pub fn rules_matching_batch(
+        &self,
+        ctx: &RequestContext,
+        memory_ids: &[String],
+    ) -> Result<RuleMatchesByRecord> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        let state = self.lock();
+        let mut results = Vec::with_capacity(memory_ids.len());
+        for id in memory_ids {
+            let item = self.item(&state, id)?;
+            self.require_item_scope(ctx, item)?;
+            let head = item.revisions.head();
+            let subject = crate::skill::RuleSubject {
+                kind: item.kind.as_str(),
+                language: &head_language(item),
+                summary: &head.summary,
+                content: &head.content,
+                id: &item.revisions.id,
+                trust: self
+                    .view(item, DetailLevel::Summary, u32::MAX, false)?
+                    .trust,
+            };
+            let matches: Vec<(String, String)> = state
+                .rules
+                .values()
+                .filter(|rule| crate::skill::rule_matches(rule, &subject))
+                .map(|rule| (rule.rule_id.clone(), rule.action.clone()))
+                .collect();
+            results.push((id.clone(), matches));
+        }
+        Ok(results)
     }
 }

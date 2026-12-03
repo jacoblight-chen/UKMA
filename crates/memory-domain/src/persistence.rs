@@ -12,11 +12,16 @@
 
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use storage_ports::{MetadataPort, OutboxEvent};
 use ukma_contracts::ScopeRef;
+use ukma_crypto::Cipher;
 
 /// Key prefix for all memory-domain metadata entries.
 const KEY_PREFIX: &str = "mem/";
+
+/// Field name of a sealed (encrypted) metadata value (M9-S08-T9).
+const SEALED_FIELD: &str = "__ukma_sealed";
 
 /// The persistence handle held by `MemoryService`.
 ///
@@ -24,12 +29,85 @@ const KEY_PREFIX: &str = "mem/";
 /// When `Some`, every mutation is recorded and a `flush()` persists the state.
 pub struct MemoryPersistence {
     scope: ScopeRef,
+    /// M9-S08-T9: when present, every value is sealed at the `MetadataPort`
+    /// boundary, so a stolen database file is not a stolen memory.
+    cipher: Option<Arc<Cipher>>,
 }
 
 impl MemoryPersistence {
     /// Create a persistence handle for the given scope.
     pub fn new(scope: ScopeRef) -> Self {
-        Self { scope }
+        Self {
+            scope,
+            cipher: None,
+        }
+    }
+
+    /// Seal every value written to the port with `cipher` (M9-S08-T9).
+    pub fn with_cipher(mut self, cipher: Arc<Cipher>) -> Self {
+        self.cipher = Some(cipher);
+        self
+    }
+
+    /// Whether at-rest sealing is enabled.
+    pub fn is_sealed(&self) -> bool {
+        self.cipher.is_some()
+    }
+
+    /// Associated data binding a ciphertext to its scope, so a value moved to
+    /// another tenant/project cannot be opened.
+    fn aad(&self) -> String {
+        format!("{}:{}", self.scope.tenant_id, self.scope.project_id)
+    }
+
+    /// Seal one value for storage. Unsealed passthrough when no cipher is set.
+    fn seal(&self, value: &Value) -> storage_ports::PortResult<Value> {
+        let Some(cipher) = &self.cipher else {
+            return Ok(value.clone());
+        };
+        let bytes = serde_json::to_vec(value).map_err(|error| {
+            storage_ports::StorageError::Internal(format!(
+                "cannot serialize a value to seal: {error}"
+            ))
+        })?;
+        let envelope = cipher.seal(&bytes, &self.aad()).map_err(|error| {
+            storage_ports::StorageError::Internal(format!("cannot seal a metadata value: {error}"))
+        })?;
+        Ok(serde_json::json!({ SEALED_FIELD: envelope }))
+    }
+
+    /// Open one value read from storage. A sealed value read without a key is a
+    /// hard error: failing closed is the only honest option.
+    fn open(&self, value: &Value) -> storage_ports::PortResult<Value> {
+        let Some(sealed) = value.get(SEALED_FIELD) else {
+            return Ok(value.clone());
+        };
+        let Some(cipher) = &self.cipher else {
+            return Err(storage_ports::StorageError::Internal(
+                "a sealed value cannot be read without an encryption key".to_string(),
+            ));
+        };
+        let envelope: ukma_crypto::Envelope =
+            serde_json::from_value(sealed.clone()).map_err(|error| {
+                storage_ports::StorageError::Internal(format!("malformed sealed envelope: {error}"))
+            })?;
+        let bytes = cipher.open(&envelope, &self.aad()).map_err(|error| {
+            storage_ports::StorageError::Internal(format!("cannot open a sealed value: {error}"))
+        })?;
+        serde_json::from_slice(&bytes).map_err(|error| {
+            storage_ports::StorageError::Internal(format!("sealed value is not JSON: {error}"))
+        })
+    }
+
+    fn put(
+        &self,
+        port: &dyn MetadataPort,
+        key: &str,
+        value: &Value,
+    ) -> storage_ports::PortResult<()> {
+        let sealed = self.seal(value)?;
+        port.put_cas(&self.scope, key, sealed, None)?;
+        Ok(())
     }
 
     /// The scope this persistence targets.
@@ -104,6 +182,9 @@ impl MemoryPersistence {
     fn privacy_enabled_key() -> String {
         format!("{KEY_PREFIX}privacy_enabled")
     }
+    fn privacy_config_key() -> String {
+        format!("{KEY_PREFIX}privacy_config")
+    }
     fn sequence_key() -> String {
         format!("{KEY_PREFIX}sequence")
     }
@@ -122,38 +203,31 @@ impl MemoryPersistence {
         let mut count = 0usize;
 
         for (id, value) in &state.items {
-            let key = Self::item_key(id);
-            let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
+            self.put(port, &Self::item_key(id), value)?;
             count += 1;
         }
         for (id, value) in &state.facts {
-            let key = Self::fact_key(id);
-            let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
+            self.put(port, &Self::fact_key(id), value)?;
             count += 1;
         }
         for (id, value) in &state.procedures {
-            let key = Self::procedure_key(id);
-            let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
+            self.put(port, &Self::procedure_key(id), value)?;
             count += 1;
         }
         for (id, value) in &state.blocks {
-            let key = Self::block_key(id);
-            let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
+            self.put(port, &Self::block_key(id), value)?;
             count += 1;
         }
         for (id, value) in &state.evicted {
-            let key = Self::evicted_block_key(id);
-            let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
+            self.put(port, &Self::evicted_block_key(id), value)?;
             count += 1;
         }
         for (id, value) in &state.pages {
-            let key = Self::page_key(id);
-            let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
+            self.put(port, &Self::page_key(id), value)?;
             count += 1;
         }
         for (id, value) in &state.scope_records {
-            let key = Self::scope_record_key(id);
-            let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
+            self.put(port, &Self::scope_record_key(id), value)?;
             count += 1;
         }
         for (key, value) in &state.turns {
@@ -161,98 +235,82 @@ impl MemoryPersistence {
                 key.split('\0').next().unwrap_or(""),
                 key.split('\0').nth(1).unwrap_or(""),
             );
-            let _ = port.put_cas(&self.scope, &full_key, value.clone(), None)?;
+            self.put(port, &full_key, value)?;
             count += 1;
         }
         for (id, value) in &state.quarantines {
-            let key = Self::quarantine_key(id);
-            let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
+            self.put(port, &Self::quarantine_key(id), value)?;
             count += 1;
         }
         for (id, value) in &state.pipelines {
-            let key = Self::pipeline_key(id);
-            let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
+            self.put(port, &Self::pipeline_key(id), value)?;
             count += 1;
         }
         for (key, value) in &state.idempotency {
-            let full_key = Self::idempotency_key(key);
-            let _ = port.put_cas(&self.scope, &full_key, value.clone(), None)?;
+            self.put(port, &Self::idempotency_key(key), value)?;
             count += 1;
         }
         for (id, value) in &state.trace_links {
-            let key = Self::trace_link_key(id);
-            let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
+            self.put(port, &Self::trace_link_key(id), value)?;
             count += 1;
         }
         for trace_id in &state.stale_traces {
-            let key = Self::stale_trace_key(trace_id);
-            let _ = port.put_cas(&self.scope, &key, Value::Bool(true), None)?;
+            self.put(port, &Self::stale_trace_key(trace_id), &Value::Bool(true))?;
             count += 1;
         }
 
         for (id, value) in &state.sessions {
-            let key = Self::session_key(id);
-            let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
+            self.put(port, &Self::session_key(id), value)?;
             count += 1;
         }
         for (id, value) in &state.extractions {
-            let key = Self::extraction_key(id);
-            let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
+            self.put(port, &Self::extraction_key(id), value)?;
             count += 1;
         }
         for (id, value) in &state.extraction_requests {
-            let key = Self::extraction_request_key(id);
-            let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
+            self.put(port, &Self::extraction_request_key(id), value)?;
             count += 1;
         }
         for (id, value) in &state.summaries {
-            let key = Self::summary_key(id);
-            let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
+            self.put(port, &Self::summary_key(id), value)?;
             count += 1;
         }
         for (id, value) in &state.skills {
-            let key = Self::skill_key(id);
-            let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
+            self.put(port, &Self::skill_key(id), value)?;
             count += 1;
         }
         for (id, value) in &state.rules {
-            let key = Self::rule_key(id);
-            let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
+            self.put(port, &Self::rule_key(id), value)?;
             count += 1;
         }
         if let Some(value) = state.privacy.as_ref() {
-            let _ = port.put_cas(&self.scope, &Self::privacy_key(), value.clone(), None)?;
+            self.put(port, &Self::privacy_key(), value)?;
             count += 1;
         }
         // The activation flag is only written once masking has been used: a
         // deployment that never touches the privacy surface should not gain a
         // key it does not need.
         if state.privacy_enabled || state.privacy.is_some() {
-            let _ = port.put_cas(
-                &self.scope,
+            self.put(
+                port,
                 &Self::privacy_enabled_key(),
-                Value::Bool(state.privacy_enabled),
-                None,
+                &Value::Bool(state.privacy_enabled),
             )?;
+            count += 1;
+        }
+        if let Some(value) = state.privacy_config.as_ref() {
+            self.put(port, &Self::privacy_config_key(), value)?;
             count += 1;
         }
 
         // Sequence and generation counters.
-        let seq_entry = port.put_cas(
-            &self.scope,
-            &Self::sequence_key(),
-            Value::from(state.sequence),
-            None,
-        )?;
-        let _ = seq_entry;
+        self.put(port, &Self::sequence_key(), &Value::from(state.sequence))?;
         count += 1;
-        let gen_entry = port.put_cas(
-            &self.scope,
+        self.put(
+            port,
             &Self::generation_key(),
-            Value::from(state.generation),
-            None,
+            &Value::from(state.generation),
         )?;
-        let _ = gen_entry;
         count += 1;
 
         Ok(count)
@@ -266,13 +324,18 @@ impl MemoryPersistence {
         &self,
         port: &dyn MetadataPort,
     ) -> storage_ports::PortResult<Option<PersistedState>> {
-        let privacy = port
-            .get(&self.scope, &Self::privacy_key())?
-            .map(|e| e.value);
-        let privacy_enabled = port
-            .get(&self.scope, &Self::privacy_enabled_key())?
-            .and_then(|e| e.value.as_bool())
-            .unwrap_or(false);
+        let privacy = match port.get(&self.scope, &Self::privacy_key())? {
+            Some(entry) => Some(self.open(&entry.value)?),
+            None => None,
+        };
+        let privacy_enabled = match port.get(&self.scope, &Self::privacy_enabled_key())? {
+            Some(entry) => self.open(&entry.value)?.as_bool().unwrap_or(false),
+            None => false,
+        };
+        let privacy_config = match port.get(&self.scope, &Self::privacy_config_key())? {
+            Some(entry) => Some(self.open(&entry.value)?),
+            None => None,
+        };
 
         // Check if any data exists.
         let (entries, _) = port.list(&self.scope, KEY_PREFIX, 1, None)?;
@@ -281,14 +344,14 @@ impl MemoryPersistence {
         }
 
         // Load sequence and generation.
-        let sequence = port
-            .get(&self.scope, &Self::sequence_key())?
-            .and_then(|e| e.value.as_u64())
-            .unwrap_or(0);
-        let generation = port
-            .get(&self.scope, &Self::generation_key())?
-            .and_then(|e| e.value.as_u64())
-            .unwrap_or(0);
+        let sequence = match port.get(&self.scope, &Self::sequence_key())? {
+            Some(entry) => self.open(&entry.value)?.as_u64().unwrap_or(0),
+            None => 0,
+        };
+        let generation = match port.get(&self.scope, &Self::generation_key())? {
+            Some(entry) => self.open(&entry.value)?.as_u64().unwrap_or(0),
+            None => 0,
+        };
 
         // Load all entries by prefix scan. We use a large limit since the
         // metadata port's list is cursor-paged; for the initial load we
@@ -318,7 +381,7 @@ impl MemoryPersistence {
             let (batch, next) = port.list(&self.scope, KEY_PREFIX, 500, cursor.as_deref())?;
             for entry in &batch {
                 let key = &entry.key;
-                let value = &entry.value;
+                let value = self.open(&entry.value)?;
                 if let Some(rest) = key.strip_prefix(KEY_PREFIX) {
                     match rest.split_once('/') {
                         Some(("item", id)) => {
@@ -412,6 +475,7 @@ impl MemoryPersistence {
             rules,
             privacy,
             privacy_enabled,
+            privacy_config,
         }))
     }
 
@@ -470,6 +534,8 @@ pub struct PersistedState {
     pub rules: BTreeMap<String, Value>,
     /// Whether masking is on.
     pub privacy_enabled: bool,
+    /// Masking policy (M9-S08-T7).
+    pub privacy_config: Option<Value>,
 }
 
 /// Trait for a backend that can save/restore memory service state.
@@ -496,6 +562,17 @@ impl MetadataBackend {
             persistence: MemoryPersistence::new(scope),
             port,
         }
+    }
+
+    /// Seal every persisted value at the metadata boundary (M9-S08-T9).
+    pub fn with_cipher(mut self, cipher: std::sync::Arc<Cipher>) -> Self {
+        self.persistence = self.persistence.with_cipher(cipher);
+        self
+    }
+
+    /// Whether at-rest sealing is enabled.
+    pub fn is_sealed(&self) -> bool {
+        self.persistence.is_sealed()
     }
 }
 
@@ -630,5 +707,100 @@ mod tests {
             project_id: "proj-1".into(),
         };
         assert!(bad.validate().is_err());
+    }
+
+    fn test_scope() -> ScopeRef {
+        ScopeRef {
+            tenant_id: "t1".into(),
+            project_id: "p1".into(),
+            repo_id: None,
+            workspace_id: None,
+            agent_id: None,
+            session_id: None,
+        }
+    }
+
+    #[test]
+    fn mc_crypto_t9_sealed_values_roundtrip_and_never_land_in_plaintext() {
+        let port = InMemoryMetadata::new();
+        let scope = test_scope();
+        let cipher =
+            Arc::new(Cipher::new("k1", &"11".repeat(ukma_crypto::KEY_LEN)).expect("cipher"));
+        let persistence = MemoryPersistence::new(scope.clone()).with_cipher(cipher);
+        let state = PersistedState {
+            items: BTreeMap::from([("item-1".to_string(), Value::String("secret-value".into()))]),
+            sequence: 7,
+            generation: 3,
+            ..PersistedState::default()
+        };
+        persistence.save(&port, &state).expect("saved");
+
+        // A direct read of the port shows a sealed envelope, not plaintext.
+        let raw = port
+            .get(&scope, "mem/item/item-1")
+            .expect("read")
+            .expect("present");
+        assert!(raw.value.get(SEALED_FIELD).is_some());
+        assert!(!raw.value.to_string().contains("secret-value"));
+
+        let loaded = persistence.load(&port).expect("load").expect("state");
+        assert_eq!(
+            loaded.items.get("item-1"),
+            Some(&Value::String("secret-value".into()))
+        );
+        assert_eq!(loaded.sequence, 7);
+        assert_eq!(loaded.generation, 3);
+    }
+
+    #[test]
+    fn mc_crypto_t9_a_sealed_value_without_a_key_fails_closed() {
+        let port = InMemoryMetadata::new();
+        let scope = test_scope();
+        let cipher =
+            Arc::new(Cipher::new("k1", &"22".repeat(ukma_crypto::KEY_LEN)).expect("cipher"));
+        let sealed = MemoryPersistence::new(scope.clone()).with_cipher(cipher);
+        sealed
+            .save(
+                &port,
+                &PersistedState {
+                    sequence: 1,
+                    ..PersistedState::default()
+                },
+            )
+            .expect("saved");
+
+        // Reading without the key is an error, never a silent plaintext read.
+        let plain = MemoryPersistence::new(scope);
+        assert!(plain.load(&port).is_err());
+    }
+
+    #[test]
+    fn mc_crypto_t9_a_value_moved_to_another_scope_does_not_open() {
+        let port = InMemoryMetadata::new();
+        let scope = test_scope();
+        let cipher =
+            Arc::new(Cipher::new("k1", &"33".repeat(ukma_crypto::KEY_LEN)).expect("cipher"));
+        MemoryPersistence::new(scope.clone())
+            .with_cipher(Arc::clone(&cipher))
+            .save(
+                &port,
+                &PersistedState {
+                    sequence: 1,
+                    ..PersistedState::default()
+                },
+            )
+            .expect("saved");
+        // Same key, different scope: the other scope cannot see the records at
+        // all, and the ciphertext's associated data would also refuse to open if
+        // it were copied across. Either way, no plaintext is returned.
+        let other = ScopeRef {
+            tenant_id: "t2".into(),
+            ..scope
+        };
+        let moved = MemoryPersistence::new(other).with_cipher(cipher);
+        match moved.load(&port) {
+            Ok(None) | Err(_) => {}
+            Ok(Some(state)) => panic!("another scope must not read sealed values: {state:?}"),
+        }
     }
 }

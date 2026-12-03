@@ -15,6 +15,7 @@
 
 pub mod alias;
 pub mod context;
+pub mod defaults;
 pub mod error;
 pub mod gateway;
 pub mod handlers;
@@ -25,8 +26,10 @@ pub mod manifest;
 pub mod namespace;
 pub mod parse_cache;
 pub mod pending;
+pub mod reader_model;
 pub mod rest;
 pub mod sdk;
+pub mod spans;
 pub mod stdio;
 
 #[cfg(feature = "osv")]
@@ -37,6 +40,7 @@ pub use code_intelligence::pro::{
 pub use code_intelligence::search::SearchPolicy;
 use code_intelligence::service::SourceSnapshotPort;
 pub use context::{visibility, visibility_error, OpContext, Visibility};
+pub use defaults::{default_directory, default_storage_status};
 pub use embedding_engine::{
     effective_mode, model_gate_passes, skip_memory_check, standard_registry, BackendMode,
     EmbeddingModel, EmbeddingPort, MemoryProbe, OnnxEmbedder, SystemMemoryProbe, RAM_GATE_BYTES,
@@ -47,7 +51,7 @@ pub use embedding_engine::{
 };
 pub use error::{DomainFailure, GatewayError};
 pub use gateway::{Gateway, GatewayOutcome, Handler};
-pub use handlers::{build, default_gateway, default_storage_status, JobIndex, JobRecord, Services};
+pub use handlers::{build, default_gateway, JobIndex, JobRecord, Services};
 pub use index::{
     glob_match, index_directory, index_multi, is_skipped_dir, is_skipped_file, resolve_cwd_alias,
     revision_of, tree_signature, CwdIndex, IndexOptions, IndexedSources,

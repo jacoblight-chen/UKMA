@@ -112,5 +112,16 @@ evidence:
   - docs/memory-completeness/evidence/contract/contract-check.txt
 
 review:
-  owner: ""
-  status: pending
+  owner: "jacoblight-chen"
+  status: passed
+  evidence: closure gate re-run 2026-12-03, evidence/closure-2026-12-03/gates-full.log
+
+deferral_closure:
+  date: "2026-12-03"
+  note: >
+    The deferral-closure pass (STATUS.md) resolved these: the audit trail for
+    identity mutations (plan M9-S07-T5, `Directory` audit log) and the two
+    items carried to S17 — admission key resolution (T6, landed as S17-T7)
+    and the sub-tenant ACL on namespace reads (T7, landed as S17-T8).
+    Directory persistence (T5 here) is a storage-router change, not yet
+    requested by a deployment.

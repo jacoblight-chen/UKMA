@@ -92,6 +92,48 @@ impl MemoryService {
     ) -> Result<PrivacyStateView> {
         self.authorizer.require_scope(ctx, SCOPE_WRITE)?;
         let mut state = self.lock();
+        // M9-S08-T7: an activation may carry a policy patch. A patch is
+        // validated before it is applied, so a broken custom rule cannot leave
+        // the scope half-configured.
+        if let Some(patch) = &request.config {
+            let mut config = state.privacy_config.clone();
+            if let Some(min_length) = patch.min_length {
+                config.min_length = min_length as usize;
+            }
+            if let Some(tokens) = &patch.categories {
+                let mut categories = Vec::with_capacity(tokens.len());
+                for token in tokens {
+                    let category = ukma_privacy::Category::parse(token).ok_or_else(|| {
+                        MemoryError::PrivacyConfigInvalid {
+                            detail: format!("unknown category `{token}`"),
+                        }
+                    })?;
+                    categories.push(category);
+                }
+                config.categories = categories;
+            }
+            if let Some(literals) = &patch.literals {
+                config.literals = literals.clone();
+            }
+            if let Some(never_mask) = &patch.never_mask {
+                config.never_mask = never_mask.clone();
+            }
+            if let Some(rules) = &patch.custom_rules {
+                config.custom_rules = rules
+                    .iter()
+                    .map(|rule| ukma_privacy::CustomRule {
+                        name: rule.name.clone(),
+                        pattern: rule.pattern.clone(),
+                    })
+                    .collect();
+            }
+            config
+                .validate()
+                .map_err(|error| MemoryError::PrivacyConfigInvalid {
+                    detail: error.to_string(),
+                })?;
+            state.privacy_config = config;
+        }
         state.privacy_enabled = request.enabled;
         let enabled = state.privacy_enabled;
         let catalog_version = state.privacy.version();
@@ -123,8 +165,9 @@ impl MemoryService {
         request: &PrivacyScan,
     ) -> Result<PrivacyScanResult> {
         self.authorizer.require_scope(ctx, SCOPE_READ)?;
-        let config = ukma_privacy::Config::default();
-        let detections: Vec<PrivacyDetectionView> = ukma_privacy::detect(&request.text, &config)
+        let state = self.lock();
+        let config = &state.privacy_config;
+        let detections: Vec<PrivacyDetectionView> = ukma_privacy::detect(&request.text, config)
             .into_iter()
             .map(|detection| PrivacyDetectionView {
                 category: detection.category.as_str().to_string(),
@@ -150,11 +193,11 @@ impl MemoryService {
         if !state.privacy_enabled {
             return Ok(text.to_string());
         }
-        let config = ukma_privacy::Config::default();
+        let config = &state.privacy_config;
         let now = self.now();
         let catalog = &mut state.privacy;
         catalog
-            .mask(field, text, &config, now)
+            .mask(field, text, config, now)
             .map(|masked| masked.text)
             .map_err(|error| MemoryError::PrivacyConfigInvalid {
                 detail: error.to_string(),

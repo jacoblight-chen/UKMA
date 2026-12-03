@@ -189,16 +189,31 @@ pub struct OpMetrics {
     pub failure: u64,
 }
 
+/// The bucket layout for a duration histogram (M9-S11-T6).
+///
+/// Buckets are upper bounds in milliseconds; a sample of `d` lands in the
+/// first bucket whose bound is `>= d`. The last bucket is `+Inf`, so every
+/// sample has a home. The layout is fixed at construction time and shared by
+/// every operation, which keeps the exposition small and the percentiles
+/// comparable across operations.
+const DURATION_BUCKETS_MS: &[u64] = &[1, 5, 10, 25, 50, 100, 250, 500, 1_000, 2_500, 5_000, 10_000];
+
 /// Per-operation success/failure counters.
 ///
 /// Telemetry is counters only: no request payloads are retained, so the
 /// registry is safe to share across the gateway, the MCP server and the
-/// LSP transport.
+/// LSP transport. Durations are kept as a sum, a count *and* a fixed-bucket
+/// histogram (M9-S11-T6), so the exposition carries real percentiles rather
+/// than just a mean.
 #[derive(Debug, Default)]
 pub struct MetricsRegistry {
     counters: std::sync::Mutex<BTreeMap<String, (u64, u64)>>,
-    durations: std::sync::Mutex<BTreeMap<String, (u64, u64)>>,
+    /// `(count, total_millis, bucket_counts)`.
+    durations: std::sync::Mutex<BTreeMap<String, DurationSamples>>,
 }
+
+/// `(count, total_millis, per-bucket sample counts)` for one operation.
+type DurationSamples = (u64, u64, Vec<u64>);
 
 /// The operation class a registry id belongs to (`code`, `memory`, `system`, …).
 ///
@@ -230,14 +245,23 @@ impl MetricsRegistry {
 
     /// Record how long one call took.
     ///
-    /// Durations are kept as a sum and a count rather than a full histogram: the
-    /// exposition stays small, and `sum/count` is exactly the mean a dashboard
-    /// wants. A real histogram is a follow-up once a bucket layout is agreed.
+    /// The sample lands in the first bucket whose bound is `>= millis`; the
+    /// last bucket is `+Inf`, so every sample has a home. The sum and count
+    /// still give the mean; the buckets give real percentiles (M9-S11-T6).
     pub fn record_duration(&self, operation_id: &str, millis: u64) {
         let mut durations = self.durations.lock().expect("metrics poisoned");
-        let entry = durations.entry(operation_id.to_string()).or_insert((0, 0));
+        let entry = durations.entry(operation_id.to_string()).or_insert((
+            0,
+            0,
+            vec![0u64; DURATION_BUCKETS_MS.len() + 1],
+        ));
         entry.0 += 1;
         entry.1 += millis;
+        let bucket_index = DURATION_BUCKETS_MS
+            .iter()
+            .position(|bound| *bound >= millis)
+            .unwrap_or(DURATION_BUCKETS_MS.len());
+        entry.2[bucket_index] += 1;
     }
 
     /// Per-class call totals, sorted by class.
@@ -262,8 +286,38 @@ impl MetricsRegistry {
         let durations = self.durations.lock().expect("metrics poisoned");
         durations
             .iter()
-            .map(|(operation_id, (count, millis))| (operation_id.clone(), *count, *millis))
+            .map(|(operation_id, (count, millis, _))| (operation_id.clone(), *count, *millis))
             .collect()
+    }
+
+    /// Per-operation duration histogram: `(operation_id, bucket_counts)` where
+    /// `bucket_counts[i]` is the number of samples in bucket `i` (the last
+    /// bucket is `+Inf`).
+    pub fn duration_histogram(&self) -> Vec<(String, Vec<u64>)> {
+        let durations = self.durations.lock().expect("metrics poisoned");
+        durations
+            .iter()
+            .map(|(operation_id, (_, _, buckets))| (operation_id.clone(), buckets.clone()))
+            .collect()
+    }
+
+    /// The percentile of a sorted sample at `quantile` in `[0,1]`, using
+    /// linear interpolation between ranks. Returns `None` for an empty sample.
+    pub fn percentile(sorted_samples: &[u64], quantile: f64) -> Option<f64> {
+        if sorted_samples.is_empty() {
+            return None;
+        }
+        if sorted_samples.len() == 1 {
+            return Some(sorted_samples[0] as f64);
+        }
+        let rank = quantile * (sorted_samples.len() - 1) as f64;
+        let lower = rank.floor() as usize;
+        let upper = (lower + 1).min(sorted_samples.len() - 1);
+        let fraction = rank - lower as f64;
+        Some(
+            sorted_samples[lower] as f64 * (1.0 - fraction)
+                + sorted_samples[upper] as f64 * fraction,
+        )
     }
 
     /// Snapshot, sorted by operation id.
@@ -315,13 +369,29 @@ impl MetricsRegistry {
                 "ukma_operation_class_calls_total{{class=\"{class}\",outcome=\"failure\"}} {failure}\n"
             ));
         }
+        out.push_str("# HELP ukma_operation_duration_milliseconds_bucket Cumulative duration histogram per operation (M9-S11-T6).\n");
+        out.push_str("# TYPE ukma_operation_duration_milliseconds_bucket histogram\n");
+        for (op_id, (_, _, buckets)) in durations.iter() {
+            let label = escape_label(&op_id.replace('.', "_"));
+            let mut cumulative = 0u64;
+            for (index, bound) in DURATION_BUCKETS_MS.iter().enumerate() {
+                cumulative += buckets[index];
+                out.push_str(&format!(
+                    "ukma_operation_duration_milliseconds_bucket{{operation=\"{label}\",le=\"{bound}\"}} {cumulative}\n"
+                ));
+            }
+            cumulative += buckets[DURATION_BUCKETS_MS.len()];
+            out.push_str(&format!(
+                "ukma_operation_duration_milliseconds_bucket{{operation=\"{label}\",le=\"+Inf\"}} {cumulative}\n"
+            ));
+        }
         out.push_str("# HELP ukma_operation_duration_milliseconds_sum Total wall time spent per operation.\n");
         out.push_str("# TYPE ukma_operation_duration_milliseconds_sum counter\n");
         out.push_str(
             "# HELP ukma_operation_duration_milliseconds_count Calls timed per operation.\n",
         );
         out.push_str("# TYPE ukma_operation_duration_milliseconds_count counter\n");
-        for (op_id, (count, millis)) in durations.iter() {
+        for (op_id, (count, millis, _)) in durations.iter() {
             let label = escape_label(&op_id.replace('.', "_"));
             out.push_str(&format!(
                 "ukma_operation_duration_milliseconds_sum{{operation=\"{label}\"}} {millis}\n"
@@ -402,6 +472,9 @@ pub struct Gateway {
     max_input_bytes: usize,
     metrics: Arc<MetricsRegistry>,
     post_commit: Option<PostCommitHook>,
+    /// Identity directory, when the host owns one (ADR-068). It authenticates
+    /// HTTP admission and enforces sub-tenant ACLs on `ukma://` reads.
+    directory: Option<Arc<std::sync::Mutex<ukma_security::Directory>>>,
 }
 
 impl std::fmt::Debug for Gateway {
@@ -430,6 +503,32 @@ fn major_of(api_version: &str) -> Option<u32> {
         .split('.')
         .next()
         .and_then(|major| major.parse::<u32>().ok())
+}
+
+/// Whether a principal may see a `ukma://` namespace node (M9-S17-T8).
+///
+/// Three cases, in order:
+/// - the directory does not know the principal (a transport-supplied identity):
+///   the scope check alone decides, as before;
+/// - the account has no ACL grants at all: the deployment has not adopted
+///   sub-tenant ACLs, so the scope check alone decides;
+/// - otherwise the grant must allow `read` on the URI. A refusal is reported as
+///   `NOT_FOUND` by the caller so existence never leaks.
+fn namespace_visible(
+    directory: &std::sync::Arc<std::sync::Mutex<ukma_security::Directory>>,
+    principal_id: &str,
+    uri: &str,
+) -> bool {
+    let Ok(directory) = directory.lock() else {
+        return false;
+    };
+    let Some(account) = directory.principal_account(principal_id) else {
+        return true;
+    };
+    if directory.account_has_no_grants(&account.account_id) {
+        return true;
+    }
+    directory.authorise(&account.account_id, uri, ukma_security::Action::Read)
 }
 
 fn parse_instant(text: &str) -> Option<i64> {
@@ -463,7 +562,24 @@ impl Gateway {
             max_input_bytes: MAX_INPUT_BYTES,
             metrics: Arc::new(MetricsRegistry::new()),
             post_commit: None,
+            directory: None,
         }
+    }
+
+    /// Attach the identity directory (M9-S07, M9-S17). It enables HTTP key
+    /// admission and sub-tenant ACL checks on namespace reads; without one the
+    /// gateway trusts its transport's identity as before.
+    pub fn with_directory(
+        mut self,
+        directory: Arc<std::sync::Mutex<ukma_security::Directory>>,
+    ) -> Self {
+        self.directory = Some(directory);
+        self
+    }
+
+    /// The identity directory, when attached.
+    pub fn directory(&self) -> Option<Arc<std::sync::Mutex<ukma_security::Directory>>> {
+        self.directory.clone()
     }
 
     /// Replace the clock.
@@ -645,6 +761,26 @@ impl Gateway {
         // normalised against the operation's declared error set.
         if let Err(error) = self.verify(&operation, spec, &ctx, &request.input) {
             return failure(request_id, trace_id, error, warnings);
+        }
+        // M9-S17-T8: a namespace read is ACL-filtered before it reaches the
+        // domain. A caller without a grant sees NOT_FOUND, never a hint that
+        // the node exists.
+        if operation.starts_with("system.namespace_") {
+            if let Some(directory) = &self.directory {
+                let uri = request
+                    .input
+                    .get("uri")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                if !namespace_visible(directory, &ctx.principal_id, uri) {
+                    return failure(
+                        request_id,
+                        trace_id,
+                        GatewayError::new("NOT_FOUND", "namespace not found", false),
+                        warnings,
+                    );
+                }
+            }
         }
         let result = match self.handlers.get(spec.operation_id) {
             Some(handler) => handler(&ctx, &request.input),

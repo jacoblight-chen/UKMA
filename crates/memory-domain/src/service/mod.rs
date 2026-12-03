@@ -143,6 +143,9 @@ pub struct MemoryHealth {
     pub skills: usize,
     /// Compiled rules.
     pub rules: usize,
+    /// FSRS retention histogram: records per gate (delete/compress/keep).
+    /// Only populated when episodes carry stored FSRS state; empty otherwise.
+    pub retention_histogram: Vec<(String, usize)>,
 }
 /// Archive/list/delete a conversation session (?34.2, ADR-064).
 const SCOPE_SESSION_MANAGE: &str = "memory:session_manage";
@@ -448,6 +451,9 @@ struct ServiceState {
     summaries: BTreeMap<String, crate::summary::SummarySidecar>,
     /// Privacy catalog (ADR-069): the values a masked body refers to.
     privacy: ukma_privacy::Catalog,
+    /// Masking policy for this scope (M9-S08-T7): which categories to look for,
+    /// what to never mask and any caller-supplied rules.
+    privacy_config: ukma_privacy::Config,
     /// Whether new writes are masked in this scope.
     privacy_enabled: bool,
     /// Durable extraction requests raised by `memory.session_commit`
@@ -755,6 +761,35 @@ impl MemoryService {
                 )
             })
             .count();
+        // M9-S11-T7: FSRS retention histogram from stored episode state.
+        let mut delete_count = 0usize;
+        let mut compress_count = 0usize;
+        let mut keep_count = 0usize;
+        for item in &live {
+            if let Some(episode) = &item.episode {
+                if let Ok(r) = fsrs::retrievability_at(
+                    episode.last_review,
+                    self.now(),
+                    episode.fsrs.stability_days,
+                ) {
+                    match fsrs::retention_gate(r).unwrap() {
+                        crate::fsrs::RetentionGate::DeleteCandidate => delete_count += 1,
+                        crate::fsrs::RetentionGate::CompressCandidate => compress_count += 1,
+                        crate::fsrs::RetentionGate::Keep => keep_count += 1,
+                    }
+                }
+            }
+        }
+        let mut retention_histogram: Vec<(String, usize)> = Vec::new();
+        if delete_count > 0 {
+            retention_histogram.push(("delete_candidate".to_string(), delete_count));
+        }
+        if compress_count > 0 {
+            retention_histogram.push(("compress_candidate".to_string(), compress_count));
+        }
+        if keep_count > 0 {
+            retention_histogram.push(("keep".to_string(), keep_count));
+        }
         MemoryHealth {
             records,
             tombstoned,
@@ -775,6 +810,7 @@ impl MemoryService {
             pending_extractions,
             skills: state.skills.len(),
             rules: state.rules.len(),
+            retention_histogram,
         }
     }
 
@@ -832,6 +868,23 @@ impl MemoryService {
                     crate::index::MemoryIndex::with_vectors(&self.embedding_profile, dimension)
                         .unwrap_or_default();
             }
+        }
+
+        // M9-S14-T6: include skill bodies in the index so `memory.search` can
+        // find them. Each live skill contributes one document whose text is its
+        // body (the SKILL.md content). Skills use the Procedural kind since
+        // they are reusable procedures.
+        for skill in state.skills.values() {
+            if skill.deleted {
+                continue;
+            }
+            docs.push((
+                format!("skill:{}", skill.name),
+                crate::domain::MemoryKind::Procedural,
+                "tenant".to_string(),
+                "project".to_string(),
+                skill.body.clone(),
+            ));
         }
 
         let rebuilt: Vec<RebuildDocRef<'_>> = docs
@@ -948,6 +1001,7 @@ impl MemoryService {
             rules: map(&state.rules),
             privacy: serde_json::to_value(&state.privacy).ok(),
             privacy_enabled: state.privacy_enabled,
+            privacy_config: serde_json::to_value(&state.privacy_config).ok(),
         }
     }
 
@@ -998,6 +1052,11 @@ impl MemoryService {
             None => ukma_privacy::Catalog::default(),
         };
         state.privacy_enabled = persisted.privacy_enabled;
+        state.privacy_config = persisted
+            .privacy_config
+            .as_ref()
+            .and_then(|config| serde_json::from_value(config.clone()).ok())
+            .unwrap_or_default();
         // Derived projection: rebuilt from canonical data on the next search.
         state.index = crate::index::MemoryIndex::new();
         state.index_stale = true;
@@ -1518,7 +1577,13 @@ mod privacy_write_tests {
         let service = service_with_raw_session();
         let ctx = context();
         service
-            .privacy_activate(&ctx, &crate::domain::PrivacyActivate { enabled: true })
+            .privacy_activate(
+                &ctx,
+                &crate::domain::PrivacyActivate {
+                    enabled: true,
+                    config: None,
+                },
+            )
             .expect("privacy on");
         service
             .session_append(
@@ -1564,5 +1629,195 @@ mod privacy_write_tests {
             "mail a.person@example.com now"
         );
         assert!(state.privacy.is_empty());
+    }
+
+    // M9-S08-T7: the policy is configurable through `memory.privacy_activate`.
+    #[test]
+    fn never_mask_is_settable_through_the_api() {
+        let service = service_with_raw_session();
+        let ctx = context();
+        service
+            .privacy_activate(
+                &ctx,
+                &crate::domain::PrivacyActivate {
+                    enabled: true,
+                    config: Some(crate::domain::PrivacyConfigView {
+                        never_mask: Some(vec!["a.person@example.com".into()]),
+                        ..Default::default()
+                    }),
+                },
+            )
+            .expect("privacy on");
+        service
+            .session_append(
+                &ctx,
+                &crate::domain::AppendTurn {
+                    session_id: "s1".into(),
+                    role: "user".into(),
+                    text: "mail a.person@example.com now".into(),
+                    index: None,
+                },
+            )
+            .expect("append");
+        let state = service.lock();
+        assert_eq!(
+            state.sessions["s1"].turns[&0].text, "mail a.person@example.com now",
+            "an allow-listed value is never masked"
+        );
+        assert!(state.privacy.is_empty());
+    }
+
+    #[test]
+    fn custom_rules_are_settable_through_the_api() {
+        let service = service_with_raw_session();
+        let ctx = context();
+        service
+            .privacy_activate(
+                &ctx,
+                &crate::domain::PrivacyActivate {
+                    enabled: true,
+                    config: Some(crate::domain::PrivacyConfigView {
+                        custom_rules: Some(vec![crate::domain::PrivacyRuleView {
+                            name: "acme".into(),
+                            pattern: r"ACME-\d{4}".into(),
+                        }]),
+                        ..Default::default()
+                    }),
+                },
+            )
+            .expect("privacy on");
+        service
+            .session_append(
+                &ctx,
+                &crate::domain::AppendTurn {
+                    session_id: "s1".into(),
+                    role: "user".into(),
+                    text: "ticket ACME-1234 is closed".into(),
+                    index: None,
+                },
+            )
+            .expect("append");
+        let state = service.lock();
+        assert!(state.sessions["s1"].turns[&0]
+            .text
+            .contains("{{ukma:privacy:custom:"));
+        assert!(!state.sessions["s1"].turns[&0].text.contains("ACME-1234"));
+    }
+
+    #[test]
+    fn an_invalid_custom_rule_is_refused_without_being_applied() {
+        let service = service_with_raw_session();
+        let ctx = context();
+        let error = service
+            .privacy_activate(
+                &ctx,
+                &crate::domain::PrivacyActivate {
+                    enabled: true,
+                    config: Some(crate::domain::PrivacyConfigView {
+                        custom_rules: Some(vec![crate::domain::PrivacyRuleView {
+                            name: "broken".into(),
+                            pattern: "(".into(),
+                        }]),
+                        ..Default::default()
+                    }),
+                },
+            )
+            .expect_err("refused");
+        assert_eq!(error.code(), "PRIVACY_CONFIG_INVALID");
+        let state = service.lock();
+        assert!(
+            !state.privacy_enabled,
+            "a refused activation changes nothing"
+        );
+        assert!(state.privacy_config.custom_rules.is_empty());
+    }
+
+    // M9-S08-T8: episode summaries and skill bodies are masked on write.
+    #[test]
+    fn episode_summaries_are_masked_on_write() {
+        let service = MemoryService::new();
+        let mut ctx = context();
+        ctx.scope.session_id = Some("s1".into());
+        ctx.scope.agent_id = Some("agent".into());
+        service
+            .privacy_activate(
+                &ctx,
+                &crate::domain::PrivacyActivate {
+                    enabled: true,
+                    config: None,
+                },
+            )
+            .expect("privacy on");
+        let receipt = service
+            .store_episode(
+                &ctx,
+                &crate::domain::StoreEpisode {
+                    input: crate::domain::EpisodeInput {
+                        session_id: "s1".into(),
+                        agent_id: "agent".into(),
+                        agent_depth: 0,
+                        episode_type: crate::domain::EpisodeType::ConversationTurn,
+                        summary: "reach me at a.person@example.com".into(),
+                        full_text_ref: None,
+                        key_facts: Vec::new(),
+                        outcome: crate::domain::EpisodeOutcome::Success,
+                        importance_score: 0.5,
+                        evidence: Vec::new(),
+                        source_refs: Vec::new(),
+                        language: String::new(),
+                    },
+                },
+            )
+            .expect("stored");
+        let view = service
+            .retrieve(
+                &ctx,
+                &crate::domain::RetrieveMemory {
+                    memory: crate::domain::Ref::new(
+                        receipt.resource_id,
+                        crate::domain::MemoryKind::Episodic,
+                        receipt.etag,
+                    ),
+                    detail: DetailLevel::Summary,
+                    max_tokens: 512,
+                },
+            )
+            .expect("retrieved");
+        let summary = view.summary.expect("summary");
+        assert!(!summary.contains("a.person@example.com"));
+        assert!(summary.contains("{{ukma:privacy:email:"));
+    }
+
+    #[test]
+    fn skill_bodies_are_masked_on_write() {
+        let service = MemoryService::new();
+        let ctx = context();
+        // The skill surface needs the procedure-write scope.
+        let mut ctx = ctx;
+        ctx.scopes.push("memory:procedure_write".into());
+        service
+            .privacy_activate(
+                &ctx,
+                &crate::domain::PrivacyActivate {
+                    enabled: true,
+                    config: None,
+                },
+            )
+            .expect("privacy on");
+        service
+            .skill_register(
+                &ctx,
+                &crate::domain::RegisterSkill {
+                    name: "contact".into(),
+                    description: "how to reach the team".into(),
+                    body: "write to a.person@example.com".into(),
+                    body_ref: None,
+                    requires: Vec::new(),
+                },
+            )
+            .expect("registered");
+        let body = service.skill_body(&ctx, "contact").expect("body");
+        assert!(!body.contains("a.person@example.com"));
+        assert!(body.contains("{{ukma:privacy:email:"));
     }
 }

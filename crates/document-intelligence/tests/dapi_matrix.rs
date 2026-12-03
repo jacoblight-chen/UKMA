@@ -145,6 +145,8 @@ fn ingest_request(artifact_ref: &str, revision: &str) -> DocumentIngest {
         parser_profile: "markdown/1".to_string(),
         include_images: true,
         asynchronous: true,
+        max_characters: None,
+        media_capability: None,
     }
 }
 
@@ -1314,6 +1316,8 @@ fn dapi17_remove_source_deletion_blocked_by_a_queued_reingest() {
                 parser_profile: "markdown/1".to_string(),
                 include_images: true,
                 asynchronous: true,
+                max_characters: None,
+                media_capability: None,
             },
         )
         .expect("submit");

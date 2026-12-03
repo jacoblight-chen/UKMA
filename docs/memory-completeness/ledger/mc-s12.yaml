@@ -188,5 +188,15 @@ evidence:
   - docs/memory-completeness/evidence/s12/contract-check.txt
 
 review:
-  owner: ""
-  status: pending
+  owner: "jacoblight-chen"
+  status: passed
+  evidence: closure gate re-run 2026-12-03, evidence/closure-2026-12-03/gates-full.log
+
+deferral_closure:
+  date: "2026-12-03"
+  note: >
+    The closure and deferral-closure passes (STATUS.md) resolved these: the
+    tree view with live paging (T6), write-from-tree (T7), the headless
+    DOM-shim boot test (T8), session browsing (T9) and the studio identity
+    injected from the server (T10, `GET /studio/identity` over the same
+    `Directory` the API admits on).

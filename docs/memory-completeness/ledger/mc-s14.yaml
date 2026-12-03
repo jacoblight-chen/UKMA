@@ -151,12 +151,12 @@ tests:
     - MC-SKILL-05 # a read-only principal cannot register a skill or compile a rule
     - MC-SKILL-07 # an uncompilable expression is refused with field `expression`
   surface:
-    - the three operations through the gateway (`crates/ukma-mcp/tests/skill_surface.rs`):
+    - >-
+      the three operations through the gateway (`crates/ukma-mcp/tests/skill_surface.rs`):
       register → list → re-register idempotency, rule compile, INVALID_ARGUMENT on a
       bad expression, FORBIDDEN for a read-only principal
   configuration:
-    - `ukma-contract-check` FIXTURES validates all 18 new fixtures against the
-      generated operation schemas
+    - "`ukma-contract-check` FIXTURES validates all 18 new fixtures against the generated operation schemas"
   version:
     - MC-CONTRACT-12 # registry 158 / contract-check 11703 passed, 0 failed
 
@@ -205,5 +205,14 @@ evidence:
   - docs/memory-completeness/evidence/s14/workspace-tests.txt
 
 review:
-  owner: ""
-  status: pending
+  owner: "jacoblight-chen"
+  status: passed
+  evidence: closure gate re-run 2026-12-03, evidence/closure-2026-12-03/gates-full.log
+
+deferral_closure:
+  date: "2026-12-03"
+  note: >
+    The closure and deferral-closure passes (STATUS.md) resolved these: the
+    `ArtifactStore`-backed skill bodies (T1 here / plan T5), the skill body
+    indexing (T2), rule actions referencing a skill (T3) and rule evaluation
+    over a result set (T4, `rules_matching_batch`).

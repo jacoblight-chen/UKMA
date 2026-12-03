@@ -614,117 +614,12 @@ pub struct DeleteSession {
     pub reason: String,
 }
 
-/// `memory.privacy_upsert` request (MAPI-38).
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PrivacyUpsert {
-    /// Category: `email` | `phone` | `card` | `iban` | `secret` | `national_id` | `custom`.
-    pub category: String,
-    /// Field the value appears in (becomes part of the placeholder).
-    pub field: String,
-    /// The value to catalogue.
-    pub value: String,
-}
-
-/// `memory.privacy_upsert` response.
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PrivacyEntryView {
-    /// Stable catalog key.
-    pub key: String,
-    /// Category token.
-    pub category: String,
-    /// Placeholder that replaces the value.
-    pub placeholder: String,
-    /// Entry version.
-    pub version: u64,
-    /// Catalog generation after the write.
-    pub catalog_version: u64,
-}
-
-/// `memory.privacy_get` request (MAPI-39).
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PrivacyGet {
-    /// Catalog key.
-    pub key: String,
-    /// Return the value itself. Off by default: a catalog read is not a secret
-    /// dump, and the audit trail should show when one was requested.
-    #[serde(default)]
-    pub raw: bool,
-}
-
-/// `memory.privacy_get` response.
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PrivacyEntry {
-    /// Catalog key.
-    pub key: String,
-    /// Category token.
-    pub category: String,
-    /// The value, only when `raw` was requested.
-    pub value: Option<String>,
-    /// Fields the value has appeared in.
-    pub fields: Vec<String>,
-    /// Entry version.
-    pub version: u64,
-}
-
-/// `memory.privacy_activate` request (MAPI-40).
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PrivacyActivate {
-    /// Whether masking is applied to new writes in this scope.
-    pub enabled: bool,
-}
-
-/// `memory.privacy_activate` response.
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PrivacyStateView {
-    /// Whether masking is on.
-    pub enabled: bool,
-    /// Catalog generation.
-    pub catalog_version: u64,
-    /// Catalog size.
-    pub entries: u64,
-}
-
-/// `memory.privacy_scan` request (MAPI-41).
-///
-/// Read-only: it reports *where* sensitive values are, never the values.
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PrivacyScan {
-    /// Text to scan.
-    pub text: String,
-}
-
-/// One detection, without the value.
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PrivacyDetectionView {
-    /// Category token.
-    pub category: String,
-    /// Byte offset in the scanned text.
-    pub offset: u32,
-    /// Length of the matched value.
-    pub length: u32,
-}
-
-/// `memory.privacy_scan` response.
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PrivacyScanResult {
-    /// Detections in ascending offset order.
-    pub detections: Vec<PrivacyDetectionView>,
-    /// How many values would be masked.
-    pub count: u32,
-}
+// M9-S18-T5: the privacy wire types live in `domain_privacy.rs`; they are
+// re-exported here so every `crate::domain::Privacy*` path is unchanged.
+pub use crate::domain_privacy::{
+    PrivacyActivate, PrivacyConfigView, PrivacyDetectionView, PrivacyEntry, PrivacyEntryView,
+    PrivacyGet, PrivacyRuleView, PrivacyScan, PrivacyScanResult, PrivacyStateView, PrivacyUpsert,
+};
 
 /// `memory.refresh_summary` request (MAPI-37).
 ///
@@ -843,8 +738,11 @@ pub struct RegisterSkill {
     pub name: String,
     /// One-line description.
     pub description: String,
-    /// `SKILL.md` content.
+    /// `SKILL.md` content. When `body_ref` is set, this is a fallback/summary.
     pub body: String,
+    /// M9-S14-T5: reference to the skill body in an ArtifactStore.
+    #[serde(default)]
+    pub body_ref: Option<String>,
     /// Capability tokens the skill needs.
     #[serde(default)]
     pub requires: Vec<String>,
@@ -908,6 +806,13 @@ pub struct CompileRule {
     pub expression: String,
     /// Action token the caller interprets.
     pub action: String,
+    /// Optional skill the action references (M9-S14-T7). When set, the action
+    /// is a `skill:<name>` reference and the named skill must already be
+    /// registered in the same scope; an unknown or deleted skill is refused at
+    /// compile time, so a rule never recalls against a skill that does not
+    /// exist.
+    #[serde(default)]
+    pub skill_ref: Option<String>,
 }
 
 /// A compiled rule, as the wire sees it.
@@ -926,6 +831,9 @@ pub struct RuleView {
     pub clauses: Vec<crate::skill::RuleClause>,
     /// Action token.
     pub action: String,
+    /// The skill the action references, when one was supplied and validated.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skill_ref: Option<String>,
     /// Whether this call produced a new version.
     pub created: bool,
 }

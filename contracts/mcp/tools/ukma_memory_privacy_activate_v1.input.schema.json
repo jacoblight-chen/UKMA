@@ -29,6 +29,18 @@
       "additionalProperties": false,
       "description": "`memory.privacy_activate` request (MAPI-40).",
       "properties": {
+        "config": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/wire.PrivacyConfigView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional masking policy applied with this activation (M9-S08-T7). Fields left `None` keep their current value, so a caller can change one setting without restating the rest."
+        },
         "enabled": {
           "description": "Whether masking is applied to new writes in this scope.",
           "type": "boolean"
@@ -36,6 +48,86 @@
       },
       "required": [
         "enabled"
+      ],
+      "type": "object"
+    },
+    "wire.PrivacyConfigView": {
+      "additionalProperties": false,
+      "description": "A masking policy an operator can set through `memory.privacy_activate` (M9-S08-T7).",
+      "properties": {
+        "categories": {
+          "default": null,
+          "description": "Enabled category tokens.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "custom_rules": {
+          "default": null,
+          "description": "Organisation-specific detection rules.",
+          "items": {
+            "$ref": "#/$defs/wire.PrivacyRuleView"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "literals": {
+          "default": null,
+          "description": "Extra literal values declared sensitive.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "min_length": {
+          "default": null,
+          "description": "Minimum value length to mask.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "never_mask": {
+          "default": null,
+          "description": "Values that must never be masked even when they look sensitive.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "wire.PrivacyRuleView": {
+      "additionalProperties": false,
+      "description": "One caller-supplied detection rule (M9-S08-T7).",
+      "properties": {
+        "name": {
+          "description": "Rule name; becomes the placeholder key prefix.",
+          "type": "string"
+        },
+        "pattern": {
+          "description": "Regular expression.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "pattern"
       ],
       "type": "object"
     },

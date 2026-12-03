@@ -51,6 +51,62 @@ pub const PRINCIPAL_HEADER: &str = "x-ukma-principal-id";
 pub const SCOPES_HEADER: &str = "x-ukma-scopes";
 /// Header carrying the trace id.
 pub const TRACE_HEADER: &str = "x-ukma-trace-id";
+/// Header carrying a presented API key (M9-S17-T7).
+pub const AUTHORIZATION_HEADER: &str = "authorization";
+
+/// The scopes a request asked for via headers.
+fn header_scopes(request: &HttpRequest) -> Vec<String> {
+    request
+        .header(SCOPES_HEADER)
+        .map(|value| {
+            value
+                .split(',')
+                .map(str::trim)
+                .filter(|scope| !scope.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Override an envelope's context with the admission-resolved principal.
+fn apply_principal(context: &mut RequestContext, principal: &ukma_security::Principal) {
+    context.scope.tenant_id = principal.tenant_id.clone();
+    context.scope.project_id = principal.project_id.clone();
+    context.principal_id = principal.principal_id.clone();
+    // A root key holds `*`; it must still name the scopes it wants, because it
+    // is not a data-plane credential (ADR-068).
+    if !principal.scopes.iter().any(|scope| scope == "*") {
+        context.scopes = principal.scopes.clone();
+    }
+}
+
+/// A 401 for an admission failure.
+fn unauthorized(message: &str) -> HttpResponse {
+    HttpResponse::json(
+        401,
+        serde_json::json!({
+            "error": { "code": "FORBIDDEN", "safe_message": message }
+        })
+        .to_string(),
+    )
+}
+
+/// A 429 with the retry delay a client needs.
+fn rate_limited_response() -> HttpResponse {
+    HttpResponse::json(
+        429,
+        serde_json::json!({
+            "error": {
+                "code": "RATE_LIMITED",
+                "safe_message": "request budget exhausted for this principal"
+            }
+        })
+        .to_string(),
+    )
+    .with_header("retry-after", &ratelimit::RETRY_AFTER_SECONDS.to_string())
+    .with_header("x-ratelimit-remaining", "0")
+}
 
 /// One request as the HTTP layer hands it over.
 #[derive(Debug, Clone, Default)]
@@ -63,6 +119,9 @@ pub struct HttpRequest {
     pub headers: BTreeMap<String, String>,
     /// Raw body.
     pub body: String,
+    /// Connection that carried this request (M9-S17-T10). Empty when the
+    /// transport does not supply an identifier.
+    pub connection_id: String,
 }
 
 impl HttpRequest {
@@ -73,6 +132,7 @@ impl HttpRequest {
             path: path.into(),
             headers: BTreeMap::new(),
             body: body.into(),
+            connection_id: String::new(),
         }
     }
 
@@ -241,25 +301,31 @@ impl Server {
         if request.body.len() > MAX_BODY_BYTES {
             return HttpResponse::error(413, "SOURCE_TOO_LARGE", "request body is too large");
         }
+        // M9-S17-T7: an API key, when presented, is resolved at admission. A
+        // key that does not resolve is a 401 and never reaches the gateway.
+        let identity = match self.resolve_identity(&request) {
+            Ok(identity) => identity,
+            Err(response) => return response,
+        };
         // The budget is checked before anything else: a caller over its limit must
         // not be able to make the server parse a body, resolve a route or reach the
-        // gateway.
+        // gateway. M9-S17-T10: a connection budget is checked alongside the
+        // principal's, so one socket cannot spend every principal's budget.
         if let Some(limiter) = &self.limiter {
-            let principal = request.header(PRINCIPAL_HEADER).unwrap_or("anonymous");
+            let principal = identity
+                .as_ref()
+                .map(|principal| principal.principal_id.as_str())
+                .or_else(|| request.header(PRINCIPAL_HEADER))
+                .unwrap_or("anonymous");
             let decision = limiter.check(principal, now);
             if !decision.allowed {
-                return HttpResponse::json(
-                    429,
-                    serde_json::json!({
-                        "error": {
-                            "code": "RATE_LIMITED",
-                            "safe_message": "request budget exhausted for this principal"
-                        }
-                    })
-                    .to_string(),
-                )
-                .with_header("retry-after", &ratelimit::RETRY_AFTER_SECONDS.to_string())
-                .with_header("x-ratelimit-remaining", "0");
+                return rate_limited_response();
+            }
+            if !request.connection_id.is_empty() {
+                let connection = format!("connection:{}", request.connection_id);
+                if !limiter.check(&connection, now).allowed {
+                    return rate_limited_response();
+                }
             }
         }
         // The studio is served before the API router: it is a static allow-list,
@@ -282,6 +348,28 @@ impl Server {
                     .to_string(),
                 );
             }
+            // M9-S12-T10: the studio cannot present an API key, so the server
+            // serves the identity it already resolved at admission.
+            if path_only == "/studio/config.json" {
+                let context = self.request_context(&request, "studio", identity.as_ref());
+                return match context {
+                    Some(context) => HttpResponse::json(
+                        200,
+                        serde_json::json!({
+                            "tenant_id": context.scope.tenant_id,
+                            "project_id": context.scope.project_id,
+                            "principal_id": context.principal_id,
+                            "scopes": context.scopes,
+                        })
+                        .to_string(),
+                    ),
+                    None => HttpResponse::error(
+                        401,
+                        "FORBIDDEN",
+                        "the studio needs an API key or tenant/project headers",
+                    ),
+                };
+            }
             return match studio::asset(path_only) {
                 Some(found) => HttpResponse {
                     status: 200,
@@ -299,13 +387,13 @@ impl Server {
             Route::Metrics => {
                 HttpResponse::prometheus(self.gateway.metrics().prometheus_text())
             }
-            Route::JobStatus { job_id } => self.job_status(&request, &job_id),
-            Route::JobStream { job_id } => self.job_stream(&request, &job_id),
+            Route::JobStatus { job_id } => self.job_status(&request, &job_id, identity.as_ref()),
+            Route::JobStream { job_id } => self.job_stream(&request, &job_id, identity.as_ref()),
             Route::Operation { operation_id, .. } => {
                 if !request.method.eq_ignore_ascii_case("POST") {
                     return HttpResponse::error(405, "INVALID_SCHEMA", "reads are POSTed");
                 }
-                self.dispatch(operation_id, &request.body)
+                self.dispatch(operation_id, &request.body, identity.as_ref())
             }
             Route::MethodNotAllowed { allowed } => HttpResponse::json(
                 405,
@@ -323,7 +411,12 @@ impl Server {
         manifest_json()
     }
 
-    fn dispatch(&self, operation_id: &'static str, body: &str) -> HttpResponse {
+    fn dispatch(
+        &self,
+        operation_id: &'static str,
+        body: &str,
+        identity: Option<&ukma_security::Principal>,
+    ) -> HttpResponse {
         let envelope: RequestEnvelope<Value> = match serde_json::from_str(body) {
             Ok(envelope) => envelope,
             Err(error) => {
@@ -346,60 +439,57 @@ impl Server {
                 ),
             );
         }
+        let mut envelope = envelope;
+        if let Some(principal) = identity {
+            apply_principal(&mut envelope.context, principal);
+        }
         let response = self.gateway.dispatch(envelope);
         Self::render(response)
     }
 
-    fn job_status(&self, request: &HttpRequest, job_id: &str) -> HttpResponse {
-        let Some(tenant_id) = request.header(TENANT_HEADER) else {
+    /// Resolve an `Authorization: Bearer <api-key>` header at admission
+    /// (M9-S17-T7). `Ok(None)` means no key was presented.
+    fn resolve_identity(
+        &self,
+        request: &HttpRequest,
+    ) -> Result<Option<ukma_security::Principal>, HttpResponse> {
+        let Some(value) = request.header(AUTHORIZATION_HEADER) else {
+            return Ok(None);
+        };
+        let token = value
+            .strip_prefix("Bearer ")
+            .or_else(|| value.strip_prefix("bearer "))
+            .map(str::trim)
+            .filter(|token| !token.is_empty())
+            .ok_or_else(|| unauthorized("authorization must be a Bearer API key"))?;
+        let Some(directory) = self.gateway.directory() else {
+            return Err(HttpResponse::error(
+                503,
+                "CAPABILITY_UNAVAILABLE",
+                "this server has no identity directory",
+            ));
+        };
+        let directory = directory.lock().map_err(|_| {
+            HttpResponse::error(500, "INTERNAL", "the identity directory is unavailable")
+        })?;
+        directory
+            .resolve(Some(token))
+            .map(Some)
+            .map_err(|_| unauthorized("the API key is not valid"))
+    }
+
+    fn job_status(
+        &self,
+        request: &HttpRequest,
+        job_id: &str,
+        identity: Option<&ukma_security::Principal>,
+    ) -> HttpResponse {
+        let Some(context) = self.request_context(request, job_id, identity) else {
             return HttpResponse::error(
                 400,
                 "INVALID_SCHEMA",
-                "job status needs the x-ukma-tenant-id header",
+                "job status needs an API key or the x-ukma-tenant-id and x-ukma-project-id headers",
             );
-        };
-        let Some(project_id) = request.header(PROJECT_HEADER) else {
-            return HttpResponse::error(
-                400,
-                "INVALID_SCHEMA",
-                "job status needs the x-ukma-project-id header",
-            );
-        };
-        let principal_id = request.header(PRINCIPAL_HEADER).unwrap_or("anonymous");
-        let scopes: Vec<String> = request
-            .header(SCOPES_HEADER)
-            .map(|value| {
-                value
-                    .split(',')
-                    .map(str::trim)
-                    .filter(|scope| !scope.is_empty())
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default();
-        let context = RequestContext {
-            request_id: format!("http-job-{job_id}"),
-            trace_id: request
-                .header(TRACE_HEADER)
-                .unwrap_or("trace-http")
-                .to_string(),
-            scope: ScopeRef {
-                tenant_id: tenant_id.to_string(),
-                project_id: project_id.to_string(),
-                repo_id: None,
-                workspace_id: None,
-                agent_id: None,
-                session_id: None,
-            },
-            principal_id: principal_id.to_string(),
-            scopes,
-            deadline_at: None,
-            consistency: Consistency::Eventual,
-            required_generation: None,
-            snapshot_id: None,
-            idempotency_key: None,
-            expected_etag: None,
-            delegation_token: None,
         };
         let response = self.gateway.dispatch(RequestEnvelope {
             api_version: API_VERSION.to_string(),
@@ -416,12 +506,17 @@ impl Server {
     /// finishes ends the stream; a job that does not is bounded by
     /// [`stream::MAX_STREAM_LINES`], because a stream that follows a stuck job
     /// forever is a connection leak with extra steps.
-    fn job_stream(&self, request: &HttpRequest, job_id: &str) -> HttpResponse {
-        let Some(context) = self.context_from_headers(request, job_id) else {
+    fn job_stream(
+        &self,
+        request: &HttpRequest,
+        job_id: &str,
+        identity: Option<&ukma_security::Principal>,
+    ) -> HttpResponse {
+        let Some(context) = self.request_context(request, job_id, identity) else {
             return HttpResponse::error(
                 400,
                 "INVALID_SCHEMA",
-                "job streaming needs the x-ukma-tenant-id and x-ukma-project-id headers",
+                "job streaming needs an API key or the x-ukma-tenant-id and x-ukma-project-id headers",
             );
         };
         let mut snapshots: Vec<(String, Value)> = Vec::new();
@@ -454,22 +549,39 @@ impl Server {
         ))
     }
 
-    /// The request context a context-free route builds from headers.
-    fn context_from_headers(&self, request: &HttpRequest, id: &str) -> Option<RequestContext> {
-        let tenant_id = request.header(TENANT_HEADER)?;
-        let project_id = request.header(PROJECT_HEADER)?;
-        let principal_id = request.header(PRINCIPAL_HEADER).unwrap_or("anonymous");
-        let scopes: Vec<String> = request
-            .header(SCOPES_HEADER)
-            .map(|value| {
-                value
-                    .split(',')
-                    .map(str::trim)
-                    .filter(|scope| !scope.is_empty())
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default();
+    /// The request context a context-free route builds from a resolved identity
+    /// or, without one, from headers (M9-S17-T7).
+    fn request_context(
+        &self,
+        request: &HttpRequest,
+        id: &str,
+        identity: Option<&ukma_security::Principal>,
+    ) -> Option<RequestContext> {
+        let tenant_id = identity
+            .map(|principal| principal.tenant_id.clone())
+            .or_else(|| request.header(TENANT_HEADER).map(str::to_string))?;
+        let project_id = identity
+            .map(|principal| principal.project_id.clone())
+            .or_else(|| request.header(PROJECT_HEADER).map(str::to_string))?;
+        let (principal_id, scopes) = match identity {
+            Some(principal) => (
+                principal.principal_id.clone(),
+                // A root key holds `*`; it must still name the scopes it wants,
+                // because it is not a data-plane credential (ADR-068).
+                if principal.scopes.iter().any(|scope| scope == "*") {
+                    header_scopes(request)
+                } else {
+                    principal.scopes.clone()
+                },
+            ),
+            None => (
+                request
+                    .header(PRINCIPAL_HEADER)
+                    .unwrap_or("anonymous")
+                    .to_string(),
+                header_scopes(request),
+            ),
+        };
         Some(RequestContext {
             request_id: format!("http-{id}"),
             trace_id: request
@@ -477,14 +589,14 @@ impl Server {
                 .unwrap_or("trace-http")
                 .to_string(),
             scope: ScopeRef {
-                tenant_id: tenant_id.to_string(),
-                project_id: project_id.to_string(),
+                tenant_id,
+                project_id,
                 repo_id: None,
                 workspace_id: None,
                 agent_id: None,
                 session_id: None,
             },
-            principal_id: principal_id.to_string(),
+            principal_id,
             scopes,
             deadline_at: None,
             consistency: Consistency::Eventual,

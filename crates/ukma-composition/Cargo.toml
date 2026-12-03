@@ -20,5 +20,6 @@ graph-engine = { path = "../graph-engine" }
 storage-ports = { path = "../storage-ports" }
 storage-router = { path = "../storage-router" }
 ukma-contracts = { path = "../ukma-contracts" }
+ukma-pack = { path = "../ukma-pack" }
 ukma-adapter-filesystem = { path = "../adapters/filesystem" }
 ukma-adapter-sqlite = { path = "../adapters/sqlite" }

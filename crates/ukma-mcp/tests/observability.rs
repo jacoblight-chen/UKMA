@@ -133,6 +133,49 @@ fn mc_obs_01_the_exposition_parses_as_prometheus_text() {
     assert!(
         text.contains("ukma_operation_duration_milliseconds_count{operation=\"memory_search\"} 2")
     );
+    // A real histogram: both samples (8ms, 12ms) land in the le="25" bucket, so
+    // the cumulative count at that bound is 2 and stays 2 through +Inf.
+    assert!(
+        text.contains(
+            "ukma_operation_duration_milliseconds_bucket{operation=\"memory_search\",le=\"25\"} 2"
+        ),
+        "the 25ms bucket holds both samples"
+    );
+    assert!(
+        text.contains(
+            "ukma_operation_duration_milliseconds_bucket{operation=\"memory_search\",le=\"+Inf\"} 2"
+        ),
+        "+Inf is the total sample count"
+    );
+}
+
+// M9-S11-T6: a duration histogram with percentiles.
+#[test]
+fn mc_obs_t6_a_duration_histogram_reports_percentiles() {
+    let registry = MetricsRegistry::new();
+    // 10 samples: 1..10 ms. p50 = 5.5, p95 = 9.55, p99 = 9.99.
+    for millis in 1u64..=10 {
+        registry.record_duration("op.test", millis);
+    }
+    let histogram = registry.duration_histogram();
+    assert_eq!(histogram.len(), 1);
+    let (_, buckets) = &histogram[0];
+    // Buckets: [1, 5, 10, 25, ...]. Sample 1 lands in <=1; samples 2-5 land in
+    // <=5; samples 6-10 land in <=10. So bucket[0]=1, bucket[1]=4, bucket[2]=5.
+    assert_eq!(buckets[0], 1, "one sample in the 1ms bucket");
+    assert_eq!(buckets[1], 4, "four samples in the (1,5] bucket");
+    assert_eq!(buckets[2], 5, "five samples in the (5,10] bucket");
+
+    // Percentile on the raw sorted samples. With linear interpolation over
+    // ranks, p50 of [1..=10] is 5.5 and p99 is 9.91 (rank 8.91 → 9 + 0.91·1).
+    let samples: Vec<u64> = (1..=10).collect();
+    let p50 = MetricsRegistry::percentile(&samples, 0.5).expect("p50");
+    let p99 = MetricsRegistry::percentile(&samples, 0.99).expect("p99");
+    assert!((p50 - 5.5).abs() < 1e-9, "p50 = {p50}");
+    assert!((p99 - 9.91).abs() < 1e-9, "p99 = {p99}");
+    assert_eq!(MetricsRegistry::percentile(&[], 0.5), None);
+    // A single sample is its own percentile.
+    assert_eq!(MetricsRegistry::percentile(&[7], 0.5), Some(7.0));
 }
 
 // MC-OBS-02

@@ -36,6 +36,24 @@
           "description": "Include images (they stay unparsed without OCR).",
           "type": "boolean"
         },
+        "max_characters": {
+          "default": null,
+          "description": "M9-S15-T7: maximum characters to extract from the document. `None` means no limit (the full document is extracted).",
+          "format": "uint",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "media_capability": {
+          "default": null,
+          "description": "M9-S15-T8: media capability to run during ingest (`ocr`, `transcription`, or `description`). When set, the media is derived and its text is appended to the parsed blocks in one step.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "parser_profile": {
           "description": "Parser profile the caller requires.",
           "type": "string"

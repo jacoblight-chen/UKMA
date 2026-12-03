@@ -6,13 +6,17 @@ import test from 'node:test';
 import {
   applySave,
   applySearch,
+  applySessions,
+  applyTreePage,
   createState,
   editDraft,
   editInput,
   isDirty,
+  resetTree,
   resolveConflictByKeepingDraft,
   resolveConflictByReload,
   selectMemory,
+  selectSession,
 } from '../src/state.js';
 
 const SCOPES = ['memory:read', 'memory:write'];
@@ -139,4 +143,79 @@ test('a search result is filtered through the permission layer', () => {
   const state = createState({ scopes: [] });
   const next = applySearch(state, { items: [view()] }, 'q');
   assert.equal(next.items.length, 0, 'no memory:read means no rows');
+});
+
+test('a session list populates the browser (M9-S12-T9)', () => {
+  const state = createState({ scopes: SCOPES });
+  const page = {
+    items: [
+      { session_id: 's-1', state: 'active', turn_count: 3, updated_at: 't1', etag: 'e1' },
+      { session_id: 's-2', state: 'archived', turn_count: 5, updated_at: 't2', etag: 'e2' },
+    ],
+  };
+  const next = applySessions(state, page);
+  assert.equal(next.sessions.length, 2);
+  assert.equal(next.sessions[0].session_id, 's-1');
+});
+
+test('selecting a session opens it in the browser (M9-S12-T9)', () => {
+  const state = createState({ scopes: SCOPES });
+  const sessionView = {
+    session_id: 's-1',
+    state: 'active',
+    turn_count: 2,
+    archived_through: null,
+    archives: [],
+    created_at: 't0',
+    updated_at: 't1',
+    etag: 'e1',
+    turns: [
+      { index: 0, role: 'user', text: 'hello', redacted: false, created_at: 't1' },
+      { index: 1, role: 'assistant', text: null, redacted: true, created_at: 't2' },
+    ],
+  };
+  const next = selectSession(state, sessionView);
+  assert.equal(next.selectedSessionId, 's-1');
+  assert.equal(next.selectedSession.turns.length, 2);
+  assert.equal(next.selectedSession.turns[1].redacted, true);
+});
+
+test('a tree page accumulates rows and carries the cursor (M9-S12-T6)', () => {
+  let state = resetTree(createState({ scopes: SCOPES }));
+  const firstPage = {
+    items: [
+      { reference: { id: 'mem-1', kind: 'episodic', etag: 'e1' }, kind: 'episodic', summary: 'a', version: 'v1', trust: 0.5, token_count: 3 },
+      { reference: { id: 'mem-2', kind: 'semantic', etag: 'e2' }, kind: 'semantic', summary: 'b', version: 'v1', trust: 0.6, token_count: 4 },
+    ],
+    next_cursor: 'cursor-2',
+    total: 5,
+  };
+  state = applyTreePage(state, firstPage);
+  assert.equal(state.treeItems.length, 2);
+  assert.equal(state.treeCursor, 'cursor-2');
+  assert.equal(state.treeTotal, 5);
+
+  const secondPage = {
+    items: [
+      { reference: { id: 'mem-3', kind: 'episodic', etag: 'e3' }, kind: 'episodic', summary: 'c', version: 'v1', trust: 0.7, token_count: 5 },
+    ],
+    next_cursor: null,
+    total: 5,
+  };
+  state = applyTreePage(state, secondPage);
+  assert.equal(state.treeItems.length, 3, 'rows accumulate across pages');
+  assert.equal(state.treeCursor, null, 'a null cursor means exhausted');
+});
+
+test('resetting the tree clears accumulated rows (M9-S12-T6)', () => {
+  let state = resetTree(createState({ scopes: SCOPES }));
+  state = applyTreePage(state, {
+    items: [{ reference: { id: 'mem-1' }, kind: 'episodic', summary: 'a', version: 'v1', trust: 0.5, token_count: 3 }],
+    next_cursor: 'c',
+    total: 1,
+  });
+  assert.equal(state.treeItems.length, 1);
+  state = resetTree(state);
+  assert.equal(state.treeItems.length, 0);
+  assert.equal(state.treeCursor, null);
 });

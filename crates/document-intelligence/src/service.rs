@@ -463,7 +463,25 @@ impl DocumentService {
             include_images: request.include_images,
         };
         let parsed = match self.parser.parse(&request.source, &bytes, &limits) {
-            Ok(output) => output,
+            Ok(mut output) => {
+                // M9-S15-T7: apply the derivation character budget.
+                if let Some(max_chars) = request.max_characters {
+                    let total: usize = output
+                        .document
+                        .blocks
+                        .iter()
+                        .map(|b| b.text.as_deref().map(|t| t.len()).unwrap_or(0))
+                        .sum();
+                    if total > max_chars {
+                        let mut running = 0usize;
+                        output.document.blocks.retain(|block| {
+                            running += block.text.as_deref().map(|t| t.len()).unwrap_or(0);
+                            running <= max_chars
+                        });
+                    }
+                }
+                output
+            }
             Err(error) => {
                 let mut state = self.lock();
                 let _ = state.jobs.fail(job_id, &error.to_string());
@@ -494,11 +512,48 @@ impl DocumentService {
             format!("gen-{hex}")
         };
 
+        // M9-S15-T8: if a media capability was requested, derive the media text
+        // and append it to the blocks so the caller gets document + media in one step.
+        let mut blocks = parsed.document.blocks.clone();
+        if let Some(capability_token) = &request.media_capability {
+            if let Some(capability) = crate::media::MediaCapability::parse(capability_token) {
+                if let Some(media_port) = self.media.as_deref() {
+                    if media_port.supports(capability) {
+                        let spec = crate::media::MediaSpec {
+                            capability,
+                            media_type: request.source.media_type.as_str(),
+                            language_hint: None,
+                            max_cost_units: DEFAULT_MAX_COST_UNITS,
+                        };
+                        if let Ok(derivation) = media_port.describe(&spec, &bytes) {
+                            blocks.push(crate::domain::DocumentBlock {
+                                id: format!("media-block-{}", derivation.provider),
+                                kind: crate::domain::BlockKind::Paragraph,
+                                text: Some(derivation.text),
+                                parent_id: None,
+                                order: blocks.len() as u32,
+                                span: crate::domain::Span {
+                                    line_start: 0,
+                                    line_end: 0,
+                                    byte_start: 0,
+                                    byte_end: 0,
+                                },
+                                level: None,
+                                language: None,
+                                parse_status: crate::domain::ParseStatus::Complete,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        let block_count = blocks.len();
         let mut index = DocIndex {
             scope: ctx.scope.clone(),
             document_id: parsed.document.document_id.clone(),
             source: parsed.document.source.clone(),
-            blocks: parsed.document.blocks.clone(),
+            blocks,
             diagnostics: parsed.document.diagnostics.clone(),
             anchors: parsed.anchors.clone(),
             links: parsed.links.clone(),
@@ -506,11 +561,7 @@ impl DocumentService {
             parser_id: parsed.document.parser_id.clone(),
             parser_version: parsed.document.parser_version.clone(),
             requirements: BTreeMap::new(),
-            etag: format!(
-                "\"etag-{}-{}\"",
-                parsed.document.document_id,
-                parsed.document.blocks.len()
-            ),
+            etag: format!("\"etag-{}-{}\"", parsed.document.document_id, block_count),
             stale: false,
             generation: generation.clone(),
             artifact: bytes,

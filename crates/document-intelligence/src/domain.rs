@@ -636,6 +636,15 @@ pub struct DocumentIngest {
     pub include_images: bool,
     /// Must be `true`; a synchronous contract would hide job state.
     pub asynchronous: bool,
+    /// M9-S15-T7: maximum characters to extract from the document.
+    /// `None` means no limit (the full document is extracted).
+    #[serde(default)]
+    pub max_characters: Option<usize>,
+    /// M9-S15-T8: media capability to run during ingest (`ocr`,
+    /// `transcription`, or `description`). When set, the media is derived and
+    /// its text is appended to the parsed blocks in one step.
+    #[serde(default)]
+    pub media_capability: Option<String>,
 }
 
 /// `document.get_ingest_job` (DAPI-02).

@@ -136,12 +136,15 @@ pub fn run(
 fn run_sample(sample: &EvalSample, top_k: u32) -> SampleOutcome {
     let service = MemoryService::new();
     let mut index = 0u32;
+    // M9-S16-T6: map a stored record back to the haystack turn it came from, so
+    // a dataset's evidence indices can be scored directly.
+    let mut turn_of_record: BTreeMap<String, usize> = BTreeMap::new();
     for turn in &sample.haystack {
         // One episode per turn: a turn is the unit a conversation dataset marks as
         // evidence, so it has to be the unit the store holds.
         index += 1;
         let key = format!("{}:{index}", sample.id);
-        let _ = service.store_episode(
+        if let Ok(receipt) = service.store_episode(
             &context(&["memory:read", "memory:write"], &key),
             &StoreEpisode {
                 input: EpisodeInput {
@@ -159,9 +162,11 @@ fn run_sample(sample: &EvalSample, top_k: u32) -> SampleOutcome {
                     language: String::new(),
                 },
             },
-        );
+        ) {
+            turn_of_record.insert(receipt.resource_id, (index - 1) as usize);
+        }
     }
-    let summaries = match service.search(
+    let (summaries, returned_indices) = match service.search(
         &context(&["memory:read"], "search"),
         &SearchMemory {
             query: MemoryQuery {
@@ -180,19 +185,32 @@ fn run_sample(sample: &EvalSample, top_k: u32) -> SampleOutcome {
             },
         },
     ) {
-        Ok(page) => page
-            .items
-            .iter()
-            .filter_map(|view| view.summary.clone().or_else(|| view.abstract_line.clone()))
-            .collect::<Vec<String>>(),
+        Ok(page) => {
+            let summaries = page
+                .items
+                .iter()
+                .filter_map(|view| view.summary.clone().or_else(|| view.abstract_line.clone()))
+                .collect::<Vec<String>>();
+            let indices = page
+                .items
+                .iter()
+                .filter_map(|view| turn_of_record.get(&view.reference.id).copied())
+                .collect::<Vec<usize>>();
+            (summaries, indices)
+        }
         // A search that fails scores zero rather than aborting the run: one broken
         // sample should not hide the score of the other nine hundred.
-        Err(_) => Vec::new(),
+        Err(_) => (Vec::new(), Vec::new()),
     };
     SampleOutcome {
         id: sample.id.clone(),
         category: sample.category.clone(),
-        score: scoring::score(&sample.answer, &summaries),
+        score: scoring::score_by_evidence(
+            &sample.answer,
+            &sample.evidence,
+            &returned_indices,
+            &summaries,
+        ),
     }
 }
 
@@ -217,6 +235,13 @@ pub fn render(report: &RunReport) -> Value {
 
     let mut disclosure = Map::new();
     disclosure.insert("reader".into(), json!("none (retrieval-only)"));
+    disclosure.insert(
+        "retrieval_ground_truth".into(),
+        json!(
+            "dataset evidence indices (0-based over the flattened haystack) when present, \
+             gold-answer tokens otherwise"
+        ),
+    );
     disclosure.insert(
         "measures".into(),
         json!(["hit@k", "mrr", "answer_f1 (token overlap, a lower bound)"]),

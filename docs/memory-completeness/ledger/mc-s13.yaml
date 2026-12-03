@@ -102,8 +102,7 @@ tests:
       the CLI itself (evidence transcript)
   configuration:
     - MC-HOOK-05 # the injected block respects its character budget
-    - MC-HOOK-06 # an unrelated key survives an install; a non-object config is
-      reported rather than overwritten
+    - MC-HOOK-06 # an unrelated key survives an install; a non-object config is reported rather than overwritten
   version:
     - MC-CONTRACT-12 # registry 155 (unchanged) / contract-check 11485 / 0 failed
 
@@ -156,5 +155,14 @@ evidence:
   - docs/memory-completeness/evidence/s13/hook-cli-smoke.txt
 
 review:
-  owner: ""
-  status: pending
+  owner: "jacoblight-chen"
+  status: passed
+  evidence: closure gate re-run 2026-12-03, evidence/closure-2026-12-03/gates-full.log
+
+deferral_closure:
+  date: "2026-12-03"
+  note: >
+    The closure and deferral-closure passes (STATUS.md) resolved these: the
+    in-process hook timeout (T5), the per-turn extraction queue (T6), the
+    Codex/Copilot instruction-block lifecycle (T7) and the CLI session pin
+    (T8, `ukma session pin`).

@@ -192,5 +192,16 @@ evidence:
   - docs/memory-completeness/evidence/s17/workspace-tests.txt
 
 review:
-  owner: ""
-  status: pending
+  owner: "jacoblight-chen"
+  status: passed
+  evidence: closure gate re-run 2026-12-03, evidence/closure-2026-12-03/gates-full.log
+
+deferral_closure:
+  date: "2026-12-03"
+  note: >
+    The deferral-closure pass (STATUS.md) resolved all five: admission key
+    resolution through `Directory::resolve` (T1 / plan T7), the sub-tenant
+    ACL on namespace reads (T2 / plan T8), the pack store from the
+    composition root (T3 / plan T9), the connection-plus-principal rate
+    limit (T4 / plan T10) and the real TLS handshake test over a
+    self-signed fixture certificate (T5 / plan T11).

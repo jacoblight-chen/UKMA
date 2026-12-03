@@ -1,6 +1,6 @@
 spec_version: 1.3.0
 api_major: 1
-status: SCHEMA_CLOSURE_IN_PROGRESS
+status: SCHEMA_CLOSED
 source_file: docs/UKMA_v1.2.3_Full_Spec.md
 counts:
   code: 33

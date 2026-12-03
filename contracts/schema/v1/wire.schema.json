@@ -1281,6 +1281,14 @@
         "name": {
           "description": "Unique name inside the scope.",
           "type": "string"
+        },
+        "skill_ref": {
+          "default": null,
+          "description": "Optional skill the action references (M9-S14-T7). When set, the action is a `skill:<name>` reference and the named skill must already be registered in the same scope; an unknown or deleted skill is refused at compile time, so a rule never recalls against a skill that does not exist.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -2775,6 +2783,24 @@
         "include_images": {
           "description": "Include images (they stay unparsed without OCR).",
           "type": "boolean"
+        },
+        "max_characters": {
+          "default": null,
+          "description": "M9-S15-T7: maximum characters to extract from the document. `None` means no limit (the full document is extracted).",
+          "format": "uint",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "media_capability": {
+          "default": null,
+          "description": "M9-S15-T8: media capability to run during ingest (`ocr`, `transcription`, or `description`). When set, the media is derived and its text is appended to the parsed blocks in one step.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "parser_profile": {
           "description": "Parser profile the caller requires.",
@@ -7250,6 +7276,18 @@
       "additionalProperties": false,
       "description": "`memory.privacy_activate` request (MAPI-40).",
       "properties": {
+        "config": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrivacyConfigView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional masking policy applied with this activation (M9-S08-T7). Fields left `None` keep their current value, so a caller can change one setting without restating the rest."
+        },
         "enabled": {
           "description": "Whether masking is applied to new writes in this scope.",
           "type": "boolean"
@@ -7258,6 +7296,67 @@
       "required": [
         "enabled"
       ],
+      "type": "object"
+    },
+    "PrivacyConfigView": {
+      "additionalProperties": false,
+      "description": "A masking policy an operator can set through `memory.privacy_activate` (M9-S08-T7).",
+      "properties": {
+        "categories": {
+          "default": null,
+          "description": "Enabled category tokens.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "custom_rules": {
+          "default": null,
+          "description": "Organisation-specific detection rules.",
+          "items": {
+            "$ref": "#/$defs/PrivacyRuleView"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "literals": {
+          "default": null,
+          "description": "Extra literal values declared sensitive.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "min_length": {
+          "default": null,
+          "description": "Minimum value length to mask.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "never_mask": {
+          "default": null,
+          "description": "Values that must never be masked even when they look sensitive.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
       "type": "object"
     },
     "PrivacyDetectionView": {
@@ -7380,6 +7479,25 @@
       },
       "required": [
         "key"
+      ],
+      "type": "object"
+    },
+    "PrivacyRuleView": {
+      "additionalProperties": false,
+      "description": "One caller-supplied detection rule (M9-S08-T7).",
+      "properties": {
+        "name": {
+          "description": "Rule name; becomes the placeholder key prefix.",
+          "type": "string"
+        },
+        "pattern": {
+          "description": "Regular expression.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "pattern"
       ],
       "type": "object"
     },
@@ -8054,8 +8172,16 @@
       "description": "`memory.skill_register` request (MAPI-42).\n\nRegistration is idempotent on `(name, digest)`: identical content returns the version already stored, and only new content bumps one (ADR-072).",
       "properties": {
         "body": {
-          "description": "`SKILL.md` content.",
+          "description": "`SKILL.md` content. When `body_ref` is set, this is a fallback/summary.",
           "type": "string"
+        },
+        "body_ref": {
+          "default": null,
+          "description": "M9-S14-T5: reference to the skill body in an ArtifactStore.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "description": {
           "description": "One-line description.",
@@ -8774,6 +8900,13 @@
         "rule_id": {
           "description": "Stable id (`rule:{name}`).",
           "type": "string"
+        },
+        "skill_ref": {
+          "description": "The skill the action references, when one was supplied and validated.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "version": {
           "description": "Version, bumped when the expression changes.",

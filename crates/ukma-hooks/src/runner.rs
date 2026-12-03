@@ -39,6 +39,10 @@ pub struct HookConfig {
     pub extract_on_session_end: bool,
     /// Character ceiling for the injected block.
     pub max_inject_chars: usize,
+    /// The wall-clock budget a single event has before it must give up (M9-S13-T5).
+    /// A hook that exceeds this returns a degraded outcome instead of blocking the
+    /// agent; the work is abandoned, not retried.
+    pub timeout_ms: u64,
 }
 
 impl Default for HookConfig {
@@ -48,6 +52,7 @@ impl Default for HookConfig {
             extract_on_turn_end: true,
             extract_on_session_end: true,
             max_inject_chars: MAX_INJECT_CHARS,
+            timeout_ms: crate::HOOK_TIMEOUT_MS,
         }
     }
 }
@@ -66,6 +71,14 @@ pub struct SuppliedProposal {
     pub confidence: f64,
     /// Structured payload.
     pub payload: serde_json::Map<String, serde_json::Value>,
+}
+
+/// Why a hook call did not complete its work.
+enum HookFailure {
+    /// The event exceeded its wall-clock budget; the work is abandoned.
+    Timeout,
+    /// An ordinary domain or transport failure.
+    Other((String, String)),
 }
 
 /// A hook runner bound to one memory service.
@@ -95,17 +108,26 @@ impl HookRunner {
     }
 
     /// Run one event. Never returns an error: a failure is a degraded outcome.
+    /// The whole call is bounded by `config.timeout_ms`; if the work exceeds it,
+    /// the outcome is degraded with `TIMEOUT` and the agent carries on (M9-S13-T5).
     pub fn run(&self, ctx: &RequestContext, event: &HookEvent) -> HookOutcome {
         let kind = event.event;
+        let started = std::time::Instant::now();
+        let budget = std::time::Duration::from_millis(self.config.timeout_ms);
         let result = match kind {
-            HookEventKind::SessionStart => self.session_start(ctx, event),
-            HookEventKind::TurnEnd => self.turn_end(ctx, event, &[]),
-            HookEventKind::SessionEnd => self.session_end(ctx, event),
+            HookEventKind::SessionStart => self.session_start(ctx, event, started, budget),
+            HookEventKind::TurnEnd => self.turn_end(ctx, event, &[], started, budget),
+            HookEventKind::SessionEnd => self.session_end(ctx, event, started, budget),
             HookEventKind::Error => self.record_error(ctx, event),
         };
         match result {
             Ok(outcome) => outcome,
-            Err((code, reason)) => HookOutcome::degraded(kind, &code, reason),
+            Err(HookFailure::Timeout) => HookOutcome::degraded(
+                kind,
+                crate::codes::TIMEOUT,
+                format!("hook exceeded {budget:?}"),
+            ),
+            Err(HookFailure::Other((code, reason))) => HookOutcome::degraded(kind, &code, reason),
         }
     }
 
@@ -116,22 +138,41 @@ impl HookRunner {
         event: &HookEvent,
         proposals: &[SuppliedProposal],
     ) -> HookOutcome {
-        match self.turn_end(ctx, event, proposals) {
+        let started = std::time::Instant::now();
+        let budget = std::time::Duration::from_millis(self.config.timeout_ms);
+        match self.turn_end(ctx, event, proposals, started, budget) {
             Ok(outcome) => outcome,
-            Err((code, reason)) => HookOutcome::degraded(event.event, &code, reason),
+            Err(HookFailure::Timeout) => HookOutcome::degraded(
+                event.event,
+                crate::codes::TIMEOUT,
+                format!("hook exceeded {budget:?}"),
+            ),
+            Err(HookFailure::Other((code, reason))) => {
+                HookOutcome::degraded(event.event, &code, reason)
+            }
         }
+    }
+
+    /// Whether the current instant has exceeded the event's budget.
+    fn timed_out(started: std::time::Instant, budget: std::time::Duration) -> bool {
+        started.elapsed() >= budget
     }
 
     fn session_start(
         &self,
         ctx: &RequestContext,
         event: &HookEvent,
-    ) -> std::result::Result<HookOutcome, (String, String)> {
+        started: std::time::Instant,
+        budget: std::time::Duration,
+    ) -> std::result::Result<HookOutcome, HookFailure> {
         let query = event.user_message.clone().unwrap_or_default();
         let mut outcome = HookOutcome::ok(event.event);
         if query.trim().is_empty() {
             // Nothing to retrieve for: a start with no request injects nothing.
             return Ok(outcome);
+        }
+        if Self::timed_out(started, budget) {
+            return Err(HookFailure::Timeout);
         }
         let request = SearchMemory {
             query: MemoryQuery {
@@ -152,7 +193,10 @@ impl HookRunner {
         let page = self
             .service
             .search(ctx, &request)
-            .map_err(|error| (error.code().to_string(), error.to_string()))?;
+            .map_err(|error| HookFailure::Other((error.code().to_string(), error.to_string())))?;
+        if Self::timed_out(started, budget) {
+            return Err(HookFailure::Timeout);
+        }
         let mut block = String::new();
         let mut injected = 0usize;
         for view in page.items {
@@ -182,7 +226,9 @@ impl HookRunner {
         ctx: &RequestContext,
         event: &HookEvent,
         proposals: &[SuppliedProposal],
-    ) -> std::result::Result<HookOutcome, (String, String)> {
+        started: std::time::Instant,
+        budget: std::time::Duration,
+    ) -> std::result::Result<HookOutcome, HookFailure> {
         let mut outcome = HookOutcome::ok(event.event);
         let user = event.user_message.clone().unwrap_or_default();
         let assistant = event.assistant_message.clone().unwrap_or_default();
@@ -196,6 +242,9 @@ impl HookRunner {
             if text.trim().is_empty() {
                 continue;
             }
+            if Self::timed_out(started, budget) {
+                return Err(HookFailure::Timeout);
+            }
             self.service
                 .session_append(
                     ctx,
@@ -206,10 +255,15 @@ impl HookRunner {
                         index: None,
                     },
                 )
-                .map_err(|error| (error.code().to_string(), error.to_string()))?;
+                .map_err(|error| {
+                    HookFailure::Other((error.code().to_string(), error.to_string()))
+                })?;
             outcome.appended += 1;
         }
         if self.config.extract_on_turn_end && !proposals.is_empty() {
+            if Self::timed_out(started, budget) {
+                return Err(HookFailure::Timeout);
+            }
             let recorded: Vec<ExtractionProposal> = proposals
                 .iter()
                 .map(|proposal| ExtractionProposal {
@@ -228,7 +282,9 @@ impl HookRunner {
                         session_id: Some(event.session_id.clone()),
                     },
                 )
-                .map_err(|error| (error.code().to_string(), error.to_string()))?;
+                .map_err(|error| {
+                    HookFailure::Other((error.code().to_string(), error.to_string()))
+                })?;
             outcome.extraction_requested = true;
         }
         Ok(outcome)
@@ -238,8 +294,13 @@ impl HookRunner {
         &self,
         ctx: &RequestContext,
         event: &HookEvent,
-    ) -> std::result::Result<HookOutcome, (String, String)> {
+        started: std::time::Instant,
+        budget: std::time::Duration,
+    ) -> std::result::Result<HookOutcome, HookFailure> {
         let mut outcome = HookOutcome::ok(event.event);
+        if Self::timed_out(started, budget) {
+            return Err(HookFailure::Timeout);
+        }
         self.service
             .session_commit(
                 ctx,
@@ -249,7 +310,7 @@ impl HookRunner {
                     extract: self.config.extract_on_session_end,
                 },
             )
-            .map_err(|error| (error.code().to_string(), error.to_string()))?;
+            .map_err(|error| HookFailure::Other((error.code().to_string(), error.to_string())))?;
         outcome.committed = true;
         outcome.extraction_requested = self.config.extract_on_session_end;
         Ok(outcome)
@@ -259,10 +320,12 @@ impl HookRunner {
         &self,
         _ctx: &RequestContext,
         event: &HookEvent,
-    ) -> std::result::Result<HookOutcome, (String, String)> {
+    ) -> std::result::Result<HookOutcome, HookFailure> {
         // An error hook is a report, not a repair: it records nothing into memory
         // and must never itself fail the agent. The message travels back so the
-        // plugin can log it beside the agent's own diagnostics.
+        // plugin can log it beside the agent's own diagnostics. It also does not
+        // check the budget: a report that cannot run would be a failure the
+        // agent asked to be told about.
         let mut outcome = HookOutcome::ok(event.event);
         if let Some(message) = event.error.as_deref() {
             outcome.reason = Some(message.to_string());
@@ -295,5 +358,50 @@ mod tests {
             assert_eq!(HookEventKind::parse(kind.as_str()), Some(kind));
         }
         assert_eq!(HookEventKind::parse("unknown"), None);
+    }
+
+    #[test]
+    fn a_hook_that_exceeds_its_budget_is_degraded_with_timeout() {
+        // A zero budget means every check after the first returns Timeout. The
+        // error hook is the one path that does not check (it must always run),
+        // so use a turn_end with text to exercise the check.
+        let service = std::sync::Arc::new(MemoryService::new());
+        let runner = HookRunner::new(service).with_config(HookConfig {
+            timeout_ms: 0,
+            ..HookConfig::default()
+        });
+        let ctx = ukma_contracts::RequestContext {
+            request_id: "req".into(),
+            trace_id: "trace".into(),
+            scope: ukma_contracts::ScopeRef {
+                tenant_id: "t".into(),
+                project_id: "p".into(),
+                repo_id: None,
+                workspace_id: None,
+                agent_id: Some("a".into()),
+                session_id: Some("s".into()),
+            },
+            principal_id: "tester".into(),
+            scopes: vec!["memory:read".to_string(), "memory:write".to_string()],
+            deadline_at: None,
+            consistency: ukma_contracts::Consistency::ReadYourWrites,
+            required_generation: None,
+            snapshot_id: None,
+            idempotency_key: Some("idem".to_string()),
+            expected_etag: None,
+            delegation_token: None,
+        };
+        let event = HookEvent {
+            event: HookEventKind::TurnEnd,
+            session_id: "s".into(),
+            agent_id: None,
+            user_message: Some("hello".into()),
+            assistant_message: Some("world".into()),
+            error: None,
+        };
+        let outcome = runner.run(&ctx, &event);
+        assert!(!outcome.ok);
+        assert_eq!(outcome.code.as_deref(), Some(crate::codes::TIMEOUT));
+        assert!(!outcome.blocks_agent());
     }
 }

@@ -23,6 +23,7 @@ tls = ["dep:rustls", "dep:rustls-pemfile"]
 [dependencies]
 serde_json = "1"
 ukma-contracts = { path = "../../crates/ukma-contracts" }
+ukma-security = { path = "../../crates/ukma-security" }
 ukma-composition = { path = "../../crates/ukma-composition" }
 ukma-worker = { path = "../../crates/ukma-worker" }
 ukma-mcp = { path = "../../crates/ukma-mcp", features = ["profiles"] }

@@ -29,8 +29,14 @@ pub struct Skill {
     pub version: u64,
     /// One-line description.
     pub description: String,
-    /// `SKILL.md` content.
+    /// `SKILL.md` content. When `body_ref` is set and an ArtifactStore is
+    /// available, the canonical body lives in the store; this field holds a
+    /// fallback or summary.
     pub body: String,
+    /// M9-S14-T5: reference to the skill body in an ArtifactStore.
+    /// When set, the authoritative body is read from the store at this ref.
+    #[serde(default)]
+    pub body_ref: Option<String>,
     /// SHA-256 of `body`.
     pub digest: String,
     /// Capability tokens the skill needs.
@@ -194,6 +200,9 @@ pub struct Rule {
     pub clauses: Vec<RuleClause>,
     /// Action token the caller interprets.
     pub action: String,
+    /// The skill the action references, when one was supplied and validated.
+    #[serde(default)]
+    pub skill_ref: Option<String>,
     /// When it was compiled.
     pub compiled_at: i64,
 }
@@ -227,7 +236,13 @@ pub struct RuleSubject<'a> {
 /// Grammar: one or more clauses joined by `&&`, each `field op literal`, where
 /// `literal` may be bare or quoted with `"` or `'`. Nothing else is accepted, so a
 /// rule that compiles has exactly one meaning.
-pub fn compile_rule(name: &str, expression: &str, action: &str, now: i64) -> Result<Rule> {
+pub fn compile_rule(
+    name: &str,
+    expression: &str,
+    action: &str,
+    skill_ref: Option<&str>,
+    now: i64,
+) -> Result<Rule> {
     if name.trim().is_empty() {
         return Err(MemoryError::InvalidArgument {
             field: "name".to_string(),
@@ -241,6 +256,22 @@ pub fn compile_rule(name: &str, expression: &str, action: &str, now: i64) -> Res
             reason: "must contain at least one clause".to_string(),
         });
     }
+    // A skill reference is a single path segment (the skill's own name rule);
+    // it is validated against the live skill set by the caller.
+    let skill_ref = match skill_ref {
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() || trimmed.contains('/') || trimmed.contains(char::is_whitespace)
+            {
+                return Err(MemoryError::InvalidArgument {
+                    field: "skill_ref".to_string(),
+                    reason: "must be a single path segment".to_string(),
+                });
+            }
+            Some(trimmed.to_string())
+        }
+        None => None,
+    };
     Ok(Rule {
         rule_id: Rule::id_of(name),
         name: name.to_string(),
@@ -248,6 +279,7 @@ pub fn compile_rule(name: &str, expression: &str, action: &str, now: i64) -> Res
         expression: expression.trim().to_string(),
         clauses,
         action: action.to_string(),
+        skill_ref,
         compiled_at: now,
     })
 }
@@ -407,6 +439,7 @@ mod tests {
             "rotate",
             "kind == semantic && summary contains rotate",
             "inject",
+            None,
             100,
         )
         .expect("compiles");
@@ -427,15 +460,15 @@ mod tests {
 
     #[test]
     fn a_numeric_threshold_holds_both_ways() {
-        let rule = compile_rule("trusted", "trust >= 0.6", "inject", 1).expect("compiles");
+        let rule = compile_rule("trusted", "trust >= 0.6", "inject", None, 1).expect("compiles");
         assert!(rule_matches(&rule, &subject("semantic", "s", 0.6)));
         assert!(!rule_matches(&rule, &subject("semantic", "s", 0.59)));
     }
 
     #[test]
     fn quoted_literals_may_contain_spaces() {
-        let rule =
-            compile_rule("q", "summary contains \"deploy key\"", "inject", 1).expect("compiles");
+        let rule = compile_rule("q", "summary contains \"deploy key\"", "inject", None, 1)
+            .expect("compiles");
         assert!(rule_matches(
             &rule,
             &subject("semantic", "the deploy key rotates", 0.5)
@@ -444,28 +477,50 @@ mod tests {
 
     #[test]
     fn an_unterminated_quote_is_refused() {
-        let error = compile_rule("q", "summary contains \"deploy", "inject", 1).expect_err("bad");
+        let error =
+            compile_rule("q", "summary contains \"deploy", "inject", None, 1).expect_err("bad");
         assert_eq!(error.code(), "INVALID_ARGUMENT");
     }
 
     #[test]
     fn an_unknown_field_or_operator_is_refused() {
-        assert!(compile_rule("q", "colour == red", "inject", 1).is_err());
-        assert!(compile_rule("q", "kind ~ semantic", "inject", 1).is_err());
-        assert!(compile_rule("q", "kind ==", "inject", 1).is_err());
-        assert!(compile_rule("q", "", "inject", 1).is_err());
-        assert!(compile_rule("q", "kind == a && ", "inject", 1).is_err());
+        assert!(compile_rule("q", "colour == red", "inject", None, 1).is_err());
+        assert!(compile_rule("q", "kind ~ semantic", "inject", None, 1).is_err());
+        assert!(compile_rule("q", "kind ==", "inject", None, 1).is_err());
+        assert!(compile_rule("q", "", "inject", None, 1).is_err());
+        assert!(compile_rule("q", "kind == a && ", "inject", None, 1).is_err());
     }
 
     #[test]
     fn a_numeric_operator_on_a_non_number_is_refused() {
-        assert!(compile_rule("q", "trust >= high", "inject", 1).is_err());
+        assert!(compile_rule("q", "trust >= high", "inject", None, 1).is_err());
     }
 
     #[test]
     fn a_rule_renders_back_to_its_own_grammar() {
-        let rule = compile_rule("q", "kind == semantic && trust >= 0.5", "inject", 1).expect("ok");
+        let rule =
+            compile_rule("q", "kind == semantic && trust >= 0.5", "inject", None, 1).expect("ok");
         assert_eq!(describe_rule(&rule), "kind == semantic && trust >= 0.5");
+    }
+
+    #[test]
+    fn a_rule_action_can_reference_a_skill() {
+        let rule = compile_rule(
+            "needs-notes",
+            "kind == episodic",
+            "skill:draft-release-notes",
+            Some("draft-release-notes"),
+            1,
+        )
+        .expect("compiles");
+        assert_eq!(rule.skill_ref.as_deref(), Some("draft-release-notes"));
+
+        // A malformed reference is refused at compile time.
+        let bad = compile_rule("bad-ref", "kind == episodic", "skill:x/y", Some("x/y"), 1);
+        match bad {
+            Err(MemoryError::InvalidArgument { field, .. }) => assert_eq!(field, "skill_ref"),
+            other => panic!("expected InvalidArgument(skill_ref), got {other:?}"),
+        }
     }
 
     #[test]

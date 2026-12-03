@@ -30,7 +30,74 @@ export function createState({ scopes }) {
     conflict: null,
     error: null,
     lastSavedRevision: null,
+    /** Sessions visible to this principal (M9-S12-T9). */
+    sessions: [],
+    /** The session currently open in the browser. */
+    selectedSessionId: null,
+    /** The turns of the selected session, when loaded. */
+    selectedSession: null,
+    /** Tree rows accumulated across pages (M9-S12-T6). */
+    treeItems: [],
+    /** Cursor for the next tree page; null when exhausted. */
+    treeCursor: null,
+    /** Total records the tree filter matched. */
+    treeTotal: 0,
   };
+}
+
+/**
+ * Apply a `memory.session_list` result.
+ *
+ * @param {object} state
+ * @param {{items?: unknown[]}} page
+ * @returns {object} a new state
+ */
+export function applySessions(state, page) {
+  const items = Array.isArray(page?.items) ? page.items : [];
+  return { ...state, sessions: items, error: null };
+}
+
+/**
+ * Select a session for viewing its turns.
+ *
+ * @param {object} state
+ * @param {object} sessionView
+ * @returns {object}
+ */
+export function selectSession(state, sessionView) {
+  return {
+    ...state,
+    selectedSessionId: sessionView?.session_id ?? null,
+    selectedSession: sessionView ?? null,
+  };
+}
+
+/**
+ * Apply a `memory.list` page to the tree (M9-S12-T6). The tree is the live
+ * cursor-paged listing; `next_cursor` is what "load more" passes back.
+ *
+ * @param {object} state
+ * @param {{items?: unknown[], next_cursor?: string|null, total?: number}} page
+ * @returns {object} a new state
+ */
+export function applyTreePage(state, page) {
+  const items = Array.isArray(page?.items) ? page.items : [];
+  return {
+    ...state,
+    treeItems: [...(state.treeItems ?? []), ...items],
+    treeCursor: page?.next_cursor ?? null,
+    treeTotal: typeof page?.total === 'number' ? page.total : (state.treeTotal ?? items.length),
+  };
+}
+
+/**
+ * Reset the tree to an empty first page.
+ *
+ * @param {object} state
+ * @returns {object}
+ */
+export function resetTree(state) {
+  return { ...state, treeItems: [], treeCursor: null, treeTotal: 0 };
 }
 
 /**

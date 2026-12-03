@@ -72,7 +72,7 @@ changes:
     rationale: Two wire-table rows, so the payload schema is generated from the type.
   - kind: modify
     path: crates/ukma-contract-check/src/main.rs, crates/ukma-mcp/src/manifest.rs
-    rationale: Count constants: document 17 → 18, domain operations 136 → 137.
+    rationale: "Count constants: document 17 → 18, domain operations 136 → 137."
 
 invariants:
   never_silently_empty: >
@@ -171,5 +171,16 @@ evidence:
   - docs/memory-completeness/evidence/s15/daemon-rerun.txt
 
 review:
-  owner: ""
-  status: pending
+  owner: "jacoblight-chen"
+  status: passed
+  evidence: closure gate re-run 2026-12-03, evidence/closure-2026-12-03/gates-full.log
+
+deferral_closure:
+  date: "2026-12-03"
+  note: >
+    The closure and deferral-closure passes (STATUS.md) resolved these: the
+    concrete OCR adapter (T1 here / plan T5, feature `ocr-tesseract`), the
+    transcription and VLM adapters (T2 here / plan T6, feature `http-media`),
+    the derivation character budget (T3, `max_characters`) and the one-step
+    media ingest (T4, `media_capability`). Unconfigured means
+    `CAPABILITY_UNAVAILABLE`, never a silent no-op.

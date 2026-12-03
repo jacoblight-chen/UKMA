@@ -15,8 +15,11 @@ pub mod consolidation_bridge;
 pub mod extraction_service;
 pub mod memory_schema;
 pub mod merge_engine;
+pub mod model_compiler;
 pub mod planner;
+pub mod proposal_queue;
 pub mod react_extractor;
+pub mod reader_model;
 pub mod session_hook;
 
 pub use extraction_service::{
@@ -24,5 +27,10 @@ pub use extraction_service::{
     MemoryProposal, ENV_API_KEY, ENV_BASE_URL, ENV_MODEL,
 };
 pub use memory_schema::{ExtractionConfig, FieldDef, MemoryType, MemoryTypeSchema};
+pub use model_compiler::{enabled_from_env as compile_model_enabled, ModelCompiler};
 pub use planner::LlmPlanner;
+pub use proposal_queue::{DrainOutcome, PendingExtraction, ProposalQueue, ProposalQueueConfig};
 pub use react_extractor::{ExtractedMemory, ExtractionResult, ReactExtractor, TurnInput};
+pub use reader_model::{
+    LlmReaderModel, ReaderInput, ReaderModelError, ReaderModelPort, ReaderScore,
+};

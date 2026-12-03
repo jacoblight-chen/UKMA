@@ -30,8 +30,16 @@
       "description": "`memory.skill_register` request (MAPI-42).\n\nRegistration is idempotent on `(name, digest)`: identical content returns the version already stored, and only new content bumps one (ADR-072).",
       "properties": {
         "body": {
-          "description": "`SKILL.md` content.",
+          "description": "`SKILL.md` content. When `body_ref` is set, this is a fallback/summary.",
           "type": "string"
+        },
+        "body_ref": {
+          "default": null,
+          "description": "M9-S14-T5: reference to the skill body in an ArtifactStore.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "description": {
           "description": "One-line description.",

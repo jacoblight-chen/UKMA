@@ -105,6 +105,42 @@ pub fn score(answer: &str, summaries: &[String]) -> SampleScore {
     }
 }
 
+/// Score one sample against the dataset's *evidence indices* (M9-S16-T6).
+///
+/// When a sample names the haystack turns that support its answer, retrieval is
+/// judged on whether those turns came back — not on whether some summary
+/// happens to repeat the answer's words. That is the metric the dataset
+/// authors defined, and it is the one that does not reward a lucky paraphrase.
+/// `answer_f1` stays token overlap, because there is no reader model.
+pub fn score_by_evidence(
+    answer: &str,
+    evidence: &[usize],
+    returned_indices: &[usize],
+    summaries: &[String],
+) -> SampleScore {
+    let mut reciprocal_rank = 0.0;
+    if !evidence.is_empty() {
+        for (rank, index) in returned_indices.iter().enumerate() {
+            if evidence.contains(index) {
+                reciprocal_rank = 1.0 / (rank as f64 + 1.0);
+                break;
+            }
+        }
+    } else {
+        return score(answer, summaries);
+    }
+    let answer_f1 = summaries
+        .iter()
+        .map(|summary| answer_f1(answer, summary))
+        .fold(0.0_f64, f64::max);
+    SampleScore {
+        hit: reciprocal_rank > 0.0,
+        reciprocal_rank,
+        answer_f1,
+        retrieved: summaries.len(),
+    }
+}
+
 /// Aggregate per-sample scores.
 pub fn aggregate(scores: &[SampleScore]) -> Aggregate {
     if scores.is_empty() {
@@ -172,5 +208,32 @@ mod tests {
         let aggregate = aggregate(&[]);
         assert_eq!(aggregate.samples, 0);
         assert_eq!(aggregate.hit_rate, 0.0);
+    }
+
+    #[test]
+    fn mc_eval_t6_evidence_indices_decide_the_hit_when_present() {
+        // The retrieved summary happens to contain the answer word but is not
+        // the evidence turn: retrieval is judged on the evidence, so this is a
+        // miss at that rank.
+        let summaries = vec![
+            "user: Lisbon is a city".to_string(),
+            "assistant: the trip was in spring".to_string(),
+        ];
+        let scored = score_by_evidence("Lisbon", &[1], &[0, 1], &summaries);
+        assert!(scored.hit, "evidence turn 1 was retrieved at rank 2");
+        assert!((scored.reciprocal_rank - 0.5).abs() < 1e-9);
+
+        // No evidence retrieved.
+        let missed = score_by_evidence("Lisbon", &[7], &[0, 1], &summaries);
+        assert!(!missed.hit);
+        assert_eq!(missed.reciprocal_rank, 0.0);
+    }
+
+    #[test]
+    fn mc_eval_t6_a_sample_without_evidence_falls_back_to_answer_matching() {
+        let summaries = vec!["user: we moved to Lisbon".to_string()];
+        let scored = score_by_evidence("Lisbon", &[], &[0], &summaries);
+        assert!(scored.hit);
+        assert!((scored.reciprocal_rank - 1.0).abs() < 1e-9);
     }
 }

@@ -363,24 +363,12 @@ pub fn rerank_and_fuse(
     })
 }
 
-/// Score a corpus directly (legacy path used by tests and by callers that hold
-/// no index). Production search goes through
-/// [`crate::index::MemoryIndex`] + [`rerank_and_fuse`].
-pub fn search(
-    query: &MemoryQuery,
-    documents: &[SearchDocument],
-    embedder: Option<&dyn EmbeddingPort>,
-    profile_id: &str,
-    now: i64,
-) -> Result<SearchOutcome> {
-    let channels = score_corpus(query, documents, embedder, profile_id);
-    rerank_and_fuse(query, documents, channels, now)
-}
-
-/// Build [`Channels`] by scoring the whole corpus (legacy, O(N) path).
+/// Build [`Channels`] by scoring the whole corpus (the test oracle).
 ///
-/// Used by tests and by callers that hold no index. Production search uses
-/// [`crate::index::MemoryIndex`] for candidate generation instead.
+/// This is the only remaining O(N) path in the crate: it exists so the
+/// production path (`crate::index::MemoryIndex` + [`rerank_and_fuse`]) can be
+/// checked against a direct re-score of the same corpus. Callers that hold an
+/// index never call it; `MemoryService::search` does not.
 pub fn score_corpus(
     query: &MemoryQuery,
     documents: &[SearchDocument],
@@ -537,7 +525,13 @@ mod tests {
             document("m2", "unrelated content", 0),
             document("m3", "alpha alpha", 0),
         ];
-        let outcome = search(&query("alpha"), &documents, None, "profile", 0).unwrap();
+        let outcome = rerank_and_fuse(
+            &query("alpha"),
+            &documents,
+            score_corpus(&query("alpha"), &documents, None, "profile"),
+            0,
+        )
+        .unwrap();
         assert_eq!(outcome.hits[0].id, "m3");
         assert_eq!(outcome.hits[1].id, "m1");
         assert_eq!(
@@ -570,7 +564,13 @@ mod tests {
         request.kinds = vec![MemoryKind::Episodic];
         request.min_trust = Some(0.5);
         request.after = Some(format_rfc3339(50));
-        let outcome = search(&request, &documents, None, "profile", 200).unwrap();
+        let outcome = rerank_and_fuse(
+            &request,
+            &documents,
+            score_corpus(&request, &documents, None, "profile"),
+            200,
+        )
+        .unwrap();
         assert_eq!(outcome.hits.len(), 1);
         assert_eq!(outcome.hits[0].id, "in-scope");
     }
@@ -584,10 +584,22 @@ mod tests {
                 ..document("zh", "alpha", 0)
             },
         ];
-        let all = search(&query("alpha"), &documents, None, "profile", 0).unwrap();
+        let all = rerank_and_fuse(
+            &query("alpha"),
+            &documents,
+            score_corpus(&query("alpha"), &documents, None, "profile"),
+            0,
+        )
+        .unwrap();
         let mut request = query("alpha");
         request.language = Some("en".to_string());
-        let filtered = search(&request, &documents, None, "profile", 0).unwrap();
+        let filtered = rerank_and_fuse(
+            &request,
+            &documents,
+            score_corpus(&request, &documents, None, "profile"),
+            0,
+        )
+        .unwrap();
         assert_eq!(all.hits.len(), 2);
         assert_eq!(filtered.hits.len(), 1);
         assert_eq!(filtered.hits[0].id, "en");
@@ -596,7 +608,13 @@ mod tests {
     #[test]
     fn a_missing_embedding_model_is_reported_as_partial() {
         let documents = vec![document("m1", "alpha", 0)];
-        let outcome = search(&query("alpha"), &documents, None, "profile", 0).unwrap();
+        let outcome = rerank_and_fuse(
+            &query("alpha"),
+            &documents,
+            score_corpus(&query("alpha"), &documents, None, "profile"),
+            0,
+        )
+        .unwrap();
         assert!(outcome.report.is_partial());
         let reason = &outcome.report.skipped[0].1;
         assert!(reason.contains("lexical channel is authoritative"));
@@ -606,7 +624,13 @@ mod tests {
     fn the_vector_channel_runs_when_a_profile_exists() {
         let embedder = HashEmbedder::new(64);
         let documents = vec![document("m1", "alpha beta", 0), document("m2", "gamma", 0)];
-        let outcome = search(&query("alpha"), &documents, Some(&embedder), "p", 0).unwrap();
+        let outcome = rerank_and_fuse(
+            &query("alpha"),
+            &documents,
+            score_corpus(&query("alpha"), &documents, Some(&embedder), "p"),
+            0,
+        )
+        .unwrap();
         assert!(outcome.report.executed.contains(&"vector"));
         assert!(!outcome.report.is_partial());
         assert_eq!(outcome.hits[0].id, "m1");
@@ -619,7 +643,13 @@ mod tests {
             .collect();
         let mut request = query("alpha");
         request.max_tokens = 4;
-        let outcome = search(&request, &documents, None, "profile", 0).unwrap();
+        let outcome = rerank_and_fuse(
+            &request,
+            &documents,
+            score_corpus(&request, &documents, None, "profile"),
+            0,
+        )
+        .unwrap();
         assert!(outcome.hits.len() < documents.len());
         assert!(outcome.omitted_for_budget > 0);
         assert!(outcome
@@ -636,7 +666,13 @@ mod tests {
             .collect();
         let mut request = query("alpha");
         request.max_results = 2;
-        let outcome = search(&request, &documents, None, "profile", 0).unwrap();
+        let outcome = rerank_and_fuse(
+            &request,
+            &documents,
+            score_corpus(&request, &documents, None, "profile"),
+            0,
+        )
+        .unwrap();
         assert_eq!(outcome.hits.len(), 2);
     }
 
@@ -645,7 +681,13 @@ mod tests {
         let documents = vec![document("m1", "alpha", 0)];
         let mut request = query("alpha");
         request.kinds = vec![MemoryKind::Semantic];
-        let outcome = search(&request, &documents, None, "profile", 0).unwrap();
+        let outcome = rerank_and_fuse(
+            &request,
+            &documents,
+            score_corpus(&request, &documents, None, "profile"),
+            0,
+        )
+        .unwrap();
         assert!(outcome.hits.is_empty());
         assert!(outcome.report.executed.contains(&"lexical"));
     }
@@ -653,7 +695,13 @@ mod tests {
     #[test]
     fn novelty_default_is_recorded() {
         let documents = vec![document("m1", "alpha", 0)];
-        let outcome = search(&query("alpha"), &documents, None, "profile", 0).unwrap();
+        let outcome = rerank_and_fuse(
+            &query("alpha"),
+            &documents,
+            score_corpus(&query("alpha"), &documents, None, "profile"),
+            0,
+        )
+        .unwrap();
         assert!(outcome
             .report
             .defaults

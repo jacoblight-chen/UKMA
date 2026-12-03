@@ -153,6 +153,39 @@ impl Config {
     pub fn enables(&self, category: Category) -> bool {
         self.categories.contains(&category)
     }
+
+    /// Validate a configuration before it takes effect (M9-S08-T7).
+    ///
+    /// A rule that does not compile is refused here, at the moment an operator
+    /// can still fix it, rather than silently ignored at masking time.
+    pub fn validate(&self) -> Result<(), PrivacyError> {
+        if self.min_length == 0 {
+            return Err(PrivacyError::Invalid(
+                "min_length must be at least 1".to_string(),
+            ));
+        }
+        if self.categories.is_empty() {
+            return Err(PrivacyError::Invalid(
+                "at least one category must be enabled".to_string(),
+            ));
+        }
+        let mut names = std::collections::BTreeSet::new();
+        for rule in &self.custom_rules {
+            let name = rule.name.trim();
+            if name.is_empty() {
+                return Err(PrivacyError::Invalid(
+                    "a custom rule needs a name".to_string(),
+                ));
+            }
+            if !names.insert(name.to_string()) {
+                return Err(PrivacyError::Invalid(format!(
+                    "duplicate custom rule name `{name}`"
+                )));
+            }
+            rule.compile()?;
+        }
+        Ok(())
+    }
 }
 
 /// One catalog entry: a value and every version of the placeholder it used.

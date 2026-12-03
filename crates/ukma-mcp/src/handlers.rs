@@ -20,6 +20,7 @@ use memory_domain::service::{MemoryService, PackCompleted};
 use traceability_engine::service::TraceabilityService;
 
 use crate::context::OpContext;
+use crate::defaults::{default_directory, default_storage_status, now_seconds};
 use crate::error::{from_domain, DomainFailure, GatewayError};
 use crate::gateway::{encode, typed, Gateway, GatewayOutcome};
 use crate::manifest;
@@ -272,6 +273,9 @@ pub struct Services {
     pub storage: StorageStatus,
     /// Pack store behind `system.pack_export` / `system.pack_import`.
     pub packs: Arc<ukma_pack::PackStore>,
+    /// Identity directory behind the account/user/key/ACL operations and the
+    /// HTTP admission check (M9-S07, M9-S17-T7).
+    pub directory: Arc<std::sync::Mutex<ukma_security::Directory>>,
 }
 
 /// Memory service used by the default wiring.
@@ -293,23 +297,6 @@ fn default_memory() -> Arc<MemoryService> {
     Arc::new(MemoryService::new())
 }
 
-/// Storage facts for the default wiring.
-pub fn default_storage_status() -> StorageStatus {
-    #[cfg(feature = "profiles")]
-    {
-        if let Ok(Some(status)) = ukma_composition::shared_storage_status_from_env() {
-            return status;
-        }
-    }
-    StorageStatus {
-        profile: "memory".to_string(),
-        durable: false,
-        encryption: "off".to_string(),
-        adapters: vec!["in-memory".to_string()],
-        warnings: vec!["memory profile is not durable (tests/benchmarks only)".to_string()],
-    }
-}
-
 impl Services {
     /// Default in-memory wiring (development profile, no persistence).
     pub fn in_memory() -> Self {
@@ -328,12 +315,45 @@ impl Services {
             pro: Arc::new(code_intelligence::pro::ProService::new()),
             storage: default_storage_status(),
             packs: Arc::new(ukma_pack::PackStore::in_memory()),
+            directory: default_directory(),
         }
     }
 
     /// Replace the document service (e.g. one wired with media capabilities).
     pub fn with_document(mut self, document: Arc<DocumentService>) -> Self {
         self.document = document;
+        self
+    }
+
+    /// Attach a concrete media provider when the deployment configured one
+    /// (M9-S15-T5/T6). Nothing configured means nothing attached: the service
+    /// then answers `CAPABILITY_UNAVAILABLE` rather than pretending.
+    pub fn with_media_from_env(mut self) -> Self {
+        let Some(provider) = document_intelligence::media_provider_from_env() else {
+            return self;
+        };
+        let document = DocumentService::new(
+            Arc::new(DocumentParsers::new()),
+            Arc::new(InMemoryDocuments::new()),
+        )
+        .with_media(
+            provider,
+            Arc::new(document_intelligence::InMemoryDerivedArtifacts::new()),
+        );
+        self.document = Arc::new(document);
+        self
+    }
+
+    /// Attach the composition root's durable pack store when a profile is
+    /// configured (M9-S17-T9). Without one the in-memory store is kept, which
+    /// cannot survive a restart and is honest about it.
+    pub fn with_packs_from_env(self) -> Self {
+        #[cfg(feature = "profiles")]
+        if let Some(packs) = ukma_composition::shared_pack_store_from_env() {
+            let mut this = self;
+            this.packs = packs;
+            return this;
+        }
         self
     }
 
@@ -606,10 +626,8 @@ impl document_intelligence::service::ArchitectureFactsPort for ArchitectureFacts
         })
     }
 }
-
-/// Register every domain operation plus the system operations.
 pub fn build(services: &Services) -> Result<Gateway, String> {
-    let mut gateway = Gateway::new();
+    let mut gateway = Gateway::new().with_directory(Arc::clone(&services.directory));
     register_code(&mut gateway, &services.code, &services.jobs)?;
     register_document(&mut gateway, &services.document, &services.jobs)?;
     register_memory(&mut gateway, &services.memory, &services.jobs)?;
@@ -620,6 +638,7 @@ pub fn build(services: &Services) -> Result<Gateway, String> {
         &services.memory,
         &services.storage,
         &services.packs,
+        &services.directory,
     )?;
     register_pro(&mut gateway, &services.pro)?;
     // M9-S01: the durability boundary. A persistent memory domain writes its
@@ -638,7 +657,12 @@ pub fn build(services: &Services) -> Result<Gateway, String> {
 
 /// Build a gateway with the default in-memory services.
 pub fn default_gateway() -> Gateway {
-    build(&Services::in_memory()).expect("the default handler set registers cleanly")
+    build(
+        &Services::in_memory()
+            .with_media_from_env()
+            .with_packs_from_env(),
+    )
+    .expect("the default handler set registers cleanly")
 }
 
 macro_rules! bind {
@@ -1599,14 +1623,6 @@ fn register_trace(
 
 // -- system -----------------------------------------------------------------
 
-/// Seconds since the Unix epoch, or 0 when the clock is before it.
-fn now_seconds() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_secs() as i64)
-        .unwrap_or(0)
-}
-
 /// RFC 3339 for a directory timestamp.
 pub(crate) fn epoch_rfc3339(seconds: i64) -> String {
     memory_domain::time::format_rfc3339(seconds)
@@ -1648,6 +1664,7 @@ fn register_system(
     memory: &Arc<memory_domain::service::MemoryService>,
     storage: &StorageStatus,
     packs: &Arc<ukma_pack::PackStore>,
+    directory: &Arc<std::sync::Mutex<ukma_security::Directory>>,
 ) -> Result<(), String> {
     {
         let status = storage.clone();
@@ -1874,15 +1891,9 @@ fn register_system(
             }),
         )?;
         // Identity: accounts, users, keys and ACL grants (ADR-068). The
-        // directory lives with the gateway; a deployment bootstraps its root key
-        // from `UKMA_ROOT_API_KEY` and nothing else.
-        let directory = Arc::new(std::sync::Mutex::new({
-            let mut directory = ukma_security::Directory::new();
-            let tenant = std::env::var("UKMA_TENANT_ID").unwrap_or_else(|_| "default".to_string());
-            let root_key = std::env::var(ukma_security::ENV_ROOT_API_KEY).ok();
-            directory.bootstrap_root(root_key.as_deref(), &tenant, now_seconds());
-            directory
-        }));
+        // directory is owned by `Services` so HTTP admission can resolve keys
+        // against the same store (M9-S17-T7).
+        let directory = Arc::clone(directory);
         let accounts = Arc::clone(&directory);
         gateway.register(
             "system.account_create",

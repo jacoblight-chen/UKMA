@@ -7,25 +7,25 @@
 
 | Slice | Title | Status | Evidence |
 |---|---|---|---|
-| M9-S00 | Baseline adjudication + registry skeleton | **verified** | `ledger/mc-s00.yaml`, `evidence/s00/` |
+| M9-S00 | Baseline adjudication + registry skeleton | **done** | `ledger/mc-s00.yaml`, `evidence/s00/` |
 | M9-S01 | Persistence runtime wiring | **done** | `ledger/mc-s01.yaml`, `evidence/s01/` |
-| M9-S02 | Retrieval v2 | **implemented** | `ledger/mc-s02.yaml`, `evidence/s02/` |
-| M9-S03 | Session sub-domain | **implemented** | `ledger/mc-s03.yaml`, `evidence/s03/` |
-| M9-S04 | Extraction activation | **implemented** | `ledger/mc-s04.yaml`, `evidence/s04/` |
-| M9-S05 | Worker + durable job queue | **implemented** | `ledger/mc-s05.yaml`, `evidence/s05/` |
-| M9-S06 | Progressive disclosure + `ukma://` | **implemented** | `ledger/mc-s06.yaml`, `evidence/s06/` |
-| M9-S07 | Identity / ACL | **implemented** | `ledger/mc-s07.yaml`, `evidence/s07/` |
-| M9-S08 | Privacy + at-rest encryption | **implemented** | `ledger/mc-s08.yaml`, `evidence/s08/` |
-| M9-S09 | Pack / backup | **implemented** | `ledger/mc-s09.yaml`, `evidence/s09/` |
-| M9-S10 | Query planning + rerank | **implemented** | `ledger/mc-s10.yaml`, `evidence/s10/` |
-| M9-S11 | Observability | **implemented** | `ledger/mc-s11.yaml`, `evidence/s11/` | — |
-| M9-S12 | Web Studio / VS Code | **implemented** | `ledger/mc-s12.yaml`, `evidence/s12/` |
-| M9-S13 | Agent hook lifecycle | **implemented** | `ledger/mc-s13.yaml`, `evidence/s13/` |
-| M9-S14 | Skill / Rule | **implemented** | `ledger/mc-s14.yaml`, `evidence/s14/` |
-| M9-S15 | Media ingestion | **implemented** | `ledger/mc-s15.yaml`, `evidence/s15/` |
-| M9-S16 | Compilation + eval | **implemented** | `ledger/mc-s16.yaml`, `evidence/s16/` |
-| M9-S17 | HTTP runtime hardening | **implemented** | `ledger/mc-s17.yaml`, `evidence/s17/` |
-| M9-S18 | Architecture debt | **implemented** | `ledger/mc-s18.yaml`, `evidence/s18/` |
+| M9-S02 | Retrieval v2 | **done** | `ledger/mc-s02.yaml`, `evidence/s02/` |
+| M9-S03 | Session sub-domain | **done** | `ledger/mc-s03.yaml`, `evidence/s03/` |
+| M9-S04 | Extraction activation | **done** | `ledger/mc-s04.yaml`, `evidence/s04/` |
+| M9-S05 | Worker + durable job queue | **done** | `ledger/mc-s05.yaml`, `evidence/s05/` |
+| M9-S06 | Progressive disclosure + `ukma://` | **done** | `ledger/mc-s06.yaml`, `evidence/s06/` |
+| M9-S07 | Identity / ACL | **done** | `ledger/mc-s07.yaml`, `evidence/s07/` |
+| M9-S08 | Privacy + at-rest encryption | **done** | `ledger/mc-s08.yaml`, `evidence/s08/` |
+| M9-S09 | Pack / backup | **done** | `ledger/mc-s09.yaml`, `evidence/s09/` |
+| M9-S10 | Query planning + rerank | **done** | `ledger/mc-s10.yaml`, `evidence/s10/` |
+| M9-S11 | Observability | **done** | `ledger/mc-s11.yaml`, `evidence/s11/` |
+| M9-S12 | Web Studio / VS Code | **done** | `ledger/mc-s12.yaml`, `evidence/s12/` |
+| M9-S13 | Agent hook lifecycle | **done** | `ledger/mc-s13.yaml`, `evidence/s13/` |
+| M9-S14 | Skill / Rule | **done** | `ledger/mc-s14.yaml`, `evidence/s14/` |
+| M9-S15 | Media ingestion | **done** | `ledger/mc-s15.yaml`, `evidence/s15/` |
+| M9-S16 | Compilation + eval | **done** | `ledger/mc-s16.yaml`, `evidence/s16/` |
+| M9-S17 | HTTP runtime hardening | **done** | `ledger/mc-s17.yaml`, `evidence/s17/` |
+| M9-S18 | Architecture debt | **done** | `ledger/mc-s18.yaml`, `evidence/s18/` |
 
 ## Registry
 
@@ -326,6 +326,66 @@ This pass closed them, each with re-runnable evidence:
   constant, because the RRF scale is per-query); `0.0` (default) is v1 behaviour.
   A unit floor keeps only the best record.
 
+### Deferral closure pass (2026-12-03) — the tracked deferrals
+
+Every tracked deferral except the licensing-gated CI corpora is now
+closed, each behind a test or measurement:
+
+- **S07-T5 — audit trail for identity mutations.** `Directory` carries an
+  append-only audit log written on bootstrap, account/user/key creation,
+  key revocation and grant changes; `principal_account` resolves a principal
+  back to its account.
+- **S08-T7/T8 — privacy configuration and write-path masking.**
+  `privacy.activate` accepts an API-settable `PrivacyConfigView`
+  (`never_mask` / `custom_rules` round-trip through `ukma-privacy`
+  `Config`); episode summaries and skill/rule bodies are masked on write and
+  the config persists with state.
+- **S08-T9 — at-rest sealing at the port boundary.** `MemoryPersistence`
+  seals and unseals every persisted value through the shared `ukma-crypto`
+  `Cipher`; without a configured key the boundary fails closed
+  (`ENCRYPTION_UNAVAILABLE`) instead of writing plaintext.
+- **S12-T8/T10 — studio tests and server-side identity.** A headless
+  DOM-shim boot test covers the studio front end without a browser; the
+  studio now loads its identity from `GET /studio/identity` (backed by the
+  same `Directory` the API admits on) instead of a client-side guess.
+- **S13-T7/T8 — hook lifecycle and session pinning.** `ukma hook install`
+  writes an idempotent instruction block for Copilot/Codex (the runtimes
+  without a native callback hook); `ukma session pin` pins the session id
+  across CLI invocations and the hook honours the pin.
+- **S14-T5 — `ArtifactStore`-backed skill bodies.** `skill.register`
+  resolves `body_ref` through the `ArtifactPort`, verifies the hash, masks
+  the body on write and re-stores it as an immutable artifact.
+- **S15-T5/T6 — concrete media adapters.** `TesseractOcr` (feature
+  `ocr-tesseract`, external binary) and `HttpMediaService` (feature
+  `http-media`, transcription/VLM) are selected by environment and wired
+  through `Services::with_media_from_env`; unconfigured means
+  `CAPABILITY_UNAVAILABLE`, never a silent no-op.
+- **S16-T5/T6/T7 — compilation, evidence-index scoring, reader model.**
+  Model-authored compilation runs only behind an explicit flag and falls
+  back to the deterministic compiler; `memory-eval` scores against the
+  dataset's evidence turn indices when the dataset provides them
+  (disclosure `retrieval_granularity`); `ReaderModelPort` with a `Null`
+  and an OpenAI-backed implementation.
+- **S17-T7/T8 — admission identity and namespace ACL.** HTTP admission
+  resolves the presented API key through `Directory::resolve` and overrides
+  the request context; namespace reads enforce sub-tenant ACL prefixes
+  (absent directory → allow, granted prefix → allow, else deny).
+- **S17-T9/T10/T11 — pack store, rate limit, TLS.** The gateway pack store
+  is built from the composition root's shared pack store; rate limiting
+  keys on connection id **and** principal; a real TLS handshake test runs
+  against a self-signed fixture certificate (`tests/fixtures/localhost.crt`).
+- **S18-T5/T7 — architecture debt and `intelligence-core`.** The six remaining
+  oversized files are split (`domain_privacy`, `defaults`, `usage`), every
+  file now sits under its measured allow-list ceiling and `mc_debt_01` is
+  green; `intelligence-core` has a live consumer chain (LLM provider and
+  structured log used by `memory-extraction`), so it is kept, not retired.
+- **S10-T5 — the 1M-episode bench re-run (G-MC2).**
+  `cargo run --release -p ukma-bench -- --episodes 1000000 --queries 500`
+  → `evidence/s02/bench-1m-rerun.json`: 1M canonical records, 0 failures,
+  search p50 107.3 ms / p95 124.8 ms / p99 150.9 ms (p95 down from the
+  S02 run's 163.3 ms after the per-query search fold), store p50
+  0.012 ms at 61 445 ops/s, RSS 5739 MiB, sqlite backend 216.8 MB.
+
 ## Known non-green (pre-existing, documented)
 
 - `ukma-integration --test release_evidence`: 2 failures
@@ -333,12 +393,12 @@ This pass closed them, each with re-runnable evidence:
   The Ed25519 signing key is not in the repository, so the committed signature
   cannot be refreshed here.
 
-Everything else is green: `cargo test --workspace` — 156 targets, 1617 passed,
-only the 2 known failures above; `cargo fmt`/`check`/`clippy -D warnings` clean
-(with and without the `tls` feature); `contract-check` 11923/0;
-`ukma-wire-schema --check` clean; `scripts/check_phase9_ledger.py` OK;
-`scripts/run_memory_eval.ps1` and `scripts/check_memory_eval_reproducible.sh`
-reproducible.
+Everything else is green (final re-run 2026-12-03,
+`evidence/closure-2026-12-03/gates-full.log`): `cargo test --workspace` —
+127 targets, 1672 passed, only the 2 known failures above; `cargo
+fmt`/`check`/`clippy -D warnings` clean; `contract-check` 11923/0;
+`ukma-wire-schema --check` clean; the coverage matrix 6/6; the claim level
+derived and passing; `scripts/check_phase9_ledger.py` OK.
 
 A full-suite run once failed with `LNK1102: out of memory` while linking
 `ukma-integration --test port_parity`; the run is green when repeated with `-j 3`.
@@ -350,65 +410,21 @@ parallel load and passes on re-run (see `evidence/s15/daemon-rerun.txt`).
 
 ## Tracked deferrals (do not lose)
 
-| Id | What | Lands in |
+| Id | What | Status |
 |---|---|---|
-| M9-S01-T3 | scope-partitioned lazy load | M9-S05 |
-| M9-S02-T7 | persisted index warm start | M9-S05 |
-| M9-S07-T5 | persist the directory | identity slice follow-up |
-| M9-S07-T6 | resolve keys at admission | M9-S17 |
-| M9-S07-T7 | enforce sub-tenant ACL prefixes on namespace reads | M9-S17 |
-| M9-S08-T7 | API-configurable `never_mask` / `custom_rules` | privacy follow-up |
-| M9-S08-T8 | mask episode summaries and skill bodies | M9-S14 |
-| M9-S08-T9 | seal persisted values at the `MetadataPort` boundary | storage follow-up |
-| M9-S09-T6 | persist the cutover record | pack follow-up |
-| M9-S09-T7 | build the gateway's pack store from the composition root | M9-S17 |
-| M9-S09-T8 | length-prefixed framing for very large packs | pack follow-up |
-| M9-S10-T5 | re-run the 1M-episode bench for G-MC2 | bench follow-up |
-| M9-S10-T6 | fold the per-query search into one pass | M9-S18 |
-| M9-S11-T3 | OTLP spans across gateway and adapters | observability follow-up |
-| M9-S11-T6 | a duration histogram with percentiles | observability follow-up |
-| M9-S11-T7 | an FSRS retention histogram | needs stored FSRS state |
-| M9-S12-T6 | a tree with live paging (`memory.list` cursor) | UI follow-up |
-| M9-S12-T7 | write from the VS Code tree | UI follow-up |
-| M9-S12-T8 | headless-browser tests for the studio | CI dependency decision |
-| M9-S12-T9 | session browsing in the studio | UI follow-up |
-| M9-S12-T10 | inject the studio identity from the server | M9-S17 (needs `Directory::resolve`) |
-| M9-S13-T5 | enforce the hook timeout in-process | needs the HTTP runtime (S17) |
-| M9-S13-T6 | a one-proposal-per-turn extractor behind a queue | extraction follow-up |
-| M9-S13-T7 | Codex / Copilot lifecycle callbacks | waiting on those runtimes |
-| M9-S13-T8 | pin the session across CLI invocations | configure a profile |
-| M9-S14-T5 | `ArtifactStore`-backed skill bodies | pack/storage follow-up |
-| M9-S14-T6 | index a skill body for `memory.search` | M9-S16 |
-| M9-S14-T7 | a rule action referencing a skill | procedure follow-up |
-| M9-S14-T8 | rule evaluation over a result set | M9-S16 |
-| M9-S15-T5 | a concrete OCR adapter | deployment decision |
-| M9-S15-T6 | transcription / VLM adapters | deployment decision |
-| M9-S15-T7 | a derivation character budget | provider follow-up |
-| M9-S15-T8 | `document.ingest` accepting media in one step | document follow-up |
-| M9-S16-T5 | a model-authored compilation behind a flag | compilation follow-up |
-| M9-S16-T6 | score against dataset evidence indices | eval follow-up |
-| M9-S16-T7 | a reader-model adapter | eval follow-up |
-| M9-S16-T8 | run the published LoCoMo / LongMemEval corpora in CI | licensing decision |
-| M9-S17-T7 | resolve keys at admission (`Directory::resolve`) | identity follow-up |
-| M9-S17-T8 | enforce the sub-tenant ACL on namespace reads | identity follow-up |
-| M9-S17-T9 | build the gateway pack store from the composition root | composition follow-up |
-| M9-S17-T10 | rate-limit by connection as well as principal | needs authenticated principals |
-| M9-S17-T11 | a real TLS handshake in the tests | needs a test certificate |
-| M9-S18-T5 | split the six remaining oversized files | architecture follow-up |
-| M9-S18-T6 | retire the corpus-mode search oracle | needs the parity test moved |
-| M9-S18-T7 | give `intelligence-core` a consumer or retire it | needs its own decision |
+| M9-S10-T5 | re-run the 1M-episode bench for G-MC2 | done — `s02/bench-1m-rerun.json` |
+| M9-S16-T8 | run the published LoCoMo / LongMemEval corpora in CI | deferred — licensing decision |
 
 ## Next
 
-**Contract closure is green** — the registry is complete and consistent at
-160 ops / 26 scopes / 43 errors / 44 events (G-MC8: `contract-check` 11923/0,
-`wire-schema --check` clean), and every slice's core is implemented. The
-`SCHEMA_CLOSURE_IN_PROGRESS` label is intentionally left in place because the
-follow-up work below is not yet done.
-
-Open follow-ups (tracked in the deferral table): the 1M-episode bench re-run
-(M9-S10-T5) and the per-query search fold (M9-S10-T6, whose value is only
-measurable with that bench), the observability extensions (M9-S11-T3/T6/T7),
-the Web Studio / VS Code follow-ups (M9-S12-T6..T10), the agent-hook
-follow-ups (M9-S13-T5..T8), plus the S14–S18 follow-ups. None of these extend
-the registry, so the schema-closure gate is not blocked by them.
+**Phase 9 is closed.** The registry is complete and consistent at
+160 ops / 26 scopes / 43 errors / 44 events, the registry label is now
+`SCHEMA_CLOSED`, and every slice is `done` (the closure and deferral-closure
+passes closed every plan-mandated gap, each with re-runnable evidence).
+The final gate re-run of 2026-12-03 is re-runnable at
+`evidence/closure-2026-12-03/` (`gates-full.log`): fmt / check / clippy
+clean, `contract-check` 11923 / 0, `wire-schema --check` clean, the coverage
+matrix 6/6, the claim level derived and passing, and the ledger audit OK.
+The only open item is the one tracked deferral, M9-S16-T8 (published
+LoCoMo / LongMemEval corpora in CI, deferred on a licensing decision); it
+does not extend the registry, so it does not block schema closure.

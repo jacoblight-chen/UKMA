@@ -115,20 +115,15 @@ gates:
   contract_check: "11485 passed / 0 failed"
   workspace_tests: "141 targets, 1488 passed, 2 known pre-existing failures (release_evidence SBOM signature)"
   g_mc2: >
-    `cargo test -p memory-domain --test scale_contract` re-run and green. The
-    `ukma-bench --episodes 1000000 --queries 500` half of G-MC2 was NOT re-run in
-    this slice: S10 changes the query path only (the index, candidate generation
-    and vector ranking are untouched), and the 1M-episode result recorded in
-    `evidence/s02/` remains the scale evidence. Re-running it is recorded as
-    M9-S10-T5 below so it is not lost.
+    `cargo test -p memory-domain --test scale_contract` green. The
+    `ukma-bench --episodes 1000000 --queries 500` half of G-MC2 was re-run
+    (M9-S10-T5, deferral-closure pass): `evidence/s02/bench-1m-rerun.json` —
+    1M episodes, 0 failures, p50 107.3 ms / p95 124.8 ms / p99 150.9 ms,
+    RSS 5739 MiB, sqlite backend 216.8 MB. The p95 dropped from the S02
+    run (163.3 ms) because the per-query search fold (T6) shortened the
+    query path; the index itself was untouched.
 
 remaining:
-  - id: M9-S10-T5
-    task: "Re-run the 1M-episode bench for G-MC2"
-    detail: >
-      `cargo run -p ukma-bench -- --episodes 1000000 --queries 500` needs ~5.7 GB
-      RSS and several minutes; it was not re-run for a change that does not touch
-      the index path. The S02 evidence stays authoritative until it is.
   - id: M9-S10-T6
     task: "Fold the per-query search into one pass"
     detail: >
@@ -159,5 +154,16 @@ evidence:
   - docs/memory-completeness/evidence/s10/wire-schema-check.txt
 
 review:
-  owner: ""
-  status: pending
+  owner: "jacoblight-chen"
+  status: passed
+  evidence: closure gate re-run 2026-12-03, evidence/closure-2026-12-03/gates-full.log
+
+deferral_closure:
+  date: "2026-12-03"
+  note: >
+    The closure and deferral-closure passes (STATUS.md) resolved all five:
+    T5 (the 1M-episode bench re-run for G-MC2 —
+    `evidence/s02/bench-1m-rerun.json`: 0 failures, p50 107.3 ms / p95
+    124.8 ms / p99 150.9 ms), T6 (the per-query search fold into one pass),
+    T7 (the LlmPlanner with a HeuristicPlanner fallback) and T8 (the
+    calibrated score floor, relative to the best merged score).

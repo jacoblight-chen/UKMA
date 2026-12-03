@@ -424,6 +424,11 @@ fn serve_on<R>(server: &Server, stream: &mut R) -> std::io::Result<()>
 where
     R: Read + Write,
 {
+    static NEXT_CONNECTION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let connection_id = format!(
+        "conn-{}",
+        NEXT_CONNECTION.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    );
     let mut state = ConnectionState::new(server.pool_config());
     let started = Instant::now();
     while state.reusable() {
@@ -433,6 +438,7 @@ where
         let wants_close = ukma_server::pool::wants_close(&headers);
         let mut request = HttpRequest::new(&method, &path, &body);
         request.headers = headers;
+        request.connection_id = connection_id.clone();
         let response = server.handle(request);
         write_response(stream, &response, state.header())?;
         state.record_request(wants_close, false);

@@ -87,6 +87,7 @@ fn skill(name: &str, description: &str, body: &str) -> RegisterSkill {
         name: name.into(),
         description: description.into(),
         body: body.into(),
+        body_ref: None,
         requires: vec!["memory:read".into()],
     }
 }
@@ -96,6 +97,16 @@ fn rule(name: &str, expression: &str) -> CompileRule {
         name: name.into(),
         expression: expression.into(),
         action: "flag_for_review".into(),
+        skill_ref: None,
+    }
+}
+
+fn rule_with_skill(name: &str, expression: &str, skill: &str) -> CompileRule {
+    CompileRule {
+        name: name.into(),
+        expression: expression.into(),
+        action: format!("skill:{skill}"),
+        skill_ref: Some(skill.into()),
     }
 }
 
@@ -299,4 +310,156 @@ fn mc_skill_09_skills_and_rules_survive_a_persistence_round_trip() {
         .expect("listed");
     assert_eq!(page.items.len(), 1);
     assert_eq!(restored.rules().len(), 1);
+}
+
+#[test]
+fn mc_skill_t7_a_rule_action_references_a_registered_skill() {
+    let service = MemoryService::new();
+    service
+        .skill_register(
+            &context(ALL),
+            &skill("draft-release-notes", "Draft release notes", "# Notes\n"),
+        )
+        .expect("registered");
+    let view = service
+        .rule_compile(
+            &context(ALL),
+            &rule_with_skill("needs-notes", "kind == episodic", "draft-release-notes"),
+        )
+        .expect("compiled");
+    assert_eq!(view.skill_ref.as_deref(), Some("draft-release-notes"));
+    assert_eq!(view.action, "skill:draft-release-notes");
+
+    // A rule that references a skill that does not exist is refused at compile
+    // time: it would fire with no target.
+    let err = service
+        .rule_compile(
+            &context(ALL),
+            &rule_with_skill("dangling", "kind == episodic", "no-such-skill"),
+        )
+        .expect_err("refused");
+    match err {
+        MemoryError::InvalidArgument { field, .. } => assert_eq!(field, "skill_ref"),
+        other => panic!("unexpected error: {other:?}"),
+    }
+
+    // A malformed reference (a path separator) is also refused.
+    let bad = CompileRule {
+        name: "bad-ref".into(),
+        expression: "kind == episodic".into(),
+        action: "skill:x/y".into(),
+        skill_ref: Some("x/y".into()),
+    };
+    let err = service
+        .rule_compile(&context(ALL), &bad)
+        .expect_err("refused");
+    match err {
+        MemoryError::InvalidArgument { field, .. } => assert_eq!(field, "skill_ref"),
+        other => panic!("unexpected error: {other:?}"),
+    }
+}
+
+fn scope() -> ScopeRef {
+    ScopeRef {
+        tenant_id: TENANT.into(),
+        project_id: PROJECT.into(),
+        repo_id: None,
+        workspace_id: None,
+        agent_id: Some(AGENT.into()),
+        session_id: Some(SESSION.into()),
+    }
+}
+
+#[test]
+fn mc_skill_t5_a_skill_body_can_live_in_the_artifact_store() {
+    use storage_ports::testing::InMemoryArtifact;
+    use storage_ports::{ArtifactPort, Retention};
+
+    let artifacts = std::sync::Arc::new(InMemoryArtifact::new());
+    let service = MemoryService::new().with_artifacts(artifacts.clone());
+    let body = "# Notes\n\ncanonical body in the store\n";
+    let hash = artifacts
+        .put_immutable(
+            &scope(),
+            body.as_bytes(),
+            "text/markdown",
+            Retention::KeepForever,
+        )
+        .expect("stored")
+        .hash;
+    let mut request = skill("stored", "Stored body", "");
+    request.body_ref = Some(hash.clone());
+    service
+        .skill_register(&context(ALL), &request)
+        .expect("registered");
+    assert_eq!(
+        service.skill_body(&context(ALL), "stored").expect("body"),
+        body
+    );
+
+    // Re-registering the same artifact is a no-op on the version.
+    let again = service
+        .skill_register(&context(ALL), &request)
+        .expect("re-registered");
+    assert_eq!(again.version, 1);
+    assert!(!again.created);
+}
+
+#[test]
+fn mc_skill_t5_an_inline_body_is_persisted_to_the_artifact_store() {
+    use storage_ports::testing::InMemoryArtifact;
+
+    let service = MemoryService::new().with_artifacts(std::sync::Arc::new(InMemoryArtifact::new()));
+    let body = "# Inline\n\nstored on write\n";
+    let view = service
+        .skill_register(&context(ALL), &skill("inline", "Inline body", body))
+        .expect("registered");
+    assert_eq!(view.version, 1);
+    assert_eq!(
+        service.skill_body(&context(ALL), "inline").expect("body"),
+        body
+    );
+}
+
+#[test]
+fn mc_skill_t5_a_body_ref_without_an_artifact_store_is_unavailable() {
+    let service = MemoryService::new();
+    let mut request = skill("stored", "d", "");
+    request.body_ref = Some("sha256:deadbeef".into());
+    let err = service
+        .skill_register(&context(ALL), &request)
+        .expect_err("refused");
+    assert_eq!(err.code(), "CAPABILITY_UNAVAILABLE");
+}
+
+#[test]
+fn mc_skill_t5_a_body_ref_that_does_not_match_its_content_is_refused() {
+    use storage_ports::testing::InMemoryArtifact;
+    use storage_ports::{ArtifactPort, Retention};
+
+    let artifacts = std::sync::Arc::new(InMemoryArtifact::new());
+    let service = MemoryService::new().with_artifacts(artifacts.clone());
+    let real_hash = artifacts
+        .put_immutable(
+            &scope(),
+            b"real body",
+            "text/markdown",
+            Retention::KeepForever,
+        )
+        .expect("stored")
+        .hash;
+    // A reference to bytes that are not the claimed body.
+    let mut request = skill("stored", "d", "");
+    request.body_ref = Some(format!("sha256:{}", "0".repeat(64)));
+    let err = service
+        .skill_register(&context(ALL), &request)
+        .expect_err("refused");
+    assert_eq!(err.code(), "INVALID_ARGUMENT");
+
+    // The honest reference verifies.
+    let mut ok = skill("stored", "d", "real body");
+    ok.body_ref = Some(real_hash);
+    service
+        .skill_register(&context(ALL), &ok)
+        .expect("registered");
 }

@@ -9,9 +9,15 @@ description = "Document Intelligence domain: parsers (MD/PDF text layer/DOCX) an
 [features]
 # Emits JSON Schema for the wire types (contract closure, see ADR-058).
 schema = ["dep:schemars"]
+# Local Tesseract OCR adapter (M9-S15-T5).
+ocr-tesseract = []
+# OpenAI-compatible HTTP media adapter for transcription and VLM description
+# (M9-S15-T6).
+http-media = ["dep:ureq", "dep:base64"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 schemars = { version = "0.8", optional = true }
 sha2 = "0.10"
 indexing-engine = { path = "../indexing-engine" }
@@ -20,6 +26,9 @@ ukma-contracts = { path = "../ukma-contracts" }
 lopdf = "0.36"
 quick-xml = "0.37"
 zip = "2"
+# Optional media adapters (M9-S15-T5/T6).
+ureq = { version = "2", features = ["json"], optional = true }
+base64 = { version = "0.22", optional = true }
 
 [dev-dependencies]
 sha2 = "0.10"

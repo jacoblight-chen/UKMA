@@ -42,21 +42,27 @@ impl HookTarget {
         }
     }
 
-    /// Whether this runtime exposes lifecycle hooks at all.
+    /// Whether this runtime exposes native lifecycle hooks at all.
     ///
-    /// Copilot and Codex are configured with an MCP server; they do not give a
-    /// plugin a lifecycle callback, so the installer says so rather than writing a
-    /// hooks block nothing would ever read.
+    /// Only Claude Code gives a plugin a lifecycle callback. Copilot and Codex
+    /// do not, so they are driven through an instruction file that tells the
+    /// agent when to call `ukma hook` (M9-S13-T7): `lifecycle_supported` is true
+    /// for them, `hooks_supported` (native callback) is false.
     pub fn hooks_supported(self) -> bool {
         matches!(self, Self::ClaudeCode)
+    }
+
+    /// Whether the runtime can be driven through *some* lifecycle mechanism.
+    pub fn lifecycle_supported(self) -> bool {
+        true
     }
 
     /// The files this target owns.
     pub fn files(self) -> &'static [&'static str] {
         match self {
             Self::ClaudeCode => &[".claude/settings.json", ".mcp.json"],
-            Self::Copilot => &[".vscode/mcp.json"],
-            Self::Codex => &[".codex/mcp.json"],
+            Self::Copilot => &[".vscode/mcp.json", ".github/copilot-instructions.md"],
+            Self::Codex => &[".codex/mcp.json", "AGENTS.md"],
         }
     }
 }
@@ -68,6 +74,8 @@ pub enum FileAction {
     Hooks,
     /// The MCP server registration.
     Mcp,
+    /// An instruction file that tells an agent when to call the hook command.
+    Instructions,
 }
 
 impl FileAction {
@@ -76,6 +84,7 @@ impl FileAction {
         match self {
             Self::Hooks => "hooks",
             Self::Mcp => "mcp",
+            Self::Instructions => "instructions",
         }
     }
 }
@@ -187,6 +196,23 @@ pub fn plan_install(target: HookTarget, binary: &str) -> InstallPlan {
         action: FileAction::Mcp,
         content,
     });
+    // M9-S13-T7: Copilot and Codex have no lifecycle callback, so the installer
+    // adds a fenced instruction block that tells the agent when to call the
+    // hook command. It is a real mechanism (the agent reads the file), not a
+    // capability claim.
+    match target {
+        HookTarget::Copilot => files.push(PlannedFile {
+            path: ".github/copilot-instructions.md".to_string(),
+            action: FileAction::Instructions,
+            content: Value::String(instructions_block(binary)),
+        }),
+        HookTarget::Codex => files.push(PlannedFile {
+            path: "AGENTS.md".to_string(),
+            action: FileAction::Instructions,
+            content: Value::String(instructions_block(binary)),
+        }),
+        HookTarget::ClaudeCode => {}
+    }
     InstallPlan {
         target,
         binary: binary.to_string(),
@@ -228,6 +254,30 @@ fn mcp_block(binary: &str, server_key: &str) -> Value {
     })
 }
 
+/// Marker that fences the installer-owned instruction block.
+const INSTRUCTIONS_START: &str = "<!-- ukma:hooks:start -->";
+/// End marker of the installer-owned instruction block.
+const INSTRUCTIONS_END: &str = "<!-- ukma:hooks:end -->";
+
+/// The instruction block for a runtime without lifecycle callbacks.
+fn instructions_block(binary: &str) -> String {
+    format!(
+        "{INSTRUCTIONS_START}\n\
+## UKMA memory lifecycle\n\n\
+Call the UKMA memory hook at these points so the conversation is captured and\n\
+remembers what earlier turns established:\n\n\
+- **Session start**: run `{binary} hook --event session_start` with the user's\n\
+  first message on stdin, and include any returned `injected` text in your\n\
+  context.\n\
+- **Turn end**: run `{binary} hook --event turn_end` with the user and assistant\n\
+  messages on stdin.\n\
+- **Session end**: run `{binary} hook --event session_end`.\n\n\
+The hook always exits 0. If it prints `ok: false`, continue: a memory hook must\n\
+never block the agent.\n\
+{INSTRUCTIONS_END}\n"
+    )
+}
+
 /// Merge `incoming` into `existing`, giving the incoming keys priority.
 ///
 /// Objects merge recursively so an install never drops an unrelated key; arrays and
@@ -249,6 +299,30 @@ fn merge(existing: &mut Value, incoming: &Value) {
     }
 }
 
+/// Replace the installer-owned instruction block, keeping the rest of the file.
+///
+/// Idempotent: a second run produces the same bytes, and prose the operator
+/// wrote around the block is never touched.
+fn merge_instructions(existing: &str, block: &str) -> String {
+    if let (Some(start), Some(end)) = (
+        existing.find(INSTRUCTIONS_START),
+        existing.find(INSTRUCTIONS_END),
+    ) {
+        if end > start {
+            let after = end + INSTRUCTIONS_END.len();
+            let mut merged = String::with_capacity(existing.len() + block.len());
+            merged.push_str(&existing[..start]);
+            merged.push_str(block);
+            merged.push_str(existing[after..].trim_start_matches('\n'));
+            return merged;
+        }
+    }
+    if existing.trim().is_empty() {
+        return block.to_string();
+    }
+    format!("{}\n\n{}", existing.trim_end(), block)
+}
+
 /// Install `plan` into `workspace`.
 ///
 /// A file whose merged content is byte-identical to what is already there is
@@ -258,6 +332,19 @@ pub fn install(plan: &InstallPlan, workspace: &mut dyn Workspace) -> InstallRepo
     let mut report = InstallReport::default();
     for file in &plan.files {
         let existing = workspace.read(&file.path);
+        if file.action == FileAction::Instructions {
+            let block = file.content.as_str().unwrap_or_default();
+            let rendered = merge_instructions(existing.as_deref().unwrap_or(""), block);
+            if existing.as_deref() == Some(rendered.as_str()) {
+                report.unchanged.push(file.path.clone());
+                continue;
+            }
+            match workspace.write(&file.path, &rendered) {
+                Ok(()) => report.written.push(file.path.clone()),
+                Err(error) => report.failures.push((file.path.clone(), error)),
+            }
+            continue;
+        }
         let mut document = match existing
             .as_deref()
             .and_then(|text| serde_json::from_str::<Value>(text).ok())
@@ -334,11 +421,50 @@ mod tests {
         assert!(HookTarget::ClaudeCode.hooks_supported());
         assert!(!HookTarget::Copilot.hooks_supported());
         assert!(!HookTarget::Codex.hooks_supported());
+        // M9-S13-T7: Copilot and Codex are still driven by an instruction file.
+        assert!(HookTarget::Copilot.lifecycle_supported());
+        assert!(HookTarget::Codex.lifecycle_supported());
         let copilot = plan_install(HookTarget::Copilot, "ukma");
         assert!(!copilot
             .files
             .iter()
             .any(|file| file.action == FileAction::Hooks));
+        assert!(copilot
+            .files
+            .iter()
+            .any(|file| file.action == FileAction::Instructions));
+    }
+
+    #[test]
+    fn mc_hook_t7_copilot_instruction_install_is_idempotent_and_keeps_prose() {
+        let mut workspace = MemoryWorkspace::default();
+        workspace.files.insert(
+            ".github/copilot-instructions.md".to_string(),
+            "# House rules\n\nBe concise.\n".to_string(),
+        );
+        let plan = plan_install(HookTarget::Copilot, "ukma");
+        let first = install(&plan, &mut workspace);
+        assert!(first.ok(), "{first:?}");
+        let text = workspace
+            .files
+            .get(".github/copilot-instructions.md")
+            .expect("written");
+        assert!(text.contains("# House rules"), "operator prose is kept");
+        assert!(text.contains("ukma hook --event session_start"));
+        assert!(text.contains(INSTRUCTIONS_START));
+
+        let second = install(&plan, &mut workspace);
+        assert!(second.is_noop(), "a re-run must change nothing: {second:?}");
+
+        // A second install after the block already exists replaces it, never
+        // duplicates it.
+        let occurrences = workspace
+            .files
+            .get(".github/copilot-instructions.md")
+            .unwrap()
+            .matches(INSTRUCTIONS_START)
+            .count();
+        assert_eq!(occurrences, 1);
     }
 
     #[test]

@@ -284,6 +284,115 @@ export function renderReview(state, model, extractionId) {
 }
 
 /**
+ * The tree view with live paging (M9-S12-T6): a cursor-paged listing of all
+ * records, ordered by id. "Load more" passes `treeCursor` back to
+ * `memory.list`; when the cursor is null the listing is exhausted.
+ *
+ * @param {object} state
+ * @param {{tenantId: string, projectId: string}} who
+ * @returns {string}
+ */
+export function renderTree(state, who) {
+  const caps = stateCapabilities(state);
+  const rows = (state.treeItems ?? [])
+    .map((item) => {
+      const id = attributeValue(item.reference?.id ?? '');
+      const kind = namespaceSegment(String(item.kind ?? 'memory').toLowerCase());
+      return `
+<li class="row">
+  <button class="row__main" data-action="select" data-id="${id}">
+    <span class="row__kind">${text(kind)}</span>
+    <span class="row__summary">${text(item.summary ?? '(no summary)')}</span>
+    <span class="row__meta">trust ${text(num(item.trust))} · v${text(item.version)}</span>
+  </button>
+</li>`;
+    })
+    .join('');
+  const more = state.treeCursor
+    ? `<button data-action="load-more-tree" data-cursor="${attributeValue(state.treeCursor)}">Load more</button>`
+    : '';
+  // M9-S12-T7: write-from-tree form. Shown when the caller can write and a
+  // record is selected in the tree (or always, to create a new one).
+  const writeForm = caps.canEdit
+    ? `
+<form data-form="tree-write" class="tree-write">
+  <input name="kind" placeholder="kind (episodic, fact, …)" required />
+  <input name="summary" placeholder="summary" required />
+  <textarea name="content" placeholder="content" rows="3"></textarea>
+  <button type="submit" data-action="write-from-tree">Write</button>
+</form>`
+    : '';
+  return `
+<section class="card">
+  <h2>All records</h2>
+  ${
+    caps.canBrowse
+      ? `<p class="muted">${text((state.treeItems ?? []).length)} of ${text(state.treeTotal ?? 0)} shown</p>`
+      : '<p class="badge badge--warn">You do not have <code>memory:read</code>, so nothing is shown.</p>'
+  }
+  <ul class="rows">${rows || '<li class="muted">No records yet. Use search or load the first page.</li>'}</ul>
+  ${more}
+  ${writeForm}
+</section>`;
+}
+
+/**
+ * The session browser (M9-S12-T9): a list of sessions and the turns of the one
+ * that is selected. Read-only — a session's turns are an audit trail, not a
+ * document to edit.
+ *
+ * @param {object} state
+ * @param {{tenantId: string, projectId: string}} who
+ * @returns {string}
+ */
+export function renderSessions(state, who) {
+  const caps = stateCapabilities(state);
+  const rows = (state.sessions ?? [])
+    .map((session) => {
+      const id = attributeValue(session.session_id);
+      const selected = session.session_id === state.selectedSessionId ? ' is-selected' : '';
+      return `
+<li class="row${selected}">
+  <button class="row__main" data-action="select-session" data-id="${id}">
+    <span class="row__kind">${text(session.state)}</span>
+    <span class="row__summary">${text(session.session_id)}</span>
+    <span class="row__meta">${text(session.turn_count)} turns · ${text(session.updated_at)}</span>
+  </button>
+</li>`;
+    })
+    .join('');
+  const detail = state.selectedSession
+    ? (() => {
+        const turns = (state.selectedSession.turns ?? [])
+          .map((turn) => {
+            const body = turn.text ?? '(redacted)';
+            return `<li class="turn"><span class="badge badge--${attributeValue(
+              turn.role,
+            )}">${text(turn.role)}</span> <code>${text(turn.created_at)}</code><pre class="body">${text(body)}</pre></li>`;
+          })
+          .join('');
+        return `
+<h3>${text(state.selectedSession.session_id)}</h3>
+<p class="muted">${text(state.selectedSession.state)} · ${text(
+          state.selectedSession.turn_count,
+        )} turns · etag <code>${text(state.selectedSession.etag)}</code></p>
+<ul class="turns">${turns || '<li class="muted">No turns.</li>'}</ul>`;
+      })()
+    : '<p class="muted">Select a session to see its turns.</p>';
+  return `
+<section class="card">
+  <h2>Sessions</h2>
+  ${
+    caps.canBrowse
+      ? `<p class="muted">${text((state.sessions ?? []).length)} session(s)</p>`
+      : '<p class="badge badge--warn">You do not have <code>memory:read</code>, so nothing is shown.</p>'
+  }
+  <ul class="rows">${rows || '<li class="muted">No sessions.</li>'}</ul>
+  ${detail}
+</section>`;
+}
+
+/**
  * The whole page body for the current state.
  *
  * @param {object} state
@@ -295,6 +404,8 @@ export function renderStudio(state, options) {
   const parts = [
     renderDashboard(state, health, who),
     renderBrowser(state, who),
+    renderTree(state, who),
+    renderSessions(state, who),
     renderEditor(state, who),
   ];
   if (diff) parts.push(renderDiff(diff.sections, diff.labels));

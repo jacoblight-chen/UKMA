@@ -1,0 +1,129 @@
+//! Usage and registry listing text (M9-S18-T5, split out of `lib.rs`).
+
+use std::collections::BTreeMap;
+
+use ukma_mcp::manifest;
+
+/// Usage text.
+pub fn usage() -> String {
+    [
+        "ukma — UKMA command-line client (spec 1.2.3)",
+        "",
+        "  ukma health                              health payload",
+        "  ukma capabilities                        system.capabilities",
+        "  ukma tools [--domain <domain>]           registered MCP tools",
+        "  ukma routes                              REST routes",
+        "  ukma describe <operation>                one operation from the registry",
+        "  ukma manifest                            tool-manifest.json",
+        "  ukma call <operation> <json> [options]   dispatch one operation",
+        "",
+        "  ukma worker --once [--db <path>] [--kind <kind>]",
+        "                                           run one maintenance pass",
+        "  ukma worker --loop [--interval <secs>]   keep running passes",
+        "",
+        "agent hooks (session lifecycle over JSON on stdin):",
+        "  ukma hook --event <kind>                 run one hook; one JSON event in,",
+        "                                           one JSON outcome out (exit 0 even",
+        "                                           when the hook degrades)",
+        "  ukma hook install --hook-target <id>     write the hook + mcp config",
+        "                                           (claude-code | copilot | codex)",
+        "",
+        "  ukma --run-tool <name> [--tool-args json]  run one tool and exit",
+        "  ukma --mcp [--index-cwd <path>]          serve the MCP stdio protocol",
+        "  ukma --lsp [--index-cwd <path>]          serve the LSP stdio protocol",
+        "",
+        "setup (CodeGraph `install` / `init` / `uninstall` / `upgrade` parity):",
+        "  ukma init [dir]                          create .ukma/ and index the project",
+        "  ukma sync [dir] [--force]                incremental refresh of .ukma/index.db",
+        "  ukma sync [dir] --verify                 also hash unchanged stats (finds a",
+        "                                           same-size edit with a restored mtime)",
+        "  ukma status [dir] [--verify]             snapshot revision + pending files",
+        "  ukma daemon start|stop|status [dir]      shared per-project daemon",
+        "  ukma uninit [dir] --yes                  remove the .ukma/ directory",
+        "  ukma install [--target <id>] [--dry-run] [--no-rules]",
+        "                                           wire the MCP server into detected agents",
+        "  ukma uninstall [--target <id>] --yes [--keep-cli]",
+        "                                           remove the agent wiring and the CLI",
+        "                                           (--keep-cli keeps the binary)",
+        "  ukma upgrade [--check] [--from <file> [--sha256 <hex>]]",
+        "                                           install a newer ukma binary",
+        "  ukma --version                           print the version",
+        "",
+        "setup options: --target <id>|all --dry-run --yes --home <dir> --cwd <dir>",
+        "               --binary <path> --rules/--no-rules --install-dir <dir>",
+        "               --manifest <path-or-url>",
+        "",
+        "cache: --no-cache  ignore .ukma/index.db and rescan the tree",
+        "       --force     discard the cache and rescan (`ukma sync`)",
+        "",
+        "options: --tenant <id> --project <id> --principal <id> --scope <scope>",
+        "",
+        "indexing (CodeGraph-style):",
+        "  --index-cwd <path>        index the working tree as revision `@cwd`",
+        "  --workspace <path>        index an extra root (repeatable, merged)",
+        "  --exclude <glob>          skip matching paths (repeatable)",
+        "  --max-files <n>           cap on files indexed",
+        "  --watch                  re-index on change (mtime polling)",
+        "  --profile <all|core|graph|memory|security>",
+        "                            filter the MCP tool surface (with --mcp)",
+        "  --split-identifiers / --no-split-identifiers",
+        "                            split camelCase ids (default: split)",
+        "  --full-body-embedding / --no-full-body-embedding",
+        "                            embed the symbol body (default: off)",
+        "  --graph-only              structural (keyword-only) ranking",
+        "  --embedding-model <bge-small|jina-code-v2|granite-97m|qwen3-embedding-0.6b-int8|bge-m3-int8|static|static-code|model2vec>",
+        "                            select the embedding model (default:",
+        "                            qwen3-embedding-0.6b-int8; static-code/",
+        "                            model2vec are aliases of static and use",
+        "                            the provisioned model2vec directory)",
+        "                            (ONNX models degrade to the static channel",
+        "                             when the runtime is absent; CODEGRAPH_SKIP_",
+        "                             MEMORY_CHECK bypasses the ~1.5GB RAM gate)",
+        "",
+        "With --index-cwd/--workspace, the scanned tree becomes revision `@cwd`:",
+        "use \"commit_sha\": \"@cwd\" in a --tool-args revision.",
+    ]
+    .join("\n")
+}
+
+/// One table of the registered tools, optionally filtered by domain.
+pub(crate) fn tools(domain: Option<&str>) -> String {
+    let mut by_domain: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut lines = Vec::new();
+    for tool in manifest::tools() {
+        *by_domain.entry(tool.domain).or_default() += 1;
+        if let Some(wanted) = domain {
+            if tool.domain != wanted {
+                continue;
+            }
+        }
+        lines.push(format!(
+            "{:<44} {:<32} {}",
+            tool.name, tool.operation_id, tool.rest
+        ));
+    }
+    let summary: Vec<String> = by_domain
+        .iter()
+        .map(|(domain, count)| format!("{domain}={count}"))
+        .collect();
+    lines.push(format!(
+        "total={} ({})",
+        manifest::tools().len(),
+        summary.join(", ")
+    ));
+    lines.join("\n")
+}
+
+/// The REST route table projected from the registry.
+pub(crate) fn routes() -> String {
+    let mut lines: Vec<String> = manifest::tools()
+        .into_iter()
+        .map(|tool| format!("{:<48} {}", tool.rest, tool.operation_id))
+        .collect();
+    lines.push(format!("{:<48} {}", "GET /api/v1/health", "system.health"));
+    lines.push(format!(
+        "{:<48} {}",
+        "GET /api/v1/jobs/{job_id}", "system.get_job"
+    ));
+    lines.join("\n")
+}

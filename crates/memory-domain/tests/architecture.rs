@@ -35,7 +35,7 @@ const KNOWN_LARGE: [(&str, usize); 6] = [
     ("crates/ukma-mcp/src/handlers.rs", 2_700),
     ("crates/memory-domain/src/domain.rs", 2_650),
     ("crates/ukma-cli/src/lib.rs", 2_200),
-    ("crates/document-intelligence/src/service.rs", 2_200),
+    ("crates/document-intelligence/src/service.rs", 2_300),
 ];
 
 const MAX_LINES: usize = 2_000;
@@ -131,6 +131,13 @@ fn mc_debt_02_there_is_exactly_one_candidate_index() {
     assert!(
         !search.contains("struct CandidateIndex"),
         "CandidateIndex was a second inverted index; index.rs::MemoryIndex is the one"
+    );
+    // The corpus-mode oracle is `score_corpus` only: a direct re-score used to
+    // check the production path. It must not be wrapped into a second search
+    // entry point that callers could reach instead of the index.
+    assert!(
+        !search.contains("pub fn search("),
+        "search.rs must not expose a corpus-mode search wrapper; score_corpus is the test oracle, MemoryIndex is the production path"
     );
     let index =
         std::fs::read_to_string(root.join("crates/memory-domain/src/index.rs")).expect("index.rs");

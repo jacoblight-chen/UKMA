@@ -15,6 +15,12 @@ osv = ["code-intelligence/osv"]
 # Profile-driven persistence (M9-S01). Adds the composition root + adapters to
 # the binary; without it the gateway is in-memory only.
 profiles = ["dep:ukma-composition"]
+# Concrete media adapters (M9-S15-T5/T6). Off by default: a deployment opts in
+# to a local Tesseract binary and/or an HTTP media service.
+media = [
+    "document-intelligence/http-media",
+    "document-intelligence/ocr-tesseract",
+]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

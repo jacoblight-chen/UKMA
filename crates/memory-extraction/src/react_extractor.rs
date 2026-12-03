@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 /// A single extracted memory item before merging.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExtractedMemory {
     /// The memory kind.
     pub kind: MemoryKind,
@@ -84,7 +84,7 @@ pub struct ToolCallRecord {
 }
 
 /// The complete result of an extraction pass over a session.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExtractionResult {
     /// All validated extractions.
     pub memories: Vec<ExtractedMemory>,
@@ -338,7 +338,7 @@ impl ReactExtractor {
 }
 
 /// Input for a single conversation turn.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TurnInput {
     /// Turn index.
     pub index: u32,

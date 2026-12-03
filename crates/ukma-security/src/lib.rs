@@ -299,6 +299,22 @@ pub fn digest_key(clear: &str) -> String {
     format!("sha256:{hex}")
 }
 
+/// One audit record of an identity mutation (M9-S07-T5).
+///
+/// The record carries *who did what to which id* and never a secret: no API
+/// key, digest or password ever reaches the log.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuditRecord {
+    /// Mutation token (`account.create`, `key.issue`, `acl.grant`, ...).
+    pub action: String,
+    /// Principal that performed it.
+    pub actor: String,
+    /// Id of the affected object.
+    pub target: String,
+    /// When it happened (Unix seconds).
+    pub at: i64,
+}
+
 /// The account/user/key/grant store.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Directory {
@@ -308,6 +324,9 @@ pub struct Directory {
     grants: BTreeMap<String, AclGrant>,
     /// Root account id, once bootstrapped.
     root_account: Option<String>,
+    /// Append-only identity audit trail (M9-S07-T5).
+    #[serde(default)]
+    audit: Vec<AuditRecord>,
     sequence: u64,
 }
 
@@ -358,12 +377,32 @@ impl Directory {
         self.accounts.insert(account.account_id.clone(), account);
         self.users.insert(user.user_id.clone(), user);
         self.keys.insert(key.key_id.clone(), key.clone());
+        self.record_audit("root.bootstrap", "system", "account", now);
         Some(key)
     }
 
     /// The root account id, once bootstrapped.
     pub fn root_account(&self) -> Option<&str> {
         self.root_account.as_deref()
+    }
+
+    /// Append an audit record for an identity mutation (M9-S07-T5).
+    ///
+    /// The gateway calls this with the acting principal, so the trail names a
+    /// human/agent identity rather than just "the directory". `target` is an
+    /// id, never a key or a digest.
+    pub fn record_audit(&mut self, action: &str, actor: &str, target: &str, now: i64) {
+        self.audit.push(AuditRecord {
+            action: action.to_string(),
+            actor: actor.to_string(),
+            target: target.to_string(),
+            at: now,
+        });
+    }
+
+    /// The append-only identity audit trail.
+    pub fn audit_log(&self) -> &[AuditRecord] {
+        &self.audit
     }
 
     /// Create an account.
@@ -390,6 +429,7 @@ impl Directory {
         };
         self.accounts
             .insert(account_id.to_string(), account.clone());
+        self.record_audit("account.create", "directory", account_id, now);
         Ok(account)
     }
 
@@ -442,6 +482,7 @@ impl Directory {
             created_at: now,
         };
         self.users.insert(user_id.to_string(), user.clone());
+        self.record_audit("user.create", "directory", user_id, now);
         Ok(user)
     }
 
@@ -488,19 +529,28 @@ impl Directory {
             revoked_at: None,
         };
         self.keys.insert(key_id.to_string(), key.clone());
+        self.record_audit("key.issue", "directory", key_id, now);
         Ok((key, clear))
     }
 
     /// Revoke a key. Revoking twice is idempotent.
     pub fn revoke_key(&mut self, key_id: &str, now: i64) -> Result<ApiKey, DirectoryError> {
-        let key = self
-            .keys
-            .get_mut(key_id)
-            .ok_or_else(|| DirectoryError::NotFound(key_id.to_string()))?;
-        if key.revoked_at.is_none() {
-            key.revoked_at = Some(now);
+        let (newly_revoked, snapshot) = {
+            let key = self
+                .keys
+                .get_mut(key_id)
+                .ok_or_else(|| DirectoryError::NotFound(key_id.to_string()))?;
+            if key.revoked_at.is_none() {
+                key.revoked_at = Some(now);
+                (true, key.clone())
+            } else {
+                (false, key.clone())
+            }
+        };
+        if newly_revoked {
+            self.record_audit("key.revoke", "directory", key_id, now);
         }
-        Ok(key.clone())
+        Ok(snapshot)
     }
 
     /// A key by id.
@@ -541,14 +591,27 @@ impl Directory {
             created_at: now,
         };
         self.grants.insert(grant_id.to_string(), grant.clone());
+        self.record_audit("acl.grant", "directory", grant_id, now);
         Ok(grant)
     }
 
     /// Revoke a grant by id.
     pub fn revoke_grant(&mut self, grant_id: &str) -> Result<AclGrant, DirectoryError> {
-        self.grants
+        self.revoke_grant_at(grant_id, 0)
+    }
+
+    /// Revoke a grant by id, recording the audit instant (M9-S07-T5).
+    pub fn revoke_grant_at(
+        &mut self,
+        grant_id: &str,
+        now: i64,
+    ) -> Result<AclGrant, DirectoryError> {
+        let removed = self
+            .grants
             .remove(grant_id)
-            .ok_or_else(|| DirectoryError::NotFound(grant_id.to_string()))
+            .ok_or_else(|| DirectoryError::NotFound(grant_id.to_string()))?;
+        self.record_audit("acl.revoke", "directory", grant_id, now);
+        Ok(removed)
     }
 
     /// Grants of an account.
@@ -568,6 +631,25 @@ impl Directory {
         self.grants(account_id)
             .iter()
             .any(|grant| grant.allows(uri, action))
+    }
+
+    /// The account a resolved principal belongs to (M9-S17-T8).
+    pub fn principal_account(&self, principal_id: &str) -> Option<&Account> {
+        let user_id = principal_id.strip_prefix("user:")?;
+        let user = self.users.get(user_id)?;
+        self.accounts.get(&user.account_id)
+    }
+
+    /// Whether an account has never been granted any ACL prefix.
+    ///
+    /// A deployment that has not adopted sub-tenant ACLs must keep working, so
+    /// "no grants at all" is distinguishable from "grants exist but none cover
+    /// this URI".
+    pub fn account_has_no_grants(&self, account_id: &str) -> bool {
+        !self
+            .grants
+            .values()
+            .any(|grant| grant.account_id == account_id)
     }
 
     /// Turn a presented key into a principal.
@@ -799,5 +881,53 @@ mod tests {
             "a second bootstrap does nothing"
         );
         assert_eq!(directory.key_count(), 1);
+    }
+
+    #[test]
+    fn mc_id_t5_identity_mutations_are_audited_without_secrets() {
+        let mut directory = Directory::new();
+        directory
+            .create_account("account-1", "acme", "Acme", 10)
+            .expect("account");
+        directory
+            .create_user("account-1", "user-1", "Ada", Role::User, 20)
+            .expect("user");
+        let (_, clear) = directory
+            .issue_key("user-1", "key-1", vec!["memory:read".into()], 30)
+            .expect("key");
+        directory
+            .grant(
+                "account-1",
+                "grant-1",
+                "ukma://acme/repo",
+                vec![Action::Read],
+                40,
+            )
+            .expect("grant");
+        directory.revoke_key("key-1", 50).expect("revoke");
+        directory
+            .revoke_grant_at("grant-1", 60)
+            .expect("revoke grant");
+
+        let actions: Vec<&str> = directory
+            .audit_log()
+            .iter()
+            .map(|record| record.action.as_str())
+            .collect();
+        assert_eq!(
+            actions,
+            vec![
+                "account.create",
+                "user.create",
+                "key.issue",
+                "acl.grant",
+                "key.revoke",
+                "acl.revoke"
+            ]
+        );
+        // The audit trail never contains the clear key or its digest.
+        let trail = format!("{:?}", directory.audit_log());
+        assert!(!trail.contains(&clear));
+        assert!(!trail.contains(&digest_key(&clear)));
     }
 }

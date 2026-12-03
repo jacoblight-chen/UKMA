@@ -217,6 +217,31 @@ pub fn build(config: &AdapterProfileConfig) -> Result<Composed, String> {
     }
 }
 
+static SHARED_PACKS: std::sync::OnceLock<Option<std::sync::Arc<ukma_pack::PackStore>>> =
+    std::sync::OnceLock::new();
+
+/// A durable pack store built from the configured profile (M9-S17-T9).
+///
+/// The pack store must not open the profile a second time (SQLite takes a
+/// writer lock per file), so the router is built once and only the metadata
+/// port is retained. `None` means no durable profile is configured: an
+/// in-memory pack store is honest then, and the caller keeps it.
+pub fn shared_pack_store_from_env() -> Option<std::sync::Arc<ukma_pack::PackStore>> {
+    SHARED_PACKS
+        .get_or_init(|| {
+            let config = profile_from_env().ok()??;
+            let composed = build(&config).ok()?;
+            if composed.profile == "memory" {
+                return None;
+            }
+            Some(std::sync::Arc::new(ukma_pack::PackStore::on(
+                scope_of(&config),
+                std::sync::Arc::clone(composed.router.metadata()),
+            )))
+        })
+        .clone()
+}
+
 /// The wire-visible status of a composition (SYS-06).
 pub fn storage_status(composed: &Composed) -> StorageStatus {
     StorageStatus {
@@ -247,10 +272,24 @@ pub fn memory_service_on(
     config: &AdapterProfileConfig,
 ) -> Result<MemoryService, String> {
     let scope = Composed::scope(config);
-    let backend: Arc<dyn PersistenceBackend> = Arc::new(MetadataBackend::new(
-        scope.clone(),
-        Arc::clone(composed.router.metadata()),
-    ));
+    // M9-S08-T9: seal every persisted value when a key is configured. A key
+    // that is required but missing refuses to start rather than write
+    // plaintext, because a silent fallback would be a false encryption claim.
+    let mut metadata_backend =
+        MetadataBackend::new(scope.clone(), Arc::clone(composed.router.metadata()));
+    match ukma_crypto::Cipher::from_env() {
+        Ok(Some(cipher)) => metadata_backend = metadata_backend.with_cipher(Arc::new(cipher)),
+        Ok(None) if required() => {
+            return Err(
+                "UKMA_ENCRYPTION_REQUIRED is set but no encryption key is configured".to_string(),
+            );
+        }
+        Ok(None) => {}
+        Err(error) => {
+            return Err(format!("at-rest encryption is misconfigured: {error}"));
+        }
+    }
+    let backend: Arc<dyn PersistenceBackend> = Arc::new(metadata_backend);
     // ADR-066: the same durable outbox the router owns is where the domain
     // records its events, so a restart neither loses nor duplicates them.
     // ADR-064: the same durable artifact store is where archived turn bodies
