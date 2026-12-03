@@ -5,11 +5,11 @@ source_file: docs/UKMA_v1.2.3_Full_Spec.md
 counts:
   code: 33
   document: 17
-  memory: 41
+  memory: 44
   traceability: 13
   system: 22
   pro: 29
-  total: 155
+  total: 158
 field_contract: §41.1 — every operation MUST carry all 15 fields
 operations:
 - operation_id: code.analyze_repository
@@ -4497,6 +4497,93 @@ operations:
   operation_uri: ukma.memory.privacy_scan.v1
   mcp_tool: ukma_memory_privacy_scan_v1
   server_method: POST /api/v1/memory/privacy_scan
+  declaration_section: '34.2'
+- operation_id: memory.skill_register
+  api_major: 1
+  domain: memory
+  request_schema: https://schemas.ukma.dev/v1/memory.skill_register.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/memory.skill_register.response.schema.json
+  required_scopes:
+  - memory:procedure_write
+  preconditions:
+  - authorized_scope
+  state_machine: create
+  consistency_modes: *id001
+  idempotency: required
+  concurrency: immutable_snapshot
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - INVALID_ARGUMENT
+  - CROSS_SCOPE_DENIED
+  events:
+  - memory.procedure.candidate
+  storage_ports:
+  - MetadataStore
+  - ArtifactStore
+  tests:
+  - MAPI-42
+  operation_uri: ukma.memory.skill_register.v1
+  mcp_tool: ukma_memory_skill_register_v1
+  server_method: POST /api/v1/memory/skill_register
+  declaration_section: '34.2'
+- operation_id: memory.skill_list
+  api_major: 1
+  domain: memory
+  request_schema: https://schemas.ukma.dev/v1/memory.skill_list.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/memory.skill_list.response.schema.json
+  required_scopes:
+  - memory:read
+  preconditions:
+  - authorized_scope
+  state_machine: read_only
+  consistency_modes: *id001
+  idempotency: not_required
+  concurrency: immutable_snapshot
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - INVALID_ARGUMENT
+  events: []
+  storage_ports:
+  - MetadataStore
+  tests:
+  - MAPI-43
+  operation_uri: ukma.memory.skill_list.v1
+  mcp_tool: ukma_memory_skill_list_v1
+  server_method: POST /api/v1/memory/skill_list
+  declaration_section: '34.2'
+- operation_id: memory.rule_compile
+  api_major: 1
+  domain: memory
+  request_schema: https://schemas.ukma.dev/v1/memory.rule_compile.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/memory.rule_compile.response.schema.json
+  required_scopes:
+  - memory:manage
+  preconditions:
+  - authorized_scope
+  state_machine: create
+  consistency_modes: *id001
+  idempotency: required
+  concurrency: not_applicable
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - INVALID_ARGUMENT
+  events: []
+  storage_ports:
+  - MetadataStore
+  tests:
+  - MAPI-44
+  operation_uri: ukma.memory.rule_compile.v1
+  mcp_tool: ukma_memory_rule_compile_v1
+  server_method: POST /api/v1/memory/rule_compile
   declaration_section: '34.2'
 - operation_id: system.namespace_ls
   api_major: 1

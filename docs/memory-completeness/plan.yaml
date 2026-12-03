@@ -462,17 +462,22 @@ slices:
   - id: M9-S14
     ws: WS-G
     title: "Skill and Rule artifacts"
-    status: proposed
+    status: implemented
     estimate_pd: 10
     adrs: [ADR-072]
     deps: [M9-S06]
     evidence: [docs/memory-completeness/evidence/s14/]
     gate: G-MC9
     tasks:
-      - {id: M9-S14-T1, title: "Skill artifact storage under ukma://.../skills/{name}/SKILL.md", status: proposed}
-      - {id: M9-S14-T2, title: "Rule compilation and on-demand recall", status: proposed}
-      - {id: M9-S14-T3, title: "memory.skill_register/list/rule_compile (MAPI-42..44)", status: proposed}
-      - {id: M9-S14-T4, title: "Procedure activate links skill; versioning tests", status: proposed}
+      - {id: M9-S14-T1, title: "Skill artifact storage under ukma://.../skills/{name}/SKILL.md", status: done}
+      - {id: M9-S14-T2, title: "Rule compilation and on-demand recall", status: done}
+      - {id: M9-S14-T3, title: "memory.skill_register/list/rule_compile (MAPI-42..44)", status: done}
+      - {id: M9-S14-T4, title: "Versioning, scope and round-trip tests", status: done}
+    deferrals:
+      - {id: M9-S14-T5, title: "ArtifactStore-backed skill bodies", status: deferred}
+      - {id: M9-S14-T6, title: "Skill body in the retrieval index", status: deferred}
+      - {id: M9-S14-T7, title: "Rule action referencing a skill", status: deferred}
+      - {id: M9-S14-T8, title: "Rule evaluation over a result set", status: deferred}
 
   - id: M9-S15
     ws: WS-G
@@ -988,18 +993,18 @@ gates:
     evidence: docs/memory-completeness/evidence/claim/
 
 progress:
-  metric_revision: 13
+  metric_revision: 14
   spec_version: "1.3.0"
-  operations_registered: 155
-  domain_operations_registered: 133
+  operations_registered: 158
+  domain_operations_registered: 136
   system_operations_registered: 22
   scopes_registered: 25
   errors_registered: 42
   events_registered: 39
-  contract_checks_passed: 11485
+  contract_checks_passed: 11703
   workspace_tests:
-    targets: 145
-    passed: 1527
+    targets: 147
+    passed: 1549
     failed: 0
     failed_known: [the_sbom_digest_matches_the_file, a_present_sbom_signature_must_match_the_current_sbom]
   updated_at: "2026-12-03"

@@ -1,4 +1,4 @@
-# Phase 9 status: M9-S00 through M9-S13 complete
+# Phase 9 status: M9-S00 through M9-S14 complete
 
 **Last updated:** 2026-12-03
 **Plan:** `docs/PHASE9_MEMORY_COMPLETENESS_PLAN.md` · **Tracker:** `docs/memory-completeness/plan.yaml`
@@ -21,7 +21,7 @@
 | M9-S11 | Observability | **implemented** | `ledger/mc-s11.yaml`, `evidence/s11/` | — |
 | M9-S12 | Web Studio / VS Code | **implemented** | `ledger/mc-s12.yaml`, `evidence/s12/` |
 | M9-S13 | Agent hook lifecycle | **implemented** | `ledger/mc-s13.yaml`, `evidence/s13/` |
-| M9-S14 | Skill / Rule | proposed | — |
+| M9-S14 | Skill / Rule | **implemented** | `ledger/mc-s14.yaml`, `evidence/s14/` |
 | M9-S15 | Media ingestion | proposed | — |
 | M9-S16 | Compilation + eval | proposed | — |
 | M9-S17 | HTTP runtime hardening | proposed | — |
@@ -32,11 +32,11 @@
 | Metric | Value |
 |---|---|
 | `spec_version` | 1.3.0 |
-| operations | **155** (133 domain + 22 system) |
+| operations | **158** (136 domain + 22 system) |
 | scopes | 25 |
 | errors | 42 |
 | events | 39 |
-| contract-closure checks | **11485 passed / 0 failed** |
+| contract-closure checks | **11703 passed / 0 failed** |
 
 ## What landed
 
@@ -181,6 +181,28 @@
 - Honest boundary: only Claude Code exposes a lifecycle callback, so Copilot and
   Codex get an MCP server and `hooks_supported: false`.
 
+### M9-S14 — skill and rule artifacts
+- `crates/memory-domain/src/skill.rs`: `Skill` with a body digest and
+  `(name, digest)` idempotency, and a rule grammar of `field op literal` clauses
+  joined by `&&` (`kind` / `language` / `summary` / `content` / `id` / `trust`,
+  `eq` / `ne` / `gte` / `lte` / `contains`) that compiles or fails — recall never
+  sees an uncompilable rule.
+- `memory.skill_register` (MAPI-42) stores a `SKILL.md` at
+  `ukma://{tenant}/{project}/skills/{name}/SKILL.md`; re-registering identical
+  content is a no-op, changed content bumps one version, and the name is validated
+  as a single path segment. `memory.skill_list` (MAPI-43) pages name-ordered.
+  `memory.rule_compile` (MAPI-44) keeps the version when the expression is
+  unchanged.
+- A skill also gets an L0/L1 sidecar, so progressive disclosure reaches it without
+  a second disclosure path. `rules_matching` evaluates every rule against one record
+  the caller already holds — recall is on demand, not an injection into every
+  prompt.
+- Skills and rules are canonical state: they persist, they ride in a pack
+  (`CANONICAL_GROUPS` 20 — 22), and they survive a snapshot/apply round trip.
+- Registry 155 — 158 operations; the 24-argument positional
+  `MemoryPersistence::save` was collapsed into `save(port, &PersistedState)` after
+  it was edited wrong once during this slice.
+
 ## Known non-green (pre-existing, documented)
 
 - `ukma-integration --test release_evidence`: 2 failures
@@ -188,9 +210,9 @@
   The Ed25519 signing key is not in the repository, so the committed signature
   cannot be refreshed here.
 
-Everything else is green: `cargo test --workspace` ? 145 targets, 1527 passed,
+Everything else is green: `cargo test --workspace` — 147 targets, 1549 passed,
 only the 2 known failures above; `cargo fmt`/`check`/`clippy -D warnings` clean;
-`contract-check` 11484/0; `ukma-wire-schema --check` clean;
+`contract-check` 11703/0; `ukma-wire-schema --check` clean;
 `scripts/check_phase9_ledger.py` OK.
 
 ## Tracked deferrals (do not lose)
@@ -230,7 +252,11 @@ only the 2 known failures above; `cargo fmt`/`check`/`clippy -D warnings` clean;
 | M9-S13-T6 | a one-proposal-per-turn extractor behind a queue | extraction follow-up |
 | M9-S13-T7 | Codex / Copilot lifecycle callbacks | waiting on those runtimes |
 | M9-S13-T8 | pin the session across CLI invocations | configure a profile |
+| M9-S14-T5 | `ArtifactStore`-backed skill bodies | pack/storage follow-up |
+| M9-S14-T6 | index a skill body for `memory.search` | M9-S16 |
+| M9-S14-T7 | a rule action referencing a skill | procedure follow-up |
+| M9-S14-T8 | rule evaluation over a result set | M9-S16 |
 
 ## Next
 
-`M9-S14` (Skill / Rule artifacts) ? not started.
+`M9-S15` (Media ingestion) — not started.

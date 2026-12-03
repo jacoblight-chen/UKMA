@@ -1,0 +1,23 @@
+{
+  "api_version": "1",
+  "operation": "ukma.memory.skill_register.v1",
+  "context": {
+    "request_id": "x",
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "name": "release-notes",
+    "description": "Draft release notes from merged pull requests.",
+    "body": "---\nname: release-notes\n---\n\nSummarise merged PRs by milestone.\n",
+    "requires": [
+      "memory:read"
+    ]
+  }
+}

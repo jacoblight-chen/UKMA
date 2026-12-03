@@ -13,7 +13,7 @@ use serde_json::Value;
 use crate::{import_into, ConflictPolicy, ImportReport, PackEntry, PackError, PackSink, Result};
 
 /// Every group a pack may carry, in a stable order.
-pub const CANONICAL_GROUPS: [&str; 20] = [
+pub const CANONICAL_GROUPS: [&str; 22] = [
     "items",
     "facts",
     "procedures",
@@ -31,6 +31,8 @@ pub const CANONICAL_GROUPS: [&str; 20] = [
     "extractions",
     "extraction_requests",
     "summaries",
+    "skills",
+    "rules",
     "privacy",
     "privacy_enabled",
     "meta",
@@ -63,6 +65,8 @@ pub fn group<'a>(state: &'a PersistedState, name: &str) -> Option<&'a BTreeMap<S
         "extractions" => &state.extractions,
         "extraction_requests" => &state.extraction_requests,
         "summaries" => &state.summaries,
+        "skills" => &state.skills,
+        "rules" => &state.rules,
         _ => return None,
     })
 }
@@ -89,6 +93,8 @@ pub fn group_mut<'a>(
         "extractions" => &mut state.extractions,
         "extraction_requests" => &mut state.extraction_requests,
         "summaries" => &mut state.summaries,
+        "skills" => &mut state.skills,
+        "rules" => &mut state.rules,
         _ => return None,
     })
 }

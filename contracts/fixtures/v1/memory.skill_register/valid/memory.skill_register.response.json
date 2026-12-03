@@ -1,0 +1,22 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "name": "release-notes",
+    "version": 1,
+    "description": "Draft release notes from merged pull requests.",
+    "uri": "ukma://acme/billing/skills/release-notes/SKILL.md",
+    "digest": "9f2c1b0d4e5a6789012345678901234567890123456789012345678901234abcd",
+    "requires": [
+      "memory:read"
+    ],
+    "created_at": "2025-01-01T00:00:00Z",
+    "updated_at": "2025-01-01T00:00:00Z",
+    "created": true
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

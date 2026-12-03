@@ -1,0 +1,29 @@
+﻿cargo :    Compiling ukma-contracts v0.1.0 (F:\memory\UKMA\crates\ukma-contracts)
+位於 線路:2 字元:247
++ ... n-tests.txt; cargo test -p ukma-mcp --test skill_surface 2>&1 | Out-F ...
++                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling uk...ukma-contracts):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   Compiling graph-engine v0.1.0 (F:\memory\UKMA\crates\graph-engine)
+   Compiling traceability-engine v0.1.0 (F:\memory\UKMA\crates\traceability-engine)
+   Compiling document-intelligence v0.1.0 (F:\memory\UKMA\crates\document-intelligence)
+   Compiling storage-ports v0.1.0 (F:\memory\UKMA\crates\storage-ports)
+   Compiling retrieval-engine v0.1.0 (F:\memory\UKMA\crates\retrieval-engine)
+   Compiling embedding-engine v0.1.0 (F:\memory\UKMA\crates\embedding-engine)
+   Compiling memory-domain v0.1.0 (F:\memory\UKMA\crates\memory-domain)
+   Compiling code-intelligence v0.1.0 (F:\memory\UKMA\crates\code-intelligence)
+   Compiling ukma-pack v0.1.0 (F:\memory\UKMA\crates\ukma-pack)
+   Compiling ukma-worker v0.1.0 (F:\memory\UKMA\crates\ukma-worker)
+   Compiling ukma-mcp v0.1.0 (F:\memory\UKMA\crates\ukma-mcp)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 59.27s
+     Running tests\skill_surface.rs (target\debug\deps\skill_surface-471db4471f3cc95d.exe)
+
+running 4 tests
+test a_bad_expression_is_reported_as_an_invalid_argument ... ok
+test a_read_only_principal_cannot_register_a_skill_or_compile_a_rule ... ok
+test a_rule_compiles_through_the_gateway ... ok
+test a_skill_can_be_registered_listed_and_its_uri_addressed ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

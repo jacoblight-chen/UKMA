@@ -24,20 +24,20 @@ use crate::deletion::{self, DeletionGuards};
 use crate::domain::{
     AgentScopeGrant, AgentScopeView, AgentStatus, AppendTurn, AppliedProposal,
     BeginReconsolidation, BlockKind, BudgetView, ChangeReceipt, CloseAgentScope, CloseScopeResult,
-    CommitReconsolidation, CommitSession, DeleteSession, DeletionReceipt, DetailLevel,
+    CommitReconsolidation, CommitSession, CompileRule, DeleteSession, DeletionReceipt, DetailLevel,
     EvaluateEviction, EvictionPlan, ExtractionDiff, ExtractionDiffEntry, ExtractionDiffRequest,
     ExtractionReceipt, FoldInput, FoldMemory, FoldedResult, ForgetMemory, GetMemoryBudget,
-    GetMemoryStats, GetSession, ListMemoryQuery, ListSessions, ListWorkingBlocks,
+    GetMemoryStats, GetSession, ListMemoryQuery, ListSessions, ListSkills, ListWorkingBlocks,
     MemoryContextMatch, MemoryContextQuery, MemoryContextResult, MemoryError, MemoryKind,
     MemoryKindCount, MemoryListItem, MemoryListPage, MemoryPatch, MemoryStats,
     MemoryVerificationCount, MemoryView, OpenAgentScope, Page, PageIn, PageInResult, PageOut,
     PageRequest, PagingReceipt, PagingStatus, PrivacyActivate, PrivacyDetectionView, PrivacyEntry,
     PrivacyEntryView, PrivacyGet, PrivacyScan, PrivacyScanResult, PrivacyStateView, PrivacyUpsert,
-    ProcedureState, PutWorkingBlock, Ref, RefreshSummary, RemoveWorkingBlock, Result,
-    RetrieveMemory, ReviewExtraction, ReviewReceipt, SearchMemory, SessionCommit,
-    SessionDeletionReceipt, SessionSummary, SessionView, StoreEpisode, StoreExtraction,
-    SummaryRefreshReceipt, SummaryView, Trust, TurnReceipt, TurnView, UpdateMemory,
-    VerificationState, WorkingState,
+    ProcedureState, PutWorkingBlock, Ref, RefreshSummary, RegisterSkill, RemoveWorkingBlock,
+    Result, RetrieveMemory, ReviewExtraction, ReviewReceipt, RuleView, SearchMemory, SessionCommit,
+    SessionDeletionReceipt, SessionSummary, SessionView, SkillSummary, SkillView, StoreEpisode,
+    StoreExtraction, SummaryRefreshReceipt, SummaryView, Trust, TurnReceipt, TurnView,
+    UpdateMemory, VerificationState, WorkingState,
 };
 use crate::episodic::{self, Episode, SweepAction, SweepDecision};
 use crate::fsrs::{self, FsrsState};
@@ -92,6 +92,10 @@ pub struct MemoryHealth {
     pub quarantined: usize,
     /// Extraction proposals awaiting review.
     pub pending_extractions: usize,
+    /// Registered skill artifacts.
+    pub skills: usize,
+    /// Compiled rules.
+    pub rules: usize,
 }
 /// Archive/list/delete a conversation session (?34.2, ADR-064).
 const SCOPE_SESSION_MANAGE: &str = "memory:session_manage";
@@ -387,6 +391,10 @@ struct ServiceState {
     sessions: BTreeMap<String, crate::session::SessionRecord>,
     /// Extraction proposals (ADR-065).
     extractions: BTreeMap<String, crate::extraction::ExtractionRecord>,
+    /// Skill artifacts (ADR-072), keyed by name.
+    skills: BTreeMap<String, crate::skill::Skill>,
+    /// Compiled rules (ADR-072), keyed by `rule:{name}`.
+    rules: BTreeMap<String, crate::skill::Rule>,
     /// L0/L1 sidecars (ADR-067). Derived artefacts, persisted so a cold read of
     /// `detail: abstract|overview` need not recompute them and the coverage a
     /// caller was shown stays auditable.
@@ -586,6 +594,8 @@ impl MemoryService {
             procedures: state.procedures.len(),
             quarantined: state.quarantines.len(),
             pending_extractions,
+            skills: state.skills.len(),
+            rules: state.rules.len(),
         }
     }
 
@@ -755,6 +765,8 @@ impl MemoryService {
             extractions: map(&state.extractions),
             extraction_requests: map(&state.extraction_requests),
             summaries: map(&state.summaries),
+            skills: map(&state.skills),
+            rules: map(&state.rules),
             privacy: serde_json::to_value(&state.privacy).ok(),
             privacy_enabled: state.privacy_enabled,
         }
@@ -800,6 +812,8 @@ impl MemoryService {
             &mut state.extraction_requests,
         );
         restore(&persisted.summaries, &mut state.summaries);
+        restore(&persisted.skills, &mut state.skills);
+        restore(&persisted.rules, &mut state.rules);
         state.privacy = match &persisted.privacy {
             Some(privacy) => serde_json::from_value(privacy.clone()).unwrap_or_default(),
             None => ukma_privacy::Catalog::default(),
@@ -2480,6 +2494,217 @@ impl MemoryService {
                 session.tenant_id, session.project_id, request.session_id, now
             ),
         })
+    }
+}
+
+impl MemoryService {
+    // -- MAPI-42..44 ---------------------------------------------------------
+
+    /// `memory.skill_register` — store a skill artifact (ADR-072).
+    ///
+    /// Idempotent on `(name, digest)`: identical content returns the version
+    /// already stored with `created: false`, so a plugin that re-registers on every
+    /// start does not inflate the version.
+    pub fn skill_register(
+        &self,
+        ctx: &RequestContext,
+        request: &RegisterSkill,
+    ) -> Result<SkillView> {
+        self.authorizer.require_scope(ctx, SCOPE_PROCEDURE_WRITE)?;
+        let name = request.name.trim();
+        if name.is_empty() {
+            return Err(MemoryError::InvalidArgument {
+                field: "name".to_string(),
+                reason: "must be non-empty".to_string(),
+            });
+        }
+        if name.contains('/') || name.contains(char::is_whitespace) {
+            // The name is a path segment in the artifact URI; a separator here
+            // would make two skills collide or escape their own prefix.
+            return Err(MemoryError::InvalidArgument {
+                field: "name".to_string(),
+                reason: "must not contain `/` or whitespace".to_string(),
+            });
+        }
+        if request.body.trim().is_empty() {
+            return Err(MemoryError::InvalidArgument {
+                field: "body".to_string(),
+                reason: "must be non-empty".to_string(),
+            });
+        }
+        let requested = ItemScope::from_context(ctx);
+        let now = self.now();
+        let mut state = self.lock();
+        let digest = crate::skill::skill_digest(&request.body);
+        let (skill, created) = match state.skills.get(name) {
+            Some(existing)
+                if !existing.would_change(
+                    &request.description,
+                    &request.body,
+                    &request.requires,
+                ) =>
+            {
+                (existing.clone(), false)
+            }
+            Some(existing) => (
+                crate::skill::Skill {
+                    name: name.to_string(),
+                    version: existing.version + 1,
+                    description: request.description.clone(),
+                    body: request.body.clone(),
+                    digest,
+                    requires: request.requires.clone(),
+                    created_at: existing.created_at,
+                    updated_at: now,
+                    deleted: false,
+                },
+                true,
+            ),
+            None => (
+                crate::skill::Skill {
+                    name: name.to_string(),
+                    version: 1,
+                    description: request.description.clone(),
+                    body: request.body.clone(),
+                    digest,
+                    requires: request.requires.clone(),
+                    created_at: now,
+                    updated_at: now,
+                    deleted: false,
+                },
+                true,
+            ),
+        };
+        // A skill is a document with a name: its L0/L1 sidecars are derived from
+        // the description and the body, so progressive disclosure reaches it.
+        let generation = state.generation + 1;
+        state.summaries.insert(
+            format!("skill:{name}"),
+            crate::summary::SummarySidecar::build(
+                format!("skill:{name}"),
+                &skill.description,
+                &[],
+                &skill.body,
+                now,
+                generation,
+            ),
+        );
+        state.skills.insert(name.to_string(), skill.clone());
+        state.sequence += 1;
+        state.generation += 1;
+        Ok(SkillView {
+            name: skill.name.clone(),
+            version: skill.version,
+            description: skill.description.clone(),
+            uri: skill.uri(&requested.tenant_id, &requested.project_id),
+            digest: skill.digest.clone(),
+            requires: skill.requires.clone(),
+            created_at: crate::time::format_rfc3339(skill.created_at),
+            updated_at: crate::time::format_rfc3339(skill.updated_at),
+            created,
+        })
+    }
+
+    /// `memory.skill_list` — every skill in the scope, name-ordered.
+    pub fn skill_list(
+        &self,
+        ctx: &RequestContext,
+        request: &ListSkills,
+    ) -> Result<Page<SkillSummary>> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        let requested = ItemScope::from_context(ctx);
+        let state = self.lock();
+        let items: Vec<SkillSummary> = state
+            .skills
+            .values()
+            .filter(|skill| !skill.deleted)
+            .map(|skill| SkillSummary {
+                name: skill.name.clone(),
+                version: skill.version,
+                description: skill.description.clone(),
+                uri: skill.uri(&requested.tenant_id, &requested.project_id),
+            })
+            .collect();
+        Page::of(items, &request.page)
+    }
+
+    /// `memory.rule_compile` — compile an expression into a recallable rule.
+    ///
+    /// A rule that does not compile is rejected here, which is the only moment a
+    /// human can still fix it: `INVALID_ARGUMENT` names the field or clause.
+    pub fn rule_compile(&self, ctx: &RequestContext, request: &CompileRule) -> Result<RuleView> {
+        self.authorizer.require_scope(ctx, SCOPE_MANAGE)?;
+        let now = self.now();
+        let mut state = self.lock();
+        let mut rule = crate::skill::compile_rule(
+            request.name.trim(),
+            &request.expression,
+            &request.action,
+            now,
+        )?;
+        let (version, created) = match state.rules.get(&rule.rule_id) {
+            Some(existing)
+                if existing.expression == rule.expression && existing.action == rule.action =>
+            {
+                (existing.version, false)
+            }
+            // A new expression supersedes: the version bumps and the compiled
+            // clauses are the new ones, so old behaviour is never silently kept.
+            Some(existing) => (existing.version + 1, true),
+            None => (1, true),
+        };
+        rule.version = version;
+        state.rules.insert(rule.rule_id.clone(), rule.clone());
+        state.sequence += 1;
+        state.generation += 1;
+        Ok(RuleView {
+            rule_id: rule.rule_id,
+            name: rule.name,
+            version: rule.version,
+            expression: rule.expression,
+            clauses: rule.clauses,
+            action: rule.action,
+            created,
+        })
+    }
+
+    /// Rules whose clauses all hold for a record, with their action tokens.
+    ///
+    /// Recall is on demand (ADR-072): a caller asks about a record it already has
+    /// rather than every rule being injected into every prompt.
+    pub fn rules_matching(
+        &self,
+        ctx: &RequestContext,
+        memory: &Ref,
+    ) -> Result<Vec<(String, String)>> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        let state = self.lock();
+        let item = self.item(&state, &memory.id)?;
+        self.require_item_scope(ctx, item)?;
+        let head = item.revisions.head();
+        let subject = crate::skill::RuleSubject {
+            kind: item.kind.as_str(),
+            language: &head_language(item),
+            summary: &head.summary,
+            content: &head.content,
+            id: &item.revisions.id,
+            trust: self
+                .view(item, DetailLevel::Summary, u32::MAX, false)?
+                .trust,
+        };
+        let mut matches: Vec<(String, String)> = state
+            .rules
+            .values()
+            .filter(|rule| crate::skill::rule_matches(rule, &subject))
+            .map(|rule| (rule.rule_id.clone(), rule.action.clone()))
+            .collect();
+        matches.sort();
+        Ok(matches)
+    }
+
+    /// Every compiled rule, for a listing surface.
+    pub fn rules(&self) -> Vec<crate::skill::Rule> {
+        self.lock().rules.values().cloned().collect()
     }
 }
 

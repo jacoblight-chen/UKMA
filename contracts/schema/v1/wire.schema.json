@@ -1236,6 +1236,30 @@
       ],
       "type": "object"
     },
+    "CompileRule": {
+      "additionalProperties": false,
+      "description": "`memory.rule_compile` request (MAPI-44).",
+      "properties": {
+        "action": {
+          "description": "Action token the caller interprets.",
+          "type": "string"
+        },
+        "expression": {
+          "description": "Expression: `field op literal` clauses joined by `&&`.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Unique name inside the scope.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "expression",
+        "name"
+      ],
+      "type": "object"
+    },
     "Completeness": {
       "description": "Completeness marker shared by the analysis responses.",
       "oneOf": [
@@ -4925,6 +4949,24 @@
       ],
       "type": "object"
     },
+    "ListSkills": {
+      "additionalProperties": false,
+      "description": "`memory.skill_list` request (MAPI-43).",
+      "properties": {
+        "page": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/MemoryPageRequest"
+            }
+          ],
+          "description": "Page request."
+        }
+      },
+      "required": [
+        "page"
+      ],
+      "type": "object"
+    },
     "ListWorkingBlocks": {
       "description": "`memory.list_working_blocks` (MAPI-04).",
       "properties": {
@@ -6405,6 +6447,29 @@
       ],
       "type": "object"
     },
+    "Page_for_SkillSummary": {
+      "description": "One page of results.",
+      "properties": {
+        "items": {
+          "description": "Items.",
+          "items": {
+            "$ref": "#/$defs/SkillSummary"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "description": "Cursor for the next page.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
     "Page_for_TraceLink": {
       "description": "One page of results.",
       "properties": {
@@ -7691,6 +7756,38 @@
       ],
       "type": "object"
     },
+    "RegisterSkill": {
+      "additionalProperties": false,
+      "description": "`memory.skill_register` request (MAPI-42).\n\nRegistration is idempotent on `(name, digest)`: identical content returns the version already stored, and only new content bumps one (ADR-072).",
+      "properties": {
+        "body": {
+          "description": "`SKILL.md` content.",
+          "type": "string"
+        },
+        "description": {
+          "description": "One-line description.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Unique name inside the scope.",
+          "type": "string"
+        },
+        "requires": {
+          "default": [],
+          "description": "Capability tokens the skill needs.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "body",
+        "description",
+        "name"
+      ],
+      "type": "object"
+    },
     "RelatedTest": {
       "description": "One test that exercises a symbol.",
       "properties": {
@@ -8236,6 +8333,173 @@
       ],
       "type": "object"
     },
+    "RuleClause": {
+      "additionalProperties": false,
+      "description": "One clause: `field op literal`.",
+      "properties": {
+        "field": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/RuleField"
+            }
+          ],
+          "description": "Field read."
+        },
+        "op": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/RuleOp"
+            }
+          ],
+          "description": "Comparison."
+        },
+        "value": {
+          "description": "Literal compared against.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "op",
+        "value"
+      ],
+      "type": "object"
+    },
+    "RuleField": {
+      "description": "A field a rule clause can read.",
+      "oneOf": [
+        {
+          "description": "Memory kind token.",
+          "enum": [
+            "kind"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "BCP-47 language.",
+          "enum": [
+            "language"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Summary text.",
+          "enum": [
+            "summary"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Body text.",
+          "enum": [
+            "content"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Record id.",
+          "enum": [
+            "id"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Ranking trust.",
+          "enum": [
+            "trust"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "RuleOp": {
+      "description": "An operator a rule clause can use.",
+      "oneOf": [
+        {
+          "description": "Equal.",
+          "enum": [
+            "eq"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Not equal.",
+          "enum": [
+            "ne"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "At least (numeric or lexicographic).",
+          "enum": [
+            "gte"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "At most.",
+          "enum": [
+            "lte"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Case-insensitive substring.",
+          "enum": [
+            "contains"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "RuleView": {
+      "description": "A compiled rule, as the wire sees it.",
+      "properties": {
+        "action": {
+          "description": "Action token.",
+          "type": "string"
+        },
+        "clauses": {
+          "description": "Clauses, all of which must hold.",
+          "items": {
+            "$ref": "#/$defs/RuleClause"
+          },
+          "type": "array"
+        },
+        "created": {
+          "description": "Whether this call produced a new version.",
+          "type": "boolean"
+        },
+        "expression": {
+          "description": "The expression, kept so a reviewer can read what was compiled.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Name.",
+          "type": "string"
+        },
+        "rule_id": {
+          "description": "Stable id (`rule:{name}`).",
+          "type": "string"
+        },
+        "version": {
+          "description": "Version, bumped when the expression changes.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "action",
+        "clauses",
+        "created",
+        "expression",
+        "name",
+        "rule_id",
+        "version"
+      ],
+      "type": "object"
+    },
     "ScopeRef": {
       "description": "Tenant/project scope, kept local so the crate has no wire dependency.",
       "properties": {
@@ -8659,6 +8923,94 @@
         "page",
         "repository_id",
         "revision"
+      ],
+      "type": "object"
+    },
+    "SkillSummary": {
+      "description": "One row of a skill listing.",
+      "properties": {
+        "description": {
+          "description": "One-line description.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Name.",
+          "type": "string"
+        },
+        "uri": {
+          "description": "`ukma://` address of the artifact.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Version.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "description",
+        "name",
+        "uri",
+        "version"
+      ],
+      "type": "object"
+    },
+    "SkillView": {
+      "description": "One stored skill, as the wire sees it.",
+      "properties": {
+        "created": {
+          "description": "Whether this call created a new version.",
+          "type": "boolean"
+        },
+        "created_at": {
+          "description": "First registration (RFC 3339).",
+          "type": "string"
+        },
+        "description": {
+          "description": "One-line description.",
+          "type": "string"
+        },
+        "digest": {
+          "description": "SHA-256 of the body.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Name.",
+          "type": "string"
+        },
+        "requires": {
+          "description": "Capability tokens.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "updated_at": {
+          "description": "Last content change (RFC 3339).",
+          "type": "string"
+        },
+        "uri": {
+          "description": "`ukma://` address of the artifact.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Version.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "created",
+        "created_at",
+        "description",
+        "digest",
+        "name",
+        "requires",
+        "updated_at",
+        "uri",
+        "version"
       ],
       "type": "object"
     },
@@ -10437,6 +10789,10 @@
       "request": "ReviewProcedure",
       "response": "ProcedureView"
     },
+    "memory.rule_compile": {
+      "request": "CompileRule",
+      "response": "RuleView"
+    },
     "memory.search": {
       "request": "SearchMemory",
       "response": "Page_for_MemoryView"
@@ -10460,6 +10816,14 @@
     "memory.session_list": {
       "request": "ListSessions",
       "response": "Page_for_SessionSummary"
+    },
+    "memory.skill_list": {
+      "request": "ListSkills",
+      "response": "Page_for_SkillSummary"
+    },
+    "memory.skill_register": {
+      "request": "RegisterSkill",
+      "response": "SkillView"
     },
     "memory.stats": {
       "request": "GetMemoryStats",

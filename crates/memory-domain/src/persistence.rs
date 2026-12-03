@@ -90,6 +90,14 @@ impl MemoryPersistence {
     fn summary_key(id: &str) -> String {
         format!("{KEY_PREFIX}summary/{id}")
     }
+
+    fn skill_key(id: &str) -> String {
+        format!("{KEY_PREFIX}skill/{id}")
+    }
+
+    fn rule_key(id: &str) -> String {
+        format!("{KEY_PREFIX}rule/{id}")
+    }
     fn privacy_key() -> String {
         format!("{KEY_PREFIX}privacy")
     }
@@ -106,70 +114,49 @@ impl MemoryPersistence {
     // -- save -----------------------------------------------------------------
 
     /// Persist the entire service state. Returns the number of entries written.
-    #[allow(clippy::too_many_arguments)]
     pub fn save(
         &self,
         port: &dyn MetadataPort,
-        items: &BTreeMap<String, Value>,
-        facts: &BTreeMap<String, Value>,
-        procedures: &BTreeMap<String, Value>,
-        blocks: &BTreeMap<String, Value>,
-        evicted: &BTreeMap<String, Value>,
-        pages: &BTreeMap<String, Value>,
-        scope_records: &BTreeMap<String, Value>,
-        turns: &BTreeMap<String, Value>,
-        quarantines: &BTreeMap<String, Value>,
-        pipelines: &BTreeMap<String, Value>,
-        idempotency: &BTreeMap<String, Value>,
-        trace_links: &BTreeMap<String, Value>,
-        stale_traces: &BTreeSet<String>,
-        sequence: u64,
-        generation: u64,
-        sessions: &BTreeMap<String, Value>,
-        extractions: &BTreeMap<String, Value>,
-        extraction_requests: &BTreeMap<String, Value>,
-        summaries: &BTreeMap<String, Value>,
-        privacy: Option<&Value>,
-        privacy_enabled: bool,
+        state: &PersistedState,
     ) -> storage_ports::PortResult<usize> {
         let mut count = 0usize;
 
-        for (id, value) in items {
+        for (id, value) in &state.items {
             let key = Self::item_key(id);
             let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
             count += 1;
         }
-        for (id, value) in facts {
+        for (id, value) in &state.facts {
             let key = Self::fact_key(id);
             let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
             count += 1;
         }
-        for (id, value) in procedures {
+        for (id, value) in &state.procedures {
             let key = Self::procedure_key(id);
             let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
             count += 1;
         }
-        for (id, value) in blocks {
+        for (id, value) in &state.blocks {
             let key = Self::block_key(id);
             let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
             count += 1;
         }
-        for (id, value) in evicted {
+        for (id, value) in &state.evicted {
             let key = Self::evicted_block_key(id);
             let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
             count += 1;
         }
-        for (id, value) in pages {
+        for (id, value) in &state.pages {
             let key = Self::page_key(id);
             let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
             count += 1;
         }
-        for (id, value) in scope_records {
+        for (id, value) in &state.scope_records {
             let key = Self::scope_record_key(id);
             let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
             count += 1;
         }
-        for (key, value) in turns {
+        for (key, value) in &state.turns {
             let full_key = Self::turn_key(
                 key.split('\0').next().unwrap_or(""),
                 key.split('\0').nth(1).unwrap_or(""),
@@ -177,64 +164,74 @@ impl MemoryPersistence {
             let _ = port.put_cas(&self.scope, &full_key, value.clone(), None)?;
             count += 1;
         }
-        for (id, value) in quarantines {
+        for (id, value) in &state.quarantines {
             let key = Self::quarantine_key(id);
             let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
             count += 1;
         }
-        for (id, value) in pipelines {
+        for (id, value) in &state.pipelines {
             let key = Self::pipeline_key(id);
             let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
             count += 1;
         }
-        for (key, value) in idempotency {
+        for (key, value) in &state.idempotency {
             let full_key = Self::idempotency_key(key);
             let _ = port.put_cas(&self.scope, &full_key, value.clone(), None)?;
             count += 1;
         }
-        for (id, value) in trace_links {
+        for (id, value) in &state.trace_links {
             let key = Self::trace_link_key(id);
             let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
             count += 1;
         }
-        for trace_id in stale_traces {
+        for trace_id in &state.stale_traces {
             let key = Self::stale_trace_key(trace_id);
             let _ = port.put_cas(&self.scope, &key, Value::Bool(true), None)?;
             count += 1;
         }
 
-        for (id, value) in sessions {
+        for (id, value) in &state.sessions {
             let key = Self::session_key(id);
             let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
             count += 1;
         }
-        for (id, value) in extractions {
+        for (id, value) in &state.extractions {
             let key = Self::extraction_key(id);
             let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
             count += 1;
         }
-        for (id, value) in extraction_requests {
+        for (id, value) in &state.extraction_requests {
             let key = Self::extraction_request_key(id);
             let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
             count += 1;
         }
-        for (id, value) in summaries {
+        for (id, value) in &state.summaries {
             let key = Self::summary_key(id);
             let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
             count += 1;
         }
-        if let Some(value) = privacy {
+        for (id, value) in &state.skills {
+            let key = Self::skill_key(id);
+            let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
+            count += 1;
+        }
+        for (id, value) in &state.rules {
+            let key = Self::rule_key(id);
+            let _ = port.put_cas(&self.scope, &key, value.clone(), None)?;
+            count += 1;
+        }
+        if let Some(value) = state.privacy.as_ref() {
             let _ = port.put_cas(&self.scope, &Self::privacy_key(), value.clone(), None)?;
             count += 1;
         }
         // The activation flag is only written once masking has been used: a
         // deployment that never touches the privacy surface should not gain a
         // key it does not need.
-        if privacy_enabled || privacy.is_some() {
+        if state.privacy_enabled || state.privacy.is_some() {
             let _ = port.put_cas(
                 &self.scope,
                 &Self::privacy_enabled_key(),
-                Value::Bool(privacy_enabled),
+                Value::Bool(state.privacy_enabled),
                 None,
             )?;
             count += 1;
@@ -244,7 +241,7 @@ impl MemoryPersistence {
         let seq_entry = port.put_cas(
             &self.scope,
             &Self::sequence_key(),
-            Value::from(sequence),
+            Value::from(state.sequence),
             None,
         )?;
         let _ = seq_entry;
@@ -252,7 +249,7 @@ impl MemoryPersistence {
         let gen_entry = port.put_cas(
             &self.scope,
             &Self::generation_key(),
-            Value::from(generation),
+            Value::from(state.generation),
             None,
         )?;
         let _ = gen_entry;
@@ -313,6 +310,8 @@ impl MemoryPersistence {
         let mut extractions = BTreeMap::new();
         let mut extraction_requests = BTreeMap::new();
         let mut summaries = BTreeMap::new();
+        let mut skills = BTreeMap::new();
+        let mut rules = BTreeMap::new();
 
         let mut cursor: Option<String> = None;
         loop {
@@ -373,6 +372,12 @@ impl MemoryPersistence {
                         Some(("summary", id)) => {
                             summaries.insert(id.to_string(), value.clone());
                         }
+                        Some(("skill", id)) => {
+                            skills.insert(id.to_string(), value.clone());
+                        }
+                        Some(("rule", id)) => {
+                            rules.insert(id.to_string(), value.clone());
+                        }
                         _ => {}
                     }
                 }
@@ -403,6 +408,8 @@ impl MemoryPersistence {
             extractions,
             extraction_requests,
             summaries,
+            skills,
+            rules,
             privacy,
             privacy_enabled,
         }))
@@ -457,6 +464,10 @@ pub struct PersistedState {
     pub summaries: BTreeMap<String, Value>,
     /// Privacy catalog (ADR-069), stored whole: it is small and versioned.
     pub privacy: Option<Value>,
+    /// Skill artifacts (ADR-072).
+    pub skills: BTreeMap<String, Value>,
+    /// Compiled rules (ADR-072).
+    pub rules: BTreeMap<String, Value>,
     /// Whether masking is on.
     pub privacy_enabled: bool,
 }
@@ -490,30 +501,7 @@ impl MetadataBackend {
 
 impl PersistenceBackend for MetadataBackend {
     fn save(&self, state: &PersistedState) -> storage_ports::PortResult<usize> {
-        self.persistence.save(
-            self.port.as_ref(),
-            &state.items,
-            &state.facts,
-            &state.procedures,
-            &state.blocks,
-            &state.evicted,
-            &state.pages,
-            &state.scope_records,
-            &state.turns,
-            &state.quarantines,
-            &state.pipelines,
-            &state.idempotency,
-            &state.trace_links,
-            &state.stale_traces,
-            state.sequence,
-            state.generation,
-            &state.sessions,
-            &state.extractions,
-            &state.extraction_requests,
-            &state.summaries,
-            state.privacy.as_ref(),
-            state.privacy_enabled,
-        )
+        self.persistence.save(self.port.as_ref(), state)
     }
 
     fn load(&self) -> storage_ports::PortResult<Option<PersistedState>> {
@@ -591,15 +579,13 @@ mod tests {
             ("item-1".to_string(), Value::String("hello".into())),
             ("item-2".to_string(), Value::Number(42.into())),
         ]);
-        let empty = BTreeMap::<String, Value>::new();
-        let empty_set = BTreeSet::new();
-        let count = persistence
-            .save(
-                &port, &items, &empty, &empty, &empty, &empty, &empty, &empty, &empty, &empty,
-                &empty, &empty, &empty, &empty_set, 5, 3, &empty, &empty, &empty, &empty, None,
-                false,
-            )
-            .unwrap();
+        let state = PersistedState {
+            items,
+            sequence: 5,
+            generation: 3,
+            ..PersistedState::default()
+        };
+        let count = persistence.save(&port, &state).unwrap();
         assert_eq!(count, 4); // 2 items + sequence + generation
 
         // Load.

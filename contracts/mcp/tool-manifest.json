@@ -3777,6 +3777,85 @@
       ]
     },
     {
+      "name": "ukma_memory_skill_register_v1",
+      "description": "memory.skill_register (api v1)",
+      "operation_id": "memory.skill_register",
+      "operation_uri": "ukma.memory.skill_register.v1",
+      "input_schema": "contracts/mcp/tools/ukma_memory_skill_register_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/memory.skill_register.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/memory.skill_register.response.schema.json",
+      "required_scopes": [
+        "memory:procedure_write"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT",
+        "CROSS_SCOPE_DENIED"
+      ]
+    },
+    {
+      "name": "ukma_memory_skill_list_v1",
+      "description": "memory.skill_list (api v1)",
+      "operation_id": "memory.skill_list",
+      "operation_uri": "ukma.memory.skill_list.v1",
+      "input_schema": "contracts/mcp/tools/ukma_memory_skill_list_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/memory.skill_list.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/memory.skill_list.response.schema.json",
+      "required_scopes": [
+        "memory:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT"
+      ]
+    },
+    {
+      "name": "ukma_memory_rule_compile_v1",
+      "description": "memory.rule_compile (api v1)",
+      "operation_id": "memory.rule_compile",
+      "operation_uri": "ukma.memory.rule_compile.v1",
+      "input_schema": "contracts/mcp/tools/ukma_memory_rule_compile_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/memory.rule_compile.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/memory.rule_compile.response.schema.json",
+      "required_scopes": [
+        "memory:manage"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT"
+      ]
+    },
+    {
       "name": "ukma_system_namespace_ls_v1",
       "description": "system.namespace_ls (api v1)",
       "operation_id": "system.namespace_ls",

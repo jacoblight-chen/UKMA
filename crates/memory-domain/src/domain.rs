@@ -770,6 +770,105 @@ pub struct SummaryRefreshReceipt {
     pub skipped: u32,
 }
 
+/// `memory.skill_register` request (MAPI-42).
+///
+/// Registration is idempotent on `(name, digest)`: identical content returns the
+/// version already stored, and only new content bumps one (ADR-072).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegisterSkill {
+    /// Unique name inside the scope.
+    pub name: String,
+    /// One-line description.
+    pub description: String,
+    /// `SKILL.md` content.
+    pub body: String,
+    /// Capability tokens the skill needs.
+    #[serde(default)]
+    pub requires: Vec<String>,
+}
+
+/// One stored skill, as the wire sees it.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillView {
+    /// Name.
+    pub name: String,
+    /// Version.
+    pub version: u64,
+    /// One-line description.
+    pub description: String,
+    /// `ukma://` address of the artifact.
+    pub uri: String,
+    /// SHA-256 of the body.
+    pub digest: String,
+    /// Capability tokens.
+    pub requires: Vec<String>,
+    /// First registration (RFC 3339).
+    pub created_at: String,
+    /// Last content change (RFC 3339).
+    pub updated_at: String,
+    /// Whether this call created a new version.
+    pub created: bool,
+}
+
+/// `memory.skill_list` request (MAPI-43).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListSkills {
+    /// Page request.
+    pub page: PageRequest,
+}
+
+/// One row of a skill listing.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillSummary {
+    /// Name.
+    pub name: String,
+    /// Version.
+    pub version: u64,
+    /// One-line description.
+    pub description: String,
+    /// `ukma://` address of the artifact.
+    pub uri: String,
+}
+
+/// `memory.rule_compile` request (MAPI-44).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompileRule {
+    /// Unique name inside the scope.
+    pub name: String,
+    /// Expression: `field op literal` clauses joined by `&&`.
+    pub expression: String,
+    /// Action token the caller interprets.
+    pub action: String,
+}
+
+/// A compiled rule, as the wire sees it.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RuleView {
+    /// Stable id (`rule:{name}`).
+    pub rule_id: String,
+    /// Name.
+    pub name: String,
+    /// Version, bumped when the expression changes.
+    pub version: u64,
+    /// The expression, kept so a reviewer can read what was compiled.
+    pub expression: String,
+    /// Clauses, all of which must hold.
+    pub clauses: Vec<crate::skill::RuleClause>,
+    /// Action token.
+    pub action: String,
+    /// Whether this call produced a new version.
+    pub created: bool,
+}
+
 /// `memory.extract` request (MAPI-34).
 ///
 /// Records what an extractor *proposed*. Recording never edits memory: the

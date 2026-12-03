@@ -1,0 +1,29 @@
+﻿cargo :    Compiling ukma-contracts v0.1.0 (F:\memory\UKMA\crates\ukma-contracts)
+位於 線路:2 字元:112
++ ... 14 | Out-Null; cargo test -p memory-domain --test skills 2>&1 | Out-F ...
++                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling uk...ukma-contracts):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   Compiling graph-engine v0.1.0 (F:\memory\UKMA\crates\graph-engine)
+   Compiling storage-ports v0.1.0 (F:\memory\UKMA\crates\storage-ports)
+   Compiling retrieval-engine v0.1.0 (F:\memory\UKMA\crates\retrieval-engine)
+   Compiling embedding-engine v0.1.0 (F:\memory\UKMA\crates\embedding-engine)
+   Compiling memory-domain v0.1.0 (F:\memory\UKMA\crates\memory-domain)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 24.37s
+     Running tests\skills.rs (target\debug\deps\skills-128660519b6f12ad.exe)
+
+running 10 tests
+test mc_skill_05_a_read_only_principal_cannot_write_skills_or_rules ... ok
+test mc_skill_04_a_malformed_name_is_refused ... ok
+test mc_skill_07_a_rule_that_does_not_compile_is_refused_with_the_field ... ok
+test mc_skill_08_recompiling_an_unchanged_rule_keeps_its_version ... ok
+test mc_skill_01_registering_identical_content_does_not_bump_the_version ... ok
+test mc_skill_02_changing_the_body_bumps_the_version_and_the_digest ... ok
+test mc_skill_03_listing_returns_registered_skills_in_name_order ... ok
+test mc_skill_06b_a_rule_fires_on_a_record_that_matches_every_clause ... ok
+test mc_skill_06_a_rule_compiles_into_clauses_and_recalls_by_them ... ok
+test mc_skill_09_skills_and_rules_survive_a_persistence_round_trip ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

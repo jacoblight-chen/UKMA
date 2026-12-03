@@ -1,0 +1,29 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "rule_id": "rule:stale-decision",
+    "name": "stale-decision",
+    "version": 1,
+    "expression": "kind == decision && trust <= 0.4",
+    "clauses": [
+      {
+        "field": "kind",
+        "op": "eq",
+        "value": "decision"
+      },
+      {
+        "field": "trust",
+        "op": "lte",
+        "value": "0.4"
+      }
+    ],
+    "action": "flag_for_review",
+    "created": true
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

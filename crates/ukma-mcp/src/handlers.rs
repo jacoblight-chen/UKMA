@@ -1109,13 +1109,14 @@ fn register_memory(
 ) -> Result<(), String> {
     use memory_domain::domain::{
         AppendTurn, BeginReconsolidation, CloseAgentScope, CommitReconsolidation, CommitSession,
-        Consolidate, DeleteSession, EvaluateEviction, ExtractionDiffRequest, FindConflicts,
-        FoldMemory, ForgetMemory, GetMemoryBudget, GetMemoryJob, GetMemoryStats, GetSession,
-        ListMemoryQuery, ListSessions, ListWorkingBlocks, MemoryContextQuery, OpenAgentScope,
-        PageIn, PageOut, PrivacyActivate, PrivacyGet, PrivacyScan, PrivacyUpsert, ProposeFact,
-        PutWorkingBlock, RecordProcedureOutcome, RefreshSummary, RegisterProcedure,
-        RemoveWorkingBlock, RetrieveMemory, ReviewExtraction, ReviewProcedure, SearchMemory,
-        StoreEpisode, StoreExtraction, UpdateMemory, VerifyFact,
+        CompileRule, Consolidate, DeleteSession, EvaluateEviction, ExtractionDiffRequest,
+        FindConflicts, FoldMemory, ForgetMemory, GetMemoryBudget, GetMemoryJob, GetMemoryStats,
+        GetSession, ListMemoryQuery, ListSessions, ListSkills, ListWorkingBlocks,
+        MemoryContextQuery, OpenAgentScope, PageIn, PageOut, PrivacyActivate, PrivacyGet,
+        PrivacyScan, PrivacyUpsert, ProposeFact, PutWorkingBlock, RecordProcedureOutcome,
+        RefreshSummary, RegisterProcedure, RegisterSkill, RemoveWorkingBlock, RetrieveMemory,
+        ReviewExtraction, ReviewProcedure, SearchMemory, StoreEpisode, StoreExtraction,
+        UpdateMemory, VerifyFact,
     };
 
     bind!(
@@ -1407,6 +1408,27 @@ fn register_memory(
         service,
         privacy_scan,
         PrivacyScan
+    );
+    bind!(
+        gateway,
+        "memory.skill_register",
+        service,
+        skill_register,
+        RegisterSkill
+    );
+    bind!(
+        gateway,
+        "memory.skill_list",
+        service,
+        skill_list,
+        ListSkills
+    );
+    bind!(
+        gateway,
+        "memory.rule_compile",
+        service,
+        rule_compile,
+        CompileRule
     );
     bind!(
         gateway,

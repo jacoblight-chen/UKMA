@@ -1,0 +1,209 @@
+# M9-S14 ledger — skill and rule artifacts (M9-S14)
+slice_id: M9-S14
+plan_version: plan-9.0
+base_commit: 2556db7
+adr: [ADR-072]
+status: implemented
+estimate_pd: 9
+
+scope: >
+  A memory system that can only store records cannot carry a procedure. Phase 9
+  already had procedure candidates and outcome tracking, but nothing that could
+  hold a `SKILL.md` — the unit an agent runtime actually loads — and nothing that
+  turned a natural-language policy ("flag stale decisions for review") into
+  something recallable. This slice adds both: skills as indexed artifacts with a
+  stable `ukma://` address, and rules as compiled predicates with a closed,
+  testable grammar. The design constraint is stated in the types: a rule that does
+  not compile is refused at compile time, never at recall time.
+
+changes:
+  - kind: add
+    path: crates/memory-domain/src/skill.rs
+    rationale: >
+      `Skill` (name, version, description, body, digest, requires, timestamps,
+      tombstone) with `skill_digest` over the body, `Skill::would_change` (which
+      also returns true for a tombstone, so a deleted skill comes back as a new
+      version rather than silently), and `Skill::uri` producing
+      `ukma://{tenant}/{project}/skills/{name}/SKILL.md`. `RuleField`
+      (kind/language/summary/content/id/trust), `RuleOp`
+      (eq/ne/gte/lte/contains), `RuleClause`, `Rule`, `Rule::id_of(name)`,
+      `RuleSubject`, and `compile_rule` with a `parse_expression` /
+      `parse_clause` / `unquote` grammar of `field op literal` clauses joined by
+      `&&`. `rule_matches` and `describe_rule` make a compiled rule both
+      evaluable and readable.
+  - kind: add
+    path: crates/memory-domain/src/domain.rs
+    rationale: >
+      Wire types `RegisterSkill` / `SkillView`, `ListSkills` / `SkillSummary`,
+      `CompileRule` / `RuleView`. They are separate from the internal `Skill` and
+      `Rule` because the wire carries `uri` and `created` (which the store derives
+      per request) and must not carry `deleted` or the raw `compiled_at` epoch.
+  - kind: modify
+    path: crates/memory-domain/src/service.rs
+    rationale: >
+      `skill_register` (SCOPE_PROCEDURE_WRITE) is idempotent on `(name, digest)`:
+      identical content returns the stored version with `created: false`, new
+      content bumps one, and the name is validated as a single path segment so two
+      skills cannot collide on one URI. It also writes an L0/L1 sidecar keyed
+      `skill:{name}`, so progressive disclosure reaches a skill without a second
+      disclosure path. `skill_list` (SCOPE_READ) pages name-ordered and excludes
+      tombstones. `rule_compile` (SCOPE_MANAGE) compiles or fails with
+      `INVALID_ARGUMENT{field: "expression"}`, and keeps the version when the
+      expression and action are unchanged. `rules_matching` evaluates every stored
+      rule against one record the caller already holds — recall is on demand, not
+      an injection into every prompt.
+  - kind: modify
+    path: crates/memory-domain/src/persistence.rs
+    rationale: >
+      `PersistedState` gains `skills` and `rules`; `save`/`load` gain the two key
+      families (`{prefix}skill/{name}`, `{prefix}rule/{id}`). While doing this the
+      24-argument positional `save(...)` was collapsed into
+      `save(port, &PersistedState)` — the positional form had already been edited
+      wrong once during this slice, and a struct field cannot drift out of order.
+  - kind: modify
+    path: crates/memory-domain/src/service.rs (state mapping, health)
+    rationale: >
+      `state_to_persisted` / `persisted_to_state` map the two new groups, so a pack
+      round-trip and a cutover rollback carry them (the replace-not-merge semantics
+      from S09 apply unchanged). `MemoryHealth` reports `skills` and `rules`, so the
+      counts are observable through `system.metrics` without a new operation.
+  - kind: modify
+    path: crates/ukma-pack/src/state.rs
+    rationale: >
+      `CANONICAL_GROUPS` 20 → 22 with `skills` and `rules`, plus the two
+      `group`/`group_mut` arms. A pack exported before this slice still imports:
+      the groups are absent rather than malformed, and absent means empty.
+  - kind: modify
+    path: contracts/api/operation-registry.yaml
+    rationale: >
+      `memory.skill_register` (MAPI-42, `memory:procedure_write`, `create`,
+      `immutable_snapshot`, publishes the already-registered
+      `memory.procedure.candidate`), `memory.skill_list` (MAPI-43, `memory:read`,
+      `read_only`), `memory.rule_compile` (MAPI-44, `memory:manage`, `create`,
+      `not_applicable`). Counts: memory 41 → 44, total 155 → 158.
+  - kind: add
+    path: contracts/schema/v1/memory.{skill_register,skill_list,rule_compile}.{request,response}.schema.json
+    rationale: >
+      Six operation schemas over the four new `wire.schema.json` defs plus
+      `Page_for_SkillSummary`, following the existing envelope shape.
+  - kind: add
+    path: contracts/fixtures/v1/memory.{skill_register,skill_list,rule_compile}/
+    rationale: >
+      Per operation: one valid request, one valid response, and four negative
+      fixtures (additional property, wrong `operation`, missing `input`, `ok`
+      status without `data`).
+  - kind: modify
+    path: tools/wire-schema/src/main.rs
+    rationale: >
+      Six wire-table rows, so the published payload schemas are generated from the
+      types the gateway actually decodes (ADR-058) rather than hand-written.
+  - kind: modify
+    path: crates/ukma-mcp/src/handlers.rs
+    rationale: >
+      `bind!` for the three operations — `RegisterSkill`, `ListSkills`,
+      `CompileRule` decode straight into the domain methods, so there is no
+      hand-written handler to fall out of sync.
+  - kind: modify
+    path: crates/ukma-contract-check/src/main.rs, crates/ukma-mcp/src/manifest.rs
+    rationale: >
+      Count constants: memory 41 → 44, domain operations 133 → 136.
+
+invariants:
+  idempotent_registration: >
+    Re-registering identical content returns the stored version with
+    `created: false` and an unchanged digest, so a plugin that registers on every
+    start does not inflate history (MC-SKILL-01, and through the gateway in
+    `a_skill_can_be_registered_listed_and_its_uri_addressed`).
+  version_is_content: >
+    Only a changed description, body or `requires` bumps the version, and
+    `created_at` stays the registration instant while `updated_at` moves
+    (MC-SKILL-02).
+  name_is_a_path_segment: >
+    A name containing `/` or whitespace is refused with
+    `INVALID_ARGUMENT{field: "name"}`, so `ukma://…/skills/{name}/SKILL.md` cannot
+    address two skills (MC-SKILL-04).
+  rules_compile_or_fail: >
+    `compile_rule` rejects an unknown field, a missing operator or an unbalanced
+    expression, and the error names `expression`; recall never sees an
+    uncompilable rule (MC-SKILL-07).
+  rule_version_follows_the_expression: >
+    Recompiling an unchanged rule keeps its version; changing the expression bumps
+    it, so an older behaviour is never silently retained (MC-SKILL-08).
+  scopes_are_separate: >
+    `memory.skill_register` needs `memory:procedure_write` and `memory.rule_compile`
+    needs `memory:manage`; a `memory:read` principal is refused both, at the domain
+    (MC-SKILL-05) and at the gateway (`FORBIDDEN`).
+  survives_a_round_trip: >
+    A snapshot taken after registering a skill and compiling a rule restores both
+    (MC-SKILL-09), which is the property pack export and cutover depend on.
+
+tests:
+  positive:
+    - MC-SKILL-01 # identical content does not bump the version
+    - MC-SKILL-02 # changing the body bumps version and digest, keeps created_at
+    - MC-SKILL-03 # listing is name-ordered and reports versions
+    - MC-SKILL-06 # a rule compiles into clauses and does not fire on a non-match
+    - MC-SKILL-06b # a rule fires on a record that satisfies every clause
+    - MC-SKILL-08 # recompiling an unchanged rule keeps its version
+    - MC-SKILL-09 # skills and rules survive a snapshot/apply round trip
+  negative:
+    - MC-SKILL-04 # a name containing `/` is refused with INVALID_ARGUMENT{name}
+    - MC-SKILL-05 # a read-only principal cannot register a skill or compile a rule
+    - MC-SKILL-07 # an uncompilable expression is refused with field `expression`
+  surface:
+    - the three operations through the gateway (`crates/ukma-mcp/tests/skill_surface.rs`):
+      register → list → re-register idempotency, rule compile, INVALID_ARGUMENT on a
+      bad expression, FORBIDDEN for a read-only principal
+  configuration:
+    - `ukma-contract-check` FIXTURES validates all 18 new fixtures against the
+      generated operation schemas
+  version:
+    - MC-CONTRACT-12 # registry 158 / contract-check 11703 passed, 0 failed
+
+gates:
+  fmt: pass
+  clippy: pass
+  wire_schema_check: pass
+  contract_check: "11703 passed / 0 failed"
+  workspace_tests: "147 targets, 1549 passed, 2 known pre-existing failures (release_evidence SBOM signature)"
+  skill_tests: "10 domain + 4 gateway, 0 failed"
+
+remaining:
+  - id: M9-S14-T1
+    task: "ArtifactStore-backed skill bodies"
+    detail: >
+      The body is stored inline in the metadata document. That is correct for a
+      `SKILL.md` of a few kilobytes and wrong for a body with attachments; the
+      registry already names `ArtifactStore` for this operation, so the move is a
+      port injection rather than a contract change.
+  - id: M9-S14-T2
+    task: "Skill body search"
+    detail: >
+      A skill gets an L0/L1 sidecar and a URI, but its body is not a document in
+      the retrieval index, so `memory.search` cannot return a skill by its content.
+      Indexing it needs a decision about whether a skill competes with a memory for
+      a result slot, which is S16's context-compilation question.
+  - id: M9-S14-T3
+    task: "Rules referencing a skill"
+    detail: >
+      `RuleView.action` is a free token and a procedure may carry `skill_ref`, but a
+      rule cannot yet say "when this matches, activate that skill". The link is a
+      schema field away; leaving it out keeps this slice's grammar closed.
+  - id: M9-S14-T4
+    task: "Rule evaluation over a result set"
+    detail: >
+      `rules_matching` evaluates one record the caller already has. Evaluating every
+      rule over every search result would need an index over clauses (a rule's field
+      is a closed set, so this is a small filter table) and belongs with S16 rather
+      than here.
+
+evidence:
+  - docs/memory-completeness/evidence/s14/skill-domain-tests.txt
+  - docs/memory-completeness/evidence/s14/skill-gateway-tests.txt
+  - docs/memory-completeness/evidence/s14/contract-check.txt
+  - docs/memory-completeness/evidence/s14/wire-schema-check.txt
+  - docs/memory-completeness/evidence/s14/workspace-tests.txt
+
+review:
+  owner: ""
+  status: pending

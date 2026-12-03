@@ -1,0 +1,302 @@
+//! M9-S14: skill artifacts and compiled rules (ADR-072).
+//!
+//! The properties that matter:
+//! - a skill is a document, so re-registering identical content is a no-op and
+//!   only new content bumps a version;
+//! - a rule that does not compile is rejected at compile time, never at recall
+//!   time, and a rule that does compile recalls by its own clauses;
+//! - writing a skill or a rule is refused to a read-only principal.
+
+use memory_domain::domain::{
+    CompileRule, EpisodeInput, EpisodeOutcome, EpisodeType, ListSkills, MemoryError, MemoryKind,
+    PageRequest, Ref, RegisterSkill, StoreEpisode,
+};
+use memory_domain::service::MemoryService;
+use ukma_contracts::{Consistency, RequestContext, ScopeRef};
+
+const TENANT: &str = "tenant-skill";
+const PROJECT: &str = "project-skill";
+const SESSION: &str = "session-skill";
+const AGENT: &str = "agent-skill";
+
+const ALL: &[&str] = &[
+    "memory:read",
+    "memory:write",
+    "memory:procedure_write",
+    "memory:manage",
+];
+
+fn context(scopes: &[&str]) -> RequestContext {
+    context_with_key(scopes, "idem-skill")
+}
+
+fn context_with_key(scopes: &[&str], key: &str) -> RequestContext {
+    RequestContext {
+        request_id: "req-skill".into(),
+        trace_id: "trace-skill".into(),
+        scope: ScopeRef {
+            tenant_id: TENANT.into(),
+            project_id: PROJECT.into(),
+            repo_id: None,
+            workspace_id: None,
+            agent_id: Some(AGENT.into()),
+            session_id: Some(SESSION.into()),
+        },
+        principal_id: "tester".into(),
+        scopes: scopes.iter().map(|scope| (*scope).to_string()).collect(),
+        deadline_at: None,
+        consistency: Consistency::ReadYourWrites,
+        required_generation: None,
+        snapshot_id: None,
+        idempotency_key: Some(key.to_string()),
+        expected_etag: None,
+        delegation_token: None,
+    }
+}
+
+fn store(service: &MemoryService, summary: &str) -> Ref {
+    // Each store is its own request: the same key with a different payload is an
+    // idempotency conflict, by design.
+    let key = format!("idem-skill-{summary}");
+    let receipt = service
+        .store_episode(
+            &context_with_key(ALL, &key),
+            &StoreEpisode {
+                input: EpisodeInput {
+                    session_id: SESSION.into(),
+                    agent_id: AGENT.into(),
+                    agent_depth: 0,
+                    episode_type: EpisodeType::ConversationTurn,
+                    summary: summary.into(),
+                    full_text_ref: None,
+                    key_facts: Vec::new(),
+                    outcome: EpisodeOutcome::Success,
+                    importance_score: 0.5,
+                    evidence: Vec::new(),
+                    source_refs: Vec::new(),
+                    language: String::new(),
+                },
+            },
+        )
+        .expect("episode stored");
+    Ref::new(receipt.resource_id, MemoryKind::Episodic, receipt.etag)
+}
+
+fn skill(name: &str, description: &str, body: &str) -> RegisterSkill {
+    RegisterSkill {
+        name: name.into(),
+        description: description.into(),
+        body: body.into(),
+        requires: vec!["memory:read".into()],
+    }
+}
+
+fn rule(name: &str, expression: &str) -> CompileRule {
+    CompileRule {
+        name: name.into(),
+        expression: expression.into(),
+        action: "flag_for_review".into(),
+    }
+}
+
+#[test]
+fn mc_skill_01_registering_identical_content_does_not_bump_the_version() {
+    let service = MemoryService::new();
+    let first = service
+        .skill_register(
+            &context(ALL),
+            &skill("release-notes", "Draft notes", "# Body\n"),
+        )
+        .expect("registered");
+    assert_eq!(first.version, 1);
+    assert!(first.created);
+    assert_eq!(
+        first.uri,
+        "ukma://tenant-skill/project-skill/skills/release-notes/SKILL.md"
+    );
+
+    let again = service
+        .skill_register(
+            &context(ALL),
+            &skill("release-notes", "Draft notes", "# Body\n"),
+        )
+        .expect("re-registered");
+    assert_eq!(again.version, 1);
+    assert!(!again.created);
+    assert_eq!(again.digest, first.digest);
+}
+
+#[test]
+fn mc_skill_02_changing_the_body_bumps_the_version_and_the_digest() {
+    let service = MemoryService::new();
+    let first = service
+        .skill_register(
+            &context(ALL),
+            &skill("release-notes", "Draft notes", "# Body\n"),
+        )
+        .expect("registered");
+    let second = service
+        .skill_register(
+            &context(ALL),
+            &skill("release-notes", "Draft notes", "# Body v2\n"),
+        )
+        .expect("re-registered");
+    assert_eq!(second.version, 2);
+    assert!(second.created);
+    assert_ne!(second.digest, first.digest);
+    // The creation instant is a property of the skill, not of the version.
+    assert_eq!(second.created_at, first.created_at);
+}
+
+#[test]
+fn mc_skill_03_listing_returns_registered_skills_in_name_order() {
+    let service = MemoryService::new();
+    for name in ["beta", "alpha"] {
+        service
+            .skill_register(&context(ALL), &skill(name, "d", "# B\n"))
+            .expect("registered");
+    }
+    let page = service
+        .skill_list(
+            &context(ALL),
+            &ListSkills {
+                page: PageRequest {
+                    cursor: None,
+                    limit: 10,
+                },
+            },
+        )
+        .expect("listed");
+    let names: Vec<&str> = page.items.iter().map(|item| item.name.as_str()).collect();
+    assert_eq!(names, vec!["alpha", "beta"]);
+    assert!(page.items.iter().all(|item| item.version == 1));
+}
+
+#[test]
+fn mc_skill_04_a_malformed_name_is_refused() {
+    let service = MemoryService::new();
+    // A slash would make the artifact URI ambiguous between two skills.
+    let err = service
+        .skill_register(&context(ALL), &skill("release/notes", "d", "# B\n"))
+        .expect_err("refused");
+    match err {
+        MemoryError::InvalidArgument { field, .. } => assert_eq!(field, "name"),
+        other => panic!("unexpected error: {other:?}"),
+    }
+}
+
+#[test]
+fn mc_skill_05_a_read_only_principal_cannot_write_skills_or_rules() {
+    let service = MemoryService::new();
+    let read_only = context(&["memory:read"]);
+    assert!(service
+        .skill_register(&read_only, &skill("release-notes", "d", "# B\n"))
+        .is_err());
+    assert!(service
+        .rule_compile(&read_only, &rule("stale", "kind == decision"))
+        .is_err());
+}
+
+#[test]
+fn mc_skill_06_a_rule_compiles_into_clauses_and_recalls_by_them() {
+    let service = MemoryService::new();
+    let view = service
+        .rule_compile(
+            &context(ALL),
+            &rule("decision-needs-review", "kind == decision && trust <= 0.4"),
+        )
+        .expect("compiled");
+    assert_eq!(view.rule_id, "rule:decision-needs-review");
+    assert_eq!(view.version, 1);
+    assert_eq!(view.clauses.len(), 2);
+
+    let record = store(&service, "The migration stays on sqlite.");
+    let hits = service
+        .rules_matching(&context(ALL), &record)
+        .expect("recalled");
+    // `kind != decision`, so this rule must not fire on an episodic record.
+    assert!(hits.is_empty(), "unexpected matches: {hits:?}");
+}
+
+#[test]
+fn mc_skill_06b_a_rule_fires_on_a_record_that_matches_every_clause() {
+    let service = MemoryService::new();
+    service
+        .rule_compile(&context(ALL), &rule("episode-followup", "kind == episodic"))
+        .expect("compiled");
+    let record = store(&service, "The migration stays on sqlite.");
+    let hits = service
+        .rules_matching(&context(ALL), &record)
+        .expect("recalled");
+    assert_eq!(
+        hits,
+        vec![(
+            "rule:episode-followup".to_string(),
+            "flag_for_review".to_string()
+        )]
+    );
+}
+
+#[test]
+fn mc_skill_07_a_rule_that_does_not_compile_is_refused_with_the_field() {
+    let service = MemoryService::new();
+    let err = service
+        .rule_compile(&context(ALL), &rule("broken", "nosuchfield == x"))
+        .expect_err("refused");
+    match err {
+        MemoryError::InvalidArgument { field, .. } => assert_eq!(field, "expression"),
+        other => panic!("unexpected error: {other:?}"),
+    }
+}
+
+#[test]
+fn mc_skill_08_recompiling_an_unchanged_rule_keeps_its_version() {
+    let service = MemoryService::new();
+    let first = service
+        .rule_compile(&context(ALL), &rule("stale", "kind == decision"))
+        .expect("compiled");
+    let again = service
+        .rule_compile(&context(ALL), &rule("stale", "kind == decision"))
+        .expect("compiled");
+    assert_eq!(again.version, first.version);
+    assert!(!again.created);
+
+    let third = service
+        .rule_compile(&context(ALL), &rule("stale", "kind != decision"))
+        .expect("compiled");
+    assert_eq!(third.version, first.version + 1);
+    assert!(third.created);
+}
+
+#[test]
+fn mc_skill_09_skills_and_rules_survive_a_persistence_round_trip() {
+    let service = MemoryService::new();
+    service
+        .skill_register(
+            &context(ALL),
+            &skill("release-notes", "Draft notes", "# Body\n"),
+        )
+        .expect("registered");
+    service
+        .rule_compile(&context(ALL), &rule("stale", "kind == decision"))
+        .expect("compiled");
+    let snapshot = service.snapshot_state();
+    assert_eq!(snapshot.skills.len(), 1);
+    assert_eq!(snapshot.rules.len(), 1);
+
+    let restored = MemoryService::new();
+    restored.apply_state(&snapshot);
+    let page = restored
+        .skill_list(
+            &context(ALL),
+            &ListSkills {
+                page: PageRequest {
+                    cursor: None,
+                    limit: 10,
+                },
+            },
+        )
+        .expect("listed");
+    assert_eq!(page.items.len(), 1);
+    assert_eq!(restored.rules().len(), 1);
+}

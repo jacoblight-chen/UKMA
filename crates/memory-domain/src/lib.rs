@@ -35,6 +35,7 @@ pub mod scope;
 pub mod search;
 pub mod service;
 pub mod session;
+pub mod skill;
 pub mod summary;
 pub mod time;
 pub mod trust;
@@ -55,5 +56,9 @@ pub use query_plan::{
 };
 pub use reconsolidation::{MemoryRecord, MemoryRevision, Window};
 pub use service::{FixedClock, FractalMemoryPort, MemoryService, SystemClock};
+pub use skill::{
+    compile_rule, describe_rule, rule_matches, skill_digest, Rule, RuleClause, RuleField, RuleOp,
+    RuleSubject, Skill,
+};
 pub use summary::{Freshness, SummarySidecar, ABSTRACT_MAX_CHARS, OVERVIEW_MAX_CHARS};
 pub use trust::{AuthzDecision, BetaState, KalmanState, TrustColumns, TrustRank};
