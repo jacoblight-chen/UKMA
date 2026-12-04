@@ -1,0 +1,19 @@
+﻿cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.48s
+位於 線路:2 字元:144
++ ... ath; $out = cargo test -p ukma-integration --test profile_c_bridge -- ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.48s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running tests\profile_c_bridge.rs (target\debug\deps\profile_c_bridge-6c15bc0c96f6d93e.exe)
+
+running 3 tests
+skipped: Profile C end-to-end needs UKMA_POSTGRES_DSN, UKMA_QDRANT_URL and UKMA_NEO4J_URL (the CI profile_c.yml job is 
+the evidence — G-104)
+test profile_c_multi_node_read_your_writes ... ok
+test postgres_bridge_fails_closed_and_names_the_missing_service ... ok
+test profile_c_probe_fails_closed_and_orders_its_checks ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.07s
+
+

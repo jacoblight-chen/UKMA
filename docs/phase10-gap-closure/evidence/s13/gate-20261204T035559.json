@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "slice": "S10-S13",
+  "gate": "G-113",
+  "gate_command": "scripts/run_memory_eval.ps1 (sample or full licensed corpus) + judge arm (if enabled) + report diff",
+  "gate_result": "pass (retrieval-level arm over the sample fixtures: locomo 3 samples hit_rate 1.0 mrr 0.666667; longmemeval 3 samples hit_rate 1.0 mrr 1.0; both reproducible + the retrieval-only disclosure; the full-licensed-corpus run + the judge arm are named deviations — no license granted (M9-S16-T8) / no LLM in this environment)",
+  "pass": true,
+  "passed": 2,
+  "timestamp_utc": "2026-12-04T03:55:59Z",
+  "gate_steps": [
+    "the retrieval-level arm over the sample fixtures (run_memory_eval.ps1): locomo 3 samples hit_rate 1.0 mrr 0.666667; longmemeval 3 samples hit_rate 1.0 mrr 1.0",
+    "reproducibility: both fixtures produce byte-identical reports across two runs (no timestamp / wall-clock; the script refuses to pass otherwise) — 'reproducible'",
+    "the mandatory disclosure: reader = 'none (retrieval-only)' (the script refuses to pass otherwise)",
+    "T1: scripts/fetch_benchmark_corpus.py (license-gated, SHA-256-pinned, local-cache-only, never vendored) authored + verified (no license -> REFUSED; correct pin -> VERIFIED b282d34f...; wrong pin -> REFUSED)",
+    "T4: docs/benchmarks/locomo-2026-12-04.md published (methodology, numbers, the caliber-difference statement, the mandatory disclosure) + benchmark/README.md updated (corpus policy)",
+    "T5: M9-S16-T8 — keep the sample; the full corpus is deferred until the license is granted; the decision is recorded in STATUS.md",
+    "T3 (the judge arm): deferred — optional per ADR-087; requires an LLM via the intelligence-core port (no LLM in this environment); not enabled (the disclosure states no reader model)",
+    "T2's 'full-LoCoMo' (the full corpus run): deferred — no license granted (M9-S16-T8); the pre-license state is the sample fixture (labelled corpus: sample)"
+  ],
+  "regression": {
+    "main_workspace": "the S13 work added a Python script + a doc + a README edit only (no Rust changes); the main regression stands (141 suites / 1800 tests / 0 failed; contract 13240 / 0)",
+    "full_test": { "value": 1800, "expected": 1800, "suites": 141, "status": "ok (unchanged)" },
+    "contract": { "value": 13240, "expected": 13240, "status": "ok (unchanged)" }
+  },
+  "eval": {
+    "corpus_label": "sample (pre-license state)",
+    "locomo": { "samples": 3, "hit_rate": 1.0, "mrr": 0.666667, "mean_answer_f1": 0.194444, "reproducible": true },
+    "longmemeval": { "samples": 3, "hit_rate": 1.0, "mrr": 1.0, "reproducible": true },
+    "disclosure": "reader = none (retrieval-only)",
+    "dataset_digest_locomo": "sha256:b282d34fd358bbb1abbeba61fc0057d3821f301068a037ec6705acf1128b173b"
+  },
+  "counts": { "operations": 177, "scopes": 29, "errors": 47, "events": 51, "status": "ok (unchanged — no new public ops)" },
+  "adr": "ADR-087 (the published benchmark corpus policy)",
+  "invariants": [
+    "INV-10",
+    "INV-14 (no vendoring: the fetch script pins by SHA-256 + writes only to a git-ignored cache; never into benchmark/)",
+    "mandatory disclosure (reader model absent; corpus label sample/full)",
+    "caliber honesty (the retrieval-level number is not directly comparable to the end-to-end reader-LLM number)"
+  ],
+  "artifacts": [
+    "scripts/fetch_benchmark_corpus.py (license-gated, SHA-pinned, local-cache-only; the pre-license state is the sample fixture)",
+    "docs/benchmarks/locomo-2026-12-04.md (the published LoCoMo report: methodology, numbers, the caliber-difference statement, the mandatory disclosure)",
+    "benchmark/README.md (the corpus policy section)"
+  ],
+  "deviation": "The full-licensed-corpus run (T2's 'full-LoCoMo') is deferred: no license granted (M9-S16-T8); the pre-license state is the committed sample fixture (labelled corpus: sample). The judge arm (T3) is deferred: optional per ADR-087; it requires an LLM through the intelligence-core port (no LLM in this environment); it is the comparable caliber to OpenViking's end-to-end number and is not enabled here. The M9-S16-T8 decision is recorded in STATUS.md (keep the sample; switch to the full corpus when the license is granted)."
+}

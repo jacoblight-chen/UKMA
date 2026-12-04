@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/events/document.watch.stale.payload.schema.json",
+  "title": "document.watch.stale payload",
+  "description": "Emitted by document.watch_list when a watch's last refresh exceeded its schedule and the cached content is now stale (stale=true).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["operation_id", "watch_id"],
+  "properties": {
+    "operation_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "watch_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "last_revision": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "schedule_seconds": { "type": "integer", "minimum": 0 }
+  }
+}

@@ -1,0 +1,40 @@
+# Phase 10 gap-closure ledger — S04 (WS-B: WebDAV surface).
+# INV-10: a slice is `done` only when its gate command passes AND this ledger
+# entry exists with the evidence path. Written 2026-12-04 after G-104 went green.
+
+slice: S04
+workstream: WS-B
+title: WebDAV surface (PROPFIND/GET/PUT/DELETE/MOVE/MKCOL over the ukma:// namespace)
+status: done
+created: 2026-12-03
+closed: 2026-12-04
+gates:
+  - gate: G-104
+    command: cargo test -p ukma-server --features webdav --test webdav
+    result: pass
+    passed: 8
+    failed: 0
+evidence: docs/phase10-gap-closure/evidence/s04/
+adr: ADR-083
+depends_on: [S00, S03]
+invariants:
+  - "INV-10 (status derived from gate + ledger + evidence)"
+  - "INV-13 (all writes go through the gateway's CAS + idempotency; the WebDAV layer never mutates state directly)"
+  - "wire-free (no new op; reuses the S03 namespace ops; contract-check unchanged at 13238/0)"
+regression:
+  fmt: clean
+  clippy_warnings: 0
+  workspace_suites_ok: 133
+  workspace_suites_failed: 0
+  architecture_ratchet: passed
+  contract_check: "13238 passed, 0 failed"
+changes:
+  - "memory-domain: `NamespaceEntry` read projection + `namespace_lookup` (scoped by ns_key, so a foreign tenant's read is `None` — existence never leaks); `memory:read` scope is informational, the ns_key enforces isolation"
+  - "ukma-server: `webdav.rs` module (feature-gated) mapping WebDAV methods onto `ukma://` paths — GET/PROPFIND read via `namespace_lookup`; PUT/DELETE/MOVE/MKCOL write via the gateway (INV-13); tenant/project from the bearer identity or `x-ukma-*` headers (fail-closed 401); read-only deployments 403 on writes; CAS `If-Match` → 412; feature-off route is 404 (never 501)"
+  - "ukma-server: `HttpResponse::json/with_header/error` made `pub` (needed by the WebDAV layer + rest.rs); `Server` gained a feature-gated `webdav` field + `with_webdav` + the DAV branch in `handle_at`"
+  - "ukma-server Cargo.toml: `webdav = []` feature + `memory-domain` dependency + dev-deps for the test harness"
+  - "tests: `apps/ukma-server/tests/webdav.rs` — 8 cells (happy paths, the four failure classes, feature-off 404)"
+notes:
+  - "Wire-free by construction: the WebDAV surface reuses the S03 `namespace.*` ops and adds a read projection, so no wire type is minted and the contract-check baseline is untouched (13238/0)."
+  - "Failure classes pinned: ETAG_MISMATCH→412, cross-scope→NOT_FOUND 404 (existence never revealed), read-only violation→403, missing resource→404."
+  - "No new `KNOWN_LARGE` entry was needed (the S04 additions kept every file under its ratchet limit)."

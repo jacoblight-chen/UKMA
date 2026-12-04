@@ -1,0 +1,57 @@
+name: Memory evaluation (G-107)
+
+# S07 / ADR-087 — the memory evaluation corpus in CI.
+#
+# G-107: `scripts/run_memory_eval.ps1` re-runs the harness over both committed
+# fixtures (locomo + longmemeval), proves the reports are reproducible (two runs,
+# byte-identical), and asserts the disclosure names the retrieval-only caliber.
+#
+# Corpus state (ADR-087, INV-14) — PRE-LICENSE (today):
+#   CI runs `benchmark/<corpus>/sample.json` (the hand-written fixture) and labels
+#   the run `corpus: sample`. The published LoCoMo / LongMemEval corpora are
+#   NEVER vendored; they are fetched only by the license-gated, SHA-256-pinned
+#   `scripts/fetch_benchmark_corpus.py` into a git-ignored local cache, and only
+#   after a license grant (M9-S16-T8). When the grant lands, this job's corpus
+#   step is switched to the fetched full corpus and the label to `corpus: full`;
+#   the switch + the grant are recorded in `docs/memory-completeness/STATUS.md`.
+#   Nothing here vendors the published corpus.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  memory-eval:
+    name: harness runs + reports are reproducible (sample corpus)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust (pinned toolchain)
+        uses: dtolnay/rust-toolchain@stable
+
+      # ── G-107: the harness runs, the reports are reproducible, the disclosure
+      # names the retrieval-only caliber ─────────────────────────────────────
+      - name: Run the memory evaluation (sample corpus, reproducible)
+        run: |
+          set -eu
+          # Pre-license state: the committed sample fixtures (corpus: sample).
+          # The judge arm is "若啟用" (if enabled); CI runs the retrieval-only
+          # caliber, which the disclosure asserts. A license grant switches this
+          # to the fetched full corpus (corpus: full) via fetch_benchmark_corpus.py.
+          pwsh -NoProfile -File scripts/run_memory_eval.ps1
+
+      - name: Record the corpus state (pre-license: sample)
+        run: |
+          set -eu
+          {
+            echo "corpus=sample"
+            echo "license=none (published corpora not vendored; INV-14)"
+            echo "harness=ukma-memory-eval (tools/memory-eval)"
+            echo "utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } | tee corpus-state.txt

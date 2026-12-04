@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/events/document.watch.refreshed.payload.schema.json",
+  "title": "document.watch.refreshed payload",
+  "description": "Emitted by document.watch after a scheduled re-fetch of the watched source produced a new revision and re-indexed the content.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["operation_id", "watch_id"],
+  "properties": {
+    "operation_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "watch_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "last_revision": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "source_ref": { "type": "string", "minLength": 1, "maxLength": 512 }
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "recorded_at": "2026-12-04T01:57:07Z",
+  "slice": "S08",
+  "gate": "G-108",
+  "gate_command": "cargo run -p ukma-contract-check -- --gen-go-check && (cd sdk/go; go vet ./...; go test ./...)",
+  "gate_result": "pass",
+  "passed": 5,
+  "failed": 0,
+  "gate_steps": [
+    {"name": "gen-go-check", "command": "cargo run -p ukma-contract-check -- --gen-go-check", "result": "pass", "detail": "177 Go operations == 177 registry operations; id sets equal; file deterministic (regen via --only-go leaves ukma_operations.go byte-identical)"},
+    {"name": "go vet", "command": "cd sdk/go; go vet ./...", "result": "pass"},
+    {"name": "go test", "command": "cd sdk/go; go test ./...", "result": "pass", "passed": 5, "failed": 0, "detail": "TestOperationCountMatchesRegistry, TestOperationIDsUniqueAndNonEmpty, TestSpecForRoundTrip, TestNormalizeErrorClosedSet, TestErrorRetryableSemantics"}
+  ],
+  "regression": {
+    "fmt": "clean",
+    "clippy_warnings": 0,
+    "workspace_suites_ok": 138,
+    "workspace_suites_failed": 0,
+    "workspace_tests_passed": 1786,
+    "architecture_ratchet": "passed (no new files added to KNOWN_LARGE)",
+    "contract_check_passed": 13240,
+    "contract_check_failed": 0,
+    "wire_free_counts": true
+  },
+  "domain_counts": {
+    "ops": 177,
+    "scopes": 29,
+    "errors": 47,
+    "events": 51
+  },
+  "artifacts": [
+    "scripts/gen_contracts.py (Go generator: generate_go_operations + generate_go_client; --only-go flag; main() refactor into _generate_mcp / _generate_ts helpers)",
+    "sdk/go/go.mod (module ukma.dev/sdk/go, go 1.27)",
+    "sdk/go/ukma_operations.go (generated: OperationId, OperationSpec, OPERATIONS[177], SpecFor, OperationCount, 354 per-op Request/Response carriers)",
+    "sdk/go/ukma_client.go (generated: Request/Response/ErrorEnvelope, 47 EC* constants, retryableByCode, NormalizeError, Client.Call)",
+    "sdk/go/ukma_operations_test.go (hand-written: 5 cells)",
+    "crates/ukma-contract-check/src/main.rs (--gen-go-check: deterministic regen + registry-parity + id-set check)"
+  ],
+  "adr": "ADR-085",
+  "invariants": [
+    "INV-10 (status derived from gate + ledger + evidence)",
+    "single source (sdk/go is generated from the operation registry, never hand-maintained; the generator is the only writer)",
+    "determinism (a --only-go re-run leaves ukma_operations.go byte-identical; the gate pins this)",
+    "closed error mapping (NormalizeError maps any code to the registry set; an unlisted code -> INTERNAL, never a local enum; Retryable derived from the registry retryable flag)",
+    "parity (Go operation count == registry count == 177 and the Go id set == the registry id set; pinned by gen-go-check + the Go test)",
+    "no new public ops (the SDK is generated from the existing registry; contract-check stays at 13240/0, counts unchanged)"
+  ]
+}

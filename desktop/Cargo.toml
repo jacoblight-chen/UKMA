@@ -1,0 +1,43 @@
+[package]
+name = "ukma-desktop"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "UKMA desktop app: a thin webview shell over a loopback-only child-process server (ADR-086). A separate workspace (excluded from the main workspace's SBOM); an unsigned platform bundle; no app-store or code-signing claim."
+
+[lib]
+name = "ukma_desktop"
+path = "src/lib.rs"
+
+# The desktop app (verifies the bundled asset, launches the child on loopback,
+# opens the web-studio in a webview). Built for a real distribution with
+# `--features gui`; the in-process core (verified by the G-109 smoke) builds
+# without the webview so the gate is headless-safe.
+[[bin]]
+name = "ukma-desktop"
+path = "src/main.rs"
+
+# A minimal loopback-only server for the G-109 smoke's child-process cycle. It
+# mirrors the real server's health + studio surface (a 200 at /api/v1/health
+# and /studio/) without the full server, so the smoke can exercise
+# launch -> health -> studio -> close without a display or the real asset.
+[[bin]]
+name = "ukma-desktop-stub"
+path = "src/stub_server.rs"
+
+[features]
+# The webview shell — ADR-086's "a single webview dependency". Off by default
+# so the in-process core (and the G-109 gate) build headlessly; a real desktop
+# build is `cargo build --release --features gui`.
+gui = ["dep:webview"]
+default = []
+
+[dependencies]
+sha2 = "0.10"
+webview = { version = "0.1", optional = true }
+
+# A separate workspace (ADR-086 / INV-15): its own Cargo.toml root, so it is
+# excluded from the main workspace's SBOM. `ukma-release-evidence --check`
+# confirms the main SBOM composition is unchanged (a zero diff).
+[workspace]

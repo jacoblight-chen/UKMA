@@ -1,0 +1,26 @@
+{
+  "gate": "G-100",
+  "slice": "S10-S00",
+  "timestamp": "2026-12-03T23:45:00+08:00",
+  "command": "cargo fmt --all -- --check && cargo check --workspace --all-targets && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace --all-targets --no-fail-fast && cargo run -p ukma-contract-check",
+  "exit_code": 0,
+  "result": "pass",
+  "base_commit": "4e23e50f19af61ffacbcac4a62bcc014474324c6",
+  "base_description": "Phase 9 final closure: status derived, schema closed, gates re-evidenced (2026-12-03)",
+  "toolchain": {
+    "rustc": "1.99.1 (58cf8f9c3 2026-10-13)",
+    "cargo": "1.99.1 (5f94df478 2026-08-27)",
+    "go": "none",
+    "docker": "none"
+  },
+  "host": { "arch": "AMD64", "os": "Windows_NT" },
+  "summary": {
+    "test_result_ok_lines": 127,
+    "targets_failed": 0,
+    "clippy_warnings": 0,
+    "contract_checks_passed": 13238,
+    "contract_checks_failed": 0
+  },
+  "registry_after_s00": { "registered_operations": 177, "scopes": 29, "errors": 47, "events": 51 },
+  "notes": "S00 closed two baseline defects found during gate-greening: (1) the committed SBOM signature was stale (re-generated in M9-S17 without re-signing) - re-signed and verified per the release-evidence rule (a stale signature would look like provenance while proving nothing); (2) the architecture file-size allow-list needed caps for domain.rs (2800) and handlers.rs (2756) to reflect the deliberate registry-skeleton growth."
+}

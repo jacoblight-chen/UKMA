@@ -1,0 +1,16 @@
+﻿{
+  "gate": "G-101",
+  "slice": "S11-S01",
+  "timestamp": 20261204T142606+08:00,
+  "base": "S11-S00 closure (2026-12-04)",
+  "results": {
+    "g101": "pass (cargo test -p ukma-integration --test llm_wiring: 6 tests, 0 failed; stable across 3 runs; log: output.jsonl)",
+    "fmt": "pass (cargo fmt --all --check, exit 0)",
+    "clippy": "pass (0 warnings, --workspace --all-targets)",
+    "wire_schema": "pass (cargo run -p ukma-wire-schema regen; --check reports 'wire schema up to date')",
+    "contract_check": "pass (13240 checks, 0 failed; identical to baseline, additive fixture changes verified)"
+  },
+  "toolchain": { "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)", "host_arch": "AMD64" },
+  "registry_delta": { "operations": 0, "scopes": 0, "errors": 0, "events": 0, "note": "LLM_UNREACHABLE remains reserved; no S01 op consumes it" },
+  "log_sha256": "82CD01AB9788A2803A4802709E06ED937693B435D0A5C043DC5C62AB60D90213"
+}

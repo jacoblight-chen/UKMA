@@ -1,0 +1,74 @@
+# Phase 11 ledger - S11-S04 (Profile C end-to-end + multi-node)
+# INV-10: this `done` is derived from the G-104 gate result + the evidence dir.
+
+slice: S11-S04
+operator: "Copilot - Phase 11 S04 Profile C end-to-end + multi-node"
+timestamp: 2026-12-04T17:25:00+08:00
+change:
+  from: proposed
+  to: done
+decision: >
+  G-104 green: `cargo test -p ukma-integration --test profile_c_bridge`
+  passes 3 tests (2 deterministic fail-closed: the postgres bridge names the
+  missing service, never "not built"; the capability probe orders
+  postgres->qdrant->neo4j and fail-closes on the first down. 1 DSN-gated
+  e2e honestly skipped locally because there is no local
+  Postgres/Qdrant/Neo4j - the CI profile_c.yml job with three pinned Docker
+  services is the positive-path evidence). fmt clean; clippy 0 warnings
+  (workspace, all-targets); full `cargo test --workspace --no-fail-fast`
+  177 suites / 1855 tests / 0 failed (+4 over S03); contract-check 13313 / 0
+  (baseline held - S04 added no ops/schemas/fixtures). ADR-093 adjudicated
+  accepted in this entry.
+
+decisions:
+  - "T1 bridge: `profile_from_env` postgres arm reads `UKMA_POSTGRES_DSN` first with `UKMA_PG_URL` as a fallback (via `first_non_empty`); `build()` wires the Profile C stores (postgres + qdrant + neo4j) and the memory service on the MetadataBackend - the M9-S01 fail-closed path becomes 'available when the services are present'"
+  - "T2 probe: `profile_c_probe` connects to each service in order (postgres -> qdrant -> neo4j) and fail-closes on the first down with `CAPABILITY_UNAVAILABLE: <service> - <reason>`, naming the service (INV-06); all three up => available. Neo4j via `from_env()`, the Qdrant API key via `UKMA_QDRANT_API_KEY`. The 3-Arc tuple return was collapsed into the `ProfileCStores` struct to keep clippy::type_complexity clean"
+  - "T3 runbook: `docs/deployment/profile-c-multi-node.md` - one-writer-daemon + read-only-reader topology; fencing via `acquire_writer` (per-aggregate fencing token, S40.5, a different live token is rejected, heartbeat renewal); etag CAS via `put_cas` `expected_revision` (mismatch => ETAG_MISMATCH); outbox replay (ADR-066, no loss / no duplication; readers never write the outbox); operating commands; 4 invariants; the honest boundary (self-hosted, no SaaS claim, `production_ready` only with G-112 parity + signed SBOM per ADR-074)"
+  - "T4 CI: `profile_c.yml` step 4 (the parity suite, gated on Docker) now also runs `cargo test -p ukma-integration --test profile_c_bridge` - the job env sets UKMA_POSTGRES_DSN / UKMA_QDRANT_URL / UKMA_NEO4J_URL / UKMA_NEO4J_PASSWORD, satisfying the DSN-gate so the e2e runs; no Docker => services: skipped, no parity claim. Pinned services: postgres:16.4, qdrant:1.20.0, neo4j:5.26.0 (ports 55432/6333/7474). YAML validated (8 steps, yaml.safe_load OK)"
+  - "T5 e2e: `profile_c_multi_node_read_your_writes` - writer A stores an episode via the gateway (the post-commit hook persists it), `drop(writer)` models process exit, then fresh readers B and C each build a `memory_service`, `restore()`, and `memory.search`, asserting the rendered data contains the committed fact. The lexical/BM25 channel is authoritative with no LLM provider, so the search finds A's persisted episode; no explicit flush is needed (durability is the gateway post-commit hook, ADR-021/ADR-037)"
+
+changes:
+  - "crates/ukma-composition/src/lib.rs (profile_from_env postgres arm reads UKMA_POSTGRES_DSN first / UKMA_PG_URL fallback via first_non_empty; NEW ProfileCStores struct; profile_c_probe returns Result<ProfileCStores, String>; build() destructures ProfileCStores)"
+  - "crates/ukma-integration/tests/profile_c_bridge.rs (NEW: G-104 evidence - 3 tests: postgres bridge fail-closed names the service; probe orders its checks and fail-closes; DSN-gated multi-node read_your_writes e2e)"
+  - ".github/workflows/profile_c.yml (step 4 appends cargo test -p ukma-integration --test profile_c_bridge with a G-104 comment; the job env satisfies the DSN-gate)"
+  - "docs/deployment/profile-c-multi-node.md (NEW: T3 multi-node runbook)"
+  - "crates/ukma-mcp/src/manifest.rs (L14-16 doc comment reworded to clear a clippy::doc_list_item false positive on a wrapped sum line; DOMAIN_OPERATION_COUNT 156 unchanged)"
+  - "contracts/testing/sbom.digest.json (digest manifest refreshed via the documented regenerate to resolve a pre-existing field mismatch - a stale `refresh` note and the missing `signature_bytes` the current apply_signature emits; SBOM + signature unchanged, 431 components, sha256 7ac1df0a identical to S03)"
+  - "docs/four-domain-gap-closure/evidence/s04/ (gate evidence: output.jsonl, SHA256.txt, gate-20261204T172504.json)"
+
+tests:
+  - "G-104: cargo test -p ukma-integration --test profile_c_bridge -> 3 passed, 0 failed (2 deterministic fail-closed + 1 honest DSN-gated skip locally; the CI profile_c.yml job is the positive-path evidence; output.jsonl)"
+  - "fmt: cargo fmt --all --check -> exit 0"
+  - "clippy: cargo clippy --workspace --all-targets -> 0 warnings"
+  - "unit suites: cargo test --workspace --no-fail-fast -> 177 suites, 1855 tests, 0 failed"
+  - "contract-check: cargo run -p ukma-contract-check -> 13313 passed, 0 failed (baseline held)"
+  - "release-evidence: cargo run -p ukma-release-evidence -- regenerate / check / verify -> 431 components, check 'up to date', signature verified (7ac1df0a)"
+license: "none"
+gate:
+  id: G-104
+  command: "cargo test -p ukma-integration --test profile_c_bridge"
+  result: pass
+  evidence: ../evidence/s04/
+notes: >
+  Recorded behaviour for later slices: (1) The G-104 e2e is DSN-gated and
+  honestly skipped in this environment (no local Postgres/Qdrant/Neo4j; the
+  three env vars UKMA_POSTGRES_DSN / UKMA_QDRANT_URL / UKMA_NEO4J_URL are
+  confirmed unset). The positive path is proven by the CI profile_c.yml job,
+  which stands up the three pinned Docker services and sets the env so the
+  e2e runs. No parity or multi-node claim is made from the local run. (2)
+  The canonical DSN variable is UKMA_POSTGRES_DSN (set by tools/profile-c
+  and the CI job, in space form host=... port=... user=... dbname=...);
+  UKMA_PG_URL is kept as a fallback. The pre-existing
+  docs/deployment/hosting.md UKMA_PG_URL + bolt:// neo4j naming is an
+  out-of-scope inconsistency, deliberately not touched here. (3) S04 adds no
+  new third-party deps (the 3 new deps are internal workspace path deps
+  already in the component set), so the SBOM is unchanged (431 components,
+  sha256 identical to S03) and no re-sign was performed - the Ed25519
+  signature remains valid (verify passes). The digest manifest was refreshed
+  via the documented `regenerate` to clear a pre-existing field mismatch
+  (a stale `refresh` note and the missing `signature_bytes`), unrelated to
+  S04. (4) The environment repair (winlibs gcc 16.2.0) is required for every
+  C build in this workspace and is recorded here so a future operator does
+  not rediscover it. (5) `production_ready` remains gated on G-112 parity +
+  a signed SBOM per ADR-074 - S04 is self-hosted evidence only, no SaaS
+  claim.

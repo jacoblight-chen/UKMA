@@ -1,0 +1,24 @@
+# Phase 10 S10 / ADR-088 — keep the Docker build context lean and reproducible.
+# The builder stage only needs the workspace sources; the rest is noise.
+
+# Build artefacts (reproduced by the builder stage; never baked in).
+target/
+**/target/
+
+# VCS + editor state.
+.git/
+.gitignore
+*.swp
+
+# Local test / evidence outputs (not needed to build the server).
+docs/phase10-gap-closure/
+docs/memory-completeness/
+docs/performance/
+
+# The profile-C service artefacts (the container does not run them inline).
+tools/profile-c/*.zip
+
+# This file + the compose file (the build context is the source, not the docs).
+Dockerfile
+docker-compose.yml
+.dockerignore

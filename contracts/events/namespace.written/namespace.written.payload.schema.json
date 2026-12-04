@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/events/namespace.written.payload.schema.json",
+  "title": "namespace.written payload",
+  "description": "Emitted by namespace.write after an optimistic-etag upsert to a writable namespace domain; the code domain is refused (NAMESPACE_PATH_RO) and never emits.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["operation_id", "path", "domain", "etag"],
+  "properties": {
+    "operation_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "path": { "type": "string", "minLength": 1, "maxLength": 512 },
+    "domain": { "enum": ["memory", "session", "skill", "rule", "document", "live"] },
+    "etag": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "content_bytes": { "type": "integer", "minimum": 0 }
+  }
+}

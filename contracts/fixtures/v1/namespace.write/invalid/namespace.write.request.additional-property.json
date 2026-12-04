@@ -1,0 +1,24 @@
+{
+  "api_version": "1",
+  "operation": "ukma.namespace.write.v1",
+  "context": {
+    "request_id": "x",
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "content_ref": "x",
+    "resource": {
+      "domain": "x",
+      "entity_id": "x",
+      "path": "x"
+    }
+  },
+  "unexpected_field": true
+}

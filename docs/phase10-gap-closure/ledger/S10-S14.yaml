@@ -1,0 +1,56 @@
+slice: S10-S14
+title: "Contract closure + claim-level derivation (G-114 + G-115, ADR-078)"
+status: done
+gate: "G-114 — cargo run -p ukma-contract-check && cargo run -p ukma-wire-schema -- --check; G-115 — cargo test -p ukma-integration --test claim_level"
+adr: "ADR-078 (the contract closure + the registry adjudication + the claim-level derivation)"
+external: []
+invariants: [INV-10, "the contract is closed (no new public ops beyond the ADR-078 adjudication)", "the codegen is reproducible + in sync with the registry", "the claim level is derived from the evidence (not asserted)", "production_ready stays false by derivation"]
+regression: { full_test: 1800, contract: 13240, fmt: "clean", clippy: "0 warnings / 0 errors", status: "ok (unchanged; the S14 work is the contract/codegen closure — no new Rust logic)" }
+counts: { operations: 177, scopes: 29, errors: 47, events: 51, status: "ok (unchanged — no new public ops)" }
+changes:
+  - "the registry is closed at 177 ops / 29 scopes / 47 errors / 51 events (the ADR-078 numbers adjudicated; no new public ops)"
+  - "the wire schema is up to date (regenerated from the registry; contracts/schema/v1/wire.schema.json)"
+  - "the codegen (Rust / TS / MCP / Go) is in sync with the 177-op registry (the Go codegen has 177 operation types + 47 error codes; the Phase-10 ops such as live.register are present)"
+  - "the claim level is derived from the evidence (the_declared_claim_level_matches_the_evidence; production_ready stays false by derivation); coverage_matrix 6/6"
+notes: >
+  G-114 (the contract closure) passes: contract-check 13240 checks passed / 0
+  failed — 'All contract-closure checks passed'; the wire schema is up to date.
+  G-115 (the claim-level derivation) passes: claim_level 1/1
+  (the_declared_claim_level_matches_the_evidence); the coverage_matrix is 6/6.
+  The full gate re-run stands (141 suites / 1800 tests / 0 failed; contract
+  13240 / 0; fmt clean; clippy 0 warnings / 0 errors). T1: the registry is
+  closed at the ADR-078-adjudicated counts (177 ops / 29 scopes / 47 errors /
+  51 events; no new public ops). T2: the codegen is reproducible —
+  gen_contracts.py + cargo fmt --all is byte-identical across two consecutive
+  runs for the Rust / TS / MCP codegen (the generator is deterministic) — and
+  in sync with the 177-op registry (the Go codegen has 177 operation types +
+  47 error codes; the Phase-10 ops such as live.register are present). Named
+  deviation (T2): the codegen diff gate (git diff --exit-code vs HEAD) is
+  non-empty (+1042) because HEAD (M9-S17) predates the uncommitted Phase-10
+  registry expansion — expected; the codegen reproducibility (the CI gate's
+  actual intent: regenerating from the registry must not change a committed
+  artifact) HOLDS, and on a checkout that includes the Phase-10 work the
+  committed codegen is in sync. T3: the claim level is DERIVED from the
+  evidence (ADR-062 / ADR-078) — production_ready stays false by derivation,
+  not asserted. T4 (closed 2026-12-04, re-verified in the same run): the
+  docs/implementation-status.yaml phase10 section + meta update (plan-10.0 /
+  spec 1.4.0) + the Phase-10 closure note are in place; STATUS.md carries the
+  per-slice table and the named deviations; docs/phase10-gap-closure/plan.yaml
+  is aligned (ADR-078..088 accepted as adjudicated in the ADR documents;
+  S10-S14-T4 done; meta closed_at 2026-12-04); the README 目前狀態 section is
+  updated to the 2026-12-04 Phase-10 state (177 ops / 29 scopes / 47 errors /
+  51 events / 13240 contract checks / 141 suites 1800 tests 0 failed; the
+  SBOM-re-signed and dsh-ukma 177-op notes corrected; the doc map now points
+  at the Phase-10 plan as the current plan and ADR-001..088). The 2026-12-04
+  full gate re-run re-verified every done claim in one pass: fmt clean,
+  check ok, clippy 0 warnings, 141 suites / 1800 tests / 0 failed,
+  contract-check 13240 / 0, wire schema up to date, claim_level 1/1,
+  coverage_matrix 6/6, GEN-GO-CHECK PASS (177 Go ops == 177 registry ops, id
+  sets equal, file deterministic). Named deviations re-confirmed and unchanged:
+  the go vet / go test half of G-108 (the Go toolchain is not on this
+  machine; the gen-go-check determinism + parity half passes; the CI job is
+  the authoritative path), the docker build/compose stages of S10 (no docker
+  daemon; CI hosting.yml), the profile-C fresh-run re-run of S12 (no
+  Docker/services here; rests on the ADR-062 baseline; CI profile_c.yml), and
+  the S13 full-licensed-corpus + judge arm (M9-S16-T8 no license granted; no
+  LLM in this environment).

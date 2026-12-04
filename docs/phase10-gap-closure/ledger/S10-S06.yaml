@@ -1,0 +1,45 @@
+# Phase 10 gap-closure ledger — S06 (WS-C: ukma-bot + agent evolution loop).
+# INV-10: a slice is `done` only when its gate command passes AND this ledger
+# entry exists with the evidence path. Written 2026-12-04 after G-106 went green.
+
+slice: S06
+workstream: WS-C
+title: ukma-bot + agent evolution loop
+status: done
+created: 2026-12-04
+closed: 2026-12-04
+gates:
+  - gate: G-106
+    command: cargo test -p ukma-bot --test harness --test evolution_chain
+    result: pass
+    passed: 11
+    failed: 0
+evidence: docs/phase10-gap-closure/evidence/s06/
+adr: ADR-082
+depends_on: [S00]
+invariants:
+  - "INV-10 (status derived from gate + ledger + evidence)"
+  - "INV-13 (one turn = one context assembly + one LLM call; no autonomous multi-step agency claim — pinned by the disclosure cells in both suites)"
+  - "no new public ops (the bot composes the existing session/search/get_ai_context/store/extract/review/candidate/outcome/skill/rule/forget ops; contract-check stays at 13240/0, counts unchanged)"
+  - "reviewable (Review::Reject leaves the memory byte-identical and is recorded as a named rejection — the e2e cell pins LINK_STATE_CONFLICT-free replay)"
+  - "revertible (an accepted proposal is undoable via memory.forget with its creation etag)"
+  - "honest zero (an unavailable LLM skips the extraction and reports 0 memories / 0 LLM calls; nothing is faked)"
+  - "disclosure mandatory (reader model id or its explicit absence; measures vs does_not_measure; the autonomous multi-step claim is always in does_not_measure)"
+regression:
+  fmt: clean
+  clippy_warnings: 0
+  workspace_suites_ok: 137
+  workspace_suites_failed: 0
+  workspace_tests_passed: 1773
+  architecture_ratchet: passed
+  contract_check: "13240 passed, 0 failed"
+changes:
+  - "apps/ukma-bot (new crate): `EnvelopeClient` dispatches api_version/operation/context/input through the same gateway (ADR-076); auto idempotency keys + placeholder etag; Bot = session append -> context assembly (memory.search + best-effort code.get_ai_context) -> one LLM call through the intelligence-core port -> reply; offline degrades to a retrieval-only reply with the explicit `[retrieval-only: …]` marker (never silent); the disclosure block is mandatory on every reply"
+  - "apps/ukma-bot (new crate): `evolve` = session commit -> extraction (≥3 kinds, reviewable) -> named review decision (Approve/Reject) -> procedure candidate -> 3 etag-chained outcomes -> activate -> skill/rule promotion (ADR-072 chain); an unavailable LLM skips the extraction and reports the honest zero"
+  - "apps/ukma-bot tests: `harness.rs` (6 cells) + `evolution_chain.rs` (5 cells) — the full chain, the rejected review, the revert via forget, the honest zero, the disclosure boundary, INV-13, and the FORBIDDEN refusal for a read-only principal"
+  - "Cargo.toml: `apps/ukma-bot` added to the workspace members"
+  - "release evidence refreshed (ukma-release-evidence): `ukma-bot 0.1.0` added to the third-party inventory + SBOM (425 -> 426 components); the SBOM re-signed with an Ed25519 key held outside the repository (the committed signature chain re-verified)"
+notes:
+  - "No new ops / scopes / errors / events minted — the bot composes existing memory/code ops; contract-check stays at the S05 baseline (13240/0)."
+  - "Honest boundary (ADR-082): the bot is a chat harness + an evolution loop, not an autonomous multi-step agent; the disclosure states it on every reply and every evolution report."
+  - "Two runtime defects found by the e2e before closure: `memory.store_episode` input is nested (`{"input": EpisodeInput}`), and `evolve` initially auto-approved before the caller's review decision — the Review decision is now a named option of the pass, pinned by the reject cell."

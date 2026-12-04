@@ -1,0 +1,45 @@
+# Phase 10 gap-closure ledger — S08 (WS-D: Go SDK codegen).
+# INV-10: a slice is `done` only when its gate command passes AND this ledger
+# entry exists with the evidence path. Written 2026-12-04 after G-108 went green.
+
+slice: S08
+workstream: WS-D
+title: Go SDK codegen
+status: done
+created: 2026-12-04
+closed: 2026-12-04
+gates:
+  - gate: G-108
+    command: "cargo run -p ukma-contract-check -- --gen-go-check && (cd sdk/go; go vet ./...; go test ./...)"
+    result: pass
+    passed: 5
+    failed: 0
+evidence: docs/phase10-gap-closure/evidence/s08/
+adr: ADR-085
+depends_on: [S00, S07]
+invariants:
+  - "INV-10 (status derived from gate + ledger + evidence)"
+  - "single source (sdk/go is generated from the operation registry, never hand-maintained; the generator is the only writer)"
+  - "determinism (a --only-go re-run leaves ukma_operations.go byte-identical; the gate pins this)"
+  - "closed error mapping (NormalizeError maps any code to the registry set; an unlisted code -> INTERNAL, never a local enum; Retryable derived from the registry retryable flag)"
+  - "parity (Go operation count == registry count == 177 and the Go id set == the registry id set; pinned by gen-go-check + the Go test)"
+  - "no new public ops (the SDK is generated from the existing registry; contract-check stays at 13240/0, counts unchanged)"
+regression:
+  fmt: clean
+  clippy_warnings: 0
+  workspace_suites_ok: 138
+  workspace_suites_failed: 0
+  workspace_tests_passed: 1786
+  architecture_ratchet: passed
+  contract_check: "13240 passed, 0 failed"
+changes:
+  - "scripts/gen_contracts.py: Go generator (generate_go_operations -> sdk/go/ukma_operations.go: OperationId/OperationSpec/OPERATIONS[177]/SpecFor/OperationCount + 354 per-op Request/Response carriers; generate_go_client -> sdk/go/ukma_client.go: envelope structs + 47 EC* constants + retryableByCode + NormalizeError/Retryable + Client.Call); --only-go flag (write only the Go files, no Rust/MCP/TS side effects); main() refactor into _generate_mcp / _generate_ts helpers"
+  - "sdk/go/go.mod: module ukma.dev/sdk/go (go 1.27)"
+  - "sdk/go/ukma_operations.go + sdk/go/ukma_client.go: generated (177 ops, 47 error codes)"
+  - "sdk/go/ukma_operations_test.go: hand-written, 5 cells (count matches registry, ids unique+non-empty, SpecFor round-trip, NormalizeError closed-set + unlisted->INTERNAL, Error.Retryable semantics)"
+  - "crates/ukma-contract-check/src/main.rs: --gen-go-check (deterministic regen via --only-go + registry-parity count + id-set check)"
+notes:
+  - "Go 1.27.4 installed at C:\Users\jacoblight\AppData\Local\golang\go (not on the default PATH; invoked via the full go.exe path / a PATH prepend)."
+  - "The Go gate must stay side-effect-free w.r.t. the Rust generated files: gen-go-check runs the generator with --only-go so the raw Rust (pre-`cargo fmt`) never clobbers the checked-in, formatted operations.rs/mod.rs. Without --only-go the full generator would overwrite the fmt'd Rust files and the fmt gate goes red."
+  - "No new ops / scopes / errors / events minted — the Go SDK is generated from the existing operation registry; contract-check stays at 13240/0 (177 ops / 29 scopes / 47 errors / 51 events)."
+  - "Parity is pinned two ways: gen-go-check (count == 177 and id set == registry id set) and the Go test (OperationCount() == registryTotal == 177, ids unique and non-empty, SpecFor round-trips by id)."

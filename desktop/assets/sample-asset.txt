@@ -1,0 +1,1 @@
+ukma-desktop bundled-asset fixture (a reference for the fail-closed SHA-256 check)

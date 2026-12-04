@@ -1,0 +1,110 @@
+name: Hosting gate (G-110)
+
+# Phase 10 S10 / ADR-088 — the self-hosted deployment gate.
+#
+# G-110: a docker build smoke + docker compose health + an API-key login
+# (a valid key resolves, a bad key is refused with a 401) + a read of the
+# namespace surface. This is the authoritative gate for the Docker build and
+# compose steps (they cannot run in environments without a Docker daemon; the
+# in-process `hosting_smoke` test covers the binary's contract without one).
+# Self-hosted scope only (ADR-088): no hosted-SaaS operating claim is made.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  hosting:
+    name: Docker build smoke + compose health + login + namespace
+    runs-on: ubuntu-latest
+    env:
+      UKMA_ROOT_API_KEY: ukma_sk_ci_root
+    steps:
+      - uses: actions/checkout@v4
+
+      # ── G-110 step 1: docker build smoke ────────────────────────────────
+      - name: Docker build smoke
+        run: docker build -t ukma-server:ci .
+
+      # ── G-110 step 2: docker compose health ─────────────────────────────
+      - name: Compose up + wait for health (base, profile A)
+        run: |
+          set -eu
+          docker compose up -d ukma-server
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/api/v1/health >/dev/null; then
+              echo "server healthy after ${i} probe(s)"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "server did not become healthy"
+          exit 1
+
+      # A shared envelope for the authenticated reads below.
+      - name: Write the capabilities envelope
+        run: |
+          printf '%s' '{
+            "api_version": "1.2.3",
+            "operation": "system.capabilities",
+            "context": {
+              "request_id": "ci", "trace_id": "ci",
+              "scope": {
+                "tenant_id": "default", "project_id": "default",
+                "repo_id": null, "workspace_id": null,
+                "agent_id": null, "session_id": null
+              },
+              "principal_id": "p",
+              "scopes": ["system:read"],
+              "deadline_at": null, "consistency": "eventual",
+              "required_generation": null, "snapshot_id": null,
+              "idempotency_key": null, "expected_etag": null,
+              "delegation_token": null
+            },
+            "input": {}
+          }' > capabilities.json
+
+      # ── G-110 step 3: api-key login (valid 200, bad 401) ───────────────
+      - name: API-key login (valid resolves, bad refused with 401)
+        run: |
+          set -eu
+          # A valid key resolves at admission (200, status ok).
+          resp=$(curl -fsS -X POST http://127.0.0.1:8080/api/v1/system/capabilities \
+            -H "Authorization: Bearer $UKMA_ROOT_API_KEY" \
+            -H "Content-Type: application/json" \
+            --data @capabilities.json)
+          case "$resp" in
+            *'"status":"ok"'*) echo "valid key resolved (200, ok)" ;;
+            *) echo "expected status ok, got: $resp"; exit 1 ;;
+          esac
+          # A bad key is refused at admission (401).
+          code=$(curl -s -o /dev/null -w '%{http_code}' \
+            -X POST http://127.0.0.1:8080/api/v1/system/capabilities \
+            -H "Authorization: Bearer ukma_sk_not_a_real_key" \
+            -H "Content-Type: application/json" \
+            --data @capabilities.json)
+          [ "$code" = "401" ]
+          echo "bad key refused with 401"
+
+      # ── G-110 step 4: namespace ls (the namespace surface is served) ─────
+      - name: Namespace surface is served
+        run: |
+          set -eu
+          resp=$(curl -fsS -X POST http://127.0.0.1:8080/api/v1/system/capabilities \
+            -H "Authorization: Bearer $UKMA_ROOT_API_KEY" \
+            -H "Content-Type: application/json" \
+            --data @capabilities.json)
+          case "$resp" in
+            *'"namespace":3'*) echo "namespace domain (3 ops: write/move/remove) served" ;;
+            *) echo "expected namespace:3, got: $resp"; exit 1 ;;
+          esac
+
+      # ── Teardown ─────────────────────────────────────────────────────────
+      - name: Teardown
+        if: always()
+        run: docker compose down || true

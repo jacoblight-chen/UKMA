@@ -1,0 +1,19 @@
+{
+  "api_version": "1",
+  "operation": "ukma.document.watch.v1",
+  "context": {
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "schedule_seconds": 0,
+    "source_ref": "x",
+    "url": "x"
+  }
+}

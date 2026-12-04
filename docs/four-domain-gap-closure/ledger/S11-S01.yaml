@@ -1,0 +1,76 @@
+# Phase 11 ledger - S11-S01 (LLM autonomy: default model port wiring)
+# INV-10: this `done` is derived from the G-101 gate result + the evidence dir.
+
+slice: S11-S01
+operator: "Copilot - Phase 11 S01 LLM autonomy"
+timestamp: 2026-12-04T14:28:00+08:00
+change:
+  from: proposed
+  to: done
+decision: >
+  G-101 green: `cargo test -p ukma-integration --test llm_wiring` passes 6
+  tests (five classes: configured / no-env / unreachable / timeout /
+  cross-scope, plus the e2e extraction -> review -> consolidation -> search),
+  stable across 3 runs; fmt clean; clippy 0 warnings (workspace,
+  all-targets); contract-check 13240 / 0 (identical to the S00 baseline -
+  the additive fixture changes are verified by SCHEMA-02 / DRIFT / FIXTURES);
+  wire.schema.json regenerated and `--check` reports it up to date
+  (CompiledContextView.warnings now required in the compile_context response).
+  ADR-090 adjudicated accepted in this entry. Registry delta for S01 is
+  ZERO: no new op/scope/error/event; LLM_UNREACHABLE stays reserved (no S01
+  consumer; activation is adjudicated in S11-S12 with the final numbers).
+  T1 deviation adjudicated: the plan text named a new HttpLlmProviderPort
+  adapter; the composition instead reuses the existing
+  intelligence-core::OpenAiLlm (ureq-based, OpenAI-compatible, with_timeout,
+  existing error mapping) behind the `openai` feature - one provider type,
+  no new third-party dependency, no new crate. Builds without the feature
+  stay unwired (fail-closed, ADR-065).
+changes:
+  - "crates/ukma-composition/src/llm.rs (NEW: process-wide LlmRuntime in a OnceLock; from_env over UKMA_LLM_BASE_URL/API_KEY/MODEL + UKMA_LLM_TIMEOUT_SECS default 120; with_provider test seam; capabilities() wire block; extraction_service() fail-closed; timeout_secs() accessor)"
+  - "crates/ukma-composition/src/lib.rs (pub mod llm; attach_llm_ports() helper wired into memory_service_on and shared(): with_consolidation(LlmConsolidationPort), with_planner(LlmPlanner), with_compile_author(LlmCompileAuthor) iff UKMA_COMPILE_MODEL; unwired => service untouched = byte-identical fail-closed default)"
+  - "crates/ukma-composition/Cargo.toml (serde_json = 1 - manifest dep, not a new third-party crate)"
+  - "crates/ukma-mcp/src/handlers.rs (system.capabilities emits the llm block, cfg-gated on the `profiles` feature because ukma-composition is an optional dependency of ukma-mcp; found and fixed a latent bug where the handler referenced the optional crate unconditionally)"
+  - "crates/ukma-integration/Cargo.toml (dev-path deps: intelligence-core, memory-extraction)"
+  - "crates/ukma-integration/tests/llm_wiring.rs (NEW: five classes + e2e, G-101)"
+  - "crates/memory-extraction/src/compile_author.rs (test data length fix: scripted narrative must clear the 40-char floor)"
+  - "crates/memory-extraction/src/consolidation_port.rs (clippy: manual_str_repeat in test helper)"
+  - "crates/memory-domain/tests/architecture.rs (domain.rs size ratchet 2829 -> 2833; the +3-line CompiledContextView.warnings field, raised at the verified exact size per Phase 10 convention)"
+  - "contracts/schema/v1/system.capabilities.response.schema.json (optional closed `llm` object in data: status wired|unwired required; provider/model/timeout_secs/note optional)"
+  - "contracts/fixtures/v1/system.capabilities/valid/system.capabilities.response.json (llm wired block added, pins the shape)"
+  - "contracts/fixtures/v1/memory.compile_context/valid/memory.compile_context.response.json (`warnings: []` added)"
+  - "contracts/schema/v1/wire.schema.json (regenerated: warnings required in compile_context response)"
+  - "README.md (section 6: LLM autonomy - env surface, shared provider, fail-closed honesty, key never logged)"
+  - "docs/four-domain-gap-closure/evidence/s01/ (gate evidence)"
+tests:
+  - "G-101: cargo test -p ukma-integration --test llm_wiring -> 6 passed, 0 failed (stable across 3 runs; output.jsonl)"
+  - "fmt: cargo fmt --all --check -> exit 0"
+  - "clippy: cargo clippy --workspace --all-targets -> 0 warnings"
+  - "wire schema: cargo run -p ukma-wire-schema (regen) + -- --check -> 'wire schema up to date'"
+  - "contract-check: cargo run -p ukma-contract-check -> 13240 passed, 0 failed (fixture counts unchanged vs baseline; FIXTURES ok=1189)"
+license: "none"
+gate:
+  id: G-101
+  command: "cargo test -p ukma-integration --test llm_wiring"
+  result: pass
+  evidence: ../evidence/s01/
+notes: >
+  Consolidation semantics (recorded for S11-S12 adjudication): the
+  maintenance ConsolidationPort is decision+count only - run_maintenance has
+  no RequestContext, so folds are materialized by the user ops
+  memory.fold (MAPI-13) / memory.consolidate (MAPI-18 job), never by the
+  port. Fail-closed mapping: unavailable => MODEL_UNAVAILABLE;
+  transport/timeout/parse/invalid => EXTRACTION_FAILED; the e2e verified the
+  invalid-group path (a group referencing a candidate outside the candidate
+  range fails the job with EXTRACTION_FAILED - no guessed count).
+  Unwired naming: maintenance_available(Consolidation) = port.is_some();
+  an unwired service answers CAPABILITY_UNAVAILABLE with the `maintenance_gap`
+  text. The process-wide LLM runtime is an OnceLock: a second install is a
+  no-op and every service built from it shares one provider (Arc identity
+  verified in class_cross_scope). The e2e builds its service directly around
+  the shared provider so it stays deterministic under parallel test
+  execution; the OnceLock path itself is covered by class_cross_scope.
+  Pre-existing discrepancy (not introduced here, not fixed here): the live
+  system.capabilities handler answers the manifest shape, not the canonical
+  schema shape; the gateway validates request envelopes only and
+  contract-check validates fixtures only, so the additive `llm` key is safe
+  in both.

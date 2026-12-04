@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "slice": "S10-S14",
+  "gate": "G-115",
+  "gate_command": "cargo test -p ukma-integration --test claim_level",
+  "gate_result": "pass (claim_level 1/1: the_declared_claim_level_matches_the_evidence — the declared claim level is derived from the evidence; production_ready stays false by derivation; coverage_matrix 6/6)",
+  "pass": true,
+  "passed": 1,
+  "timestamp_utc": "2026-12-04T12:12:53Z",
+  "gate_steps": [
+    "G-115 claim_level: the_declared_claim_level_matches_the_evidence — ok (1 passed)",
+    "T3: coverage_matrix — 6 passed / 0 failed (db001_domain_crates_declare_no_database_sdk, a_covered_row_cites_a_test_that_exists, arc001_the_dependency_graph_is_acyclic_and_free_of_vendor_sdks, ...)",
+    "T3: the claim level is DERIVED from the evidence (ADR-062 / ADR-078); production_ready stays false by derivation (not asserted)"
+  ],
+  "regression": {
+    "main_workspace": "the S14 work is the contract/codegen closure (no new Rust logic); the full gate re-run stands (141 suites / 1800 tests / 0 failed; contract 13240 / 0; fmt clean; clippy 0 warnings / 0 errors)",
+    "full_test": { "value": 1800, "expected": 1800, "suites": 141, "status": "ok (unchanged)" },
+    "contract": { "value": 13240, "expected": 13240, "status": "ok (unchanged)" }
+  },
+  "claim_level": {
+    "test": "the_declared_claim_level_matches_the_evidence",
+    "result": "pass (1/1)",
+    "derivation": "the declared claim level is derived from the evidence (ADR-062 / ADR-078); production_ready stays false by derivation"
+  },
+  "coverage_matrix": { "passed": 6, "failed": 0, "status": "ok" },
+  "adr": "ADR-078 (the claim-level derivation: the claim level is derived from the evidence, not asserted)",
+  "invariants": [
+    "INV-10",
+    "the claim level is derived from the evidence (not asserted)",
+    "production_ready stays false by derivation"
+  ],
+  "artifacts": [
+    "the claim_level integration test (the_declared_claim_level_matches_the_evidence)",
+    "the coverage_matrix integration test (6 rows; each covered row cites a test that exists)"
+  ],
+  "deviation": "none — G-115 (claim_level) + T3 (coverage_matrix) both pass in this environment."
+}

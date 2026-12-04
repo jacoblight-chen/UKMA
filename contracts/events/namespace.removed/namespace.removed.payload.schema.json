@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/events/namespace.removed.payload.schema.json",
+  "title": "namespace.removed payload",
+  "description": "Emitted by namespace.remove after a tombstoned deletion; the tombstone keeps the path for audit until retention expiry.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["operation_id", "path"],
+  "properties": {
+    "operation_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "path": { "type": "string", "minLength": 1, "maxLength": 512 },
+    "domain": { "enum": ["memory", "session", "skill", "rule", "document", "live"] }
+  }
+}

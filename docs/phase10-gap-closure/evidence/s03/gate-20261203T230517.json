@@ -1,0 +1,28 @@
+{
+  "gate": "G-103",
+  "slice": "S10-S03",
+  "timestamp": "2026-12-03T23:05:17+08:00",
+  "command": "cargo test -p ukma-integration --test namespace_write",
+  "exit_code": 0,
+  "result": "pass",
+  "base_commit": "4e23e50f19af61ffacbcac4a62bcc014474324c6",
+  "base_description": "Phase 9 final closure / Phase 10 S00 base (177 ops / 29 scopes / 47 errors / 51 events / 13238 checks); S03 is additive on the working tree (S01+S02+S03 uncommitted), wire-free",
+  "toolchain": {
+    "rustc": "1.99.1 (58cf8f9c3 2026-10-13)",
+    "cargo": "1.99.1 (5f94df478 2026-08-27)",
+    "go": "none",
+    "docker": "none"
+  },
+  "host": { "arch": "AMD64", "os": "Windows_NT" },
+  "summary": {
+    "namespace_write_passed": 13,
+    "namespace_write_failed": 0,
+    "clippy_warnings": 0,
+    "regression_targets_failed": 0,
+    "regression_ok_blocks": 132,
+    "contract_checks_passed": 13238,
+    "contract_checks_failed": 0
+  },
+  "registry_after_s03": { "registered_operations": 177, "scopes": 29, "errors": 47, "events": 51 },
+  "notes": "S03 closes REQ-10-13 (a writable ukma:// namespace for non-code domains): the three namespace ops (write/move/remove) get a real MemoryService implementation behind the already-registered contract. A NamespaceResource map (keyed by tenant|project|path) is the source of truth; the code domain is refused as read-only (NAMESPACE_PATH_RO) and only the writable domains (memory/session/skill/rule/document/live) may be written. Each op is scoped (namespace:write), idempotent (a same-key replay returns the stored etag, a different-key conflict is IDEMPOTENCY_CONFLICT), CAS-guarded (ETAG_MISMATCH), and tenant-isolated (a foreign tenant's resource is not visible). INV-12 (ADR-080) holds by construction: the vector port is kept in sync with the state mutation, and a vector-sync failure fails the op and rolls back the state change. The remove op surfaces a missing/rolled-back resource as ALREADY_DELETED (its declared code), not NOT_FOUND. No wire-type change, so no codegen and the contract-check stays at the S00/S01 baseline (13238/0); the architecture file-size ratchets for handlers.rs (2757->2786) and domain.rs (2800->2809) were raised to the verified sizes to reflect the deliberate op-implementation growth."
+}

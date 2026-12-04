@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/events/live.tool.invoked.payload.schema.json",
+  "title": "live.tool.invoked payload",
+  "description": "Emitted by live.invoke after a confirmed non-read-only tool call; a call denied for scope/confirmation returns LIVE_INVOKE_DENIED and emits nothing.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["operation_id", "node_id", "tool_name", "status"],
+  "properties": {
+    "operation_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "node_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "tool_name": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "status": { "enum": ["ok", "error"] },
+    "tool_version": { "type": "string", "minLength": 1, "maxLength": 128 }
+  }
+}

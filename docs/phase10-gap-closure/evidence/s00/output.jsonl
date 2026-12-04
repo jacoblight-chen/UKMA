@@ -1,0 +1,7 @@
+{"gate":"G-100","slice":"S10-S00","step":"fmt","command":"cargo fmt --all -- --check","exit":0,"result":"pass"}
+{"gate":"G-100","slice":"S10-S00","step":"check","command":"cargo check --workspace --all-targets","exit":0,"result":"pass"}
+{"gate":"G-100","slice":"S10-S00","step":"clippy","command":"cargo clippy --workspace --all-targets -- -D warnings","exit":0,"result":"pass","warnings":0}
+{"gate":"G-100","slice":"S10-S00","step":"test","command":"cargo test --workspace --all-targets --no-fail-fast","result":"pass","test_result_ok_lines":127,"targets_failed":0}
+{"gate":"G-100","slice":"S10-S00","step":"contract_check","command":"cargo run -p ukma-contract-check","result":"pass","checks_passed":13238,"checks_failed":0,"summary":"All contract-closure checks passed"}
+{"gate":"G-100","slice":"S10-S00","step":"registry_snapshot","registered_operations":177,"scopes":29,"errors":47,"events":51,"wire_schema_defs":355,"wire_schema_operations":155,"mcp_domain_operation_count":155,"mcp_system_operation_count":22}
+{"gate":"G-100","slice":"S10-S00","step":"baseline_snapshot","registered_operations":160,"scopes":26,"errors":43,"events":44,"contract_checks":11923,"note":"pre-Phase-10 baseline (S00-T1)"}

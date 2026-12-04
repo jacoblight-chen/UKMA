@@ -1,0 +1,20 @@
+﻿cargo :     Blocking waiting for file lock on build directory
+位於 線路:2 字元:248
++ ...  $env:Path; cargo test -p ukma-integration --test persistent_graph 2> ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Blocking wa...build directory:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 17s
+     Running tests\persistent_graph.rs (target\debug\deps\persistent_graph-ac9d878f5834a75b.exe)
+
+running 6 tests
+test g103_05_dirty_reject_is_source_unavailable_with_a_store_wired ... ok
+test g103_04_writer_lease_is_fenced_and_saves_are_cas ... ok
+test g103_06_graph_status_reports_the_backend_and_is_unavailable_without_one ... ok
+test g103_02_outbox_survives_a_crash_and_replays_idempotently ... ok
+test g103_01_restart_restores_the_revision_without_reparse ... ok
+test g103_03_dirty_snapshot_persists_and_retains_the_base ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+

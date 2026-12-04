@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "recorded_at": "2026-12-04T00:00:00Z",
+  "slice": "S04",
+  "gate": "G-104",
+  "gate_command": "cargo test -p ukma-server --features webdav --test webdav",
+  "gate_result": "pass",
+  "passed": 8,
+  "failed": 0,
+  "regression": {
+    "fmt": "clean",
+    "clippy_warnings": 0,
+    "clippy_with_webdav_feature": 0,
+    "workspace_suites_ok": 133,
+    "workspace_suites_failed": 0,
+    "architecture_ratchet": "passed",
+    "contract_check_passed": 13238,
+    "contract_check_failed": 0,
+    "wire_free": true
+  },
+  "domain_counts": {
+    "ops": 177,
+    "scopes": 29,
+    "errors": 47,
+    "events": 51
+  },
+  "artifacts": [
+    "crates/memory-domain/src/service/mod.rs (NamespaceEntry read projection + re-export)",
+    "crates/memory-domain/src/service/namespaces.rs (namespace_lookup — scoped by ns_key, no existence leak)",
+    "apps/ukma-server/src/webdav.rs (PROPFIND/GET/PUT/DELETE/MOVE/MKCOL over ukma://; bearer/tenant headers; read-only; fail-closed)",
+    "apps/ukma-server/src/lib.rs (webdav module, feature gate, route registration, with_webdav, DAV branch)",
+    "apps/ukma-server/Cargo.toml (webdav feature + memory-domain + dev deps)",
+    "apps/ukma-server/tests/webdav.rs (8-cell suite: happy paths, the four failure classes, feature-off 404)"
+  ],
+  "adr": "ADR-083",
+  "invariants": [
+    "INV-10 (status derived from gate + ledger + evidence)",
+    "INV-13 (all writes via the gateway's CAS + idempotency; no direct state mutation from the WebDAV layer)",
+    "INV-10 (wire-free: no new op, contract-check unchanged at 13238/0)"
+  ]
+}

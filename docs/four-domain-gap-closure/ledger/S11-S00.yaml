@@ -1,0 +1,50 @@
+# Phase 11 ledger - S11-S00 (baseline adjudication + registry expansion skeleton)
+# INV-10: this `done` is derived from the G-100 gate result + the evidence dir.
+
+slice: S11-S00
+operator: "Copilot - Phase 11 S00 baseline + reservations"
+timestamp: 2026-12-04T14:20:00+08:00
+change:
+  from: proposed
+  to: done
+decision: >
+  G-100 baseline fully green: fmt clean, clippy 0 warnings, 172 test suites
+  0 failed, contract-check 13240 checks / 0 failed (identical to the Phase 10
+  closure numbers, so the base is confirmed). Registry snapshot fixed:
+  177 ops / 29 scopes / 47 errors / 51 events (spec 1.4.0, SCHEMA_CLOSED).
+  ADR-089 adjudicated accepted: the Phase 11 expansion is additive-only
+  (est. +6 ops / +2 scopes / +2 errors / +5 events; final numbers adjudicated
+  in S11-S12). ADR-090..099 drafted in plan.yaml; each is adjudicated
+  accepted in the ledger entry of the slice it blocks. The Phase 11
+  reservations are registered (reservations only): peers:read / peers:write
+  (scopes), LLM_UNREACHABLE / GRAPH_RESTORE_INCOMPLETE (errors),
+  code.graph.restored / memory.history.imported / peers.share.granted /
+  peers.share.revoked / document.source.fetched (events). Reserved entries
+  carry `status: reserved`; the event registry checker now skips field
+  validation for reserved names while still counting them as registered.
+changes:
+  - "contracts/api/scope-registry.yaml (peers:read, peers:write - status: reserved)"
+  - "contracts/api/error-registry.yaml (LLM_UNREACHABLE, GRAPH_RESTORE_INCOMPLETE - status: reserved)"
+  - "contracts/events/event-registry.yaml (5 Phase 11 event reservations - status: reserved)"
+  - "crates/ukma-contract-check/src/main.rs (SCHEMA-02 skips `status: reserved` events; reserved names still counted as registered)"
+  - "docs/four-domain-gap-closure/evidence/s00/ (baseline gate evidence)"
+tests:
+  - "G-100 fmt: cargo fmt --check -> exit 0"
+  - "G-100 clippy: cargo clippy --workspace --all-targets -> 0 warnings"
+  - "G-100 test: cargo test --workspace -> 172 suites, 0 failed (baseline-test.log)"
+  - "G-100 contract-check: cargo run -p ukma-contract-check -> 13240 passed, 0 failed (re-run after reservations: 13240 passed, 0 failed)"
+license: "none"
+gate:
+  id: G-100
+  command: "cargo fmt --check && cargo clippy --workspace --all-targets && cargo test --workspace && cargo run -p ukma-contract-check"
+  result: pass
+  evidence: ../evidence/s00/
+notes: >
+  The baseline log shows 172 test-result lines (the Phase 10 plan cited 141;
+  the count differs because the Phase 10 figure counted non-doc test
+  targets only). The authoritative baseline facts are: 0 failed tests and
+  contract-check 13240/0, both matching the Phase 10 closure record.
+  Reserved registry entries keep the closed sets well-defined: a reserved
+  name is a legal member of the closed set that no operation may yet use;
+  activation (status: active + full fields + payload schema) happens in the
+  slice that lands the consuming operation.

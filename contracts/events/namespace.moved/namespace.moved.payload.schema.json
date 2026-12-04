@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/events/namespace.moved.payload.schema.json",
+  "title": "namespace.moved payload",
+  "description": "Emitted by namespace.move after a revision-CAS move of a writable resource; the destination etag is the new base for further writes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["operation_id", "from_path", "to_path", "etag"],
+  "properties": {
+    "operation_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "from_path": { "type": "string", "minLength": 1, "maxLength": 512 },
+    "to_path": { "type": "string", "minLength": 1, "maxLength": 512 },
+    "domain": { "enum": ["memory", "session", "skill", "rule", "document", "live"] },
+    "etag": { "type": "string", "minLength": 1, "maxLength": 128 }
+  }
+}

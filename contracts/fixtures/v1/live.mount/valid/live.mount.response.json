@@ -1,0 +1,16 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "mount_id": "x",
+    "node_id": "x",
+    "read_only": true,
+    "target": "x",
+    "tool_name": "x"
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

@@ -1,0 +1,66 @@
+# Phase 10 ledger - S10-S03 (a writable `ukma://` namespace for non-code domains)
+# INV-10: this `done` is derived from the G-103 gate result + the evidence dir.
+
+slice: S10-S03
+operator: "Copilot (Qwen3.8-27B-1) - Phase 10 S03 writable ukma:// namespace (memory-domain + MCP bind)"
+timestamp: 2026-12-03T23:05:17+08:00
+change:
+  from: proposed
+  to: done
+decision: >
+  G-103 gate fully green: namespace_write 13/13 pass, and the full regression
+  (fmt / clippy / test / contract-check) is clean (132 ok blocks, 0 targets
+  failed; 13238 checks, 0 failed - identical to the S00/S01 baseline, so the
+  change is additive-only). The three namespace ops (write/move/remove) were
+  already registered in the S00 contract baseline; S03 implements them behind a
+  new MemoryService.namespaces state (a BTreeMap keyed by tenant|project|path),
+  a `namespace:write` scope, and a `register_namespace` MCP bind. The code
+  domain is refused as read-only (NAMESPACE_PATH_RO) and only the writable
+  domains may be written. Each op is scoped, idempotent, CAS-guarded, and
+  tenant-isolated. INV-12 (ADR-080) is satisfied by construction: the vector
+  port is kept in sync with each state mutation, and a vector-sync failure
+  fails the op and rolls back the state change. ADR-080 (accepted in S03)
+  governs the vector-sync + rollback half. No closed-set delta: no wire-type
+  change, so no codegen ran and the registry snapshot is unchanged (177 ops /
+  29 scopes / 47 errors / 51 events).
+changes:
+  - "crates/memory-domain/src/domain.rs (MemoryError::NamespacePathReadOnly { path } + code() -> NAMESPACE_PATH_RO + Display arm)"
+  - "crates/memory-domain/src/service/mod.rs (SCOPE_NAMESPACE_WRITE; ServiceState.namespaces; NamespaceResource; MemoryService.vector + namespace_profile + with_vector; mod namespaces)"
+  - "crates/memory-domain/src/service/namespaces.rs (namespace_write/move/remove; path validation (code read-only, writable-domain allow-list); idempotency + CAS; ensure_profile + derived_vector; INV-12 vector sync with rollback)"
+  - "crates/ukma-mcp/src/handlers.rs (register_namespace bind for the three ops; register_phase10_skeleton reverted to the gateway-only skeleton)"
+  - "crates/ukma-integration/tests/namespace_write.rs (13 tests: 5-class + e2e write->move->remove + INV-12 vector-sync tracking + INV-12 embed/delete-failure rollback)"
+  - "crates/memory-domain/tests/architecture.rs (file-size ratchets: handlers.rs 2757->2786, domain.rs 2800->2809)"
+tests:
+  - "G-103: cargo test -p ukma-integration --test namespace_write -> 13 ok, 0 failed"
+  - "regression: cargo fmt --all -- --check -> clean"
+  - "regression: cargo clippy --workspace --all-targets -- -D warnings -> 0 warnings"
+  - "regression: cargo test --workspace --all-targets --no-fail-fast -> 0 targets failed (132 ok blocks)"
+  - "regression: cargo run -p ukma-contract-check -> 13238 passed, 0 failed"
+license: "none"
+gate:
+  id: G-103
+  command: "cargo test -p ukma-integration --test namespace_write"
+  result: pass
+  evidence: ../evidence/s03/
+notes: >
+  The namespace ops write a `ukma://<tenant>/<project>/<domain>/<entity>`
+  pointer into a per-tenant NamespaceResource map - the source of truth for the
+  non-code writable surfaces. The code domain is read-only by construction
+  (NAMESPACE_PATH_RO), and a closed allow-list (memory/session/skill/rule/
+  document/live) rejects every other domain (INVALID_SCHEMA). Each op requires
+  `namespace:write` (FORBIDDEN without it), is idempotent (a same-key replay
+  returns the stored etag + idempotent_replay, a different-key same-key request
+  is IDEMPOTENCY_CONFLICT), CAS-guarded (ETAG_MISMATCH), and tenant-isolated
+  (a foreign tenant's move of the owner's path is NOT_FOUND - the resource is
+  keyed by tenant). The remove op surfaces a missing or rolled-back resource as
+  ALREADY_DELETED (its declared code; the op declares ALREADY_DELETED, not
+  NOT_FOUND). INV-12 (ADR-080) holds by construction: before committing, the
+  op upserts (write), deletes+upserts (move) or deletes (remove) the resource's
+  vector through the VectorPort; a sync failure aborts the op and the state
+  mutation is not committed (a failed embed leaves no resource; a failed delete
+  leaves the resource intact). The ADR-080 §3 e2e is write->move->remove with
+  the not-found (ALREADY_DELETED) terminal. No wire type changed, so no codegen
+  ran and the contract-check stayed at the baseline (13238/0). The architecture
+  file-size ratchets for handlers.rs (2757->2786) and domain.rs (2800->2809)
+  were raised to the verified sizes to reflect the deliberate op-implementation
+  growth; the new sizes were measured before the re-run.

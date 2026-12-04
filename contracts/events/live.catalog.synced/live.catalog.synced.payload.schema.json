@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/events/live.catalog.synced.payload.schema.json",
+  "title": "live.catalog.synced payload",
+  "description": "Emitted by live.sync after a successful revision-CAS refresh of a live node's tool catalog; a node that cannot be reached fails closed (LIVE_UNREACHABLE) and emits nothing.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["operation_id", "node_id", "tool_count"],
+  "properties": {
+    "operation_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "node_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "tool_count": { "type": "integer", "minimum": 0 },
+    "catalog_version": { "type": "string", "minLength": 1, "maxLength": 128 }
+  }
+}

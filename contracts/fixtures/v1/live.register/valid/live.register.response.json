@@ -1,0 +1,16 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "endpoint": "x",
+    "node_id": "x",
+    "status": "x",
+    "tool_count": 0,
+    "transport": "stdio"
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

@@ -1,0 +1,51 @@
+# Phase 10 gap-closure ledger — S11 (WS-D: remote resource watches).
+# INV-10: a slice is `done` only when its gate command passes AND this ledger
+# entry exists with the evidence path. Written 2026-12-04 after G-111 went green.
+
+slice: S11
+workstream: WS-D
+title: Remote resource watches
+status: done
+created: 2026-12-04
+closed: 2026-12-04
+gates:
+  - gate: G-111
+    command: "cargo test -p ukma-worker --test watch_jobs && cargo test -p ukma-integration --test watch_e2e"
+    result: pass
+    passed: 11
+    failed: 0
+evidence: docs/phase10-gap-closure/evidence/s11/
+adr: ADR-084
+depends_on: [S00, S07]
+invariants:
+  - "INV-10 (status derived from gate + ledger + evidence)"
+  - "fail-closed scheduling (an invalid target — an empty url or a schedule < 300 s — is refused with WATCH_INVALID_TARGET and never registered)"
+  - "durable / resumable (a watch_refresh job's attempts, checkpoint and dead-letter state survive a restart; a dying worker's lease lapses and a second worker resumes the pass)"
+  - "revision traceability (each refresh records a revision and publishes document.watch.refreshed; a failed refresh marks the watch stale and publishes document.watch.stale)"
+  - "ACL-filtered (a caller without document:index is refused, not registered; a watch is invisible across the tenant boundary)"
+  - "closed event set (the refresh runner publishes only document.watch.refreshed and document.watch.stale)"
+regression:
+  fmt: clean
+  clippy_warnings: 0
+  workspace_suites_ok: 140
+  workspace_suites_failed: 0
+  workspace_tests_passed: 1797
+  architecture_ratchet: "passed (document-intelligence/src/service.rs bound raised to 2539)"
+  contract_check: "13240 passed, 0 failed"
+changes:
+  - "crates/memory-domain/src/jobs.rs: JobKind::WatchRefresh (the 10th kind); ALL[10]; as_str -> \"watch_refresh\"; interval_seconds catch-all -> None (no fixed cadence — the schedule is per-watch); embedded test renamed to the_ten_registered_jobs_are_present (asserts 10 tokens, last \"watch_refresh\", interval None)."
+  - "crates/memory-domain/src/service/maintenance.rs: maintenance_available(WatchRefresh) -> false (the memory service has no document port, ADR-084); maintenance_gap(WatchRefresh) -> Some(... ADR-084 ...); run_maintenance(WatchRefresh) -> Err(CapabilityUnavailable) — a loud refusal, not a silent no-op."
+  - "crates/document-intelligence/Cargo.toml: storage-ports dependency (the OutboxPort the refresh runner publishes through)."
+  - "crates/document-intelligence/src/domain.rs: DocumentError::WatchInvalidTarget { field, reason } (code WATCH_INVALID_TARGET, the fail-closed gate); the wire types DocumentWatch / DocumentWatchView / DocumentUnwatch / DocumentWatchList."
+  - "crates/document-intelligence/src/service.rs: WatchRecord + view(); WatchRefreshReport; ServiceState.watches; DocumentService.outbox + with_outbox; watch / unwatch / watch_list (scope-gated, idempotent, cross-scope-filtered); refresh_due_watches / refresh_one (per-watch failure is contained: the job still completes, the watch is marked stale); emit_watch_event (only when an outbox is wired)."
+  - "crates/ukma-worker/src/lib.rs: Maintenance.refresh: Option<Box<dyn Fn(i64) -> Result<MaintenanceOutcome>>> + with_refresh; available + run dispatch for watch_refresh (offered only when a refresh runner is wired, else a loud CAPABILITY_UNAVAILABLE refusal)."
+  - "crates/ukma-mcp/src/handlers.rs: document.watch / document.unwatch / document.watch_list bound to the real DocumentService; the three Phase-10 stubs removed (register_phase10_skeleton is now a no-op; the dead stub fn deleted)."
+  - "crates/ukma-integration/Cargo.toml: ukma-worker dev-dependency."
+  - "crates/ukma-worker/tests/watch_jobs.rs: 4 cells (schedule trigger completes + records a checkpoint; a failed refresh is rescheduled + reported; a dying worker's lease lapses and a second worker resumes; an unwired watch_refresh is a loud refusal)."
+  - "crates/ukma-integration/tests/watch_e2e.rs: 7 cells (register/unwatch/list; fail-closed WATCH_INVALID_TARGET; FORBIDDEN without document:index; a schedule trigger re-ingests + publishes document.watch.refreshed; a failed refresh publishes document.watch.stale + marks the watch stale; a watch is invisible across the tenant boundary)."
+notes:
+  - "The worker has no document port (layering): the deployment offers watch refresh by wiring a closure over its document service (Maintenance.with_refresh). The e2e wires that closure to DocumentService.refresh_due_watches, so the job and the document re-ingest are the same path."
+  - "The due check is `last_refresh_at is None OR now >= last_refresh_at + schedule_seconds` (not a stored next_due_at), so a watch is due on first pass and stays correct under a test clock."
+  - "A per-watch refresh failure is contained: refresh_due_watches catches each watch (marks it stale, publishes document.watch.stale) and still returns Ok, so the job completes while the watch is honestly stale."
+  - "No new ops / scopes / errors / events minted — document.watch / document.unwatch / document.watch_list, WATCH_INVALID_TARGET and the two watch events were already registered in the S00 baseline; contract-check stays at 13240/0 (177 ops / 29 scopes / 47 errors / 51 events)."
+  - "The 10th job kind updated three pre-existing cells: maintenance's availability_and_gaps_agree (now pins the watch_refresh gap and counts 7 of 10 available), cli's the_worker_runs_one_pass_and_reports_the_gaps (now expects 3 unavailable kinds), and the architecture ratchet (document-intelligence/src/service.rs bound raised to 2539 — the watch feature's honest size, a deliberate bounded-debt act)."

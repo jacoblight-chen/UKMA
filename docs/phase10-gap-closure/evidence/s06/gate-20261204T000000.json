@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "recorded_at": "2026-12-04T00:00:00Z",
+  "slice": "S06",
+  "gate": "G-106",
+  "gate_command": "cargo test -p ukma-bot --test harness --test evolution_chain",
+  "gate_result": "pass",
+  "passed": 11,
+  "failed": 0,
+  "regression": {
+    "fmt": "clean",
+    "clippy_warnings": 0,
+    "workspace_suites_ok": 137,
+    "workspace_suites_failed": 0,
+    "workspace_tests_passed": 1773,
+    "architecture_ratchet": "passed (no new files added to KNOWN_LARGE)",
+    "contract_check_passed": 13240,
+    "contract_check_failed": 0,
+    "wire_free_counts": true
+  },
+  "domain_counts": {
+    "ops": 177,
+    "scopes": 29,
+    "errors": 47,
+    "events": 51
+  },
+  "artifacts": [
+    "apps/ukma-bot/Cargo.toml (new crate: chat harness + agent-evolution loop, ADR-082)",
+    "apps/ukma-bot/src/lib.rs (crate docs: the boundary, the disclosure, the chain)",
+    "apps/ukma-bot/src/bot.rs (EnvelopeClient + Bot: one context assembly + one LLM call per turn; retrieval-only degrade with marker; mandatory disclosure)",
+    "apps/ukma-bot/src/evolution.rs (evolve: commit -> extraction -> review (approve/reject decision) -> candidate -> 3 outcomes -> activate -> skill/rule; honest zero when the LLM is unavailable)",
+    "apps/ukma-bot/tests/harness.rs (6 cells: LLM reply, offline degrade, memory feed, disclosure, INV-13, FORBIDDEN for a read-only principal)",
+    "apps/ukma-bot/tests/evolution_chain.rs (5 cells: full chain through the review, rejected review leaves memory unchanged, accepted proposal revertible via forget, honest zero memories, disclosure refuses the autonomous claim)",
+    "Cargo.toml (workspace member apps/ukma-bot)",
+    "contracts/testing/third-party-inventory.json + sbom.cyclonedx.json + sbom.digest.json + sbom.signature.json (regenerated via ukma-release-evidence; SBOM re-signed)"
+  ],
+  "adr": "ADR-082",
+  "invariants": [
+    "INV-10 (status derived from gate + ledger + evidence)",
+    "INV-13 (one turn = one context assembly + one LLM call; no autonomous multi-step agency claim — pinned by the disclosure cells)",
+    "no new public ops (the bot composes the existing session/search/get_ai_context/store/extract/review/candidate/outcome/skill/rule/forget ops)",
+    "reviewable (a Review::Reject decision leaves the memory byte-identical and is recorded as a named rejection)",
+    "revertible (an accepted proposal is undoable via memory.forget with its creation etag)",
+    "honest zero (an unavailable LLM reports 0 memories / 0 calls; the extraction is skipped, not faked)",
+    "disclosure mandatory (reader model id or its absence; measures vs does_not_measure; the autonomous multi-step claim is always in does_not_measure)"
+  ]
+}

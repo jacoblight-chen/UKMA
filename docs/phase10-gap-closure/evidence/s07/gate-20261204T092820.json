@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "recorded_at": "2026-12-04T09:28:20Z",
+  "slice": "S07",
+  "gate": "G-107",
+  "gate_command": "cargo test -p ukma-cli --test installer_targets",
+  "gate_result": "pass",
+  "passed": 13,
+  "failed": 0,
+  "regression": {
+    "fmt": "clean",
+    "clippy_warnings": 0,
+    "workspace_suites_ok": 138,
+    "workspace_suites_failed": 0,
+    "workspace_tests_passed": 1786,
+    "architecture_ratchet": "passed (no new files added to KNOWN_LARGE)",
+    "contract_check_passed": 13240,
+    "contract_check_failed": 0,
+    "wire_free_counts": true
+  },
+  "domain_counts": {
+    "ops": 177,
+    "scopes": 29,
+    "errors": 47,
+    "events": 51
+  },
+  "artifacts": [
+    "crates/ukma-cli/src/setup/agents.rs (9 new target entries + config/rule paths + env-var home helpers + include_str! rule constants + per-format server_entry arms)",
+    "crates/ukma-cli/src/setup/config.rs (dsh cordis.patch.yml managed-block writer/remover; find_dsh_block idempotency fix)",
+    "crates/ukma-cli/src/setup/install.rs (ConfigFormat::DshYaml dispatch arms for install/uninstall)",
+    "agent-rules/{qwen-code,kimi-code,pi,factory-droid,grok-build,dsh}/UKMA.md (6 new dedicated rule files)",
+    "crates/ukma-cli/tests/installer_targets.rs (G-107 gate: 13 cells)",
+    "README.md + agent-rules/README.md (target table 12 -> 21; parity with CodeGraph's 20-target list documented)"
+  ],
+  "adr": null,
+  "invariants": [
+    "INV-10 (status derived from gate + ledger + evidence)",
+    "no new public ops (the installer wires agents; contract-check stays at 13240/0, counts unchanged)",
+    "merge-write (every writer preserves user-owned keys, comments, and key order; a re-run is a no-op)",
+    "dsh symmetry (uninstall of the only item rewrites the file to an empty list; uninstall is the inverse of install)",
+    "detection by probe directory (each target is detected only when its config directory exists)",
+    "dry-run writes nothing (a --dry-run run plans every target but writes no file)",
+    "uninstall sweeps all config paths (e.g. IBM Bob sweeps both mcp.json and the legacy mcp_settings.json)"
+  ]
+}

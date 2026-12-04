@@ -1,0 +1,99 @@
+# Phase 10 S10 / ADR-088 — self-hosted deployment composition.
+#
+# Self-hosted only (ADR-088): the operator runs this on their own
+# infrastructure. No hosted-SaaS operating claim is made — no managed service is
+# operated on the operator's behalf.
+#
+# Base (profile A, in-memory):   docker compose up -d ukma-server
+# Profile C (three backends):    docker compose --profile profile-c up -d
+#
+# The server's identity directory bootstraps its root identity from
+# UKMA_ROOT_API_KEY on first start; set a known key (see the runbook).
+
+services:
+  ukma-server:
+    build: .
+    image: ukma-server:local
+    ports:
+      - "8080:8080"
+    environment:
+      # The operator sets a known root key; the server bootstraps its identity
+      # directory from it on first start (runbook, "Authentication").
+      UKMA_ROOT_API_KEY: ${UKMA_ROOT_API_KEY:-ukma_sk_replace_me}
+      UKMA_TENANT_ID: ${UKMA_TENANT_ID:-default}
+      UKMA_PROJECT_ID: ${UKMA_PROJECT_ID:-default}
+      # Default profile A (in-memory). For profile C, set UKMA_PROFILE=postgres
+      # and the three URLs below (runbook, "Profile C").
+      UKMA_PROFILE: ${UKMA_PROFILE:-memory}
+      UKMA_PG_URL: ${UKMA_PG_URL:-postgres://ukma:ukma-dev-pass@ukma-postgres:5432/ukma}
+      UKMA_QDRANT_URL: ${UKMA_QDRANT_URL:-http://ukma-qdrant:6333}
+      UKMA_NEO4J_URL: ${UKMA_NEO4J_URL:-bolt://ukma-neo4j:7687}
+    depends_on:
+      # If the profile-C backends are running, wait for them to be healthy
+      # before the server starts; when they are not (base profile A), `required:
+      # false` means the server starts on its own.
+      ukma-postgres:
+        condition: service_healthy
+        required: false
+      ukma-qdrant:
+        condition: service_healthy
+        required: false
+      ukma-neo4j:
+        condition: service_healthy
+        required: false
+
+  # ── Profile C backends (optional; started with --profile profile-c) ─────────
+  # Pinned to the same versions tools/profile-c/versions.json uses, so a CI or
+  # local run is reproducible.
+
+  ukma-postgres:
+    image: postgres:16.4
+    profiles: [profile-c]
+    environment:
+      POSTGRES_USER: ukma
+      POSTGRES_PASSWORD: ${UKMA_PG_PASSWORD:-ukma-dev-pass}
+      POSTGRES_DB: ukma
+    ports:
+      - "5432:5432"
+    volumes:
+      - ukma-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ukma"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  ukma-qdrant:
+    image: qdrant/qdrant:1.20.0
+    profiles: [profile-c]
+    ports:
+      - "6333:6333" # HTTP
+      - "6334:6334" # gRPC
+    volumes:
+      - ukma-qdrant-data:/qdrant/storage
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:6333/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  ukma-neo4j:
+    image: neo4j:5.26.0
+    profiles: [profile-c]
+    environment:
+      NEO4J_AUTH: neo4j/${UKMA_NEO4J_PASSWORD:-ukma-dev-pass}
+    ports:
+      - "7474:7474" # HTTP
+      - "7687:7687" # bolt
+    volumes:
+      - ukma-neo4j-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:7474 >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  ukma-postgres-data:
+  ukma-qdrant-data:
+  ukma-neo4j-data:

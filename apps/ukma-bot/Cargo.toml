@@ -1,0 +1,22 @@
+[package]
+name = "ukma-bot"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Chat harness + agent-evolution loop (Phase 10 S06, ADR-082)."
+
+[dependencies]
+intelligence-core = { path = "../../crates/intelligence-core" }
+memory-domain = { path = "../../crates/memory-domain" }
+memory-extraction = { path = "../../crates/memory-extraction" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ukma-contracts = { path = "../../crates/ukma-contracts" }
+ukma-mcp = { path = "../../crates/ukma-mcp" }
+
+[dev-dependencies]
+code-intelligence = { path = "../../crates/code-intelligence" }
+document-intelligence = { path = "../../crates/document-intelligence" }
+traceability-engine = { path = "../../crates/traceability-engine" }
+ukma-pack = { path = "../../crates/ukma-pack" }

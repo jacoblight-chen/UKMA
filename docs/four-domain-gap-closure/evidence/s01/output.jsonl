@@ -1,0 +1,13 @@
+﻿    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.50s
+     Running tests\llm_wiring.rs (target\debug\deps\llm_wiring-54871827d3687e9e.exe)
+
+running 6 tests
+test class_no_env ... ok
+test class_configured ... ok
+test class_unreachable ... ok
+test class_timeout ... ok
+test class_cross_scope ... ok
+test e2e_extraction_review_consolidation_search ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

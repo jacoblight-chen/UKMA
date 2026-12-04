@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "recorded_at": "2026-12-04T11:21:26Z",
+  "slice": "S11",
+  "gate": "G-111",
+  "gate_command": "cargo test -p ukma-worker --test watch_jobs && cargo test -p ukma-integration --test watch_e2e",
+  "gate_result": "pass",
+  "passed": 11,
+  "failed": 0,
+  "gate_steps": [
+    {"name": "watch_jobs", "command": "cargo test -p ukma-worker --test watch_jobs", "result": "pass", "passed": 4, "failed": 0, "detail": "a_schedule_trigger_completes_and_records_its_checkpoint, a_failed_refresh_is_rescheduled_and_reported, a_dying_worker_lease_lapses_and_a_second_worker_resumes, an_unwired_watch_refresh_is_a_loud_refusal"},
+    {"name": "watch_e2e", "command": "cargo test -p ukma-integration --test watch_e2e", "result": "pass", "passed": 7, "failed": 0, "detail": "a_valid_registration_is_registered_and_visible, an_invalid_target_is_refused_fail_closed, a_registration_without_the_index_scope_is_refused, an_unwatch_removes_and_an_unknown_is_not_found, a_schedule_trigger_reingests_and_publishes_a_refreshed_event, a_failed_refresh_marks_stale_and_publishes_a_stale_event, a_watch_is_invisible_across_tenants"}
+  ],
+  "regression": {
+    "fmt": "clean",
+    "clippy_warnings": 0,
+    "workspace_suites_ok": 140,
+    "workspace_suites_failed": 0,
+    "workspace_tests_passed": 1797,
+    "architecture_ratchet": "passed (document-intelligence/src/service.rs bound raised to 2539)",
+    "contract_check_passed": 13240,
+    "contract_check_failed": 0,
+    "wire_free_counts": true
+  },
+  "domain_counts": {
+    "ops": 177,
+    "scopes": 29,
+    "errors": 47,
+    "events": 51
+  },
+  "artifacts": [
+    "crates/memory-domain/src/jobs.rs (JobKind::WatchRefresh; ALL[10]; as_str; interval_seconds catch-all -> None; embedded test the_ten_registered_jobs_are_present)",
+    "crates/memory-domain/src/service/maintenance.rs (maintenance_available WatchRefresh -> false; maintenance_gap WatchRefresh -> Some(ADR-084 explanation); run_maintenance WatchRefresh -> Err(CapabilityUnavailable))",
+    "crates/document-intelligence/Cargo.toml (storage-ports dependency for the outbox port)",
+    "crates/document-intelligence/src/domain.rs (DocumentError::WatchInvalidTarget { field, reason } -> code WATCH_INVALID_TARGET; DocumentWatch / DocumentWatchView / DocumentUnwatch / DocumentWatchList wire types)",
+    "crates/document-intelligence/src/service.rs (WatchRecord + view(); WatchRefreshReport; ServiceState.watches; DocumentService.outbox + with_outbox; watch / unwatch / watch_list; refresh_due_watches / refresh_one; emit_watch_event)",
+    "crates/ukma-worker/src/lib.rs (Maintenance.refresh Option<Box<dyn Fn(i64) -> Result<MaintenanceOutcome>>>; with_refresh; available + run dispatch for watch_refresh)",
+    "crates/ukma-mcp/src/handlers.rs (document.watch / document.unwatch / document.watch_list bound to the real service; the three Phase-10 stubs removed)",
+    "crates/ukma-integration/Cargo.toml (ukma-worker dev-dependency)",
+    "crates/ukma-worker/tests/watch_jobs.rs (4 cells)",
+    "crates/ukma-integration/tests/watch_e2e.rs (7 cells)"
+  ],
+  "adr": "ADR-084",
+  "invariants": [
+    "INV-10 (status derived from gate + ledger + evidence)",
+    "fail-closed scheduling (an invalid target - an empty url or a schedule < 300 s - is refused with WATCH_INVALID_TARGET and never registered)",
+    "durable / resumable (a watch_refresh job's attempts, checkpoint and dead-letter state survive a restart; a dying worker's lease lapses and a second worker resumes the pass)",
+    "revision traceability (each refresh records a revision and publishes document.watch.refreshed; a failed refresh marks the watch stale and publishes document.watch.stale)",
+    "ACL-filtered (a caller without document:index is refused, not registered; a watch is invisible across the tenant boundary)",
+    "closed event set (the refresh runner publishes only document.watch.refreshed and document.watch.stale)"
+  ]
+}

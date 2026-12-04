@@ -1,0 +1,16 @@
+{
+  "gate": "G-102",
+  "slice": "S11-S02",
+  "timestamp": "20261204T150329+08:00",
+  "base": "S11-S01 closure (2026-12-04)",
+  "results": {
+    "g102": "pass (cargo test -p ukma-integration --test cross_agent_capture: 6 tests, 0 failed; stable across 3 runs; log: output.jsonl)",
+    "fmt": "pass (cargo fmt --all --check, exit 0)",
+    "clippy": "pass (0 warnings, --workspace --all-targets; decode_event Err boxed per clippy::result_large_err)",
+    "unit_suites": "pass (ukma-hooks: 22 lib + 13 integration; ukma-cli: 108 lib + 22 + 12 + 13 + 5 + 34 + 11)",
+    "contract_check": "pass (13240 checks, 0 failed; identical to baseline - S02 is composition-level, no registry change)"
+  },
+  "toolchain": { "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)", "host_arch": "AMD64" },
+  "registry_delta": { "operations": 0, "scopes": 0, "errors": 0, "events": 0, "note": "HookOutcome/CommitOutcome extraction_id/job_id extensions are wire-compatible composition fields, not registry entries" },
+  "log_sha256": "3454DB5A0F52347F2F9392E1A21000F049B2FEE7C3E1C1E79CF1ED7D77017E99"
+}

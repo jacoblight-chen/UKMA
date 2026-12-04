@@ -1,0 +1,7 @@
+{"step": "G-104 (webdav gate)", "command": "cargo test -p ukma-server --features webdav --test webdav", "result": "ok", "passed": 8, "failed": 0, "detail": "put_then_get_then_propfind, mkcol_creates_a_collection, move_then_delete, failure_an_etag_conflict_is_a_412, failure_cross_scope_never_reveals_existence, failure_a_read_only_violation_is_a_403, failure_a_missing_resource_is_a_404, feature_off_the_route_is_absent_404_not_501"}
+{"step": "fmt", "command": "cargo fmt --all -- --check", "result": "ok", "detail": "no diffs"}
+{"step": "clippy (standard)", "command": "cargo clippy --workspace --all-targets -- -D warnings", "result": "ok", "warnings": 0}
+{"step": "clippy (webdav feature)", "command": "cargo clippy -p ukma-server --features webdav --all-targets -- -D warnings", "result": "ok", "warnings": 0}
+{"step": "workspace regression", "command": "cargo test --workspace --all-targets --no-fail-fast", "result": "ok", "suites_ok": 133, "suites_failed": 0, "detail": "architecture ratchet (mc_debt_01) passed; S04 added no new files to KNOWN_LARGE"}
+{"step": "contract-check (wire-free)", "command": "cargo run -p ukma-contract-check", "result": "ok", "passed": 13238, "failed": 0, "detail": "no wire type added (reuses S03 namespace ops; NamespaceEntry is a read projection); counts unchanged: 177 ops / 29 scopes / 47 errors / 51 events"}
+{"step": "S04 complete (INV-10)", "result": "done", "gates": ["G-104"], "adr": "ADR-083"}

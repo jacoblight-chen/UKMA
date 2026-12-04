@@ -1,0 +1,23 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "etag": "x",
+    "revision": "x",
+    "source": {
+      "domain": "x",
+      "entity_id": "x",
+      "path": "x"
+    },
+    "target": {
+      "domain": "x",
+      "entity_id": "x",
+      "path": "x"
+    }
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

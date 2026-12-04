@@ -13,3 +13,9 @@ npm/.npmrc
 __pycache__/
 .pytest_cache/
 *.log
+# Downloaded toolchain copies and local build dirs; never committed.
+mingw64/
+mingw-w64.zip
+target-clang/
+build-shim/
+check_err.txt

@@ -1,0 +1,20 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "repository_id": null,
+    "backend": "memory",
+    "persisted_revisions": 0,
+    "in_memory_revisions": 1,
+    "pending_restore": 0,
+    "restored_revisions": 0,
+    "restored_nodes": 0,
+    "restored_edges": 0,
+    "outbox_pending": 0
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

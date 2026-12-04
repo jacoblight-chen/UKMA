@@ -1,0 +1,196 @@
+//! LLM autonomy (S11-S01, ADR-090).
+//!
+//! One process-wide LLM runtime, built from the environment:
+//! - `UKMA_LLM_BASE_URL` / `UKMA_LLM_API_KEY` / `UKMA_LLM_MODEL` — the
+//!   OpenAI-compatible endpoint (the same variables the extraction service
+//!   has always used);
+//! - `UKMA_LLM_TIMEOUT_SECS` — per-call timeout (default 120s).
+//!
+//! An unconfigured process stays on the existing fail-closed paths: no
+//! consolidation port, the heuristic planner, the deterministic compiler,
+//! `MODEL_UNAVAILABLE` where a model was expected. When configured, the
+//! runtime serves one shared provider to every consumer (extraction,
+//! consolidation, planning, compilation), so a process never talks to two
+//! different models and a timeout is set once.
+//!
+//! The API key never appears in any report, note, or error message.
+
+use std::sync::{Arc, OnceLock};
+#[cfg(feature = "openai")]
+use std::time::Duration;
+
+use intelligence_core::llm_provider::LlmProvider;
+#[cfg(feature = "openai")]
+use intelligence_core::llm_provider::OpenAiLlm;
+use memory_extraction::{
+    ExtractionFailure, ExtractionService, ENV_API_KEY, ENV_BASE_URL, ENV_MODEL,
+};
+
+/// Environment variable naming the per-call timeout in seconds.
+pub const ENV_TIMEOUT_SECS: &str = "UKMA_LLM_TIMEOUT_SECS";
+
+/// The default per-call timeout.
+pub const DEFAULT_TIMEOUT_SECS: u64 = 120;
+
+/// One process-wide LLM runtime.
+///
+/// `provider` is `None` when the process is unconfigured; the note then says
+/// which variables are missing (never the values).
+#[derive(Default)]
+pub struct LlmRuntime {
+    provider: Option<Arc<dyn LlmProvider>>,
+}
+
+impl LlmRuntime {
+    /// Build from the environment. Never fails: a missing configuration is an
+    /// honest "unwired", which is what the fail-closed paths expect.
+    pub fn from_env() -> Self {
+        let read = |name: &str| {
+            std::env::var(name)
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+        };
+        let base_url = read(ENV_BASE_URL);
+        let api_key = read(ENV_API_KEY);
+        let model = read(ENV_MODEL);
+        if base_url.is_none() || api_key.is_none() || model.is_none() {
+            return Self { provider: None };
+        }
+        #[cfg(feature = "openai")]
+        {
+            let timeout_secs = std::env::var(ENV_TIMEOUT_SECS)
+                .ok()
+                .and_then(|value| value.trim().parse::<u64>().ok())
+                .filter(|secs| *secs >= 1)
+                .unwrap_or(DEFAULT_TIMEOUT_SECS);
+            Self {
+                provider: Some(Arc::new(OpenAiLlm::with_timeout(
+                    base_url.as_ref().unwrap(),
+                    api_key.as_ref().unwrap(),
+                    model.as_ref().unwrap(),
+                    Duration::from_secs(timeout_secs),
+                ))),
+            }
+        }
+        // A build without the openai adapter cannot serve a provider: the
+        // fail-closed paths stay intact (ADR-065), and the capabilities block
+        // says "unwired" instead of naming a model that does not exist.
+        #[cfg(not(feature = "openai"))]
+        {
+            Self { provider: None }
+        }
+    }
+
+    /// Build around an already-configured provider (tests, embedders).
+    pub fn with_provider(provider: Arc<dyn LlmProvider>) -> Self {
+        Self {
+            provider: Some(provider),
+        }
+    }
+
+    /// The shared provider, when configured.
+    pub fn provider(&self) -> Option<Arc<dyn LlmProvider>> {
+        self.provider.clone()
+    }
+
+    /// The effective per-call timeout in seconds (env-driven, default 120).
+    pub fn timeout_secs(&self) -> u64 {
+        Self::env_timeout_secs()
+    }
+
+    fn env_timeout_secs() -> u64 {
+        std::env::var(ENV_TIMEOUT_SECS)
+            .ok()
+            .and_then(|value| value.trim().parse::<u64>().ok())
+            .filter(|secs| *secs >= 1)
+            .unwrap_or(DEFAULT_TIMEOUT_SECS)
+    }
+
+    /// Whether the runtime serves a provider.
+    pub fn is_wired(&self) -> bool {
+        self.provider.is_some()
+    }
+
+    /// The provider's stable id, when configured.
+    pub fn provider_id(&self) -> Option<String> {
+        self.provider
+            .as_ref()
+            .map(|provider| provider.id().to_string())
+    }
+
+    /// An honest note for the unwired state: which variables are missing.
+    /// Never includes their values.
+    pub fn missing_vars(&self) -> Option<Vec<&'static str>> {
+        let missing: Vec<&'static str> = [ENV_BASE_URL, ENV_API_KEY, ENV_MODEL]
+            .into_iter()
+            .filter(|name| {
+                std::env::var(name)
+                    .ok()
+                    .filter(|value| !value.trim().is_empty())
+                    .is_none()
+            })
+            .collect();
+        if self.is_wired() || missing.is_empty() {
+            None
+        } else {
+            Some(missing)
+        }
+    }
+
+    /// Build the extraction service over the shared provider.
+    ///
+    /// Fails closed with `MODEL_UNAVAILABLE` naming the missing variables —
+    /// the same code an unconfigured `ExtractorConfig::from_env` produces, so
+    /// callers do not need a second translation.
+    pub fn extraction_service(&self) -> Result<ExtractionService, ExtractionFailure> {
+        match self.provider() {
+            Some(provider) => Ok(ExtractionService::new(
+                provider,
+                memory_extraction::ExtractionConfig::default(),
+            )),
+            None => Err(ExtractionFailure::ModelUnavailable {
+                detail: match self.missing_vars() {
+                    Some(missing) => format!("missing {}", missing.join(", ")),
+                    None => "model configuration".to_string(),
+                },
+            }),
+        }
+    }
+
+    /// The wire block for `system.capabilities` (T7).
+    pub fn capabilities(&self) -> serde_json::Value {
+        if let Some(provider) = self.provider.as_ref() {
+            serde_json::json!({
+                "status": "wired",
+                "provider": provider.id(),
+                "model": std::env::var(ENV_MODEL).ok().filter(|value| !value.trim().is_empty()),
+                "timeout_secs": std::env::var(ENV_TIMEOUT_SECS)
+                    .ok()
+                    .and_then(|value| value.trim().parse::<u64>().ok())
+                    .unwrap_or(DEFAULT_TIMEOUT_SECS),
+            })
+        } else {
+            let mut block = serde_json::json!({
+                "status": "unwired",
+            });
+            if let Some(missing) = self.missing_vars() {
+                block["note"] = serde_json::json!(format!("missing {}", missing.join(", ")));
+            }
+            block
+        }
+    }
+}
+
+static LLM_RUNTIME: OnceLock<LlmRuntime> = OnceLock::new();
+
+/// The process-wide runtime (built once, from the environment).
+pub fn llm_runtime() -> &'static LlmRuntime {
+    LLM_RUNTIME.get_or_init(LlmRuntime::from_env)
+}
+
+/// Install a scripted runtime (tests). A second installation is a no-op:
+/// the process-wide runtime is built once, like the storage runtime.
+pub fn install_llm_runtime(runtime: LlmRuntime) -> &'static LlmRuntime {
+    let _ = LLM_RUNTIME.set(runtime);
+    llm_runtime()
+}
