@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/events/gateway.upstream.tested.payload.schema.json",
+  "title": "gateway.upstream.tested payload",
+  "description": "Emitted by gateway.upstream_test after probing the upstream's base_url (optional model probe); outcome is ok | unreachable | auth_failed with the measured latency (Phase 12, ADR-101).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["operation_id", "upstream_id", "outcome"],
+  "properties": {
+    "operation_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "upstream_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "outcome": { "enum": ["ok", "unreachable", "auth_failed"] },
+    "latency_ms": { "type": "integer", "minimum": 0 },
+    "model": { "type": "string", "minLength": 1, "maxLength": 256 }
+  }
+}

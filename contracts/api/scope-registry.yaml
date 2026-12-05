@@ -103,3 +103,15 @@ scopes:
 - scope: peers:status
   domain: peers
   grants: Read the state of a peer grant.
+- scope: gateway:read
+  domain: gateway
+  grants: Read gateway upstreams, context profiles, keys, logs and proxy status (Phase 12, ADR-101..104).
+- scope: gateway:write
+  domain: gateway
+  grants: Create/update/delete upstreams and context profiles; issue/revoke gateway keys; drive the proxy data plane (Phase 12, ADR-101..104).
+- scope: gateway:admin
+  domain: gateway
+  grants: Reset per-key capture and purge gateway-stored conversation data (Phase 12, ADR-103).
+- scope: system:snapshot
+  domain: system
+  grants: Commit, inspect, diff and restore global snapshots (Phase 12, ADR-105/ADR-106).

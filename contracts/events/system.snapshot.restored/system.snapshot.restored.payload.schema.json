@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/events/system.snapshot.restored.payload.schema.json",
+  "title": "system.snapshot.restored payload",
+  "description": "Emitted by system.snapshot_restore after a three-way restore (changed -> roll back, tombstoned -> re-apply via the ledger, missing -> tombstone); `failed` true means SNAPSHOT_RESTORE_INCOMPLETE and the applied parts rolled back (Phase 12, ADR-106, INV-19).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["operation_id", "snapshot_id", "restored_uri_count", "failed"],
+  "properties": {
+    "operation_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "snapshot_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "restored_uri_count": { "type": "integer", "minimum": 0 },
+    "failed": { "type": "boolean" },
+    "failed_uris": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 512 }, "maxItems": 1000 }
+  }
+}

@@ -402,7 +402,7 @@ stateDiagram-v2
   - **29 個 CodeGraph Pro 相容操作**（10 結構分析＋19 安全分析；重新實作而非原始碼移植；安全為啟發式偵測、標記候選模式，不取代 SAST/DAST/依賴掃瞄；`--online` 走 OSV 遠端依賴查詢，transport 失敗 degrade 為 manifest-only）。
 - **Document Intelligence（document 21）**：Markdown / PDF（文本層）/ DOCX 抽取、文件關係與來源版本追蹤、`list_doc_sources`、`generate_architecture_doc`、watch 子系統。
 - **Fractal Memory（memory 46，MAPI-01..45 含 G-110；另 Namespace 3 / Live 10 / Peers 4）**：WM / EM / SM / PM 四層；FSRS 間隔重複＋TTL 衰減；三級折疊（**領域知識不受記憶 TTL / 折疊影響**）；RL 驅逐策略；context budget 與分頁；agent fractal 隔離；跨語言檢索；整合 pipeline（consolidation）與 trust 分級。
-- **Traceability（traceability 13）**：TraceLink 狀態機；Requirement → Component → Symbol → TestCase → Evidence 全鏈可追溯；結果帶來源版本與可信度；`document.ingest.accepted` / `code.revision.stale` 等事件以 36 個封閉 payload schema 發出。
+- **Traceability（traceability 13）**：TraceLink 狀態機；Requirement → Component → Symbol → TestCase → Evidence 全鏈可追溯；結果帶來源版本與可信度；`document.ingest.accepted` / `code.revision.stale` 等事件以 52 個封閉 payload schema 發出。
 - **混合搜尋**：static-embedding（詞元統計向量）＋ BM25 全文＋ HNSW 近鄰，離線可用；`--embedding-model` 可選 `static-256`（預設、無外部權重）/ `bge-small`（384d）/ `jina-code-v2`（768d）/ `granite-97m`（384d）/ `qwen3-embedding-0.6b-int8`（1024d、INT8）/ `bge-m3-int8`（1024d、INT8）。ONNX 為**真實 runtime**（feature `onnx`，`ort` `load-dynamic` 於運行時載入 ONNX Runtime 並推論），但 UKMA 不自帶 ONNX Runtime 庫與模型權重（由部署側提供）；不可用時語意通道 degrade 至 static fallback。
 - **5 種 surface、同一個 gateway**：
   - **MCP server**：`ukma --mcp`（stdio）；183 個工具的 scope / 授權 / 冪等 / 錯誤碼全由 registry 派生；`--profile` 過濾工具表面（`all` / `core` / `graph` / `memory` / `security`）。
@@ -412,20 +412,20 @@ stateDiagram-v2
 - **12 個 agent 接線目標**：`claude-code`、`cursor`、`windsurf`、`codex`、`cline`、`copilot-vscode`、`copilot-cli`、`gemini-cli`、`opencode`、`kiro`、`hermes`、`antigravity`——merge 寫入、重跑 no-op。
 - **DeepSeek Harness（dsh）plugin**：[dsh-ukma/](dsh-ukma/)（仿照 `dsh-codegraph`）把 UKMA 的操作（registry 183）暴露為原生 dsh 工具（curated 13 工具＋`full` 再加 17 個結構性直通＋`ukma_call` 逃生艙）。因 UKMA 的 code parse index 是 **per-process**（只有 parse cache 落盤），plugin 對每個專案持有一份**長命 `ukma --mcp --index-cwd` 子進程**並以 MCP JSON-RPC 對話（首次 `code.*` 時在同一進程跑 `analyze_repository` 建立 index），而非 per-call `--run-tool`。見 [dsh-ukma/README.md](dsh-ukma/README.md)。
 - **共享 daemon**：每專案一份 warm index，跨 session 共用；只委派 `tools/call`（stdio 仍由各自 session 擁有），失敗必回退、身份驗證（loopback＋bearer token）、事件偵測（Windows `ReadDirectoryChangesW`、其他平台 poll）。
-- **契約閉合**：37 個封閉錯誤碼、24 個 scope、36 個事件；`ukma-contract-check` 在 Rust 中驗證（目前 9404 checks / 0 failed）；wire schema 由 Rust 類型生成並 `--check` 驗證。
+- **契約閉合**：48 個封閉錯誤碼、33 個 scope、52 個事件；`ukma-contract-check` 在 Rust 中驗證（目前 13,856 checks / 0 failed，含 Phase 12 reservations）；wire schema 由 Rust 類型生成並 `--check` 驗證。
 - **可重現效能量測**：`ukma-bench`（FM-010）走公開 API 存 episodes、做查詢；報告明寫量測了什麼（RSS、磁碟、1M episodes benchmark）**與沒有**量測什麼（VRAM、第二個後端、embedding 模型）。
 - **發布鏈**：GitHub Release（SHA-256 驗證資產）＋ npm `ukma-cli`（trusted publishing / OIDC，附 provenance）；SBOM（CycloneDX）以 Ed25519 簽章固定。
 
-## 目前狀態（2026-10-27，全部可機器驗證）
+## 目前狀態（2026-12-05，全部可機器驗證）
 
 | 項目 | 狀態 | 驗證方式 |
 |---|---|---|
 | 183 個操作（code 35 / document 21 / memory 46 / namespace 3 / live 10 / peers 4 / traceability 13 / system 22 / pro 29） | 全部實作並註冊於 registry（`SCHEMA_CLOSED`） | `contracts/api/operation-registry.yaml`、`ukma --operations` |
-| 37 個錯誤碼（封閉集） | registry 與實作一致 | `cargo run -p ukma-contract-check`（9404 checks / 0 failed） |
+| 48 個錯誤碼（封閉集） | registry 與實作一致 | `cargo run -p ukma-contract-check`（13,856 checks / 0 failed） |
 | §17.1 29 類＋§29.4 40 項行為 ID（共 69） | `coverage_matrix` gate 全綠 | `cargo test -p ukma-integration --test coverage_matrix` |
 | 聲明層級 | `implementation_compliant` 與 `production_ready` 由證據**推導**為 true | `claim_level` gate、`docs/implementation-status.yaml` |
 | 儲存端口 | 6 個 trait + GraphStore；Profile A/B 已實作，Profile C adapter 真實且配置驅動 | `crates/storage-ports`、`crates/adapters/*`、ADR-057/061/062 |
-| 測試 | 1236 passed / 2 failed（2 個＝`release_evidence` 的 SBOM digest 與簽名過期；發布簽章金鑰不在本倉庫，需以金鑰重新簽章） | `cargo test --workspace --all-targets --no-fail-fast` |
+| 測試 | 1,959 passed / 0 failed（2026-12-05 重驗，179 suites；Phase 11 後的 SBOM digest/簽名問題已修復） | `cargo test --workspace --all-targets --no-fail-fast` |
 
 ## 環境要求
 
@@ -758,8 +758,8 @@ UKMA 以 `pro` domain 提供 29 個 read-only 的 CodeGraph Pro 相容 operation
 ```shell
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace --all-targets            # 2026-10-27：1236 passed / 2 failed（SBOM 簽章過期，見「目前狀態」）
-cargo run -p ukma-contract-check              # 9404 checks / 0 failed
+cargo test --workspace --all-targets            # 2026-12-05：1,959 passed / 0 failed
+cargo run -p ukma-contract-check              # 13,856 checks / 0 failed
 cargo test -p ukma-integration --test coverage_matrix --test claim_level
 cargo test -p code-intelligence --test s2_coverage
 ```

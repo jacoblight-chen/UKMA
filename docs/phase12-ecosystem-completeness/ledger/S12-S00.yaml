@@ -1,0 +1,52 @@
+slice: S12-S00
+operator: "copilot (Phase 12 implementation, user-delegated continuous execution)"
+timestamp: 2026-12-05T14:30:00+08:00
+change:
+  from: ready
+  to: done
+decision: >
+  Adjudicated ADR-100..113 (all accepted). Baseline re-verified against the live
+  registries at HEAD 7b01dcb: 183 ops / 33 scopes / 48 errors / 52 events
+  (the plan draft's 40 errors / 48 events were stale; the registry had grown
+  by 8 codes and 4 types since the draft). Final ADR-100 estimate corrected
+  accordingly: 231 ops / 37 scopes / 53 errors / 64 events. Code-landing
+  adjudication: the gateway and snapshot logic lands in the memory-domain
+  crate (service/gateway.rs, service/snapshot.rs), following the established
+  pattern of the live (ADR-081) and peers (ADR-097) domains; ukma-composition
+  stays dedicated to the LLM composition adapter (ADR-090); no new crate, no
+  new third-party dependency (SBOM-neutral, INV-15). Reservations registered:
+  4 scopes (gateway:read/write/admin, system:snapshot), 5 error codes
+  (GATEWAY_UNAVAILABLE, UPSTREAM_UNREACHABLE, BUDGET_EXCEEDED,
+  SNAPSHOT_RESTORE_INCOMPLETE, USER_FROZEN), 12 events with closed payload
+  schemas; reservations only - no op is declared or implemented by this slice.
+  README status-table numbers updated (9404/37/24/36 Phase-9 numbers -> the
+  re-verified baseline).
+changes:
+  - "docs/phase12-ecosystem-completeness/plan.yaml (baseline re-verified: errors 40->48, events 48->52; adr_estimate 45->53 / 60->64; ADR-100..113 accepted; S12-S00 done)"
+  - "contracts/api/scope-registry.yaml (+4 scopes: gateway:read, gateway:write, gateway:admin, system:snapshot)"
+  - "contracts/api/error-registry.yaml (+5 codes: GATEWAY_UNAVAILABLE, UPSTREAM_UNREACHABLE, BUDGET_EXCEEDED, SNAPSHOT_RESTORE_INCOMPLETE, USER_FROZEN)"
+  - "contracts/events/event-registry.yaml (+12 events)"
+  - "contracts/events/gateway.*/ (4 new payload schemas)"
+  - "contracts/events/system.snapshot.*/ (2 new payload schemas)"
+  - "contracts/events/document.*/ (3 new payload schemas: index.rebuilt, tags.updated, attrs.updated)"
+  - "contracts/events/namespace.*/ (3 new payload schemas: copied, dir.created, attrs.updated)"
+  - "README.md (status table: 48 error codes / 33 scopes / 52 events / 13,856 checks; tests 1,959 passed / 0 failed)"
+  - "docs/phase12-ecosystem-completeness/STATUS.md (S12-S00 done; open items updated)"
+tests:
+  - "cargo fmt --all -- --check: exit 0"
+  - "cargo clippy --workspace --all-targets -- -D warnings: exit 0"
+  - "cargo test --workspace: 1,959 passed / 0 failed / 179 suites"
+  - "cargo run -p ukma-contract-check: 13,856 checks / 0 failed (baseline 13,700 + 156 checks from the 12 reserved events, SCHEMA-02 730->886; all green)"
+license: none
+gate:
+  id: G-200
+  command: "cargo fmt --all -- --check; cargo clippy --workspace --all-targets -- -D warnings; cargo test --workspace; cargo run -p ukma-contract-check"
+  result: pass
+  evidence: ../evidence/s00/
+notes: >
+  Baseline evidence (T1): base commit 7b01dcb; contract-check 13,700/0 before
+  the reservations; full workspace test run 1,959 passed / 0 failed (the
+  Phase-11 '2 failed SBOM signature expiry' no longer reproduces at this
+  commit). The G-200 'consistent with the baseline' criterion is satisfied as:
+  no baseline check regressed; the +156 checks are the expected additive
+  SCHEMA-02 coverage of the 12 reserved events.

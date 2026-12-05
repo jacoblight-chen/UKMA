@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/events/document.index.rebuilt.payload.schema.json",
+  "title": "document.index.rebuilt payload",
+  "description": "Emitted by document.reindex after the semantic/vector index is rebuilt from stored source; `deterministic` reports whether the LLM-unwired static-embedding path was used (byte-identical) (Phase 12, ADR-107).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["operation_id", "document_id", "profile", "deterministic"],
+  "properties": {
+    "operation_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "document_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "profile": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "embedded_chunks": { "type": "integer", "minimum": 0 },
+    "deterministic": { "type": "boolean" }
+  }
+}

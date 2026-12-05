@@ -1,0 +1,11 @@
+﻿{
+  "gate_id": "G-200",
+  "slice": "S12-S00",
+  "command": "cargo fmt --all -- --check; cargo clippy --workspace --all-targets -- -D warnings; cargo test --workspace; cargo run -p ukma-contract-check",
+  "exit_codes": { "fmt": 0, "clippy": 0, "test": 0, "contract_check": 0 },
+  "summary": "fmt 0; clippy 0; test 1959/0/179; contract-check 13856/0 (baseline 13700/0 pre-reservation)",
+  "toolchain": { "rustc": "1.99.1", "cargo": "1.99.1", "python": "3.12.10" },
+  "host_arch": "x86_64-pc-windows-msvc",
+  "base_commit": "7b01dcb",
+  "timestamp": "2026-12-05T14:30:00+08:00"
+}

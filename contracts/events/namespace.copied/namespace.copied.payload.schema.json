@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/events/namespace.copied.payload.schema.json",
+  "title": "namespace.copied payload",
+  "description": "Emitted by namespace.copy after a deep copy of a subtree (content + index + revisions) with vector-record sync via VectorPort (INV-12) (Phase 12, ADR-109).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["operation_id", "source_path", "target_path", "copied_node_count"],
+  "properties": {
+    "operation_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "source_path": { "type": "string", "minLength": 1, "maxLength": 512 },
+    "target_path": { "type": "string", "minLength": 1, "maxLength": 512 },
+    "copied_node_count": { "type": "integer", "minimum": 0 }
+  }
+}

@@ -200,3 +200,23 @@ error_codes:
   retryable: true
   category: storage
   description: The persisted symbol graph could not be fully restored (ADR-092).
+- code: GATEWAY_UNAVAILABLE
+  retryable: true
+  category: capability
+  description: No gateway upstream is configured or reachable for the requested capability; fail closed, never a fake provider (INV-06, Phase 12 ADR-101).
+- code: UPSTREAM_UNREACHABLE
+  retryable: true
+  category: transport
+  description: The selected upstream could not be reached (connect/timeout) on a gateway proxy call (Phase 12 ADR-104).
+- code: BUDGET_EXCEEDED
+  retryable: false
+  category: budget
+  description: The request's token budget exceeds the context profile's hard cap; hard-refused, never auto-escalated (Phase 12 ADR-102).
+- code: SNAPSHOT_RESTORE_INCOMPLETE
+  retryable: true
+  category: storage
+  description: A snapshot restore could not be fully applied; the applied parts rolled back and the failed URIs are named (Phase 12 ADR-106, INV-19).
+- code: USER_FROZEN
+  retryable: false
+  category: authz
+  description: The acting user is frozen (soft lock); new writes are rejected, data stays intact, unfreeze restores (Phase 12 ADR-112, INV-20).

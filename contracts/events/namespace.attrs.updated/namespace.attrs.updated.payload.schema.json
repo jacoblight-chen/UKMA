@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/events/namespace.attrs.updated.payload.schema.json",
+  "title": "namespace.attrs.updated payload",
+  "description": "Emitted by namespace.set_attrs after string->string attrs are set on a namespace resource (value <= 4 KiB; reserved prefix ukma.* is rejected) (Phase 12, ADR-109, sharing the ADR-108 design).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["operation_id", "path", "attr_count"],
+  "properties": {
+    "operation_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "path": { "type": "string", "minLength": 1, "maxLength": 512 },
+    "attr_count": { "type": "integer", "minimum": 0 }
+  }
+}

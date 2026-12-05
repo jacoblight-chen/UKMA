@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/events/gateway.capture.reset.payload.schema.json",
+  "title": "gateway.capture.reset payload",
+  "description": "Emitted by gateway.capture_reset when a per-key capture window is reset (start saving a conversation again); audit-trailed (Phase 12, ADR-103).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["operation_id", "key_id"],
+  "properties": {
+    "operation_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "key_id": { "type": "string", "minLength": 1, "maxLength": 256 }
+  }
+}

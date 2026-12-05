@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/events/namespace.dir.created.payload.schema.json",
+  "title": "namespace.dir.created payload",
+  "description": "Emitted by namespace.mkdir after an explicit directory node is materialized (stat-able / ls-able) (Phase 12, ADR-109).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["operation_id", "path"],
+  "properties": {
+    "operation_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "path": { "type": "string", "minLength": 1, "maxLength": 512 }
+  }
+}

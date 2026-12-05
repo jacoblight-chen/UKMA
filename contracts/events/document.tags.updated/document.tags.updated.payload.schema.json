@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/events/document.tags.updated.payload.schema.json",
+  "title": "document.tags.updated payload",
+  "description": "Emitted by document.set_tags / document.batch_set_tags after tags are set on a document URI (<= 32 tags, full replacement) (Phase 12, ADR-108).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["operation_id", "uri", "tag_count"],
+  "properties": {
+    "operation_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "uri": { "type": "string", "minLength": 1, "maxLength": 512 },
+    "tag_count": { "type": "integer", "minimum": 0, "maximum": 32 }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/events/system.snapshot.committed.payload.schema.json",
+  "title": "system.snapshot.committed payload",
+  "description": "Emitted by system.snapshot_commit when a content-addressed snapshot manifest pointing at revisions is appended (never a payload copy) (Phase 12, ADR-105, INV-19).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["operation_id", "snapshot_id", "base_uri_count"],
+  "properties": {
+    "operation_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "snapshot_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "parent_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "base_uri_count": { "type": "integer", "minimum": 0 },
+    "ignore_rules_version": { "type": "string", "minLength": 1, "maxLength": 128 }
+  }
+}

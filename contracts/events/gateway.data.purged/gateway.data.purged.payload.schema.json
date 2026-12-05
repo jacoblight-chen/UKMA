@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/events/gateway.data.purged.payload.schema.json",
+  "title": "gateway.data.purged payload",
+  "description": "Emitted by gateway.data_purge after gateway-stored conversation data for a key is purged; audit-trailed (Phase 12, ADR-103).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["operation_id", "key_id", "purged_records"],
+  "properties": {
+    "operation_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "key_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "purged_records": { "type": "integer", "minimum": 0 }
+  }
+}

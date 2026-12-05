@@ -1,0 +1,55 @@
+# Phase 12 status
+
+> All claims derived from evidence (INV-10). Status change order: write the
+> `ledger/<slice>.yaml` entry FIRST, then update `plan.yaml`. A slice is `done`
+> only when its gate passes AND the ledger entry + evidence directory exist.
+
+**Phase status: in_progress** (started 2026-12-05; base = HEAD 7b01dcb,
+re-verified 183 ops / 33 scopes / 48 errors / 52 events; 179 suites / 1,959
+tests / 0 failed; contract-check 13,700 / 0 failed pre-reservation)
+
+## Slice status
+
+| Slice | Title | WS | Status | Gate | Estimate (pd) | Notes |
+|---|---|---|---|---|---:|---|
+| S12-S00 | Baseline adjudication + registry expansion skeleton | WS-0 | done | G-200 | 2 | 2026-12-05: baseline re-verified (the registry had grown to 48 errors / 52 events; ADR-100 estimate corrected to 231/37/53/64); ADR-100..113 accepted; code landing = memory-domain crate; 4 scopes / 5 errors / 12 events reserved; README fixed |
+| S12-S01 | Gateway: upstream CRUD + test + import-vlm (P0) | WS-A | ready | G-201 | 8 | ADR-101 accepted; +7 `gateway.*` ops |
+| S12-S02 | Gateway: context-profile policy + overview (P0) | WS-A | proposed | G-202 | 6 | awaiting ADR-102; +5 `gateway.*` ops (profile ×4 + overview) |
+| S12-S03 | Gateway: keys + capture + logs + data purge (P0) | WS-A | proposed | G-203 | 8 | awaiting ADR-103; +6 `gateway.*` ops |
+| S12-S04 | Gateway: proxy data plane (P0) | WS-A | proposed | G-204 | 10 | awaiting ADR-104; transport surface (0 registry ops); non-streaming v1, streaming honestly labeled |
+| S12-S05 | Snapshot: commit / log / versions / show (P1) | WS-B | ready | G-205 | 8 | ADR-105 accepted; +4 `system.snapshot_*` ops; manifests point at revisions (no payload copy) |
+| S12-S06 | Snapshot: diff / diff-paths / ignore (P1) | WS-B | proposed | G-206 | 6 | awaiting ADR-105; +3 `system.snapshot_*` ops |
+| S12-S07 | Snapshot: restore (P1) | WS-B | proposed | G-207 | 10 | awaiting ADR-106; +1 op; three-way delta, rollback + SNAPSHOT_RESTORE_INCOMPLETE fail-closed |
+| S12-S08 | reindex (document + system scope) (P1) | WS-C | ready | G-208 | 6 | ADR-107 accepted; +2 ops; deterministic (byte-identical) when the LLM is unwired |
+| S12-S09 | Content metadata: set_tags / batch / attrs + the search filter (P2) | WS-D | ready | G-209 | 6 | ADR-108 accepted; +3 `document.*` ops; caps: 32 tags/URI, batch 1–50, attr value ≤ 4 KiB |
+| S12-S10 | FS completion: copy / mkdir / attrs (P2) | WS-E | ready | G-210 | 8 | ADR-109 accepted; +4 `namespace.*` ops; WebDAV surface route extension (MKCOL/PROPFIND) |
+| S12-S11 | Skill completion: find / validate / audit (P2) | WS-F | ready | G-211 | 6 | ADR-110 accepted; +3 `memory.skill_*` ops; validate is deterministic (no LLM) |
+| S12-S12 | rule_search (P2) | WS-G | ready | G-212 | 4 | ADR-111 accepted; +1 `memory.rule_search` op; usable without an LLM |
+| S12-S13 | Admin completion: groups (P2) | WS-H | ready | G-213 | 6 | ADR-112 accepted; +4 `system.group_*` ops; advisory ACL inheritance (direct dominates) |
+| S12-S14 | Admin completion: memory-templates + user freeze (P2) | WS-H | proposed | G-214 | 6 | awaiting ADR-112; +5 `system.*` ops; freeze = soft lock (USER_FROZEN rejects new writes) |
+| S12-S15 | Python SDK: codegen + core + the pytest gate (P1) | WS-I | proposed | G-215 | 12 | awaiting ADR-113; stdlib-only; pip `ukma-sdk`; CI `sdk: skipped` without Python (the ADR-099 pattern) |
+| S12-S16 | Full surface closure + e2e + the benchmark regression | WS-J | proposed | G-216 | 8 | the 48 new ops on every surface (CLI/HTTP/MCP/TS/Go/WebDAV); README + honest boundary; benchmark two-run diff empty |
+| S12-S17 | Contract closure + claim-level derivation | WS-ALL | proposed | G-217 / G-218 | 4 | ADR-100 adjudicated: final op/scope/error/event numbers (est. 231 / 37 / 53 / 64); spec 1.6.0 SCHEMA_CLOSED |
+
+Total estimate: **124 person-days**.
+
+## Named deviations
+
+- **S12-S00 baseline re-verification (2026-12-05):** the plan draft's baseline
+  (40 errors / 48 events) was stale; the live registries at HEAD 7b01dcb
+  carry 48 error codes / 52 event types. ADR-100's estimate was corrected
+  from 231/37/45/60 to **231/37/53/64** (ops/scopes unchanged). No slice
+  scope changed.
+- **S12-S00 code-landing adjudication:** the plan left "a new in-workspace
+  zero-third-party-dep crate vs ukma-composition" open. Decided: **the
+  memory-domain crate** (`service/gateway.rs`, `service/snapshot.rs`),
+  following the established `live` (ADR-081) and `peers` (ADR-097) pattern;
+  `ukma-composition` stays dedicated to the LLM composition adapter
+  (ADR-090). No new crate, SBOM-neutral (INV-15).
+
+## Open items (carried, do not block this phase)
+
+- M9-S16-T8: published corpora licensing (deferred since Phase 9); the
+  S12-S16 benchmark regression proceeds on the `corpus: sample` arm.
+- S11-S01 (Phase 11, `partial`): the canonical schema/fixture/README llm block
+  is backfilled 2026-12-10; no Phase 12 dependency on it.

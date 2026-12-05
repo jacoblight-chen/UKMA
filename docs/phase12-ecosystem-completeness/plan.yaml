@@ -1,0 +1,512 @@
+# UKMA Phase 12 plan (ecosystem completeness: close the 9 remaining OpenViking gaps:
+# gateway / snapshot / reindex / content metadata / FS / skills / rules / admin /
+# Python SDK).
+# Human-readable: docs/phase12-ecosystem-completeness/PLAN.md. Gap analysis:
+# GAP_ANALYSIS.md.
+# Status vocabulary: proposed | ready | in_progress | implemented | verified |
+# done | partial | blocked. `partial` = a verified closure pass found missing
+# items at the ledger date that were backfilled later (the `corrected:` note
+# records what and when; INV-10 still applies). A slice is `done` only when
+# its gate command passes and its ledger entry + evidence exist (INV-10: claim
+# levels are derived, never asserted). `deferred` = external dependency.
+
+meta:
+  plan_version: 12.0
+  spec_from: 1.5.0
+  spec_to: 1.6.0
+  spec_change: additive-only (new ADRs, new domains/ops/scopes/errors/events; no new third-party deps; new crates limited to in-workspace with zero third-party deps - adapters reuse in-workspace crates, e.g. ureq)
+  api_major: 1
+  base: "Phase 11 closure + god-file refactor (HEAD 7b01dcb; 179 suites / 1959 tests / 0 failed; contract-check 13700 / 0 failed)"
+  created_at: 2026-12-05
+  closed_at: null
+  status: proposed
+
+baseline:
+  workspace_crates: 38
+  registered_operations: 183        # operation-registry.yaml (spec 1.5.0, SCHEMA_CLOSED; ADR-089)
+  scopes: 33
+  errors: 48                        # re-verified at S12-S00 start (registry has 48 codes; plan-draft said 40)
+  events: 52                        # re-verified at S12-S00 start (registry has 52 types; plan-draft said 48)
+  contract_checks: 13700           # ukma-contract-check, 0 failed
+  open_items:
+    - M9-S16-T8                    # published corpora licensing (deferred since Phase 9; does NOT block this phase)
+    - S11-S01-partial             # canonical schema/fixture/README llm block (backfilled 2026-12-10)
+  note: "README status-table numbers partially stale (9404/37/24/36 are Phase 9 numbers); S12-S00 re-verifies and updates the README"
+
+invariants:
+  - id: INV-01
+    text: "Domain crates never depend on vendor SDKs (vendor-only in crates/adapters/*)"
+  - id: INV-02
+    text: "Cross-domain access is port-only"
+  - id: INV-03
+    text: "Closed registries require an ADR + registry update (ADR-100 for Phase 12)"
+  - id: INV-04
+    text: "Closed-set changes (ops/scopes/errors/events) require ADR + registry update + codegen diff gate"
+  - id: INV-05
+    text: "Domain knowledge is never deleted by memory TTL / folding / eviction"
+  - id: INV-06
+    text: "Missing backend / engine / model / upstream => UNAVAILABLE_ADAPTER / CAPABILITY_UNAVAILABLE / MODEL_UNAVAILABLE / GATEWAY_UNAVAILABLE / UPSTREAM_UNREACHABLE (fail-closed, never silent degrade, never a fake provider)"
+  - id: INV-07
+    text: "Single writer owner per (tenant, project, domain, entity_id) + etag CAS + idempotency + outbox"
+  - id: INV-08
+    text: "Memory is never the authority for code or document (code paths are read-only projections of the index pipeline)"
+  - id: INV-09
+    text: "No async runtime in core domains (ADR-066; bounded std::thread pools + durable job queue)"
+  - id: INV-10
+    text: "Claim levels are derived from evidence, never asserted"
+  - id: INV-11
+    text: "Synthesis never promotes dynamic dispatch to static_exact (CODE-001/002); synthesized edges carry a level label; completeness is partial when synthesis is present"
+  - id: INV-12
+    text: "Namespace writes are own-tenant only, ACL-filtered, and vector state is synchronized with content state via VectorPort (no drift; failure rolls back)"
+  - id: INV-13
+    text: "bot, WebDAV and the gateway proxy data plane are envelope clients (ADR-076 pattern), not a second protocol; the bot does not claim autonomous multi-step agency"
+  - id: INV-14
+    text: "Published benchmark corpora are never vendored into the repo; fetched only via a license-gated, SHA-256-pinned script into a local cache"
+  - id: INV-15
+    text: "The desktop app is a separate workspace; the main binary's SBOM composition is unchanged"
+  - id: INV-16
+    text: "The LLM is reachable only through the composition-layer adapter (ADR-090); domains stay model-free (ADR-065); unset configuration => fail-closed, never a silent or fake provider"
+  - id: INV-17
+    text: "Persistent graph restore is revision-keyed; in-process dirty-snapshot semantics are preserved; the daemon is the single writer owner (fencing + etag CAS + outbox, kill -9 replay)"
+  - id: INV-18
+    text: "Gateway upstream credentials are encrypted at rest (the M9-S08 key), never appear in logs, and a missing encryption key fails closed"
+  - id: INV-19
+    text: "Snapshots are content-addressed manifests pointing at revisions (never a payload copy); restore re-applies tombstones through the deletion ledger; an incomplete restore rolls back and fails closed (SNAPSHOT_RESTORE_INCOMPLETE naming the failed URIs), never a silent partial"
+  - id: INV-20
+    text: "Group membership is an advisory ACL inheritance (direct grants dominate; it never weakens existing acl_grant/revoke semantics); user freeze is a soft lock (rejects new writes, data intact, unfreeze restores)"
+
+adr_estimate:  # estimate; final numbers adjudicated in S12-S17 (base re-verified 2026-12-05: 183/33/48/52)
+  ops: 231          # 183 + 48 (gateway 18 / system snapshot 8 / reindex 2 / document metadata 3 / namespace 4 / memory skills 3 / memory rule 1 / system admin 9)
+  scopes: 37        # +4: gateway:read, gateway:write, gateway:admin, system:snapshot
+  errors: 53        # 48 + 5: GATEWAY_UNAVAILABLE, UPSTREAM_UNREACHABLE, BUDGET_EXCEEDED, SNAPSHOT_RESTORE_INCOMPLETE, USER_FROZEN
+  events: 64        # 52 + 12: gateway.upstream.tested, gateway.capture.reset, gateway.key.issued, gateway.data.purged, system.snapshot.committed, system.snapshot.restored, document.index.rebuilt, document.tags.updated, document.attrs.updated, namespace.copied, namespace.dir.created, namespace.attrs.updated
+
+adrs:
+  - id: ADR-100
+    title: "Phase 12 registry expansion governance (est. 231 ops / 37 scopes / 53 errors / 64 events from a re-verified 183/33/48/52 base; final numbers adjudicated in S12-S17)"
+    blocks: [S12-S17]
+    status: accepted
+  - id: ADR-101
+    title: "Gateway upstream registry (store-persisted; API key encrypted at rest via the M9-S08 key; credentials never in logs; missing encryption key => fail closed)"
+    blocks: [S12-S01]
+    status: accepted
+  - id: ADR-102
+    title: "Gateway context-profile policy (capability -> upstream selection + fallback chain order + token budget hard cap + timeout; BUDGET_EXCEEDED hard-refuses, never auto-escalates)"
+    blocks: [S12-S02]
+    status: accepted
+  - id: ADR-103
+    title: "Gateway keys + capture (per-key capture toggle; capture records pass the M9-S08 privacy masking pipeline; capture/reset = start saving a conversation again)"
+    blocks: [S12-S03]
+    status: accepted
+  - id: ADR-104
+    title: "Gateway proxy data plane (separate listener port; OpenAI-compatible non-streaming v1; GATEWAY_UNAVAILABLE / UPSTREAM_UNREACHABLE fail-closed naming what is missing; streaming deferred and honestly labeled; the S11-S01 model-port path is unchanged, UKMA_LLM_VIA_GATEWAY is an opt-in config flag)"
+    blocks: [S12-S04]
+    status: accepted
+  - id: ADR-105
+    title: "Global snapshot storage (manifest = content-addressed immutable record pointing at revisions, never a payload copy; append-only; per-profile A/B/C landing; ignore = path glob list)"
+    blocks: [S12-S05, S12-S06, S12-S07]
+    status: accepted
+  - id: ADR-106
+    title: "Snapshot restore (three-way diff: changed -> roll back, tombstoned -> re-apply via the ledger, missing -> tombstone; SNAPSHOT_RESTORE_INCOMPLETE fail-closed naming the failed URIs, applied parts roll back, never a silent partial; idempotent by (snapshot_id, target state))"
+    blocks: [S12-S07]
+    status: accepted
+  - id: ADR-107
+    title: "reindex semantics (rebuild semantic/vector indexes from stored source; LLM unwired => static-embedding path is deterministic, byte-identical; the LLM-wired arm honestly discloses nondeterminism; SOURCE_UNAVAILABLE fail-closed; job-based)"
+    blocks: [S12-S08]
+    status: accepted
+  - id: ADR-108
+    title: "Content metadata (tags <= 32 per URI; batch 1-50 URIs with per-URI results, partial success never silent; attrs string->string, value <= 4 KiB => RESOURCE_LIMIT; reserved prefix ukma.*; the search request schema gains additive tags/attrs filter fields)"
+    blocks: [S12-S09]
+    status: accepted
+  - id: ADR-109
+    title: "FS completion (namespace.copy deep-copies the subtree (content + index + revisions) and vector records via VectorPort per INV-12 with rollback on failure; namespace.mkdir materializes an explicit directory node; namespace attrs share the ADR-108 design; the WebDAV surface gains MKCOL/PROPFIND-mapped routes)"
+    blocks: [S12-S10]
+    status: accepted
+  - id: ADR-110
+    title: "Skill completion (skill_validate = deterministic schema validation, violations returned structurally, not as an error code; skill_find = hybrid (semantic when the LLM is wired, lexical when offline, honestly labeled); skill_audit = append-only change history with ownership = last writer)"
+    blocks: [S12-S11]
+    status: accepted
+  - id: ADR-111
+    title: "rule_search semantics (deterministic condition evaluation over the recallable conditions produced by rule_compile; fuzzy conditions use hybrid retrieval only when the LLM is wired; ranked results with provenance: rule id, compiled version, matched conditions; usable without an LLM)"
+    blocks: [S12-S12]
+    status: accepted
+  - id: ADR-112
+    title: "Admin completion (groups = named user sets with advisory ACL inheritance, direct grants dominate, membership changes audit-trailed, deleting a non-empty group is FORBIDDEN; memory-templates = per memory-type defaults -> override -> restore tri-state; user freeze = soft-lock state machine UNFROZEN -> FROZEN, USER_FROZEN rejects new writes, data intact, unfreeze restores)"
+    blocks: [S12-S13, S12-S14]
+    status: accepted
+  - id: ADR-113
+    title: "Python SDK (stdlib-only, urllib/json; codegen from the operation registry, same single-source generator as the Go SDK (ADR-085); pip package ukma-sdk distributed separately, outside the main SBOM; CI without Python => sdk: skipped, no parity claim (ADR-099 pattern))"
+    blocks: [S12-S15]
+    status: accepted
+
+slices:
+  - id: S12-S00
+    title: "Baseline adjudication + registry expansion skeleton"
+    ws: WS-0
+    priority: P0
+    status: done
+    gate: G-200
+    estimate_pd: 2
+    deps: []
+    adr: [ADR-100, ADR-101, ADR-102, ADR-103, ADR-104, ADR-105, ADR-106, ADR-107, ADR-108, ADR-109, ADR-110, ADR-111, ADR-112, ADR-113]
+    tasks:
+      - T1: "pin base commit + registry snapshot; full gate run as baseline evidence (fmt / check / clippy / test / contract-check)"
+      - T2: "adjudicate ADR-100..113; adjudicate the op/scope/error/event delta (est. +48 ops / +4 scopes / +5 errors / +12 events); adjudicate the gateway/snapshot code landing (a new in-workspace zero-third-party-dep crate vs ukma-composition; both SBOM-equivalent)"
+      - T3: "register the phase's error/scope/event reservations (reservations only, no implementation); update the README status table (9404/37/24/36 -> the 13700/40/33/48 baseline numbers)"
+  - id: S12-S01
+    title: "Gateway: upstream CRUD + test + import-vlm"
+    ws: WS-A
+    priority: P0
+    status: ready
+    gate: G-201
+    estimate_pd: 8
+    deps: [S12-S00]
+    adr: [ADR-101]
+    new_ops: [gateway.upstream_create, gateway.upstream_list, gateway.upstream_get, gateway.upstream_update, gateway.upstream_delete, gateway.upstream_test, gateway.upstream_import_vlm]
+    tasks:
+      - T1: "upstream persistence (A single-file / B SQLite / C Postgres; encrypted access layer per INV-18)"
+      - T2: "implement the 7 ops + wire schema"
+      - T3: "authorization (gateway:write / gateway:read deny-by-default; cross-tenant => FORBIDDEN, INV-12)"
+      - T4: "five-class tests + e2e (create -> test (loopback fixture upstream) -> list -> update -> delete; missing-key fail-closed arm; log-hygiene arm)"
+  - id: S12-S02
+    title: "Gateway: context-profile policy + overview"
+    ws: WS-A
+    priority: P0
+    status: proposed
+    gate: G-202
+    estimate_pd: 6
+    deps: [S12-S01]
+    adr: [ADR-102]
+    new_ops: [gateway.profile_upsert, gateway.profile_list, gateway.profile_get, gateway.profile_delete, gateway.overview]
+    tasks:
+      - T1: "profile type + persistence + validation (no cycles in the fallback chain; budget > 0)"
+      - T2: "implement the 4 profile ops + gateway.overview (caller permissions + deployment warnings + usage summary; merges the OpenViking access/guides/overview read semantics into one op)"
+      - T3: "budget/timeout policy executor (called by the S12-S04 data plane; unit: over-budget hard-refuses)"
+      - T4: "five-class tests + e2e (upsert -> list -> get -> delete lifecycle; no-cycle validation; no profile => the proxy plane falls back to the default upstream or GATEWAY_UNAVAILABLE naming it)"
+  - id: S12-S03
+    title: "Gateway: keys + capture + logs + data purge"
+    ws: WS-A
+    priority: P0
+    status: proposed
+    gate: G-203
+    estimate_pd: 8
+    deps: [S12-S02]
+    adr: [ADR-103]
+    new_ops: [gateway.key_issue, gateway.key_list, gateway.key_revoke, gateway.key_capture_reset, gateway.logs, gateway.data_purge]
+    tasks:
+      - T1: "key lifecycle (issue / list / revoke; the secret is returned once, at issue; at-rest encryption per ADR-101)"
+      - T2: "capture storage + reset; the privacy masking wiring (redaction tests, M9-S08 pipeline)"
+      - T3: "gateway.logs (pagination + filtering) + gateway.data_purge (audit-trailed, gateway:admin)"
+      - T4: "five-class tests + e2e (issue -> capture on -> fixture traffic -> logs queryable -> reset -> counter zeroed -> revoke; a non-owner cannot purge; masked fields never in logs)"
+  - id: S12-S04
+    title: "Gateway: proxy data plane"
+    ws: WS-A
+    priority: P0
+    status: proposed
+    gate: G-204
+    estimate_pd: 10
+    deps: [S12-S02]
+    adr: [ADR-104]
+    new_ops: []   # transport surface, not registry ops
+    tasks:
+      - T1: "listener boot (UKMA_GATEWAY_PORT; parallel to the existing HTTP surface; capability report gateway: running|stopped)"
+      - T2: "routes /v1/chat/completions + /v1/models; envelope forwarding (non-streaming; retries only within the fallback chain, idempotency-safe)"
+      - T3: "failure arms (GATEWAY_UNAVAILABLE / UPSTREAM_UNREACHABLE / BUDGET_EXCEEDED, each naming what is missing; log hygiene)"
+      - T4: "e2e (loopback fixture upstream: chat round-trip -> logs/capture queryable -> fallback-chain switch -> streaming honest 400 (streaming: not-supported-v1) -> the UKMA_LLM_VIA_GATEWAY arm)"
+  - id: S12-S05
+    title: "Snapshot: commit / log / versions / show"
+    ws: WS-B
+    priority: P1
+    status: ready
+    gate: G-205
+    estimate_pd: 8
+    deps: [S12-S00]
+    adr: [ADR-105]
+    new_ops: [system.snapshot_commit, system.snapshot_log, system.snapshot_versions, system.snapshot_show]
+    tasks:
+      - T1: "manifest type (id = sha256(manifest), created_at, parent_id, base: entity_uri -> revision_id, deletion_ledger_state, ignore_rules_version) + append-only storage (A/B/C)"
+      - T2: "implement the 4 ops + the ignore type definition (set/clear land in S12-S06)"
+      - T3: "commit idempotency (re-committing the same revision graph returns the existing manifest id, a no-op)"
+      - T4: "five-class tests + e2e (commit -> log visible -> show vs current state -> versions for one URI; cross-domain entities (namespace + document + memory) all in the manifest; the idempotent arm)"
+  - id: S12-S06
+    title: "Snapshot: diff / diff-paths / ignore"
+    ws: WS-B
+    priority: P1
+    status: proposed
+    gate: G-206
+    estimate_pd: 6
+    deps: [S12-S05]
+    adr: [ADR-105]
+    new_ops: [system.snapshot_diff, system.snapshot_diff_paths, system.snapshot_ignore]
+    tasks:
+      - T1: "diff computation (three-way; removed = in the target, absent in the current; tombstone semantics)"
+      - T2: "implement the 3 ops (diff / diff_paths / ignore: get|set|clear in one op) + pagination"
+      - T3: "ignore glob semantics (anchored; set is a full replacement; clear empties; a changed ignore list increments ignore_rules_version in the next commit)"
+      - T4: "five-class tests + e2e (commit A -> mutate one entity -> commit B -> diff A..B is exactly that entity -> diff-paths pagination -> ignore glob -> commit C excludes the ignored URI)"
+  - id: S12-S07
+    title: "Snapshot: restore"
+    ws: WS-B
+    priority: P1
+    status: proposed
+    gate: G-207
+    estimate_pd: 10
+    deps: [S12-S06]
+    adr: [ADR-106]
+    new_ops: [system.snapshot_restore]
+    tasks:
+      - T1: "three-way delta computation (unit: added / changed / removed / tombstoned, all four classes)"
+      - T2: "restore application + the rollback arm (partial failure -> full rollback -> retry succeeds)"
+      - T3: "idempotent replay + the restored_from marker (the restore itself commits, parent = the pre-restore HEAD) + the audit trail"
+      - T4: "five-class tests + e2e (commit A -> mutate 3 entities -> commit B -> restore A -> state == A -> replay is a no-op; a URI tombstoned during B but present in A revives; the failure-rollback arm; the SNAPSHOT_RESTORE_INCOMPLETE arm)"
+  - id: S12-S08
+    title: "reindex (document + system scope)"
+    ws: WS-C
+    priority: P1
+    status: ready
+    gate: G-208
+    estimate_pd: 6
+    deps: [S12-S00]
+    adr: [ADR-107]
+    new_ops: [document.reindex, system.reindex]
+    tasks:
+      - T1: "the document.reindex pipeline (re-read via the DocumentSourcePort (ADR-094) -> re-parse -> re-embed -> swap the index entries; mode: semantic | vector | full)"
+      - T2: "system.reindex as a durable job (walks all indexed URIs; lease / retry / checkpoint / resume, the watch_refresh pattern; cancelable)"
+      - T3: "the determinism arm (LLM unwired: two consecutive reindexes are byte-identical)"
+      - T4: "five-class tests + e2e (ingest -> mutate the source -> reindex -> search reflects the new content -> the determinism diff is empty; the source-404 fail-closed arm; the job-cancel arm; partial completion is reported per URI, never silent)"
+  - id: S12-S09
+    title: "Content metadata: set_tags / batch / attrs + the search filter"
+    ws: WS-D
+    priority: P2
+    status: ready
+    gate: G-209
+    estimate_pd: 6
+    deps: [S12-S00]
+    adr: [ADR-108]
+    new_ops: [document.set_tags, document.batch_set_tags, document.set_attrs]
+    tasks:
+      - T1: "the tags/attrs types + validation + caps (tags <= 32 per URI; batch 1-50; attr value <= 4 KiB => RESOURCE_LIMIT; the reserved prefix ukma.* => INVALID_SCHEMA on user writes)"
+      - T2: "implement the 3 ops (set_tags / batch_set_tags / set_attrs; batch reports per-URI success/failure, partial success never silent)"
+      - T3: "the additive tags/attrs filter fields on the search request schema (AND semantics: all tags hit; all attrs key=value hit; existing callers unaffected)"
+      - T4: "five-class tests + e2e (set -> search filter hits -> batch partial-failure report -> cap-exceeded arm -> the ukma.* arm -> the snapshot-captures-tags arm (cross-checks S12-S05; labeled pending-s05 if S12-S05 is not done)"
+  - id: S12-S10
+    title: "FS completion: copy / mkdir / attrs"
+    ws: WS-E
+    priority: P2
+    status: ready
+    gate: G-210
+    estimate_pd: 8
+    deps: [S12-S00]
+    adr: [ADR-109]
+    new_ops: [namespace.copy, namespace.mkdir, namespace.set_attrs, namespace.get_attrs]
+    tasks:
+      - T1: "copy deep-copy (content + index + revision chain; a fresh revision root at the target) + VectorPort vector-record sync (INV-12; the rollback arm on sync failure, no drift)"
+      - T2: "the explicit mkdir node (an empty directory is stat-able / ls-able) + implement the 4 ops"
+      - T3: "the WebDAV surface route extension (MKCOL / PROPFIND mapped; the envelope-client smoke)"
+      - T4: "five-class tests + e2e (write -> copy -> the two trees are independent (mutating the source leaves the target untouched) -> mkdir -> stat visible -> attrs set/get -> the vector-sync rollback arm; the cross-tenant FORBIDDEN arm (INV-12))"
+  - id: S12-S11
+    title: "Skill completion: find / validate / audit"
+    ws: WS-F
+    priority: P2
+    status: ready
+    gate: G-211
+    estimate_pd: 6
+    deps: [S12-S00]
+    adr: [ADR-110]
+    new_ops: [memory.skill_find, memory.skill_validate, memory.skill_audit]
+    tasks:
+      - T1: "the validate schema (frontmatter required: name / description; the size cap; the name format ^[a-z0-9][a-z0-9-]*$) + the violations-list type (returned as 200 + violations[], not an error code)"
+      - T2: "the find index (built at register time; the hybrid arms: semantic when the LLM is wired, lexical when offline, labeled mode: semantic|lexical; the L0 summary per progressive disclosure)"
+      - T3: "the audit change history (append-only; ownership = the last writer; who/when/version)"
+      - T4: "five-class tests + e2e (register -> validate (two fixtures: valid / invalid) -> find (the offline lexical arm + the wired semantic arm) -> the audit lifecycle; the no-leak-across-skills arm)"
+  - id: S12-S12
+    title: "rule_search"
+    ws: WS-G
+    priority: P2
+    status: ready
+    gate: G-212
+    estimate_pd: 4
+    deps: [S12-S00]
+    adr: [ADR-111]
+    new_ops: [memory.rule_search]
+    tasks:
+      - T1: "the condition evaluator (structured field / op / value triples; all-matches count as a hit; unit: full enumeration)"
+      - T2: "implement the rule_search op + the provenance type (rule id, compiled version, matched conditions)"
+      - T3: "the hybrid arm (fuzzy natural-language conditions; offline falls back to the pure deterministic arm + the label)"
+      - T4: "five-class tests + e2e (rule_compile -> rule_search (three fixtures: hit / miss / fuzzy) -> the provenance is complete; the offline arm)"
+  - id: S12-S13
+    title: "Admin completion: groups"
+    ws: WS-H
+    priority: P2
+    status: ready
+    gate: G-213
+    estimate_pd: 6
+    deps: [S12-S00]
+    adr: [ADR-112]
+    new_ops: [system.group_create, system.group_list, system.group_delete, system.group_members]
+    tasks:
+      - T1: "the group type + persistence + the members lifecycle (group_members: list | add | remove in one op)"
+      - T2: "implement the 4 ops + the ACL checker's group resolution (direct grants dominate group grants; the semantics tests)"
+      - T3: "the audit trail (one per create / delete / add / remove)"
+      - T4: "five-class tests + e2e (create -> add a member -> the member gains the permission via the group -> a direct revoke dominates the group grant -> removing the member removes the permission -> deleting an empty group succeeds / a non-empty group is FORBIDDEN naming it; the cross-account FORBIDDEN arm)"
+  - id: S12-S14
+    title: "Admin completion: memory-templates + user freeze"
+    ws: WS-H
+    priority: P2
+    status: proposed
+    gate: G-214
+    estimate_pd: 6
+    deps: [S12-S13]
+    adr: [ADR-112]
+    new_ops: [system.template_list, system.template_get, system.template_publish, system.template_delete, system.user_freeze]
+    tasks:
+      - T1: "the template tri-state model (deployment defaults -> account override -> restore) + the effective resolution"
+      - T2: "implement the 5 ops (template_list / get / publish / delete + user_freeze: freeze | unfreeze in one op)"
+      - T3: "the freeze state machine (UNFROZEN -> FROZEN -> UNFROZEN) + the write gate (hooked into every write-scope check point) + the audit trail"
+      - T4: "five-class tests + e2e (read defaults -> publish an override -> the effective value changes -> delete restores the defaults; freeze -> writes are rejected with USER_FROZEN -> reads still pass -> unfreeze -> writes resume; the illegal state-transition arm)"
+  - id: S12-S15
+    title: "Python SDK: codegen + core + the pytest gate"
+    ws: WS-I
+    priority: P1
+    status: proposed
+    gate: G-215
+    estimate_pd: 12
+    deps: [S12-S01, S12-S02, S12-S03, S12-S04, S12-S05, S12-S06, S12-S07, S12-S08, S12-S09, S12-S10, S12-S11, S12-S12, S12-S13, S12-S14]
+    adr: [ADR-113]
+    new_ops: []   # the 4th SDK surface over the full op set
+    tasks:
+      - T1: "the generator's Python backend (templates + the codegen script; the single-source generator now emits Rust / MCP / TS / Go / Python)"
+      - T2: "the core (UkmaClient: sync, the HTTP surface; envelope semantics per the ADR-076 pattern; auth, envelope (de)serialization, error mapping, retries only for idempotent ops)"
+      - T3: "the pytest suite (one round-trip test per op over a loopback HTTP fixture server; full coverage of the 231 ops; the codegen-regeneration byte-identical assertion)"
+      - T4: "the CI job (sdk-python.yml: Python present => codegen + pytest all green + the diff gate; absent => sdk: skipped, no parity claim (the ADR-099 pattern)) + sdk/python/README.md (the honest boundary: stdlib-only, codegen, no managed/SaaS claim)"
+  - id: S12-S16
+    title: "Full surface closure + e2e + the benchmark regression"
+    ws: WS-J
+    priority: P1
+    status: proposed
+    gate: G-216
+    estimate_pd: 8
+    deps: [S12-S15]
+    tasks:
+      - T1: "the 48 new ops aligned on every surface: CLI (ukma subcommands) / HTTP (the gateway admin group) / MCP (tool descriptions + schemas)"
+      - T2: "the TS / Go codegen regeneration + the diff gate (byte-identical)"
+      - T3: "the README status table + the honest-boundary section (the Phase 12 numbers; gateway v1 non-streaming; the snapshot is not a backup; the reindex determinism condition; the freeze soft lock; the Python SDK stdlib-only)"
+      - T4: "the benchmark regression (scripts/run_memory_eval.ps1, the corpus: sample arm; the two-run report diff is empty)"
+  - id: S12-S17
+    title: "Contract closure + claim-level derivation"
+    ws: WS-ALL
+    priority: P1
+    status: proposed
+    gate: "G-217 / G-218"
+    estimate_pd: 4
+    deps: [S12-S16]
+    adr: [ADR-100]
+    tasks:
+      - T1: "the registry closure (the final op/scope/error/event numbers adjudicated here; est. 231 / 37 / 45 / 60; spec 1.6.0 SCHEMA_CLOSED)"
+      - T2: "the wire-schema regeneration + the TS / Go / Python codegen diff gate"
+      - T3: "the coverage_matrix + the claim_level gate"
+      - T4: "STATUS.md + the implementation-status.yaml Phase 12 appendix + the full gate re-run (one pass re-verifies every done claim)"
+
+gap_map:
+  - gap: "R: the gateway LLM proxy"
+    priority: P0
+    slices: [S12-S01, S12-S02, S12-S03, S12-S04]
+  - gap: "Y: the global snapshot"
+    priority: P1
+    slices: [S12-S05, S12-S06, S12-S07]
+  - gap: "Z: reindex"
+    priority: P1
+    slices: [S12-S08]
+  - gap: "AA: the content metadata (tags / attrs)"
+    priority: P2
+    slices: [S12-S09]
+  - gap: "A: the viking:// FS completion (cp / attrs / mkdir)"
+    priority: P2
+    slices: [S12-S10]
+  - gap: "D: the skills completion (find / validate / audit)"
+    priority: P2
+    slices: [S12-S11]
+  - gap: "E: the rules completion (search)"
+    priority: P2
+    slices: [S12-S12]
+  - gap: "N: the admin completion (groups / memory-templates / user-freeze)"
+    priority: P2
+    slices: [S12-S13, S12-S14]
+  - gap: "V: the Python SDK"
+    priority: P1
+    slices: [S12-S15]
+
+gates:
+  - id: G-200
+    slice: S12-S00
+    command: "full regression: fmt / check / clippy (-D warnings) / test / contract-check; must equal the baseline (13700 / 0)"
+  - id: G-201
+    slice: S12-S01
+    command: "cargo test -p ukma-integration --test gateway_upstreams"
+  - id: G-202
+    slice: S12-S02
+    command: "cargo test -p ukma-integration --test gateway_profiles"
+  - id: G-203
+    slice: S12-S03
+    command: "cargo test -p ukma-integration --test gateway_keys"
+  - id: G-204
+    slice: S12-S04
+    command: "cargo test -p ukma-integration --test gateway_proxy"
+  - id: G-205
+    slice: S12-S05
+    command: "cargo test -p ukma-integration --test snapshot_commit"
+  - id: G-206
+    slice: S12-S06
+    command: "cargo test -p ukma-integration --test snapshot_diff"
+  - id: G-207
+    slice: S12-S07
+    command: "cargo test -p ukma-integration --test snapshot_restore"
+  - id: G-208
+    slice: S12-S08
+    command: "cargo test -p ukma-integration --test reindex"
+  - id: G-209
+    slice: S12-S09
+    command: "cargo test -p ukma-integration --test content_metadata"
+  - id: G-210
+    slice: S12-S10
+    command: "cargo test -p ukma-integration --test fs_completion"
+  - id: G-211
+    slice: S12-S11
+    command: "cargo test -p ukma-integration --test skill_closure"
+  - id: G-212
+    slice: S12-S12
+    command: "cargo test -p ukma-integration --test rule_search"
+  - id: G-213
+    slice: S12-S13
+    command: "cargo test -p ukma-integration --test admin_groups"
+  - id: G-214
+    slice: S12-S14
+    command: "cargo test -p ukma-integration --test admin_templates_freeze"
+  - id: G-215
+    slice: S12-S15
+    command: "the sdk/python codegen diff gate + python -m pytest sdk/python/tests -q (without a Python environment: sdk: skipped)"
+  - id: G-216
+    slice: S12-S16
+    command: "cargo test -p ukma-integration --test surface_parity_p12 + the benchmark report diff (scripts/run_memory_eval.ps1, two runs, empty diff)"
+  - id: G-217
+    slice: S12-S17
+    command: "cargo run -p ukma-contract-check && cargo run -p ukma-wire-schema -- --check"
+  - id: G-218
+    slice: S12-S17
+    command: "cargo test -p ukma-integration --test claim_level"
+
+resume:
+  next_slice_rule: "topological order by deps; the first non-done slice whose deps are all done; WS-A..WS-I independent and parallel; WS-I only after S12-S01..S12-S14 are all done"
+  done_rule: "re-run the gate command; done holds only when the gate passes AND the ledger entry + the evidence directory exist (INV-10)"
+  ledger_rule: "write ledger/<slice>.yaml FIRST (decision / changes / tests / license / timestamp / operator), then update plan.yaml"
+  blocked_rule: "blocked: await-<adr-id>; the slice does not start before the ADR is accepted (all ADRs adjudicated in S12-S00)"
+  mid_slice_rule: "an in_progress slice records its last completed task (T1..Tn) in notes; the resume continues at the next task and re-verifies the completed tasks by their unit tests (no rework)"
+  cold_start: "read plan.yaml (status + deps + gates) -> STATUS.md (named deviations) -> the latest ledger entry -> re-run that slice's gate to confirm -> pick the next slice per the rule above"
+
+closure:
+  all_slices_done: 18
+  full_gate: "fmt / check / clippy (-D warnings) / the full test / ukma-contract-check (0 failed) / the wire schema --check / the coverage_matrix / the claim_level"
+  final_registry: "adjudicated in S12-S17, recorded in the implementation-status.yaml Phase 12 appendix (est. 231 / 37 / 45 / 60; spec 1.6.0 SCHEMA_CLOSED)"
+  python_sdk: "pytest all green + the codegen diff gate (or the honest sdk: skipped label)"
+  benchmark: "the tools/memory-eval two-run diff is empty (corpus: sample)"
+
+total_estimate_pd: 124
