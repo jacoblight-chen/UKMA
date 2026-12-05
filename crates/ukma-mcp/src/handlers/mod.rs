@@ -1,0 +1,941 @@
+//! Handlers for the 120 domain operations and the 6 system operations.
+//!
+//! Each handler is a thin adapter: decode the input into the canonical request
+//! type, call the domain service with the trusted context, encode the response.
+//! No business rule lives here and no operation is dispatched by name matching.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use serde_json::Value;
+use ukma_contracts::{RequestContext, StorageStatus};
+
+use embedding_engine::{BackendMode, EmbeddingPort};
+
+use code_intelligence::parsers::engine::UnifiedParser;
+use code_intelligence::service::{CodeIntelligenceService, InMemorySources};
+use document_intelligence::parsers::DocumentParsers;
+use document_intelligence::service::{DocumentService, InMemoryDocuments};
+use memory_domain::service::MemoryService;
+use traceability_engine::service::TraceabilityService;
+
+use crate::context::OpContext;
+use crate::defaults::{default_directory, default_storage_status};
+use crate::error::{DomainFailure, GatewayError};
+use crate::gateway::Gateway;
+
+// ---------------------------------------------------------------------------
+// Domain failure adapters
+// ---------------------------------------------------------------------------
+
+/// Operation-agnostic retry hint for domain codes that are retryable (§15).
+fn retryable_code(code: &str) -> bool {
+    matches!(
+        code,
+        "SOURCE_REVISION_MISMATCH"
+            | "INDEX_STALE"
+            | "INDEX_NOT_READY"
+            | "SOURCE_PARSE_FAILED"
+            | "SOURCE_UNAVAILABLE"
+            | "CONTEXT_BUDGET_EXCEEDED"
+            | "CONFLICTING_EVIDENCE"
+            | "STORAGE_COMMIT_UNKNOWN"
+            | "STORAGE_UNAVAILABLE"
+            | "INDEX_PROJECTION_FAILED"
+            | "MODEL_UNAVAILABLE"
+            | "TIMEOUT"
+            | "INTERNAL"
+            | "RESOURCE_EXHAUSTED"
+    )
+}
+
+impl DomainFailure for code_intelligence::CodeError {
+    fn code(&self) -> &'static str {
+        code_intelligence::CodeError::code(self)
+    }
+    fn message(&self) -> String {
+        self.to_string()
+    }
+    fn retryable(&self) -> bool {
+        retryable_code(code_intelligence::CodeError::code(self))
+    }
+}
+
+impl DomainFailure for document_intelligence::DocumentError {
+    fn code(&self) -> &'static str {
+        document_intelligence::DocumentError::code(self)
+    }
+    fn message(&self) -> String {
+        self.to_string()
+    }
+    fn retryable(&self) -> bool {
+        retryable_code(document_intelligence::DocumentError::code(self))
+    }
+}
+
+impl DomainFailure for memory_domain::MemoryError {
+    fn code(&self) -> &'static str {
+        match self {
+            // A resource outside the caller's sandbox is reported as absent so a
+            // probe cannot tell "yours but off-limits" from "does not exist"
+            // (§40.7). Operations that do not declare `NOT_FOUND` are normalised
+            // back to `FORBIDDEN` by the gateway.
+            memory_domain::MemoryError::CrossScopeDenied { .. } => crate::error::NOT_FOUND,
+            other => memory_domain::MemoryError::code(other),
+        }
+    }
+    fn message(&self) -> String {
+        self.to_string()
+    }
+    fn retryable(&self) -> bool {
+        memory_domain::MemoryError::retryable(self)
+    }
+}
+
+impl DomainFailure for traceability_engine::TraceError {
+    fn code(&self) -> &'static str {
+        traceability_engine::TraceError::code(self)
+    }
+    fn message(&self) -> String {
+        self.to_string()
+    }
+    fn retryable(&self) -> bool {
+        retryable_code(traceability_engine::TraceError::code(self))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Job index (§36.4 `system.get_job` / `system.cancel_job`)
+// ---------------------------------------------------------------------------
+
+/// One job known to the gateway.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JobRecord {
+    /// Job id.
+    pub job_id: String,
+    /// Owning tenant.
+    pub tenant_id: String,
+    /// Owning project.
+    pub project_id: String,
+    /// Job kind.
+    pub kind: String,
+    /// Current stage.
+    pub stage: String,
+    /// Whether canonical data was committed (a cancel never undoes it).
+    pub canonical_committed: bool,
+    /// Whether the job may still be cancelled.
+    pub cancellable: bool,
+    /// Whether a cancel was accepted.
+    pub cancelled: bool,
+    /// Diagnostics.
+    pub diagnostics: Vec<String>,
+}
+
+impl JobRecord {
+    /// Render the record as a job view.
+    pub fn json(&self) -> Value {
+        serde_json::json!({
+            "job_id": self.job_id,
+            "kind": self.kind,
+            "stage": if self.cancelled { "cancelled" } else { self.stage.as_str() },
+            "canonical_committed": self.canonical_committed,
+            "cancellable": self.cancellable,
+            "diagnostics": self.diagnostics,
+        })
+    }
+}
+
+/// Shared job index.
+#[derive(Debug, Clone, Default)]
+pub struct JobIndex {
+    jobs: Arc<Mutex<Vec<JobRecord>>>,
+    counter: Arc<AtomicU64>,
+}
+
+impl JobIndex {
+    /// Empty index.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Record a job handle returned by a domain service.
+    pub fn record(&self, mut record: JobRecord) {
+        if record.job_id.trim().is_empty() {
+            let sequence = self.counter.fetch_add(1, Ordering::SeqCst) + 1;
+            record.job_id = format!("gateway-job-{sequence}");
+        }
+        let mut jobs = self.jobs.lock().expect("job index poisoned");
+        if let Some(existing) = jobs.iter_mut().find(|job| job.job_id == record.job_id) {
+            *existing = record;
+        } else {
+            jobs.push(record);
+        }
+    }
+
+    /// Number of tracked jobs.
+    pub fn len(&self) -> usize {
+        self.jobs.lock().expect("job index poisoned").len()
+    }
+
+    /// Whether the index is empty.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Jobs of a scope, oldest first, optionally filtered by kind.
+    pub fn list(
+        &self,
+        tenant_id: &str,
+        project_id: &str,
+        kind: Option<&str>,
+        limit: usize,
+    ) -> Vec<JobRecord> {
+        let jobs = self.jobs.lock().expect("job index poisoned");
+        let mut matched: Vec<JobRecord> = jobs
+            .iter()
+            .filter(|job| {
+                job.tenant_id == tenant_id
+                    && job.project_id == project_id
+                    && kind.map(|kind| job.kind == kind).unwrap_or(true)
+            })
+            .cloned()
+            .collect();
+        matched.sort_by(|left, right| left.job_id.cmp(&right.job_id));
+        matched.truncate(limit);
+        matched
+    }
+
+    /// Look up a job inside a scope.
+    pub fn get(&self, tenant_id: &str, project_id: &str, job_id: &str) -> Option<JobRecord> {
+        self.jobs
+            .lock()
+            .expect("job index poisoned")
+            .iter()
+            .find(|job| {
+                job.job_id == job_id && job.tenant_id == tenant_id && job.project_id == project_id
+            })
+            .cloned()
+    }
+
+    /// Cancel a job, reporting the real state when it is too late.
+    pub fn cancel(
+        &self,
+        tenant_id: &str,
+        project_id: &str,
+        job_id: &str,
+    ) -> Result<JobRecord, GatewayError> {
+        let mut jobs = self.jobs.lock().expect("job index poisoned");
+        let job = jobs
+            .iter_mut()
+            .find(|job| {
+                job.job_id == job_id && job.tenant_id == tenant_id && job.project_id == project_id
+            })
+            .ok_or_else(|| GatewayError::new("JOB_NOT_FOUND", "job not found", false))?;
+        if job.cancelled {
+            // Cancelling twice is idempotent: the job is already stopped.
+            return Ok(job.clone());
+        }
+        if !job.cancellable {
+            return Err(GatewayError::new(
+                "JOB_NOT_CANCELLABLE",
+                "job passed its cancellable phase; committed work is kept",
+                false,
+            ));
+        }
+        job.cancelled = true;
+        job.cancellable = false;
+        job.stage = "cancelled".to_string();
+        Ok(job.clone())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Services
+// ---------------------------------------------------------------------------
+
+/// The in-process domain services behind the gateway.
+#[derive(Clone)]
+pub struct Services {
+    /// Code intelligence.
+    pub code: Arc<CodeIntelligenceService>,
+    /// Document intelligence.
+    pub document: Arc<DocumentService>,
+    /// Fractal memory.
+    pub memory: Arc<MemoryService>,
+    /// Traceability.
+    pub trace: Arc<TraceabilityService>,
+    /// Job index shared with the system operations.
+    pub jobs: JobIndex,
+    /// CodeGraph Pro (27 analysis/security operations).
+    pub pro: Arc<code_intelligence::pro::ProService>,
+    /// Storage facts reported by `system.storage_status`.
+    pub storage: StorageStatus,
+    /// LLM runtime facts reported by `system.capabilities` (S11-S01,
+    /// ADR-090). Honest: `unwired` until a provider is configured.
+    pub llm: Value,
+    /// Pack store behind `system.pack_export` / `system.pack_import`.
+    pub packs: Arc<ukma_pack::PackStore>,
+    /// Identity directory behind the account/user/key/ACL operations and the
+    /// HTTP admission check (M9-S07, M9-S17-T7).
+    pub directory: Arc<std::sync::Mutex<ukma_security::Directory>>,
+}
+
+/// Memory service used by the default wiring.
+///
+/// With the `profiles` feature and `UKMA_PROFILE` set, the process-wide
+/// persistent service from the composition root is used (M9-S01). Otherwise a
+/// fresh in-memory service is created, which is the development default.
+fn default_memory() -> Arc<MemoryService> {
+    #[cfg(feature = "profiles")]
+    {
+        match ukma_composition::shared_memory_from_env() {
+            Ok(Some(shared)) => return shared,
+            Ok(None) => {}
+            Err(error) => {
+                eprintln!("ukma: memory profile unavailable ({error}); memory is in-process only");
+            }
+        }
+    }
+    Arc::new(MemoryService::new())
+}
+
+impl Services {
+    /// Default in-memory wiring (development profile, no persistence).
+    /// The code domain carries an in-process shared graph
+    /// ([`InMemoryCodeGraphStore`]): `code.graph_status` answers, and
+    /// re-analysis restores from the store. Persistence across processes
+    /// is out of scope for the development profile.
+    pub fn in_memory() -> Self {
+        Self {
+            code: Arc::new(
+                CodeIntelligenceService::new(
+                    Arc::new(UnifiedParser::new()),
+                    Arc::new(InMemorySources::new()),
+                )
+                .with_graph_store(Arc::new(
+                    code_intelligence::persistence::InMemoryCodeGraphStore::new(),
+                )),
+            ),
+            document: Arc::new(DocumentService::new(
+                Arc::new(DocumentParsers::new()),
+                Arc::new(InMemoryDocuments::new()),
+            )),
+            memory: default_memory(),
+            trace: Arc::new(TraceabilityService::new()),
+            jobs: JobIndex::new(),
+            pro: Arc::new(code_intelligence::pro::ProService::new()),
+            storage: default_storage_status(),
+            // A non-profile build cannot have a provider; say so plainly.
+            // `with_llm_from_env` replaces this with the runtime's honest
+            // block when a profile build can configure one.
+            llm: serde_json::json!({"status": "unwired"}),
+            packs: Arc::new(ukma_pack::PackStore::in_memory()),
+            directory: default_directory(),
+        }
+    }
+
+    /// Replace the document service (e.g. one wired with media capabilities).
+    pub fn with_document(mut self, document: Arc<DocumentService>) -> Self {
+        self.document = document;
+        self
+    }
+
+    /// The document domain reads `document.ingest` from the local file
+    /// system instead of an in-memory store (the development profile
+    /// where callers pass `file://` artifact refs).
+    pub fn with_file_documents(self) -> Self {
+        let mut this = self;
+        this.document = Arc::new(
+            DocumentService::new(
+                Arc::new(DocumentParsers::new()),
+                Arc::new(document_intelligence::FileDocumentSourcePort::new()),
+            )
+            .with_architecture_port(Arc::new(ArchitectureFactsAdapter {
+                code: Arc::clone(&this.code),
+            })),
+        );
+        this
+    }
+
+    /// Attach a concrete media provider when the deployment configured one
+    /// (M9-S15-T5/T6). Nothing configured means nothing attached: the service
+    /// then answers `CAPABILITY_UNAVAILABLE` rather than pretending.
+    pub fn with_media_from_env(mut self) -> Self {
+        let Some(provider) = document_intelligence::media_provider_from_env() else {
+            return self;
+        };
+        let document = DocumentService::new(
+            Arc::new(DocumentParsers::new()),
+            Arc::new(InMemoryDocuments::new()),
+        )
+        .with_media(
+            provider,
+            Arc::new(document_intelligence::InMemoryDerivedArtifacts::new()),
+        );
+        self.document = Arc::new(document);
+        self
+    }
+
+    /// Attach the composition root's durable pack store when a profile is
+    /// configured (M9-S17-T9). Without one the in-memory store is kept, which
+    /// cannot survive a restart and is honest about it.
+    pub fn with_packs_from_env(self) -> Self {
+        #[cfg(feature = "profiles")]
+        if let Some(packs) = ukma_composition::shared_pack_store_from_env() {
+            let mut this = self;
+            this.packs = packs;
+            return this;
+        }
+        self
+    }
+
+    /// Attach the process-wide LLM capabilities block (S11-S01, ADR-090).
+    /// The runtime reports `wired` with the provider id when configured,
+    /// and an honest `unwired` with the missing variable names otherwise.
+    /// In a non-profile build no provider can exist, so the block stays
+    /// `unwired`.
+    pub fn with_llm_from_env(self) -> Self {
+        // `#[cfg]` (not `cfg!`) because `dep:ukma-composition` only exists in a
+        // profile build; the two arms are mutually exclusive, so exactly one
+        // survives and no arm is unreachable (clippy `-D warnings` clean in
+        // both feature configurations, including workspace feature unification).
+        #[cfg(feature = "profiles")]
+        {
+            let mut out = self;
+            out.llm = ukma_composition::llm::llm_runtime().capabilities();
+            out
+        }
+        #[cfg(not(feature = "profiles"))]
+        {
+            self
+        }
+    }
+
+    /// Replace the storage facts reported by `system.storage_status`.
+    pub fn with_storage_status(mut self, storage: StorageStatus) -> Self {
+        self.storage = storage;
+        self
+    }
+
+    /// Replace the memory service (e.g. a persistent one from the composition
+    /// root). The gateway flushes it after every mutating operation.
+    pub fn with_memory(mut self, memory: Arc<MemoryService>) -> Self {
+        self.memory = memory;
+        self
+    }
+
+    /// Bind the Pro service (e.g. populated from the indexed working tree).
+    pub fn with_pro(mut self, pro: Arc<code_intelligence::pro::ProService>) -> Self {
+        self.pro = pro;
+        self
+    }
+
+    /// Populate the Pro corpus from a source snapshot's files for `revision`.
+    /// The reference deployment indexes the corpus with the file contents; the
+    /// 17 security analyzers are purely line-based, so they operate fully.
+    /// Symbol-based code analyzers run over whatever symbols are in the corpus.
+    /// `vuln` is the optional OSV online source (`--online`); `None` keeps the
+    /// offline default.
+    pub fn with_pro_from(
+        mut self,
+        sources: Arc<dyn code_intelligence::service::SourceSnapshotPort>,
+        revision: &str,
+        vuln: Option<Arc<dyn code_intelligence::pro::VulnerabilitySource>>,
+    ) -> Self {
+        let files = sources.files_for(revision).unwrap_or_default();
+        let mut pro = code_intelligence::pro::ProService::new();
+        if let Some(source) = vuln {
+            pro = pro.with_vulnerability_source(source);
+        }
+        let pro = Arc::new(pro);
+        pro.index(revision, files, Vec::new())
+            .expect("pro corpus indexing cannot fail for an empty symbol set");
+        self.pro = pro;
+        self
+    }
+
+    /// Like `in_memory`, but the code domain is bound to the given source
+    /// snapshots (e.g. an indexed working directory). The document domain is
+    /// wired with the code architecture facts port, so
+    /// `document.generate_architecture_doc` renders from the same index.
+    pub fn with_code_sources(
+        sources: Arc<dyn code_intelligence::service::SourceSnapshotPort>,
+    ) -> Self {
+        let mut services = Self::in_memory();
+        let code = Arc::new(CodeIntelligenceService::new(
+            Arc::new(UnifiedParser::new()),
+            sources,
+        ));
+        services.code = Arc::clone(&code);
+        services.document = Arc::new(
+            DocumentService::new(
+                Arc::new(DocumentParsers::new()),
+                Arc::new(InMemoryDocuments::new()),
+            )
+            .with_architecture_port(Arc::new(ArchitectureFactsAdapter { code })),
+        );
+        services
+    }
+
+    /// Like `with_code_sources`, but the code domain is built with an
+    /// explicit search / embedding policy (CodeGraph `--split-identifiers`,
+    /// `--full-body-embedding`, `--graph-only`).
+    pub fn with_code_sources_policy(
+        sources: Arc<dyn code_intelligence::service::SourceSnapshotPort>,
+        policy: code_intelligence::search::SearchPolicy,
+    ) -> Self {
+        let code = Arc::new(
+            CodeIntelligenceService::new(Arc::new(UnifiedParser::new()), sources)
+                .with_search_policy(policy),
+        );
+        let mut services = Self::in_memory();
+        services.code = Arc::clone(&code);
+        services.document = Arc::new(
+            DocumentService::new(
+                Arc::new(DocumentParsers::new()),
+                Arc::new(InMemoryDocuments::new()),
+            )
+            .with_architecture_port(Arc::new(ArchitectureFactsAdapter { code })),
+        );
+        services
+    }
+
+    /// Like `with_code_sources_policy`, but the code domain is also bound to
+    /// an embedding port + selected profile and the effective mode after the
+    /// RAM gate (CodeGraph `--embedding-model` +
+    /// `CODEGRAPH_SKIP_MEMORY_CHECK` parity).
+    pub fn with_embedding_backend(
+        sources: Arc<dyn code_intelligence::service::SourceSnapshotPort>,
+        policy: code_intelligence::search::SearchPolicy,
+        embedder: Option<(Arc<dyn EmbeddingPort>, String)>,
+        backend_mode: BackendMode,
+    ) -> Self {
+        Self::with_embedding_backend_and_parser(sources, policy, embedder, backend_mode, None)
+    }
+
+    /// Like [`Self::with_embedding_backend`], but the parser port is injected
+    /// (for example a `CachingParser` over the project's parse cache). `None`
+    /// keeps the built-in unified parser.
+    pub fn with_embedding_backend_and_parser(
+        sources: Arc<dyn code_intelligence::service::SourceSnapshotPort>,
+        policy: code_intelligence::search::SearchPolicy,
+        embedder: Option<(Arc<dyn EmbeddingPort>, String)>,
+        backend_mode: BackendMode,
+        parser: Option<Arc<dyn code_intelligence::ParserPort>>,
+    ) -> Self {
+        let parser: Arc<dyn code_intelligence::ParserPort> =
+            parser.unwrap_or_else(|| Arc::new(UnifiedParser::new()));
+        let code = Arc::new(
+            CodeIntelligenceService::new(parser, sources)
+                .with_search_policy(policy)
+                .with_embedding_backend(embedder, backend_mode),
+        );
+        let mut services = Self::in_memory();
+        services.code = Arc::clone(&code);
+        services.document = Arc::new(
+            DocumentService::new(
+                Arc::new(DocumentParsers::new()),
+                Arc::new(InMemoryDocuments::new()),
+            )
+            .with_architecture_port(Arc::new(ArchitectureFactsAdapter { code })),
+        );
+        services
+    }
+}
+
+/// Adapter: fetch architecture facts from the code service.
+struct ArchitectureFactsAdapter {
+    code: Arc<CodeIntelligenceService>,
+}
+
+impl document_intelligence::service::ArchitectureFactsPort for ArchitectureFactsAdapter {
+    fn facts(
+        &self,
+        repository_id: &str,
+        revision: &str,
+    ) -> document_intelligence::domain::Result<document_intelligence::service::ArchitectureFacts>
+    {
+        use code_intelligence::domain::{EntryPointsQuery, HotPathsQuery, ModuleSummaryQuery};
+        // Build the facts by calling the code service with a neutral context.
+        // The document service checks its own scope; the adapter only renders.
+        let ctx_code = ukma_contracts::RequestContext {
+            request_id: "architecture-facts".to_string(),
+            trace_id: "architecture-facts".to_string(),
+            scope: ukma_contracts::ScopeRef {
+                tenant_id: "default".to_string(),
+                project_id: "default".to_string(),
+                repo_id: None,
+                workspace_id: None,
+                agent_id: None,
+                session_id: None,
+            },
+            principal_id: "architecture-facts".to_string(),
+            scopes: vec!["code:read".to_string()],
+            deadline_at: None,
+            consistency: ukma_contracts::Consistency::ReadYourWrites,
+            required_generation: None,
+            snapshot_id: None,
+            idempotency_key: None,
+            expected_etag: None,
+            delegation_token: None,
+        };
+        let modules = self
+            .code
+            .get_module_summary(
+                &ctx_code,
+                &ModuleSummaryQuery {
+                    repository_id: repository_id.to_string(),
+                    revision: revision.to_string(),
+                    path_prefix: None,
+                    page: code_intelligence::domain::PageRequest::default(),
+                },
+            )
+            .map_err(
+                |error| document_intelligence::domain::DocumentError::ModelUnavailable {
+                    profile: error.to_string(),
+                },
+            )?;
+        let entry_points = self
+            .code
+            .find_entry_points(
+                &ctx_code,
+                &EntryPointsQuery {
+                    repository_id: repository_id.to_string(),
+                    revision: revision.to_string(),
+                    page: code_intelligence::domain::PageRequest::default(),
+                },
+            )
+            .map_err(
+                |error| document_intelligence::domain::DocumentError::ModelUnavailable {
+                    profile: error.to_string(),
+                },
+            )?;
+        let hot_paths = self
+            .code
+            .find_hot_paths(
+                &ctx_code,
+                &HotPathsQuery {
+                    repository_id: repository_id.to_string(),
+                    revision: revision.to_string(),
+                    max_results: 10,
+                },
+            )
+            .map_err(
+                |error| document_intelligence::domain::DocumentError::ModelUnavailable {
+                    profile: error.to_string(),
+                },
+            )?;
+
+        let mut section_titles = Vec::new();
+        let mut sections = Vec::new();
+
+        // Module summaries.
+        let mut module_md = String::new();
+        for module in modules.items.iter().take(20) {
+            module_md.push_str(&format!(
+                "- `{}`: {} files, {} symbols, {} functions\n",
+                module.module, module.file_count, module.symbol_count, module.function_count
+            ));
+            for language in module.languages.iter().take(5) {
+                module_md.push_str(&format!("  - {}: {}\n", language.language, language.count));
+            }
+        }
+        if module_md.is_empty() {
+            module_md = "No module summaries available.\n".to_string();
+        }
+        section_titles.push("Modules".to_string());
+        sections.push(module_md);
+
+        // Entry points.
+        let mut ep_md = String::new();
+        for entry in entry_points.items.iter().take(20) {
+            ep_md.push_str(&format!(
+                "- `{}` ({}) — {}\n",
+                entry.name, entry.kind, entry.language
+            ));
+        }
+        if ep_md.is_empty() {
+            ep_md = "No entry points detected.\n".to_string();
+        }
+        section_titles.push("Entry points".to_string());
+        sections.push(ep_md);
+
+        // Hot paths.
+        let mut hp_md = String::new();
+        for hot in hot_paths.iter().take(10) {
+            hp_md.push_str(&format!(
+                "- `{}`: {} transitive callers ({} direct)\n",
+                hot.name, hot.transitive_caller_count, hot.direct_caller_count
+            ));
+        }
+        if hp_md.is_empty() {
+            hp_md = "No hot paths detected.\n".to_string();
+        }
+        section_titles.push("Hot paths".to_string());
+        sections.push(hp_md);
+
+        Ok(document_intelligence::service::ArchitectureFacts {
+            section_titles,
+            sections,
+        })
+    }
+}
+pub fn build(services: &Services) -> Result<Gateway, String> {
+    let mut gateway = Gateway::new().with_directory(Arc::clone(&services.directory));
+    register_code(&mut gateway, &services.code, &services.jobs)?;
+    register_document(&mut gateway, &services.document, &services.jobs)?;
+    register_memory(&mut gateway, &services.memory, &services.jobs)?;
+    register_trace(&mut gateway, &services.trace, &services.jobs)?;
+    register_system(
+        &mut gateway,
+        &services.jobs,
+        &services.memory,
+        &services.storage,
+        &services.llm,
+        &services.packs,
+        &services.directory,
+    )?;
+    register_pro(&mut gateway, &services.pro)?;
+    // M9-S01: the durability boundary. A persistent memory domain writes its
+    // canonical state after every successful mutating operation, on every
+    // surface, without each handler remembering to call `flush()`.
+    if services.memory.is_persistent() {
+        let memory = Arc::clone(&services.memory);
+        gateway = gateway.with_post_commit(Arc::new(move |_operation: &str| {
+            if let Err(error) = memory.flush() {
+                eprintln!("ukma: memory flush failed: {error}");
+            }
+        }));
+    }
+    Ok(gateway)
+}
+
+/// Build a gateway with the default in-memory services.
+pub fn default_gateway() -> Gateway {
+    build(
+        &Services::in_memory()
+            .with_media_from_env()
+            .with_packs_from_env(),
+    )
+    .expect("the default handler set registers cleanly")
+}
+
+macro_rules! bind {
+    ($gateway:expr, $op:literal, $service:expr, $method:ident, $request:ty) => {{
+        let service = Arc::clone($service);
+        $gateway.register(
+            $op,
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                typed(ctx, input, |request_context, request: $request| {
+                    service
+                        .$method(request_context, &request)
+                        .map_err(from_domain)
+                })
+            }),
+        )?;
+    }};
+}
+
+/// Bind a Pro operation. Each Pro method takes `(&RequestContext, &str)` for
+/// the operation key (`revision`, `file`, or `query`) and returns a JSON
+/// payload. The key field is read from the request input.
+macro_rules! bind_pro {
+    ($gateway:expr, $op:literal, $service:expr, $method:ident, $field:literal) => {{
+        let service = Arc::clone($service);
+        $gateway.register(
+            $op,
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                let request_context = ctx.to_request_context();
+                let key = input
+                    .get($field)
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| {
+                        GatewayError::invalid_schema(concat!($field, " is required"))
+                    })?;
+                service
+                    .$method(&request_context, key)
+                    .map_err(from_domain)
+                    .map(|payload| GatewayOutcome::data(serde_json::json!({ "report": payload })))
+            }),
+        )?;
+    }};
+}
+
+// One module per register_* group (GOD_FILE_REFACTOR_PLAN P4a).
+mod code;
+mod document;
+mod memory;
+mod pro;
+mod system;
+mod trace;
+
+use code::register_code;
+use document::register_document;
+use memory::register_memory;
+use pro::register_pro;
+use system::register_system;
+use trace::register_trace;
+
+fn job_record(
+    request_context: &RequestContext,
+    handle: &Value,
+    kind: &str,
+    cancellable: bool,
+) -> JobRecord {
+    JobRecord {
+        job_id: handle
+            .get("job_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        tenant_id: request_context.scope.tenant_id.clone(),
+        project_id: request_context.scope.project_id.clone(),
+        kind: kind.to_string(),
+        stage: handle
+            .get("stage")
+            .and_then(Value::as_str)
+            .unwrap_or("queued")
+            .to_string(),
+        canonical_committed: false,
+        cancellable,
+        cancelled: false,
+        diagnostics: Vec::new(),
+    }
+}
+
+// -- code -------------------------------------------------------------------
+
+// -- document ---------------------------------------------------------------
+
+// -- memory -----------------------------------------------------------------
+
+// -- traceability -----------------------------------------------------------
+
+// -- system -----------------------------------------------------------------
+
+/// RFC 3339 for a directory timestamp.
+pub(crate) fn epoch_rfc3339(seconds: i64) -> String {
+    memory_domain::time::format_rfc3339(seconds)
+}
+
+/// The identity surface is administrative: a caller needs `system:manage`.
+fn require_manage(ctx: &OpContext) -> Result<(), GatewayError> {
+    ctx.require(&["system:manage"])
+}
+
+/// Account / user / key / ACL administration requires `system:key_admin`
+/// (ADR-068); metrics/settings management (`system:manage`) never implies it.
+fn require_key_admin(ctx: &OpContext) -> Result<(), GatewayError> {
+    ctx.require(&["system:key_admin"])
+}
+
+/// Map a directory refusal onto the registered error set.
+fn directory_error(error: ukma_security::DirectoryError) -> GatewayError {
+    GatewayError::new(error.code(), error.to_string(), false)
+}
+
+/// Map a pack refusal onto the registered error set.
+fn pack_error(error: ukma_pack::PackError) -> GatewayError {
+    GatewayError::new(error.code(), error.message(), false)
+}
+
+/// The key used to seal and open packs, when one is configured.
+///
+/// Absent is not an error here: an unencrypted pack is a legitimate export. A
+/// caller who *asks* for encryption gets `ENCRYPTION_UNAVAILABLE` from the pack
+/// layer instead of a pack sealed with nothing.
+fn pack_cipher() -> Option<ukma_crypto::Cipher> {
+    ukma_crypto::Cipher::from_env().ok().flatten()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::manifest;
+
+    #[test]
+    fn every_registered_operation_has_a_handler() {
+        let gateway = default_gateway();
+        assert_eq!(gateway.unhandled(), Vec::<&str>::new());
+        assert_eq!(
+            gateway.registered().len(),
+            manifest::DOMAIN_OPERATION_COUNT + manifest::SYSTEM_OPERATION_COUNT
+        );
+    }
+
+    #[test]
+    fn the_job_index_is_scoped_and_cancellable_only_once() {
+        let index = JobIndex::new();
+        index.record(JobRecord {
+            job_id: "job-1".into(),
+            tenant_id: "tenant-a".into(),
+            project_id: "project-b".into(),
+            kind: "document.ingest".into(),
+            stage: "ready".into(),
+            canonical_committed: true,
+            cancellable: true,
+            cancelled: false,
+            diagnostics: vec![],
+        });
+        assert_eq!(index.len(), 1);
+        assert!(index.get("tenant-z", "project-b", "job-1").is_none());
+        assert!(index.get("tenant-a", "project-b", "job-1").is_some());
+
+        let cancelled = index.cancel("tenant-a", "project-b", "job-1").unwrap();
+        assert!(cancelled.cancelled);
+        assert!(cancelled.canonical_committed);
+        assert_eq!(
+            index
+                .cancel("tenant-a", "project-b", "nope")
+                .unwrap_err()
+                .code,
+            "JOB_NOT_FOUND"
+        );
+
+        let mut finished = JobRecord {
+            job_id: "job-2".into(),
+            tenant_id: "tenant-a".into(),
+            project_id: "project-b".into(),
+            kind: "memory.consolidation".into(),
+            stage: "committed".into(),
+            canonical_committed: true,
+            cancellable: false,
+            cancelled: false,
+            diagnostics: vec![],
+        };
+        index.record(finished.clone());
+        assert_eq!(
+            index
+                .cancel("tenant-a", "project-b", "job-2")
+                .unwrap_err()
+                .code,
+            "JOB_NOT_CANCELLABLE"
+        );
+        finished.cancelled = false;
+    }
+
+    #[test]
+    fn an_empty_job_id_is_replaced_with_a_generated_one() {
+        let index = JobIndex::new();
+        index.record(JobRecord {
+            job_id: String::new(),
+            tenant_id: "tenant-a".into(),
+            project_id: "project-b".into(),
+            kind: "k".into(),
+            stage: "queued".into(),
+            canonical_committed: false,
+            cancellable: true,
+            cancelled: false,
+            diagnostics: vec![],
+        });
+        assert!(!index.is_empty());
+    }
+
+    #[test]
+    fn retryable_codes_follow_the_error_registry() {
+        assert!(retryable_code("INDEX_STALE"));
+        assert!(retryable_code("STORAGE_COMMIT_UNKNOWN"));
+        assert!(!retryable_code("FORBIDDEN"));
+        assert!(!retryable_code("ETAG_MISMATCH"));
+    }
+}

@@ -1,0 +1,718 @@
+//! System operation bindings (register_system).
+
+use super::{
+    directory_error, pack_cipher, pack_error, require_key_admin, require_manage, JobIndex,
+    JobRecord,
+};
+use crate::context::OpContext;
+use crate::defaults::now_seconds;
+use crate::error::GatewayError;
+use crate::gateway::{Gateway, GatewayOutcome};
+use crate::manifest;
+use memory_domain::service::PackCompleted;
+use serde_json::Value;
+use std::sync::Arc;
+use ukma_contracts::StorageStatus;
+
+pub(crate) fn register_system(
+    gateway: &mut Gateway,
+    jobs: &JobIndex,
+    memory: &Arc<memory_domain::service::MemoryService>,
+    storage: &StorageStatus,
+    llm: &Value,
+    packs: &Arc<ukma_pack::PackStore>,
+    directory: &Arc<std::sync::Mutex<ukma_security::Directory>>,
+) -> Result<(), String> {
+    {
+        let status = storage.clone();
+        gateway.register(
+            "system.storage_status",
+            Arc::new(move |_ctx: &OpContext, input: &Value| {
+                // `target: all` reports every adapter; the default reports the
+                // one actually serving reads.
+                let all = input.get("target").and_then(Value::as_str) == Some("all");
+                let adapters: Vec<String> = if all {
+                    status.adapters.clone()
+                } else {
+                    status.adapters.iter().take(1).cloned().collect()
+                };
+                Ok(GatewayOutcome::data(serde_json::json!({
+                    "profile": status.profile,
+                    "durable": status.durable,
+                    "encryption": status.encryption,
+                    "adapters": adapters,
+                    "warnings": status.warnings,
+                })))
+            }),
+        )?;
+    }
+    {
+        let metrics = gateway.metrics().clone();
+        let health = Arc::clone(memory);
+        gateway.register(
+            "system.metrics",
+            Arc::new(move |_ctx: &OpContext, _input: &Value| {
+                let per_operation = metrics.snapshot();
+                let total_success: u64 = per_operation.iter().map(|entry| entry.success).sum();
+                let total_failure: u64 = per_operation.iter().map(|entry| entry.failure).sum();
+                // ADR-072: class totals, timing and a memory health snapshot, so
+                // a dashboard can work without scraping a second surface.
+                let classes: Vec<Value> = metrics
+                    .class_snapshot()
+                    .into_iter()
+                    .map(|(class, success, failure)| {
+                        serde_json::json!({
+                            "class": class,
+                            "success": success,
+                            "failure": failure,
+                        })
+                    })
+                    .collect();
+                let durations: Vec<Value> = metrics
+                    .duration_snapshot()
+                    .into_iter()
+                    .map(|(operation_id, count, millis)| {
+                        serde_json::json!({
+                            "operation_id": operation_id,
+                            "count": count,
+                            "total_ms": millis,
+                        })
+                    })
+                    .collect();
+                Ok(GatewayOutcome::data(serde_json::json!({
+                    "total_success": total_success,
+                    "total_failure": total_failure,
+                    "per_operation": per_operation,
+                    "classes": classes,
+                    "durations": durations,
+                    "memory_health": health.health_report(),
+                })))
+            }),
+        )?;
+    }
+    {
+        let llm = llm.clone();
+        gateway.register(
+            "system.capabilities",
+            Arc::new(move |_ctx: &OpContext, _input: &Value| {
+                let tools = manifest::tools();
+                let domain_tools = tools.iter().filter(|tool| !tool.system).count();
+                let system_tools = tools.iter().filter(|tool| tool.system).count();
+                // Projected from the registry: every non-system domain appears,
+                // in stable order, with its registered operation count.
+                let mut domain_names: Vec<&str> = tools.iter().map(|tool| tool.domain).collect();
+                domain_names.sort();
+                domain_names.dedup();
+                let domains = domain_names
+                    .into_iter()
+                    .filter(|domain| *domain != "system")
+                    .map(|domain| {
+                        (
+                            domain.to_string(),
+                            serde_json::json!(tools
+                                .iter()
+                                .filter(|tool| tool.domain == domain)
+                                .count()),
+                        )
+                    })
+                    .collect::<serde_json::Map<String, serde_json::Value>>();
+                Ok(GatewayOutcome::data(serde_json::json!({
+                    "spec_version": "1.5.0",
+                    "api_major": 1,
+                    "domains": domains,
+                    "domain_operations": domain_tools,
+                    "system_operations": system_tools,
+                    "schemas": "preliminary (JSON Schemas are not claimed closed)",
+                    "llm": llm,
+                })))
+            }),
+        )?;
+    }
+
+    gateway.register(
+        "system.get_operation",
+        Arc::new(move |_ctx: &OpContext, input: &Value| {
+            let operation_id = input
+                .get("operation_id")
+                .and_then(Value::as_str)
+                .ok_or_else(|| GatewayError::invalid_schema("operation_id is required"))?;
+            let spec = ukma_contracts::generated::OPERATIONS
+                .iter()
+                .find(|spec| spec.operation_id == operation_id)
+                .ok_or_else(|| GatewayError::not_found("operation"))?;
+            Ok(GatewayOutcome::data(serde_json::json!({
+                "operation_id": spec.operation_id,
+                "api_major": spec.api_major,
+                "operation_uri": spec.operation_uri,
+                "request_schema": spec.request_schema,
+                "response_schema": spec.response_schema,
+                "required_scopes": spec.required_scopes,
+                "error_codes": spec.error_codes,
+                "events": spec.events,
+                "mcp_tool": spec.mcp_tool,
+                "rest": spec.server_method,
+                "tests": spec.tests,
+            })))
+        }),
+    )?;
+
+    {
+        let jobs = jobs.clone();
+        gateway.register(
+            "system.get_job",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                let job_id = input
+                    .get("job_id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| GatewayError::invalid_schema("job_id is required"))?;
+                let record = jobs
+                    .get(&ctx.scope.tenant_id, &ctx.scope.project_id, job_id)
+                    .ok_or_else(|| GatewayError::new("JOB_NOT_FOUND", "job not found", false))?;
+                Ok(GatewayOutcome::data(record.json()))
+            }),
+        )?;
+    }
+
+    {
+        let jobs_before_cancel = jobs.clone();
+        let jobs = jobs.clone();
+        gateway.register(
+            "system.cancel_job",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                let job_id = input
+                    .get("job_id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| GatewayError::invalid_schema("job_id is required"))?;
+                let record = jobs.cancel(&ctx.scope.tenant_id, &ctx.scope.project_id, job_id)?;
+                Ok(GatewayOutcome::data(record.json()).with_warning(
+                    "cancellation stops further work; committed canonical data is kept",
+                ))
+            }),
+        )?;
+        // `ukma://` namespace readers (ADR-067). They resolve against the same
+        // memory service the domain operations use, and refuse any URI outside
+        // the caller's tenant/project.
+        let namespaced = Arc::clone(memory);
+        gateway.register(
+            "system.namespace_ls",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                let uri = input
+                    .get("uri")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| GatewayError::invalid_schema("uri is required"))?;
+                let limit = input.get("limit").and_then(Value::as_u64).unwrap_or(50) as u32;
+                Ok(GatewayOutcome::data(crate::namespace::ls(
+                    &namespaced,
+                    &ctx.to_request_context(),
+                    uri,
+                    limit,
+                )?))
+            }),
+        )?;
+        let walker = Arc::clone(memory);
+        gateway.register(
+            "system.namespace_tree",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                let uri = input
+                    .get("uri")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| GatewayError::invalid_schema("uri is required"))?;
+                let depth = input.get("depth").and_then(Value::as_u64).unwrap_or(2) as u32;
+                Ok(GatewayOutcome::data(crate::namespace::tree(
+                    &walker,
+                    &ctx.to_request_context(),
+                    uri,
+                    depth,
+                )?))
+            }),
+        )?;
+        let statter = Arc::clone(memory);
+        gateway.register(
+            "system.namespace_stat",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                let uri = input
+                    .get("uri")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| GatewayError::invalid_schema("uri is required"))?;
+                Ok(GatewayOutcome::data(crate::namespace::stat(
+                    &statter,
+                    &ctx.to_request_context(),
+                    uri,
+                )?))
+            }),
+        )?;
+        let grepper = Arc::clone(memory);
+        gateway.register(
+            "system.namespace_grep",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                let uri = input
+                    .get("uri")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| GatewayError::invalid_schema("uri is required"))?;
+                let pattern = input
+                    .get("pattern")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| GatewayError::invalid_schema("pattern is required"))?;
+                let limit = input.get("limit").and_then(Value::as_u64).unwrap_or(50) as u32;
+                Ok(GatewayOutcome::data(crate::namespace::grep(
+                    &grepper,
+                    &ctx.to_request_context(),
+                    uri,
+                    pattern,
+                    limit,
+                )?))
+            }),
+        )?;
+        // Identity: accounts, users, keys and ACL grants (ADR-068). The
+        // directory is owned by `Services` so HTTP admission can resolve keys
+        // against the same store (M9-S17-T7).
+        let directory = Arc::clone(directory);
+        let accounts = Arc::clone(&directory);
+        gateway.register(
+            "system.account_create",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                require_key_admin(ctx)?;
+                let field = |name: &str| {
+                    input
+                        .get(name)
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| GatewayError::invalid_schema(format!("{name} is required")))
+                };
+                let account_id = field("account_id")?;
+                let tenant_id = field("tenant_id")?;
+                let name = field("name")?;
+                let mut directory = accounts.lock().expect("directory lock");
+                let account = directory
+                    .create_account(account_id, tenant_id, name, now_seconds())
+                    .map_err(directory_error)?;
+                Ok(GatewayOutcome::data(serde_json::json!({
+                    "account_id": account.account_id,
+                    "tenant_id": account.tenant_id,
+                    "created": true,
+                })))
+            }),
+        )?;
+        let listing = Arc::clone(&directory);
+        gateway.register(
+            "system.account_list",
+            Arc::new(move |ctx: &OpContext, _input: &Value| {
+                let directory = listing.lock().expect("directory lock");
+                let rows: Vec<Value> = directory
+                    .accounts(&ctx.scope.tenant_id)
+                    .into_iter()
+                    .map(|account| {
+                        serde_json::json!({
+                            "account_id": account.account_id,
+                            "tenant_id": account.tenant_id,
+                            "name": account.name,
+                            "created_at": crate::handlers::epoch_rfc3339(account.created_at),
+                        })
+                    })
+                    .collect();
+                Ok(GatewayOutcome::data(
+                    serde_json::json!({ "accounts": rows }),
+                ))
+            }),
+        )?;
+        let creators = Arc::clone(&directory);
+        gateway.register(
+            "system.user_create",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                require_key_admin(ctx)?;
+                let field = |name: &str| {
+                    input
+                        .get(name)
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| GatewayError::invalid_schema(format!("{name} is required")))
+                };
+                let role_token = field("role")?;
+                let role = ukma_security::Role::parse(role_token)
+                    .ok_or_else(|| GatewayError::new("INVALID_ARGUMENT", "unknown role", false))?;
+                let mut directory = creators.lock().expect("directory lock");
+                let user = directory
+                    .create_user(
+                        field("account_id")?,
+                        field("user_id")?,
+                        field("name")?,
+                        role,
+                        now_seconds(),
+                    )
+                    .map_err(directory_error)?;
+                Ok(GatewayOutcome::data(serde_json::json!({
+                    "user_id": user.user_id,
+                    "account_id": user.account_id,
+                    "role": user.role.as_str(),
+                })))
+            }),
+        )?;
+        let users = Arc::clone(&directory);
+        gateway.register(
+            "system.user_list",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                let account_id = input
+                    .get("account_id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| GatewayError::invalid_schema("account_id is required"))?;
+                let directory = users.lock().expect("directory lock");
+                // An account outside the caller's tenant is invisible, not
+                // merely empty: listing users must not widen the tenant.
+                let visible = directory
+                    .account(account_id)
+                    .is_some_and(|account| account.tenant_id == ctx.scope.tenant_id);
+                if !visible {
+                    return Err(GatewayError::new("NOT_FOUND", "account not found", false));
+                }
+                let rows: Vec<Value> = directory
+                    .users(account_id)
+                    .into_iter()
+                    .map(|user| {
+                        serde_json::json!({
+                            "user_id": user.user_id,
+                            "account_id": user.account_id,
+                            "name": user.name,
+                            "role": user.role.as_str(),
+                        })
+                    })
+                    .collect();
+                Ok(GatewayOutcome::data(serde_json::json!({ "users": rows })))
+            }),
+        )?;
+        let granting = Arc::clone(&directory);
+        gateway.register(
+            "system.acl_grant",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                require_key_admin(ctx)?;
+                let text = |name: &str| {
+                    input
+                        .get(name)
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| GatewayError::invalid_schema(format!("{name} is required")))
+                };
+                let mut actions = Vec::new();
+                for token in input
+                    .get("actions")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default()
+                {
+                    let token = token.as_str().unwrap_or_default();
+                    let action = ukma_security::Action::parse(token).ok_or_else(|| {
+                        GatewayError::new("INVALID_ARGUMENT", "unknown ACL action", false)
+                    })?;
+                    actions.push(action);
+                }
+                let mut directory = granting.lock().expect("directory lock");
+                let grant = directory
+                    .grant(
+                        text("account_id")?,
+                        text("grant_id")?,
+                        text("prefix")?,
+                        actions,
+                        now_seconds(),
+                    )
+                    .map_err(directory_error)?;
+                Ok(GatewayOutcome::data(serde_json::json!({
+                    "grant_id": grant.grant_id,
+                    "prefix": grant.prefix,
+                    "actions": grant.actions.iter().map(|a| a.as_str()).collect::<Vec<_>>(),
+                })))
+            }),
+        )?;
+        let revoking = Arc::clone(&directory);
+        gateway.register(
+            "system.acl_revoke",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                require_key_admin(ctx)?;
+                let grant_id = input
+                    .get("grant_id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| GatewayError::invalid_schema("grant_id is required"))?;
+                let mut directory = revoking.lock().expect("directory lock");
+                directory.revoke_grant(grant_id).map_err(directory_error)?;
+                Ok(GatewayOutcome::data(
+                    serde_json::json!({ "grant_id": grant_id, "revoked": true }),
+                ))
+            }),
+        )?;
+        let issuing = Arc::clone(&directory);
+        gateway.register(
+            "system.key_issue",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                require_key_admin(ctx)?;
+                let text = |name: &str| {
+                    input
+                        .get(name)
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| GatewayError::invalid_schema(format!("{name} is required")))
+                };
+                let scopes: Vec<String> = input
+                    .get("scopes")
+                    .and_then(Value::as_array)
+                    .map(|rows| {
+                        rows.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let mut directory = issuing.lock().expect("directory lock");
+                let (key, clear) = directory
+                    .issue_key(text("user_id")?, text("key_id")?, scopes, now_seconds())
+                    .map_err(directory_error)?;
+                // The clear text is returned exactly once: nothing stores it.
+                Ok(GatewayOutcome::data(serde_json::json!({
+                    "key_id": key.key_id,
+                    "user_id": key.user_id,
+                    "api_key": clear,
+                }))
+                .with_warning("the API key is shown once and never stored"))
+            }),
+        )?;
+        let revoking_keys = Arc::clone(&directory);
+        gateway.register(
+            "system.key_revoke",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                require_key_admin(ctx)?;
+                let key_id = input
+                    .get("key_id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| GatewayError::invalid_schema("key_id is required"))?;
+                let mut directory = revoking_keys.lock().expect("directory lock");
+                let key = directory
+                    .revoke_key(key_id, now_seconds())
+                    .map_err(directory_error)?;
+                Ok(GatewayOutcome::data(serde_json::json!({
+                    "key_id": key.key_id,
+                    "revoked": true,
+                    "revoked_at": key.revoked_at.map(crate::handlers::epoch_rfc3339),
+                })))
+            }),
+        )?;
+        let listed = JobIndex::clone(&jobs_before_cancel);
+        gateway.register(
+            "system.list_jobs",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                let limit = input
+                    .get("limit")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(50)
+                    .clamp(1, 200) as usize;
+                let kind = input.get("kind").and_then(Value::as_str);
+                let records = listed.list(&ctx.scope.tenant_id, &ctx.scope.project_id, kind, limit);
+                let rows: Vec<Value> = records.iter().map(|record| record.json()).collect();
+                Ok(GatewayOutcome::data(serde_json::json!({
+                    "jobs": rows,
+                    "total": records.len(),
+                })))
+            }),
+        )?;
+        // `system.run_job` runs one maintenance kind synchronously and records
+        // the outcome. A kind this build cannot run is reported as
+        // `CAPABILITY_UNAVAILABLE`, never as a silent success.
+        let runner = memory.clone();
+        let recorded = JobIndex::clone(&jobs_before_cancel);
+        gateway.register(
+            "system.run_job",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                let kind_token = input
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| GatewayError::invalid_schema("kind is required"))?;
+                let kind = memory_domain::jobs::JobKind::parse(kind_token).ok_or_else(|| {
+                    // A well-formed request naming an unknown kind is an
+                    // argument error, not a schema error.
+                    GatewayError::new(
+                        "INVALID_ARGUMENT",
+                        format!("unknown job kind `{kind_token}`"),
+                        false,
+                    )
+                })?;
+                let maintenance = ukma_worker::Maintenance::new(runner.clone());
+                let outcome = maintenance
+                    .run(kind, None)
+                    .map_err(crate::error::from_domain)?;
+                let record = JobRecord {
+                    job_id: String::new(),
+                    tenant_id: ctx.scope.tenant_id.clone(),
+                    project_id: ctx.scope.project_id.clone(),
+                    kind: kind.as_str().to_string(),
+                    stage: "succeeded".to_string(),
+                    canonical_committed: true,
+                    cancellable: false,
+                    cancelled: false,
+                    diagnostics: vec![outcome.summary.clone()],
+                };
+                recorded.record(record);
+                let job_id = recorded
+                    .list(
+                        &ctx.scope.tenant_id,
+                        &ctx.scope.project_id,
+                        Some(kind.as_str()),
+                        1,
+                    )
+                    .first()
+                    .map(|job| job.job_id.clone())
+                    .unwrap_or_default();
+                Ok(GatewayOutcome::data(serde_json::json!({
+                    "job_id": job_id,
+                    "kind": kind.as_str(),
+                    "status": "succeeded",
+                    "summary": outcome.summary,
+                    "touched": outcome.touched,
+                    "checkpoint": outcome.checkpoint,
+                })))
+            }),
+        )?;
+    }
+    // `system.pack_export` writes one portable pack of the canonical state.
+    //
+    // The pack is verified before it is stored: a store that accepted a damaged
+    // pack would make every later restore a gamble.
+    {
+        let exporting = Arc::clone(packs);
+        let exporting_memory = Arc::clone(memory);
+        gateway.register(
+            "system.pack_export",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                require_manage(ctx)?;
+                let kind = ukma_pack::PackKind::parse(
+                    input.get("kind").and_then(Value::as_str).unwrap_or("full"),
+                )
+                .map_err(pack_error)?;
+                let encrypt = input
+                    .get("encrypt")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let include_derived = input
+                    .get("include_derived")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let now = now_seconds();
+                let pack_id = input
+                    .get("pack_id")
+                    .and_then(Value::as_str)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string)
+                    .unwrap_or_else(|| format!("{}-{now}", kind.as_str()));
+                let snapshot = exporting_memory.snapshot_state();
+                let request = ukma_pack::ExportRequest {
+                    pack_id: pack_id.clone(),
+                    kind,
+                    created_by: "system.pack_export".to_string(),
+                    created_at: now,
+                    encrypt,
+                    includes_derived: include_derived,
+                };
+                let pack = ukma_pack::export(&snapshot, &request, pack_cipher().as_ref())
+                    .map_err(pack_error)?;
+                pack.verify().map_err(pack_error)?;
+                let bytes = pack.to_bytes().map_err(pack_error)?.len() as u64;
+                exporting.put(&pack).map_err(pack_error)?;
+                if let Err(error) = exporting_memory.emit_pack_completed(&PackCompleted {
+                    pack_id: &pack.manifest.pack_id,
+                    kind: pack.manifest.kind.as_str(),
+                    direction: "export",
+                    entries: pack.manifest.entries,
+                    digest: &pack.manifest.digest,
+                    encrypted: pack.manifest.encryption.is_some(),
+                    revision: snapshot.generation,
+                }) {
+                    eprintln!("ukma: pack event delivery failed: {error}");
+                }
+                let mut data = serde_json::Map::new();
+                data.insert(
+                    "pack_id".into(),
+                    Value::String(pack.manifest.pack_id.clone()),
+                );
+                data.insert(
+                    "kind".into(),
+                    Value::String(pack.manifest.kind.as_str().to_string()),
+                );
+                data.insert(
+                    "spec_version".into(),
+                    Value::String(pack.manifest.spec_version.clone()),
+                );
+                data.insert("entries".into(), Value::from(pack.manifest.entries));
+                data.insert(
+                    "counts".into(),
+                    serde_json::to_value(&pack.manifest.counts).unwrap_or(Value::Null),
+                );
+                data.insert("digest".into(), Value::String(pack.manifest.digest.clone()));
+                data.insert("bytes".into(), Value::from(bytes));
+                data.insert(
+                    "encrypted".into(),
+                    Value::Bool(pack.manifest.encryption.is_some()),
+                );
+                if let Some(encryption) = &pack.manifest.encryption {
+                    data.insert("key_id".into(), Value::String(encryption.key_id.clone()));
+                }
+                data.insert("revision".into(), Value::from(snapshot.generation));
+                Ok(GatewayOutcome::data(Value::Object(data)))
+            }),
+        )?;
+    }
+    // `system.pack_import` applies a stored pack. Verification runs to
+    // completion first, so a damaged pack leaves the scope untouched.
+    {
+        let importing = Arc::clone(packs);
+        let importing_memory = Arc::clone(memory);
+        gateway.register(
+            "system.pack_import",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                require_manage(ctx)?;
+                let pack_id = input
+                    .get("pack_id")
+                    .and_then(Value::as_str)
+                    .filter(|value| !value.is_empty())
+                    .ok_or_else(|| GatewayError::invalid_schema("pack_id is required"))?;
+                let policy = ukma_pack::ConflictPolicy::parse(
+                    input
+                        .get("conflict")
+                        .and_then(Value::as_str)
+                        .unwrap_or("skip"),
+                )
+                .map_err(pack_error)?;
+                let resume_after = input.get("resume_after").and_then(Value::as_str);
+                let pack = importing.get(pack_id).map_err(pack_error)?.ok_or_else(|| {
+                    GatewayError::new(
+                        "NOT_FOUND",
+                        format!("pack `{pack_id}` is not stored"),
+                        false,
+                    )
+                })?;
+                let entries =
+                    ukma_pack::open_entries(&pack, pack_cipher().as_ref()).map_err(pack_error)?;
+                let mut next = importing_memory.snapshot_state();
+                let report =
+                    ukma_pack::apply_entries(&mut next, &entries, policy, resume_after, pack_id)
+                        .map_err(pack_error)?;
+                importing_memory.apply_state(&next);
+                if let Err(error) = importing_memory.emit_pack_completed(&PackCompleted {
+                    pack_id,
+                    kind: pack.manifest.kind.as_str(),
+                    direction: "import",
+                    entries: pack.manifest.entries,
+                    digest: &pack.manifest.digest,
+                    encrypted: pack.manifest.encryption.is_some(),
+                    revision: next.generation,
+                }) {
+                    eprintln!("ukma: pack event delivery failed: {error}");
+                }
+                let mut data = serde_json::Map::new();
+                data.insert("pack_id".into(), Value::String(pack_id.to_string()));
+                data.insert("verified".into(), Value::Bool(true));
+                data.insert("applied".into(), Value::from(report.applied as u64));
+                data.insert("skipped".into(), Value::from(report.skipped as u64));
+                data.insert("overwritten".into(), Value::from(report.overwritten as u64));
+                data.insert("renamed".into(), Value::from(report.renamed as u64));
+                data.insert("remaining".into(), Value::from(report.remaining as u64));
+                if let Some(cursor) = &report.cursor {
+                    data.insert("cursor".into(), Value::String(cursor.clone()));
+                }
+                data.insert("revision".into(), Value::from(next.generation));
+                Ok(GatewayOutcome::data(Value::Object(data)))
+            }),
+        )?;
+    }
+    Ok(())
+}

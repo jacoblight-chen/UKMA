@@ -1,0 +1,432 @@
+//! Memory-domain operation bindings (register_memory).
+
+use super::{job_record, JobIndex};
+use crate::context::OpContext;
+use crate::error::{from_domain, GatewayError};
+use crate::gateway::{encode, typed, Gateway, GatewayOutcome};
+use memory_domain::service::MemoryService;
+use serde_json::Value;
+use std::sync::Arc;
+
+pub(crate) fn register_memory(
+    gateway: &mut Gateway,
+    service: &Arc<MemoryService>,
+    jobs: &JobIndex,
+) -> Result<(), String> {
+    use memory_domain::domain::{
+        AppendTurn, BeginReconsolidation, CloseAgentScope, CommitReconsolidation, CommitSession,
+        CompileContext, CompileRule, Consolidate, DeleteSession, EvaluateEviction,
+        ExtractionDiffRequest, FindConflicts, FoldMemory, ForgetMemory, GetMemoryBudget,
+        GetMemoryJob, GetMemoryStats, GetSession, HistoryImport, ListMemoryQuery, ListSessions,
+        ListSkills, ListWorkingBlocks, LiveFind, LiveInvoke, LiveList, LiveMount, LiveMounts,
+        LiveRegister, LiveStatus, LiveSync, LiveUnmount, LiveUnregister, MemoryContextQuery,
+        NamespaceMove, NamespaceRemove, NamespaceWrite, OpenAgentScope, PageIn, PageOut, PeerList,
+        PeerRevoke, PeerShare, PeerStatus, PrivacyActivate, PrivacyGet, PrivacyScan, PrivacyUpsert,
+        ProposeFact, PutWorkingBlock, RecordProcedureOutcome, RefreshSummary, RegisterProcedure,
+        RegisterSkill, RemoveWorkingBlock, RetrieveMemory, ReviewExtraction, ReviewProcedure,
+        SearchMemory, StoreEpisode, StoreExtraction, UpdateMemory, VerifyFact,
+    };
+
+    bind!(
+        gateway,
+        "memory.open_agent_scope",
+        service,
+        open_agent_scope,
+        OpenAgentScope
+    );
+    bind!(
+        gateway,
+        "memory.close_agent_scope",
+        service,
+        close_agent_scope,
+        CloseAgentScope
+    );
+    bind!(
+        gateway,
+        "memory.put_working_block",
+        service,
+        put_working_block,
+        PutWorkingBlock
+    );
+    bind!(
+        gateway,
+        "memory.list_working_blocks",
+        service,
+        list_working_blocks,
+        ListWorkingBlocks
+    );
+    bind!(
+        gateway,
+        "memory.remove_working_block",
+        service,
+        remove_working_block,
+        RemoveWorkingBlock
+    );
+    bind!(
+        gateway,
+        "memory.store_episode",
+        service,
+        store_episode,
+        StoreEpisode
+    );
+    // `memory.search` is bound by hand because `plan: true` adds the plan that
+    // was run to the page (ADR-071). Without `plan` the payload is exactly the
+    // v1.2.3 page.
+    {
+        let searcher = Arc::clone(service);
+        gateway.register(
+            "memory.search",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                typed(ctx, input, |request_context, request: SearchMemory| {
+                    let planned = request.query.plan;
+                    let (page, report) = searcher
+                        .search_detailed(request_context, &request)
+                        .map_err(from_domain)?;
+                    if !planned {
+                        return serde_json::to_value(&page).map_err(|error| {
+                            GatewayError::new(
+                                "INTERNAL",
+                                format!("cannot serialize page: {error}"),
+                                false,
+                            )
+                        });
+                    }
+                    let mut data = serde_json::to_value(&page).map_err(|error| {
+                        GatewayError::new(
+                            "INTERNAL",
+                            format!("cannot serialize page: {error}"),
+                            false,
+                        )
+                    })?;
+                    if let Some(object) = data.as_object_mut() {
+                        if let Some(plan) = &report.plan {
+                            object.insert(
+                                "query_plan".to_string(),
+                                serde_json::to_value(plan).unwrap_or(Value::Null),
+                            );
+                        }
+                        object.insert(
+                            "query_results".to_string(),
+                            serde_json::to_value(&report.query_results).unwrap_or(Value::Null),
+                        );
+                    }
+                    Ok(data)
+                })
+            }),
+        )?;
+    }
+    bind!(
+        gateway,
+        "memory.retrieve",
+        service,
+        retrieve,
+        RetrieveMemory
+    );
+    bind!(
+        gateway,
+        "memory.update_revision",
+        service,
+        update_revision,
+        UpdateMemory
+    );
+    bind!(
+        gateway,
+        "memory.propose_fact",
+        service,
+        propose_fact,
+        ProposeFact
+    );
+    bind!(
+        gateway,
+        "memory.verify_fact",
+        service,
+        verify_fact,
+        VerifyFact
+    );
+    bind!(
+        gateway,
+        "memory.find_conflicts",
+        service,
+        find_conflicts,
+        FindConflicts
+    );
+    bind!(gateway, "memory.fold", service, fold, FoldMemory);
+    bind!(gateway, "memory.page_out", service, page_out, PageOut);
+    bind!(gateway, "memory.page_in", service, page_in, PageIn);
+    bind!(
+        gateway,
+        "memory.begin_reconsolidation",
+        service,
+        begin_reconsolidation,
+        BeginReconsolidation
+    );
+    bind!(
+        gateway,
+        "memory.commit_reconsolidation",
+        service,
+        commit_reconsolidation,
+        CommitReconsolidation
+    );
+    {
+        let service = Arc::clone(service);
+        let jobs = jobs.clone();
+        gateway.register(
+            "memory.consolidate",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                let request_context = ctx.to_request_context();
+                let request: Consolidate = crate::gateway::decode(input)?;
+                let handle = service
+                    .consolidate(&request_context, &request)
+                    .map_err(from_domain)?;
+                let data = encode(&handle)?;
+                jobs.record(job_record(
+                    &request_context,
+                    &data,
+                    "memory.consolidation",
+                    false,
+                ));
+                Ok(GatewayOutcome::data(data))
+            }),
+        )?;
+    }
+    bind!(
+        gateway,
+        "memory.get_consolidation_job",
+        service,
+        get_consolidation_job,
+        GetMemoryJob
+    );
+    bind!(
+        gateway,
+        "memory.register_procedure_candidate",
+        service,
+        register_procedure_candidate,
+        RegisterProcedure
+    );
+    bind!(
+        gateway,
+        "memory.review_procedure",
+        service,
+        review_procedure,
+        ReviewProcedure
+    );
+    bind!(
+        gateway,
+        "memory.record_procedure_outcome",
+        service,
+        record_procedure_outcome,
+        RecordProcedureOutcome
+    );
+    bind!(gateway, "memory.forget", service, forget, ForgetMemory);
+    bind!(
+        gateway,
+        "memory.evaluate_eviction",
+        service,
+        evaluate_eviction,
+        EvaluateEviction
+    );
+    bind!(
+        gateway,
+        "memory.get_budget",
+        service,
+        get_budget,
+        GetMemoryBudget
+    );
+    // Parity operations (CodeGraph gap closure).
+    bind!(
+        gateway,
+        "memory.context",
+        service,
+        memory_context,
+        MemoryContextQuery
+    );
+    bind!(
+        gateway,
+        "memory.list",
+        service,
+        list_memory,
+        ListMemoryQuery
+    );
+    bind!(
+        gateway,
+        "memory.session_append",
+        service,
+        session_append,
+        AppendTurn
+    );
+    bind!(
+        gateway,
+        "memory.session_get",
+        service,
+        session_get,
+        GetSession
+    );
+    bind!(
+        gateway,
+        "memory.session_list",
+        service,
+        session_list,
+        ListSessions
+    );
+    bind!(
+        gateway,
+        "memory.session_commit",
+        service,
+        session_commit,
+        CommitSession
+    );
+    bind!(
+        gateway,
+        "memory.session_delete",
+        service,
+        session_delete,
+        DeleteSession
+    );
+    bind!(
+        gateway,
+        "memory.refresh_summary",
+        service,
+        refresh_summary,
+        RefreshSummary
+    );
+    bind!(
+        gateway,
+        "memory.privacy_upsert",
+        service,
+        privacy_upsert,
+        PrivacyUpsert
+    );
+    bind!(
+        gateway,
+        "memory.privacy_get",
+        service,
+        privacy_get,
+        PrivacyGet
+    );
+    bind!(
+        gateway,
+        "memory.privacy_activate",
+        service,
+        privacy_activate,
+        PrivacyActivate
+    );
+    bind!(
+        gateway,
+        "memory.privacy_scan",
+        service,
+        privacy_scan,
+        PrivacyScan
+    );
+    bind!(
+        gateway,
+        "memory.skill_register",
+        service,
+        skill_register,
+        RegisterSkill
+    );
+    bind!(
+        gateway,
+        "memory.skill_list",
+        service,
+        skill_list,
+        ListSkills
+    );
+    bind!(
+        gateway,
+        "memory.rule_compile",
+        service,
+        rule_compile,
+        CompileRule
+    );
+    bind!(
+        gateway,
+        "memory.compile_context",
+        service,
+        compile_context,
+        CompileContext
+    );
+    bind!(
+        gateway,
+        "memory.extract",
+        service,
+        store_extraction,
+        StoreExtraction
+    );
+    bind!(
+        gateway,
+        "memory.review_extraction",
+        service,
+        review_extraction,
+        ReviewExtraction
+    );
+    bind!(
+        gateway,
+        "memory.diff",
+        service,
+        extraction_diff,
+        ExtractionDiffRequest
+    );
+    bind!(
+        gateway,
+        "memory.stats",
+        service,
+        memory_stats,
+        GetMemoryStats
+    );
+    // ADR-083 / ADR-085 / ADR-086 (S12): namespaces, live context, peers.
+    bind!(
+        gateway,
+        "namespace.write",
+        service,
+        namespace_write,
+        NamespaceWrite
+    );
+    bind!(
+        gateway,
+        "namespace.move",
+        service,
+        namespace_move,
+        NamespaceMove
+    );
+    bind!(
+        gateway,
+        "namespace.remove",
+        service,
+        namespace_remove,
+        NamespaceRemove
+    );
+    bind!(
+        gateway,
+        "live.register",
+        service,
+        live_register,
+        LiveRegister
+    );
+    bind!(
+        gateway,
+        "live.unregister",
+        service,
+        live_unregister,
+        LiveUnregister
+    );
+    bind!(gateway, "live.list", service, live_list, LiveList);
+    bind!(gateway, "live.status", service, live_status, LiveStatus);
+    bind!(gateway, "live.sync", service, live_sync, LiveSync);
+    bind!(gateway, "live.find", service, live_find, LiveFind);
+    bind!(gateway, "live.invoke", service, live_invoke, LiveInvoke);
+    bind!(gateway, "live.mount", service, live_mount, LiveMount);
+    bind!(gateway, "live.unmount", service, live_unmount, LiveUnmount);
+    bind!(gateway, "live.mounts", service, live_mounts, LiveMounts);
+    bind!(gateway, "peers.share", service, peer_share, PeerShare);
+    bind!(gateway, "peers.list", service, peer_list, PeerList);
+    bind!(gateway, "peers.revoke", service, peer_revoke, PeerRevoke);
+    bind!(gateway, "peers.status", service, peer_status, PeerStatus);
+    bind!(
+        gateway,
+        "memory.import_history",
+        service,
+        import_history,
+        HistoryImport
+    );
+    Ok(())
+}
