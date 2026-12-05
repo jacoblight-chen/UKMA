@@ -292,7 +292,11 @@ impl Server {
     /// the gateway (one write path), the read methods go through the read
     /// projection.
     #[cfg(feature = "webdav")]
-    pub fn with_webdav(mut self, memory: Arc<memory_domain::MemoryService>, read_only: bool) -> Self {
+    pub fn with_webdav(
+        mut self,
+        memory: Arc<memory_domain::MemoryService>,
+        read_only: bool,
+    ) -> Self {
         self.webdav = Some(Arc::new(webdav::WebDav::new(memory, read_only)));
         self
     }
