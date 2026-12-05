@@ -1,4 +1,4 @@
-spec_version: 1.4.0
+spec_version: 1.5.0
 api_major: 1
 source: docs/UKMA_v1.2.3_Full_Spec.md §32.2/§33.2/§34.2/§35.2 (auth column) + §14
 default_policy: deny_by_default

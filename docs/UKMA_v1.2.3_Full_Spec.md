@@ -104,6 +104,59 @@ ukma/
 
 新 Backend Crate 只是**候選目標**；缺少可工作的 Adapter 時 MUST `UNAVAILABLE_ADAPTER`，不得假裝可直接使用。可先以 Modular Monolith 部署，再按量測結果拆服務。
 
+## 3.2 請求生命週期與執行期組合（說明性）
+
+> 本節為**說明性**（資訊性），用於解釋組合方式與單一請求的流轉路徑；規範性約束仍以 §3 依賴規則與各合約章節為準。
+
+**5 個 surface → 同一 gateway。** MCP（stdio）、CLI、HTTP（Profile A）、VS Code extension、GitHub Action 是 5 個 surface，全數進入同一個 gateway；scope／授權／冪等／錯誤碼**全數由 registry 派生**，server 不另行宣告。tenant 與 project 由請求 headers 強制：`x-ukma-tenant-id`、`x-ukma-project-id`、`x-ukma-principal-id`、`x-ukma-scopes`、`x-ukma-trace-id`。
+
+**單一請求流轉序列（變動型操作，說明性示意）：**
+
+```mermaid
+sequenceDiagram
+    participant S as Surface (MCP/CLI/HTTP/VS Code/GitHub Action)
+    participant GW as Gateway (routing + authorization)
+    participant J as Job (Queued)
+    participant D as Domain Service
+    participant SC as Shared Core (Graph/Retrieval/Indexing/Embedding/Context)
+    participant SP as Storage Ports + Router
+    participant W as Single Writer Owner (fencing lease)
+    participant OB as Outbox
+    S->>GW: 請求封包 api_version + operation + context + input
+    GW->>GW: registry 派生 route/scope；Authorizer require_same_scope
+    Note over GW: 跨 tenant/project → CROSS_SCOPE_DENIED
+    GW->>J: 變動型操作（index/ingest）建立 Job
+    GW->>D: 讀取型操作直接同步進入 domain
+    D->>SC: 重活委派（graph build / 混合檢索 / budget / 分頁）
+    SC->>SP: storage 分派（embedded/SQL/Graph/Vector）
+    SP->>W: 單一權威寫者（fencing lease）
+    Note over W: lease 被頂掉 → ETAG_MISMATCH（重新 claim，不 retry）
+    W->>OB: 權威 commit＋寫入 Outbox
+    OB-->>S: 發布 domain event（36 個 closed payload schema）
+    Note over GW: 冪等 replay：同 key 同參數 → changed:false, events:[]
+    Note over GW: 同 key 不同參數 → IDEMPOTENCY_CONFLICT
+    GW-->>S: 回應 changed + events + data + provenance/revision/freshness/uncertainty
+```
+
+**單一請求流轉（以變動型操作為例，如 `code.analyze_repository` / `document.ingest` / `memory.store_episode`）：**
+
+1. **Surface 入口**：surface 組裝完整請求信封：`api_version` + `operation`（registry operation id，必須與 route 相符）+ `context`（`request_id`／`trace_id`／`scope`／`principal_id`／`scopes`／`consistency`／`idempotency_key`）+ `input`。
+2. **路由與授權**：gateway 由 registry 派生 route／scope；domain service 的 Authorizer 要求目標 scope（如 `code:index`），並進一步校驗請求 scope 與資源擁有 scope 一致（`require_same_scope`）；跨 tenant／project 回傳 `CROSS_SCOPE_DENIED`。
+3. **Job 或同步**：index／ingest 型操作先建立 Job（`Queued`）；讀取／查詢型操作為同步。
+4. **Domain 執行**：domain Service 執行 pipeline（見 §8.4／§9.5／§10.12），所有重量工作委派給 Shared Core。
+5. **Shared Core**：Graph / Retrieval / Indexing / Embedding / Context 負責圖建、混合檢索、索引、context budget 與分頁。
+6. **儲存**：Storage Ports + Router + Capability Negotiation 派發至 embedded／SQL／Graph／Vector backends。同一 `(tenant, project, domain, entity_id)` 有且僅有一個帶 fencing 的權威 Writer（single Writer Owner）；lease 被蓋過的 writer 回傳 `ETAG_MISMATCH`（需重新 claim lease，而非重試）。
+7. **Commit 與 Outbox**：變動權威 commit 並寫入 Outbox；Outbox 生效後發布 domain 事件（36 個封閉 payload schema）。
+8. **冪等重放**：同一 `idempotency_key` + 相同參數的重放回傳 `changed: false`、`events: []`；同 key 不同參數回傳 `IDEMPOTENCY_CONFLICT`。
+9. **回應**：回傳 `changed` + `events` + data + provenance／revision／freshness／uncertainty。
+
+**讀取路徑**（如 `code.find_references`／`memory.search`）：步驟 1–2 相同，其後直接查 Shared Core（Retrieval／Index），不建立 job，回傳 hits + provenance + revision；索引 stale 時回傳 `stale` 或 `INDEX_STALE`，而非虛構最新。
+
+**失敗語意（說明性，規範性以錯誤碼章節為準）：**
+- 解析／抽取失敗 → 型別化的 `CAPABILITY_UNAVAILABLE` 或 `SOURCE_PARSE_FAILED` + diagnostics，**絕不**退化成空結果。
+- 儲存／commit 失敗 → Job 轉 `failed`，絕不靜默 in-memory-only commit。
+- 無法判定的分析 → `unknown`／`partial`／`coverage_incomplete`，不猜測（ADR-022）。
+
 # 4. 雙 Repository 與來源移植契約 — ADR-025（ACCEPTED）
 
 ## 4.1 兩套獨立 Git 管理
@@ -347,6 +400,117 @@ RRF：`score(d) = Σ_m 1/(k+rank_m(d))`，預設 `k=60`；排序後可經 import
 
 輸入 `changed_resource_refs` + revision + max_depth + edge kinds；輸出 impacted entities、edge paths、scores、evidence、source revision、uncertainty、test candidates。方向、循環去重、dynamic dispatch 未解決事項均需明示。確定與推論關係分級；不可保證完整 runtime call graph。
 
+## 8.3 細部架構（說明性）
+
+> 本節為**說明性**，用於解釋 `code-intelligence` crate 的組合；規範性約束仍以 §8.1／§8.2 與合約章節為準。
+
+```mermaid
+flowchart LR
+    subgraph CI [code-intelligence crate]
+        SVC[service：job 生命週期＋全部查詢編排]
+        PRO[pro：29 個 CodeGraph Pro 相容操作]
+        DOM[domain：canonical types]
+        PAR[parsers：38 語言 registry＋declarative tree-sitter spec]
+        FW[frameworks / synthesis：framework 識別＋synthetic edge]
+        SRCH[search：混合檢索 SearchPolicy]
+        PERS[persistence：CodeGraphStore 持久化（S03/ADR-092）]
+    end
+    subgraph PORTS [Ports — ADR-021 相依注入，不綁定 DB]
+        PP[ParserPort]
+        SSP[SourceSnapshotPort]
+        CGS[CodeGraphStore]
+        CA[CodeAuthorizer]
+        SP[SearchPolicy]
+        EB[Embedding 後端]
+    end
+    SVC --> PRO
+    SVC --> DOM
+    SVC --> PAR
+    SVC --> FW
+    SVC --> SRCH
+    SVC --> PERS
+    PAR -.-> PP
+    PERS -.-> CGS
+    SVC -.-> SSP
+    SVC -.-> CA
+    SRCH -.-> SP
+    SRCH -.-> EB
+```
+
+**模組構成：**
+- `domain` — 正規型別（revision、snapshot、job、查詢／報告型別、錯誤列舉）。
+- `parsers` — `ParserPort` + 38 語言 registry + 宣告式 tree-sitter spec（每語言一份 spec、共用同一引擎；新增語言是**資料**變更而非新邏輯）。
+- `frameworks`／`synthesis` — framework 辨識與合成 edges（dynamic calls 絕不上升為 `static_exact`）。
+- `search` — 混合檢索 `SearchPolicy` + Embedding 後端（mode／availability）。
+- `persistence` — `CodeGraphStore` 端口（revision 持久化、S03／ADR-092）。
+- `pro` — 29 個 CodeGraph Pro 相容操作（重新實作、非移植）。
+- `service` — 編排（job 生命週期 + 全部查詢操作）。
+
+**Ports（相依注入、無 DB SDK — ADR-021）**：`ParserPort`、`SourceSnapshotPort`、`CodeGraphStore`、`CodeAuthorizer`、`SearchPolicy`、Embedding 後端。service 經這些 port 建構；`with_graph_store`／`with_authorizer`／`with_search_policy`／`with_embedding_backend` 為可選且 capability-driven。
+
+**資料模型（canonical types）**：`RepoRevision`／`DirtyPolicy`、`SourceFile`／`SourceSnapshot`、`JobHandle`／`JobView`，以及查詢／報告型別 — `SymbolQuery`／`ReferenceQuery`／`Direction`／`TraversalQuery`／`ImpactQuery`／`ImpactReport`、`EditContextQuery`／`Result`、`CodeChange`／`CodeRevisionDiff`、`AiContextQuery`／`Result`、`CuratedContextQuery`／`Result`、`ComplexityReport`、`CircularDependency`、`HotPath`、`DeadImport`、`ModuleSummary`、`PatternMatch`／`ErrorMatch`、`SignatureQuery`、`EntryPoint`、`RelatedTest`、`IndexedRevision`、`PrContextReport`、`ImplementorMatch`、`ImporterMatch`、`TraverseResult`、`DetailedSymbol`、`GraphStatusView`。
+
+**誠實規則（encoded in crate）**：
+- dynamic calls **絕不**上升為 `static_exact`（`CODE-001`／`CODE-002`）。
+- 有任何 skip 或未解析時，`completeness` 為 `partial`。
+- 沒有 parser → 型別化的 `CAPABILITY_UNAVAILABLE`，而非空結果（§7.1）。
+- registry 只列出鎖定 upstream baseline 有 parser 的語言（ADR-048 O-01）。
+
+**Surface**：38 語言 registry（37 個 tree-sitter grammar；8 個 divergent 語言以 golden fixtures 釘住並量測，ADR-063）；16 個 CodeGraph parity 操作 + 29 個 Pro 相容操作。
+
+## 8.4 索引與查詢工作流程（說明性）
+
+**Job 生命週期**：`Queued → Parsing → Staging → Committing → Ready`（分岐 `Failed`／`Cancelled`）。
+
+**`analyze_repository`／`submit_analysis` → `run_analysis` pipeline：**
+1. Scope 授權（`code:index`）＋ same-scope 校驗。
+2. 取得 `SourceSnapshot`（`SourceSnapshotPort`）。
+3. `discover()` 檔案（include／exclude globs）。
+4. 過濾可解析語言（`SupportLevel::Ported`）。
+5. **Restore 或 build**（S03／ADR-092）：存在**相符**的 persisted revision 時直接提供、不重解析；**不符**候選為**硬失敗**，絕不靜默 in-memory fallback。否則 build：parse → symbol resolution → call／import／dependency extraction。
+6. **Staging**：分配 revision `generation`＋label。
+7. **Committing**：publish 至 state＋persist 至 `CodeGraphStore`；fenced writer 或 storage 失敗**讓 job 失敗**，絕不靜默 in-memory-only commit。
+8. `Ready`。
+
+```mermaid
+flowchart TD
+    A([Queued]) --> B[Scope 授權：code:index + same-scope]
+    B --> C[取得 SourceSnapshot]
+    C --> D[discover() 檔案（include/exclude globs）]
+    D --> E[過濾可解析語言 SupportLevel::Ported]
+    E --> F{persisted revision 相符？}
+    F -->|相符| G[直接 serve，不重複 parse]
+    F -->|不符| H[硬性失敗：絕不 fallback 到 in-memory]
+    F -->|不存在| I[build：parse → symbol 解析 → call/import/dependency 抽取]
+    G --> J[Staging：分配 revision generation + label]
+    I --> J
+    J --> K[Committing：publish 至 state + persist 至 CodeGraphStore]
+    K --> L{fenced writer / storage 成功？}
+    L -->|否| H
+    L -->|是| M([Ready])
+```
+
+**查詢操作（同步）**：`get_symbol`／`find_symbols`／`find_references`／`query_callers`／`query_callees`／`query_dependencies`／`analyze_impact`／`get_edit_context`／`compare_revisions`／`invalidate_revision`／`get_ai_context`／`get_curated_context`／`analyze_complexity`／`find_circular_deps`／`find_hot_paths`／`find_dead_imports`／`get_module_summary`／`search_by_pattern`／`search_by_error`／`find_by_signature`／`find_entry_points`／`find_related_tests`／`index_files`／`pr_context`／`find_implementors`／`find_importers`／`traverse_graph`／`get_detailed_symbol`／`index_directory`／`export_graph`／`graph_status`。
+
+**混合檢索**：static-embedding（token 統計向量）+ BM25 全文 + HNSW 近鄰；Embedding 後端不可用時，semantic 通道退化成 static fallback（絕不靜默空）。
+
+```mermaid
+sequenceDiagram
+    participant C as Client（任一 surface）
+    participant GW as Gateway
+    participant S as code-intelligence service
+    participant RE as retrieval-engine（BM25 + HNSW）
+    participant GE as graph-engine（traversal 規劃）
+    C->>GW: 查詢操作（例：code.find_references）
+    GW->>S: scope 授權通過（同步、無 job）
+    S->>RE: 混合檢索（static-embedding + BM25 + HNSW）
+    S->>GE: 圖遍歷（query_callers / traverse_graph / analyze_impact）
+    RE-->>S: hits
+    GE-->>S: provenance + revision + freshness
+    S-->>GW: 結果（stale 時回傳 stale / INDEX_STALE，絕不假裝最新）
+    GW-->>C: 回應
+```
+
 # 9. Document Intelligence Domain
 
 ## 9.1 Formats 與解析
@@ -363,6 +527,81 @@ RRF：`score(d) = Σ_m 1/(k+rank_m(d))`，預設 `k=60`；排序後可經 import
 ## 9.3 Cross-document Consistency
 
 比對必須保留文件版本、規範效力、互相矛盾的完整證據。不同語言譯文可連結 `CROSS_LINGUAL_EQUIVALENT`，但需求文本中的 SHALL/MUST/MAY 語義不能因翻譯合併而消失。
+
+## 9.4 細部架構（說明性）
+
+> 本節為**說明性**，用於解釋 `document-intelligence` crate 的組合；規範性約束仍以 §9.1–§9.3 與合約章節為準。
+
+```mermaid
+flowchart LR
+    subgraph DIE [document-intelligence crate]
+        SVC[service：ingest job＋全部分析操作＋watch]
+        DOM[domain：block/span/diagnostic/requirement/relation/consistency/revision/media/job]
+        PAR[parsers：format registry（MD tier-1；PDF text-layer／DOCX tier-2；選配 HTML/AsciiDoc/OpenAPI/YAML/Text/Mermaid）]
+        FS[file_source：FileDocumentSourcePort（dev profile：InMemoryDocuments）]
+        MED[media / media_provider：MediaProvider + DerivedArtifactPort + cost units]
+    end
+    subgraph P [Ports — ADR-021]
+        DPP[DocumentParserPort]
+        DSP[DocumentSourcePort]
+        OBP[OutboxPort]
+        AFP[ArchitectureFactsPort]
+        MP[MediaProvider]
+        CK[Clock]
+        AZ[Authorizer]
+    end
+    SVC --> DOM
+    SVC --> PAR
+    SVC --> FS
+    SVC --> MED
+    PAR -.-> DPP
+    FS -.-> DSP
+    SVC -.-> OBP
+    SVC -.-> AFP
+    MED -.-> MP
+    SVC -.-> CK
+    SVC -.-> AZ
+```
+
+**模組構成：**
+- `domain` — 正規型別（block、span、parse diagnostic、requirement、relation、consistency、revision、media、job、錯誤列舉）。
+- `parsers` — `DocumentParserPort` + format registry（第一級 Markdown；第二級 PDF 文本層／DOCX；optional HTML／AsciiDoc／OpenAPI／YAML／Text／Mermaid）。
+- `file_source` — `FileDocumentSourcePort`（dev profile 為 `InMemoryDocuments`，不從 `source_uri` 抓取）。
+- `media`／`media_provider` — `MediaProvider`、`CompositeMediaProvider`、`DerivedArtifactPort`（derived artifacts、cost units、byte 上限）。
+- `service` — 編排（ingest job + 全部分析操作 + watch）。
+
+**Ports（相依注入 — ADR-021）**：`DocumentParserPort`、`DocumentSourcePort`、`OutboxPort`、`ArchitectureFactsPort`、`MediaProvider`、Clock、Authorizer。
+
+**資料模型（canonical types）**：`ValidationState`、`NormativeStrength`、`RequirementStatus`、`BlockKind`、`ParseStatus`、`DocCompleteness`、`Severity`、`Span`、`DocumentSource`、`MediaFormat`、`DocumentBlock`、`ParseDiagnostic`、`ParsedDocument`、`RequirementCandidate`、`ExtractedRelation`、`SearchHit`、`ConsistencyFinding`／`ConsistencyReport`、`DocChange`／`DocDiff`、`JobHandle`／`JobView`、`ChangeReceipt`、`DocumentView`、`DocumentManifest`、`ParsePreview`、`MediaDescription`／`MediaProvenance`、`ArchitectureDoc`、`DocumentWatch`。
+
+**誠實降級（ADR-022／038／073）**：PDF 中的影像區塊是 `unparsed` block + diagnostic；provider 不提供 media capability 時是 `CAPABILITY_UNAVAILABLE`——**絕非**空文件。
+
+## 9.5 文件 Ingest 工作流程（說明性）
+
+**Job 生命週期**：`Queued → Parsing → Staging → Committing → Ready`（完整枚舉另有 `Extracting`／`Resolving`／`Indexing`；分岐 `Cancelled`／`Failed`／`Stale`）。
+
+**`ingest`／`submit_ingest` → `run_ingest` pipeline：**
+1. Scope 授權＋ same-scope 校驗。
+2. 取得 source（`DocumentSourcePort`）。
+3. **Parsing**：`DocumentParserPort` → `DocumentBlock`＋`Span`＋`ParseDiagnostic`（無法解析的區塊標 `unparsed`＋diagnostic，不省略）。
+4. **Staging**：revision staging。
+5. **Committing**：Outbox commit＋publish；fenced writer 失敗即失敗，絕不靜默 in-memory commit。
+6. `Ready`。
+
+```mermaid
+flowchart TD
+    A([Queued]) --> B[Scope 授權＋same-scope 驗證]
+    B --> C[取得來源（DocumentSourcePort）]
+    C --> D[Parsing：DocumentParserPort → DocumentBlock + Span + ParseDiagnostic]
+    D --> D1[無法解析區段：標記 unparsed + diagnostic，不省略]
+    D1 --> E[Staging：revision staging]
+    E --> F[Committing：Outbox commit + publish]
+    F --> G{fenced writer 成功？}
+    G -->|否| H[Job 失敗：絕不 fallback 到 in-memory commit]
+    G -->|是| I([Ready])
+```
+
+**分析操作**：`get_document`／`document_manifest`／`parse_preview`／`search`／`extract_requirements`／`extract_relations`／`review_requirement`（預設 `proposed`，需經授權審核才 `accepted`）／`list_requirements`／`verify_consistency`（保留文件版本、規範效力、完整矛盾證據）／`compare_revisions`／`invalidate_revision`／`get_source_span`／`list_doc_sources`／`remove_source`／`describe_media`／`generate_architecture_doc`／watch（`register_watch`／`unwatch`／`refresh_due_watches`）。
 
 # 10. Fractal Memory Domain — 本文件完整內建規範
 
@@ -525,6 +764,132 @@ Promotion gate：所有 candidate 至少具一份有效 Evidence；預設需要 
 
 `LEARN → CONSOLIDATE → APPLY → REFINE | DISABLE`。初步技能候選須記錄來源 Episode、前置條件、工具權限與測試結果；初始建議 `calls>=3 AND success_rate>=0.65` 才有資格進入 consolidated 候選。後續若近 `calls>=5 AND success_rate<=0.50` 觸發 review/refine，不得自動授權執行危險工具。Procedures 為記憶，不等於外部 Skill Registry 已註冊／部署的可執行 Skill。
 
+## 10.11 細部架構（說明性）
+
+> 本節為**說明性**，用於解釋 `memory-domain` crate 的組合；規範性約束仍以 §10.1–§10.10 與合約章節為準。
+
+```mermaid
+flowchart LR
+    subgraph MEM [memory-domain crate]
+        SVC[service/：12 個子模組（lifecycle/live/search_ops/knowledge/governance/maintenance/sessions/peers/namespaces/skills/import_history）]
+        DOM[domain + BudgetView / MemoryView / MemoryPatch]
+        EP[episodic / extraction / facts / fsrs / procedures]
+        TR[trust / poisoning / entropy / language / scope]
+        SK[session / skill / summary / compile]
+        QP[query_plan / search]
+        CONS[consolidation：9 階段 DAG]
+        JOB[jobs / index / persistence]
+    end
+    subgraph L [四層模型]
+        WM[WM working]
+        EM[EM episodic]
+        SM[SM semantic]
+        PM[PM procedural]
+    end
+    subgraph REUSE [不實作第二份 — 複用 Shared Core]
+        CE[context-engine：budget / folding / eviction / paging]
+        RE[retrieval-engine：BM25 / cosine / RRF]
+    end
+    subgraph P [Ports — ADR-021]
+        FMP[FractalMemoryPort]
+        MS[MemoryService]
+        CK[Clock]
+        MAZ[MemoryAuthorizer]
+        OBP[OutboxPort]
+    end
+    SVC --> DOM
+    SVC --> EP
+    SVC --> TR
+    SVC --> SK
+    SVC --> QP
+    SVC --> CONS
+    SVC --> JOB
+    EP -.-> EM
+    EP -.-> WM
+    CONS -.-> SM
+    JOB -.-> PM
+    QP -.-> RE
+    JOB -.-> CE
+    SVC -.-> FMP
+    SVC -.-> MS
+    SVC -.-> CK
+    SVC -.-> MAZ
+    SVC -.-> OBP
+```
+
+**模組構成：**
+- `domain` — 正規型別＋`BudgetView`／`MemoryView`／`MemoryPatch`。
+- `episodic`（`Episode`、`SweepReport`）、`extraction`（`ExtractionRecord`／`ProposalRecord`）、`facts`（`SemanticFact`、`ClaimRelation`、`PromotionGate`）、`fsrs`（`FsrsState`、`RetentionGate`）、`procedures`、`reconsolidation`、`poisoning`、`trust`（`BetaState`／`KalmanState`／`TrustRank`）、`entropy`、`language`、`scope`、`session`、`skill`（`Rule`／`Skill`）、`summary`（`SummarySidecar`）、`compile`（`CompiledContext`）。
+- `query_plan`、`search`、`consolidation`（9 階段 DAG）、`jobs`、`index`、`persistence`。
+- `service/` — 目錄式模組：`mod`／`live`／`lifecycle`／`search_ops`／`knowledge`／`governance`／`maintenance`／`sessions`／`peers`／`namespaces`／`skills`／`import_history`。
+
+**Ports（相依注入 — ADR-021）**：`FractalMemoryPort`、`MemoryService`、Clock（`FixedClock`／`SystemClock`）、`MemoryAuthorizer`、`OutboxPort`。
+
+**四層模型**：WM（working）／EM（episodic）／SM（semantic）／PM（procedural）。
+
+**不實作第二份（架構約束）**：
+- context budget、folding、eviction、paging → 複用 `context-engine`。
+- BM25／cosine／RRF → 複用 `retrieval-engine`。
+- 領域知識**不受**記憶 TTL／折疊影響。
+
+**Surface**：46 個 memory 操作（MAPI-01..45 + G-110）＋ Namespace 3 ＋ Live 10 ＋ Peers 4。
+
+## 10.12 查詢規劃、檢索與 Consolidation 工作流程（說明性）
+
+**查詢規劃（`query_plan`／`HeuristicPlanner`）**：
+- 分類 `Intent`：`ChitChat`／`Recall`／`Procedure`／`Lookup`。
+- 規劃 `QueryKind`：`Keyword`／`Semantic`／`Identifier`。
+- `ChitChat` 不觸發檢索；`Procedure` 命中程序記憶層；`Recall`／`Lookup` 跨層檢索。
+- 經 RRF 合併，結果數以 `MAX_PLANNED_QUERIES` 為界，`PLAN_RRF_K` 控制融合。
+
+```mermaid
+sequenceDiagram
+    participant A as Agent / surface
+    participant S as memory-domain service
+    participant QP as query_plan（HeuristicPlanner）
+    participant RE as retrieval-engine
+    participant CE as context-engine
+    A->>S: 檢索請求（memory.search）
+    S->>QP: 分類 Intent（ChitChat/Recall/Procedure/Lookup）
+    alt ChitChat
+        QP-->>S: 不觸發檢索，直接回傳
+    else Recall / Lookup / Procedure
+        QP->>RE: 規劃 QueryKind（Keyword/Semantic/Identifier）
+        RE->>RE: BM25 + cosine 檢索
+        RE->>RE: RRF 合併（MAX_PLANNED_QUERIES / PLAN_RRF_K）
+        RE-->>S: hits + provenance
+    end
+    S->>CE: budget + paging（複用 context-engine）
+    S-->>A: 結果（locale-aware tokenizer：中英日）
+```
+
+**檢索**：BM25 + cosine + RRF（`retrieval-engine`）；budget 與分頁來自 `context-engine`；locale-aware tokenizer（中英日）。
+
+**Consolidation（9 階段 DAG、固定次序、`consolidation-v1`）**：
+`Cluster → ExtractFacts → CrossLingualAlign → DetectContradictions → CalibrateConfidence → Promote → WarmTranslationCache → OptimizeMemoryGraph → RescoreImportance`
+- 只有 `Promote` 實際寫新 fact 到 SM（`writes_semantic_memory` 僅 ≥ Promote）；前 5 階段只產 candidate。
+- `Promote` 之後的 `WarmTranslationCache` 失敗可 retry 或 `DEGRADED`，**不得 rollback 已 commit 的 fact**。
+- promotion gate 與冪等／checkpoint 語意見 §10.7。
+
+```mermaid
+flowchart TD
+    S0([episode 批次]) --> C1[1 Cluster]
+    C1 --> C2[2 ExtractFacts]
+    C2 --> C3[3 CrossLingualAlign]
+    C3 --> C4[4 DetectContradictions]
+    C4 --> C5[5 CalibrateConfidence]
+    C5 --> C6[6 Promote：commit 新 fact 至 SM（commit point）]
+    C6 --> C7[7 WarmTranslationCache]
+    C7 --> C8{cache 階段成功？}
+    C8 -->|否| C9[retry 或標記 DEGRADED（不 rollback 已 commit fact）]
+    C9 --> C8
+    C8 -->|是| C10[8 OptimizeMemoryGraph]
+    C10 --> C11[9 RescoreImportance]
+    C11 --> E([完成])
+```
+
+**Trust 與 FSRS**：`BetaState`（α=2、β=2）／`KalmanState`／`TrustRank`；`FsrsState`／`RetentionGate` 間隔重複調度；`PoisoningDefender` 防污染。
+
 # 11. Traceability Domain
 
 關聯類型 `SPECIFIES`, `IMPLEMENTS`, `VERIFIES`, `REFERENCES`, `CONTRADICTS`, `DERIVED_FROM`。關係生命週期：`PROPOSED → VALIDATED → ACCEPTED`，可變 `STALE / REJECTED / REVOKED`；不能跳過證據與政策校驗。跨版本更新必須 revalidate 或標 `STALE`，不得靜默繼承舊證據。
@@ -532,6 +897,128 @@ Promotion gate：所有 candidate 至少具一份有效 Evidence；預設需要 
 主要 API：`link`, `verify_link`, `query_coverage`, `trace_change_impact`, `find_design_gaps`, `compare_revisions`, `explain_with_evidence`。
 
 Coverage denominator 只包含具權限、已明確範圍的 Requirements；Unknown source 或未索引章節必須報告 `coverage_incomplete`，不可輸出誤導的 100%。
+
+## 11.1 細部架構（說明性）
+
+> 本節為**說明性**，用於解釋 `traceability-engine` crate 的組合；規範性約束仍以本節上方段落與合約章節為準。
+
+```mermaid
+flowchart LR
+    subgraph TE [traceability-engine crate]
+        SVC[service：全部 13 個操作編排]
+        DOM[domain：link / validity vector / coverage / gap / evidence / completeness]
+        LINK[link：TraceLink 狀態機＋三維 validity]
+        ANA[analysis：coverage / impact / gap / evidence]
+        TIME[time：Clock（FixedClock / SystemClock）]
+    end
+    subgraph P [Ports — ADR-021]
+        TP[TraceabilityPort]
+        TS[TraceabilityService]
+        CK[Clock]
+        AZ[Authorizer]
+        OBP[OutboxPort]
+    end
+    SVC --> DOM
+    SVC --> LINK
+    SVC --> ANA
+    SVC --> TIME
+    SVC -.-> TP
+    SVC -.-> TS
+    SVC -.-> CK
+    SVC -.-> AZ
+    SVC -.-> OBP
+```
+
+**模組構成：**
+- `domain` — 正規型別（link、validity vector、coverage／gap／evidence 報告、completeness）。
+- `link` — `TraceLink` 狀態機＋三維 validity。
+- `analysis` — coverage／impact／gap／evidence 分析。
+- `service` — 全部 13 個操作編排。
+- `time` — Clock（`FixedClock`／`SystemClock`）。
+
+**Ports（相依注入 — ADR-021）**：`TraceabilityPort`、`TraceabilityService`、Clock、`Authorizer`、`OutboxPort`。
+
+**資料模型（canonical types）**：`TraceLink`、`TraceState`、`TraceKind`（`SPECIFIES`／`IMPLEMENTS`／`VERIFIES`／`REFERENCES`／`CONTRADICTS`／`DERIVED_FROM`）、`ValidityVector`（`HistoricalValidity`／`CurrentApplicability`／`IndexFreshness`）、`CoverageReport`、`GapReport`、`EvidenceReport`、`TraceImpact`、`Conclusion`、`Completeness`。
+
+**Surface**：13 個操作（TAPI-01..13）。
+
+## 11.2 TraceLink 狀態機與三維 Validity（說明性）
+
+**狀態機**（`transition()` 拒絕所有非法遷移為 `LinkStateConflict`）：
+```
+Proposed   → { Validated, Rejected, Revoked }
+Validated  → { Accepted, Rejected, Stale, Revoked }
+Accepted   → { Stale, Revoked }
+Stale      → { Validated, Revoked }
+Rejected   → ∅（終態）
+Revoked    → ∅（終態）
+```
+
+```mermaid
+stateDiagram-v2
+    [*] --> Proposed
+    Proposed --> Validated
+    Proposed --> Rejected
+    Proposed --> Revoked
+    Validated --> Accepted
+    Validated --> Stale
+    Validated --> Rejected
+    Validated --> Revoked
+    Accepted --> Stale
+    Accepted --> Revoked
+    Stale --> Validated
+    Stale --> Revoked
+    Rejected --> [*]
+    Revoked --> [*]
+```
+
+- `transition()` 到 `Validated` 時自動蓋 `verified_at`。
+- link 的 source revision 移動 → `requires_revalidation`，**不直接 invalid**。
+
+**三維獨立**（不可合併成單一 TraceState）：
+1. `historical_validity` — revoke 不改寫歷史；「已驗證後被撤銷」的 link 仍是 **Valid**（歷史事實成立）。
+2. `current_applicability` — 由 `EndpointHeads` 決定：match = `Applicable`；source 移動 = `RequiresRevalidation`；不可觀察 = `Unknown`；`Rejected`／`Revoked` = `NotApplicable`。
+3. `index_freshness` — 產生此判定所用索引的新鮮度。
+
+**證據不可變**：accept 後 evidence 不可變；新增 evidence 必須建立新 link revision 並重新 review。`append_evidence` 對 `Accepted` 拒絕；confidence 必須是 [0,1] 內有限值。
+
+## 11.3 分析工作流程（說明性）
+
+**Endpoint 與 snapshot**：`register_endpoint`／`observe_endpoint`／`record_snapshot` 維護 endpoint head 與 snapshot（`current_applicability` 的判定依據）。
+
+**Link 生命週期**：`propose_link` → `validate_link`（policy／authority 校驗）→ `accept_link` → `revoke_link`。
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant GW as Gateway
+    participant S as traceability service
+    participant LK as link 狀態機
+    participant ANA as analysis
+    C->>GW: register_endpoint / observe_endpoint / record_snapshot
+    GW->>S: 維護 endpoint head + snapshot（current_applicability 判定依據）
+    C->>GW: propose_link
+    GW->>LK: 建立 link（Proposed）
+    C->>GW: validate_link
+    GW->>LK: policy / authority 校驗 → Validated（蓋 verified_at）
+    C->>GW: accept_link
+    GW->>LK: Validated → Accepted（evidence 轉為不可變）
+    C->>GW: revalidate_stale（job 化）
+    GW->>ANA: 重驗期間查詢回傳 stale（絕不假裝最新）
+    ANA-->>S: coverage / impact / gap / evidence 報告（無法判定 → unknown / partial）
+    S-->>C: 回應
+```
+
+**分析操作：**
+- `query_coverage` — 分母 = 具權限且已明確 scope 的 Requirements；未索引／unknown source 回傳 `coverage_incomplete`，**絕非**誤導的 100%。
+- `analyze_change_impact` — 變更的影響範圍與 edge paths。
+- `find_design_gaps` — 設計／驗證缺口。
+- `compare_revisions` — 跨 revision 比對。
+- `explain_with_evidence` — 帶證據的說明（evidence 不可變）。
+- `revalidate_stale` — 對 stale link 重新驗證（job 化；期間查詢回傳 `stale`，**絕不虛構最新**）。
+- 輔助 `is_decisive`／`is_complete`／`counts_as_covered` 判定完整性。
+
+**誠實（ADR-022）**：無法判定的分析回傳 `unknown`／`partial`，不猜測。
 
 # 12. Runtime Use Cases / Sequences
 
@@ -1628,15 +2115,18 @@ TraceLink 法定狀態遷移：`proposed→validated→accepted`；`proposed/val
 
 | Domain | Operations | Required test IDs | Coverage gate |
 |---|---:|---|---|
-| Code Intelligence | 27 | CAPI-01...CAPI-27 | 所有 27 項正向+拒絕情境 |
-| Document Intelligence | 16 | DAPI-01...DAPI-16 | 所有 16 項正向+partial/parse 情境 |
-| Fractal Memory | 25 | MAPI-01...MAPI-25 | 所有 25 項正向+policy 情境 |
+| Code Intelligence | 35 | CAPI-01...CAPI-35 | 所有 35 項正向+拒絕情境 |
+| Document Intelligence | 21 | DAPI-01...DAPI-18（含 G-104） | 所有 21 項正向+partial/parse 情境 |
+| Fractal Memory | 46 | MAPI-01...MAPI-45（含 G-110） | 所有 46 項正向+policy 情境 |
+| Namespace | 3 | G-105 | 所有 3 項正向+拒絕情境 |
+| Live | 10 | G-106 | 所有 10 項正向+拒絕情境 |
+| Peers | 4 | G-107 | 所有 4 項正向+拒絕情境 |
 | Traceability | 13 | TAPI-01...TAPI-13 | 所有 13 項正向+state 情境 |
-| System | 4 | SYS-01...SYS-04 | 所有 4 項正向+拒絕情境 |
-| CodeGraph Pro（相容） | 27 | PRO-01...PRO-27 | 所有 27 項正向+拒絕情境 |
-| **Total** | **112** | 112 unique operation tests | **100% operation mapping** |
+| System | 22 | SYS-01...SYS-22 | 所有 22 項正向+拒絕情境 |
+| CodeGraph Pro（相容） | 29 | PRO-01...PRO-29 | 所有 29 項正向+拒絕情境 |
+| **Total** | **183** | 183 unique operation tests | **100% operation mapping** |
 
-> Code Intelligence（27）= 核心 13 + CodeGraph parity 14；Document Intelligence（16）= 核心 14 + parity 2。Pro 為相容、非移植（見 §36.5）。Schema 狀態為 `SCHEMA_CLOSURE_IN_PROGRESS`，不得宣稱 N/N 收斂。
+> 本表之 counts 與 `operation-registry.yaml` 之 measured `counts` block 一致（唯一事實來源，ADR-075）：161 domain + 22 system = 183。Code/Document/Fractal Memory 含 CodeGraph parity 操作；Namespace/Live/Peers 為 Phase 10/11 新增域；Pro 為相容、非移植（見 §36.5）。Schema 狀態為 `SCHEMA_CLOSED`；65/65 parity 收斂**未**宣稱（65-operation registry 為歷史標籤）。
 
 每個 ID 的測試最少包含：`valid_case`, `invalid_schema`, `unauthorized_cross_scope`, `revision_conflict_if_mutation`, `idempotent_retry_if_mutation`, `backend_capability_missing`, `generation_staleness_if_indexed`, `pagination_boundary_if_paged`；不適用的子案例需有 `not_applicable_reason` 及 CI 審查，不能無聲省略。
 

@@ -47,7 +47,7 @@ fn health_is_a_get_and_reports_the_registry_size() {
     let response = server.handle(HttpRequest::new("GET", "/api/v1/health", ""));
     assert_eq!(response.status, 200);
     let body = body_of(&response);
-    assert_eq!(body["spec_version"], "1.3.0");
+    assert_eq!(body["spec_version"], "1.5.0");
     assert_eq!(body["operations"], OPERATIONS.len());
 }
 

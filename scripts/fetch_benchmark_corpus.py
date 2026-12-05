@@ -35,16 +35,25 @@ from urllib.request import urlopen
 # The pinned corpus manifest. The full-corpus URL and SHA-256 are filled in
 # when the license is granted (M9-S16-T8); until then the pre-license state is
 # the committed sample fixture (benchmark/<corpus>/sample.json).
+#
+# Post-grant (2026-12-05): the LongMemEval grant (MIT) is recorded, so its
+# URL + SHA-256 are pinned here. LoCoMo remains deferred (CC BY-NC 4.0, no
+# grant for commercial use), so its entry stays None and the fetch is a named
+# refusal that the CI driver degrades to `corpus: sample`. See
+# docs/benchmarks/corpus-licensing.md.
 CORPUS_MANIFEST = {
     "locomo": {
         "sample": "benchmark/locomo/sample.json",
-        "url": None,  # filled on license grant
-        "sha256": None,  # filled on license grant
+        "url": None,  # deferred: CC BY-NC 4.0, no commercial grant
+        "sha256": None,  # deferred: CC BY-NC 4.0, no commercial grant
     },
     "longmemeval": {
         "sample": "benchmark/longmemeval/sample.json",
-        "url": None,
-        "sha256": None,
+        "url": (
+            "https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/"
+            "resolve/main/longmemeval_oracle.json"
+        ),
+        "sha256": "821a2034d219ab45846873dd14c14f12cfe7776e73527a483f9dac095d38620c",
     },
 }
 

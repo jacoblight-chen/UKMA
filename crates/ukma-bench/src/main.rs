@@ -342,7 +342,7 @@ fn main() {
     let rss_bytes = resident_bytes();
     let on_disk_sqlite_bytes = sqlite_footprint(config.episodes);
     let report = json!({
-        "spec_version": "1.3.0",
+        "spec_version": "1.5.0",
         "audit": "P10-WP3 reproducible workload baseline (FM-010)",
         "command": format!(
             "cargo run --release -p ukma-bench -- --episodes {} --queries {}",

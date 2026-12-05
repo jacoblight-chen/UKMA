@@ -410,10 +410,18 @@ parallel load and passes on re-run (see `evidence/s15/daemon-rerun.txt`).
 
 ## Tracked deferrals (do not lose)
 
-| Id | What | Status |
-|---|---|---|
-| M9-S10-T5 | re-run the 1M-episode bench for G-MC2 | done — `s02/bench-1m-rerun.json` |
-| M9-S16-T8 | run the published LoCoMo / LongMemEval corpora in CI | deferred — licensing decision |
+Every open deferral below is gated on an **external resource** (a rights-holder
+grant, workspace access, or infrastructure). None of them extend the registry
+or block schema closure. The unblock condition for each is explicit so the
+deferral can be closed in one step once the resource is available.
+
+| Id | What | Status | Unblock |
+|---|---|---|---|
+| M9-S10-T5 | re-run the 1M-episode bench for G-MC2 | done — `s02/bench-1m-rerun.json` | — (done) |
+| M9-S16-T8 | run the published LoCoMo / LongMemEval corpora in CI | partially unblocked (2026-12-05) — LongMemEval full corpus in CI (MIT grant, SHA-256-pinned, license-gated); LoCoMo deferred (CC BY-NC 4.0, no commercial grant) | a rights-holder grant for the CC BY-NC corpus + a CORPUS_MANIFEST pin (URL + SHA-256) + LoCoMo adapter verification on the published `locomo10.json` (do **not** download the CC BY-NC file) — `docs/benchmarks/corpus-licensing.md` |
+| S11-S11 | JetBrains green-runner .zip build + smoke | deferred — the adapter is done (lifted 2026-11-20); `sdk: skipped` here, no parity claim | JetBrains green-runner workspace access + run the .zip build + the smoke |
+| S10-S12 | Profile-C three-way parity re-run on the live services | deferred — rests on the committed ADR-062 one-run baseline; the skip-and-pass contract is verified and `profile_c.yml` CI is the authoritative re-run path | a runner with Docker + psql + Qdrant + Neo4j (postgres:16.4 / qdrant:1.20.0 / neo4j:5.26.0) for the live re-run + the fresh-run diff vs the ADR-062 baseline |
+| S10-S09 | release SBOM signing | complete — the SBOM is signed with Ed25519 (ADR-059/062); the committed digest records the signature file, algorithm and public key; only the private key is intentionally outside the repo | access to the Ed25519 private key (kept outside the repo) to pass the two release-evidence SBOM signature tests (known-fail in the repo without it) |
 
 ## Next
 
@@ -426,5 +434,9 @@ The final gate re-run of 2026-12-03 is re-runnable at
 clean, `contract-check` 11923 / 0, `wire-schema --check` clean, the coverage
 matrix 6/6, the claim level derived and passing, and the ledger audit OK.
 The only open item is the one tracked deferral, M9-S16-T8 (published
-LoCoMo / LongMemEval corpora in CI, deferred on a licensing decision); it
-does not extend the registry, so it does not block schema closure.
+LoCoMo / LongMemEval corpora in CI), now **partially unblocked on 2026-12-05**:
+LongMemEval runs the full corpus in CI under the recorded MIT grant (the
+SHA-256-pinned, license-gated fetch; the adapter now reads a non-string gold
+answer), while LoCoMo remains deferred on licensing (CC BY-NC 4.0, no
+commercial grant). See `docs/benchmarks/corpus-licensing.md`. It does not
+extend the registry, so it does not block schema closure.

@@ -194,8 +194,14 @@ struct LongMemEvalRecord {
     question_id: Option<String>,
     #[serde(default)]
     question: String,
+    // The published LongMemEval data carries a plain integer as the gold answer
+    // for numeric questions (e.g. a count), so the adapter accepts any JSON
+    // answer and normalizes it to its string form. A record whose answer is a
+    // nested object still reads (as its JSON text) rather than being refused:
+    // the answer is data the metric tokenizes, not a shape the adapter must
+    // second-guess.
     #[serde(default)]
-    answer: String,
+    answer: serde_json::Value,
     #[serde(default)]
     question_type: String,
     #[serde(default)]
@@ -235,11 +241,22 @@ fn longmemeval_sample(record: &serde_json::Value, id: &str) -> Result<EvalSample
     Ok(EvalSample {
         id: format!("{id}:{}", parsed.question_id.unwrap_or_default()),
         question: parsed.question,
-        answer: parsed.answer,
+        answer: normalize_answer(&parsed.answer),
         haystack,
         evidence: Vec::new(),
         category: parsed.question_type,
     })
+}
+
+/// The gold answer as the metric tokenizes it: a string stays, a number or
+/// boolean becomes its text, a missing/null answer stays empty (the adapter's
+/// `#[serde(default)]` behavior, preserved), and anything else is its JSON text.
+fn normalize_answer(answer: &serde_json::Value) -> String {
+    match answer {
+        serde_json::Value::String(text) => text.clone(),
+        serde_json::Value::Null => String::new(),
+        other => other.to_string(),
+    }
 }
 
 #[cfg(test)]
@@ -298,6 +315,93 @@ mod tests {
     #[test]
     fn a_document_that_is_not_an_array_is_refused() {
         let error = parse(DatasetFormat::Locomo, "{}", "locomo.json").expect_err("refused");
+        assert!(error.reason.contains("JSON array"));
+    }
+
+    // T8 (M9-S16): the published LongMemEval data carries a plain integer as the
+    // gold answer for numeric questions, so the adapter accepts it and
+    // normalizes it to its string form. Five-class coverage for that behavior.
+
+    #[test]
+    fn t8_positive_an_integer_answer_is_read_as_its_string_form() {
+        // The real published file (longmemeval_oracle.json) has 32 of 500
+        // records whose `answer` is an integer (e.g. a count).
+        let text = r#"[
+          {
+            "question_id": "q1",
+            "question": "How many times did Ana mention Lisbon?",
+            "answer": 3,
+            "question_type": "multi-session",
+            "haystack_sessions": [
+              [{"role": "user", "content": "I love Lisbon."}]
+            ]
+          }
+        ]"#;
+        let samples = parse(DatasetFormat::LongMemEval, text, "lme.json").expect("parsed");
+        assert_eq!(samples[0].answer, "3");
+        assert_eq!(samples[0].category, "multi-session");
+    }
+
+    #[test]
+    fn t8_positive_a_string_answer_is_unchanged() {
+        // Regression guard: the pre-T8 shape (a string answer) still reads.
+        let text = r#"[
+          {
+            "question_id": "q2",
+            "question": "Which city did Ana move to?",
+            "answer": "Lisbon",
+            "question_type": "single-session-user",
+            "haystack_sessions": [
+              [{"role": "user", "content": "I moved to Lisbon."}]
+            ]
+          }
+        ]"#;
+        let samples = parse(DatasetFormat::LongMemEval, text, "lme.json").expect("parsed");
+        assert_eq!(samples[0].answer, "Lisbon");
+    }
+
+    #[test]
+    fn t8_negative_an_empty_question_is_still_refused_not_scored_zero() {
+        // The "failed to parse" vs "scored zero" distinction is preserved even
+        // though the answer shape widened.
+        let text = r#"[{"question": "", "answer": 7, "haystack_sessions": []}]"#;
+        let error = parse(DatasetFormat::LongMemEval, text, "lme.json").expect_err("refused");
+        assert!(error.reason.contains("question"));
+    }
+
+    #[test]
+    fn t8_authorization_a_locomo_shaped_record_is_refused_by_the_longmemeval_adapter() {
+        // The adapter is format-aware: a record of the other published shape is
+        // a named refusal, not a silent zero. (LoCoMo's `conversation`/`qa`
+        // keys do not match the LongMemEval record, and the empty `question`
+        // fires the refusal.)
+        let text = r#"[{"sample_id": "c1", "conversation": [], "qa": []}]"#;
+        let error = parse(DatasetFormat::LongMemEval, text, "lme.json").expect_err("refused");
+        assert!(error.reason.contains("question") || error.reason.contains("LongMemEval"));
+    }
+
+    #[test]
+    fn t8_version_a_missing_answer_stays_empty_preserving_the_default() {
+        // `#[serde(default)]` behavior across the harness 0.1.0 contract: an
+        // absent `answer` is the empty string, not the text "null".
+        let text = r#"[
+          {
+            "question_id": "q3",
+            "question": "Where did Ana move?",
+            "question_type": "single-session-user",
+            "haystack_sessions": [
+              [{"role": "user", "content": "I moved to Lisbon."}]
+            ]
+          }
+        ]"#;
+        let samples = parse(DatasetFormat::LongMemEval, text, "lme.json").expect("parsed");
+        assert_eq!(samples[0].answer, "");
+    }
+
+    #[test]
+    fn t8_failure_a_non_array_document_is_refused_not_scored() {
+        // A document that is not a JSON array of samples is a named refusal.
+        let error = parse(DatasetFormat::LongMemEval, "{}", "lme.json").expect_err("refused");
         assert!(error.reason.contains("JSON array"));
     }
 }

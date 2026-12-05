@@ -19,8 +19,9 @@ path = "src/main.rs"
 # terminating proxy does not need it, and a self-signed default would be worse
 # than no TLS at all.
 tls = ["dep:rustls", "dep:rustls-pemfile"]
-# The WebDAV surface is declared but not built in this binary: the test suite
-# is gated on this feature so it compiles away until the module lands.
+# The WebDAV surface (Phase 10, ADR-083): the six WebDAV methods over the
+# namespace ops, as an envelope client. Off by default; a deployment opts in
+# with `--features webdav` and `Server::with_webdav`.
 webdav = []
 
 [dependencies]
@@ -30,5 +31,14 @@ ukma-security = { path = "../../crates/ukma-security" }
 ukma-composition = { path = "../../crates/ukma-composition" }
 ukma-worker = { path = "../../crates/ukma-worker" }
 ukma-mcp = { path = "../../crates/ukma-mcp", features = ["profiles"] }
+# The WebDAV surface reads through the memory domain's read projection (ADR-083).
+memory-domain = { path = "../../crates/memory-domain" }
 rustls = { version = "0.23", optional = true, default-features = false, features = ["std", "ring"] }
 rustls-pemfile = { version = "2", optional = true }
+
+[dev-dependencies]
+# The WebDAV integration test builds a full service set (Phase 10 S10-S04 / G-104).
+code-intelligence = { path = "../../crates/code-intelligence" }
+document-intelligence = { path = "../../crates/document-intelligence" }
+traceability-engine = { path = "../../crates/traceability-engine" }
+ukma-pack = { path = "../../crates/ukma-pack" }

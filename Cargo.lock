@@ -3607,12 +3607,17 @@ dependencies = [
 name = "ukma-server"
 version = "0.1.0"
 dependencies = [
+ "code-intelligence",
+ "document-intelligence",
+ "memory-domain",
  "rustls",
  "rustls-pemfile",
  "serde_json",
+ "traceability-engine",
  "ukma-composition",
  "ukma-contracts",
  "ukma-mcp",
+ "ukma-pack",
  "ukma-security",
  "ukma-worker",
 ]

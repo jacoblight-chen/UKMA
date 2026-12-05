@@ -349,12 +349,48 @@ pub fn memory_service_on(
     // records its events, so a restart neither loses nor duplicates them.
     // ADR-064: the same durable artifact store is where archived turn bodies
     // are written before they are scrubbed from the live session.
-    let service = MemoryService::new()
-        .with_persistence(backend)
-        .with_artifacts(Arc::clone(composed.router.artifact()))
-        .with_outbox(Arc::clone(composed.router.outbox()), scope);
+    let service = attach_llm_ports(
+        MemoryService::new()
+            .with_persistence(backend)
+            .with_artifacts(Arc::clone(composed.router.artifact()))
+            .with_outbox(Arc::clone(composed.router.outbox()), scope),
+        llm::llm_runtime(),
+        std::env::var_os("UKMA_COMPILE_MODEL").is_some(),
+    );
     service.restore().map_err(|error| error.to_string())?;
     Ok(service)
+}
+
+/// Attach the process-wide LLM runtime's ports to a memory service
+/// (S11-S01, ADR-090).
+///
+/// With an unwired runtime the service is returned untouched: every
+/// fail-closed path stays exactly as the domain defines it (ADR-065).
+/// `compile_model` is the explicit opt-in flag (S11-S01-T6): the model-based
+/// compilation arm is wired only when the operator enables
+/// `UKMA_COMPILE_MODEL`, so compiled output stays deterministic unless
+/// requested. Extraction stays external by design: the runtime exposes it
+/// through [`llm::LlmRuntime::extraction_service`], not a domain port.
+pub fn attach_llm_ports(
+    service: MemoryService,
+    llm: &llm::LlmRuntime,
+    compile_model: bool,
+) -> MemoryService {
+    let Some(provider) = llm.provider() else {
+        return service;
+    };
+    let service = service
+        .with_consolidation(Arc::new(memory_extraction::LlmConsolidationPort::new(
+            Arc::clone(&provider),
+        )))
+        .with_planner(Arc::new(memory_extraction::LlmPlanner::new(Arc::clone(
+            &provider,
+        ))));
+    if compile_model {
+        return service
+            .with_compile_author(Arc::new(memory_extraction::LlmCompileAuthor::new(provider)));
+    }
+    service
 }
 
 /// Profile selection from the environment.
@@ -458,10 +494,14 @@ fn shared() -> Result<Option<&'static SharedRuntime>, String> {
         scope.clone(),
         Arc::clone(composed.router.metadata()),
     ));
-    let service = MemoryService::new()
-        .with_persistence(backend)
-        .with_artifacts(Arc::clone(composed.router.artifact()))
-        .with_outbox(Arc::clone(composed.router.outbox()), scope);
+    let service = attach_llm_ports(
+        MemoryService::new()
+            .with_persistence(backend)
+            .with_artifacts(Arc::clone(composed.router.artifact()))
+            .with_outbox(Arc::clone(composed.router.outbox()), scope),
+        llm::llm_runtime(),
+        std::env::var_os("UKMA_COMPILE_MODEL").is_some(),
+    );
     service.restore().map_err(|error| error.to_string())?;
     // A concurrent first call may have won the race; both runtimes are
     // equivalent, so prefer the installed one to keep a single writer owner.
@@ -613,6 +653,119 @@ mod tests {
             .search(&ctx, &query())
             .expect("search after restore");
         assert_eq!(page.items.len(), 1, "the episode must survive a restart");
+    }
+
+    /// S11-S01: an unwired runtime leaves the service exactly as the domain
+    /// defines it — the heuristic planner and the deterministic compiler.
+    #[test]
+    fn attach_llm_ports_is_a_noop_when_unwired() {
+        let service = MemoryService::new();
+        let ctx = context();
+        service
+            .store_episode(&ctx, &episode())
+            .expect("store episode");
+        let runtime = llm::LlmRuntime::default();
+        assert!(!runtime.is_wired());
+        let attached = attach_llm_ports(service, &runtime, false);
+
+        // The heuristic planner still plans a recall request.
+        let plan = attached
+            .planner()
+            .plan("what is the deployment procedure for service X");
+        assert!(!plan.is_empty(), "the heuristic plan must survive");
+        assert!(plan.skipped_reason.is_none());
+
+        // The compiler is still deterministic: the model's narrative is absent.
+        const NARRATIVE: &str = "A narrative authored by the model over the cited sources.";
+        let view = attached
+            .compile_context(
+                &ctx,
+                &memory_domain::domain::CompileContext {
+                    kind: "daily_report".into(),
+                    since: None,
+                    max_items: None,
+                },
+            )
+            .expect("compile");
+        assert!(!view.markdown.contains(NARRATIVE));
+    }
+
+    /// S11-S01: a wired runtime swaps in the model-backed planner — the model's
+    /// skip plan reaches the caller (the heuristic would have planned a lookup).
+    #[test]
+    fn attach_llm_ports_wires_the_planner_when_configured() {
+        let service = MemoryService::new();
+        let runtime = llm::LlmRuntime::with_provider(Arc::new(
+            intelligence_core::llm_provider::NullLlm::new(r#"{"intent":"chit_chat","queries":[]}"#),
+        ));
+        assert!(runtime.is_wired());
+        let attached = attach_llm_ports(service, &runtime, false);
+        let plan = attached
+            .planner()
+            .plan("what is the deployment procedure for service X");
+        assert!(plan.is_empty(), "the model's skip plan must win");
+        assert!(plan.skipped_reason.is_some());
+    }
+
+    /// S11-S01: the model-based compilation arm is behind an explicit flag —
+    /// without it, a wired runtime still compiles deterministically.
+    #[test]
+    fn attach_llm_ports_keeps_compilation_deterministic_without_the_flag() {
+        const NARRATIVE: &str = "A narrative authored by the model over the cited sources.";
+        let service = MemoryService::new();
+        let ctx = context();
+        service
+            .store_episode(&ctx, &episode())
+            .expect("store episode");
+        let runtime = llm::LlmRuntime::with_provider(Arc::new(
+            intelligence_core::llm_provider::NullLlm::new(NARRATIVE),
+        ));
+        let attached = attach_llm_ports(service, &runtime, false);
+        let view = attached
+            .compile_context(
+                &ctx,
+                &memory_domain::domain::CompileContext {
+                    kind: "daily_report".into(),
+                    since: None,
+                    max_items: None,
+                },
+            )
+            .expect("compile");
+        assert!(
+            !view.markdown.contains(NARRATIVE),
+            "without the flag the deterministic body must be served"
+        );
+    }
+
+    /// S11-S01: a wired runtime with the explicit flag swaps in the LLM
+    /// narrative author — the model's answer (≥ 40 chars) is served where the
+    /// deterministic body used to be.
+    #[test]
+    fn attach_llm_ports_wires_the_compile_author_when_configured() {
+        const NARRATIVE: &str = "A narrative authored by the model over the cited sources.";
+        let service = MemoryService::new();
+        let ctx = context();
+        service
+            .store_episode(&ctx, &episode())
+            .expect("store episode");
+        let runtime = llm::LlmRuntime::with_provider(Arc::new(
+            intelligence_core::llm_provider::NullLlm::new(NARRATIVE),
+        ));
+        let attached = attach_llm_ports(service, &runtime, true);
+        let view = attached
+            .compile_context(
+                &ctx,
+                &memory_domain::domain::CompileContext {
+                    kind: "daily_report".into(),
+                    since: None,
+                    max_items: None,
+                },
+            )
+            .expect("compile");
+        assert!(
+            view.markdown.contains(NARRATIVE),
+            "the authored narrative must be served"
+        );
     }
 
     /// The metadata port receives canonical keys and a *fresh connection* can

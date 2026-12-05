@@ -116,6 +116,7 @@ fn build_rig(
         jobs: JobIndex::new(),
         pro: Arc::new(ProService::new()),
         storage: ukma_mcp::default_storage_status(),
+        llm: serde_json::json!({"status": "unwired"}),
         packs: Arc::new(ukma_pack::PackStore::in_memory()),
         directory: ukma_mcp::default_directory(),
     };

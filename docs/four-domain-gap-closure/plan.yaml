@@ -1,6 +1,8 @@
 # UKMA Phase 11 plan (four-domain gap closure: agent memory / code / document / knowledge).
 # Human-readable: docs/four-domain-gap-closure/PLAN.md. Gap analysis: GAP_ANALYSIS.md.
-# Status vocabulary: proposed | ready | in_progress | implemented | verified | done | blocked
+# Status vocabulary: proposed | ready | in_progress | implemented | verified | done | partial | blocked
+# `partial` = a verified closure pass found missing items at the ledger date that were
+# backfilled later (the `corrected:` note records what and when; INV-10 still applies).
 # A slice is `done` only when its gate command passes and its ledger entry + evidence exist
 # (INV-10: claim levels are derived, never asserted). `deferred` = external dependency.
 
@@ -188,7 +190,16 @@ slices:
   - id: S11-S01
     ws: WS-A
     title: "LLM autonomy: default model port wiring"
-    status: done
+    status: partial
+    corrected: >
+      2026-12-10: verified against the tree at the ledger date (2026-12-04,
+      commit 223f93a): T1, T2 (env surface), T3, T8 present; T4-T7 ABSENT
+      (no planner/consolidation wiring in ukma-composition, no
+      with_compile_author / LlmCompileAuthor / planner() in
+      memory-domain/memory-extraction, no llm block in the
+      system.capabilities handler, no llm object in the canonical
+      schema/fixture, no README section). Backfilled 2026-12-10: see the
+      S11-S01.yaml amendment for the evidence.
     estimate_pd: 12
     adrs: [ADR-090]
     deps: [S11-S00]
@@ -198,10 +209,10 @@ slices:
       - {id: S11-S01-T1, title: "HttpLlmProviderPort adapter in ukma-composition (OpenAI-compatible chat via ureq; timeout; error mapping; no new third-party dep or crate)", status: done}
       - {id: S11-S01-T2, title: "Env configuration surface (UKMA_LLM_BASE_URL / API_KEY / MODEL / TIMEOUT_SECS; env-only; README section)", status: done}
       - {id: S11-S01-T3, title: "Extraction service wiring (available when configured; unset => existing fail-closed path unchanged, MODEL_UNAVAILABLE)", status: done}
-      - {id: S11-S01-T4, title: "consolidation job port wiring (job available when port wired; run touches candidate set; unwired => CAPABILITY_UNAVAILABLE naming the port)", status: done}
-      - {id: S11-S01-T5, title: "LlmPlanner wiring (HeuristicPlanner fallback retained; calibrated score floor unchanged)", status: done}
-      - {id: S11-S01-T6, title: "Model-based compilation arm behind explicit flag (falls back to deterministic when unconfigured)", status: done}
-      - {id: S11-S01-T7, title: "Capabilities report (llm: wired|unwired + model + version; eval disclosure block)", status: done}
+      - {id: S11-S01-T4, title: "consolidation job port wiring (job available when port wired; run touches candidate set; unwired => CAPABILITY_UNAVAILABLE naming the port)", status: backfilled-2026-12-10 (missing at ledger date)}
+      - {id: S11-S01-T5, title: "LlmPlanner wiring (HeuristicPlanner fallback retained; calibrated score floor unchanged)", status: backfilled-2026-12-10 (missing at ledger date)}
+      - {id: S11-S01-T6, title: "Model-based compilation arm behind explicit flag (falls back to deterministic when unconfigured)", status: backfilled-2026-12-10 (missing at ledger date; UKMA_COMPILE_MODEL gate)}
+      - {id: S11-S01-T7, title: "Capabilities report (llm: wired|unwired + model + version; eval disclosure block)", status: backfilled-2026-12-10 (missing at ledger date; canonical schema/fixture/README portion still deferred)}
       - {id: S11-S01-T8, title: "Five-class tests (configured / no-env / unreachable / timeout / cross-scope) + e2e (extraction -> review -> consolidation -> search finds consolidated)", status: done}
 
   - id: S11-S02

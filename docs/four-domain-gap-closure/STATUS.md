@@ -13,7 +13,7 @@ contract-check 13240 / 0 failed)
 | Slice | Title | WS | Status | Gate | Estimate (pd) | Notes |
 |---|---|---|---|---|---:|---|
 | S11-S00 | Baseline adjudication + registry expansion skeleton | WS-A | done | G-100 | 2 | reservations registered; contract-check 13240/0 after |
-| S11-S01 | LLM autonomy: default model port wiring (P0) | WS-A | done | G-101 | 12 | ADR-090 accepted; G-101 6/6 (5 classes + e2e); registry delta zero |
+| S11-S01 | LLM autonomy: default model port wiring (P0) | WS-A | partial | G-101 | 12 | corrected 2026-12-10: at the ledger date (2026-12-04) T4-T7 were missing (no composition wiring, no with_compile_author / LlmCompileAuthor / planner(), no capabilities llm block - see the S11-S01.yaml amendment); backfilled 2026-12-10 (attach_llm_ports; UKMA_COMPILE_MODEL gate; G-101 6/6; composition 14/14); canonical schema/fixture/README llm block deferred |
 | S11-S02 | Cross-agent lifecycle hooks / MCP fallback capture (P0) | WS-B | done | G-102 | 10 | ADR-091 accepted; G-102 6/6 (matrix, no-dropped-turns, installer, native e2e, mcp_fallback x4, unwired); capture owns the extraction step; registry delta zero |
 | S11-S03 | Persistent shared code graph (P1) | WS-A | done | G-103 | 14 | ADR-092 accepted; G-103 6/6 (restore-no-reparse, outbox crash replay, dirty snapshot, lease fencing+CAS, dirty reject, graph_status backend); full suite 176 suites / 1851 tests / 0 failed; contract 13313 / 0 (+73); registry +1 op / +1 error |
 | S11-S04 | Distributed / multi-node (Profile C end-to-end) (P1) | WS-C | done | G-104 | 12 | ADR-093 accepted; G-104 3/3 locally (2 fail-closed + 1 honest DSN-gated skip; CI `profile_c.yml` is the positive-path evidence); full suite 177 suites / 1855 tests / 0 failed; contract 13313 / 0 (baseline held); registry delta zero |
@@ -74,14 +74,16 @@ license grant (M9-S16-T8).**
 ## External dependencies
 
 - **S11-S07**: LoCoMo / LongMemEval corpus licensing (continuation of M9-S16-T8,
-  deferred since Phase 9). The infrastructure is complete (this session): the
-  harness, the CI gate, the `corpus: sample` CI path, and the license-gated,
-  SHA-256-pinned fetch script (S10-S13, re-validated). Until a license grant
-  (or a license-free substitute corpus in equivalent format) is recorded,
-  S11-S07 proceeds on sample fixtures labeled `corpus: sample` (INV-14).
-  Post-grant switch = record the evidence file + fill `CORPUS_MANIFEST`
-  (URL + SHA-256) + set the repo variable `UKMA_CORPUS_LICENSE_FILE`; no
-  workflow change; recorded here.
+  deferred since Phase 9; **partially unblocked 2026-12-05**). The
+  infrastructure is complete (this session): the harness, the CI gate, the
+  `corpus: sample` CI path, and the license-gated, SHA-256-pinned fetch script
+  (S10-S13, re-validated). The LongMemEval grant (MIT) is recorded, so
+  LongMemEval runs the **full corpus** in CI (the SHA-256-pinned, license-
+  gated fetch; the adapter now reads a non-string gold answer). LoCoMo
+  (CC BY-NC 4.0, no commercial grant) remains deferred and proceeds on the
+  sample fixture labeled `corpus: sample` (INV-14). The grant and the switch
+  are recorded in `docs/benchmarks/corpus-licensing.md` (the file the repo
+  variable `UKMA_CORPUS_LICENSE_FILE` points to); no workflow change.
 
 ## Named deviations
 

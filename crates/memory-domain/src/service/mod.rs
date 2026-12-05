@@ -87,6 +87,17 @@ pub trait ConsolidationPort: Send + Sync {
     fn consolidate(&self, candidates: &[ConsolidationCandidate], now: i64) -> Result<u64>;
 }
 
+/// An LLM narrative author for `memory.compile_context` (ADR-065 / ADR-090).
+/// The domain never calls a model itself (ADR-065). The port authors the
+/// narrative over the cited sources `(id, kind, text)`; the structured
+/// sections, sources and budget math stay deterministic, and the digest
+/// always covers the markdown actually served. Fail-closed (INV-06): a
+/// port error serves the deterministic rendering — a quality regression,
+/// never a silent degradation.
+pub trait CompileAuthorPort: Send + Sync {
+    fn author(&self, sources: &[(String, String, String)]) -> Result<String>;
+}
+
 /// A translation cache the maintenance worker can warm without the domain
 /// owning a model. `language` is the source language tag to warm.
 pub trait TranslationCachePort: Send + Sync {
@@ -636,6 +647,10 @@ pub struct MemoryService {
     outbox: Option<Arc<dyn OutboxPort>>,
     /// The scope every outbox event is enqueued under.
     outbox_scope: Option<ScopeRef>,
+    /// Audit trail of event enqueue failures (INV-06: never silently
+    /// degrade). A failed enqueue never aborts the caller's mutation, but
+    /// it is recorded here and returned to the caller.
+    event_failures: Mutex<Vec<EventDeliveryFailure>>,
     /// Immutable artifact store. When `None` (in-memory mode) archived turn
     /// bodies are never scrubbed, because there is no durable copy (ADR-064).
     artifacts: Option<Arc<dyn ArtifactPort>>,
@@ -645,6 +660,11 @@ pub struct MemoryService {
     /// Translation cache (ADR-065 port). When `None`, the
     /// `translation_cache_warm` job is honestly reported unavailable.
     translation_cache: Option<Arc<dyn TranslationCachePort>>,
+    /// LLM narrative author for `memory.compile_context` (ADR-065 /
+    /// ADR-090 port). When `None` the compilation is purely
+    /// deterministic; a port error always falls back to the deterministic
+    /// rendering (INV-06).
+    compile_author: Option<Arc<dyn CompileAuthorPort>>,
     /// Calibrated score threshold for the planned-merge page (MC-RETRIEVE-04).
     /// A record is kept only if its merged RRF score is at least this fraction
     /// of the best record's score. `0.0` (the default) disables the floor and
@@ -658,6 +678,19 @@ pub struct MemoryService {
     vector: Option<Arc<dyn storage_ports::VectorPort>>,
     /// Profile every namespace vector is stored under (ADR-080).
     namespace_profile: String,
+}
+
+/// A recorded event enqueue failure (the INV-06 audit trail).
+#[derive(Debug, Clone)]
+pub struct EventDeliveryFailure {
+    /// The event type that could not be enqueued.
+    pub event_type: String,
+    /// The aggregate the event belongs to.
+    pub aggregate_ref: String,
+    /// The revision the event was issued for.
+    pub revision: u64,
+    /// The outbox error that caused the failure.
+    pub detail: String,
 }
 
 impl std::fmt::Debug for MemoryService {
@@ -688,9 +721,11 @@ impl MemoryService {
             persistence: None,
             outbox: None,
             outbox_scope: None,
+            event_failures: Mutex::new(Vec::new()),
             artifacts: None,
             consolidation: None,
             translation_cache: None,
+            compile_author: None,
             score_floor: 0.0,
             vector: None,
             namespace_profile: "namespace".to_string(),
@@ -761,14 +796,25 @@ impl MemoryService {
         self
     }
 
+    /// Attach an LLM narrative author (ADR-065 / ADR-090 port). Without it
+    /// `memory.compile_context` is purely deterministic; with it the model
+    /// authors the narrative over the cited sources, and any port error
+    /// falls back to the deterministic rendering (INV-06).
+    pub fn with_compile_author(mut self, port: Arc<dyn CompileAuthorPort>) -> Self {
+        self.compile_author = Some(port);
+        self
+    }
+
     /// Whether a durable outbox is attached.
     pub fn is_evented(&self) -> bool {
         self.outbox.is_some()
     }
 
     /// Emit a `system.pack.completed` event for an export or import (ADR-066).
-    /// A `None` outbox is an honest no-op (in-memory mode).
-    pub fn emit_pack_completed(&self, event: &PackCompleted<'_>) {
+    /// A `None` outbox is an honest no-op (in-memory mode). A failed enqueue
+    /// is recorded in [`Self::event_delivery_failures`] and returned to the
+    /// caller (the pack handler logs it; the pack itself has succeeded).
+    pub fn emit_pack_completed(&self, event: &PackCompleted<'_>) -> Result<()> {
         let payload = serde_json::json!({
             "pack_id": event.pack_id,
             "kind": event.kind,
@@ -778,20 +824,22 @@ impl MemoryService {
             "encrypted": event.encrypted,
             "revision": event.revision,
         });
-        self.record_event(
+        self.enqueue_event(
             "system.pack.completed",
             event.pack_id,
             event.revision,
             None,
             payload,
-        );
+        )
     }
 
-    /// Record one registered domain event on the durable outbox.
+    /// Record one registered domain event on the durable outbox without
+    /// aborting the caller's mutation.
     ///
-    /// A `None` outbox is an honest no-op (in-memory mode); a failed enqueue
-    /// must not lose the mutation, so it is surfaced as a logged-but-non-fatal
-    /// warning through the return value the caller may ignore.
+    /// A `None` outbox is an honest no-op (in-memory mode). A failed enqueue
+    /// never aborts the mutation (INV-06: never silently degrade): it is
+    /// recorded in [`Self::event_delivery_failures`] for the maintenance
+    /// worker and diagnostics, which is the surface the caller relies on.
     fn record_event(
         &self,
         event_type: &str,
@@ -800,6 +848,30 @@ impl MemoryService {
         idempotency_key: Option<String>,
         payload: serde_json::Value,
     ) {
+        // The failure is recorded in the audit trail by `enqueue_event`;
+        // the mutation stands and the caller's operation completes.
+        drop(self.enqueue_event(
+            event_type,
+            aggregate_ref,
+            revision,
+            idempotency_key,
+            payload,
+        ));
+    }
+
+    /// Enqueue one registered domain event on the durable outbox.
+    ///
+    /// A `None` outbox is an honest no-op (in-memory mode). A failed enqueue
+    /// is recorded in [`Self::event_delivery_failures`] (INV-06: never
+    /// silently degrade) and returned to the caller.
+    fn enqueue_event(
+        &self,
+        event_type: &str,
+        aggregate_ref: &str,
+        revision: u64,
+        idempotency_key: Option<String>,
+        payload: serde_json::Value,
+    ) -> Result<()> {
         if let (Some(outbox), Some(scope)) = (&self.outbox, &self.outbox_scope) {
             let event = OutboxEvent {
                 event_id: format!("{event_type}:{aggregate_ref}:{revision}"),
@@ -810,17 +882,41 @@ impl MemoryService {
                 payload,
                 idempotency_key,
             };
-            // Enqueue failures are surfaced (INV-06: never silently degrade), but
-            // they must not abort the caller's mutation.
             if let Err(error) = outbox.enqueue(scope, event) {
-                eprintln!("outbox enqueue failed for {event_type}: {error}");
+                self.event_failures
+                    .lock()
+                    .unwrap()
+                    .push(EventDeliveryFailure {
+                        event_type: event_type.to_string(),
+                        aggregate_ref: aggregate_ref.to_string(),
+                        revision,
+                        detail: format!("{error}"),
+                    });
+                return Err(MemoryError::CapabilityUnavailable {
+                    capability: "outbox".into(),
+                });
             }
         }
+        Ok(())
     }
 
     /// Whether a persistence backend is attached.
     pub fn is_persistent(&self) -> bool {
         self.persistence.is_some()
+    }
+
+    /// The audit trail of event enqueue failures (INV-06: never silently
+    /// degrade). A failed enqueue never aborts a mutation; it is recorded
+    /// here for the maintenance worker and diagnostics. Callers whose sole
+    /// purpose is the event (e.g. `emit_pack_completed`) also receive the
+    /// error and surface it (log).
+    pub fn event_delivery_failures(&self) -> Vec<EventDeliveryFailure> {
+        self.event_failures
+            .lock()
+            .unwrap()
+            .iter()
+            .cloned()
+            .collect()
     }
 
     /// Rebuild the derived retrieval index from the canonical items.
@@ -1961,5 +2057,149 @@ mod privacy_write_tests {
         let body = service.skill_body(&ctx, "contact").expect("body");
         assert!(!body.contains("a.person@example.com"));
         assert!(body.contains("{{ukma:privacy:email:"));
+    }
+}
+
+#[cfg(test)]
+mod compile_author_tests {
+    use super::*;
+
+    /// A `CompileAuthorPort` with scripted behaviour (ADR-065 port test double).
+    enum AuthorBehavior {
+        Ok(String),
+        Err,
+    }
+
+    struct ScriptedAuthor {
+        behavior: AuthorBehavior,
+    }
+
+    impl CompileAuthorPort for ScriptedAuthor {
+        fn author(&self, sources: &[(String, String, String)]) -> Result<String> {
+            assert!(!sources.is_empty(), "the author must see the cited sources");
+            match &self.behavior {
+                AuthorBehavior::Ok(narrative) => Ok(narrative.clone()),
+                AuthorBehavior::Err => Err(MemoryError::InvalidArgument {
+                    field: "author".into(),
+                    reason: "scripted failure".into(),
+                }),
+            }
+        }
+    }
+
+    const NARRATIVE: &str = "Narrative authored by the model over the cited sources.";
+
+    fn context() -> RequestContext {
+        RequestContext {
+            request_id: "req-compile-author".into(),
+            trace_id: "trace-compile-author".into(),
+            scope: ukma_contracts::ScopeRef {
+                tenant_id: "tenant-ca".into(),
+                project_id: "project-ca".into(),
+                repo_id: None,
+                workspace_id: None,
+                agent_id: None,
+                session_id: None,
+            },
+            principal_id: "tester".into(),
+            scopes: vec!["memory:read".into(), "memory:write".into()],
+            deadline_at: None,
+            consistency: ukma_contracts::Consistency::ReadYourWrites,
+            required_generation: None,
+            snapshot_id: None,
+            idempotency_key: None,
+            expected_etag: None,
+            delegation_token: None,
+        }
+    }
+
+    /// A service with one visible semantic record, so a compilation has a
+    /// section to cite.
+    fn service_with_item() -> MemoryService {
+        let service = MemoryService::new();
+        let mut state = service.lock();
+        state.items.insert(
+            "item-1".into(),
+            MemoryItem {
+                kind: MemoryKind::Semantic,
+                scope: ItemScope {
+                    tenant_id: "tenant-ca".into(),
+                    project_id: "project-ca".into(),
+                    session_id: None,
+                    agent_id: None,
+                },
+                revisions: MemoryRecord::new(
+                    "item-1",
+                    "Summary of the record",
+                    "Body of the record",
+                    Vec::new(),
+                    1_700_000_000,
+                    "tester",
+                ),
+                episode: None,
+                windows: Vec::new(),
+                tombstoned: false,
+                verification: VerificationState::Unverified,
+                fold_level: 0,
+            },
+        );
+        drop(state);
+        service
+    }
+
+    fn compile(
+        request: &crate::domain::CompileContext,
+        service: &MemoryService,
+    ) -> CompiledContextView {
+        service
+            .compile_context(&context(), request)
+            .expect("compilation")
+    }
+
+    fn request() -> crate::domain::CompileContext {
+        crate::domain::CompileContext {
+            kind: "wiki".into(),
+            since: None,
+            max_items: None,
+        }
+    }
+
+    #[test]
+    fn without_an_author_the_compilation_is_deterministic() {
+        let service = service_with_item();
+        let view = compile(&request(), &service);
+        assert!(view.markdown.starts_with("# "));
+        assert!(!view.markdown.contains(NARRATIVE));
+        // Two runs agree, byte for byte.
+        let again = compile(&request(), &service);
+        assert_eq!(view.markdown, again.markdown);
+    }
+
+    #[test]
+    fn an_attached_author_serves_the_narrative() {
+        let service = service_with_item().with_compile_author(Arc::new(ScriptedAuthor {
+            behavior: AuthorBehavior::Ok(NARRATIVE.to_string()),
+        }));
+        let view = compile(&request(), &service);
+        assert_eq!(
+            view.markdown,
+            format!("# {}\n\n{}", view.title, NARRATIVE),
+            "the narrative replaces the deterministic body"
+        );
+        assert!(view.markdown.contains(NARRATIVE));
+    }
+
+    #[test]
+    fn an_author_error_serves_the_deterministic_render() {
+        let baseline = compile(&request(), &service_with_item());
+        let service = service_with_item().with_compile_author(Arc::new(ScriptedAuthor {
+            behavior: AuthorBehavior::Err,
+        }));
+        let view = compile(&request(), &service);
+        assert_eq!(
+            view.markdown, baseline.markdown,
+            "INV-06: a port error falls back to the deterministic rendering"
+        );
+        assert!(!view.markdown.contains(NARRATIVE));
     }
 }

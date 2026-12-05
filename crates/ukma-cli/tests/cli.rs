@@ -23,7 +23,7 @@ fn output(line: &str) -> String {
 #[test]
 fn health_and_capabilities_are_reported() {
     let health = output("health");
-    assert!(health.contains("\"spec_version\":\"1.3.0\""));
+    assert!(health.contains("\"spec_version\":\"1.5.0\""));
     assert!(health.contains(&format!("\"operations\":{}", OPERATIONS.len())));
 
     let capabilities = output("capabilities");

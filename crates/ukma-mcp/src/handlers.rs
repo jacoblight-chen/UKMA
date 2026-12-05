@@ -271,6 +271,9 @@ pub struct Services {
     pub pro: Arc<code_intelligence::pro::ProService>,
     /// Storage facts reported by `system.storage_status`.
     pub storage: StorageStatus,
+    /// LLM runtime facts reported by `system.capabilities` (S11-S01,
+    /// ADR-090). Honest: `unwired` until a provider is configured.
+    pub llm: Value,
     /// Pack store behind `system.pack_export` / `system.pack_import`.
     pub packs: Arc<ukma_pack::PackStore>,
     /// Identity directory behind the account/user/key/ACL operations and the
@@ -323,6 +326,10 @@ impl Services {
             jobs: JobIndex::new(),
             pro: Arc::new(code_intelligence::pro::ProService::new()),
             storage: default_storage_status(),
+            // A non-profile build cannot have a provider; say so plainly.
+            // `with_llm_from_env` replaces this with the runtime's honest
+            // block when a profile build can configure one.
+            llm: serde_json::json!({"status": "unwired"}),
             packs: Arc::new(ukma_pack::PackStore::in_memory()),
             directory: default_directory(),
         }
@@ -379,6 +386,21 @@ impl Services {
             let mut this = self;
             this.packs = packs;
             return this;
+        }
+        self
+    }
+
+    /// Attach the process-wide LLM capabilities block (S11-S01, ADR-090).
+    /// The runtime reports `wired` with the provider id when configured,
+    /// and an honest `unwired` with the missing variable names otherwise.
+    /// In a non-profile build no provider can exist, so the block stays
+    /// `unwired`.
+    pub fn with_llm_from_env(self) -> Self {
+        #[cfg(feature = "profiles")]
+        {
+            let mut out = self;
+            out.llm = ukma_composition::llm::llm_runtime().capabilities();
+            return out;
         }
         self
     }
@@ -663,6 +685,7 @@ pub fn build(services: &Services) -> Result<Gateway, String> {
         &services.jobs,
         &services.memory,
         &services.storage,
+        &services.llm,
         &services.packs,
         &services.directory,
     )?;
@@ -1823,6 +1846,7 @@ fn register_system(
     jobs: &JobIndex,
     memory: &Arc<memory_domain::service::MemoryService>,
     storage: &StorageStatus,
+    llm: &Value,
     packs: &Arc<ukma_pack::PackStore>,
     directory: &Arc<std::sync::Mutex<ukma_security::Directory>>,
 ) -> Result<(), String> {
@@ -1893,40 +1917,44 @@ fn register_system(
             }),
         )?;
     }
-    gateway.register(
-        "system.capabilities",
-        Arc::new(move |_ctx: &OpContext, _input: &Value| {
-            let tools = manifest::tools();
-            let domain_tools = tools.iter().filter(|tool| !tool.system).count();
-            let system_tools = tools.iter().filter(|tool| tool.system).count();
-            // Projected from the registry: every non-system domain appears,
-            // in stable order, with its registered operation count.
-            let mut domain_names: Vec<&str> = tools.iter().map(|tool| tool.domain).collect();
-            domain_names.sort();
-            domain_names.dedup();
-            let domains = domain_names
-                .into_iter()
-                .filter(|domain| *domain != "system")
-                .map(|domain| {
-                    (
-                        domain.to_string(),
-                        serde_json::json!(tools
-                            .iter()
-                            .filter(|tool| tool.domain == domain)
-                            .count()),
-                    )
-                })
-                .collect::<serde_json::Map<String, serde_json::Value>>();
-            Ok(GatewayOutcome::data(serde_json::json!({
-                "spec_version": "1.3.0",
-                "api_major": 1,
-                "domains": domains,
-                "domain_operations": domain_tools,
-                "system_operations": system_tools,
-                "schemas": "preliminary (JSON Schemas are not claimed closed)",
-            })))
-        }),
-    )?;
+    {
+        let llm = llm.clone();
+        gateway.register(
+            "system.capabilities",
+            Arc::new(move |_ctx: &OpContext, _input: &Value| {
+                let tools = manifest::tools();
+                let domain_tools = tools.iter().filter(|tool| !tool.system).count();
+                let system_tools = tools.iter().filter(|tool| tool.system).count();
+                // Projected from the registry: every non-system domain appears,
+                // in stable order, with its registered operation count.
+                let mut domain_names: Vec<&str> = tools.iter().map(|tool| tool.domain).collect();
+                domain_names.sort();
+                domain_names.dedup();
+                let domains = domain_names
+                    .into_iter()
+                    .filter(|domain| *domain != "system")
+                    .map(|domain| {
+                        (
+                            domain.to_string(),
+                            serde_json::json!(tools
+                                .iter()
+                                .filter(|tool| tool.domain == domain)
+                                .count()),
+                        )
+                    })
+                    .collect::<serde_json::Map<String, serde_json::Value>>();
+                Ok(GatewayOutcome::data(serde_json::json!({
+                    "spec_version": "1.5.0",
+                    "api_major": 1,
+                    "domains": domains,
+                    "domain_operations": domain_tools,
+                    "system_operations": system_tools,
+                    "schemas": "preliminary (JSON Schemas are not claimed closed)",
+                    "llm": llm,
+                })))
+            }),
+        )?;
+    }
 
     gateway.register(
         "system.get_operation",
@@ -2407,7 +2435,7 @@ fn register_system(
                 pack.verify().map_err(pack_error)?;
                 let bytes = pack.to_bytes().map_err(pack_error)?.len() as u64;
                 exporting.put(&pack).map_err(pack_error)?;
-                exporting_memory.emit_pack_completed(&PackCompleted {
+                if let Err(error) = exporting_memory.emit_pack_completed(&PackCompleted {
                     pack_id: &pack.manifest.pack_id,
                     kind: pack.manifest.kind.as_str(),
                     direction: "export",
@@ -2415,7 +2443,9 @@ fn register_system(
                     digest: &pack.manifest.digest,
                     encrypted: pack.manifest.encryption.is_some(),
                     revision: snapshot.generation,
-                });
+                }) {
+                    eprintln!("ukma: pack event delivery failed: {error}");
+                }
                 let mut data = serde_json::Map::new();
                 data.insert(
                     "pack_id".into(),
@@ -2484,7 +2514,7 @@ fn register_system(
                     ukma_pack::apply_entries(&mut next, &entries, policy, resume_after, pack_id)
                         .map_err(pack_error)?;
                 importing_memory.apply_state(&next);
-                importing_memory.emit_pack_completed(&PackCompleted {
+                if let Err(error) = importing_memory.emit_pack_completed(&PackCompleted {
                     pack_id,
                     kind: pack.manifest.kind.as_str(),
                     direction: "import",
@@ -2492,7 +2522,9 @@ fn register_system(
                     digest: &pack.manifest.digest,
                     encrypted: pack.manifest.encryption.is_some(),
                     revision: next.generation,
-                });
+                }) {
+                    eprintln!("ukma: pack event delivery failed: {error}");
+                }
                 let mut data = serde_json::Map::new();
                 data.insert("pack_id".into(), Value::String(pack_id.to_string()));
                 data.insert("verified".into(), Value::Bool(true));

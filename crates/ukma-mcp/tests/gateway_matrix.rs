@@ -402,7 +402,7 @@ fn snapshot_reads_must_name_a_generation() {
 fn the_system_operations_describe_the_registry() {
     let gateway = default_gateway();
     let capabilities = data_of(&gateway, "system.capabilities", json!({}));
-    assert_eq!(capabilities["spec_version"], "1.3.0");
+    assert_eq!(capabilities["spec_version"], "1.5.0");
     let count = |domain: &str| {
         ukma_contracts::generated::OPERATIONS
             .iter()
@@ -629,7 +629,7 @@ fn rest_routes_are_projected_and_reads_are_posted() {
 #[test]
 fn the_health_projection_reports_the_manifest() {
     let health: Value = serde_json::from_str(&rest::health_json()).expect("health is JSON");
-    assert_eq!(health["spec_version"], "1.3.0");
+    assert_eq!(health["spec_version"], "1.5.0");
     assert_eq!(health["status"], "ok");
     assert_eq!(
         health["operations"],

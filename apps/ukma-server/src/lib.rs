@@ -6,6 +6,8 @@
 //! come from the registry, so this file cannot drift from the contract.
 
 use std::collections::BTreeMap;
+#[cfg(feature = "webdav")]
+use std::sync::Arc;
 
 use serde_json::Value;
 use ukma_contracts::generated::OPERATIONS;
@@ -20,6 +22,9 @@ pub mod studio;
 
 #[cfg(feature = "tls")]
 pub mod tls;
+
+#[cfg(feature = "webdav")]
+pub mod webdav;
 
 use pool::PoolConfig;
 use ratelimit::RateLimiter;
@@ -252,6 +257,10 @@ pub struct Server {
     limiter: Option<RateLimiter>,
     /// Connection bounds, reported by `handle` so a caller can see them.
     pool: PoolConfig,
+    /// The WebDAV surface (Phase 10, ADR-083). `None` when the deployment does
+    /// not configure it: the `/dav` route is then absent (a 404), never a 501.
+    #[cfg(feature = "webdav")]
+    webdav: Option<Arc<webdav::WebDav>>,
 }
 
 impl Server {
@@ -261,6 +270,8 @@ impl Server {
             gateway,
             limiter: None,
             pool: PoolConfig::default(),
+            #[cfg(feature = "webdav")]
+            webdav: None,
         }
     }
 
@@ -273,6 +284,16 @@ impl Server {
     /// Apply connection bounds (M9-S17).
     pub fn with_pool_config(mut self, pool: PoolConfig) -> Self {
         self.pool = pool.sanitised();
+        self
+    }
+
+    /// Configure the WebDAV surface (Phase 10, ADR-083). The surface is an
+    /// envelope client: the write methods dispatch the namespace ops through
+    /// the gateway (one write path), the read methods go through the read
+    /// projection.
+    #[cfg(feature = "webdav")]
+    pub fn with_webdav(mut self, memory: Arc<memory_domain::MemoryService>, read_only: bool) -> Self {
+        self.webdav = Some(Arc::new(webdav::WebDav::new(memory, read_only)));
         self
     }
 
@@ -381,6 +402,33 @@ impl Server {
                     HttpResponse::error(404, "NOT_FOUND", "no studio asset is served at this path")
                 }
             };
+        }
+        // The WebDAV surface (Phase 10, ADR-083): a distinct route prefix,
+        // checked before the API router. An absent surface is a 404 (the route
+        // does not exist) — never a 501.
+        let dav_route = path_only == "/dav" || path_only.starts_with("/dav/");
+        if dav_route {
+            #[cfg(feature = "webdav")]
+            {
+                return match &self.webdav {
+                    Some(surface) => {
+                        surface.handle(&self.gateway, &request, path_only, identity.as_ref())
+                    }
+                    None => HttpResponse::error(
+                        404,
+                        "NOT_FOUND",
+                        "the WebDAV route does not exist (the surface is not configured)",
+                    ),
+                };
+            }
+            #[cfg(not(feature = "webdav"))]
+            {
+                return HttpResponse::error(
+                    404,
+                    "NOT_FOUND",
+                    "the WebDAV route does not exist (feature off)",
+                );
+            }
         }
         match rest::resolve(&request.method, &request.path) {
             Route::Health => HttpResponse::json(200, rest::health_json()),

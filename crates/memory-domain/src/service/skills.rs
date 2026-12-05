@@ -58,7 +58,7 @@ impl MemoryService {
             });
         }
         let compiled = crate::compile::compile(kind, &records, budget);
-        let markdown = compiled.render();
+        let markdown = self.authored_markdown(&compiled, &records)?;
         let digest = format!(
             "sha256:{}",
             <sha2::Sha256 as sha2::Digest>::digest(markdown.as_bytes())
@@ -99,6 +99,57 @@ impl MemoryService {
             digest,
             generated_at: crate::time::format_rfc3339(now),
         })
+    }
+
+    /// Serve the compiled context's markdown. With an LLM author attached
+    /// (ADR-090) the model writes the narrative over the cited sources —
+    /// one `(id, kind, text)` entry per source, in id order, where the
+    /// text is the cited revision's content plus summary and key facts.
+    /// The structured sections, source list and budget math stay
+    /// deterministic, and the digest always covers the markdown actually
+    /// served.
+    ///
+    /// Fail-closed (INV-06): without an author, or on any author error,
+    /// the deterministic rendering is served — a quality regression,
+    /// never a silent degradation.
+    fn authored_markdown(
+        &self,
+        compiled: &crate::compile::CompiledContext,
+        records: &[crate::compile::CompileRecord],
+    ) -> Result<String> {
+        let Some(author) = &self.compile_author else {
+            return Ok(compiled.render());
+        };
+        let sources: Vec<(String, String, String)> = compiled
+            .sources
+            .iter()
+            .map(|source| {
+                let text = records
+                    .iter()
+                    .find(|record| record.id == source.memory_id)
+                    .and_then(|record| record.record.revision(source.revision))
+                    .map(|revision| {
+                        let mut text = revision.content.clone();
+                        if !revision.summary.is_empty() {
+                            text.push_str("\n\n");
+                            text.push_str(&revision.summary);
+                        }
+                        if !revision.key_facts.is_empty() {
+                            text.push_str("\n\nKey facts: ");
+                            text.push_str(&revision.key_facts.join("; "));
+                        }
+                        text
+                    })
+                    .unwrap_or_default();
+                (source.memory_id.clone(), source.kind.clone(), text)
+            })
+            .collect();
+        match author.author(&sources) {
+            Ok(narrative) => Ok(format!("# {}\n\n{}", compiled.title, narrative)),
+            // Fail-closed (INV-06): a port error serves the deterministic
+            // rendering.
+            Err(_) => Ok(compiled.render()),
+        }
     }
 
     // -- MAPI-42..44 ---------------------------------------------------------

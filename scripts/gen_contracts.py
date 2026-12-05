@@ -3,7 +3,7 @@
 Emits:
   crates/ukma-contracts/src/generated/operations.rs   Rust OperationId + spec table
   crates/ukma-contracts/src/generated/mod.rs
-  contracts/mcp/tool-manifest.json                    69 MCP tools
+  contracts/mcp/tool-manifest.json                    all registry operations (count registry-derived)
   contracts/mcp/tools/<tool>.input.schema.json        self-contained inputSchema per tool
   sdk/typescript/ukma-operations.ts                   TS operation-id union + spec table
 """
@@ -393,8 +393,8 @@ def main() -> None:
     tools_dir = MCP_DIR / "tools"
     tools_dir.mkdir(parents=True, exist_ok=True)
     manifest = {
-        "spec_version": "1.2.3",
-        "api_major": 1,
+        "spec_version": str(REG["spec_version"]),
+        "api_major": int(REG["api_major"]),
         "generated_from": "contracts/api/operation-registry.yaml",
         "source": "docs/UKMA_v1.2.3_Full_Spec.md §36.4 (MCP operation mapping)",
         "rule": "Tool names are registry-derived; a tool absent from the registry MUST be rejected.",

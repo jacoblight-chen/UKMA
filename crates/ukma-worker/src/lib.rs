@@ -745,15 +745,17 @@ mod tests {
         let service = MemoryService::new().with_outbox(outbox.clone(), scope.clone());
         assert!(service.is_evented());
         let digest = "a".repeat(64);
-        service.emit_pack_completed(&PackCompleted {
-            pack_id: "pack-1",
-            kind: "full",
-            direction: "export",
-            entries: 3,
-            digest: &digest,
-            encrypted: false,
-            revision: 7,
-        });
+        service
+            .emit_pack_completed(&PackCompleted {
+                pack_id: "pack-1",
+                kind: "full",
+                direction: "export",
+                entries: 3,
+                digest: &digest,
+                encrypted: false,
+                revision: 7,
+            })
+            .expect("the wired outbox enqueues the event");
         assert_eq!(concrete.len(&scope), 1, "the mutation is published");
 
         let drain = OutboxDrain::new(scope.clone(), "audit-test", outbox.clone());
@@ -773,15 +775,17 @@ mod tests {
         let outbox: Arc<dyn OutboxPort> = concrete.clone();
         let service = MemoryService::new().with_outbox(outbox.clone(), scope.clone());
         let digest = "b".repeat(64);
-        service.emit_pack_completed(&PackCompleted {
-            pack_id: "pack-2",
-            kind: "full",
-            direction: "import",
-            entries: 1,
-            digest: &digest,
-            encrypted: true,
-            revision: 8,
-        });
+        service
+            .emit_pack_completed(&PackCompleted {
+                pack_id: "pack-2",
+                kind: "full",
+                direction: "import",
+                entries: 1,
+                digest: &digest,
+                encrypted: true,
+                revision: 8,
+            })
+            .expect("the wired outbox enqueues the event");
         let drain = OutboxDrain::new(scope.clone(), "audit-test", outbox.clone());
         let report = drain
             .run_once(&|_event| {

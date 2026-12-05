@@ -302,11 +302,9 @@ impl ConsolidationPipeline {
                 operation: format!("run stage {}", stage.as_str()),
             });
         }
-        if let Some(existing) = self
-            .records
-            .iter()
-            .find(|record| record.stage == stage && record.input_hash == input_hash)
-        {
+        if let Some(existing) = self.records.iter().find(|record| {
+            record.stage == stage && record.input_hash == input_hash && record.status == "completed"
+        }) {
             return Ok(existing.clone());
         }
         let expected = self.next_stage();
@@ -584,6 +582,30 @@ mod tests {
             .run_stage(Stage::Rescore, "in-hash", completed("out-hash"))
             .unwrap();
         assert_eq!(pipeline.status(), PipelineStatus::Committed);
+    }
+
+    #[test]
+    fn a_failed_stage_is_rerun_without_the_retry_helper() {
+        let mut pipeline = ConsolidationPipeline::new("job-6");
+        pipeline
+            .run_stage(Stage::Cluster, "in-hash", completed("out-hash"))
+            .unwrap();
+        pipeline
+            .run_stage(Stage::ExtractFacts, "in-hash", |_stage, _input| {
+                StageOutcome::Retryable {
+                    reason: "translation service unavailable".to_string(),
+                }
+            })
+            .unwrap();
+        assert_eq!(pipeline.status(), PipelineStatus::FailedRetryable);
+        // A direct retry with the same input hash must re-run the runner,
+        // not return the stale failed record.
+        let record = pipeline
+            .run_stage(Stage::ExtractFacts, "in-hash", completed("out-hash"))
+            .unwrap();
+        assert_eq!(record.status, "completed");
+        assert_eq!(pipeline.attempts(), 3);
+        assert_eq!(pipeline.next_stage(), Some(Stage::Align));
     }
 
     #[test]

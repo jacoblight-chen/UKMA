@@ -524,7 +524,7 @@ slices:
       - {id: M9-S16-T5, title: "Model-authored compilation behind an explicit flag", status: done}
       - {id: M9-S16-T6, title: "Score against the dataset evidence indices", status: done}
       - {id: M9-S16-T7, title: "A reader-model adapter", status: done}
-      - {id: M9-S16-T8, title: "Run the published datasets in CI", status: deferred}
+      - {id: M9-S16-T8, title: "Run the published datasets in CI", status: deferred, note: "PARTIALLY UNBLOCKED 2026-12-05: LongMemEval runs the full corpus in CI (MIT grant recorded, SHA-256-pinned license-gated fetch, the adapter now reads a non-string gold answer); LoCoMo remains deferred (CC BY-NC 4.0, no commercial grant) on `corpus: sample`"}
 
   - id: M9-S17
     ws: WS-H
