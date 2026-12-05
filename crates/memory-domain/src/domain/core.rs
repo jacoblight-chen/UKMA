@@ -1,0 +1,920 @@
+//! Memory operation request types and remaining core shapes.
+
+use super::*;
+
+/// `memory.refresh_summary` request (MAPI-37).
+///
+/// Regenerates the L0/L1 sidecars (ADR-067). An empty `memory_ids` refreshes
+/// every live record the caller can see; the response reports what was written.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RefreshSummary {
+    /// Records to refresh; empty means every visible live record.
+    #[serde(default)]
+    pub memory_ids: Vec<String>,
+    /// Cap on the records refreshed in one call.
+    #[serde(default)]
+    pub max_records: Option<u32>,
+}
+
+/// `memory.compile_context` request (MAPI-45, M9-S16).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompileContext {
+    /// `wiki` / `knowledge_graph` / `daily_report`.
+    pub kind: String,
+    /// Only records created at or after this instant (RFC 3339).
+    pub since: Option<String>,
+    /// Record budget; the default applies when omitted.
+    pub max_items: Option<u32>,
+}
+
+/// `memory.skill_register` request (MAPI-42).
+///
+/// Registration is idempotent on `(name, digest)`: identical content returns the
+/// version already stored, and only new content bumps one (ADR-072).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegisterSkill {
+    /// Unique name inside the scope.
+    pub name: String,
+    /// One-line description.
+    pub description: String,
+    /// `SKILL.md` content. When `body_ref` is set, this is a fallback/summary.
+    pub body: String,
+    /// M9-S14-T5: reference to the skill body in an ArtifactStore.
+    #[serde(default)]
+    pub body_ref: Option<String>,
+    /// Capability tokens the skill needs.
+    #[serde(default)]
+    pub requires: Vec<String>,
+}
+
+/// `memory.skill_list` request (MAPI-43).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListSkills {
+    /// Page request.
+    pub page: PageRequest,
+}
+
+/// `memory.rule_compile` request (MAPI-44).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompileRule {
+    /// Unique name inside the scope.
+    pub name: String,
+    /// Expression: `field op literal` clauses joined by `&&`.
+    pub expression: String,
+    /// Action token the caller interprets.
+    pub action: String,
+    /// Optional skill the action references (M9-S14-T7). When set, the action
+    /// is a `skill:<name>` reference and the named skill must already be
+    /// registered in the same scope; an unknown or deleted skill is refused at
+    /// compile time, so a rule never recalls against a skill that does not
+    /// exist.
+    #[serde(default)]
+    pub skill_ref: Option<String>,
+}
+
+/// `memory.extract` request (MAPI-34).
+///
+/// Records what an extractor *proposed*. Recording never edits memory: the
+/// proposals are inert until `memory.review_extraction` accepts one.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StoreExtraction {
+    /// Where the proposals came from: `session`, `document` or `manual`.
+    pub source: String,
+    /// Session the proposals were extracted from, when there is one.
+    pub session_id: Option<String>,
+    /// Proposals in extraction order.
+    pub proposals: Vec<ExtractionProposal>,
+}
+
+/// `memory.review_extraction` request (MAPI-35).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewExtraction {
+    /// Extraction to review.
+    pub extraction_id: String,
+    /// One decision per proposal.
+    pub decisions: Vec<ExtractionReviewDecision>,
+}
+
+/// One review decision.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExtractionReviewDecision {
+    /// Proposal to decide.
+    pub proposal_id: String,
+    /// `true` promotes the proposal into memory.
+    pub accept: bool,
+    /// Optional reason, recorded with a rejection.
+    pub reason: Option<String>,
+}
+
+/// `memory.diff` request (MAPI-36).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExtractionDiffRequest {
+    /// Extraction to diff against current memory.
+    pub extraction_id: String,
+}
+
+/// Search request (§34.1 `MemoryQuery`).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MemoryQuery {
+    /// Free-text query.
+    pub query: String,
+    /// Stores to search.
+    pub kinds: Vec<MemoryKind>,
+    /// Optional language filter (BCP-47).
+    pub language: Option<String>,
+    /// Only records created at or after this instant.
+    pub after: Option<String>,
+    /// Only records created at or before this instant.
+    pub before: Option<String>,
+    /// Minimum ranking trust, in `[0,1]`.
+    pub min_trust: Option<f64>,
+    /// Maximum number of results.
+    pub max_results: u32,
+    /// Requested detail.
+    pub detail: DetailLevel,
+    /// Token budget for the response.
+    pub max_tokens: u32,
+    /// Rerank policy (ADR-071): `auto` (default) or `off`.
+    ///
+    /// `off` skips the vector channel, so a caller that only wants lexical
+    /// matching does not pay for a query embedding.
+    #[serde(default)]
+    pub rerank: Option<String>,
+    /// Restrict the search to these `ukma://` namespaces (ADR-067).
+    ///
+    /// An empty list means "the caller's own namespace". Entries are
+    /// `tenant/project` or `tenant` prefixes.
+    #[serde(default)]
+    pub namespaces: Vec<String>,
+    /// Plan the request before retrieving (ADR-071).
+    ///
+    /// Defaults to `false`, which is exactly v1.2.3 behaviour: the request
+    /// string is used as the query verbatim.
+    #[serde(default)]
+    pub plan: bool,
+}
+
+/// Input of `memory.put_working_block` (§34.1).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkingBlockInput {
+    /// Session the block belongs to.
+    pub session_id: String,
+    /// Agent the block belongs to.
+    pub agent_id: String,
+    /// Block kind.
+    pub block_type: BlockKind,
+    /// Block content.
+    pub content: String,
+    /// BCP-47 language.
+    pub language: String,
+    /// Priority in `[0,1]`.
+    pub priority: f64,
+    /// Whether the block is pinned by the user (§22.2 R6).
+    pub protected: bool,
+    /// Optional turn-based expiry.
+    pub expires_after_turns: Option<u32>,
+}
+
+/// Input of `memory.store_episode` (§34.1).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EpisodeInput {
+    /// Session id.
+    pub session_id: String,
+    /// Agent id.
+    pub agent_id: String,
+    /// Delegation depth of the writing agent.
+    pub agent_depth: u32,
+    /// Episode type.
+    pub episode_type: EpisodeType,
+    /// Summary text.
+    pub summary: String,
+    /// Reference to the full text artifact, if any.
+    pub full_text_ref: Option<String>,
+    /// Key facts.
+    pub key_facts: Vec<String>,
+    /// Outcome.
+    pub outcome: EpisodeOutcome,
+    /// Sources the episode derives from.
+    pub source_refs: Vec<String>,
+    /// Importance in `[0,1]`.
+    pub importance_score: f64,
+    /// BCP-47 language.
+    pub language: String,
+    /// Evidence supporting the episode.
+    pub evidence: Vec<Evidence>,
+}
+
+/// Input of `memory.fold` (§34.1).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FoldInput {
+    /// Episodes (or blocks) to fold.
+    pub episode_refs: Vec<Ref>,
+    /// Policy that authorises the fold.
+    pub policy_id: String,
+    /// Token ceiling of the result.
+    pub max_tokens: u32,
+    /// Agent the folded result belongs to.
+    pub target_agent_id: String,
+}
+
+/// Reconsolidation window (§23.4, §34.1).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReconsolidationWindow {
+    /// Fact the window applies to.
+    pub fact: Ref,
+    /// Window id.
+    pub window_id: String,
+    /// Instant the window closes for writes.
+    pub expires_at: String,
+    /// Window state.
+    pub state: WindowState,
+}
+
+/// Cursor page request (§31.4).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", schemars(rename = "MemoryPageRequest"))]
+pub struct PageRequest {
+    /// Opaque cursor.
+    pub cursor: Option<String>,
+    /// Maximum items.
+    pub limit: u32,
+}
+
+impl Default for PageRequest {
+    fn default() -> Self {
+        Self {
+            cursor: None,
+            limit: 50,
+        }
+    }
+}
+
+impl PageRequest {
+    /// Largest page a response may return.
+    pub const MAX_LIMIT: u32 = 200;
+
+    /// Page request with a limit.
+    pub fn new(limit: u32) -> Self {
+        Self {
+            cursor: None,
+            limit,
+        }
+    }
+
+    /// Validate the limit.
+    pub fn validate(&self) -> Result<()> {
+        if self.limit == 0 || self.limit > Self::MAX_LIMIT {
+            return Err(MemoryError::InvalidArgument {
+                field: "page.limit".to_string(),
+                reason: format!("must be in 1..={}", Self::MAX_LIMIT),
+            });
+        }
+        Ok(())
+    }
+
+    /// Cursor offset.
+    pub fn offset(&self) -> Result<usize> {
+        match &self.cursor {
+            None => Ok(0),
+            Some(cursor) => cursor
+                .parse::<usize>()
+                .map_err(|_| MemoryError::CursorExpired {
+                    cursor: cursor.clone(),
+                }),
+        }
+    }
+}
+
+/// `memory.open_agent_scope` (MAPI-01).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OpenAgentScope {
+    /// Delegation grant.
+    pub grant: AgentScopeGrant,
+}
+
+/// `memory.close_agent_scope` (MAPI-02).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloseAgentScope {
+    /// Scope to close.
+    pub scope_id: String,
+    /// Why it is being closed.
+    pub reason: String,
+    /// Whether the child should hand a folded result to the parent.
+    pub fold_on_close: bool,
+}
+
+/// `memory.put_working_block` (MAPI-03).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PutWorkingBlock {
+    /// Block to write.
+    pub input: WorkingBlockInput,
+    /// Whether the block was auto-generated by the runtime this turn.
+    pub automatic: bool,
+}
+
+/// `memory.list_working_blocks` (MAPI-04).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListWorkingBlocks {
+    /// Session to list.
+    pub session_id: String,
+    /// Agent to list.
+    pub agent_id: String,
+    /// Page request.
+    pub page: PageRequest,
+}
+
+/// `memory.remove_working_block` (MAPI-05).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoveWorkingBlock {
+    /// Block to remove.
+    pub block: Ref,
+    /// Caller's etag.
+    pub expected_etag: String,
+}
+
+/// `memory.store_episode` (MAPI-06).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StoreEpisode {
+    /// Episode to store.
+    pub input: EpisodeInput,
+}
+
+/// `memory.search` (MAPI-07).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SearchMemory {
+    /// Query.
+    pub query: MemoryQuery,
+}
+
+/// `memory.retrieve` (MAPI-08).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RetrieveMemory {
+    /// Record to retrieve.
+    pub memory: Ref,
+    /// Requested detail.
+    pub detail: DetailLevel,
+    /// Token ceiling of the response.
+    pub max_tokens: u32,
+}
+
+/// `memory.update_revision` (MAPI-09).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UpdateMemory {
+    /// Record to update.
+    pub memory: Ref,
+    /// Patch to apply.
+    pub patch: MemoryPatch,
+    /// Caller's etag.
+    pub expected_etag: String,
+}
+
+/// `memory.fold` (MAPI-13).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FoldMemory {
+    /// Fold input.
+    pub input: FoldInput,
+    /// Optional model score for the fold level; absent means deterministic.
+    pub model_score: Option<f64>,
+}
+
+/// `memory.page_out` (MAPI-14).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PageOut {
+    /// Block to page out.
+    pub block: Ref,
+    /// Policy authorising the paging.
+    pub policy_id: String,
+}
+
+/// `memory.page_in` (MAPI-15).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PageIn {
+    /// Page reference.
+    pub page_ref: Ref,
+    /// Hash the caller expects.
+    pub expected_hash: String,
+}
+
+/// Result of `memory.page_in`.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PageInResult {
+    /// Restored block.
+    pub block: MemoryView,
+    /// Paging receipt.
+    pub receipt: PagingReceipt,
+}
+
+/// `memory.begin_reconsolidation` (MAPI-16).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BeginReconsolidation {
+    /// Fact whose window opens.
+    pub fact: Ref,
+    /// Caller's etag.
+    pub expected_etag: String,
+    /// Window length in hours; defaults to 4 and is clamped to 1..=12.
+    pub window_hours: Option<f64>,
+}
+
+/// `memory.commit_reconsolidation` (MAPI-17).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CommitReconsolidation {
+    /// Window to commit.
+    pub window_id: String,
+    /// Patch to apply.
+    pub patch: MemoryPatch,
+    /// Evidence supporting the change.
+    pub evidence: Vec<Evidence>,
+    /// Caller's etag.
+    pub expected_etag: String,
+}
+
+/// `memory.forget` (MAPI-23).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForgetMemory {
+    /// Record to delete.
+    pub memory: Ref,
+    /// Why it is deleted.
+    pub reason: String,
+    /// Caller's etag.
+    pub expected_etag: String,
+}
+
+/// Input of `memory.propose_fact` (§34.1, MAPI-10 — implemented in P6).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SemanticFactInput {
+    /// Subject of the claim.
+    pub subject: Ref,
+    /// Predicate.
+    pub predicate: String,
+    /// Object of the claim.
+    pub object: String,
+    /// BCP-47 language of the claim.
+    pub language: String,
+    /// Evidence that supports the claim.
+    pub evidence: Vec<Evidence>,
+    /// Confidence in `[0,1]`.
+    pub confidence: f64,
+}
+
+/// `memory.propose_fact` (MAPI-10 — implemented in P6).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProposeFact {
+    /// Claim to propose.
+    pub input: SemanticFactInput,
+}
+
+/// `memory.verify_fact` (MAPI-11 — implemented in P6).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VerifyFact {
+    /// Claim under review.
+    pub fact: Ref,
+    /// Independent evidence used for the decision.
+    pub evidence_ids: Vec<String>,
+    /// Decision.
+    pub decision: FactDecision,
+    /// Caller's etag.
+    pub expected_etag: String,
+}
+
+/// `memory.find_conflicts` (MAPI-12 — implemented in P6).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FindConflicts {
+    /// Claim to compare against.
+    pub fact: Ref,
+    /// Maximum number of conflicts to return.
+    pub max_results: u32,
+}
+
+/// `memory.consolidate` (MAPI-18 — implemented in P6).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Consolidate {
+    /// Episodes to consolidate.
+    pub episode_refs: Vec<Ref>,
+    /// Pipeline policy.
+    pub policy_id: String,
+    /// Must be `true`: consolidation is asynchronous (§34.2).
+    pub asynchronous: bool,
+}
+
+/// `memory.get_consolidation_job` (MAPI-19 — implemented in P6).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GetMemoryJob {
+    /// Job id.
+    pub job_id: String,
+}
+
+/// Draft of a procedure (§34.1, MAPI-20 — implemented in P6).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProcedureDraft {
+    /// Procedure name.
+    pub name: String,
+    /// Preconditions.
+    pub preconditions: Vec<String>,
+    /// Steps.
+    pub steps: Vec<String>,
+    /// Evidence.
+    pub evidence: Vec<Evidence>,
+    /// Permissions the procedure needs from the host.
+    pub permissions: Vec<String>,
+    /// Episodes the procedure was learned from.
+    pub source_episodes: Vec<Ref>,
+    /// BCP-47 language.
+    pub language: String,
+}
+
+/// `memory.register_procedure_candidate` (MAPI-20 — implemented in P6).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RegisterProcedure {
+    /// Draft to register.
+    pub draft: ProcedureDraft,
+}
+
+/// `memory.review_procedure` (MAPI-21 — implemented in P6).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReviewProcedure {
+    /// Procedure under review.
+    pub procedure: Ref,
+    /// Decision.
+    pub decision: ProcedureDecision,
+    /// Evidence used for the decision.
+    pub evidence_ids: Vec<String>,
+    /// Caller's etag.
+    pub expected_etag: String,
+}
+
+/// `memory.record_procedure_outcome` (MAPI-22 — implemented in P6).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RecordProcedureOutcome {
+    /// Procedure that ran.
+    pub procedure: Ref,
+    /// Whether the run succeeded.
+    pub success: bool,
+    /// Evidence of the run.
+    pub evidence: Vec<Evidence>,
+    /// Caller's etag.
+    pub expected_etag: String,
+}
+
+/// `memory.evaluate_eviction` (MAPI-24).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EvaluateEviction {
+    /// Agent whose working memory is evaluated.
+    pub agent_id: String,
+    /// Session that holds the blocks.
+    pub session_id: String,
+    /// Policy id: `deterministic-v1` or a shadow policy id.
+    pub policy_id: String,
+    /// Whether to only plan.
+    pub dry_run: bool,
+    /// Tokens that must be freed.
+    pub required_tokens: u32,
+}
+
+/// Plan produced by `memory.evaluate_eviction`.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EvictionPlan {
+    /// Every candidate considered.
+    pub candidates: Vec<Ref>,
+    /// Blocks the policy selected.
+    pub selected: Vec<Ref>,
+    /// Candidates that may never be evicted.
+    pub protected: Vec<Ref>,
+    /// Model profile behind the proposal, when one ran.
+    pub model_profile: Option<String>,
+    /// Whether the deterministic policy was authoritative.
+    pub deterministic_fallback: bool,
+    /// Whether the policy could not free enough without touching protected work.
+    pub overflow_safe_failure: bool,
+    /// Stable policy identifier.
+    pub policy_version: String,
+    /// Why the plan looks the way it does.
+    pub decision_reason: String,
+}
+
+/// `memory.get_budget` (MAPI-25).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GetMemoryBudget {
+    /// Agent whose budget is reported.
+    pub agent_id: String,
+    /// Session whose budget is reported.
+    pub session_id: String,
+}
+
+/// `memory.list` request: live records, optionally per store, cursor-paged.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ListMemoryQuery {
+    /// Stores to list; empty means all stores.
+    pub kinds: Vec<MemoryKind>,
+    /// Cursor page.
+    pub page: PageRequest,
+}
+
+/// `memory.stats` request (empty payload).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GetMemoryStats;
+
+/// A `ukma://` resource address (ADR-080 §1).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NamespaceRef {
+    /// Canonical path, e.g. `ukma://t/p/memory/entity-1`.
+    pub path: String,
+    /// Domain segment (`memory`, `session`, `skill`, `rule`, `document`,
+    /// `live` — `code` is read-only).
+    pub domain: String,
+    /// Entity inside the domain.
+    pub entity_id: String,
+}
+
+/// `namespace.write` request (ADR-080).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamespaceWrite {
+    /// Resource to write.
+    pub resource: NamespaceRef,
+    /// Artifact ref of the new content.
+    pub content_ref: String,
+    /// CAS precondition: must match the current etag when present.
+    pub expected_etag: Option<String>,
+}
+
+/// `namespace.move` request (ADR-080).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamespaceMove {
+    /// The resource to move.
+    pub source: NamespaceRef,
+    /// The new address.
+    pub target: NamespaceRef,
+    /// CAS precondition: must match the source's etag when present.
+    pub expected_etag: Option<String>,
+}
+
+/// `namespace.remove` request (ADR-080).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamespaceRemove {
+    /// The resource to remove.
+    pub resource: NamespaceRef,
+    /// CAS precondition: must match the resource's etag when present.
+    pub expected_etag: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
+// Phase 10: live context domain (ADR-081)
+// ---------------------------------------------------------------------------
+
+/// `live.register` request (ADR-081).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveRegister {
+    /// Node id.
+    pub node_id: String,
+    /// Transport to the server.
+    pub transport: LiveTransport,
+    /// The external server's endpoint.
+    pub endpoint: String,
+    /// Arguments for a stdio server.
+    pub args: Vec<String>,
+}
+
+/// `live.unregister` request (ADR-081).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveUnregister {
+    /// Node to remove.
+    pub node_id: String,
+}
+
+/// `live.list` request (ADR-081).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LiveList {
+    /// Optional node id filter.
+    pub node_id: Option<String>,
+}
+
+/// `live.status` request (ADR-081).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveStatus {
+    /// Node to probe.
+    pub node_id: String,
+}
+
+/// `live.sync` request (ADR-081).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveSync {
+    /// Node whose catalog to re-sync.
+    pub node_id: String,
+}
+
+/// `live.find` request (ADR-081).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveFind {
+    /// Query terms.
+    pub query: String,
+    /// Maximum matches, `1..=200`.
+    pub limit: u32,
+}
+
+/// `live.invoke` request (ADR-081).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveInvoke {
+    /// Node to invoke on.
+    pub node_id: String,
+    /// Tool to run.
+    pub tool_name: String,
+    /// Artifact ref of the invocation arguments.
+    pub args_ref: Option<String>,
+    /// The confirmation flag a non-read-only tool requires.
+    pub confirm: bool,
+}
+
+/// `live.mount` request (ADR-081).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveMount {
+    /// Node the tool lives on.
+    pub node_id: String,
+    /// Tool to pin.
+    pub tool_name: String,
+    /// The `live/...` target.
+    pub target: String,
+    /// Whether the mount executes transparently.
+    pub read_only: bool,
+}
+
+/// `live.mounts` request (ADR-081).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LiveMounts {
+    /// Optional node id filter.
+    pub node_id: Option<String>,
+}
+
+/// `live.unmount` request (ADR-081).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveUnmount {
+    /// Mount to remove.
+    pub mount_id: String,
+}
+
+// ---------------------------------------------------------------------------
+// S11-S09: agent-to-agent sharing (ADR-097)
+// ---------------------------------------------------------------------------
+
+/// A peer grant: an ACL entry on a `ukma://` path (ADR-097).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PeerGrant {
+    /// Deterministic grant id.
+    pub grant_id: String,
+    /// Owning tenant.
+    pub tenant_id: String,
+    /// Owning project.
+    pub project_id: String,
+    /// The shared path.
+    pub path: String,
+    /// The agent that owns the resource.
+    pub owner_agent_id: String,
+    /// The agent the grant is for.
+    pub grantee_agent_id: String,
+    /// The permission.
+    pub permission: PeerPermission,
+    /// When the grant was created (RFC3339).
+    pub created_at: String,
+    /// When the grant was revoked; `None` while active.
+    pub revoked_at: Option<String>,
+}
+
+/// `peers.list` response (ADR-097).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PeerGrantList {
+    /// The caller's grants, sorted by `grant_id`.
+    pub grants: Vec<PeerGrant>,
+}
+
+/// `peers.share` request (ADR-097).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PeerShare {
+    /// The resource to share (must be owned by the caller).
+    pub resource: NamespaceRef,
+    /// The agent to share it with.
+    pub grantee_agent_id: String,
+    /// The permission to grant.
+    pub permission: PeerPermission,
+}
+
+/// `peers.share` response (ADR-097).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PeerShareReceipt {
+    /// The grant.
+    pub grant: PeerGrant,
+    /// Whether this is an idempotent replay of an earlier share.
+    pub idempotent_replay: bool,
+}
+
+/// `peers.list` request (ADR-097).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PeerList {
+    /// The agent to list grants for; defaults to the calling agent.
+    pub agent_id: Option<String>,
+}
+
+/// `peers.revoke` request (ADR-097).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PeerRevoke {
+    /// Grant to revoke.
+    pub grant_id: String,
+}
+
+/// `peers.revoke` response (ADR-097).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PeerRevokeReceipt {
+    /// The revoked grant.
+    pub grant: PeerGrant,
+    /// Whether this is an idempotent no-op (already revoked).
+    pub idempotent_replay: bool,
+}
+
+/// `memory.import_history` request (ADR-098).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HistoryImport {
+    /// Stable key identifying this import; the idempotency identity.
+    pub import_key: String,
+    /// The history file content (JSON or JSONL).
+    pub content: String,
+    /// Parse only: no writes, the key is not consumed.
+    #[serde(default)]
+    pub preview: bool,
+}

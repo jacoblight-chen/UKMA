@@ -29,10 +29,7 @@ fn repo_root() -> PathBuf {
 ///
 /// Editing this list is a deliberate act: the test fails if a listed file grows
 /// past its recorded size, so the debt is bounded rather than frozen in prose.
-const KNOWN_LARGE: [(&str, usize); 2] = [
-    ("crates/memory-domain/src/domain.rs", 3_040),
-    ("crates/memory-domain/src/service/mod.rs", 2_205),
-];
+const KNOWN_LARGE: [(&str, usize); 1] = [("crates/memory-domain/src/service/mod.rs", 2_205)];
 
 const MAX_LINES: usize = 2_000;
 
@@ -448,4 +445,29 @@ fn mc_debt_04_search_behaviour_survives_the_split() {
         code_top.contains("graph engine"),
         "the code record must rank first for its own terms, got `{code_top}`"
     );
+}
+
+#[test]
+fn p4c_domain_split_is_bounded() {
+    // Plan §P4c: domain.rs (3,040 lines) was split into the `domain/` directory.
+    // The single-file form must not come back; every part must exist and stay
+    // below the ceiling.
+    let root = repo_root();
+    assert!(
+        !root.join("crates/memory-domain/src/domain.rs").exists(),
+        "domain.rs must not exist (split into domain/ directory)"
+    );
+    for part in [
+        "crates/memory-domain/src/domain/mod.rs",
+        "crates/memory-domain/src/domain/types.rs",
+        "crates/memory-domain/src/domain/views.rs",
+        "crates/memory-domain/src/domain/sessions.rs",
+        "crates/memory-domain/src/domain/core.rs",
+    ] {
+        assert!(root.join(part).exists(), "P4c part missing: {part}");
+        assert!(
+            line_count(&root.join(part)) <= MAX_LINES,
+            "{part} is over the ceiling"
+        );
+    }
 }
