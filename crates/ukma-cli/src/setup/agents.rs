@@ -37,11 +37,11 @@ const COPILOT_RULES_PREFIX: &str = "---\napplyTo: \"**\"\n---\n\n";
 /// How an agent stores its MCP servers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConfigFormat {
-    /// A JSON object `{"<container>": {"ukma": {"command": ?? "args": [?�]}}}`.
+    /// A JSON object `{"<container>": {"ukma": {"command": "<binary>", "args": [...]}}}`.
     JsonMcpServers,
-    /// VS Code `.vscode/mcp.json`: `{"servers": {"ukma": {"type": "stdio", ?�}}}`.
+    /// VS Code `.vscode/mcp.json`: `{"servers": {"ukma": {"type": "stdio", "command": "<binary>", "args": [...]}}}`.
     JsonVsCodeServers,
-    /// opencode: `{"mcp": {"ukma": {"type": "local", "command": [?�], ?�}}}`.
+    /// opencode: `{"mcp": {"ukma": {"type": "local", "command": [...], "enabled": true}}}`.
     JsonOpencode,
     /// A TOML file extended with a managed `[mcp_servers.ukma]` block.
     TomlBlock,

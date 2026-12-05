@@ -1,7 +1,7 @@
 //! Markdown parser (P4-WP1).
 //!
 //! A line-based scanner, not a CommonMark implementation: it produces the block
-//! kinds ?33.1 needs (heading / paragraph / table / table_cell / list / code /
+//! kinds §33.1 needs (heading / paragraph / table / table_cell / list / code /
 //! image / footnote / other) with **exact 1-based line spans and byte offsets**,
 //! keeps the heading tree, and never drops a position.
 //!

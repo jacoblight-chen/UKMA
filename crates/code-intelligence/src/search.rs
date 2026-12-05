@@ -7,7 +7,7 @@
 //! stand-in for a neural embedding model — no model weights, no RAM gate,
 //! fully reproducible (golden-safe), recorded in ADR-058. The BM25
 //! constants (`k1=1.5`, `b=0.75`) and the cosine formula are the registered
-//! retrieval-engine defaults (禮29.2 / 禮25.3), so the keyword channel is the
+//! retrieval-engine defaults (§29.2 / §25.3), so the keyword channel is the
 //! exact registered behaviour.
 
 use std::sync::Arc;
@@ -16,7 +16,7 @@ use embedding_engine::{BackendMode, EmbeddingPort};
 use retrieval_engine::Bm25Index;
 use sha2::{Digest, Sha256};
 
-/// Embedding dimension (static profile; recorded default, 禮29.2 analogue).
+/// Embedding dimension (static profile; recorded default, §29.2 analogue).
 pub const EMBED_DIM: usize = 256;
 
 /// Search / embedding policy (CodeGraph `--split-identifiers`,

@@ -280,12 +280,27 @@ static SHARED_PACKS: std::sync::OnceLock<Option<std::sync::Arc<ukma_pack::PackSt
 /// The pack store must not open the profile a second time (SQLite takes a
 /// writer lock per file), so the router is built once and only the metadata
 /// port is retained. `None` means no durable profile is configured: an
-/// in-memory pack store is honest then, and the caller keeps it.
+/// in-memory pack store is honest then, and the caller keeps it. A
+/// *malformed* profile is reported on stderr before the fallback (ADR-022:
+/// a configuration failure must not silently degrade).
 pub fn shared_pack_store_from_env() -> Option<std::sync::Arc<ukma_pack::PackStore>> {
     SHARED_PACKS
         .get_or_init(|| {
-            let config = profile_from_env().ok()??;
-            let composed = build(&config).ok()?;
+            let config = match profile_from_env() {
+                Ok(Some(config)) => config,
+                Ok(None) => return None,
+                Err(message) => {
+                    eprintln!("ukma-composition: ignoring malformed UKMA profile: {message}");
+                    return None;
+                }
+            };
+            let composed = match build(&config) {
+                Ok(composed) => composed,
+                Err(message) => {
+                    eprintln!("ukma-composition: refusing profile build failure: {message}");
+                    return None;
+                }
+            };
             if composed.profile == "memory" {
                 return None;
             }
@@ -945,5 +960,24 @@ mod tests {
             Err(error) => error,
         };
         assert!(error.contains("tenant_id"));
+    }
+
+    #[test]
+    fn malformed_profile_is_reported_not_silently_degraded() {
+        // ADR-022: a configuration failure must be reported (stderr), never
+        // silently degraded into an in-memory pack store.
+        std::env::set_var("UKMA_PROFILE", "bogus-profile");
+        std::env::remove_var("UKMA_DB_PATH");
+        match profile_from_env() {
+            Err(message) => assert_eq!(
+                message,
+                "unknown UKMA_PROFILE `bogus-profile`; expected memory|sqlite|postgres"
+            ),
+            Ok(_) => panic!("a malformed profile must be refused"),
+        }
+        assert!(
+            shared_pack_store_from_env().is_none(),
+            "a malformed profile must fall back to the in-memory store (reported), not build a durable one"
+        );
     }
 }

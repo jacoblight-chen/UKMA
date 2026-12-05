@@ -1,4 +1,4 @@
-//! CLI contract tests (禮13, 禮39.2, P8-WP4).
+//! CLI contract tests (§13, §39.2, P8-WP4).
 //!
 //! Every command is run against the real in-memory gateway, so a broken registry
 //! projection or a missing handler is caught here rather than by a user.

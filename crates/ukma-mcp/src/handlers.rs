@@ -396,13 +396,20 @@ impl Services {
     /// In a non-profile build no provider can exist, so the block stays
     /// `unwired`.
     pub fn with_llm_from_env(self) -> Self {
+        // `#[cfg]` (not `cfg!`) because `dep:ukma-composition` only exists in a
+        // profile build; the two arms are mutually exclusive, so exactly one
+        // survives and no arm is unreachable (clippy `-D warnings` clean in
+        // both feature configurations, including workspace feature unification).
         #[cfg(feature = "profiles")]
         {
             let mut out = self;
             out.llm = ukma_composition::llm::llm_runtime().capabilities();
-            return out;
+            out
         }
-        self
+        #[cfg(not(feature = "profiles"))]
+        {
+            self
+        }
     }
 
     /// Replace the storage facts reported by `system.storage_status`.

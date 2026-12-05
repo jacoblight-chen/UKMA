@@ -756,7 +756,7 @@ impl Gateway {
             warnings.push(mismatch);
         }
 
-        // Envelope/precondition checks are generic ?31.4 rules, not domain
+        // Envelope/precondition checks are generic §31.4 rules, not domain
         // outcomes, so their codes are returned as-is; only a handler result is
         // normalised against the operation's declared error set.
         if let Err(error) = self.verify(&operation, spec, &ctx, &request.input) {

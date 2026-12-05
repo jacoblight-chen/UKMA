@@ -158,7 +158,7 @@ pub struct MemoryHealth {
     /// Only populated when episodes carry stored FSRS state; empty otherwise.
     pub retention_histogram: Vec<(String, usize)>,
 }
-/// Archive/list/delete a conversation session (?34.2, ADR-064).
+/// Archive/list/delete a conversation session (§34.2, ADR-064).
 const SCOPE_SESSION_MANAGE: &str = "memory:session_manage";
 /// Scope needed to write memory.
 pub const SCOPE_WRITE: &str = "memory:write";

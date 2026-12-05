@@ -196,7 +196,7 @@ pub struct Channels {
     pub report: ChannelReport,
 }
 
-/// Fuse pre-ranked channels (RRF) and apply the memory final score (`?24.2`).
+/// Fuse pre-ranked channels (RRF) and apply the memory final score (`§24.2`).
 pub fn rerank_and_fuse(
     query: &MemoryQuery,
     documents: &[SearchDocument],

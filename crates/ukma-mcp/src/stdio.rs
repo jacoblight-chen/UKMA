@@ -1,4 +1,4 @@
-//! MCP stdio surface (MCP 2024-11-05, 禮31.2): newline-delimited JSON-RPC 2.0
+//! MCP stdio surface (MCP 2024-11-05, §31.2): newline-delimited JSON-RPC 2.0
 //! over stdin/stdout.
 //!
 //! This is the `--mcp` mode of the `ukma` binary — the same gateway the HTTP
