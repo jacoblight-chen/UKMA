@@ -123,6 +123,7 @@ memory-domain/src/service/mod.rs       2_200   ← 保留（既有債務，本�
 | — | P1 完成：service.rs → service/{mod,inmemory_sources,analysis,symbols,impact,context,complexity,revisions,queries,graph_ops,indexing}.rs | `1020d89` | 本地：clippy 綠、architecture 門綠、rustfmt 綠；ukma-mcp 176/176、ukma-code-intelligence 276/276；CI `rust.yml` 在推送時 main 基線紅（見下） |
 | — | P2 完成：document-intelligence service.rs → service/{mod,inmemory_artifacts,watches,ingest,queries,search,requirements,relations,consistency,revisions,sources,media,architecture_doc}.rs | `0f23251` | 本地：clippy 綠、architecture 門綠、rustfmt 綠；document-intelligence 80/80 |
 | — | **既有 CI 基線缺陷**：`cargo fmt --all --check` 自 `75b0673` 起紅（generated/operations.rs+mod.rs、apps/ukma-server/src/lib.rs 單行長陣列未被 rustfmt 換行），連續 4 次 CI 紅（含 docs-only push `e36c77e`） | `262c116` | `cargo fmt --all` 修復（純格式）；contract-check PROP-10 13700/13700 綠；check/clippy 綠 |
+| — | P3 完成：embedding-engine onnx_runtime.rs（3,201L）→ onnx_runtime/{mod,runtime,embedder,tokenizer/{mod,bpe,unigram}}.rs（6 檔，最大 1,498L） | `3a29c01` | 本地：rustfmt 綠；clippy 綠（workspace default + onnx feature，all-targets）；architecture 門 4/4 綠；workspace 測試 149 個二進位 0 失敗；contract-check 13700/13700 綠。19 個測試 1:1 守恒（mod 7 / runtime 2 / embedder 1 / bpe 6 / unigram 3）。onnx feature 測試執行受阻於本機（x86_64-pc-windows-gnu 無 mingw binutils，ort 鏈結需 dlltool），編譯層驗證（check + clippy all-targets）綠 |
 
 > 續接注意：CI 綠判定以「修復 `262c116` 之後」的 run 為準；此前 run 的紅是基線問題。
 
