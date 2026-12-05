@@ -20,8 +20,9 @@ pub(crate) fn register_memory(
         GetMemoryJob, GetMemoryStats, GetSession, HistoryImport, ListMemoryQuery, ListSessions,
         ListSkills, ListWorkingBlocks, LiveFind, LiveInvoke, LiveList, LiveMount, LiveMounts,
         LiveRegister, LiveStatus, LiveSync, LiveUnmount, LiveUnregister, MemoryContextQuery,
-        NamespaceMove, NamespaceRemove, NamespaceWrite, OpenAgentScope, PageIn, PageOut, PeerList,
-        PeerRevoke, PeerShare, PeerStatus, PrivacyActivate, PrivacyGet, PrivacyScan, PrivacyUpsert,
+        NamespaceMove, NamespaceRemove, NamespaceWrite, OpenAgentScope, OverviewRequest, PageIn,
+        PageOut, PeerList, PeerRevoke, PeerShare, PeerStatus, PrivacyActivate, PrivacyGet,
+        PrivacyScan, PrivacyUpsert, ProfileDelete, ProfileGet, ProfileList, ProfileUpsert,
         ProposeFact, PutWorkingBlock, RecordProcedureOutcome, RefreshSummary, RegisterProcedure,
         RegisterSkill, RemoveWorkingBlock, RetrieveMemory, ReviewExtraction, ReviewProcedure,
         SearchMemory, StoreEpisode, StoreExtraction, UpdateMemory, UpstreamCreate, UpstreamDelete,
@@ -477,6 +478,41 @@ pub(crate) fn register_memory(
         service,
         upstream_import_vlm,
         UpstreamImportVlm
+    );
+    bind!(
+        gateway,
+        "gateway.profile_upsert",
+        service,
+        profile_upsert,
+        ProfileUpsert
+    );
+    bind!(
+        gateway,
+        "gateway.profile_list",
+        service,
+        profile_list,
+        ProfileList
+    );
+    bind!(
+        gateway,
+        "gateway.profile_get",
+        service,
+        profile_get,
+        ProfileGet
+    );
+    bind!(
+        gateway,
+        "gateway.profile_delete",
+        service,
+        profile_delete,
+        ProfileDelete
+    );
+    bind!(
+        gateway,
+        "gateway.overview",
+        service,
+        overview,
+        OverviewRequest
     );
     Ok(())
 }

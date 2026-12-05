@@ -1,0 +1,80 @@
+slice: S12-S02
+operator: "copilot (Phase 12 implementation, user-delegated continuous execution)"
+timestamp: 2026-12-06T11:30:00+08:00
+change:
+  from: ready
+  to: done
+decision: >
+  Implemented the context-profile policy plane of the gateway (ADR-102) in
+  the memory-domain crate, extending service/gateway.rs. A context profile
+  is a named routing policy: capability tags select the upstream, an
+  ordered fallback chain bounds the succession, a token budget is a
+  per-request hard cap (never auto-escalated, never silently downgraded)
+  and a timeout bounds each hop. Upsert is idempotent (an identical or a
+  differing config under the same identifier replaces; the same
+  idempotency key with a different payload is IDEMPOTENCY_CONFLICT);
+  deleting a missing identifier is an idempotent no-op (deleted: false).
+  Validation is fail-closed: a profile referencing an unregistered
+  upstream is refused with INVALID_ARGUMENT naming the ghost; a fallback
+  chain that repeats the primary or duplicates a member is refused
+  (cycle); a zero budget or timeout is refused; a malformed identifier is
+  refused. The budget/timeout executor (T3) is the check_budget service
+  method: within budget -> BudgetDecision::Allow, over budget ->
+  MemoryError::BudgetExceeded (hard-refused), missing profile ->
+  GATEWAY_UNAVAILABLE naming the absence (INV-06); it is called by the
+  S12-S04 data plane. gateway.overview merges the OpenViking access /
+  guides / overview read semantics into one read-only op: the caller's
+  scopes, the deployment warnings (each names what is missing - no
+  upstream, no profile, the encryption backend off - INV-06) and the
+  per-upstream usage summary (requests / failures / p50 / p95 / p99
+  nearest-rank latencies; honest zeros until the S04 data plane calls
+  record_upstream_usage, which requires gateway:write). Cross-tenant reads
+  are NOT_FOUND (INV-12: no existence leakage). No events in this slice
+  (none reserved in S00).
+changes:
+  - "crates/memory-domain/src/domain/gateway.rs (S02 domain types: ProfileUpsert/Receipt, ProfileList/Result, ProfileGet/Result, ProfileDelete/Receipt, OverviewRequest/Result, UpstreamUsage, ProfileView, BudgetDecision)"
+  - "crates/memory-domain/src/domain/types.rs (MemoryError::BudgetExceeded + code() + Display)"
+  - "crates/memory-domain/src/service/gateway.rs (GatewayProfile/UpstreamUsageState + validate_profile/percentile + 5 ops + check_budget/record_upstream_usage + 7 unit tests)"
+  - "crates/memory-domain/src/service/mod.rs (ServiceState: gateway_profiles + upstream_usage; 2191 -> 2197 lines, under the 2205 cap)"
+  - "crates/ukma-mcp/src/handlers/memory.rs (5 gateway binds + imports)"
+  - "crates/ukma-mcp/src/manifest.rs (DOMAIN_OPERATION_COUNT 168 -> 173)"
+  - "tools/wire-schema/src/main.rs (10 wire-table entries)"
+  - "contracts/api/operation-registry.yaml (5 gateway ops; 190 -> 195 ops)"
+  - "contracts/schema/v1/ (10 gateway request/response schemas)"
+  - "contracts/fixtures/v1/ (25 gateway fixtures)"
+  - "crates/ukma-contract-check/src/main.rs (expected_counts: gateway 12)"
+  - "crates/ukma-integration/tests/gateway_profiles.rs (new: 11-test G-202 suite)"
+  - "generated: wire.schema.json, operations.rs, tool-manifest.json, 195 tool input schemas, TS/Go SDKs"
+  - "docs/phase12-ecosystem-completeness/plan.yaml (S12-S02 done; S12-S03 ready)"
+  - "docs/phase12-ecosystem-completeness/STATUS.md (S12-S02 done)"
+tests:
+  - "cargo fmt --all -- --check: exit 0"
+  - "cargo clippy --workspace --all-targets -- -D warnings: exit 0"
+  - "cargo test -p memory-domain: 214 lib tests + all suites passed (architecture guard: mod.rs 2197 <= 2205)"
+  - "cargo test -p ukma-integration --test gateway_profiles (G-202): 11 passed / 0 failed"
+  - "cargo test --workspace (G-200 regression): 1,990 passed / 0 failed"
+  - "cargo run -p ukma-contract-check: 14,712 checks / 0 failed (baseline 14,361/0 pre-S02; +351 = 10 schemas + 25 fixtures + 5 MCP tool schemas for the 5 ops)"
+license: none
+gate:
+  id: G-202
+  command: "cargo fmt --all -- --check; cargo clippy --workspace --all-targets -- -D warnings; cargo test -p ukma-integration --test gateway_profiles; cargo test --workspace; cargo run -p ukma-contract-check"
+  result: pass
+  evidence: ../evidence/s02/
+notes: >
+  Five-class coverage of the 11-test suite: positive (register upstreams
+  -> upsert -> re-upsert replaces -> get -> list -> delete -> get
+  NOT_FOUND; overview echoes the caller's scopes and names every
+  deployment gap), error (invalid schema via a missing required field,
+  malformed identifier INVALID_ARGUMENT, cyclic fallback chain
+  INVALID_ARGUMENT, ghost upstream INVALID_ARGUMENT naming the ghost, zero
+  budget INVALID_ARGUMENT), authorization (missing scope FORBIDDEN),
+  idempotency (same key + same payload replays; same key + different
+  payload IDEMPOTENCY_CONFLICT; delete-again is a no-op), cross-tenant
+  (a different tenant's get is NOT_FOUND). The budget executor is covered
+  by the unit suite: an over-budget request is hard-refused with
+  BUDGET_EXCEEDED and a missing profile fails closed with
+  GATEWAY_UNAVAILABLE naming the absence (INV-06). Runtime validation
+  quirk (carried from S01): extra top-level properties are ignored by
+  serde at runtime; the runtime INVALID_SCHEMA trigger is a missing
+  required field.
+</file_text>

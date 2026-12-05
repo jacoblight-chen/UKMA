@@ -192,7 +192,12 @@ export type OperationId =
   | 'gateway.upstream_update' |
   | 'gateway.upstream_delete' |
   | 'gateway.upstream_test' |
-  | 'gateway.upstream_import_vlm';
+  | 'gateway.upstream_import_vlm' |
+  | 'gateway.profile_upsert' |
+  | 'gateway.profile_list' |
+  | 'gateway.profile_get' |
+  | 'gateway.profile_delete' |
+  | 'gateway.overview';
 
 export interface OperationSpec {
   readonly id: OperationId;
@@ -393,4 +398,9 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'gateway.upstream_delete', uri: 'ukma.gateway.upstream_delete.v1', mcp: 'ukma_gateway_upstream_delete_v1', scopes: ['gateway:write'], idempotency: 'required' },
   { id: 'gateway.upstream_test', uri: 'ukma.gateway.upstream_test.v1', mcp: 'ukma_gateway_upstream_test_v1', scopes: ['gateway:read'], idempotency: 'not_required' },
   { id: 'gateway.upstream_import_vlm', uri: 'ukma.gateway.upstream_import_vlm.v1', mcp: 'ukma_gateway_upstream_import_vlm_v1', scopes: ['gateway:write'], idempotency: 'required' },
+  { id: 'gateway.profile_upsert', uri: 'ukma.gateway.profile_upsert.v1', mcp: 'ukma_gateway_profile_upsert_v1', scopes: ['gateway:write'], idempotency: 'required' },
+  { id: 'gateway.profile_list', uri: 'ukma.gateway.profile_list.v1', mcp: 'ukma_gateway_profile_list_v1', scopes: ['gateway:read'], idempotency: 'not_required' },
+  { id: 'gateway.profile_get', uri: 'ukma.gateway.profile_get.v1', mcp: 'ukma_gateway_profile_get_v1', scopes: ['gateway:read'], idempotency: 'not_required' },
+  { id: 'gateway.profile_delete', uri: 'ukma.gateway.profile_delete.v1', mcp: 'ukma_gateway_profile_delete_v1', scopes: ['gateway:write'], idempotency: 'required' },
+  { id: 'gateway.overview', uri: 'ukma.gateway.overview.v1', mcp: 'ukma_gateway_overview_v1', scopes: ['gateway:read'], idempotency: 'not_required' },
 ];

@@ -7258,6 +7258,42 @@
       ],
       "type": "object"
     },
+    "OverviewRequest": {
+      "description": "`gateway.overview` request (ADR-102): the read-only merge of the OpenViking access / guides / overview semantics.",
+      "type": "object"
+    },
+    "OverviewResult": {
+      "description": "`gateway.overview` response (ADR-102): the caller's permissions, the deployment warnings (fail-closed naming, INV-06) and the per-upstream usage summary.",
+      "properties": {
+        "caller_permissions": {
+          "description": "The caller's scopes.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "deployment_warnings": {
+          "description": "The deployment warnings; each names what is missing (fail-closed, INV-06): no upstream, no profile, the encryption backend off.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "usage": {
+          "description": "The per-upstream usage summary (honest zeros until the S04 data plane feeds it).",
+          "items": {
+            "$ref": "#/$defs/UpstreamUsage"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "caller_permissions",
+        "deployment_warnings",
+        "usage"
+      ],
+      "type": "object"
+    },
     "PageIn": {
       "description": "`memory.page_in` (MAPI-15).",
       "properties": {
@@ -9249,6 +9285,210 @@
         "run_count",
         "state",
         "success_rate"
+      ],
+      "type": "object"
+    },
+    "ProfileDelete": {
+      "description": "`gateway.profile_delete` request (ADR-102).",
+      "properties": {
+        "identifier": {
+          "description": "The profile to delete.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "identifier"
+      ],
+      "type": "object"
+    },
+    "ProfileDeleteReceipt": {
+      "description": "`gateway.profile_delete` response (ADR-102).",
+      "properties": {
+        "deleted": {
+          "description": "Whether this call deleted it or was an idempotent no-op (already deleted).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "deleted"
+      ],
+      "type": "object"
+    },
+    "ProfileGet": {
+      "description": "`gateway.profile_get` request (ADR-102).",
+      "properties": {
+        "identifier": {
+          "description": "The profile to fetch.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "identifier"
+      ],
+      "type": "object"
+    },
+    "ProfileGetResult": {
+      "description": "`gateway.profile_get` response (ADR-102).",
+      "properties": {
+        "profile": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/ProfileView"
+            }
+          ],
+          "description": "The profile."
+        }
+      },
+      "required": [
+        "profile"
+      ],
+      "type": "object"
+    },
+    "ProfileList": {
+      "description": "`gateway.profile_list` request (ADR-102).",
+      "type": "object"
+    },
+    "ProfileListResult": {
+      "description": "`gateway.profile_list` response (ADR-102).",
+      "properties": {
+        "profiles": {
+          "description": "The profiles, sorted by identifier.",
+          "items": {
+            "$ref": "#/$defs/ProfileView"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "profiles"
+      ],
+      "type": "object"
+    },
+    "ProfileUpsert": {
+      "description": "`gateway.profile_upsert` request (ADR-102). A context profile is a named routing policy: the capability tags select the upstream, the fallback chain orders its successors, the token budget is a per-request hard cap (never auto-escalated, never silently downgraded) and the timeout bounds each hop.",
+      "properties": {
+        "capability_tags": {
+          "description": "The capability tags this profile serves (e.g. `chat`, `vlm`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "fallback_chain": {
+          "description": "The ordered fallback upstreams (must be registered; the primary may not appear here; no duplicates - the chain must be cycle-free).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "identifier": {
+          "description": "Stable identifier, unique within (tenant, project).",
+          "type": "string"
+        },
+        "primary_upstream": {
+          "description": "The selected upstream's identifier (must be registered).",
+          "type": "string"
+        },
+        "timeout_seconds": {
+          "description": "The per-hop timeout in seconds (must be > 0).",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "token_budget": {
+          "description": "The per-request token budget (a hard cap; must be > 0).",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "capability_tags",
+        "fallback_chain",
+        "identifier",
+        "primary_upstream",
+        "timeout_seconds",
+        "token_budget"
+      ],
+      "type": "object"
+    },
+    "ProfileUpsertReceipt": {
+      "description": "`gateway.profile_upsert` response (ADR-102).",
+      "properties": {
+        "created": {
+          "description": "Whether the call created it or was an idempotent no-op.",
+          "type": "boolean"
+        },
+        "profile": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/ProfileView"
+            }
+          ],
+          "description": "The profile."
+        }
+      },
+      "required": [
+        "created",
+        "profile"
+      ],
+      "type": "object"
+    },
+    "ProfileView": {
+      "description": "The wire view of a context profile (ADR-102).",
+      "properties": {
+        "capability_tags": {
+          "description": "The capability tags this profile serves.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "created_at": {
+          "description": "When the profile was created (RFC3339).",
+          "type": "string"
+        },
+        "fallback_chain": {
+          "description": "The ordered fallback upstreams.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "identifier": {
+          "description": "The stable identifier.",
+          "type": "string"
+        },
+        "primary_upstream": {
+          "description": "The selected upstream's identifier.",
+          "type": "string"
+        },
+        "timeout_seconds": {
+          "description": "The per-hop timeout in seconds.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "token_budget": {
+          "description": "The per-request token budget (hard cap).",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "updated_at": {
+          "description": "When the profile was last updated (RFC3339).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "capability_tags",
+        "created_at",
+        "fallback_chain",
+        "identifier",
+        "primary_upstream",
+        "timeout_seconds",
+        "token_budget",
+        "updated_at"
       ],
       "type": "object"
     },
@@ -12297,6 +12537,54 @@
       ],
       "type": "object"
     },
+    "UpstreamUsage": {
+      "description": "The per-upstream usage summary of `gateway.overview` (ADR-102): the S04 data plane feeds it; until then the counters are honest zeros.",
+      "properties": {
+        "failures": {
+          "description": "The failed request count (unreachable / budget / timeout).",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "p50_ms": {
+          "description": "The 50th percentile latency in milliseconds.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "p95_ms": {
+          "description": "The 95th percentile latency in milliseconds.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "p99_ms": {
+          "description": "The 99th percentile latency in milliseconds.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "requests": {
+          "description": "The routed request count.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "upstream": {
+          "description": "The upstream's identifier.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "failures",
+        "p50_ms",
+        "p95_ms",
+        "p99_ms",
+        "requests",
+        "upstream"
+      ],
+      "type": "object"
+    },
     "UpstreamView": {
       "description": "The wire view of an upstream (ADR-101): the API key is never rendered, only whether one is set (log hygiene, INV-18).",
       "properties": {
@@ -12933,6 +13221,26 @@
     "document.watch_list": {
       "request": "DocumentWatchList",
       "response": "DocumentWatchListResult"
+    },
+    "gateway.overview": {
+      "request": "OverviewRequest",
+      "response": "OverviewResult"
+    },
+    "gateway.profile_delete": {
+      "request": "ProfileDelete",
+      "response": "ProfileDeleteReceipt"
+    },
+    "gateway.profile_get": {
+      "request": "ProfileGet",
+      "response": "ProfileGetResult"
+    },
+    "gateway.profile_list": {
+      "request": "ProfileList",
+      "response": "ProfileListResult"
+    },
+    "gateway.profile_upsert": {
+      "request": "ProfileUpsert",
+      "response": "ProfileUpsertReceipt"
     },
     "gateway.upstream_create": {
       "request": "UpstreamCreate",

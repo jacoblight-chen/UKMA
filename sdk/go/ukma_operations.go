@@ -213,7 +213,12 @@ var OPERATIONS = []OperationSpec{
 	{ID: "gateway.upstream_update", URI: "ukma.gateway.upstream_update.v1", MCP: "ukma_gateway_upstream_update_v1", Scopes: []string{"gateway:write"}, Idempotency: "required"},,
 	{ID: "gateway.upstream_delete", URI: "ukma.gateway.upstream_delete.v1", MCP: "ukma_gateway_upstream_delete_v1", Scopes: []string{"gateway:write"}, Idempotency: "required"},,
 	{ID: "gateway.upstream_test", URI: "ukma.gateway.upstream_test.v1", MCP: "ukma_gateway_upstream_test_v1", Scopes: []string{"gateway:read"}, Idempotency: "not_required"},,
-	{ID: "gateway.upstream_import_vlm", URI: "ukma.gateway.upstream_import_vlm.v1", MCP: "ukma_gateway_upstream_import_vlm_v1", Scopes: []string{"gateway:write"}, Idempotency: "required"},
+	{ID: "gateway.upstream_import_vlm", URI: "ukma.gateway.upstream_import_vlm.v1", MCP: "ukma_gateway_upstream_import_vlm_v1", Scopes: []string{"gateway:write"}, Idempotency: "required"},,
+	{ID: "gateway.profile_upsert", URI: "ukma.gateway.profile_upsert.v1", MCP: "ukma_gateway_profile_upsert_v1", Scopes: []string{"gateway:write"}, Idempotency: "required"},,
+	{ID: "gateway.profile_list", URI: "ukma.gateway.profile_list.v1", MCP: "ukma_gateway_profile_list_v1", Scopes: []string{"gateway:read"}, Idempotency: "not_required"},,
+	{ID: "gateway.profile_get", URI: "ukma.gateway.profile_get.v1", MCP: "ukma_gateway_profile_get_v1", Scopes: []string{"gateway:read"}, Idempotency: "not_required"},,
+	{ID: "gateway.profile_delete", URI: "ukma.gateway.profile_delete.v1", MCP: "ukma_gateway_profile_delete_v1", Scopes: []string{"gateway:write"}, Idempotency: "required"},,
+	{ID: "gateway.overview", URI: "ukma.gateway.overview.v1", MCP: "ukma_gateway_overview_v1", Scopes: []string{"gateway:read"}, Idempotency: "not_required"},
 }
 
 // SpecFor looks up the spec of an operation id (nil when the id is not registered).
@@ -612,3 +617,13 @@ type GatewayUpstreamTestRequest struct{ Payload json.RawMessage }
 type GatewayUpstreamTestResponse struct{ Payload json.RawMessage }
 type GatewayUpstreamImportVlmRequest struct{ Payload json.RawMessage }
 type GatewayUpstreamImportVlmResponse struct{ Payload json.RawMessage }
+type GatewayProfileUpsertRequest struct{ Payload json.RawMessage }
+type GatewayProfileUpsertResponse struct{ Payload json.RawMessage }
+type GatewayProfileListRequest struct{ Payload json.RawMessage }
+type GatewayProfileListResponse struct{ Payload json.RawMessage }
+type GatewayProfileGetRequest struct{ Payload json.RawMessage }
+type GatewayProfileGetResponse struct{ Payload json.RawMessage }
+type GatewayProfileDeleteRequest struct{ Payload json.RawMessage }
+type GatewayProfileDeleteResponse struct{ Payload json.RawMessage }
+type GatewayOverviewRequest struct{ Payload json.RawMessage }
+type GatewayOverviewResponse struct{ Payload json.RawMessage }

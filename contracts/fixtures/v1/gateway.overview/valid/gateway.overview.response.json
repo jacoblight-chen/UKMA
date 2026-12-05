@@ -1,0 +1,18 @@
+{
+  "api_version": "1",
+  "request_id": "req-1",
+  "trace_id": "trace-1",
+  "status": "ok",
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current",
+  "data": {
+    "caller_permissions": [
+      "gateway:read"
+    ],
+    "deployment_warnings": [
+      "at-rest encryption is not configured (UKMA_ENCRYPTION_KEY)"
+    ],
+    "usage": []
+  }
+}

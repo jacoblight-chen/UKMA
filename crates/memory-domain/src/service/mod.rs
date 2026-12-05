@@ -50,7 +50,7 @@ pub(crate) use crate::reconsolidation::{MemoryRecord, Window};
 pub(crate) use crate::scope::{self, ParentAuthority};
 pub(crate) use crate::search::{self, SearchDocument};
 pub(crate) use crate::time::{self, format_rfc3339};
-use gateway::GatewayUpstream;
+use gateway::{GatewayProfile, GatewayUpstream, UpstreamUsageState};
 
 /// An LLM narrative author for `memory.compile_context` (ADR-065 / ADR-090).
 /// The domain never calls a model itself (ADR-065). The port authors the
@@ -474,6 +474,12 @@ struct ServiceState {
     /// Gateway upstream registry (Phase 12 S01, ADR-101), keyed by
     /// `tenant|project|identifier`. The API key is sealed at rest (INV-18).
     gateway_upstreams: BTreeMap<String, GatewayUpstream>,
+    /// Gateway context profiles (Phase 12 S02, ADR-102), keyed by
+    /// `tenant|project|identifier`.
+    gateway_profiles: BTreeMap<String, GatewayProfile>,
+    /// Per-upstream usage (Phase 12 S02, ADR-102), keyed by
+    /// `tenant|project|upstream`; fed by the S04 data plane.
+    upstream_usage: BTreeMap<String, UpstreamUsageState>,
 }
 
 /// A writable `ukma://` namespace resource (ADR-080).

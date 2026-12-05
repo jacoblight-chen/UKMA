@@ -24,9 +24,12 @@
 
 use super::*;
 use crate::domain::{
-    UpstreamCreate, UpstreamCreateReceipt, UpstreamDelete, UpstreamDeleteReceipt, UpstreamGet,
-    UpstreamImportVlm, UpstreamList, UpstreamListResult, UpstreamTest, UpstreamTestOutcome,
-    UpstreamTestResult, UpstreamUpdate, UpstreamUpdateReceipt, UpstreamView,
+    BudgetDecision, OverviewRequest, OverviewResult, ProfileDelete, ProfileDeleteReceipt,
+    ProfileGet, ProfileGetResult, ProfileList, ProfileListResult, ProfileUpsert,
+    ProfileUpsertReceipt, ProfileView, UpstreamCreate, UpstreamCreateReceipt, UpstreamDelete,
+    UpstreamDeleteReceipt, UpstreamGet, UpstreamImportVlm, UpstreamList, UpstreamListResult,
+    UpstreamTest, UpstreamTestOutcome, UpstreamTestResult, UpstreamUpdate, UpstreamUpdateReceipt,
+    UpstreamUsage, UpstreamView,
 };
 
 /// At-rest sealing for gateway secrets (Phase 12 S01, ADR-101, INV-18).
@@ -118,6 +121,49 @@ pub(crate) struct GatewayUpstream {
     updated_at: String,
     /// The most recent probe, if one ran.
     last_test: Option<UpstreamTestResult>,
+}
+
+/// A registered context profile (Phase 12 S02, ADR-102): the named
+/// routing policy. The capability tags select it, `primary_upstream` is
+/// the selected upstream, `fallback_chain` orders the successors
+/// (cycle-free), `token_budget` is the per-request hard cap and
+/// `timeout_seconds` bounds each hop.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct GatewayProfile {
+    /// The stable identifier.
+    identifier: String,
+    /// The capability tags this profile serves.
+    capability_tags: Vec<String>,
+    /// The selected upstream's identifier.
+    primary_upstream: String,
+    /// The ordered fallback upstreams (cycle-free).
+    fallback_chain: Vec<String>,
+    /// The per-request token budget (hard cap).
+    token_budget: u64,
+    /// The per-hop timeout in seconds.
+    timeout_seconds: u64,
+    /// The owning tenant.
+    tenant_id: String,
+    /// The owning project.
+    project_id: String,
+    /// When the profile was created (RFC3339).
+    created_at: String,
+    /// When the profile was last updated (RFC3339).
+    updated_at: String,
+}
+
+/// The usage state of one upstream (Phase 12 S02, ADR-102): the S04
+/// data plane feeds it via [`MemoryService::record_upstream_usage`];
+/// until then the counters are honest zeros. `latencies_ms` keeps the
+/// observed hop latencies so the overview can report p50/p95/p99.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct UpstreamUsageState {
+    /// The routed request count.
+    requests: u64,
+    /// The failed request count (unreachable / budget / timeout).
+    failures: u64,
+    /// The observed hop latencies in milliseconds.
+    latencies_ms: Vec<u64>,
 }
 
 /// The S11-S01 model-port environment (the `import-vlm` source, ADR-101).
@@ -272,6 +318,110 @@ fn vlm_configuration() -> Result<(String, Option<String>, Option<String>)> {
         .ok()
         .filter(|model| !model.trim().is_empty());
     Ok((base_url, api_key, model))
+}
+
+/// The storage key of a profile: `tenant|project|identifier`.
+fn profile_key(ctx: &RequestContext, identifier: &str) -> String {
+    format!(
+        "{}|{}|{}",
+        ctx.scope.tenant_id, ctx.scope.project_id, identifier
+    )
+}
+
+/// Validate a context profile (ADR-102): the budget and the timeout must
+/// be > 0; the fallback chain must be cycle-free (no duplicates, and the
+/// primary may not appear in it); every referenced upstream must exist
+/// (a profile that routes to a ghost is INVALID_ARGUMENT naming it).
+fn validate_profile(
+    ctx: &RequestContext,
+    state: &ServiceState,
+    capability_tags: &[String],
+    primary_upstream: &str,
+    fallback_chain: &[String],
+    token_budget: u64,
+    timeout_seconds: u64,
+) -> Result<()> {
+    if token_budget == 0 {
+        return Err(MemoryError::InvalidArgument {
+            field: "token_budget".to_string(),
+            reason: "the token_budget must be greater than 0".to_string(),
+        });
+    }
+    if timeout_seconds == 0 {
+        return Err(MemoryError::InvalidArgument {
+            field: "timeout_seconds".to_string(),
+            reason: "the timeout_seconds must be greater than 0".to_string(),
+        });
+    }
+    if capability_tags.is_empty() {
+        return Err(MemoryError::InvalidArgument {
+            field: "capability_tags".to_string(),
+            reason: "a profile serves at least one capability tag".to_string(),
+        });
+    }
+    if fallback_chain.iter().any(|entry| entry == primary_upstream) {
+        return Err(MemoryError::InvalidArgument {
+            field: "fallback_chain".to_string(),
+            reason:
+                "the fallback chain must be cycle-free: the primary upstream may not appear in it"
+                    .to_string(),
+        });
+    }
+    if fallback_chain.len()
+        != fallback_chain
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+    {
+        return Err(MemoryError::InvalidArgument {
+            field: "fallback_chain".to_string(),
+            reason: "the fallback chain must be cycle-free: it contains a duplicate upstream"
+                .to_string(),
+        });
+    }
+    for upstream in
+        std::iter::once(primary_upstream).chain(fallback_chain.iter().map(String::as_str))
+    {
+        let key = format!(
+            "{}|{}|{}",
+            ctx.scope.tenant_id, ctx.scope.project_id, upstream
+        );
+        if !state.gateway_upstreams.contains_key(&key) {
+            return Err(MemoryError::InvalidArgument {
+                field: "primary_upstream".to_string(),
+                reason: format!(
+                    "the upstream `{upstream}` is not registered; register it before a profile may route to it"
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Render the wire view of a stored profile (ADR-102).
+fn profile_view_of(profile: &GatewayProfile) -> ProfileView {
+    ProfileView {
+        identifier: profile.identifier.clone(),
+        capability_tags: profile.capability_tags.clone(),
+        primary_upstream: profile.primary_upstream.clone(),
+        fallback_chain: profile.fallback_chain.clone(),
+        token_budget: profile.token_budget,
+        timeout_seconds: profile.timeout_seconds,
+        created_at: profile.created_at.clone(),
+        updated_at: profile.updated_at.clone(),
+    }
+}
+
+/// The percentile of a latency sample (ADR-102): nearest-rank on the
+/// ascending-sorted samples; 0 when there is no sample (honest zero).
+fn percentile(samples: &[u64], fraction: f64) -> u64 {
+    if samples.is_empty() {
+        return 0;
+    }
+    let mut sorted = samples.to_vec();
+    sorted.sort_unstable();
+    let rank = (fraction * sorted.len() as f64).ceil() as usize;
+    sorted[rank.saturating_sub(1)]
 }
 
 impl MemoryService {
@@ -603,6 +753,320 @@ impl MemoryService {
         };
         self.upstream_create(ctx, &configuration)
     }
+
+    /// `gateway.profile_upsert`: register (or idempotently re-register)
+    /// the named context profile (ADR-102). The validation is
+    /// fail-closed: budget/timeout > 0, the fallback chain is cycle-free
+    /// and every referenced upstream is registered (INVALID_ARGUMENT
+    /// naming the ghost). An identical re-upsert is a no-op
+    /// (`created: false`); a different configuration on an existing
+    /// identifier replaces it (an upsert, not a conflict).
+    pub fn profile_upsert(
+        &self,
+        ctx: &RequestContext,
+        request: &ProfileUpsert,
+    ) -> Result<ProfileUpsertReceipt> {
+        self.authorizer.require_scope(ctx, SCOPE_GATEWAY_WRITE)?;
+        validate_identifier(&request.identifier)?;
+        let fingerprint = request_fingerprint(
+            "gateway.profile_upsert",
+            &format!(
+                "{:?}|{:?}|{:?}|{:?}|{:?}",
+                request.identifier,
+                request.capability_tags,
+                request.primary_upstream,
+                request.fallback_chain,
+                request.token_budget
+            ),
+        );
+        let mut state = self.lock();
+        // Idempotency: same key + different fingerprint is a conflict;
+        // the same fingerprint replays the stored receipt.
+        if let Some(key) = &ctx.idempotency_key {
+            if let Some(previous) = state.idempotency.get(key) {
+                if previous.fingerprint != fingerprint {
+                    return Err(MemoryError::IdempotencyConflict { key: key.clone() });
+                }
+                let stored = state
+                    .gateway_profiles
+                    .get(&previous.resource_id)
+                    .ok_or_else(|| MemoryError::NotFound {
+                        resource: previous.resource_id.clone(),
+                    })?;
+                return Ok(ProfileUpsertReceipt {
+                    profile: profile_view_of(stored),
+                    created: false,
+                });
+            }
+        }
+        validate_profile(
+            ctx,
+            &state,
+            &request.capability_tags,
+            &request.primary_upstream,
+            &request.fallback_chain,
+            request.token_budget,
+            request.timeout_seconds,
+        )?;
+        let key = profile_key(ctx, &request.identifier);
+        let now = format_rfc3339(self.now());
+        let existing = state.gateway_profiles.get(&key).cloned();
+        let created = existing.is_none();
+        let profile = match existing {
+            Some(mut existing) => {
+                existing.capability_tags = request.capability_tags.clone();
+                existing.primary_upstream = request.primary_upstream.clone();
+                existing.fallback_chain = request.fallback_chain.clone();
+                existing.token_budget = request.token_budget;
+                existing.timeout_seconds = request.timeout_seconds;
+                existing.updated_at = now;
+                existing
+            }
+            None => GatewayProfile {
+                identifier: request.identifier.clone(),
+                capability_tags: request.capability_tags.clone(),
+                primary_upstream: request.primary_upstream.clone(),
+                fallback_chain: request.fallback_chain.clone(),
+                token_budget: request.token_budget,
+                timeout_seconds: request.timeout_seconds,
+                tenant_id: ctx.scope.tenant_id.clone(),
+                project_id: ctx.scope.project_id.clone(),
+                created_at: now.clone(),
+                updated_at: now,
+            },
+        };
+        if let Some(idem_key) = &ctx.idempotency_key {
+            state.idempotency.insert(
+                idem_key.clone(),
+                IdempotentOutcome {
+                    fingerprint,
+                    resource_id: key.clone(),
+                    etag: idem_key.clone(),
+                },
+            );
+        }
+        state.gateway_profiles.insert(key, profile.clone());
+        Ok(ProfileUpsertReceipt {
+            profile: profile_view_of(&profile),
+            created,
+        })
+    }
+
+    /// `gateway.profile_list`: the profiles of (tenant, project), sorted
+    /// by identifier (ADR-102).
+    pub fn profile_list(
+        &self,
+        ctx: &RequestContext,
+        _request: &ProfileList,
+    ) -> Result<ProfileListResult> {
+        self.authorizer.require_scope(ctx, SCOPE_GATEWAY_READ)?;
+        let state = self.lock();
+        let prefix = format!("{}|{}|", ctx.scope.tenant_id, ctx.scope.project_id);
+        let profiles: Vec<ProfileView> = state
+            .gateway_profiles
+            .iter()
+            .filter(|(key, _)| key.starts_with(&prefix))
+            .map(|(_, profile)| profile_view_of(profile))
+            .collect();
+        Ok(ProfileListResult { profiles })
+    }
+
+    /// `gateway.profile_get`: one profile (ADR-102). A missing
+    /// identifier is NOT_FOUND (cross-tenant included: no existence
+    /// leakage, INV-12).
+    pub fn profile_get(
+        &self,
+        ctx: &RequestContext,
+        request: &ProfileGet,
+    ) -> Result<ProfileGetResult> {
+        self.authorizer.require_scope(ctx, SCOPE_GATEWAY_READ)?;
+        validate_identifier(&request.identifier)?;
+        let state = self.lock();
+        let key = profile_key(ctx, &request.identifier);
+        let profile = state
+            .gateway_profiles
+            .get(&key)
+            .ok_or_else(|| MemoryError::NotFound {
+                resource: request.identifier.clone(),
+            })?;
+        Ok(ProfileGetResult {
+            profile: profile_view_of(profile),
+        })
+    }
+
+    /// `gateway.profile_delete`: remove the profile. Deleting a missing
+    /// identifier is an idempotent no-op (`deleted: false`).
+    pub fn profile_delete(
+        &self,
+        ctx: &RequestContext,
+        request: &ProfileDelete,
+    ) -> Result<ProfileDeleteReceipt> {
+        self.authorizer.require_scope(ctx, SCOPE_GATEWAY_WRITE)?;
+        validate_identifier(&request.identifier)?;
+        let fingerprint = request_fingerprint("gateway.profile_delete", &request.identifier);
+        let mut state = self.lock();
+        if let Some(key) = &ctx.idempotency_key {
+            if let Some(previous) = state.idempotency.get(key) {
+                if previous.fingerprint != fingerprint {
+                    return Err(MemoryError::IdempotencyConflict { key: key.clone() });
+                }
+                // A same-key replay of a delete is an idempotent no-op.
+                return Ok(ProfileDeleteReceipt { deleted: false });
+            }
+        }
+        let key = profile_key(ctx, &request.identifier);
+        let existed = state.gateway_profiles.remove(&key).is_some();
+        if let Some(idem_key) = &ctx.idempotency_key {
+            state.idempotency.insert(
+                idem_key.clone(),
+                IdempotentOutcome {
+                    fingerprint,
+                    resource_id: key,
+                    etag: idem_key.clone(),
+                },
+            );
+        }
+        Ok(ProfileDeleteReceipt { deleted: existed })
+    }
+
+    /// `gateway.overview`: the read-only merge of the OpenViking
+    /// access / guides / overview semantics (ADR-102): the caller's
+    /// permissions, the deployment warnings (fail-closed naming,
+    /// INV-06) and the per-upstream usage summary (honest zeros until
+    /// the S04 data plane feeds it).
+    pub fn overview(
+        &self,
+        ctx: &RequestContext,
+        _request: &OverviewRequest,
+    ) -> Result<OverviewResult> {
+        self.authorizer.require_scope(ctx, SCOPE_GATEWAY_READ)?;
+        let state = self.lock();
+        let prefix = format!("{}|{}|", ctx.scope.tenant_id, ctx.scope.project_id);
+        let upstream_ids: Vec<String> = state
+            .gateway_upstreams
+            .iter()
+            .filter(|(key, _)| key.starts_with(&prefix))
+            .map(|(key, _)| key.rsplit('|').next().unwrap_or_default().to_string())
+            .collect();
+        let mut warnings: Vec<String> = Vec::new();
+        if upstream_ids.is_empty() {
+            warnings.push(
+                "no gateway upstream is registered; requests would fail closed with GATEWAY_UNAVAILABLE"
+                    .to_string(),
+            );
+        }
+        if self.encryption.is_none() {
+            warnings.push(
+                "at-rest encryption is not configured (UKMA_ENCRYPTION_KEY); upstream API keys cannot be stored"
+                    .to_string(),
+            );
+        }
+        let profile_count = state
+            .gateway_profiles
+            .iter()
+            .filter(|(key, _)| key.starts_with(&prefix))
+            .count();
+        if profile_count == 0 {
+            warnings.push(
+                "no context profile is configured; the proxy plane falls back to the default upstream, or fails closed with GATEWAY_UNAVAILABLE naming the absence"
+                    .to_string(),
+            );
+        }
+        let usage: Vec<UpstreamUsage> = upstream_ids
+            .into_iter()
+            .map(|identifier| {
+                let key = format!("{prefix}{identifier}");
+                let state = state.upstream_usage.get(&key);
+                let (requests, failures, latencies) = match state {
+                    Some(usage) => (
+                        usage.requests,
+                        usage.failures,
+                        usage.latencies_ms.as_slice(),
+                    ),
+                    None => (0, 0, &[] as &[u64]),
+                };
+                UpstreamUsage {
+                    upstream: identifier,
+                    requests,
+                    failures,
+                    p50_ms: percentile(latencies, 0.50),
+                    p95_ms: percentile(latencies, 0.95),
+                    p99_ms: percentile(latencies, 0.99),
+                }
+            })
+            .collect();
+        Ok(OverviewResult {
+            caller_permissions: ctx.scopes.clone(),
+            deployment_warnings: warnings,
+            usage,
+        })
+    }
+
+    /// Record one routed request against an upstream (ADR-102, called by
+    /// the S04 data plane). `latency_ms` is the observed hop latency;
+    /// `failed` marks the failure classes (unreachable / budget /
+    /// timeout).
+    pub fn record_upstream_usage(
+        &self,
+        ctx: &RequestContext,
+        upstream: &str,
+        failed: bool,
+        latency_ms: u64,
+    ) -> Result<()> {
+        self.authorizer.require_scope(ctx, SCOPE_GATEWAY_WRITE)?;
+        let mut state = self.lock();
+        let key = format!(
+            "{}|{}|{}",
+            ctx.scope.tenant_id, ctx.scope.project_id, upstream
+        );
+        let entry = state
+            .upstream_usage
+            .entry(key)
+            .or_insert(UpstreamUsageState {
+                requests: 0,
+                failures: 0,
+                latencies_ms: Vec::new(),
+            });
+        entry.requests += 1;
+        if failed {
+            entry.failures += 1;
+        }
+        entry.latencies_ms.push(latency_ms);
+        Ok(())
+    }
+
+    /// The budget/timeout policy executor (ADR-102, T3): the S04 data
+    /// plane checks a request against the profile before routing.
+    /// `BUDGET_EXCEEDED` hard-refuses - never auto-escalated, never
+    /// silently downgraded. A missing profile is `GATEWAY_UNAVAILABLE`
+    /// naming the absence (INV-06): the proxy plane must not guess a
+    /// policy.
+    pub fn check_budget(
+        &self,
+        ctx: &RequestContext,
+        profile: &str,
+        requested_tokens: u64,
+    ) -> Result<BudgetDecision> {
+        self.authorizer.require_scope(ctx, SCOPE_GATEWAY_READ)?;
+        let state = self.lock();
+        let key = profile_key(ctx, profile);
+        let stored = state.gateway_profiles.get(&key).ok_or_else(|| {
+            MemoryError::GatewayUnavailable {
+                detail: format!(
+                    "the context profile `{profile}` is not configured; the request is hard-refused rather than routed without a budget"
+                ),
+            }
+        })?;
+        if requested_tokens > stored.token_budget {
+            return Err(MemoryError::BudgetExceeded {
+                detail: format!(
+                    "the request of {requested_tokens} tokens exceeds the budget of {} tokens of profile `{profile}`; hard-refused (never auto-escalated, never silently downgraded)",
+                    stored.token_budget
+                ),
+            });
+        }
+        Ok(BudgetDecision::Allow)
+    }
 }
 
 #[cfg(test)]
@@ -726,5 +1190,309 @@ mod tests {
             )
             .expect("deletes");
         assert!(!receipt.deleted);
+    }
+
+    #[test]
+    fn a_profile_lifecycle_is_positive() {
+        let service = service();
+        let context = ctx("t", "p", &[SCOPE_GATEWAY_WRITE, SCOPE_GATEWAY_READ]);
+        service
+            .upstream_create(
+                &context,
+                &UpstreamCreate {
+                    identifier: "up-1".into(),
+                    base_url: "https://up.example".into(),
+                    api_key: None,
+                    model_aliases: vec![],
+                    capability_tags: vec!["chat".into()],
+                },
+            )
+            .expect("creates");
+        let upsert = service
+            .profile_upsert(
+                &context,
+                &ProfileUpsert {
+                    identifier: "prof-1".into(),
+                    capability_tags: vec!["chat".into()],
+                    primary_upstream: "up-1".into(),
+                    fallback_chain: vec![],
+                    token_budget: 8_000,
+                    timeout_seconds: 30,
+                },
+            )
+            .expect("upserts");
+        assert!(upsert.created);
+        let fetched = service
+            .profile_get(
+                &context,
+                &ProfileGet {
+                    identifier: "prof-1".into(),
+                },
+            )
+            .expect("gets");
+        assert_eq!(fetched.profile.token_budget, 8_000);
+        let listed = service
+            .profile_list(&context, &ProfileList {})
+            .expect("lists");
+        assert_eq!(listed.profiles.len(), 1);
+        let deleted = service
+            .profile_delete(
+                &context,
+                &ProfileDelete {
+                    identifier: "prof-1".into(),
+                },
+            )
+            .expect("deletes");
+        assert!(deleted.deleted);
+    }
+
+    #[test]
+    fn a_cyclic_fallback_chain_is_rejected() {
+        let service = service();
+        let context = ctx("t", "p", &[SCOPE_GATEWAY_WRITE]);
+        for upstream in ["up-1", "up-2"] {
+            service
+                .upstream_create(
+                    &context,
+                    &UpstreamCreate {
+                        identifier: upstream.into(),
+                        base_url: "https://up.example".into(),
+                        api_key: None,
+                        model_aliases: vec![],
+                        capability_tags: vec![],
+                    },
+                )
+                .expect("creates");
+        }
+        // The primary appears in the chain: a cycle.
+        let error = service
+            .profile_upsert(
+                &context,
+                &ProfileUpsert {
+                    identifier: "prof-1".into(),
+                    capability_tags: vec!["chat".into()],
+                    primary_upstream: "up-1".into(),
+                    fallback_chain: vec!["up-2".into(), "up-1".into()],
+                    token_budget: 1,
+                    timeout_seconds: 1,
+                },
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), "INVALID_ARGUMENT");
+        // A duplicate in the chain: also a cycle.
+        let error = service
+            .profile_upsert(
+                &context,
+                &ProfileUpsert {
+                    identifier: "prof-1".into(),
+                    capability_tags: vec!["chat".into()],
+                    primary_upstream: "up-2".into(),
+                    fallback_chain: vec!["up-1".into(), "up-1".into()],
+                    token_budget: 1,
+                    timeout_seconds: 1,
+                },
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), "INVALID_ARGUMENT");
+    }
+
+    #[test]
+    fn a_zero_budget_or_timeout_is_rejected() {
+        let service = service();
+        let context = ctx("t", "p", &[SCOPE_GATEWAY_WRITE]);
+        service
+            .upstream_create(
+                &context,
+                &UpstreamCreate {
+                    identifier: "up-1".into(),
+                    base_url: "https://up.example".into(),
+                    api_key: None,
+                    model_aliases: vec![],
+                    capability_tags: vec![],
+                },
+            )
+            .expect("creates");
+        let error = service
+            .profile_upsert(
+                &context,
+                &ProfileUpsert {
+                    identifier: "prof-1".into(),
+                    capability_tags: vec!["chat".into()],
+                    primary_upstream: "up-1".into(),
+                    fallback_chain: vec![],
+                    token_budget: 0,
+                    timeout_seconds: 30,
+                },
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), "INVALID_ARGUMENT");
+        let error = service
+            .profile_upsert(
+                &context,
+                &ProfileUpsert {
+                    identifier: "prof-1".into(),
+                    capability_tags: vec!["chat".into()],
+                    primary_upstream: "up-1".into(),
+                    fallback_chain: vec![],
+                    token_budget: 100,
+                    timeout_seconds: 0,
+                },
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), "INVALID_ARGUMENT");
+    }
+
+    #[test]
+    fn an_unregistered_upstream_in_a_profile_is_rejected() {
+        let service = service();
+        let context = ctx("t", "p", &[SCOPE_GATEWAY_WRITE]);
+        service
+            .upstream_create(
+                &context,
+                &UpstreamCreate {
+                    identifier: "up-1".into(),
+                    base_url: "https://up.example".into(),
+                    api_key: None,
+                    model_aliases: vec![],
+                    capability_tags: vec![],
+                },
+            )
+            .expect("creates");
+        let error = service
+            .profile_upsert(
+                &context,
+                &ProfileUpsert {
+                    identifier: "prof-1".into(),
+                    capability_tags: vec!["chat".into()],
+                    primary_upstream: "up-1".into(),
+                    fallback_chain: vec!["ghost".into()],
+                    token_budget: 100,
+                    timeout_seconds: 30,
+                },
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), "INVALID_ARGUMENT");
+        assert!(
+            error.to_string().contains("ghost"),
+            "the ghost upstream must be named: {error}"
+        );
+    }
+
+    #[test]
+    fn an_over_budget_request_is_hard_refused() {
+        let service = service();
+        let context = ctx("t", "p", &[SCOPE_GATEWAY_WRITE, SCOPE_GATEWAY_READ]);
+        service
+            .upstream_create(
+                &context,
+                &UpstreamCreate {
+                    identifier: "up-1".into(),
+                    base_url: "https://up.example".into(),
+                    api_key: None,
+                    model_aliases: vec![],
+                    capability_tags: vec![],
+                },
+            )
+            .expect("creates");
+        service
+            .profile_upsert(
+                &context,
+                &ProfileUpsert {
+                    identifier: "prof-1".into(),
+                    capability_tags: vec!["chat".into()],
+                    primary_upstream: "up-1".into(),
+                    fallback_chain: vec![],
+                    token_budget: 100,
+                    timeout_seconds: 30,
+                },
+            )
+            .expect("upserts");
+        // Within budget: allowed.
+        assert_eq!(
+            service
+                .check_budget(&context, "prof-1", 100)
+                .expect("within budget"),
+            BudgetDecision::Allow
+        );
+        // Over budget: hard-refused, never auto-escalated.
+        let error = service.check_budget(&context, "prof-1", 101).unwrap_err();
+        assert_eq!(error.code(), "BUDGET_EXCEEDED");
+    }
+
+    #[test]
+    fn a_missing_profile_fails_closed_on_the_budget_check() {
+        let service = service();
+        let context = ctx("t", "p", &[SCOPE_GATEWAY_READ]);
+        let error = service.check_budget(&context, "absent", 1).unwrap_err();
+        assert_eq!(error.code(), "GATEWAY_UNAVAILABLE");
+        assert!(
+            error.to_string().contains("absent"),
+            "the missing profile must be named (INV-06): {error}"
+        );
+    }
+
+    #[test]
+    fn an_overview_names_the_deployment_warnings() {
+        // An empty deployment (no upstream, no profile, no encryption)
+        // warns about all three, each naming the absence (INV-06).
+        let bare = MemoryService::new();
+        let context = ctx("t", "p", &[SCOPE_GATEWAY_READ]);
+        let overview = bare
+            .overview(&context, &OverviewRequest {})
+            .expect("summarises");
+        assert!(
+            overview
+                .deployment_warnings
+                .iter()
+                .any(|warning| warning.contains("no gateway upstream")),
+            "the missing upstreams must be named: {:?}",
+            overview.deployment_warnings
+        );
+        assert!(
+            overview
+                .deployment_warnings
+                .iter()
+                .any(|warning| warning.contains("UKMA_ENCRYPTION_KEY")),
+            "the missing encryption must be named: {:?}",
+            overview.deployment_warnings
+        );
+        assert!(
+            overview
+                .deployment_warnings
+                .iter()
+                .any(|warning| warning.contains("no context profile")),
+            "the missing profiles must be named: {:?}",
+            overview.deployment_warnings
+        );
+        // The usage summary is honest: one row per registered upstream,
+        // zeros until the S04 data plane feeds it.
+        let service = service();
+        let context = ctx("t", "p", &[SCOPE_GATEWAY_WRITE, SCOPE_GATEWAY_READ]);
+        service
+            .upstream_create(
+                &context,
+                &UpstreamCreate {
+                    identifier: "up-1".into(),
+                    base_url: "https://up.example".into(),
+                    api_key: None,
+                    model_aliases: vec![],
+                    capability_tags: vec![],
+                },
+            )
+            .expect("creates");
+        service
+            .record_upstream_usage(&context, "up-1", false, 120)
+            .expect("records");
+        service
+            .record_upstream_usage(&context, "up-1", true, 300)
+            .expect("records");
+        let overview = service
+            .overview(&context, &OverviewRequest {})
+            .expect("summarises");
+        assert_eq!(overview.usage.len(), 1);
+        assert_eq!(overview.usage[0].requests, 2);
+        assert_eq!(overview.usage[0].failures, 1);
+        assert_eq!(overview.usage[0].p50_ms, 120);
+        assert_eq!(overview.usage[0].p95_ms, 300);
     }
 }

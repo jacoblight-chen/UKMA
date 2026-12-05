@@ -282,6 +282,17 @@ macro_rules! wire_table {
         ("gateway.upstream_test", "response", mem::domain::UpstreamTestResult),
         ("gateway.upstream_import_vlm", "request", mem::domain::UpstreamImportVlm),
         ("gateway.upstream_import_vlm", "response", mem::domain::UpstreamCreateReceipt),
+        // Phase 12 S02 (ADR-102): context profiles + overview.
+        ("gateway.profile_upsert", "request", mem::domain::ProfileUpsert),
+        ("gateway.profile_upsert", "response", mem::domain::ProfileUpsertReceipt),
+        ("gateway.profile_list", "request", mem::domain::ProfileList),
+        ("gateway.profile_list", "response", mem::domain::ProfileListResult),
+        ("gateway.profile_get", "request", mem::domain::ProfileGet),
+        ("gateway.profile_get", "response", mem::domain::ProfileGetResult),
+        ("gateway.profile_delete", "request", mem::domain::ProfileDelete),
+        ("gateway.profile_delete", "response", mem::domain::ProfileDeleteReceipt),
+        ("gateway.overview", "request", mem::domain::OverviewRequest),
+        ("gateway.overview", "response", mem::domain::OverviewResult),
         // ADR-098 (S11-S10): local history import.
         ("memory.import_history", "request", mem::domain::HistoryImport),
         ("memory.import_history", "response", mem::domain::HistoryImportReceipt),

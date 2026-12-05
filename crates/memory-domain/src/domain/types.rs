@@ -741,6 +741,13 @@ pub enum MemoryError {
         /// What is unavailable, named explicitly.
         detail: String,
     },
+    /// A per-request token budget was exceeded (Phase 12 S02, ADR-102):
+    /// the request is hard-refused, never auto-escalated and never
+    /// silently downgraded.
+    BudgetExceeded {
+        /// The budget that was exceeded, named explicitly.
+        detail: String,
+    },
 }
 
 impl MemoryError {
@@ -777,6 +784,7 @@ impl MemoryError {
             MemoryError::LiveUnreachable { .. } => "LIVE_UNREACHABLE",
             MemoryError::LiveInvokeDenied { .. } => "LIVE_INVOKE_DENIED",
             MemoryError::GatewayUnavailable { .. } => "GATEWAY_UNAVAILABLE",
+            MemoryError::BudgetExceeded { .. } => "BUDGET_EXCEEDED",
         }
     }
 
@@ -868,6 +876,7 @@ impl fmt::Display for MemoryError {
             MemoryError::GatewayUnavailable { detail } => {
                 write!(f, "gateway is unavailable: {detail}")
             }
+            MemoryError::BudgetExceeded { detail } => write!(f, "budget exceeded: {detail}"),
         }
     }
 }

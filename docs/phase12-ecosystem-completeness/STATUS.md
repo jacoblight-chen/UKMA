@@ -8,7 +8,9 @@
 re-verified 183 ops / 33 scopes / 48 errors / 52 events; 179 suites / 1,959
 tests / 0 failed; contract-check 13,700 / 0 failed pre-reservation.
 2026-12-05 22:40: S12-S01 done — 190 ops / 37 scopes / 53 errors / 64
-events; 1,972 tests / 0 failed; contract-check 14,361 / 0 failed)
+events; 1,972 tests / 0 failed; contract-check 14,361 / 0 failed.
+2026-12-06 11:30: S12-S02 done — 195 ops / 37 scopes / 53 errors / 64
+events; 1,990 tests / 0 failed; contract-check 14,712 / 0 failed)
 
 ## Slice status
 
@@ -16,8 +18,8 @@ events; 1,972 tests / 0 failed; contract-check 14,361 / 0 failed)
 |---|---|---|---|---|---:|---|
 | S12-S00 | Baseline adjudication + registry expansion skeleton | WS-0 | done | G-200 | 2 | 2026-12-05: baseline re-verified (the registry had grown to 48 errors / 52 events; ADR-100 estimate corrected to 231/37/53/64); ADR-100..113 accepted; code landing = memory-domain crate; 4 scopes / 5 errors / 12 events reserved; README fixed |
 | S12-S01 | Gateway: upstream CRUD + test + import-vlm (P0) | WS-A | done | G-201 | 8 | 2026-12-05: 7 ops implemented in the memory-domain crate (service/gateway.rs); fail-closed key storage (names UKMA_ENCRYPTION_KEY); real HTTP probe; key never renders (INV-18); 9/9 G-201 suite |
-| S12-S02 | Gateway: context-profile policy + overview (P0) | WS-A | ready | G-202 | 6 | ADR-102 accepted; +5 `gateway.*` ops (profile ×4 + overview) |
-| S12-S03 | Gateway: keys + capture + logs + data purge (P0) | WS-A | proposed | G-203 | 8 | awaiting ADR-103; +6 `gateway.*` ops |
+| S12-S02 | Gateway: context-profile policy + overview (P0) | WS-A | done | G-202 | 6 | 2026-12-06: 5 ops implemented (profile ×4 + overview); fail-closed validation (ghost upstream / cycle / zero budget); budget executor (BUDGET_EXCEEDED hard-refuse; missing profile GATEWAY_UNAVAILABLE); overview names every deployment gap (INV-06); 11/11 G-202 suite |
+| S12-S03 | Gateway: keys + capture + logs + data purge (P0) | WS-A | ready | G-203 | 8 | ADR-103 accepted; +6 `gateway.*` ops |
 | S12-S04 | Gateway: proxy data plane (P0) | WS-A | proposed | G-204 | 10 | awaiting ADR-104; transport surface (0 registry ops); non-streaming v1, streaming honestly labeled |
 | S12-S05 | Snapshot: commit / log / versions / show (P1) | WS-B | ready | G-205 | 8 | ADR-105 accepted; +4 `system.snapshot_*` ops; manifests point at revisions (no payload copy) |
 | S12-S06 | Snapshot: diff / diff-paths / ignore (P1) | WS-B | proposed | G-206 | 6 | awaiting ADR-105; +3 `system.snapshot_*` ops |
