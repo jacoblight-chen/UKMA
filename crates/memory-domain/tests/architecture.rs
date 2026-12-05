@@ -29,8 +29,7 @@ fn repo_root() -> PathBuf {
 ///
 /// Editing this list is a deliberate act: the test fails if a listed file grows
 /// past its recorded size, so the debt is bounded rather than frozen in prose.
-const KNOWN_LARGE: [(&str, usize); 5] = [
-    ("crates/embedding-engine/src/onnx_runtime.rs", 3_250),
+const KNOWN_LARGE: [(&str, usize); 4] = [
     ("crates/ukma-mcp/src/handlers.rs", 2_910),
     ("crates/memory-domain/src/domain.rs", 3_040),
     ("crates/ukma-cli/src/lib.rs", 2_200),
@@ -175,6 +174,28 @@ fn mc_debt_01_no_source_file_carries_a_whole_domain() {
             .join("crates/document-intelligence/src/service.rs")
             .exists(),
         "document-intelligence service.rs must have become service/mod.rs"
+    );
+    // The embedding-engine god file was split (GOD_FILE_REFACTOR_PLAN P3).
+    for module in [
+        "onnx_runtime/mod.rs",
+        "onnx_runtime/runtime.rs",
+        "onnx_runtime/embedder.rs",
+        "onnx_runtime/tokenizer/mod.rs",
+        "onnx_runtime/tokenizer/bpe.rs",
+        "onnx_runtime/tokenizer/unigram.rs",
+    ] {
+        let path = root.join(format!("crates/embedding-engine/src/{module}"));
+        assert!(path.exists(), "missing split module {module}");
+        assert!(
+            line_count(&path) <= MAX_LINES,
+            "{module} is over the ceiling"
+        );
+    }
+    assert!(
+        !root
+            .join("crates/embedding-engine/src/onnx_runtime.rs")
+            .exists(),
+        "onnx_runtime.rs must have become onnx_runtime/mod.rs"
     );
 }
 

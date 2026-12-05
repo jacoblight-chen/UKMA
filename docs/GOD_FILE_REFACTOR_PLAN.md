@@ -115,6 +115,17 @@ memory-domain/src/service/mod.rs       2_200   ← 保留（既有債務，本�
 3. `git status` 乾淨、全部 phase 已 commit
 4. **push** + 交付摘要（每 phase：檔案數、最大模組行數、測試數守恒證據）
 
+## 8.5 進展日誌（跨 session 續接依據）
+
+| 日期 | 事件 | 提交 | 門槛證據 |
+|---|---|---|---|
+| — | Phase 0 基線盤點（4 個 god file 行數、既有子模組、KNOWN_LARGE 清單） | 既有 | 見 §1 |
+| — | P1 完成：service.rs → service/{mod,inmemory_sources,analysis,symbols,impact,context,complexity,revisions,queries,graph_ops,indexing}.rs | `1020d89` | 本地：clippy 綠、architecture 門綠、rustfmt 綠；ukma-mcp 176/176、ukma-code-intelligence 276/276；CI `rust.yml` 在推送時 main 基線紅（見下） |
+| — | P2 完成：document-intelligence service.rs → service/{mod,inmemory_artifacts,watches,ingest,queries,search,requirements,relations,consistency,revisions,sources,media,architecture_doc}.rs | `0f23251` | 本地：clippy 綠、architecture 門綠、rustfmt 綠；document-intelligence 80/80 |
+| — | **既有 CI 基線缺陷**：`cargo fmt --all --check` 自 `75b0673` 起紅（generated/operations.rs+mod.rs、apps/ukma-server/src/lib.rs 單行長陣列未被 rustfmt 換行），連續 4 次 CI 紅（含 docs-only push `e36c77e`） | `262c116` | `cargo fmt --all` 修復（純格式）；contract-check PROP-10 13700/13700 綠；check/clippy 綠 |
+
+> 續接注意：CI 綠判定以「修復 `262c116` 之後」的 run 為準；此前 run 的紅是基線問題。
+
 ## 8. 風險登記
 
 | 風險 | 緩解 |
