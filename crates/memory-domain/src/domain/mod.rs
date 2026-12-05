@@ -14,6 +14,7 @@ use std::fmt;
 use crate::time::TimeError;
 
 pub mod core;
+pub mod gateway;
 pub mod sessions;
 pub mod types;
 pub mod views;
@@ -26,6 +27,7 @@ pub use crate::domain_privacy::{
 };
 
 pub use self::core::*;
+pub use self::gateway::*;
 pub use self::sessions::*;
 pub use self::types::*;
 pub use self::views::*;

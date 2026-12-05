@@ -206,7 +206,14 @@ var OPERATIONS = []OperationSpec{
 	{ID: "peers.share", URI: "ukma.peers.share.v1", MCP: "ukma_peers_share_v1", Scopes: []string{"peers:share"}, Idempotency: "required"},,
 	{ID: "peers.list", URI: "ukma.peers.list.v1", MCP: "ukma_peers_list_v1", Scopes: []string{"peers:list"}, Idempotency: "not_required"},,
 	{ID: "peers.revoke", URI: "ukma.peers.revoke.v1", MCP: "ukma_peers_revoke_v1", Scopes: []string{"peers:revoke"}, Idempotency: "required"},,
-	{ID: "peers.status", URI: "ukma.peers.status.v1", MCP: "ukma_peers_status_v1", Scopes: []string{"peers:status"}, Idempotency: "not_required"},
+	{ID: "peers.status", URI: "ukma.peers.status.v1", MCP: "ukma_peers_status_v1", Scopes: []string{"peers:status"}, Idempotency: "not_required"},,
+	{ID: "gateway.upstream_create", URI: "ukma.gateway.upstream_create.v1", MCP: "ukma_gateway_upstream_create_v1", Scopes: []string{"gateway:write"}, Idempotency: "required"},,
+	{ID: "gateway.upstream_list", URI: "ukma.gateway.upstream_list.v1", MCP: "ukma_gateway_upstream_list_v1", Scopes: []string{"gateway:read"}, Idempotency: "not_required"},,
+	{ID: "gateway.upstream_get", URI: "ukma.gateway.upstream_get.v1", MCP: "ukma_gateway_upstream_get_v1", Scopes: []string{"gateway:read"}, Idempotency: "not_required"},,
+	{ID: "gateway.upstream_update", URI: "ukma.gateway.upstream_update.v1", MCP: "ukma_gateway_upstream_update_v1", Scopes: []string{"gateway:write"}, Idempotency: "required"},,
+	{ID: "gateway.upstream_delete", URI: "ukma.gateway.upstream_delete.v1", MCP: "ukma_gateway_upstream_delete_v1", Scopes: []string{"gateway:write"}, Idempotency: "required"},,
+	{ID: "gateway.upstream_test", URI: "ukma.gateway.upstream_test.v1", MCP: "ukma_gateway_upstream_test_v1", Scopes: []string{"gateway:read"}, Idempotency: "not_required"},,
+	{ID: "gateway.upstream_import_vlm", URI: "ukma.gateway.upstream_import_vlm.v1", MCP: "ukma_gateway_upstream_import_vlm_v1", Scopes: []string{"gateway:write"}, Idempotency: "required"},
 }
 
 // SpecFor looks up the spec of an operation id (nil when the id is not registered).
@@ -591,3 +598,17 @@ type PeersRevokeRequest struct{ Payload json.RawMessage }
 type PeersRevokeResponse struct{ Payload json.RawMessage }
 type PeersStatusRequest struct{ Payload json.RawMessage }
 type PeersStatusResponse struct{ Payload json.RawMessage }
+type GatewayUpstreamCreateRequest struct{ Payload json.RawMessage }
+type GatewayUpstreamCreateResponse struct{ Payload json.RawMessage }
+type GatewayUpstreamListRequest struct{ Payload json.RawMessage }
+type GatewayUpstreamListResponse struct{ Payload json.RawMessage }
+type GatewayUpstreamGetRequest struct{ Payload json.RawMessage }
+type GatewayUpstreamGetResponse struct{ Payload json.RawMessage }
+type GatewayUpstreamUpdateRequest struct{ Payload json.RawMessage }
+type GatewayUpstreamUpdateResponse struct{ Payload json.RawMessage }
+type GatewayUpstreamDeleteRequest struct{ Payload json.RawMessage }
+type GatewayUpstreamDeleteResponse struct{ Payload json.RawMessage }
+type GatewayUpstreamTestRequest struct{ Payload json.RawMessage }
+type GatewayUpstreamTestResponse struct{ Payload json.RawMessage }
+type GatewayUpstreamImportVlmRequest struct{ Payload json.RawMessage }
+type GatewayUpstreamImportVlmResponse struct{ Payload json.RawMessage }

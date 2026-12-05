@@ -1,0 +1,20 @@
+﻿{
+    "gate_id":  "G-201",
+    "timestamp":  "2026-12-05T22:40:36+08:00",
+    "command":  "cargo fmt --all -- --check; cargo clippy --workspace --all-targets -- -D warnings; cargo test -p ukma-integration --test gateway_upstreams (G-201); cargo test --workspace (G-200 regression); cargo run -p ukma-contract-check",
+    "toolchain":  {
+                      "cargo":  "1.99.1",
+                      "python":  "3.12.10",
+                      "rustc":  "1.99.1"
+                  },
+    "slice":  "S12-S01",
+    "summary":  "fmt 0; clippy 0; G-201 gateway_upstreams 9/9; workspace 1972/0; contract-check 14361/0 (baseline 13856/0 pre-S01; +505 from the 7 gateway ops: 14 schemas + 35 fixtures)",
+    "host_arch":  "x86_64-pc-windows-msvc",
+    "exit_codes":  {
+                       "g201":  0,
+                       "test_workspace":  0,
+                       "fmt":  0,
+                       "contract_check":  0,
+                       "clippy":  0
+                   }
+}

@@ -12023,6 +12023,340 @@
       ],
       "type": "object"
     },
+    "UpstreamCreate": {
+      "description": "`gateway.upstream_create` request (ADR-101).",
+      "properties": {
+        "api_key": {
+          "description": "The API key; encrypted at rest, never rendered (INV-18).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "base_url": {
+          "description": "The upstream's base URL (e.g. an OpenAI-compatible root).",
+          "type": "string"
+        },
+        "capability_tags": {
+          "description": "Capability tags (e.g. `chat`, `embeddings`, `vlm`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "identifier": {
+          "description": "Stable identifier, unique within (tenant, project).",
+          "type": "string"
+        },
+        "model_aliases": {
+          "description": "Model aliases this upstream serves.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "base_url",
+        "capability_tags",
+        "identifier",
+        "model_aliases"
+      ],
+      "type": "object"
+    },
+    "UpstreamCreateReceipt": {
+      "description": "`gateway.upstream_create` response (ADR-101).",
+      "properties": {
+        "created": {
+          "description": "Whether the call created it or was an idempotent no-op.",
+          "type": "boolean"
+        },
+        "upstream": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/UpstreamView"
+            }
+          ],
+          "description": "The upstream (the API key is never rendered)."
+        }
+      },
+      "required": [
+        "created",
+        "upstream"
+      ],
+      "type": "object"
+    },
+    "UpstreamDelete": {
+      "description": "`gateway.upstream_delete` request (ADR-101).",
+      "properties": {
+        "identifier": {
+          "description": "The upstream to delete.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "identifier"
+      ],
+      "type": "object"
+    },
+    "UpstreamDeleteReceipt": {
+      "description": "`gateway.upstream_delete` response (ADR-101).",
+      "properties": {
+        "deleted": {
+          "description": "Whether this call deleted it or was an idempotent no-op (already deleted).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "deleted"
+      ],
+      "type": "object"
+    },
+    "UpstreamGet": {
+      "description": "`gateway.upstream_get` request (ADR-101).",
+      "properties": {
+        "identifier": {
+          "description": "The upstream to fetch.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "identifier"
+      ],
+      "type": "object"
+    },
+    "UpstreamImportVlm": {
+      "description": "`gateway.upstream_import_vlm` request (ADR-101): the S11-S01 model-port environment configuration is exported under `identifier`.",
+      "properties": {
+        "identifier": {
+          "description": "The identifier of the imported upstream.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "identifier"
+      ],
+      "type": "object"
+    },
+    "UpstreamList": {
+      "description": "`gateway.upstream_list` request (ADR-101).",
+      "type": "object"
+    },
+    "UpstreamListResult": {
+      "description": "`gateway.upstream_list` response (ADR-101).",
+      "properties": {
+        "upstreams": {
+          "description": "The upstreams, sorted by identifier.",
+          "items": {
+            "$ref": "#/$defs/UpstreamView"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "upstreams"
+      ],
+      "type": "object"
+    },
+    "UpstreamTest": {
+      "description": "`gateway.upstream_test` request (ADR-101).",
+      "properties": {
+        "identifier": {
+          "description": "The upstream to probe.",
+          "type": "string"
+        },
+        "model": {
+          "description": "An optional model alias to include in the probe.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "identifier"
+      ],
+      "type": "object"
+    },
+    "UpstreamTestOutcome": {
+      "description": "The probe classification (ADR-101).",
+      "oneOf": [
+        {
+          "description": "The base URL answered and the credential was accepted (or no credential is required).",
+          "enum": [
+            "ok"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The base URL did not answer (connection refused / timeout).",
+          "enum": [
+            "unreachable"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The base URL answered but rejected the credential (401/403).",
+          "enum": [
+            "auth_failed"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "UpstreamTestResult": {
+      "description": "`gateway.upstream_test` response (ADR-101).",
+      "properties": {
+        "checked_at": {
+          "description": "When the probe ran (RFC3339).",
+          "type": "string"
+        },
+        "latency_ms": {
+          "description": "The observed probe latency in milliseconds.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "outcome": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/UpstreamTestOutcome"
+            }
+          ],
+          "description": "The classification."
+        }
+      },
+      "required": [
+        "checked_at",
+        "latency_ms",
+        "outcome"
+      ],
+      "type": "object"
+    },
+    "UpstreamUpdate": {
+      "description": "`gateway.upstream_update` request (ADR-101).",
+      "properties": {
+        "api_key": {
+          "description": "A new API key (encrypted at rest).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "base_url": {
+          "description": "A new base URL.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "capability_tags": {
+          "description": "New capability tags.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "identifier": {
+          "description": "The upstream to update.",
+          "type": "string"
+        },
+        "model_aliases": {
+          "description": "New model aliases.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "identifier"
+      ],
+      "type": "object"
+    },
+    "UpstreamUpdateReceipt": {
+      "description": "`gateway.upstream_update` response (ADR-101).",
+      "properties": {
+        "upstream": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/UpstreamView"
+            }
+          ],
+          "description": "The upstream after the update (the API key is never rendered)."
+        }
+      },
+      "required": [
+        "upstream"
+      ],
+      "type": "object"
+    },
+    "UpstreamView": {
+      "description": "The wire view of an upstream (ADR-101): the API key is never rendered, only whether one is set (log hygiene, INV-18).",
+      "properties": {
+        "base_url": {
+          "description": "The base URL.",
+          "type": "string"
+        },
+        "capability_tags": {
+          "description": "The capability tags.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "created_at": {
+          "description": "When the upstream was created (RFC3339).",
+          "type": "string"
+        },
+        "has_api_key": {
+          "description": "Whether an API key is set (the key itself is never rendered).",
+          "type": "boolean"
+        },
+        "identifier": {
+          "description": "The stable identifier.",
+          "type": "string"
+        },
+        "last_test": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UpstreamTestResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The most recent probe, if one ran."
+        },
+        "model_aliases": {
+          "description": "The model aliases.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "updated_at": {
+          "description": "When the upstream was last updated (RFC3339).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "base_url",
+        "capability_tags",
+        "created_at",
+        "has_api_key",
+        "identifier",
+        "model_aliases",
+        "updated_at"
+      ],
+      "type": "object"
+    },
     "ValidateLink": {
       "description": "`traceability.validate_link` (TAPI-02).",
       "properties": {
@@ -12599,6 +12933,34 @@
     "document.watch_list": {
       "request": "DocumentWatchList",
       "response": "DocumentWatchListResult"
+    },
+    "gateway.upstream_create": {
+      "request": "UpstreamCreate",
+      "response": "UpstreamCreateReceipt"
+    },
+    "gateway.upstream_delete": {
+      "request": "UpstreamDelete",
+      "response": "UpstreamDeleteReceipt"
+    },
+    "gateway.upstream_get": {
+      "request": "UpstreamGet",
+      "response": "UpstreamView"
+    },
+    "gateway.upstream_import_vlm": {
+      "request": "UpstreamImportVlm",
+      "response": "UpstreamCreateReceipt"
+    },
+    "gateway.upstream_list": {
+      "request": "UpstreamList",
+      "response": "UpstreamListResult"
+    },
+    "gateway.upstream_test": {
+      "request": "UpstreamTest",
+      "response": "UpstreamTestResult"
+    },
+    "gateway.upstream_update": {
+      "request": "UpstreamUpdate",
+      "response": "UpstreamUpdateReceipt"
     },
     "live.find": {
       "request": "LiveFind",

@@ -185,7 +185,14 @@ export type OperationId =
   | 'peers.share' |
   | 'peers.list' |
   | 'peers.revoke' |
-  | 'peers.status';
+  | 'peers.status' |
+  | 'gateway.upstream_create' |
+  | 'gateway.upstream_list' |
+  | 'gateway.upstream_get' |
+  | 'gateway.upstream_update' |
+  | 'gateway.upstream_delete' |
+  | 'gateway.upstream_test' |
+  | 'gateway.upstream_import_vlm';
 
 export interface OperationSpec {
   readonly id: OperationId;
@@ -379,4 +386,11 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'peers.list', uri: 'ukma.peers.list.v1', mcp: 'ukma_peers_list_v1', scopes: ['peers:list'], idempotency: 'not_required' },
   { id: 'peers.revoke', uri: 'ukma.peers.revoke.v1', mcp: 'ukma_peers_revoke_v1', scopes: ['peers:revoke'], idempotency: 'required' },
   { id: 'peers.status', uri: 'ukma.peers.status.v1', mcp: 'ukma_peers_status_v1', scopes: ['peers:status'], idempotency: 'not_required' },
+  { id: 'gateway.upstream_create', uri: 'ukma.gateway.upstream_create.v1', mcp: 'ukma_gateway_upstream_create_v1', scopes: ['gateway:write'], idempotency: 'required' },
+  { id: 'gateway.upstream_list', uri: 'ukma.gateway.upstream_list.v1', mcp: 'ukma_gateway_upstream_list_v1', scopes: ['gateway:read'], idempotency: 'not_required' },
+  { id: 'gateway.upstream_get', uri: 'ukma.gateway.upstream_get.v1', mcp: 'ukma_gateway_upstream_get_v1', scopes: ['gateway:read'], idempotency: 'not_required' },
+  { id: 'gateway.upstream_update', uri: 'ukma.gateway.upstream_update.v1', mcp: 'ukma_gateway_upstream_update_v1', scopes: ['gateway:write'], idempotency: 'required' },
+  { id: 'gateway.upstream_delete', uri: 'ukma.gateway.upstream_delete.v1', mcp: 'ukma_gateway_upstream_delete_v1', scopes: ['gateway:write'], idempotency: 'required' },
+  { id: 'gateway.upstream_test', uri: 'ukma.gateway.upstream_test.v1', mcp: 'ukma_gateway_upstream_test_v1', scopes: ['gateway:read'], idempotency: 'not_required' },
+  { id: 'gateway.upstream_import_vlm', uri: 'ukma.gateway.upstream_import_vlm.v1', mcp: 'ukma_gateway_upstream_import_vlm_v1', scopes: ['gateway:write'], idempotency: 'required' },
 ];

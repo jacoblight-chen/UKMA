@@ -23,6 +23,7 @@ flate2 = "1"
 retrieval-engine = { path = "../retrieval-engine" }
 storage-ports = { path = "../storage-ports" }
 ukma-contracts = { path = "../ukma-contracts" }
+ureq = { version = "2", features = ["json"] }
 
 [dev-dependencies]
 serde_json = "1"

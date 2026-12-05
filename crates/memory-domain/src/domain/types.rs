@@ -733,6 +733,14 @@ pub enum MemoryError {
         /// The tool.
         tool_name: String,
     },
+    /// A gateway upstream (or its credential material) is unavailable
+    /// (Phase 12 S01, ADR-101): the configuration is missing, the probe
+    /// could not run, or the encryption backend is off. Fail-closed
+    /// (INV-06/INV-18): the absence is named, never silently degraded.
+    GatewayUnavailable {
+        /// What is unavailable, named explicitly.
+        detail: String,
+    },
 }
 
 impl MemoryError {
@@ -768,6 +776,7 @@ impl MemoryError {
             MemoryError::NamespacePathReadOnly { .. } => "NAMESPACE_PATH_RO",
             MemoryError::LiveUnreachable { .. } => "LIVE_UNREACHABLE",
             MemoryError::LiveInvokeDenied { .. } => "LIVE_INVOKE_DENIED",
+            MemoryError::GatewayUnavailable { .. } => "GATEWAY_UNAVAILABLE",
         }
     }
 
@@ -778,6 +787,7 @@ impl MemoryError {
             MemoryError::SourceUnavailable { .. }
                 | MemoryError::ResourceExhausted { .. }
                 | MemoryError::ResourceLimit { .. }
+                | MemoryError::GatewayUnavailable { .. }
         )
     }
 }
@@ -854,6 +864,9 @@ impl fmt::Display for MemoryError {
             }
             MemoryError::LiveInvokeDenied { node_id, tool_name } => {
                 write!(f, "{node_id}:{tool_name} is not read-only and was not confirmed")
+            }
+            MemoryError::GatewayUnavailable { detail } => {
+                write!(f, "gateway is unavailable: {detail}")
             }
         }
     }

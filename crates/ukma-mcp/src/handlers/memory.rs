@@ -24,7 +24,8 @@ pub(crate) fn register_memory(
         PeerRevoke, PeerShare, PeerStatus, PrivacyActivate, PrivacyGet, PrivacyScan, PrivacyUpsert,
         ProposeFact, PutWorkingBlock, RecordProcedureOutcome, RefreshSummary, RegisterProcedure,
         RegisterSkill, RemoveWorkingBlock, RetrieveMemory, ReviewExtraction, ReviewProcedure,
-        SearchMemory, StoreEpisode, StoreExtraction, UpdateMemory, VerifyFact,
+        SearchMemory, StoreEpisode, StoreExtraction, UpdateMemory, UpstreamCreate, UpstreamDelete,
+        UpstreamGet, UpstreamImportVlm, UpstreamList, UpstreamTest, UpstreamUpdate, VerifyFact,
     };
 
     bind!(
@@ -427,6 +428,55 @@ pub(crate) fn register_memory(
         service,
         import_history,
         HistoryImport
+    );
+    bind!(
+        gateway,
+        "gateway.upstream_create",
+        service,
+        upstream_create,
+        UpstreamCreate
+    );
+    bind!(
+        gateway,
+        "gateway.upstream_list",
+        service,
+        upstream_list,
+        UpstreamList
+    );
+    bind!(
+        gateway,
+        "gateway.upstream_get",
+        service,
+        upstream_get,
+        UpstreamGet
+    );
+    bind!(
+        gateway,
+        "gateway.upstream_update",
+        service,
+        upstream_update,
+        UpstreamUpdate
+    );
+    bind!(
+        gateway,
+        "gateway.upstream_delete",
+        service,
+        upstream_delete,
+        UpstreamDelete
+    );
+    bind!(
+        gateway,
+        "gateway.upstream_test",
+        service,
+        upstream_test,
+        UpstreamTest
+    );
+    bind!(
+        gateway,
+        "gateway.upstream_import_vlm",
+        service,
+        upstream_import_vlm,
+        UpstreamImportVlm
     );
     Ok(())
 }

@@ -157,7 +157,7 @@ slices:
     title: "Gateway: upstream CRUD + test + import-vlm"
     ws: WS-A
     priority: P0
-    status: ready
+    status: done
     gate: G-201
     estimate_pd: 8
     deps: [S12-S00]
@@ -172,7 +172,7 @@ slices:
     title: "Gateway: context-profile policy + overview"
     ws: WS-A
     priority: P0
-    status: proposed
+    status: ready
     gate: G-202
     estimate_pd: 6
     deps: [S12-S01]

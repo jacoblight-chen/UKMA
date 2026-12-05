@@ -1,0 +1,7 @@
+﻿{"event":"gate","gate_id":"G-201","step":"fmt","command":"cargo fmt --all -- --check","exit_code":0}
+{"event":"gate","gate_id":"G-201","step":"clippy","command":"cargo clippy --workspace --all-targets -- -D warnings","exit_code":0}
+{"event":"gate","gate_id":"G-201","step":"gate","command":"cargo test -p ukma-integration --test gateway_upstreams","summary":"9 passed / 0 failed (lifecycle, unreachable probe, invalid schema, missing scope, cross-tenant, idempotency replay+conflict, fail-closed, key-never-renders, model-not-served)","exit_code":0}
+{"event":"regression","gate_id":"G-200","step":"test","command":"cargo test --workspace","summary":"1,972 passed / 0 failed","exit_code":0}
+{"event":"regression","gate_id":"G-200","step":"contract-check","command":"cargo run -p ukma-contract-check","summary":"14,361 passed / 0 failed (baseline 13,856/0 pre-S01; +505 from the 7 gateway ops: 14 schemas + 35 fixtures)","exit_code":0}
+{"event":"unit","step":"memory-domain","command":"cargo test -p memory-domain","summary":"207 lib tests + all integration suites passed; architecture guard: service/mod.rs 2191 <= 2205","exit_code":0}
+{"event":"ops_added","domain":"gateway","ops":["gateway.upstream_create","gateway.upstream_list","gateway.upstream_get","gateway.upstream_update","gateway.upstream_delete","gateway.upstream_test","gateway.upstream_import_vlm"],"registry":"190 ops / 37 scopes / 53 errors / 64 events"}

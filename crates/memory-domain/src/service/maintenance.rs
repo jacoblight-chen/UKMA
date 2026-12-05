@@ -9,6 +9,45 @@ use super::*;
 use crate::fsrs;
 use crate::jobs::JobKind;
 
+/// One redundant candidate the domain offers to the consolidation port.
+#[derive(Debug, Clone)]
+pub struct ConsolidationCandidate {
+    /// The record id.
+    pub id: String,
+    /// The full text a reader would see (body + summary + key facts).
+    pub text: String,
+}
+
+/// The closed payload of a `system.pack.completed` event.
+#[derive(Debug, Clone, Copy)]
+pub struct PackCompleted<'a> {
+    /// The pack's id.
+    pub pack_id: &'a str,
+    /// The pack kind (`backup` / `cutover` / `export` / `import`).
+    pub kind: &'a str,
+    /// `export` or `import`.
+    pub direction: &'a str,
+    /// The entry count in the manifest.
+    pub entries: u64,
+    /// The manifest digest.
+    pub digest: &'a str,
+    /// Whether the pack is encrypted.
+    pub encrypted: bool,
+    /// The revision the operation touched.
+    pub revision: u64,
+}
+
+/// A consolidation engine the maintenance worker can call without the domain
+/// calling a model itself (ADR-065). The domain selects the redundant
+/// candidates from the canonical state; the port decides what to consolidate.
+///
+/// `candidates` are self-contained (id + text) so the port never reaches into
+/// the canonical state. The port returns the number of records it
+/// consolidated. An empty candidate set is a legitimate no-op.
+pub trait ConsolidationPort: Send + Sync {
+    fn consolidate(&self, candidates: &[ConsolidationCandidate], now: i64) -> Result<u64>;
+}
+
 /// What one maintenance run did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MaintenanceReport {

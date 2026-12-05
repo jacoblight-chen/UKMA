@@ -7,7 +7,10 @@
 
 mod maintenance;
 
-pub use maintenance::MaintenanceReport;
+pub use gateway::{AtRestEncryption, CipherEncryption};
+pub use maintenance::{
+    ConsolidationCandidate, ConsolidationPort, MaintenanceReport, PackCompleted,
+};
 
 pub(crate) use std::collections::{BTreeMap, BTreeSet};
 pub(crate) use std::sync::{Arc, Mutex, MutexGuard};
@@ -47,45 +50,7 @@ pub(crate) use crate::reconsolidation::{MemoryRecord, Window};
 pub(crate) use crate::scope::{self, ParentAuthority};
 pub(crate) use crate::search::{self, SearchDocument};
 pub(crate) use crate::time::{self, format_rfc3339};
-
-/// One redundant candidate the domain offers to the consolidation port.
-#[derive(Debug, Clone)]
-pub struct ConsolidationCandidate {
-    /// The record id.
-    pub id: String,
-    /// The full text a reader would see (body + summary + key facts).
-    pub text: String,
-}
-
-/// The closed payload of a `system.pack.completed` event.
-#[derive(Debug, Clone, Copy)]
-pub struct PackCompleted<'a> {
-    /// The pack's id.
-    pub pack_id: &'a str,
-    /// The pack kind (`backup` / `cutover` / `export` / `import`).
-    pub kind: &'a str,
-    /// `export` or `import`.
-    pub direction: &'a str,
-    /// The entry count in the manifest.
-    pub entries: u64,
-    /// The manifest digest.
-    pub digest: &'a str,
-    /// Whether the pack is encrypted.
-    pub encrypted: bool,
-    /// The revision the operation touched.
-    pub revision: u64,
-}
-
-/// A consolidation engine the maintenance worker can call without the domain
-/// calling a model itself (ADR-065). The domain selects the redundant
-/// candidates from the canonical state; the port decides what to consolidate.
-///
-/// `candidates` are self-contained (id + text) so the port never reaches into
-/// the canonical state. The port returns the number of records it
-/// consolidated. An empty candidate set is a legitimate no-op.
-pub trait ConsolidationPort: Send + Sync {
-    fn consolidate(&self, candidates: &[ConsolidationCandidate], now: i64) -> Result<u64>;
-}
+use gateway::GatewayUpstream;
 
 /// An LLM narrative author for `memory.compile_context` (ADR-065 / ADR-090).
 /// The domain never calls a model itself (ADR-065). The port authors the
@@ -192,6 +157,10 @@ pub const SCOPE_PEERS_LIST: &str = "peers:list";
 pub const SCOPE_PEERS_REVOKE: &str = "peers:revoke";
 /// Scope needed to inspect a peer grant (ADR-097).
 pub const SCOPE_PEERS_STATUS: &str = "peers:status";
+/// Scope needed to read gateway upstreams (Phase 12 S01, ADR-101).
+pub const SCOPE_GATEWAY_READ: &str = "gateway:read";
+/// Scope needed to write gateway upstreams (Phase 12 S01, ADR-101).
+pub const SCOPE_GATEWAY_WRITE: &str = "gateway:write";
 
 /// Deterministic policy identifier (§22.3).
 pub const POLICY_DETERMINISTIC: &str = "deterministic-v1";
@@ -502,6 +471,9 @@ struct ServiceState {
     live_nodes: BTreeMap<String, LiveNode>,
     /// Mounted live tools (ADR-081), keyed by `tenant|project|mount_id`.
     live_mounts: BTreeMap<String, LiveMountRecord>,
+    /// Gateway upstream registry (Phase 12 S01, ADR-101), keyed by
+    /// `tenant|project|identifier`. The API key is sealed at rest (INV-18).
+    gateway_upstreams: BTreeMap<String, GatewayUpstream>,
 }
 
 /// A writable `ukma://` namespace resource (ADR-080).
@@ -678,6 +650,10 @@ pub struct MemoryService {
     vector: Option<Arc<dyn storage_ports::VectorPort>>,
     /// Profile every namespace vector is stored under (ADR-080).
     namespace_profile: String,
+    /// At-rest sealing for gateway secrets (Phase 12 S01, ADR-101,
+    /// INV-18). When `None`, a write that would seal an API key fails
+    /// closed with `GATEWAY_UNAVAILABLE` (named, never plaintext).
+    encryption: Option<Arc<dyn AtRestEncryption>>,
 }
 
 /// A recorded event enqueue failure (the INV-06 audit trail).
@@ -729,7 +705,16 @@ impl MemoryService {
             score_floor: 0.0,
             vector: None,
             namespace_profile: "namespace".to_string(),
+            encryption: None,
         }
+    }
+
+    /// Attach at-rest sealing for gateway secrets (Phase 12 S01, ADR-101,
+    /// INV-18). Without it, a write that would seal an API key fails closed
+    /// with `GATEWAY_UNAVAILABLE` (named, never plaintext).
+    pub fn with_at_rest_encryption(mut self, port: Arc<dyn AtRestEncryption>) -> Self {
+        self.encryption = Some(port);
+        self
     }
 
     /// Attach the vector store the namespace ops synchronise against
@@ -1586,6 +1571,7 @@ fn request_fingerprint(operation: &str, request: &str) -> String {
 pub use governance::MAX_COMPILE_ITEMS;
 pub use lifecycle::FractalMemoryPort;
 
+mod gateway;
 mod governance;
 mod import_history;
 mod knowledge;

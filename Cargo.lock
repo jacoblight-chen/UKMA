@@ -1700,6 +1700,7 @@ dependencies = [
  "ukma-contracts",
  "ukma-crypto",
  "ukma-privacy",
+ "ureq",
 ]
 
 [[package]]

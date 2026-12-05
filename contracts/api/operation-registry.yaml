@@ -9,10 +9,11 @@ counts:
   namespace: 3
   live: 10
   peers: 4
+  gateway: 7
   traceability: 13
   system: 22
   pro: 29
-  total: 183
+  total: 190
 field_contract: §41.1 — every operation MUST carry all 15 fields
 operations:
 - operation_id: code.analyze_repository
@@ -5811,4 +5812,219 @@ operations:
   operation_uri: ukma.peers.status.v1
   mcp_tool: ukma_peers_status_v1
   server_method: POST /api/v1/peers/status
+  declaration_section: '34.2'
+- operation_id: gateway.upstream_create
+  api_major: 1
+  domain: gateway
+  request_schema: https://schemas.ukma.dev/v1/gateway.upstream_create.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/gateway.upstream_create.response.schema.json
+  required_scopes:
+  - gateway:write
+  preconditions:
+  - authorized_scope
+  state_machine: create
+  consistency_modes: *id001
+  idempotency: required
+  concurrency: not_applicable
+  error_codes:
+  - INVALID_SCHEMA
+  - INVALID_ARGUMENT
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - IDEMPOTENCY_CONFLICT
+  - LINK_STATE_CONFLICT
+  - NOT_FOUND
+  - GATEWAY_UNAVAILABLE
+  - INTERNAL
+  events: []
+  storage_ports:
+  - MetadataStore
+  - OutboxPort
+  tests:
+  - G-201
+  operation_uri: ukma.gateway.upstream_create.v1
+  mcp_tool: ukma_gateway_upstream_create_v1
+  server_method: POST /api/v1/gateway/upstream_create
+  declaration_section: '34.2'
+- operation_id: gateway.upstream_list
+  api_major: 1
+  domain: gateway
+  request_schema: https://schemas.ukma.dev/v1/gateway.upstream_list.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/gateway.upstream_list.response.schema.json
+  required_scopes:
+  - gateway:read
+  preconditions:
+  - authorized_scope
+  state_machine: read_only
+  consistency_modes: *id001
+  idempotency: not_required
+  concurrency: immutable_snapshot
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  events: []
+  storage_ports:
+  - MetadataStore
+  tests:
+  - G-201
+  operation_uri: ukma.gateway.upstream_list.v1
+  mcp_tool: ukma_gateway_upstream_list_v1
+  server_method: POST /api/v1/gateway/upstream_list
+  declaration_section: '34.2'
+- operation_id: gateway.upstream_get
+  api_major: 1
+  domain: gateway
+  request_schema: https://schemas.ukma.dev/v1/gateway.upstream_get.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/gateway.upstream_get.response.schema.json
+  required_scopes:
+  - gateway:read
+  preconditions:
+  - authorized_scope
+  state_machine: read_only
+  consistency_modes: *id001
+  idempotency: not_required
+  concurrency: immutable_snapshot
+  error_codes:
+  - INVALID_SCHEMA
+  - INVALID_ARGUMENT
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - NOT_FOUND
+  - INTERNAL
+  events: []
+  storage_ports:
+  - MetadataStore
+  tests:
+  - G-201
+  operation_uri: ukma.gateway.upstream_get.v1
+  mcp_tool: ukma_gateway_upstream_get_v1
+  server_method: POST /api/v1/gateway/upstream_get
+  declaration_section: '34.2'
+- operation_id: gateway.upstream_update
+  api_major: 1
+  domain: gateway
+  request_schema: https://schemas.ukma.dev/v1/gateway.upstream_update.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/gateway.upstream_update.response.schema.json
+  required_scopes:
+  - gateway:write
+  preconditions:
+  - authorized_scope
+  state_machine: update
+  consistency_modes: *id001
+  idempotency: required
+  concurrency: not_applicable
+  error_codes:
+  - INVALID_SCHEMA
+  - INVALID_ARGUMENT
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - IDEMPOTENCY_CONFLICT
+  - LINK_STATE_CONFLICT
+  - NOT_FOUND
+  - GATEWAY_UNAVAILABLE
+  - INTERNAL
+  events: []
+  storage_ports:
+  - MetadataStore
+  - OutboxPort
+  tests:
+  - G-201
+  operation_uri: ukma.gateway.upstream_update.v1
+  mcp_tool: ukma_gateway_upstream_update_v1
+  server_method: POST /api/v1/gateway/upstream_update
+  declaration_section: '34.2'
+- operation_id: gateway.upstream_delete
+  api_major: 1
+  domain: gateway
+  request_schema: https://schemas.ukma.dev/v1/gateway.upstream_delete.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/gateway.upstream_delete.response.schema.json
+  required_scopes:
+  - gateway:write
+  preconditions:
+  - authorized_scope
+  state_machine: delete_tombstone
+  consistency_modes: *id001
+  idempotency: required
+  concurrency: not_applicable
+  error_codes:
+  - INVALID_SCHEMA
+  - INVALID_ARGUMENT
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - IDEMPOTENCY_CONFLICT
+  - INTERNAL
+  events: []
+  storage_ports:
+  - MetadataStore
+  - OutboxPort
+  tests:
+  - G-201
+  operation_uri: ukma.gateway.upstream_delete.v1
+  mcp_tool: ukma_gateway_upstream_delete_v1
+  server_method: POST /api/v1/gateway/upstream_delete
+  declaration_section: '34.2'
+- operation_id: gateway.upstream_test
+  api_major: 1
+  domain: gateway
+  request_schema: https://schemas.ukma.dev/v1/gateway.upstream_test.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/gateway.upstream_test.response.schema.json
+  required_scopes:
+  - gateway:read
+  preconditions:
+  - authorized_scope
+  state_machine: read_only
+  consistency_modes: *id001
+  idempotency: not_required
+  concurrency: immutable_snapshot
+  error_codes:
+  - INVALID_SCHEMA
+  - INVALID_ARGUMENT
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - NOT_FOUND
+  - INTERNAL
+  events:
+  - gateway.upstream.tested
+  storage_ports:
+  - MetadataStore
+  - OutboxPort
+  tests:
+  - G-201
+  operation_uri: ukma.gateway.upstream_test.v1
+  mcp_tool: ukma_gateway_upstream_test_v1
+  server_method: POST /api/v1/gateway/upstream_test
+  declaration_section: '34.2'
+- operation_id: gateway.upstream_import_vlm
+  api_major: 1
+  domain: gateway
+  request_schema: https://schemas.ukma.dev/v1/gateway.upstream_import_vlm.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/gateway.upstream_import_vlm.response.schema.json
+  required_scopes:
+  - gateway:write
+  preconditions:
+  - authorized_scope
+  state_machine: create
+  consistency_modes: *id001
+  idempotency: required
+  concurrency: not_applicable
+  error_codes:
+  - INVALID_SCHEMA
+  - INVALID_ARGUMENT
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - IDEMPOTENCY_CONFLICT
+  - LINK_STATE_CONFLICT
+  - GATEWAY_UNAVAILABLE
+  - INTERNAL
+  events: []
+  storage_ports:
+  - MetadataStore
+  - OutboxPort
+  tests:
+  - G-201
+  operation_uri: ukma.gateway.upstream_import_vlm.v1
+  mcp_tool: ukma_gateway_upstream_import_vlm_v1
+  server_method: POST /api/v1/gateway/upstream_import_vlm
   declaration_section: '34.2'
