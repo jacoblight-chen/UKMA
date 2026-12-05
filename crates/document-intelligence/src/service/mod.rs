@@ -1,0 +1,742 @@
+//! Document Intelligence service: the 14 operations (DAPI-01..14), requirement
+//! extraction (`P4-WP3`), review (`P4-WP4`) and consistency/compare/span
+//! (`P4-WP5`).
+//!
+//! Invariants the code enforces (not just documents):
+//! - the parsed document is a derived projection; the artifact plus the parsed
+//!   blocks are retained, so `invalidate_revision` is stale-not-delete;
+//! - a requirement produced by an extractor is always `candidate`/`unverified`;
+//!   only `review_requirement` moves it, it needs evidence, and an approved
+//!   candidate cannot be re-reviewed without a new revision;
+//! - a document with unparsed regions is never reported as `complete`;
+//! - cross-tenant/project reads and relation extraction are refused explicitly.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use indexing_engine::{GenerationPointer, JobError, JobManager, Stage};
+use sha2::{Digest, Sha256};
+use storage_ports::{OutboxEvent, OutboxPort};
+use ukma_contracts::{RequestContext, ScopeRef};
+
+use crate::domain::{
+    ArchitectureDoc, BlockKind, CancelJob, ChangeReceipt, ConsistencyCategory, ConsistencyFinding,
+    ConsistencyReport, DescribeMedia, DocChange, DocChangeKind, DocCompleteness,
+    DocDeletionReceipt, DocDiff, DocSourceSummary, DocumentBlock, DocumentError, DocumentIngest,
+    DocumentManifest, DocumentRevisionDiff, DocumentSource, DocumentView, ExtractRelations,
+    ExtractRequirements, ExtractedRelation, GenerateArchitectureDoc, GetDocument, GetJob,
+    GetSourceSpan, InvalidateDocumentRevision, JobHandle, JobView, ListDocSources,
+    ListRequirements, MediaDescription, MediaFormat, MediaProvenance, NormativeStrength, Page,
+    ParseDiagnostic, ParsePreview, ParseStatus, RemoveDocSource, RequirementCandidate,
+    RequirementReviewResult, RequirementStatus, Result, ReviewDecision, ReviewRequirement,
+    SearchDocument, SearchHit, Severity, SourceSpanView, Span, ValidationState, VerifyConsistency,
+};
+use crate::media::{
+    capability_unavailable, derived_artifact_ref, now_secs, require_accepted, rfc3339_utc,
+    DerivedArtifactPort, MediaCapability, MediaProvider, MediaSpec, DEFAULT_MAX_COST_UNITS,
+    MAX_MEDIA_BYTES,
+};
+use crate::parsers::{Anchor, DocLink, DocumentParserPort, ParseLimits};
+
+/// Scope to read documents.
+pub const SCOPE_READ: &str = "document:read";
+/// Scope to ingest documents.
+pub const SCOPE_INDEX: &str = "document:index";
+/// Scope to run analysis (preview, extraction, consistency).
+pub const SCOPE_ANALYZE: &str = "document:analyze";
+/// Scope to review requirements.
+pub const SCOPE_REVIEW: &str = "document:review";
+/// Scope to invalidate revisions.
+pub const SCOPE_INDEX_ADMIN: &str = "document:index_admin";
+
+/// Highest number of bytes `parse_preview` and `get_source_span` will return.
+pub const MAX_PREVIEW_BYTES: u64 = 16 * 1024 * 1024;
+
+/// The only extractor profile this build ships.
+pub const EXTRACTOR_PROFILE: &str = "normative-keyword/1";
+
+mod architecture_doc;
+mod consistency;
+mod ingest;
+mod inmemory_artifacts;
+mod media;
+mod queries;
+mod relations;
+mod requirements;
+mod revisions;
+mod search;
+mod sources;
+mod watches;
+
+pub use inmemory_artifacts::{DocumentAuthorizer, InMemoryDocuments, ScopeAuthorizer};
+
+// ---------------------------------------------------------------------------
+// Ports
+// ---------------------------------------------------------------------------
+
+/// Read artifact bytes for a document source.
+pub trait DocumentSourcePort: Send + Sync {
+    /// Read and return the artifact, verifying `source.content_hash`.
+    fn read(&self, source: &DocumentSource) -> Result<Vec<u8>>;
+}
+
+/// Architecture facts rendered into an architecture document. The document
+/// domain never sees code types: the values are pre-rendered markdown
+/// sections plus section titles (ports keep the domain independent).
+#[derive(Debug, Clone, Default)]
+pub struct ArchitectureFacts {
+    /// Section titles in order (paired 1:1 with `sections`).
+    pub section_titles: Vec<String>,
+    /// Pre-rendered markdown sections.
+    pub sections: Vec<String>,
+}
+
+/// Port: fetch architecture facts for a code revision. The gateway wires
+/// the adapter (the code-intelligence service fills the rows); without a
+/// wired port the operation fails with `MODEL_UNAVAILABLE`.
+pub trait ArchitectureFactsPort: Send + Sync {
+    /// Facts for one repository revision.
+    fn facts(&self, repository_id: &str, revision: &str) -> Result<ArchitectureFacts>;
+}
+
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+pub(crate) struct DocIndex {
+    scope: ScopeRef,
+    document_id: String,
+    source: DocumentSource,
+    blocks: Vec<DocumentBlock>,
+    diagnostics: Vec<ParseDiagnostic>,
+    anchors: Vec<Anchor>,
+    links: Vec<DocLink>,
+    completeness: DocCompleteness,
+    parser_id: String,
+    parser_version: String,
+    requirements: BTreeMap<String, RequirementCandidate>,
+    etag: String,
+    stale: bool,
+    generation: String,
+    /// Parsed bytes retained for `get_source_span`.
+    artifact: Vec<u8>,
+    /// Set when the blocks were derived from media (ADR-073).
+    media: Option<MediaProvenance>,
+}
+
+impl DocIndex {
+    fn block(&self, id: &str) -> Option<&DocumentBlock> {
+        self.blocks.iter().find(|block| block.id == id)
+    }
+
+    pub(crate) fn heading_of(&self, block: &DocumentBlock) -> Option<&DocumentBlock> {
+        block
+            .parent_id
+            .as_ref()
+            .and_then(|parent| self.block(parent))
+            .filter(|parent| parent.kind == BlockKind::Heading)
+            .or_else(|| {
+                block
+                    .parent_id
+                    .as_ref()
+                    .and_then(|parent| self.block(parent))
+                    .and_then(|parent| self.heading_of(parent))
+            })
+    }
+
+    fn partial_ratio(&self) -> u8 {
+        if self.blocks.is_empty() {
+            return 100;
+        }
+        let unparsed = self
+            .blocks
+            .iter()
+            .filter(|block| block.parse_status != ParseStatus::Complete)
+            .count();
+        ((unparsed * 100) / self.blocks.len()) as u8
+    }
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct ServiceState {
+    documents: BTreeMap<String, DocIndex>,
+    /// Durable tombstones for removed document sources (DAPI-15).
+    removed: BTreeMap<String, RemovedDoc>,
+    jobs: JobManager,
+    job_documents: BTreeMap<String, String>,
+    job_scopes: BTreeMap<String, ScopeRef>,
+    job_requests: BTreeMap<String, DocumentIngest>,
+    dedup: BTreeMap<String, String>,
+    idempotency: BTreeMap<String, (String, String)>,
+    /// Registered remote-resource watches (ADR-084, S11).
+    watches: BTreeMap<String, WatchRegistration>,
+    generation: GenerationPointer,
+    sequence: u64,
+}
+
+/// A durable tombstone for a removed document source (DAPI-15): it keeps the
+/// deletion observable (repeated removals are `ALREADY_DELETED`) and the
+/// idempotent replayable.
+#[derive(Debug, Clone)]
+struct RemovedDoc {
+    /// Scope that owned the document.
+    scope: ScopeRef,
+    /// Blocks that were removed.
+    block_count: u32,
+}
+
+impl ServiceState {
+    pub(crate) fn next_sequence(&mut self) -> u64 {
+        self.sequence += 1;
+        self.sequence
+    }
+
+    pub(crate) fn view_of(&self, watch_id: &str) -> Option<WatchView> {
+        let watch = self.watches.get(watch_id)?;
+        Some(WatchView {
+            watch_id: watch.watch_id.clone(),
+            url: watch.url.clone(),
+            source_ref: watch.source_ref.clone(),
+            schedule_seconds: watch.schedule_seconds,
+            stale: watch.stale,
+            last_revision: watch.last_revision.clone(),
+        })
+    }
+}
+
+/// `ScopeRef` has no `PartialEq`; compare field by field.
+pub(crate) fn scope_eq(left: &ScopeRef, right: &ScopeRef) -> bool {
+    left.tenant_id == right.tenant_id
+        && left.project_id == right.project_id
+        && left.repo_id == right.repo_id
+        && left.workspace_id == right.workspace_id
+        && left.agent_id == right.agent_id
+        && left.session_id == right.session_id
+}
+
+/// Guess a document media type from a watched url's extension, defaulting to
+/// markdown (the dominant remote-resource format in ADR-084's examples).
+pub(crate) fn media_type_for_url(url: &str) -> String {
+    let path = url.split('?').next().unwrap_or(url);
+    match path
+        .rsplit('.')
+        .next()
+        .map(|extension| extension.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("md") | Some("markdown") => "text/markdown".to_string(),
+        Some("pdf") => "application/pdf".to_string(),
+        Some("html") | Some("htm") => "text/html".to_string(),
+        _ => "text/markdown".to_string(),
+    }
+}
+
+/// Floor for a watch schedule (ADR-084, S11): shorter than five minutes would
+/// hammer the remote source.
+pub const WATCH_SCHEDULE_FLOOR_SECONDS: u64 = 300;
+
+/// A registered remote-resource watch (ADR-084, S11).
+#[derive(Debug, Clone)]
+pub struct WatchRegistration {
+    /// Stable watch id.
+    pub watch_id: String,
+    /// Owner scope.
+    pub scope: ScopeRef,
+    /// Remote url being watched.
+    pub url: String,
+    /// Local artifact ref the refresh re-ingests from.
+    pub source_ref: String,
+    /// Seconds between refreshes (>= `WATCH_SCHEDULE_FLOOR_SECONDS`).
+    pub schedule_seconds: u64,
+    /// When the next refresh is due.
+    pub next_due_at: i64,
+    /// Last observed content hash; `None` until the first refresh.
+    pub last_revision: Option<String>,
+    /// `true` after a failed refresh, until the next success.
+    pub stale: bool,
+}
+
+/// A watch as a caller sees it.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct WatchView {
+    /// The watch id.
+    pub watch_id: String,
+    /// The url being watched.
+    pub url: String,
+    /// The artifact ref the refresh re-ingests from.
+    pub source_ref: String,
+    /// Seconds between refreshes.
+    pub schedule_seconds: u64,
+    /// Whether the last refresh failed.
+    pub stale: bool,
+    /// Last observed content hash; `None` until the first refresh.
+    pub last_revision: Option<String>,
+}
+
+/// What one `watch_refresh` pass did (ADR-084).
+#[derive(Debug, Clone)]
+pub struct WatchRefreshReport {
+    /// Human-readable summary.
+    pub summary: String,
+    /// Due watches that were refreshed (or failed).
+    pub touched: u64,
+    /// Where the next run should resume.
+    pub checkpoint: Option<String>,
+}
+
+/// Reference implementation of the Document Intelligence domain service.
+pub struct DocumentService {
+    parser: Arc<dyn DocumentParserPort>,
+    sources: Arc<dyn DocumentSourcePort>,
+    authorizer: Arc<dyn DocumentAuthorizer>,
+    architecture: Option<Arc<dyn ArchitectureFactsPort>>,
+    /// Media capabilities (ADR-073). Absent means this deployment offers none.
+    media: Option<Arc<dyn MediaProvider>>,
+    /// Where a derivation is written. Paired with `media`: a provider without a
+    /// place to store its output would have to return text with no provenance.
+    derived: Option<Arc<dyn DerivedArtifactPort>>,
+    /// Durable event sink for `document.watch.*` events (ADR-084). Absent means
+    /// refreshes still run, they just publish nowhere.
+    outbox: Option<Arc<dyn OutboxPort>>,
+    /// The deployment's wall clock (ADR-084 seam): watch due-times are
+    /// `clock() + schedule`, so a deployment — or a test — offers one clock to
+    /// both the registration and the refresh pass.
+    clock: Box<dyn Fn() -> i64 + Send + Sync>,
+    state: Mutex<ServiceState>,
+}
+
+impl std::fmt::Debug for DocumentService {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DocumentService").finish()
+    }
+}
+
+impl DocumentService {
+    /// Service over a parser port and an artifact port.
+    pub fn new(parser: Arc<dyn DocumentParserPort>, sources: Arc<dyn DocumentSourcePort>) -> Self {
+        Self {
+            parser,
+            sources,
+            authorizer: Arc::new(ScopeAuthorizer),
+            architecture: None,
+            media: None,
+            derived: None,
+            outbox: None,
+            clock: Box::new(now_secs),
+            state: Mutex::new(ServiceState::default()),
+        }
+    }
+
+    /// Wire the durable event sink (enables `document.watch.*` event
+    /// publication, ADR-084).
+    pub fn with_outbox(mut self, outbox: Arc<dyn OutboxPort>) -> Self {
+        self.outbox = Some(outbox);
+        self
+    }
+
+    /// Offer the deployment's wall clock (ADR-084 seam). The same clock the
+    /// `watch_refresh` runner is driven by, so a watch's due time is a fact
+    /// of that clock, not of the process boot time.
+    pub fn with_clock(mut self, clock: impl Fn() -> i64 + Send + Sync + 'static) -> Self {
+        self.clock = Box::new(clock);
+        self
+    }
+
+    /// Replace the authorizer.
+    pub fn with_authorizer(mut self, authorizer: Arc<dyn DocumentAuthorizer>) -> Self {
+        self.authorizer = authorizer;
+        self
+    }
+
+    /// Wire the architecture facts port (enables `generate_architecture_doc`).
+    pub fn with_architecture_port(mut self, port: Arc<dyn ArchitectureFactsPort>) -> Self {
+        self.architecture = Some(port);
+        self
+    }
+
+    /// Wire the media capabilities (enables `describe_media`, ADR-073).
+    ///
+    /// Both halves are required: a provider with nowhere to write its derivation
+    /// would have to hand back text that no `ukma://` address can reach.
+    pub fn with_media(
+        mut self,
+        provider: Arc<dyn MediaProvider>,
+        artifacts: Arc<dyn DerivedArtifactPort>,
+    ) -> Self {
+        self.media = Some(provider);
+        self.derived = Some(artifacts);
+        self
+    }
+
+    /// Capabilities this deployment offers, for a caller that wants to know
+    /// before it asks.
+    pub fn media_capabilities(&self) -> Vec<MediaCapability> {
+        if self.derived.is_none() {
+            return Vec::new();
+        }
+        self.media
+            .as_ref()
+            .map(|provider| provider.capabilities())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn lock(&self) -> MutexGuard<'_, ServiceState> {
+        self.state.lock().expect("document service state poisoned")
+    }
+
+    // -- ADR-084, S11: remote-resource watches -------------------------------
+}
+
+/// Normative strength from the keywords the sentence actually contains.
+pub fn normative_strength(sentence: &str) -> NormativeStrength {
+    let lower = sentence.to_ascii_lowercase();
+    let has_word = |word: &str| -> bool {
+        lower
+            .split(|ch: char| !ch.is_alphanumeric() && ch != '\'')
+            .any(|token| token == word)
+    };
+    if has_word("must") || has_word("shall") || has_word("required") {
+        NormativeStrength::Must
+    } else if has_word("should") || has_word("recommended") {
+        NormativeStrength::Should
+    } else if has_word("may") || has_word("optional") || has_word("can") {
+        NormativeStrength::May
+    } else {
+        NormativeStrength::Unknown
+    }
+}
+
+pub(crate) fn extract_requirement_id(sentence: &str) -> Option<String> {
+    for token in sentence.split(|ch: char| ch.is_whitespace() || ch == ',' || ch == ';') {
+        let trimmed = token.trim_matches(|ch: char| !ch.is_alphanumeric() && ch != '-');
+        if trimmed.len() < 3 {
+            continue;
+        }
+        let mut parts = trimmed.splitn(2, '-');
+        let prefix = parts.next().unwrap_or_default();
+        let Some(number) = parts.next() else {
+            continue;
+        };
+        if prefix.len() >= 2
+            && prefix.chars().all(|ch| ch.is_ascii_uppercase())
+            && number.len() >= 2
+            && number.chars().all(|ch| ch.is_ascii_digit())
+        {
+            return Some(trimmed.to_string());
+        }
+    }
+    None
+}
+
+pub(crate) fn normalised_subject(text: &str) -> String {
+    text.to_ascii_lowercase()
+        .split_whitespace()
+        .filter(|token| {
+            !matches!(
+                *token,
+                "must" | "shall" | "should" | "may" | "can" | "the" | "a" | "an" | "be" | "is"
+            )
+        })
+        .map(|token| token.trim_matches(|ch: char| !ch.is_alphanumeric()))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub(crate) fn require_same_scope(ctx: &RequestContext, scope: &ScopeRef) -> Result<()> {
+    if ctx.scope.tenant_id == scope.tenant_id && ctx.scope.project_id == scope.project_id {
+        Ok(())
+    } else {
+        Err(DocumentError::CrossScopeDenied {
+            requested: format!("{}/{}", ctx.scope.tenant_id, ctx.scope.project_id),
+            actual: format!("{}/{}", scope.tenant_id, scope.project_id),
+        })
+    }
+}
+
+pub(crate) fn check_fresh(ctx: &RequestContext, index: &DocIndex) -> Result<()> {
+    if index.stale {
+        return Err(DocumentError::IndexStale {
+            revision: index.document_id.clone(),
+        });
+    }
+    if let Some(required) = &ctx.required_generation {
+        if required != &index.generation {
+            return Err(DocumentError::IndexStale {
+                revision: required.clone(),
+            });
+        }
+    }
+    Ok(())
+}
+
+fn lookup_document<'a>(
+    ctx: &RequestContext,
+    state: &'a ServiceState,
+    document_id: &str,
+) -> Result<&'a DocIndex> {
+    let index = state
+        .documents
+        .get(document_id)
+        .ok_or_else(|| DocumentError::NotFound {
+            resource: format!("document {document_id}"),
+        })?;
+    require_same_scope(ctx, &index.scope)?;
+    Ok(index)
+}
+
+pub(crate) fn map_job_error(error: JobError) -> DocumentError {
+    match error {
+        JobError::JobNotFound { job_id } => DocumentError::JobNotFound { job_id },
+        JobError::JobNotCancellable { job_id, .. } => DocumentError::JobNotCancellable { job_id },
+        JobError::StaleGeneration { requested } => DocumentError::IndexStale {
+            revision: requested,
+        },
+        JobError::InvalidTransition { .. } => DocumentError::InvalidArgument {
+            field: "job.stage",
+            reason: error.to_string(),
+        },
+    }
+}
+
+pub(crate) fn advance_to(state: &mut ServiceState, job_id: &str, target: Stage) -> Result<()> {
+    loop {
+        let stage = state.jobs.get(job_id).map_err(map_job_error)?.stage;
+        if stage == target {
+            return Ok(());
+        }
+        state.jobs.advance(job_id).map_err(map_job_error)?;
+    }
+}
+
+/// `Page` needs `MediaFormat` in scope for the ingest path.
+#[allow(dead_code)]
+pub(crate) fn format_tag(format: MediaFormat) -> &'static str {
+    format.parser_id()
+}
+
+// ---------------------------------------------------------------------------
+// §37 port surface
+// ---------------------------------------------------------------------------
+
+/// The §37 domain port (DAPI-01..14).
+#[allow(async_fn_in_trait)]
+pub trait DocumentIntelligencePort: Send + Sync {
+    /// DAPI-01.
+    async fn ingest(&self, ctx: &RequestContext, request: &DocumentIngest) -> Result<JobHandle>;
+    /// DAPI-02.
+    async fn get_ingest_job(&self, ctx: &RequestContext, request: &GetJob) -> Result<JobView>;
+    /// DAPI-03.
+    async fn cancel_ingest_job(&self, ctx: &RequestContext, request: &CancelJob)
+        -> Result<JobView>;
+    /// DAPI-04.
+    async fn get_document(
+        &self,
+        ctx: &RequestContext,
+        request: &GetDocument,
+    ) -> Result<DocumentView>;
+    /// DAPI-05.
+    async fn parse_preview(
+        &self,
+        ctx: &RequestContext,
+        request: &ParsePreview,
+    ) -> Result<crate::domain::ParsedDocument>;
+    /// DAPI-06.
+    async fn search(
+        &self,
+        ctx: &RequestContext,
+        request: &SearchDocument,
+    ) -> Result<Page<SearchHit>>;
+    /// DAPI-07.
+    async fn extract_requirements(
+        &self,
+        ctx: &RequestContext,
+        request: &ExtractRequirements,
+    ) -> Result<Page<RequirementCandidate>>;
+    /// DAPI-08.
+    async fn extract_relations(
+        &self,
+        ctx: &RequestContext,
+        request: &ExtractRelations,
+    ) -> Result<Page<ExtractedRelation>>;
+    /// DAPI-09.
+    async fn review_requirement(
+        &self,
+        ctx: &RequestContext,
+        request: &ReviewRequirement,
+    ) -> Result<RequirementReviewResult>;
+    /// DAPI-10.
+    async fn list_requirements(
+        &self,
+        ctx: &RequestContext,
+        request: &ListRequirements,
+    ) -> Result<Page<RequirementCandidate>>;
+    /// DAPI-11.
+    async fn verify_consistency(
+        &self,
+        ctx: &RequestContext,
+        request: &VerifyConsistency,
+    ) -> Result<ConsistencyReport>;
+    /// DAPI-12.
+    async fn compare_revisions(
+        &self,
+        ctx: &RequestContext,
+        request: &DocumentRevisionDiff,
+    ) -> Result<DocDiff>;
+    /// DAPI-13.
+    async fn invalidate_revision(
+        &self,
+        ctx: &RequestContext,
+        request: &InvalidateDocumentRevision,
+    ) -> Result<ChangeReceipt>;
+    /// DAPI-14.
+    async fn get_source_span(
+        &self,
+        ctx: &RequestContext,
+        request: &GetSourceSpan,
+    ) -> Result<SourceSpanView>;
+}
+
+impl DocumentIntelligencePort for DocumentService {
+    async fn ingest(&self, ctx: &RequestContext, request: &DocumentIngest) -> Result<JobHandle> {
+        DocumentService::ingest(self, ctx, request)
+    }
+    async fn get_ingest_job(&self, ctx: &RequestContext, request: &GetJob) -> Result<JobView> {
+        DocumentService::get_ingest_job(self, ctx, request)
+    }
+    async fn cancel_ingest_job(
+        &self,
+        ctx: &RequestContext,
+        request: &CancelJob,
+    ) -> Result<JobView> {
+        DocumentService::cancel_ingest_job(self, ctx, request)
+    }
+    async fn get_document(
+        &self,
+        ctx: &RequestContext,
+        request: &GetDocument,
+    ) -> Result<DocumentView> {
+        DocumentService::get_document(self, ctx, request)
+    }
+    async fn parse_preview(
+        &self,
+        ctx: &RequestContext,
+        request: &ParsePreview,
+    ) -> Result<crate::domain::ParsedDocument> {
+        DocumentService::parse_preview(self, ctx, request)
+    }
+    async fn search(
+        &self,
+        ctx: &RequestContext,
+        request: &SearchDocument,
+    ) -> Result<Page<SearchHit>> {
+        DocumentService::search(self, ctx, request)
+    }
+    async fn extract_requirements(
+        &self,
+        ctx: &RequestContext,
+        request: &ExtractRequirements,
+    ) -> Result<Page<RequirementCandidate>> {
+        DocumentService::extract_requirements(self, ctx, request)
+    }
+    async fn extract_relations(
+        &self,
+        ctx: &RequestContext,
+        request: &ExtractRelations,
+    ) -> Result<Page<ExtractedRelation>> {
+        DocumentService::extract_relations(self, ctx, request)
+    }
+    async fn review_requirement(
+        &self,
+        ctx: &RequestContext,
+        request: &ReviewRequirement,
+    ) -> Result<RequirementReviewResult> {
+        DocumentService::review_requirement(self, ctx, request)
+    }
+    async fn list_requirements(
+        &self,
+        ctx: &RequestContext,
+        request: &ListRequirements,
+    ) -> Result<Page<RequirementCandidate>> {
+        DocumentService::list_requirements(self, ctx, request)
+    }
+    async fn verify_consistency(
+        &self,
+        ctx: &RequestContext,
+        request: &VerifyConsistency,
+    ) -> Result<ConsistencyReport> {
+        DocumentService::verify_consistency(self, ctx, request)
+    }
+    async fn compare_revisions(
+        &self,
+        ctx: &RequestContext,
+        request: &DocumentRevisionDiff,
+    ) -> Result<DocDiff> {
+        DocumentService::compare_revisions(self, ctx, request)
+    }
+    async fn invalidate_revision(
+        &self,
+        ctx: &RequestContext,
+        request: &InvalidateDocumentRevision,
+    ) -> Result<ChangeReceipt> {
+        DocumentService::invalidate_revision(self, ctx, request)
+    }
+    async fn get_source_span(
+        &self,
+        ctx: &RequestContext,
+        request: &GetSourceSpan,
+    ) -> Result<SourceSpanView> {
+        DocumentService::get_source_span(self, ctx, request)
+    }
+}
+
+pub(crate) fn review_tag(status: RequirementStatus) -> &'static str {
+    match status {
+        RequirementStatus::Candidate => "candidate",
+        RequirementStatus::Approved => "approved",
+        RequirementStatus::Rejected => "rejected",
+        RequirementStatus::Superseded => "superseded",
+    }
+}
+
+pub(crate) fn finding_id(document_id: &str, subject: &str, category: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(document_id.as_bytes());
+    hasher.update(subject.as_bytes());
+    hasher.update(category.as_bytes());
+    let digest = hasher.finalize();
+    format!(
+        "finding:v1:{}",
+        digest[..12]
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    )
+}
+
+pub(crate) fn split_sentences(text: &str) -> Vec<String> {
+    let mut sentences: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for ch in text.chars() {
+        current.push(ch);
+        if ch == '.' || ch == '!' || ch == '?' {
+            let trimmed = current.trim();
+            if !trimmed.is_empty() {
+                sentences.push(trimmed.to_string());
+            }
+            current.clear();
+        }
+    }
+    let trimmed = current.trim();
+    if !trimmed.is_empty() {
+        sentences.push(trimmed.to_string());
+    }
+    if sentences.is_empty() {
+        let trimmed = text.trim();
+        if !trimmed.is_empty() {
+            sentences.push(trimmed.to_string());
+        }
+    }
+    sentences
+}
