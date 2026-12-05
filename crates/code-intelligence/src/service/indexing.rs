@@ -1,0 +1,190 @@
+//! Directory and file indexing entry points.
+
+use super::*;
+
+impl CodeIntelligenceService {
+    /// `code.index_files`: partial indexing — extend a base revision with a
+    /// small set of files, content-addressed into a new dirty revision
+    /// (synchronous; the in-memory adapter makes no durability claim).
+    pub fn index_files(
+        &self,
+        ctx: &RequestContext,
+        request: &IndexFiles,
+    ) -> CodeResult<IndexedRevision> {
+        self.authorizer.require_scope(ctx, SCOPE_INDEX)?;
+        if request.files.is_empty() {
+            return Err(CodeError::InvalidArgument {
+                field: "files",
+                reason: "must name at least one file".into(),
+            });
+        }
+        if request.parser_profile.trim().is_empty() {
+            return Err(CodeError::InvalidArgument {
+                field: "parser_profile",
+                reason: "must be non-empty".into(),
+            });
+        }
+        for file in &request.files {
+            validate_file_path(&file.path)?;
+        }
+        let base = {
+            let state = self.lock();
+            self.index_for(ctx, &state, &request.repository_id, &request.base_revision)?
+                .clone()
+        };
+
+        // Parse every file first: a failure must not leave a half-built index.
+        let mut parsed_files: Vec<(IndexFile, ParsedSource)> = Vec::new();
+        for file in &request.files {
+            let snapshot_file = SourceFile::new(&file.path, &file.content);
+            let language =
+                snapshot_file
+                    .language()
+                    .ok_or_else(|| CodeError::CapabilityUnavailable {
+                        language: format!(
+                            "unknown (no recognized source file {path})",
+                            path = file.path
+                        ),
+                    })?;
+            if self.parser.support(&language) != SupportLevel::Ported {
+                return Err(CodeError::CapabilityUnavailable { language });
+            }
+            let parsed = self.parser.parse(&file.path, &language, &file.content)?;
+            parsed_files.push((file.clone(), parsed));
+        }
+
+        // Content-addressed id: sha256(base id || path/content pairs), hex40.
+        let mut hasher = Sha256::new();
+        hasher.update(base.commit_sha.as_bytes());
+        for (file, _) in &parsed_files {
+            hasher.update(file.path.as_bytes());
+            hasher.update([0]);
+            hasher.update(file.content.as_bytes());
+            hasher.update([0]);
+        }
+        let new_id: String = hasher
+            .finalize()
+            .iter()
+            .take(20)
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+
+        let mut index = base;
+        index.commit_sha = new_id.clone();
+
+        // Replace the touched files: drop their old symbols and edges.
+        for (file, _) in &parsed_files {
+            index
+                .symbols
+                .retain(|_, symbol| path_of(&symbol.definition) != file.path);
+            index.edges.retain(|edge| {
+                let source_path = index
+                    .symbols
+                    .get(&edge.source)
+                    .map(|s| path_of(&s.definition));
+                let target_path = edge
+                    .target
+                    .as_ref()
+                    .and_then(|id| index.symbols.get(id).map(|s| path_of(&s.definition)));
+                source_path != Some(file.path.as_str()) && target_path != Some(file.path.as_str())
+            });
+        }
+
+        let repo_revision = RepoRevision {
+            repository_id: request.repository_id.clone(),
+            vcs: "git".to_string(),
+            commit_sha: new_id.clone(),
+            tree_sha: None,
+            dirty_policy: DirtyPolicy::Reject,
+        };
+        for (file, parsed) in &parsed_files {
+            index_parsed(&repo_revision, parsed, &mut index.symbols, &mut index.edges);
+            index
+                .sources
+                .insert(file.path.clone(), file.content.clone());
+        }
+        index.manifest = CodeAnalysisManifest {
+            repository_id: request.repository_id.clone(),
+            commit_sha: new_id.clone(),
+            parser_profile: request.parser_profile.clone(),
+            indexed_files: index.sources.len() as u64,
+            skipped_files: 0,
+            diagnostics: Vec::new(),
+            graph_generation: String::new(),
+        };
+        index.rebuild_adjacency();
+
+        let mut state = self.lock();
+        let key = RevisionKey::new(&ctx.scope, &request.repository_id, &new_id);
+        let generation = key.generation(state.next_sequence());
+        index.generation = generation.clone();
+        index.manifest.graph_generation = generation.clone();
+        state.revisions.insert(key.label(), index.clone());
+        state.latest.insert(
+            repository_latest_key(&ctx.scope, &request.repository_id),
+            new_id.clone(),
+        );
+        state.generation.publish(&generation);
+        Ok(IndexedRevision {
+            revision: new_id,
+            base_revision: request.base_revision.clone(),
+            indexed_files: request.files.len() as u32,
+            total_files: index.sources.len() as u32,
+            dirty: true,
+        })
+    }
+
+    /// `code.index_directory` (CAPI-17): index every file of the base
+    /// revision whose path starts with `path_prefix`. The actual indexing
+    /// reuses the `index_files` pipeline verbatim.
+    pub fn index_directory(
+        &self,
+        ctx: &RequestContext,
+        request: &IndexDirectory,
+    ) -> CodeResult<IndexedRevision> {
+        self.authorizer.require_scope(ctx, SCOPE_INDEX)?;
+        if request.path_prefix.trim().is_empty() {
+            return Err(CodeError::InvalidArgument {
+                field: "path_prefix",
+                reason: "must be non-empty".into(),
+            });
+        }
+        if request.parser_profile.trim().is_empty() {
+            return Err(CodeError::InvalidArgument {
+                field: "parser_profile",
+                reason: "must be non-empty".into(),
+            });
+        }
+        let base = {
+            let state = self.lock();
+            self.index_for(ctx, &state, &request.repository_id, &request.base_revision)?
+                .clone()
+        };
+        let selected: Vec<IndexFile> = base
+            .sources
+            .iter()
+            .filter(|(path, _)| path.starts_with(&request.path_prefix))
+            .map(|(path, content)| IndexFile {
+                path: path.clone(),
+                content: content.clone(),
+            })
+            .collect();
+        if selected.is_empty() {
+            return Err(CodeError::NotFound {
+                resource: format!(
+                    "files under `{}` in revision {}",
+                    request.path_prefix, request.base_revision
+                ),
+            });
+        }
+        self.index_files(
+            ctx,
+            &IndexFiles {
+                repository_id: request.repository_id.clone(),
+                base_revision: request.base_revision.clone(),
+                files: selected,
+                parser_profile: request.parser_profile.clone(),
+            },
+        )
+    }
+}
