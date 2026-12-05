@@ -10,6 +10,8 @@
 //! (`UKMA_LLM_BASE_URL` / `UKMA_LLM_API_KEY` / `UKMA_LLM_MODEL`) as one
 //! upstream (the OpenViking `import-vlm` semantics).
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 /// `gateway.upstream_create` request (ADR-101).
@@ -328,4 +330,218 @@ pub enum BudgetDecision {
     /// The request exceeds the budget and is hard-refused: never
     /// auto-escalated, never silently downgraded.
     Refuse,
+}
+
+// ---------------------------------------------------------------------------
+// Gateway keys + capture + logs + data purge (Phase 12 S03, ADR-103)
+// ---------------------------------------------------------------------------
+
+/// The lifecycle status of a gateway key (ADR-103).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyStatus {
+    /// The key authenticates proxy requests.
+    Active,
+    /// The key was revoked and no longer authenticates.
+    Revoked,
+}
+
+impl fmt::Display for KeyStatus {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            KeyStatus::Active => "active",
+            KeyStatus::Revoked => "revoked",
+        })
+    }
+}
+
+/// `gateway.key_issue` request (ADR-103). The key identifier is
+/// server-assigned; `label` is an operator note and `capture_enabled`
+/// defaults to true (the per-key capture switch).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KeyIssue {
+    /// An operator note (at most 256 characters).
+    #[serde(default)]
+    pub label: Option<String>,
+    /// Whether conversation capture is on for this key (default: true).
+    #[serde(default)]
+    pub capture_enabled: Option<bool>,
+}
+
+/// `gateway.key_issue` response (ADR-103). The `secret` is returned
+/// exactly once, at issue; a replay (or any later view) never renders
+/// it - only the non-secret `prefix` is recorded.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KeyIssueReceipt {
+    /// The server-assigned identifier.
+    pub key_id: String,
+    /// The non-secret prefix (the first characters of the secret).
+    pub prefix: String,
+    /// The secret; rendered exactly once, at issue (None on a replay).
+    pub secret: Option<String>,
+    /// The operator note.
+    pub label: Option<String>,
+    /// The lifecycle status.
+    pub status: KeyStatus,
+    /// Whether capture is on.
+    pub capture_enabled: bool,
+    /// When the key was issued (RFC3339).
+    pub created_at: String,
+}
+
+/// `gateway.key_list` request (ADR-103).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KeyList {}
+
+/// The wire view of a gateway key (ADR-103): the secret never renders.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KeyView {
+    /// The server-assigned identifier.
+    pub key_id: String,
+    /// The non-secret prefix.
+    pub prefix: String,
+    /// The operator note.
+    pub label: Option<String>,
+    /// The lifecycle status.
+    pub status: KeyStatus,
+    /// Whether capture is on.
+    pub capture_enabled: bool,
+    /// The captured record count.
+    pub captured_records: u64,
+    /// When the key was issued (RFC3339).
+    pub created_at: String,
+    /// When the key was last updated (RFC3339).
+    pub updated_at: String,
+}
+
+/// `gateway.key_list` response (ADR-103).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KeyListResult {
+    /// The keys, sorted by identifier (the secret never renders).
+    pub keys: Vec<KeyView>,
+}
+
+/// `gateway.key_revoke` request (ADR-103).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KeyRevoke {
+    /// The key to revoke.
+    pub key_id: String,
+}
+
+/// `gateway.key_revoke` response (ADR-103).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KeyRevokeReceipt {
+    /// The key's identifier.
+    pub key_id: String,
+    /// Whether this call revoked it or was an idempotent no-op
+    /// (already revoked).
+    pub revoked: bool,
+}
+
+/// `gateway.key_capture_reset` request (ADR-103): restart the per-key
+/// capture window (clear the stored capture, zero the counter).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KeyCaptureReset {
+    /// The key whose capture window resets.
+    pub key_id: String,
+}
+
+/// `gateway.key_capture_reset` response (ADR-103).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KeyCaptureResetReceipt {
+    /// The key's identifier.
+    pub key_id: String,
+    /// Whether this call reset the window or was an idempotent no-op.
+    pub reset: bool,
+    /// The captured record count before the reset (zeroed by it).
+    pub records_before: u64,
+}
+
+/// The wire view of one gateway log record (ADR-103): the `body` is
+/// redacted by the privacy pipeline before it enters the log (the
+/// raw text never renders).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GatewayLogView {
+    /// The record's identifier (stable, per key + sequence).
+    pub log_id: String,
+    /// The key the record belongs to.
+    pub key_id: String,
+    /// When the record was written (RFC3339).
+    pub at: String,
+    /// The outcome (ok | unreachable | auth_failed | budget | timeout).
+    pub outcome: String,
+    /// The latency in milliseconds (when measured).
+    pub latency_ms: Option<u64>,
+    /// The routed model (when named).
+    pub model: Option<String>,
+    /// Whether the record was captured (capture was on).
+    pub captured: bool,
+    /// The redacted body (privacy-masked; the raw text never renders).
+    pub body: String,
+}
+
+/// `gateway.logs` request (ADR-103): the caller-visible request log,
+/// with key-level filtering, a time range and pagination.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LogsRequest {
+    /// Restrict to one key (None: every key the caller can see).
+    pub key_id: Option<String>,
+    /// Restrict to one outcome.
+    pub outcome: Option<String>,
+    /// The time-range start (RFC3339, inclusive).
+    pub from: Option<String>,
+    /// The time-range end (RFC3339, inclusive).
+    pub to: Option<String>,
+    /// The page size (default 50, at most 200).
+    pub limit: Option<u32>,
+    /// The offset into the filtered set.
+    pub offset: Option<u64>,
+}
+
+/// `gateway.logs` response (ADR-103).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LogsResult {
+    /// The page of records (oldest first).
+    pub logs: Vec<GatewayLogView>,
+    /// The filtered record count (before pagination).
+    pub total: u64,
+    /// The page size in effect.
+    pub limit: u32,
+    /// The offset in effect.
+    pub offset: u64,
+}
+
+/// `gateway.data_purge` request (ADR-103): delete the gateway-stored
+/// conversation data of one key (irreversible; gateway:admin;
+/// audit-trailed).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DataPurge {
+    /// The key whose stored data is purged.
+    pub key_id: String,
+}
+
+/// `gateway.data_purge` response (ADR-103).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DataPurgeReceipt {
+    /// The key's identifier.
+    pub key_id: String,
+    /// The purged record count.
+    pub purged_records: u64,
 }

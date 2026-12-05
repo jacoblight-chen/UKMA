@@ -29,7 +29,13 @@ fn repo_root() -> PathBuf {
 ///
 /// Editing this list is a deliberate act: the test fails if a listed file grows
 /// past its recorded size, so the debt is bounded rather than frozen in prose.
-const KNOWN_LARGE: [(&str, usize); 1] = [("crates/memory-domain/src/service/mod.rs", 2_205)];
+const KNOWN_LARGE: [(&str, usize); 2] = [
+    ("crates/memory-domain/src/service/mod.rs", 2_205),
+    // The gateway domain (Phase 12 S01-S04) lives in one module by design
+    // (ADR-101..ADR-104): upstreams, profiles, keys, capture and the S04
+    // proxy data plane share the sealed-key invariants (INV-18).
+    ("crates/memory-domain/src/service/gateway.rs", 3_200),
+];
 
 const MAX_LINES: usize = 2_000;
 

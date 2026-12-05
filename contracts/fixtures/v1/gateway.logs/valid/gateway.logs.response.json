@@ -1,0 +1,26 @@
+{
+  "api_version": "1",
+  "request_id": "req-1",
+  "trace_id": "trace-1",
+  "status": "ok",
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current",
+  "data": {
+    "logs": [
+      {
+        "log_id": "log-gk-000001-000001",
+        "key_id": "gk-000001",
+        "at": "2025-01-15T10:00:01Z",
+        "outcome": "ok",
+        "latency_ms": 12,
+        "model": "m1",
+        "captured": true,
+        "body": "hello"
+      }
+    ],
+    "total": 1,
+    "limit": 50,
+    "offset": 0
+  }
+}

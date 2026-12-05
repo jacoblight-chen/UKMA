@@ -15,18 +15,19 @@ pub(crate) fn register_memory(
 ) -> Result<(), String> {
     use memory_domain::domain::{
         AppendTurn, BeginReconsolidation, CloseAgentScope, CommitReconsolidation, CommitSession,
-        CompileContext, CompileRule, Consolidate, DeleteSession, EvaluateEviction,
+        CompileContext, CompileRule, Consolidate, DataPurge, DeleteSession, EvaluateEviction,
         ExtractionDiffRequest, FindConflicts, FoldMemory, ForgetMemory, GetMemoryBudget,
-        GetMemoryJob, GetMemoryStats, GetSession, HistoryImport, ListMemoryQuery, ListSessions,
-        ListSkills, ListWorkingBlocks, LiveFind, LiveInvoke, LiveList, LiveMount, LiveMounts,
-        LiveRegister, LiveStatus, LiveSync, LiveUnmount, LiveUnregister, MemoryContextQuery,
-        NamespaceMove, NamespaceRemove, NamespaceWrite, OpenAgentScope, OverviewRequest, PageIn,
-        PageOut, PeerList, PeerRevoke, PeerShare, PeerStatus, PrivacyActivate, PrivacyGet,
-        PrivacyScan, PrivacyUpsert, ProfileDelete, ProfileGet, ProfileList, ProfileUpsert,
-        ProposeFact, PutWorkingBlock, RecordProcedureOutcome, RefreshSummary, RegisterProcedure,
-        RegisterSkill, RemoveWorkingBlock, RetrieveMemory, ReviewExtraction, ReviewProcedure,
-        SearchMemory, StoreEpisode, StoreExtraction, UpdateMemory, UpstreamCreate, UpstreamDelete,
-        UpstreamGet, UpstreamImportVlm, UpstreamList, UpstreamTest, UpstreamUpdate, VerifyFact,
+        GetMemoryJob, GetMemoryStats, GetSession, HistoryImport, KeyCaptureReset, KeyIssue,
+        KeyList, KeyRevoke, ListMemoryQuery, ListSessions, ListSkills, ListWorkingBlocks, LiveFind,
+        LiveInvoke, LiveList, LiveMount, LiveMounts, LiveRegister, LiveStatus, LiveSync,
+        LiveUnmount, LiveUnregister, LogsRequest, MemoryContextQuery, NamespaceMove,
+        NamespaceRemove, NamespaceWrite, OpenAgentScope, OverviewRequest, PageIn, PageOut,
+        PeerList, PeerRevoke, PeerShare, PeerStatus, PrivacyActivate, PrivacyGet, PrivacyScan,
+        PrivacyUpsert, ProfileDelete, ProfileGet, ProfileList, ProfileUpsert, ProposeFact,
+        PutWorkingBlock, RecordProcedureOutcome, RefreshSummary, RegisterProcedure, RegisterSkill,
+        RemoveWorkingBlock, RetrieveMemory, ReviewExtraction, ReviewProcedure, SearchMemory,
+        StoreEpisode, StoreExtraction, UpdateMemory, UpstreamCreate, UpstreamDelete, UpstreamGet,
+        UpstreamImportVlm, UpstreamList, UpstreamTest, UpstreamUpdate, VerifyFact,
     };
 
     bind!(
@@ -513,6 +514,30 @@ pub(crate) fn register_memory(
         service,
         overview,
         OverviewRequest
+    );
+    bind!(gateway, "gateway.key_issue", service, key_issue, KeyIssue);
+    bind!(gateway, "gateway.key_list", service, key_list, KeyList);
+    bind!(
+        gateway,
+        "gateway.key_revoke",
+        service,
+        key_revoke,
+        KeyRevoke
+    );
+    bind!(
+        gateway,
+        "gateway.key_capture_reset",
+        service,
+        key_capture_reset,
+        KeyCaptureReset
+    );
+    bind!(gateway, "gateway.logs", service, logs, LogsRequest);
+    bind!(
+        gateway,
+        "gateway.data_purge",
+        service,
+        data_purge,
+        DataPurge
     );
     Ok(())
 }

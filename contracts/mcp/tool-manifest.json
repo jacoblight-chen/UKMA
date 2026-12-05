@@ -5255,6 +5255,170 @@
         "FORBIDDEN",
         "INTERNAL"
       ]
+    },
+    {
+      "name": "ukma_gateway_key_issue_v1",
+      "description": "gateway.key_issue (api v1)",
+      "operation_id": "gateway.key_issue",
+      "operation_uri": "ukma.gateway.key_issue.v1",
+      "input_schema": "contracts/mcp/tools/ukma_gateway_key_issue_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/gateway.key_issue.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/gateway.key_issue.response.schema.json",
+      "required_scopes": [
+        "gateway:write"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "INVALID_ARGUMENT",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "IDEMPOTENCY_CONFLICT",
+        "NOT_FOUND",
+        "GATEWAY_UNAVAILABLE",
+        "INTERNAL"
+      ]
+    },
+    {
+      "name": "ukma_gateway_key_list_v1",
+      "description": "gateway.key_list (api v1)",
+      "operation_id": "gateway.key_list",
+      "operation_uri": "ukma.gateway.key_list.v1",
+      "input_schema": "contracts/mcp/tools/ukma_gateway_key_list_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/gateway.key_list.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/gateway.key_list.response.schema.json",
+      "required_scopes": [
+        "gateway:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL"
+      ]
+    },
+    {
+      "name": "ukma_gateway_key_revoke_v1",
+      "description": "gateway.key_revoke (api v1)",
+      "operation_id": "gateway.key_revoke",
+      "operation_uri": "ukma.gateway.key_revoke.v1",
+      "input_schema": "contracts/mcp/tools/ukma_gateway_key_revoke_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/gateway.key_revoke.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/gateway.key_revoke.response.schema.json",
+      "required_scopes": [
+        "gateway:write"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "INVALID_ARGUMENT",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "IDEMPOTENCY_CONFLICT",
+        "NOT_FOUND",
+        "INTERNAL"
+      ]
+    },
+    {
+      "name": "ukma_gateway_key_capture_reset_v1",
+      "description": "gateway.key_capture_reset (api v1)",
+      "operation_id": "gateway.key_capture_reset",
+      "operation_uri": "ukma.gateway.key_capture_reset.v1",
+      "input_schema": "contracts/mcp/tools/ukma_gateway_key_capture_reset_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/gateway.key_capture_reset.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/gateway.key_capture_reset.response.schema.json",
+      "required_scopes": [
+        "gateway:admin"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "INVALID_ARGUMENT",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "IDEMPOTENCY_CONFLICT",
+        "NOT_FOUND",
+        "INTERNAL"
+      ]
+    },
+    {
+      "name": "ukma_gateway_logs_v1",
+      "description": "gateway.logs (api v1)",
+      "operation_id": "gateway.logs",
+      "operation_uri": "ukma.gateway.logs.v1",
+      "input_schema": "contracts/mcp/tools/ukma_gateway_logs_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/gateway.logs.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/gateway.logs.response.schema.json",
+      "required_scopes": [
+        "gateway:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "INVALID_ARGUMENT",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL"
+      ]
+    },
+    {
+      "name": "ukma_gateway_data_purge_v1",
+      "description": "gateway.data_purge (api v1)",
+      "operation_id": "gateway.data_purge",
+      "operation_uri": "ukma.gateway.data_purge.v1",
+      "input_schema": "contracts/mcp/tools/ukma_gateway_data_purge_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/gateway.data_purge.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/gateway.data_purge.response.schema.json",
+      "required_scopes": [
+        "gateway:admin"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "INVALID_ARGUMENT",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "IDEMPOTENCY_CONFLICT",
+        "NOT_FOUND",
+        "INTERNAL"
+      ]
     }
   ]
 }

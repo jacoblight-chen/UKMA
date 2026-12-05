@@ -24,12 +24,14 @@
 
 use super::*;
 use crate::domain::{
-    BudgetDecision, OverviewRequest, OverviewResult, ProfileDelete, ProfileDeleteReceipt,
-    ProfileGet, ProfileGetResult, ProfileList, ProfileListResult, ProfileUpsert,
-    ProfileUpsertReceipt, ProfileView, UpstreamCreate, UpstreamCreateReceipt, UpstreamDelete,
-    UpstreamDeleteReceipt, UpstreamGet, UpstreamImportVlm, UpstreamList, UpstreamListResult,
-    UpstreamTest, UpstreamTestOutcome, UpstreamTestResult, UpstreamUpdate, UpstreamUpdateReceipt,
-    UpstreamUsage, UpstreamView,
+    BudgetDecision, DataPurge, DataPurgeReceipt, GatewayLogView, KeyCaptureReset,
+    KeyCaptureResetReceipt, KeyIssue, KeyIssueReceipt, KeyList, KeyListResult, KeyRevoke,
+    KeyRevokeReceipt, KeyStatus, KeyView, LogsRequest, LogsResult, OverviewRequest, OverviewResult,
+    ProfileDelete, ProfileDeleteReceipt, ProfileGet, ProfileGetResult, ProfileList,
+    ProfileListResult, ProfileUpsert, ProfileUpsertReceipt, ProfileView, UpstreamCreate,
+    UpstreamCreateReceipt, UpstreamDelete, UpstreamDeleteReceipt, UpstreamGet, UpstreamImportVlm,
+    UpstreamList, UpstreamListResult, UpstreamTest, UpstreamTestOutcome, UpstreamTestResult,
+    UpstreamUpdate, UpstreamUpdateReceipt, UpstreamUsage, UpstreamView,
 };
 
 /// At-rest sealing for gateway secrets (Phase 12 S01, ADR-101, INV-18).
@@ -164,6 +166,59 @@ pub(crate) struct UpstreamUsageState {
     failures: u64,
     /// The observed hop latencies in milliseconds.
     latencies_ms: Vec<u64>,
+}
+
+/// The stored state of one gateway key (Phase 12 S03, ADR-103). The
+/// secret is sealed at rest (INV-18) and is never rendered in a view,
+/// event, or log; only the non-secret `prefix` is recorded.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct GatewayKeyState {
+    /// The server-assigned identifier.
+    key_id: String,
+    /// The operator note.
+    label: Option<String>,
+    /// The sealed secret (sealed at issue, INV-18).
+    secret_sealed: String,
+    /// The non-secret prefix (the first characters of the secret).
+    prefix: String,
+    /// The lifecycle status.
+    status: KeyStatus,
+    /// Whether conversation capture is on.
+    capture_enabled: bool,
+    /// The captured record count.
+    capture_count: u64,
+    /// The gateway log records of this key (the `body` is
+    /// privacy-masked before it is stored - the raw text never renders).
+    logs: Vec<GatewayLog>,
+    /// The owning tenant.
+    tenant_id: String,
+    /// The owning project.
+    project_id: String,
+    /// When the key was issued (RFC3339).
+    created_at: String,
+    /// When the key was last updated (RFC3339).
+    updated_at: String,
+}
+
+/// One gateway log record (Phase 12 S03, ADR-103). The `body` is
+/// redacted by the M9-S08 privacy pipeline before it enters the log;
+/// the raw text never renders (log hygiene).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct GatewayLog {
+    /// The record's identifier (stable, per key + sequence).
+    log_id: String,
+    /// When the record was written (RFC3339).
+    at: String,
+    /// The outcome (ok | unreachable | auth_failed | budget | timeout).
+    outcome: String,
+    /// The observed latency in milliseconds (when measured).
+    latency_ms: Option<u64>,
+    /// The routed model (when named).
+    model: Option<String>,
+    /// Whether the record was captured (capture was on).
+    captured: bool,
+    /// The privacy-masked body (the raw text never renders).
+    body: String,
 }
 
 /// The S11-S01 model-port environment (the `import-vlm` source, ADR-101).
@@ -422,6 +477,83 @@ fn percentile(samples: &[u64], fraction: f64) -> u64 {
     sorted.sort_unstable();
     let rank = (fraction * sorted.len() as f64).ceil() as usize;
     sorted[rank.saturating_sub(1)]
+}
+
+/// The storage key of a gateway key: `tenant|project|key_id`.
+fn gateway_key_key(ctx: &RequestContext, key_id: &str) -> String {
+    format!(
+        "{}|{}|{}",
+        ctx.scope.tenant_id, ctx.scope.project_id, key_id
+    )
+}
+
+/// Validate a gateway key identifier (ADR-103): non-blank, no
+/// whitespace, at most 128 characters.
+fn validate_key_id(key_id: &str) -> Result<()> {
+    validate_identifier(key_id)
+}
+
+/// Render the wire view of a stored gateway key (ADR-103): the secret
+/// never renders (log hygiene, INV-18).
+fn key_view_of(key: &GatewayKeyState) -> KeyView {
+    KeyView {
+        key_id: key.key_id.clone(),
+        prefix: key.prefix.clone(),
+        label: key.label.clone(),
+        status: key.status,
+        capture_enabled: key.capture_enabled,
+        captured_records: key.capture_count,
+        created_at: key.created_at.clone(),
+        updated_at: key.updated_at.clone(),
+    }
+}
+
+/// Render the wire view of a stored log record (ADR-103): the body is
+/// already privacy-masked; the raw text never renders.
+fn log_view_of(key: &GatewayKeyState, log: &GatewayLog) -> GatewayLogView {
+    GatewayLogView {
+        log_id: log.log_id.clone(),
+        key_id: key.key_id.clone(),
+        at: log.at.clone(),
+        outcome: log.outcome.clone(),
+        latency_ms: log.latency_ms,
+        model: log.model.clone(),
+        captured: log.captured,
+        body: log.body.clone(),
+    }
+}
+
+/// Redact a captured body through the M9-S08 privacy pipeline (ADR-103):
+/// the sensitive fields are replaced by stable placeholders before the
+/// record enters the log; a masking failure is an error, never a
+/// silent plaintext write.
+fn mask_gateway_capture(state: &mut ServiceState, text: &str, now: i64) -> Result<String> {
+    state
+        .gateway_catalog
+        .mask("gateway_capture", text, &state.gateway_privacy_config, now)
+        .map(|masked| masked.text)
+        .map_err(|error| MemoryError::PrivacyConfigInvalid {
+            detail: error.to_string(),
+        })
+}
+
+/// The page limit of a `gateway.logs` call (default 50; a limit above
+/// 200 is an error, never a silent clamp).
+fn logs_limit(limit: Option<u32>) -> Result<u32> {
+    let limit = limit.unwrap_or(50);
+    if limit > 200 {
+        return Err(MemoryError::InvalidArgument {
+            field: "limit".to_string(),
+            reason: "the page limit exceeds 200 records".to_string(),
+        });
+    }
+    if limit == 0 {
+        return Err(MemoryError::InvalidArgument {
+            field: "limit".to_string(),
+            reason: "the page limit must be at least 1".to_string(),
+        });
+    }
+    Ok(limit)
 }
 
 impl MemoryService {
@@ -1067,6 +1199,444 @@ impl MemoryService {
         }
         Ok(BudgetDecision::Allow)
     }
+
+    /// `gateway.key_issue`: issue a per-key gateway API key (ADR-103,
+    /// parallel to `system.key_*` in a separate namespace). The secret
+    /// is returned exactly once, at issue; it is sealed at rest (the
+    /// M9-S08 cipher, ADR-101) and a write without an encryption
+    /// backend fails closed, naming `UKMA_ENCRYPTION_KEY` (INV-06).
+    /// Records `gateway.key.issued` (only the non-secret prefix is
+    /// recorded, never the key material).
+    pub fn key_issue(&self, ctx: &RequestContext, request: &KeyIssue) -> Result<KeyIssueReceipt> {
+        self.authorizer.require_scope(ctx, SCOPE_GATEWAY_WRITE)?;
+        if let Some(label) = &request.label {
+            if label.len() > 256 {
+                return Err(MemoryError::InvalidArgument {
+                    field: "label".to_string(),
+                    reason: "the label exceeds 256 characters".to_string(),
+                });
+            }
+        }
+        let fingerprint = request_fingerprint(
+            "gateway.key_issue",
+            &format!("{:?}|{:?}", request.label, request.capture_enabled),
+        );
+        let mut state = self.lock();
+        // Idempotency: same key + different fingerprint is a conflict; a
+        // replay re-renders the receipt without the secret (it was
+        // returned exactly once, at issue).
+        if let Some(key) = &ctx.idempotency_key {
+            if let Some(previous) = state.idempotency.get(key) {
+                if previous.fingerprint != fingerprint {
+                    return Err(MemoryError::IdempotencyConflict { key: key.clone() });
+                }
+                let stored = state
+                    .gateway_keys
+                    .get(&previous.resource_id)
+                    .ok_or_else(|| MemoryError::NotFound {
+                        resource: previous.resource_id.clone(),
+                    })?;
+                return Ok(KeyIssueReceipt {
+                    key_id: stored.key_id.clone(),
+                    prefix: stored.prefix.clone(),
+                    secret: None,
+                    label: stored.label.clone(),
+                    status: stored.status,
+                    capture_enabled: stored.capture_enabled,
+                    created_at: stored.created_at.clone(),
+                });
+            }
+        }
+        // The secret is sealed before it is stored (INV-18); without an
+        // encryption backend the absence is named (INV-06). The sequence
+        // advances only on success (a refused issue changes nothing).
+        let sequence = state.key_sequence;
+        let key_id = format!("gk-{sequence:06}");
+        let secret = format!("gk-{}-{}-{}", ctx.scope.tenant_id, sequence, key_id);
+        let secret_sealed = seal_api_key(self.encryption.as_ref(), &secret, &key_id)?;
+        state.key_sequence = sequence + 1;
+        let prefix = secret.get(..8).unwrap_or(&secret).to_string();
+        let capture_enabled = request.capture_enabled.unwrap_or(true);
+        let now = format_rfc3339(self.now());
+        let storage_key = gateway_key_key(ctx, &key_id);
+        let key = GatewayKeyState {
+            key_id: key_id.clone(),
+            label: request.label.clone(),
+            secret_sealed,
+            prefix,
+            status: KeyStatus::Active,
+            capture_enabled,
+            capture_count: 0,
+            logs: Vec::new(),
+            tenant_id: ctx.scope.tenant_id.clone(),
+            project_id: ctx.scope.project_id.clone(),
+            created_at: now.clone(),
+            updated_at: now,
+        };
+        let receipt = KeyIssueReceipt {
+            key_id: key_id.clone(),
+            prefix: key.prefix.clone(),
+            secret: Some(secret),
+            label: key.label.clone(),
+            status: key.status,
+            capture_enabled: key.capture_enabled,
+            created_at: key.created_at.clone(),
+        };
+        state.gateway_keys.insert(storage_key.clone(), key);
+        if let Some(idem_key) = &ctx.idempotency_key {
+            state.idempotency.insert(
+                idem_key.clone(),
+                IdempotentOutcome {
+                    fingerprint,
+                    resource_id: storage_key,
+                    etag: key_id.clone(),
+                },
+            );
+        }
+        // Only the non-secret prefix is recorded (never the key material).
+        let mut payload = serde_json::json!({
+            "operation_id": "gateway.key_issue",
+            "key_id": key_id,
+            "prefix": receipt.prefix,
+            "capture_enabled": receipt.capture_enabled,
+        });
+        if let Some(label) = &receipt.label {
+            payload["label"] = serde_json::Value::String(label.clone());
+        }
+        self.record_event(
+            "gateway.key.issued",
+            &key_id,
+            self.now() as u64,
+            ctx.idempotency_key.clone(),
+            payload,
+        );
+        Ok(receipt)
+    }
+
+    /// `gateway.key_list`: the keys of (tenant, project), sorted by
+    /// identifier (the secret never renders, log hygiene, INV-18).
+    pub fn key_list(&self, ctx: &RequestContext, _request: &KeyList) -> Result<KeyListResult> {
+        self.authorizer.require_scope(ctx, SCOPE_GATEWAY_READ)?;
+        let state = self.lock();
+        let prefix = format!("{}|{}|", ctx.scope.tenant_id, ctx.scope.project_id);
+        let keys: Vec<KeyView> = state
+            .gateway_keys
+            .iter()
+            .filter(|(key, _)| key.starts_with(&prefix))
+            .map(|(_, key)| key_view_of(key))
+            .collect();
+        Ok(KeyListResult { keys })
+    }
+
+    /// `gateway.key_revoke`: revoke the key (it no longer
+    /// authenticates). Revoking a missing key is a `NOT_FOUND`;
+    /// revoking an already-revoked key is an idempotent no-op
+    /// (`revoked: false`).
+    pub fn key_revoke(
+        &self,
+        ctx: &RequestContext,
+        request: &KeyRevoke,
+    ) -> Result<KeyRevokeReceipt> {
+        self.authorizer.require_scope(ctx, SCOPE_GATEWAY_WRITE)?;
+        validate_key_id(&request.key_id)?;
+        let fingerprint = request_fingerprint("gateway.key_revoke", &request.key_id);
+        let mut state = self.lock();
+        if let Some(key) = &ctx.idempotency_key {
+            if let Some(previous) = state.idempotency.get(key) {
+                if previous.fingerprint != fingerprint {
+                    return Err(MemoryError::IdempotencyConflict { key: key.clone() });
+                }
+                let stored = state
+                    .gateway_keys
+                    .get(&previous.resource_id)
+                    .ok_or_else(|| MemoryError::NotFound {
+                        resource: previous.resource_id.clone(),
+                    })?;
+                return Ok(KeyRevokeReceipt {
+                    key_id: stored.key_id.clone(),
+                    revoked: stored.status != KeyStatus::Revoked,
+                });
+            }
+        }
+        let storage_key = gateway_key_key(ctx, &request.key_id);
+        let (revoked, key_id) =
+            {
+                let key = state.gateway_keys.get_mut(&storage_key).ok_or_else(|| {
+                    MemoryError::NotFound {
+                        resource: request.key_id.clone(),
+                    }
+                })?;
+                let revoked = if key.status == KeyStatus::Revoked {
+                    false
+                } else {
+                    key.status = KeyStatus::Revoked;
+                    true
+                };
+                key.updated_at = format_rfc3339(self.now());
+                (revoked, key.key_id.clone())
+            };
+        if let Some(idem_key) = &ctx.idempotency_key {
+            state.idempotency.insert(
+                idem_key.clone(),
+                IdempotentOutcome {
+                    fingerprint,
+                    resource_id: storage_key,
+                    etag: key_id.clone(),
+                },
+            );
+        }
+        Ok(KeyRevokeReceipt { key_id, revoked })
+    }
+
+    /// `gateway.key_capture_reset`: restart the per-key capture window
+    /// (ADR-103, the OpenViking `capture/reset` semantics): the stored
+    /// capture is cleared and the counter zeroed. Records
+    /// `gateway.capture.reset` (audit-trailed).
+    pub fn key_capture_reset(
+        &self,
+        ctx: &RequestContext,
+        request: &KeyCaptureReset,
+    ) -> Result<KeyCaptureResetReceipt> {
+        self.authorizer.require_scope(ctx, SCOPE_GATEWAY_ADMIN)?;
+        validate_key_id(&request.key_id)?;
+        let fingerprint = request_fingerprint("gateway.key_capture_reset", &request.key_id);
+        let mut state = self.lock();
+        if let Some(key) = &ctx.idempotency_key {
+            if let Some(previous) = state.idempotency.get(key) {
+                if previous.fingerprint != fingerprint {
+                    return Err(MemoryError::IdempotencyConflict { key: key.clone() });
+                }
+                let stored = state
+                    .gateway_keys
+                    .get(&previous.resource_id)
+                    .ok_or_else(|| MemoryError::NotFound {
+                        resource: previous.resource_id.clone(),
+                    })?;
+                return Ok(KeyCaptureResetReceipt {
+                    key_id: stored.key_id.clone(),
+                    reset: stored.capture_count > 0,
+                    records_before: 0,
+                });
+            }
+        }
+        let storage_key = gateway_key_key(ctx, &request.key_id);
+        let (records_before, key_id) =
+            {
+                let key = state.gateway_keys.get_mut(&storage_key).ok_or_else(|| {
+                    MemoryError::NotFound {
+                        resource: request.key_id.clone(),
+                    }
+                })?;
+                let records_before = key.capture_count;
+                key.logs.clear();
+                key.capture_count = 0;
+                key.updated_at = format_rfc3339(self.now());
+                (records_before, key.key_id.clone())
+            };
+        if let Some(idem_key) = &ctx.idempotency_key {
+            state.idempotency.insert(
+                idem_key.clone(),
+                IdempotentOutcome {
+                    fingerprint,
+                    resource_id: storage_key,
+                    etag: key_id.clone(),
+                },
+            );
+        }
+        self.record_event(
+            "gateway.capture.reset",
+            &key_id,
+            self.now() as u64,
+            ctx.idempotency_key.clone(),
+            serde_json::json!({
+                "operation_id": "gateway.key_capture_reset",
+                "key_id": key_id,
+            }),
+        );
+        Ok(KeyCaptureResetReceipt {
+            key_id,
+            reset: records_before > 0,
+            records_before,
+        })
+    }
+
+    /// `gateway.logs`: the caller-visible request log (ADR-103):
+    /// key-level filtering, a time range and pagination. The bodies are
+    /// privacy-masked (the raw text never renders).
+    pub fn logs(&self, ctx: &RequestContext, request: &LogsRequest) -> Result<LogsResult> {
+        self.authorizer.require_scope(ctx, SCOPE_GATEWAY_READ)?;
+        let limit = logs_limit(request.limit)?;
+        let offset = request.offset.unwrap_or(0);
+        let state = self.lock();
+        let prefix = format!("{}|{}|", ctx.scope.tenant_id, ctx.scope.project_id);
+        let mut all: Vec<GatewayLogView> = Vec::new();
+        for key in state
+            .gateway_keys
+            .iter()
+            .filter(|(key, _)| key.starts_with(&prefix))
+        {
+            let key = key.1;
+            for log in &key.logs {
+                all.push(log_view_of(key, log));
+            }
+        }
+        let filtered: Vec<GatewayLogView> = all
+            .into_iter()
+            .filter(|log| {
+                if let Some(key_id) = &request.key_id {
+                    if log.key_id != *key_id {
+                        return false;
+                    }
+                }
+                if let Some(outcome) = &request.outcome {
+                    if log.outcome != *outcome {
+                        return false;
+                    }
+                }
+                if let Some(from) = &request.from {
+                    if log.at < *from {
+                        return false;
+                    }
+                }
+                if let Some(to) = &request.to {
+                    if log.at > *to {
+                        return false;
+                    }
+                }
+                true
+            })
+            .collect();
+        let total = filtered.len() as u64;
+        let page: Vec<GatewayLogView> = filtered
+            .into_iter()
+            .skip(offset as usize)
+            .take(limit as usize)
+            .collect();
+        Ok(LogsResult {
+            logs: page,
+            total,
+            limit,
+            offset,
+        })
+    }
+
+    /// `gateway.data_purge`: delete the gateway-stored conversation
+    /// data of one key (ADR-103): irreversible, `gateway:admin`,
+    /// audit-trailed via `gateway.data.purged`. The key itself stands
+    /// (revoke it separately); only its captured records and log are
+    /// purged.
+    pub fn data_purge(
+        &self,
+        ctx: &RequestContext,
+        request: &DataPurge,
+    ) -> Result<DataPurgeReceipt> {
+        self.authorizer.require_scope(ctx, SCOPE_GATEWAY_ADMIN)?;
+        validate_key_id(&request.key_id)?;
+        let fingerprint = request_fingerprint("gateway.data_purge", &request.key_id);
+        let mut state = self.lock();
+        if let Some(key) = &ctx.idempotency_key {
+            if let Some(previous) = state.idempotency.get(key) {
+                if previous.fingerprint != fingerprint {
+                    return Err(MemoryError::IdempotencyConflict { key: key.clone() });
+                }
+                let stored = state
+                    .gateway_keys
+                    .get(&previous.resource_id)
+                    .ok_or_else(|| MemoryError::NotFound {
+                        resource: previous.resource_id.clone(),
+                    })?;
+                return Ok(DataPurgeReceipt {
+                    key_id: stored.key_id.clone(),
+                    purged_records: 0,
+                });
+            }
+        }
+        let storage_key = gateway_key_key(ctx, &request.key_id);
+        let (purged_records, key_id) =
+            {
+                let key = state.gateway_keys.get_mut(&storage_key).ok_or_else(|| {
+                    MemoryError::NotFound {
+                        resource: request.key_id.clone(),
+                    }
+                })?;
+                let purged_records = key.logs.len() as u64;
+                key.logs.clear();
+                key.capture_count = 0;
+                key.updated_at = format_rfc3339(self.now());
+                (purged_records, key.key_id.clone())
+            };
+        if let Some(idem_key) = &ctx.idempotency_key {
+            state.idempotency.insert(
+                idem_key.clone(),
+                IdempotentOutcome {
+                    fingerprint,
+                    resource_id: storage_key,
+                    etag: key_id.clone(),
+                },
+            );
+        }
+        self.record_event(
+            "gateway.data.purged",
+            &key_id,
+            self.now() as u64,
+            ctx.idempotency_key.clone(),
+            serde_json::json!({
+                "operation_id": "gateway.data_purge",
+                "key_id": key_id,
+                "purged_records": purged_records,
+            }),
+        );
+        Ok(DataPurgeReceipt {
+            key_id,
+            purged_records,
+        })
+    }
+
+    /// Record one routed request against a gateway key (ADR-103, called
+    /// by the S04 data plane). The body is redacted by the M9-S08
+    /// privacy pipeline before it enters the log (the raw text never
+    /// renders); a masked record advances the capture counter when
+    /// capture is on.
+    pub fn record_gateway_log(
+        &self,
+        ctx: &RequestContext,
+        key_id: &str,
+        outcome: &str,
+        latency_ms: Option<u64>,
+        model: Option<&str>,
+        body: &str,
+    ) -> Result<()> {
+        self.authorizer.require_scope(ctx, SCOPE_GATEWAY_WRITE)?;
+        validate_key_id(key_id)?;
+        let mut state = self.lock();
+        // Mask before the state mutation: a masking failure writes
+        // nothing (never a silent plaintext record).
+        let now = self.now();
+        let masked = mask_gateway_capture(&mut state, body, now)?;
+        let storage_key = gateway_key_key(ctx, key_id);
+        let key =
+            state
+                .gateway_keys
+                .get_mut(&storage_key)
+                .ok_or_else(|| MemoryError::NotFound {
+                    resource: key_id.to_string(),
+                })?;
+        let captured = key.capture_enabled;
+        if captured {
+            key.capture_count += 1;
+        }
+        let log_id = format!("log-{}-{:06}", key.key_id, key.logs.len() + 1);
+        key.logs.push(GatewayLog {
+            log_id,
+            at: format_rfc3339(now),
+            outcome: outcome.to_string(),
+            latency_ms,
+            model: model.map(str::to_string),
+            captured,
+            body: masked,
+        });
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -1115,6 +1685,17 @@ mod tests {
             expected_etag: None,
             delegation_token: None,
         }
+    }
+
+    fn ctx_keyed(
+        tenant: &str,
+        project: &str,
+        scopes: &[&str],
+        idempotency_key: &str,
+    ) -> RequestContext {
+        let mut context = ctx(tenant, project, scopes);
+        context.idempotency_key = Some(idempotency_key.to_string());
+        context
     }
 
     fn service() -> MemoryService {
@@ -1494,5 +2075,290 @@ mod tests {
         assert_eq!(overview.usage[0].failures, 1);
         assert_eq!(overview.usage[0].p50_ms, 120);
         assert_eq!(overview.usage[0].p95_ms, 300);
+    }
+
+    // -- Phase 12 S03 (ADR-103) -------------------------------------------
+
+    fn issue_key(service: &MemoryService, context: &RequestContext) -> KeyIssueReceipt {
+        service
+            .key_issue(
+                context,
+                &KeyIssue {
+                    label: Some("test-key".into()),
+                    capture_enabled: Some(true),
+                },
+            )
+            .expect("issues")
+    }
+
+    #[test]
+    fn a_key_secret_renders_exactly_once() {
+        let service = service();
+        let first = ctx_keyed("t", "p", &[SCOPE_GATEWAY_WRITE], "idem-1");
+        let receipt = issue_key(&service, &first);
+        assert!(receipt.secret.is_some(), "the secret renders at issue");
+        let secret = receipt.secret.clone().expect("present");
+        assert_ne!(secret.len(), 0);
+        // A replay (same key, same fingerprint) re-renders the receipt
+        // without the secret (it was returned exactly once, at issue).
+        let replayed = service
+            .key_issue(
+                &first,
+                &KeyIssue {
+                    label: Some("test-key".into()),
+                    capture_enabled: Some(true),
+                },
+            )
+            .expect("replays");
+        assert_eq!(replayed.key_id, receipt.key_id);
+        assert!(replayed.secret.is_none(), "the secret never renders twice");
+        // A different fingerprint on the same idempotency key is a
+        // conflict.
+        let conflicting = service
+            .key_issue(
+                &first,
+                &KeyIssue {
+                    label: Some("different".into()),
+                    capture_enabled: Some(false),
+                },
+            )
+            .unwrap_err();
+        assert_eq!(conflicting.code(), "IDEMPOTENCY_CONFLICT");
+    }
+
+    #[test]
+    fn key_issue_fails_closed_without_an_encryption_backend() {
+        let service = MemoryService::new();
+        let context = ctx("t", "p", &[SCOPE_GATEWAY_WRITE]);
+        let error = service
+            .key_issue(
+                &context,
+                &KeyIssue {
+                    label: None,
+                    capture_enabled: None,
+                },
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), "GATEWAY_UNAVAILABLE");
+        assert!(
+            error.to_string().contains("UKMA_ENCRYPTION_KEY"),
+            "the absence must be named (INV-06): {error}"
+        );
+    }
+
+    #[test]
+    fn a_secret_never_renders_in_a_view() {
+        let service = service();
+        let context = ctx("t", "p", &[SCOPE_GATEWAY_WRITE, SCOPE_GATEWAY_READ]);
+        let receipt = issue_key(&service, &context);
+        let secret = receipt.secret.expect("present");
+        let listed = service.key_list(&context, &KeyList {}).expect("lists");
+        assert_eq!(listed.keys.len(), 1);
+        assert_eq!(listed.keys[0].status, KeyStatus::Active);
+        let rendered = serde_json::to_string(&listed).expect("serialises");
+        assert!(
+            !rendered.contains(&secret),
+            "the secret must never render (INV-18): {rendered}"
+        );
+    }
+
+    #[test]
+    fn revoking_a_missing_key_is_a_not_found() {
+        let service = service();
+        let context = ctx("t", "p", &[SCOPE_GATEWAY_WRITE]);
+        let error = service
+            .key_revoke(
+                &context,
+                &KeyRevoke {
+                    key_id: "gk-000000".into(),
+                },
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), "NOT_FOUND");
+    }
+
+    #[test]
+    fn revoking_an_already_revoked_key_is_a_noop() {
+        let service = service();
+        let context = ctx("t", "p", &[SCOPE_GATEWAY_WRITE]);
+        let receipt = issue_key(&service, &context);
+        let revoked = service
+            .key_revoke(
+                &context,
+                &KeyRevoke {
+                    key_id: receipt.key_id.clone(),
+                },
+            )
+            .expect("revokes");
+        assert!(revoked.revoked);
+        let again = service
+            .key_revoke(
+                &context,
+                &KeyRevoke {
+                    key_id: receipt.key_id.clone(),
+                },
+            )
+            .expect("no-op");
+        assert!(!again.revoked, "a second revoke is an idempotent no-op");
+    }
+
+    #[test]
+    fn a_non_admin_cannot_reset_or_purge() {
+        let service = service();
+        let context = ctx("t", "p", &[SCOPE_GATEWAY_WRITE]);
+        let receipt = issue_key(&service, &context);
+        let error = service
+            .key_capture_reset(
+                &context,
+                &KeyCaptureReset {
+                    key_id: receipt.key_id.clone(),
+                },
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), "FORBIDDEN");
+        let error = service
+            .data_purge(
+                &context,
+                &DataPurge {
+                    key_id: receipt.key_id.clone(),
+                },
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), "FORBIDDEN");
+    }
+
+    #[test]
+    fn a_capture_reset_zeroes_the_counter() {
+        let service = service();
+        let context = ctx(
+            "t",
+            "p",
+            &[SCOPE_GATEWAY_WRITE, SCOPE_GATEWAY_READ, SCOPE_GATEWAY_ADMIN],
+        );
+        let receipt = issue_key(&service, &context);
+        service
+            .record_gateway_log(
+                &context,
+                &receipt.key_id,
+                "ok",
+                Some(12),
+                Some("m1"),
+                "hello",
+            )
+            .expect("records");
+        service
+            .record_gateway_log(&context, &receipt.key_id, "ok", None, None, "again")
+            .expect("records");
+        let listed = service.key_list(&context, &KeyList {}).expect("lists");
+        assert_eq!(listed.keys[0].captured_records, 2);
+        let reset = service
+            .key_capture_reset(
+                &context,
+                &KeyCaptureReset {
+                    key_id: receipt.key_id.clone(),
+                },
+            )
+            .expect("resets");
+        assert!(reset.reset);
+        assert_eq!(reset.records_before, 2);
+        let listed = service.key_list(&context, &KeyList {}).expect("lists");
+        assert_eq!(listed.keys[0].captured_records, 0);
+        let logs = service
+            .logs(&context, &LogsRequest::default())
+            .expect("logs");
+        assert_eq!(logs.total, 0, "the capture window restarts empty");
+    }
+
+    #[test]
+    fn a_captured_body_is_redacted_and_never_renders_raw() {
+        let service = service();
+        let context = ctx("t", "p", &[SCOPE_GATEWAY_WRITE, SCOPE_GATEWAY_READ]);
+        let receipt = issue_key(&service, &context);
+        let raw = "call jane.doe@example.com and key sk-secretkey1234 please";
+        service
+            .record_gateway_log(&context, &receipt.key_id, "ok", Some(3), None, raw)
+            .expect("records");
+        let logs = service
+            .logs(&context, &LogsRequest::default())
+            .expect("logs");
+        assert_eq!(logs.total, 1);
+        assert_eq!(logs.logs[0].captured, true);
+        assert!(
+            !logs.logs[0].body.contains("jane.doe@example.com"),
+            "the raw email must never render: {:?}",
+            logs.logs[0].body
+        );
+        assert!(
+            !logs.logs[0].body.contains("sk-secretkey1234"),
+            "the raw secret must never render: {:?}",
+            logs.logs[0].body
+        );
+    }
+
+    #[test]
+    fn logs_reject_a_limit_above_two_hundred() {
+        let service = service();
+        let context = ctx("t", "p", &[SCOPE_GATEWAY_READ]);
+        let error = service
+            .logs(
+                &context,
+                &LogsRequest {
+                    key_id: None,
+                    outcome: None,
+                    from: None,
+                    to: None,
+                    limit: Some(201),
+                    offset: None,
+                },
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), "INVALID_ARGUMENT");
+    }
+
+    #[test]
+    fn purging_a_missing_key_is_a_not_found() {
+        let service = service();
+        let context = ctx("t", "p", &[SCOPE_GATEWAY_ADMIN]);
+        let error = service
+            .data_purge(
+                &context,
+                &DataPurge {
+                    key_id: "gk-000000".into(),
+                },
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), "NOT_FOUND");
+    }
+
+    #[test]
+    fn a_purge_deletes_the_records_and_is_audited() {
+        let service = service();
+        let context = ctx(
+            "t",
+            "p",
+            &[SCOPE_GATEWAY_WRITE, SCOPE_GATEWAY_READ, SCOPE_GATEWAY_ADMIN],
+        );
+        let receipt = issue_key(&service, &context);
+        service
+            .record_gateway_log(&context, &receipt.key_id, "ok", None, None, "one")
+            .expect("records");
+        service
+            .record_gateway_log(&context, &receipt.key_id, "ok", None, None, "two")
+            .expect("records");
+        let purged = service
+            .data_purge(
+                &context,
+                &DataPurge {
+                    key_id: receipt.key_id.clone(),
+                },
+            )
+            .expect("purges");
+        assert_eq!(purged.purged_records, 2);
+        let listed = service.key_list(&context, &KeyList {}).expect("lists");
+        assert_eq!(listed.keys[0].captured_records, 0);
+        let logs = service
+            .logs(&context, &LogsRequest::default())
+            .expect("logs");
+        assert_eq!(logs.total, 0, "the purge is irreversible");
     }
 }

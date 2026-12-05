@@ -218,7 +218,13 @@ var OPERATIONS = []OperationSpec{
 	{ID: "gateway.profile_list", URI: "ukma.gateway.profile_list.v1", MCP: "ukma_gateway_profile_list_v1", Scopes: []string{"gateway:read"}, Idempotency: "not_required"},,
 	{ID: "gateway.profile_get", URI: "ukma.gateway.profile_get.v1", MCP: "ukma_gateway_profile_get_v1", Scopes: []string{"gateway:read"}, Idempotency: "not_required"},,
 	{ID: "gateway.profile_delete", URI: "ukma.gateway.profile_delete.v1", MCP: "ukma_gateway_profile_delete_v1", Scopes: []string{"gateway:write"}, Idempotency: "required"},,
-	{ID: "gateway.overview", URI: "ukma.gateway.overview.v1", MCP: "ukma_gateway_overview_v1", Scopes: []string{"gateway:read"}, Idempotency: "not_required"},
+	{ID: "gateway.overview", URI: "ukma.gateway.overview.v1", MCP: "ukma_gateway_overview_v1", Scopes: []string{"gateway:read"}, Idempotency: "not_required"},,
+	{ID: "gateway.key_issue", URI: "ukma.gateway.key_issue.v1", MCP: "ukma_gateway_key_issue_v1", Scopes: []string{"gateway:write"}, Idempotency: "required"},,
+	{ID: "gateway.key_list", URI: "ukma.gateway.key_list.v1", MCP: "ukma_gateway_key_list_v1", Scopes: []string{"gateway:read"}, Idempotency: "not_required"},,
+	{ID: "gateway.key_revoke", URI: "ukma.gateway.key_revoke.v1", MCP: "ukma_gateway_key_revoke_v1", Scopes: []string{"gateway:write"}, Idempotency: "required"},,
+	{ID: "gateway.key_capture_reset", URI: "ukma.gateway.key_capture_reset.v1", MCP: "ukma_gateway_key_capture_reset_v1", Scopes: []string{"gateway:admin"}, Idempotency: "required"},,
+	{ID: "gateway.logs", URI: "ukma.gateway.logs.v1", MCP: "ukma_gateway_logs_v1", Scopes: []string{"gateway:read"}, Idempotency: "not_required"},,
+	{ID: "gateway.data_purge", URI: "ukma.gateway.data_purge.v1", MCP: "ukma_gateway_data_purge_v1", Scopes: []string{"gateway:admin"}, Idempotency: "required"},
 }
 
 // SpecFor looks up the spec of an operation id (nil when the id is not registered).
@@ -627,3 +633,15 @@ type GatewayProfileDeleteRequest struct{ Payload json.RawMessage }
 type GatewayProfileDeleteResponse struct{ Payload json.RawMessage }
 type GatewayOverviewRequest struct{ Payload json.RawMessage }
 type GatewayOverviewResponse struct{ Payload json.RawMessage }
+type GatewayKeyIssueRequest struct{ Payload json.RawMessage }
+type GatewayKeyIssueResponse struct{ Payload json.RawMessage }
+type GatewayKeyListRequest struct{ Payload json.RawMessage }
+type GatewayKeyListResponse struct{ Payload json.RawMessage }
+type GatewayKeyRevokeRequest struct{ Payload json.RawMessage }
+type GatewayKeyRevokeResponse struct{ Payload json.RawMessage }
+type GatewayKeyCaptureResetRequest struct{ Payload json.RawMessage }
+type GatewayKeyCaptureResetResponse struct{ Payload json.RawMessage }
+type GatewayLogsRequest struct{ Payload json.RawMessage }
+type GatewayLogsResponse struct{ Payload json.RawMessage }
+type GatewayDataPurgeRequest struct{ Payload json.RawMessage }
+type GatewayDataPurgeResponse struct{ Payload json.RawMessage }

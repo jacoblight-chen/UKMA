@@ -2058,6 +2058,39 @@
         }
       ]
     },
+    "DataPurge": {
+      "description": "`gateway.data_purge` request (ADR-103): delete the gateway-stored conversation data of one key (irreversible; gateway:admin; audit-trailed).",
+      "properties": {
+        "key_id": {
+          "description": "The key whose stored data is purged.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key_id"
+      ],
+      "type": "object"
+    },
+    "DataPurgeReceipt": {
+      "description": "`gateway.data_purge` response (ADR-103).",
+      "properties": {
+        "key_id": {
+          "description": "The key's identifier.",
+          "type": "string"
+        },
+        "purged_records": {
+          "description": "The purged record count.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "key_id",
+        "purged_records"
+      ],
+      "type": "object"
+    },
     "DeadImport": {
       "description": "One import with no observable use in the bound revision.",
       "properties": {
@@ -4383,6 +4416,60 @@
       ],
       "type": "object"
     },
+    "GatewayLogView": {
+      "description": "The wire view of one gateway log record (ADR-103): the `body` is redacted by the privacy pipeline before it enters the log (the raw text never renders).",
+      "properties": {
+        "at": {
+          "description": "When the record was written (RFC3339).",
+          "type": "string"
+        },
+        "body": {
+          "description": "The redacted body (privacy-masked; the raw text never renders).",
+          "type": "string"
+        },
+        "captured": {
+          "description": "Whether the record was captured (capture was on).",
+          "type": "boolean"
+        },
+        "key_id": {
+          "description": "The key the record belongs to.",
+          "type": "string"
+        },
+        "latency_ms": {
+          "description": "The latency in milliseconds (when measured).",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "log_id": {
+          "description": "The record's identifier (stable, per key + sequence).",
+          "type": "string"
+        },
+        "model": {
+          "description": "The routed model (when named).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcome": {
+          "description": "The outcome (ok | unreachable | auth_failed | budget | timeout).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "at",
+        "body",
+        "captured",
+        "key_id",
+        "log_id",
+        "outcome"
+      ],
+      "type": "object"
+    },
     "GenerateArchitectureDoc": {
       "description": "`document.generate_architecture_doc`: render an architecture document from code facts supplied through the [`ArchitectureFactsPort`].",
       "properties": {
@@ -5405,6 +5492,243 @@
       ],
       "type": "object"
     },
+    "KeyCaptureReset": {
+      "description": "`gateway.key_capture_reset` request (ADR-103): restart the per-key capture window (clear the stored capture, zero the counter).",
+      "properties": {
+        "key_id": {
+          "description": "The key whose capture window resets.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key_id"
+      ],
+      "type": "object"
+    },
+    "KeyCaptureResetReceipt": {
+      "description": "`gateway.key_capture_reset` response (ADR-103).",
+      "properties": {
+        "key_id": {
+          "description": "The key's identifier.",
+          "type": "string"
+        },
+        "records_before": {
+          "description": "The captured record count before the reset (zeroed by it).",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "reset": {
+          "description": "Whether this call reset the window or was an idempotent no-op.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "key_id",
+        "records_before",
+        "reset"
+      ],
+      "type": "object"
+    },
+    "KeyIssue": {
+      "description": "`gateway.key_issue` request (ADR-103). The key identifier is server-assigned; `label` is an operator note and `capture_enabled` defaults to true (the per-key capture switch).",
+      "properties": {
+        "capture_enabled": {
+          "default": null,
+          "description": "Whether conversation capture is on for this key (default: true).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "label": {
+          "default": null,
+          "description": "An operator note (at most 256 characters).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "KeyIssueReceipt": {
+      "description": "`gateway.key_issue` response (ADR-103). The `secret` is returned exactly once, at issue; a replay (or any later view) never renders it - only the non-secret `prefix` is recorded.",
+      "properties": {
+        "capture_enabled": {
+          "description": "Whether capture is on.",
+          "type": "boolean"
+        },
+        "created_at": {
+          "description": "When the key was issued (RFC3339).",
+          "type": "string"
+        },
+        "key_id": {
+          "description": "The server-assigned identifier.",
+          "type": "string"
+        },
+        "label": {
+          "description": "The operator note.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "prefix": {
+          "description": "The non-secret prefix (the first characters of the secret).",
+          "type": "string"
+        },
+        "secret": {
+          "description": "The secret; rendered exactly once, at issue (None on a replay).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/KeyStatus"
+            }
+          ],
+          "description": "The lifecycle status."
+        }
+      },
+      "required": [
+        "capture_enabled",
+        "created_at",
+        "key_id",
+        "prefix",
+        "status"
+      ],
+      "type": "object"
+    },
+    "KeyList": {
+      "description": "`gateway.key_list` request (ADR-103).",
+      "type": "object"
+    },
+    "KeyListResult": {
+      "description": "`gateway.key_list` response (ADR-103).",
+      "properties": {
+        "keys": {
+          "description": "The keys, sorted by identifier (the secret never renders).",
+          "items": {
+            "$ref": "#/$defs/KeyView"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "keys"
+      ],
+      "type": "object"
+    },
+    "KeyRevoke": {
+      "description": "`gateway.key_revoke` request (ADR-103).",
+      "properties": {
+        "key_id": {
+          "description": "The key to revoke.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key_id"
+      ],
+      "type": "object"
+    },
+    "KeyRevokeReceipt": {
+      "description": "`gateway.key_revoke` response (ADR-103).",
+      "properties": {
+        "key_id": {
+          "description": "The key's identifier.",
+          "type": "string"
+        },
+        "revoked": {
+          "description": "Whether this call revoked it or was an idempotent no-op (already revoked).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "key_id",
+        "revoked"
+      ],
+      "type": "object"
+    },
+    "KeyStatus": {
+      "description": "The lifecycle status of a gateway key (ADR-103).",
+      "oneOf": [
+        {
+          "description": "The key authenticates proxy requests.",
+          "enum": [
+            "active"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The key was revoked and no longer authenticates.",
+          "enum": [
+            "revoked"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "KeyView": {
+      "description": "The wire view of a gateway key (ADR-103): the secret never renders.",
+      "properties": {
+        "capture_enabled": {
+          "description": "Whether capture is on.",
+          "type": "boolean"
+        },
+        "captured_records": {
+          "description": "The captured record count.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "created_at": {
+          "description": "When the key was issued (RFC3339).",
+          "type": "string"
+        },
+        "key_id": {
+          "description": "The server-assigned identifier.",
+          "type": "string"
+        },
+        "label": {
+          "description": "The operator note.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "prefix": {
+          "description": "The non-secret prefix.",
+          "type": "string"
+        },
+        "status": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/KeyStatus"
+            }
+          ],
+          "description": "The lifecycle status."
+        },
+        "updated_at": {
+          "description": "When the key was last updated (RFC3339).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "capture_enabled",
+        "captured_records",
+        "created_at",
+        "key_id",
+        "prefix",
+        "status",
+        "updated_at"
+      ],
+      "type": "object"
+    },
     "LanguageCount": {
       "description": "One language count inside a [`ModuleSummary`].",
       "properties": {
@@ -6047,6 +6371,101 @@
       },
       "required": [
         "node_id"
+      ],
+      "type": "object"
+    },
+    "LogsRequest": {
+      "description": "`gateway.logs` request (ADR-103): the caller-visible request log, with key-level filtering, a time range and pagination.",
+      "properties": {
+        "from": {
+          "default": null,
+          "description": "The time-range start (RFC3339, inclusive).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "key_id": {
+          "default": null,
+          "description": "Restrict to one key (None: every key the caller can see).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "limit": {
+          "default": null,
+          "description": "The page size (default 50, at most 200).",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "offset": {
+          "default": null,
+          "description": "The offset into the filtered set.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "outcome": {
+          "default": null,
+          "description": "Restrict to one outcome.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "to": {
+          "default": null,
+          "description": "The time-range end (RFC3339, inclusive).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "LogsResult": {
+      "description": "`gateway.logs` response (ADR-103).",
+      "properties": {
+        "limit": {
+          "description": "The page size in effect.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "logs": {
+          "description": "The page of records (oldest first).",
+          "items": {
+            "$ref": "#/$defs/GatewayLogView"
+          },
+          "type": "array"
+        },
+        "offset": {
+          "description": "The offset in effect.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "total": {
+          "description": "The filtered record count (before pagination).",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "limit",
+        "logs",
+        "offset",
+        "total"
       ],
       "type": "object"
     },
@@ -13221,6 +13640,30 @@
     "document.watch_list": {
       "request": "DocumentWatchList",
       "response": "DocumentWatchListResult"
+    },
+    "gateway.data_purge": {
+      "request": "DataPurge",
+      "response": "DataPurgeReceipt"
+    },
+    "gateway.key_capture_reset": {
+      "request": "KeyCaptureReset",
+      "response": "KeyCaptureResetReceipt"
+    },
+    "gateway.key_issue": {
+      "request": "KeyIssue",
+      "response": "KeyIssueReceipt"
+    },
+    "gateway.key_list": {
+      "request": "KeyList",
+      "response": "KeyListResult"
+    },
+    "gateway.key_revoke": {
+      "request": "KeyRevoke",
+      "response": "KeyRevokeReceipt"
+    },
+    "gateway.logs": {
+      "request": "LogsRequest",
+      "response": "LogsResult"
     },
     "gateway.overview": {
       "request": "OverviewRequest",

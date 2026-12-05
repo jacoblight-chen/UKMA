@@ -197,7 +197,13 @@ export type OperationId =
   | 'gateway.profile_list' |
   | 'gateway.profile_get' |
   | 'gateway.profile_delete' |
-  | 'gateway.overview';
+  | 'gateway.overview' |
+  | 'gateway.key_issue' |
+  | 'gateway.key_list' |
+  | 'gateway.key_revoke' |
+  | 'gateway.key_capture_reset' |
+  | 'gateway.logs' |
+  | 'gateway.data_purge';
 
 export interface OperationSpec {
   readonly id: OperationId;
@@ -403,4 +409,10 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'gateway.profile_get', uri: 'ukma.gateway.profile_get.v1', mcp: 'ukma_gateway_profile_get_v1', scopes: ['gateway:read'], idempotency: 'not_required' },
   { id: 'gateway.profile_delete', uri: 'ukma.gateway.profile_delete.v1', mcp: 'ukma_gateway_profile_delete_v1', scopes: ['gateway:write'], idempotency: 'required' },
   { id: 'gateway.overview', uri: 'ukma.gateway.overview.v1', mcp: 'ukma_gateway_overview_v1', scopes: ['gateway:read'], idempotency: 'not_required' },
+  { id: 'gateway.key_issue', uri: 'ukma.gateway.key_issue.v1', mcp: 'ukma_gateway_key_issue_v1', scopes: ['gateway:write'], idempotency: 'required' },
+  { id: 'gateway.key_list', uri: 'ukma.gateway.key_list.v1', mcp: 'ukma_gateway_key_list_v1', scopes: ['gateway:read'], idempotency: 'not_required' },
+  { id: 'gateway.key_revoke', uri: 'ukma.gateway.key_revoke.v1', mcp: 'ukma_gateway_key_revoke_v1', scopes: ['gateway:write'], idempotency: 'required' },
+  { id: 'gateway.key_capture_reset', uri: 'ukma.gateway.key_capture_reset.v1', mcp: 'ukma_gateway_key_capture_reset_v1', scopes: ['gateway:admin'], idempotency: 'required' },
+  { id: 'gateway.logs', uri: 'ukma.gateway.logs.v1', mcp: 'ukma_gateway_logs_v1', scopes: ['gateway:read'], idempotency: 'not_required' },
+  { id: 'gateway.data_purge', uri: 'ukma.gateway.data_purge.v1', mcp: 'ukma_gateway_data_purge_v1', scopes: ['gateway:admin'], idempotency: 'required' },
 ];

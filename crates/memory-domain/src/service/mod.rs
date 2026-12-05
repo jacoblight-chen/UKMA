@@ -50,8 +50,7 @@ pub(crate) use crate::reconsolidation::{MemoryRecord, Window};
 pub(crate) use crate::scope::{self, ParentAuthority};
 pub(crate) use crate::search::{self, SearchDocument};
 pub(crate) use crate::time::{self, format_rfc3339};
-use gateway::{GatewayProfile, GatewayUpstream, UpstreamUsageState};
-
+use gateway::{GatewayKeyState, GatewayProfile, GatewayUpstream, UpstreamUsageState};
 /// An LLM narrative author for `memory.compile_context` (ADR-065 / ADR-090).
 /// The domain never calls a model itself (ADR-065). The port authors the
 /// narrative over the cited sources `(id, kind, text)`; the structured
@@ -161,6 +160,8 @@ pub const SCOPE_PEERS_STATUS: &str = "peers:status";
 pub const SCOPE_GATEWAY_READ: &str = "gateway:read";
 /// Scope needed to write gateway upstreams (Phase 12 S01, ADR-101).
 pub const SCOPE_GATEWAY_WRITE: &str = "gateway:write";
+/// Scope needed to reset capture or purge gateway-stored data (S03, ADR-103).
+pub const SCOPE_GATEWAY_ADMIN: &str = "gateway:admin";
 
 /// Deterministic policy identifier (§22.3).
 pub const POLICY_DETERMINISTIC: &str = "deterministic-v1";
@@ -480,8 +481,15 @@ struct ServiceState {
     /// Per-upstream usage (Phase 12 S02, ADR-102), keyed by
     /// `tenant|project|upstream`; fed by the S04 data plane.
     upstream_usage: BTreeMap<String, UpstreamUsageState>,
+    /// Gateway keys (S03, ADR-103), keyed by `tenant|project|key`
+    /// (sealed secret; never renders in a view or a log).
+    gateway_keys: BTreeMap<String, GatewayKeyState>,
+    /// Gateway capture privacy catalog (ADR-103): M9-S08 redaction.
+    gateway_catalog: ukma_privacy::Catalog,
+    /// Gateway capture privacy configuration (the default categories).
+    gateway_privacy_config: ukma_privacy::Config,
+    key_sequence: u64,
 }
-
 /// A writable `ukma://` namespace resource (ADR-080).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct NamespaceResource {

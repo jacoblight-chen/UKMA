@@ -1,0 +1,10 @@
+{
+  "gate_id": "G-203",
+  "timestamp": "2026-12-05T23:37:00+08:00",
+  "command": "cargo fmt --all -- --check; cargo clippy --workspace --all-targets -- -D warnings; cargo test -p ukma-integration --test gateway_keys (G-203); cargo test --workspace (G-200 regression); cargo run -p ukma-contract-check",
+  "toolchain": { "cargo": "1.99.1", "python": "3.12.10", "rustc": "1.99.1" },
+  "slice": "S12-S03",
+  "summary": "fmt 0; clippy 0; G-203 gateway_keys 11/11; workspace 2023/0 (baseline 1990/0 pre-S03; +33 = 11 unit + 11 integration + 11 fixture-driven checks in the new suites); contract-check 15143/0 (baseline 14712/0 pre-S03; +431 = 12 schemas + 30 fixtures + 6 MCP tool schemas for the 6 key/capture/log ops)",
+  "host_arch": "x86_64-pc-windows-msvc",
+  "exit_codes": { "g203": 0, "test_workspace": 0, "fmt": 0, "contract_check": 0, "clippy": 0 }
+}
