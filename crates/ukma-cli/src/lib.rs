@@ -248,6 +248,12 @@ pub struct Parsed {
     pub home: Option<String>,
     /// The project directory project-scoped configuration uses (`--cwd`).
     pub cwd: Option<String>,
+    /// The import key for `ukma import` (`--import-key`); default is derived
+    /// from the content hash so re-importing the same file is a no-op.
+    pub import_key: Option<String>,
+    /// Parse-only import (`ukma import --import-preview`): no writes, the key
+    /// is not consumed.
+    pub import_preview: bool,
 }
 
 /// Parse the command line.
@@ -300,6 +306,8 @@ pub fn parse(args: &[String]) -> Result<Parsed, CliError> {
         binary: None,
         home: None,
         cwd: None,
+        import_key: None,
+        import_preview: false,
     };
     let mut index = 0;
     while index < args.len() {
@@ -572,6 +580,16 @@ pub fn parse(args: &[String]) -> Result<Parsed, CliError> {
                     return Err(CliError::Usage("only one --cwd is allowed".into()));
                 }
                 parsed.cwd = Some(cwd);
+            }
+            "--import-key" => {
+                let key = take(args, &mut index, "--import-key")?;
+                if parsed.import_key.is_some() {
+                    return Err(CliError::Usage("only one --import-key is allowed".into()));
+                }
+                parsed.import_key = Some(key);
+            }
+            "--import-preview" => {
+                parsed.import_preview = true;
             }
             other => parsed.positional.push(other.to_string()),
         }
@@ -868,6 +886,43 @@ pub fn run(
                 ukma_mcp::resolve_cwd_alias(&mut input, index);
             }
             dispatch(gateway, &operation, input, &options)
+        }
+        "import" => {
+            let file = positional
+                .get(1)
+                .cloned()
+                .ok_or_else(|| CliError::Usage("import needs a file path".to_string()))?;
+            let content = std::fs::read_to_string(&file)
+                .map_err(|error| CliError::Usage(format!("cannot read {file}: {error}")))?;
+            // Default key: derived from the content hash, so re-importing the
+            // same file is an idempotent no-op regardless of the file name.
+            use sha2::Digest;
+            let mut hasher = sha2::Sha256::new();
+            hasher.update(content.as_bytes());
+            let digest = hasher.finalize();
+            let default_key = format!(
+                "import:{}",
+                digest
+                    .iter()
+                    .fold(String::new(), |mut s, byte| {
+                        let _ = write!(s, "{byte:02x}");
+                        s
+                    })
+                    .chars()
+                    .take(16)
+                    .collect::<String>()
+            );
+            let key = parsed.import_key.clone().unwrap_or(default_key);
+            dispatch(
+                gateway,
+                "memory.import_history",
+                serde_json::json!({
+                    "import_key": key,
+                    "content": content,
+                    "preview": parsed.import_preview,
+                }),
+                &options,
+            )
         }
         other => Err(CliError::Usage(format!(
             "unknown command `{other}`; try ukma --help"

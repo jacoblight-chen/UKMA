@@ -479,6 +479,10 @@ struct ServiceState {
     namespaces: BTreeMap<String, NamespaceResource>,
     /// Peer grants (ADR-097), keyed by grant id.
     peer_grants: BTreeMap<String, crate::domain::PeerGrant>,
+    /// Import provenance (ADR-098), keyed by import key. The key is the
+    /// idempotency identity: same key + same content replay, same key with
+    /// different content conflicts.
+    imports: BTreeMap<String, crate::domain::ImportProvenance>,
     /// Seeded external live MCP servers (ADR-081), keyed by endpoint. An
     /// endpoint that is never seeded is unreachable (fail-closed).
     live_servers: BTreeMap<String, Vec<LiveToolSpec>>,
@@ -1487,6 +1491,7 @@ pub use governance::MAX_COMPILE_ITEMS;
 pub use lifecycle::FractalMemoryPort;
 
 mod governance;
+mod import_history;
 mod knowledge;
 mod lifecycle;
 mod live;

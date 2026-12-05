@@ -4,17 +4,30 @@ name: Memory evaluation (G-107)
 #
 # G-107: `scripts/run_memory_eval.ps1` re-runs the harness over both committed
 # fixtures (locomo + longmemeval), proves the reports are reproducible (two runs,
-# byte-identical), and asserts the disclosure names the retrieval-only caliber.
+# byte-identical), asserts the disclosure names the retrieval-only caliber, and
+# (when the judge arm is enabled) asserts the disclosure names the judge model
+# + version (S11-S07 / S11-S01 wiring).
 #
 # Corpus state (ADR-087, INV-14) — PRE-LICENSE (today):
 #   CI runs `benchmark/<corpus>/sample.json` (the hand-written fixture) and labels
 #   the run `corpus: sample`. The published LoCoMo / LongMemEval corpora are
 #   NEVER vendored; they are fetched only by the license-gated, SHA-256-pinned
 #   `scripts/fetch_benchmark_corpus.py` into a git-ignored local cache, and only
-#   after a license grant (M9-S16-T8). When the grant lands, this job's corpus
-#   step is switched to the fetched full corpus and the label to `corpus: full`;
-#   the switch + the grant are recorded in `docs/memory-completeness/STATUS.md`.
-#   Nothing here vendors the published corpus.
+#   after a license grant (M9-S16-T8).
+#
+# Switching to the full corpus (one-line, post-grant):
+#   1. Record the grant in a file (the license evidence) and fill
+#      `CORPUS_MANIFEST` (URL + SHA-256) in `scripts/fetch_benchmark_corpus.py`.
+#   2. Set the repo variable `UKMA_CORPUS_LICENSE_FILE` to that file's path.
+#   The corpus step below picks the variable up and the run labels itself
+#   `corpus: full`; a fetch refusal degrades to `corpus: sample` with the
+#   refusal recorded in the log. The switch + the grant are recorded in
+#   `docs/four-domain-gap-closure/STATUS.md`. Nothing here vendors the corpus.
+#
+# Judge arm (S11-S07, "if enabled"):
+#   Enabled iff `UKMA_LLM_BASE_URL` is set (S11-S01 process-wide LLM runtime).
+#   An unconfigured runtime never substitutes a fallback model; the run stays
+#   retrieval-only and the state line says so.
 
 on:
   push:
@@ -36,22 +49,21 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       # ── G-107: the harness runs, the reports are reproducible, the disclosure
-      # names the retrieval-only caliber ─────────────────────────────────────
-      - name: Run the memory evaluation (sample corpus, reproducible)
+      # names the retrieval-only caliber; the judge arm (if enabled) names the
+      # judge model + version ───────────────────────────────────────────────
+      - name: Run the memory evaluation (corpus: sample unless a license is granted)
         run: |
           set -eu
-          # Pre-license state: the committed sample fixtures (corpus: sample).
-          # The judge arm is "若啟用" (if enabled); CI runs the retrieval-only
-          # caliber, which the disclosure asserts. A license grant switches this
-          # to the fetched full corpus (corpus: full) via fetch_benchmark_corpus.py.
+          # Corpus state (ADR-087 / INV-14): pre-license, the committed sample
+          # fixtures (corpus: sample). Post-grant, set the repo variable
+          # UKMA_CORPUS_LICENSE_FILE — the script reads it itself and the
+          # license-gated, SHA-256-pinned fetch
+          # (scripts/fetch_benchmark_corpus.py) supplies the full corpus
+          # (corpus: full); a refusal degrades to the sample with the state
+          # recorded in the log. No workflow change is needed for the switch.
           pwsh -NoProfile -File scripts/run_memory_eval.ps1
 
-      - name: Record the corpus state (pre-license: sample)
+      - name: Record the corpus state (from the harness's own state line)
         run: |
           set -eu
-          {
-            echo "corpus=sample"
-            echo "license=none (published corpora not vendored; INV-14)"
-            echo "harness=ukma-memory-eval (tools/memory-eval)"
-            echo "utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          } | tee corpus-state.txt
+          cat target/memory-eval/corpus-state.txt | tee corpus-state.txt

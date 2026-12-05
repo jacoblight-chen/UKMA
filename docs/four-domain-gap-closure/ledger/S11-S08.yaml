@@ -1,0 +1,51 @@
+# Phase 11 ledger - S11-S08 (HTML / web-page ingestion, ADR-096)
+# INV-10: this `done` is derived from the G-108 gate result + the evidence dir.
+
+slice: S11-S08
+operator: "Copilot - Phase 11 S11 HTML ingestion"
+timestamp: 2026-12-05T11:35:00+08:00
+change:
+  from: done (implementation)
+  to: done (ledger + evidence recorded)
+decision: >
+  G-108 adjudicated: `cargo test -p document-intelligence --test html_golden`
+  -> 6 tests, 0 failed (re-run 2026-12-05 in this segment; the
+  implementation pre-existed in an earlier segment and was re-verified per
+  the resume rule). T1 (crates/document-intelligence/src/parsers/html.rs):
+  a single-pass scanner, not a full HTML5 engine - it walks the markup,
+  strips `script`/`style` content (never emitted as content, bytes counted
+  so a JS-only page is detectable), and produces the block kinds needed
+  (heading / paragraph / table / table-cell / list / image / other) with
+  byte offsets and line spans (source spans into HTML). T2: the
+  `document.ingest` path detects HTML and routes to the parser. T3: the
+  six golden fixtures cover the web page (blocks, link, table), the
+  script/style stripping, the JS-only page (honestly `partial` with the
+  `JS_ONLY_PAGE` diagnostic - the scripts are not parsed) and the
+  `<img>` (an `unparsed` image block plus `OCR_NOT_IMPLEMENTED`, ADR-048
+  O-02, so the document drops to `partial`). ADR-096 was accepted before
+  this entry; the registry delta for this slice is zero (no new operation
+  - `document.ingest` already existed).
+
+decisions:
+  - "ADR-096 adjudicated accepted in this entry: HTML is a single-pass scanner, not a full HTML5 engine; `script`/`style` are stripped, not parsed; a JS-only page and a page with images are honestly `partial` with named diagnostics"
+  - "the registry delta is zero: ingestion routes through the existing `document.ingest` operation"
+
+changes:
+  - "crates/document-intelligence/src/parsers/html.rs (T1: the parser, PARSER_ID `ukma-html`, PARSER_VERSION `html/1`)"
+  - "crates/document-intelligence/tests/html_golden.rs (T3: 6 golden tests)"
+  - "docs/four-domain-gap-closure/evidence/s08/ (G-108 evidence)"
+
+tests:
+  - "G-108: pass (cargo test -p document-intelligence --test html_golden -> 6 tests, 0 failed: the_web_page_produces_the_expected_blocks, script_and_style_content_is_never_emitted_as_text, the_link_is_recorded, table_cells_carry_their_text, a_js_only_page_is_partial_and_honestly_marked, an_image_is_unparsed_and_drops_the_document_to_partial)"
+license: "none"
+gate:
+  id: G-108
+  command: "cargo test -p document-intelligence --test html_golden"
+  result: "pass (6/6)"
+  evidence: ../evidence/s08/
+notes: >
+  Honesty boundary: `script` and `style` content is stripped and never
+  emitted as text; a page whose only content is scripts is reported as
+  `partial` with `JS_ONLY_PAGE` (reporting it complete would be a lie);
+  an `<img>` is `unparsed` with `OCR_NOT_IMPLEMENTED` (ADR-048 O-02), so
+  the document drops to `partial`. No HTML5-engine parity is claimed.

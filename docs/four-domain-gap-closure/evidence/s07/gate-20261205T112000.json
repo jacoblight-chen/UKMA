@@ -1,0 +1,16 @@
+{
+  "gate": "G-107",
+  "slice": "S11-S07",
+  "timestamp": "2026-12-05T11:20:00+08:00",
+  "base": "S11-S06 closure - 182 operations / 31 scopes; 13615 contract checks; 177 suites / 1904 tests",
+  "outcome": "pass (corpus: sample; judge arm not enabled - no LLM runtime; two-run report diff clean)",
+  "results": {
+    "eval_run": "pass (scripts/run_memory_eval.ps1: `locomo: 3 samples, hit_rate 1.0, mrr 0.666667, reproducible (corpus: sample)`; `longmemeval: 3 samples, hit_rate 1.0, mrr 1.0, reproducible (corpus: sample)`; `corpus-state ... judge=not-enabled (the LLM runtime is unwired; no fallback model is substituted)`; final line `memory evaluation: OK`)",
+    "judge_arm": "not enabled (no LLM runtime in this environment; the optional arm is conditional per the gate command; the disclosure records judge=not-enabled, no fallback model substituted)",
+    "report_diff": "pass (the script runs the harness twice per dataset and refuses to pass if the two reports differ; both datasets byte-reproducible)",
+    "benchmark_report": "docs/benchmarks/locomo-2026-12-04.md (corpus: sample label, mandatory ADR-087 disclosure, caliber-difference statement vs OpenViking's end-to-end number; dataset digest sha256:b282d34fd358bbb1abbeba61fc0057d3821f301068a037ec6705acf1128b173b recorded)",
+    "license_gated_fetch": "scripts/fetch_benchmark_corpus.py: license-gated, SHA-256-pinned, local cache only, never vendored (INV-14); degrades to the committed sample fixture and records the state, never silently"
+  },
+  "external": "M9-S16-T8 corpus licensing still open; the full-corpus run proceeds when granted (the script switches to `corpus: full` via -LicenseFile)",
+  "honesty": "No end-to-end answer quality is inferred from the retrieval-level metrics (hit_rate / mrr / token-overlap lower bound). The judge arm is the comparable caliber and was not run."
+}

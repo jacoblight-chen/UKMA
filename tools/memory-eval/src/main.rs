@@ -3,15 +3,22 @@
 //! Usage:
 //!
 //! ```text
-//! ukma-memory-eval --format locomo --input benchmark/locomo/sample.json [--top-k 5] [--output report.json]
+//! ukma-memory-eval --format locomo --input benchmark/locomo/sample.json [--top-k 5] [--output report.json] [--judge]
 //! ```
 //!
 //! The report goes to stdout when `--output` is omitted, so it can be diffed
 //! against a previous run without a temporary file.
+//!
+//! `--judge` (S11-S07) enables the LLM judge arm through the S11-S01 wiring:
+//! the process-wide `LlmRuntime` built from `UKMA_LLM_*`. An unconfigured
+//! runtime is a named refusal — the judge never runs on a fallback model —
+//! and an enabled run's disclosure names the judge model + version.
 
 use std::process::ExitCode;
 
-use ukma_memory_eval::{dataset::DatasetFormat, render, run, DEFAULT_TOP_K};
+use ukma_memory_eval::{
+    dataset::DatasetFormat, judge::JudgeArm, render, run, run_with_judge, DEFAULT_TOP_K,
+};
 
 fn main() -> ExitCode {
     match real_main() {
@@ -28,6 +35,7 @@ fn real_main() -> Result<(), String> {
     let mut input: Option<String> = None;
     let mut output: Option<String> = None;
     let mut top_k = DEFAULT_TOP_K;
+    let mut judge = false;
 
     let mut args = std::env::args().skip(1);
     while let Some(flag) = args.next() {
@@ -49,6 +57,9 @@ fn real_main() -> Result<(), String> {
                     return Err("--top-k must be at least 1".to_string());
                 }
             }
+            "--judge" => {
+                judge = true;
+            }
             "--help" | "-h" => {
                 println!("{USAGE}");
                 return Ok(());
@@ -62,7 +73,15 @@ fn real_main() -> Result<(), String> {
     let text = std::fs::read_to_string(&input)
         .map_err(|error| format!("cannot read `{input}`: {error}"))?;
 
-    let report = run(format, &input, &text, top_k).map_err(|error| error.to_string())?;
+    let report = if judge {
+        // S11-S01 wiring: the judge arm reaches the LLM only through the
+        // composition-layer runtime. Unconfigured is a named refusal (never
+        // a fallback model), so a reported judge number is always a real one.
+        let arm = JudgeArm::from_env()?;
+        run_with_judge(format, &input, &text, top_k, &arm).map_err(|error| error.to_string())?
+    } else {
+        run(format, &input, &text, top_k).map_err(|error| error.to_string())?
+    };
     let mut rendered = serde_json::to_string_pretty(&render(&report))
         .map_err(|error| format!("cannot render the report: {error}"))?;
     rendered.push('\n');
@@ -75,9 +94,11 @@ fn real_main() -> Result<(), String> {
 }
 
 const USAGE: &str = "\
-usage: ukma-memory-eval --format <locomo|longmemeval> --input <dataset.json> [--top-k N] [--output report.json]
+usage: ukma-memory-eval --format <locomo|longmemeval> --input <dataset.json> [--top-k N] [--output report.json] [--judge]
 
   --format   dataset shape
   --input    dataset file
   --top-k    results retrieved per sample (default 5)
-  --output   write the report here instead of stdout";
+  --output   write the report here instead of stdout
+  --judge    enable the LLM judge arm (S11-S01 wiring; refuses, naming the
+             missing UKMA_LLM_* variables, when the runtime is unwired)";

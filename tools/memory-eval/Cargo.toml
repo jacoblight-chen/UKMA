@@ -20,3 +20,8 @@ serde_json = "1"
 sha2 = "0.10"
 memory-domain = { path = "../../crates/memory-domain" }
 ukma-contracts = { path = "../../crates/ukma-contracts" }
+# S11-S07 / S11-S01 wiring: the judge arm talks to the LLM through the
+# composition-layer runtime only (ADR-090 / INV-16). `openai` reuses the
+# existing ureq transport; an unconfigured process stays fail-closed.
+ukma-composition = { path = "../../crates/ukma-composition", features = ["openai"] }
+intelligence-core = { path = "../../crates/intelligence-core" }

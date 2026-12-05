@@ -5,14 +5,14 @@ source_file: docs/UKMA_v1.2.3_Full_Spec.md
 counts:
   code: 35
   document: 21
-  memory: 45
+  memory: 46
   namespace: 3
   live: 10
   peers: 4
   traceability: 13
   system: 22
   pro: 29
-  total: 182
+  total: 183
 field_contract: §41.1 — every operation MUST carry all 15 fields
 operations:
 - operation_id: code.analyze_repository
@@ -5243,6 +5243,37 @@ operations:
   mcp_tool: ukma_document_watch_list_v1
   server_method: POST /api/v1/document/watch_list
   declaration_section: '33.2'
+- operation_id: memory.import_history
+  api_major: 1
+  domain: memory
+  request_schema: https://schemas.ukma.dev/v1/memory.import_history.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/memory.import_history.response.schema.json
+  required_scopes:
+  - memory:write
+  preconditions:
+  - authorized_scope
+  state_machine: create
+  consistency_modes: *id001
+  idempotency: required
+  concurrency: not_applicable
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - IDEMPOTENCY_CONFLICT
+  - RESOURCE_LIMIT
+  events:
+  - memory.history.imported
+  storage_ports:
+  - MetadataStore
+  - OutboxPort
+  tests:
+  - G-110
+  operation_uri: ukma.memory.import_history.v1
+  mcp_tool: ukma_memory_import_history_v1
+  server_method: POST /api/v1/memory/import_history
+  declaration_section: '34.2'
 - operation_id: namespace.write
   api_major: 1
   domain: namespace

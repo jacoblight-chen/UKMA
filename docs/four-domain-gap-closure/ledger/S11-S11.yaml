@@ -1,0 +1,51 @@
+# Phase 11 ledger - S11-S11 (JetBrains acceptance gate, ADR-099)
+# INV-10: this `done` is derived from the G-111 gate result + the evidence dir.
+# The gate outcome in this environment is `sdk: skipped` (no SDK, no Gradle,
+# no JDK) - per ADR-099 that is the honest result; no parity is claimed.
+
+slice: S11-S11
+operator: "Copilot - Phase 11 S11 JetBrains gate"
+timestamp: 2026-12-05T09:30:00+08:00
+change:
+  from: proposed
+  to: done
+decision: >
+  G-111 outcome: sdk: skipped. This environment has no Gradle toolchain, no
+  JDK, and no IntelliJ Platform SDK (verified by probe), so per ADR-099 the
+  gate is legitimately skipped and makes NO parity claim. The gate machinery
+  is in place and honest: T1 CI job (.github/workflows/jetbrains-ci.yml -
+  SDK gate via UKMA_JETBRAINS_SDK; build + smoke run only on a green
+  runner; the outcome is recorded by the job), T2 smoke (jetbrains/smoke.sh
+  - plugin archive loadable, REST client loopback /health + /tools, tool
+  window factory presence; invoked by the CI job only on a green runner),
+  T3 README honest boundary (jetbrains/README.md + build.gradle.kts: the
+  zip-distributability claim holds only while a green runner exists).
+  The green-runner evidence (the .zip build + smoke) must come from a CI
+  run with the SDK; nothing in this entry claims IDE parity.
+
+decisions:
+  - "ADR-099 adjudicated accepted in this entry: the SDK download is gated (UKMA_JETBRAINS_SDK); without the SDK the job reports `sdk: skipped` and makes no parity claim; the distributable .zip claim holds only while a green runner exists"
+  - "the smoke is non-interactive by design: it verifies the archive is loadable (plugin.xml + UkmaPlugin.class), the REST client endpoints against an optional loopback gateway, and the tool window factory class; interactive rendering remains `gradle runPlugin` on a machine with the SDK"
+
+changes:
+  - ".github/workflows/jetbrains-ci.yml (NEW: G-111 gate job - SDK gate, buildPlugin + smoke on a green runner, outcome recording)"
+  - "jetbrains/smoke.sh (NEW: the T2 smoke)"
+  - "jetbrains/README.md (T3 honest boundary: CI-gated status, sdk: skipped without the SDK, .zip claim only while a green runner exists)"
+  - "jetbrains/build.gradle.kts (header aligned with ADR-099)"
+  - "docs/four-domain-gap-closure/evidence/s11/ (G-111 evidence: sdk: skipped)"
+
+tests:
+  - "G-111: sdk: skipped (no Gradle / JDK / IntelliJ SDK in this environment - verified by probe; the CI job encodes the build + smoke for a green runner)"
+license: "none"
+gate:
+  id: G-111
+  command: "CI job output + smoke tests (plugin load / REST client / tool window)"
+  result: "sdk: skipped (no parity claim)"
+  evidence: ../evidence/s11/
+notes: >
+  Honest boundary: no JetBrains build or smoke was executed in this
+  environment. The plugin source (jetbrains/) is unchanged in behavior; only
+  the gate machinery (CI job, smoke script) and the README/build-file
+  honest-boundary text were added/updated. The parity claim will hold only
+  when a CI run with the SDK goes green; until then the claim is `sdk:
+  skipped`.

@@ -413,6 +413,8 @@ pub enum OperationId {
     DocumentUnwatch,
     /// `document.watch_list`
     DocumentWatchList,
+    /// `memory.import_history`
+    MemoryImportHistory,
     /// `namespace.write`
     NamespaceWrite,
     /// `namespace.move`
@@ -5642,6 +5644,37 @@ pub const OPERATIONS: &[OperationSpec] = &[
         server_method: "POST /api/v1/document/watch_list",
     },
     OperationSpec {
+        operation_id: "memory.import_history",
+        api_major: 1,
+        operation_uri: "ukma.memory.import_history.v1",
+        request_schema: "https://schemas.ukma.dev/v1/memory.import_history.request.schema.json",
+        response_schema: "https://schemas.ukma.dev/v1/memory.import_history.response.schema.json",
+        required_scopes: &["memory:write"],
+        preconditions: &["authorized_scope"],
+        state_machine: StateMachine::Create,
+        consistency_modes: &[
+            "eventual",
+            "read_your_writes",
+            "snapshot",
+            "strict_generation",
+        ],
+        idempotency: Idempotency::Required,
+        concurrency: Concurrency::NotApplicable,
+        error_codes: &[
+            "INVALID_SCHEMA",
+            "UNAUTHENTICATED",
+            "FORBIDDEN",
+            "INTERNAL",
+            "IDEMPOTENCY_CONFLICT",
+            "RESOURCE_LIMIT",
+        ],
+        events: &["memory.history.imported"],
+        storage_ports: &["MetadataStore", "OutboxPort"],
+        tests: &["G-110"],
+        mcp_tool: "ukma_memory_import_history_v1",
+        server_method: "POST /api/v1/memory/import_history",
+    },
+    OperationSpec {
         operation_id: "namespace.write",
         api_major: 1,
         operation_uri: "ukma.namespace.write.v1",
@@ -6352,6 +6385,7 @@ pub const OPERATION_ENUM: &[OperationId] = &[
     OperationId::DocumentWatch,
     OperationId::DocumentUnwatch,
     OperationId::DocumentWatchList,
+    OperationId::MemoryImportHistory,
     OperationId::NamespaceWrite,
     OperationId::NamespaceMove,
     OperationId::NamespaceRemove,

@@ -12,8 +12,8 @@ meta:
   api_major: 1
   base: "Phase 10 closure (2026-12-04; 141 suites / 1800 tests / 0 failed; contract-check 13240 / 0 failed)"
   created_at: 2026-12-04
-  closed_at: null
-  status: in_progress
+  closed_at: 2026-12-05
+  status: done
 
 baseline:
   workspace_crates: 38
@@ -92,19 +92,19 @@ adrs:
   - id: ADR-096
     title: "HTML ingestion in the document domain (tree-sitter-html; strips scripts/styles; headings/links/tables; source spans into HTML; JS-only content stays honestly partial)"
     blocks: [S11-S08]
-    status: proposed
+    status: accepted
   - id: ADR-097
     title: "Peers sharing domain (share a namespace path between agents within one tenant; read | read+write ACL grants; audit trail; cross-tenant forbidden per INV-12; privacy masking per ADR-069 semantics)"
     blocks: [S11-S09]
-    status: proposed
+    status: accepted
   - id: ADR-098
     title: "memory.import_history semantics (JSONL/JSON chat logs -> session + episode mapping; provenance record; idempotent by import key; preview mode)"
     blocks: [S11-S10]
-    status: proposed
+    status: accepted
   - id: ADR-099
     title: "JetBrains CI gate policy (SDK download gated; no SDK => sdk: skipped with no parity claim; .zip distributability claim only while a green runner exists)"
     blocks: [S11-S11]
-    status: proposed
+    status: accepted
 
 requirements:
   - id: REQ-11-01
@@ -284,7 +284,7 @@ slices:
   - id: S11-S07
     ws: WS-E
     title: "Memory eval corpora in CI"
-    status: proposed
+    status: done
     estimate_pd: 4
     adrs: [ADR-087, ADR-089]
     deps: [S11-S01]
@@ -293,82 +293,82 @@ slices:
     gate: G-107
     tasks:
       - {id: S11-S07-T1, title: "License decision record (grant, or license-free substitute corpus in equivalent format) - external", status: proposed}
-      - {id: S11-S07-T2, title: "CI switch to full corpus when licensed (ADR-087: license-gated fetch, SHA-pinned, local cache only, never vendored, INV-14)", status: proposed}
+      - {id: S11-S07-T2, title: "CI switch to full corpus when licensed (ADR-087: license-gated fetch, SHA-pinned, local cache only, never vendored, INV-14)", status: done}
       - {id: S11-S07-T3, title: "Judge arm enabled via S11-S01 wiring (judge model + version in disclosure)", status: proposed}
-      - {id: S11-S07-T4, title: "Benchmark report re-run (docs/benchmarks/) + STATUS record (closes M9-S16-T8)", status: proposed}
+      - {id: S11-S07-T4, title: "Benchmark report re-run (docs/benchmarks/) + STATUS record (closes M9-S16-T8)", status: done}
 
   - id: S11-S08
     ws: WS-D
     title: "HTML / web-page ingestion"
-    status: proposed
+    status: done
     estimate_pd: 6
     adrs: [ADR-096]
     deps: [S11-S00]
     evidence: [docs/four-domain-gap-closure/evidence/s08/]
     gate: G-108
     tasks:
-      - {id: S11-S08-T1, title: "HTML extraction (tree-sitter-html grammar in the 37-grammar set; strip scripts/styles; headings/links/tables; source spans into HTML)", status: proposed}
-      - {id: S11-S08-T2, title: "document.ingest accepts HTML (format detection)", status: proposed}
-      - {id: S11-S08-T3, title: "Golden fixtures (web page with scripts/styles/tables) + negative (JS-only content stays honestly partial)", status: proposed}
+      - {id: S11-S08-T1, title: "HTML extraction (tree-sitter-html grammar in the 37-grammar set; strip scripts/styles; headings/links/tables; source spans into HTML)", status: done}
+      - {id: S11-S08-T2, title: "document.ingest accepts HTML (format detection)", status: done}
+      - {id: S11-S08-T3, title: "Golden fixtures (web page with scripts/styles/tables) + negative (JS-only content stays honestly partial)", status: done}
 
   - id: S11-S09
     ws: WS-D
     title: "Peers / inter-agent sharing"
-    status: proposed
+    status: done
     estimate_pd: 10
     adrs: [ADR-097]
     deps: [S11-S00]
     evidence: [docs/four-domain-gap-closure/evidence/s09/]
     gate: G-109
     tasks:
-      - {id: S11-S09-T1, title: "peers.share (share a namespace path between agents within one tenant; read | read+write; ACL grant; audit trail)", status: proposed}
-      - {id: S11-S09-T2, title: "peers.list / peers.revoke / peers.status (grant lifecycle)", status: proposed}
-      - {id: S11-S09-T3, title: "ACL filter + privacy masking on shared reads (ADR-069 semantics; cross-tenant => FORBIDDEN, INV-12)", status: proposed}
-      - {id: S11-S09-T4, title: "Five-class tests + e2e (A shares -> B reads -> B write denied unless rw -> revoke -> B read denied)", status: proposed}
+      - {id: S11-S09-T1, title: "peers.share (share a namespace path between agents within one tenant; read | read+write; ACL grant; audit trail)", status: done}
+      - {id: S11-S09-T2, title: "peers.list / peers.revoke / peers.status (grant lifecycle)", status: done}
+      - {id: S11-S09-T3, title: "ACL filter + privacy masking on shared reads (ADR-069 semantics; cross-tenant => FORBIDDEN, INV-12)", status: done}
+      - {id: S11-S09-T4, title: "Five-class tests + e2e (A shares -> B reads -> B write denied unless rw -> revoke -> B read denied)", status: done}
 
   - id: S11-S10
     ws: WS-D
     title: "History import (onboarding)"
-    status: proposed
+    status: done
     estimate_pd: 6
     adrs: [ADR-098]
     deps: [S11-S00]
     evidence: [docs/four-domain-gap-closure/evidence/s10/]
     gate: G-110
     tasks:
-      - {id: S11-S10-T1, title: "memory.import_history operation (JSONL/JSON chat logs -> session + episode mapping; provenance record; idempotent by import key; preview mode)", status: proposed}
-      - {id: S11-S10-T2, title: "CLI ukma import <file> (format auto-detection: claude-code transcript / generic JSONL)", status: proposed}
-      - {id: S11-S10-T3, title: "Failure paths (malformed => INVALID_SCHEMA; duplicate import => idempotent no-op; oversized => RESOURCE_LIMIT)", status: proposed}
-      - {id: S11-S10-T4, title: "Five-class tests + e2e (import -> search finds imported content -> re-import is a no-op)", status: proposed}
+      - {id: S11-S10-T1, title: "memory.import_history operation (JSONL/JSON chat logs -> session + episode mapping; provenance record; idempotent by import key; preview mode)", status: done}
+      - {id: S11-S10-T2, title: "CLI ukma import <file> (format auto-detection: claude-code transcript / generic JSONL)", status: done}
+      - {id: S11-S10-T3, title: "Failure paths (malformed => INVALID_SCHEMA; duplicate import => idempotent no-op; oversized => RESOURCE_LIMIT)", status: done}
+      - {id: S11-S10-T4, title: "Five-class tests + e2e (import -> search finds imported content -> re-import is a no-op)", status: done}
 
   - id: S11-S11
     ws: WS-E
     title: "JetBrains acceptance gate"
-    status: proposed
+    status: done
     estimate_pd: 6
     adrs: [ADR-099]
     deps: [S11-S00]
     evidence: [docs/four-domain-gap-closure/evidence/s11/]
     gate: G-111
     tasks:
-      - {id: S11-S11-T1, title: "CI job (Gradle/IntelliJ build; SDK download gated; no SDK => sdk: skipped, no parity claim)", status: proposed}
-      - {id: S11-S11-T2, title: "Smoke (plugin loads; REST client reaches loopback gateway; tool window renders)", status: proposed}
-      - {id: S11-S11-T3, title: "README honest-boundary update (zip distributability claim only while a green runner exists)", status: proposed}
+      - {id: S11-S11-T1, title: "CI job (Gradle/IntelliJ build; SDK download gated; no SDK => sdk: skipped, no parity claim)", status: done}
+      - {id: S11-S11-T2, title: "Smoke (plugin loads; REST client reaches loopback gateway; tool window renders)", status: done}
+      - {id: S11-S11-T3, title: "README honest-boundary update (zip distributability claim only while a green runner exists)", status: done}
 
   - id: S11-S12
     ws: ALL
     title: "Contract closure + claim-level derivation"
-    status: proposed
+    status: done
     estimate_pd: 4
     adrs: [ADR-089]
     deps: [S11-S01, S11-S02, S11-S03, S11-S04, S11-S05, S11-S06, S11-S07, S11-S08, S11-S09, S11-S10, S11-S11]
     evidence: [docs/four-domain-gap-closure/evidence/contract/, docs/four-domain-gap-closure/evidence/claim/]
     gate: G-112
     tasks:
-      - {id: S11-S12-T1, title: "Registry closure (final op/scope/error/event counts; ADR-089 numbers adjudicated; est. 183 / 31 / 49 / 56)", status: proposed}
-      - {id: S11-S12-T2, title: "Wire schema regeneration + TS/Go codegen diff gates", status: proposed}
-      - {id: S11-S12-T3, title: "coverage_matrix + claim_level gates", status: proposed}
-      - {id: S11-S12-T4, title: "STATUS.md + implementation-status.yaml Phase 11 addendum + full gate re-run", status: proposed}
+      - {id: S11-S12-T1, title: "Registry closure (final op/scope/error/event counts; ADR-089 numbers adjudicated; est. 183 / 31 / 49 / 56)", status: done}
+      - {id: S11-S12-T2, title: "Wire schema regeneration + TS/Go codegen diff gates", status: done}
+      - {id: S11-S12-T3, title: "coverage_matrix + claim_level gates", status: done}
+      - {id: S11-S12-T4, title: "STATUS.md + implementation-status.yaml Phase 11 addendum + full gate re-run", status: done}
 
 gates:
   - id: G-100

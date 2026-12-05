@@ -2099,6 +2099,27 @@ operations:
   - forbidden
   - cross_scope
   - revision_consistency
+- operation_id: memory.import_history
+  test_id: MAPI-29
+  domain: memory
+  source_section: '34.2'
+  auth_scopes_explicit:
+  - memory:write
+  auth_source_text: '`memory:write`; import_key idempotency (ADR-098)'
+  errors_explicit: IDEMPOTENCY_CONFLICT, RESOURCE_LIMIT
+  events:
+  - memory.history.imported
+  state_contract: UNRESOLVED_OPERATION_SPECIFIC
+  storage_owner: UNRESOLVED_OPERATION_SPECIFIC
+  schema_status: PROVISIONAL
+  required_tests:
+  - positive
+  - invalid_input
+  - unauthenticated
+  - forbidden
+  - cross_scope
+  - revision_consistency
+  - backend_capability
 - operation_id: system.metrics
   test_id: SYS-05
   domain: system

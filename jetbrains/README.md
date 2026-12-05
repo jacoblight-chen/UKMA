@@ -1,13 +1,17 @@
 # UKMA JetBrains Plugin
 
-**Status: complete, buildable structure.** This is a Kotlin/Gradle project that
-mirrors CodeGraph's JetBrains integration so UKMA exposes the same IDE surface.
-The sources form a coherent, buildable plugin (startup activity, tool window,
-action, and a thin REST client are all present and registered in `plugin.xml`).
-The build is intentionally **not** executed here (it requires the IntelliJ
-Platform SDK download and a Gradle toolchain that this workspace does not
-provision); produce the distributable `.zip` on a machine with the SDK (see
-"Building" below).
+**Status: complete, buildable structure; CI-gated (ADR-099).** This is a
+Kotlin/Gradle project that mirrors CodeGraph's JetBrains integration so
+UKMA exposes the same IDE surface. The sources form a coherent,
+buildable plugin (startup activity, tool window, action, and a thin REST
+client are all present and registered in `plugin.xml`).
+
+The build runs in CI (`jetbrains-ci.yml`, gate G-111) **only when the
+IntelliJ Platform SDK is available on the runner** (the SDK download is
+gated by `UKMA_JETBRAINS_SDK`). Without the SDK the CI job reports
+`sdk: skipped` and makes **no parity claim**; the distributable `.zip`
+claim holds **only while a green runner exists**. Produce the
+distributable `.zip` on a machine with the SDK (see "Building" below).
 
 ## What this plugin provides
 
@@ -33,9 +37,12 @@ provision); produce the distributable `.zip` on a machine with the SDK (see
   tools. The current UI shows reachability and the tool list; per-tool result
   rendering (forms/panes for each `ukma_*` operation) is the remaining surface
   work for a production release.
-- The Gradle/IntelliJ build is **not** executed by this repository's acceptance
-  gates; it requires the IntelliJ Platform SDK and a Gradle toolchain. Run it on
-  a machine with the SDK to produce the distributable `.zip`.
+- The Gradle/IntelliJ build is gated by the availability of the IntelliJ
+  Platform SDK on the CI runner (ADR-099). Without the SDK the CI job
+  reports `sdk: skipped` and makes no parity claim; the distributable `.zip`
+  claim holds only while a green runner exists. Run the build on a machine
+  with the SDK to produce the `.zip` (`gradle buildPlugin`), followed by
+  `bash smoke.sh` (plugin load / REST client loopback / tool window check).
 
 ## Layout
 
@@ -58,8 +65,10 @@ jetbrains/
 
 ```
 gradle buildPlugin        # produces a .zip in build/distributions
+bash smoke.sh             # smoke: plugin load / REST client / tool window
 gradle runPlugin          # runs a sandbox IDE with the plugin
 ```
 
-These require the IntelliJ Platform SDK and the Gradle toolchain; they are not
-executed by this repository's acceptance gates.
+These require the IntelliJ Platform SDK and the Gradle toolchain; in CI
+they run only on a runner with the SDK (gate `UKMA_JETBRAINS_SDK`,
+ADR-099) — otherwise the job reports `sdk: skipped` with no parity claim.

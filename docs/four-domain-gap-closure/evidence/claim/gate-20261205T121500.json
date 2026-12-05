@@ -1,0 +1,24 @@
+{
+  "gate": "G-113",
+  "slice": "S11-S12",
+  "timestamp": "2026-12-05T12:15:00+08:00",
+  "base": "S11-S00..S11-S12 - coverage 69/69 classified; port-parity three-way equivalence verified (committed ADR-062 evidence); third-party inventory 0 blocked / 0 unlicensed; SBOM signature file present",
+  "outcome": "pass (the four derived flags equal the declared flags; the claim level stays derived-true)",
+  "results": {
+    "g113": "pass (cargo test -p ukma-integration --test claim_level -> 1 test, 0 failed: the_declared_claim_level_matches_the_evidence)",
+    "derived_flags": {
+      "catalog_defined": "true (69 operations are registered - the historical 65-operation label; the registry now carries 183 operations, 161 domain + 22 system)",
+      "schema_closed": "true (the contract gate proves no payload placeholder survives; every operation carries typed input/data schemas)",
+      "implementation_compliant": "true (derived: 69 covered, 0 partial, 0 gap in contracts/testing/test-coverage.json)",
+      "production_ready": "true (derived: profile_c verified on the committed ADR-062 evidence + the SBOM is signed + the licence inventory is clean - 0 blocked, 0 unlicensed)"
+    },
+    "evidence_sources": [
+      "contracts/testing/test-coverage.json (69 classified ids)",
+      "contracts/testing/port-parity.json (three_way_equivalence.verified)",
+      "contracts/testing/third-party-inventory.json (0 blocked, 0 unlicensed)",
+      "contracts/testing/sbom.signature.json (present)",
+      "docs/implementation-status.yaml (the declared flags; the first match of each name must equal the derived value)"
+    ]
+  },
+  "honesty": "The claim level is derived on every run (ADR-062); nothing here is asserted. Profile C three-way parity rests on the committed ADR-062 one-run evidence because this machine has no Docker/psql/Qdrant/Neo4j; the derivation reads the checked-in port-parity.json. The 65/65 parity closure is NOT claimed - the 65-operation registry is a historical label."
+}

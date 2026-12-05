@@ -1,0 +1,15 @@
+{
+  "gate": "G-111",
+  "slice": "S11-S11",
+  "timestamp": "2026-12-05T09:30:00+08:00",
+  "base": "S11-S10 closure (import_history: 183 operations / 31 scopes; 13700 contract checks; memory-domain 199 lib tests; ukma-cli 108+25 tests; ukma-integration history_import 7 tests)",
+  "outcome": "sdk: skipped (no parity claim; the distributable .zip claim holds only while a green runner exists, per ADR-099)",
+  "results": {
+    "sdk_gate": "skipped — this environment has no Gradle toolchain, no JDK, and no IntelliJ Platform SDK (verified: `Get-Command gradle`/`java` -> not found; `UKMA_JETBRAINS_SDK` env absent). Per ADR-099 the CI job (.github/workflows/jetbrains-ci.yml) runs the build + smoke only when the SDK is available on the runner; without it the job outputs `sdk: skipped` and makes no parity claim.",
+    "t1_ci_job": "pass (job defined: .github/workflows/jetbrains-ci.yml — SDK gate via UKMA_JETBRAINS_SDK; gradle buildPlugin + smoke.sh only on a green runner; the outcome is recorded by the 'record the outcome' step)",
+    "t2_smoke": "skipped — jetbrains/smoke.sh encodes the smoke (plugin archive loadable: plugin.xml + UkmaPlugin.class present; REST client loopback: /health + /tools against UKMA_SERVER_URL; tool window: factory class present, rendering requires an interactive sandbox). It is invoked by the CI job only on a green (SDK-present) runner; it cannot be executed in this environment.",
+    "t3_readme": "pass (jetbrains/README.md honest boundary updated: the zip-distributability claim holds only while a green runner exists; build.gradle.kts header aligned with ADR-099)"
+  },
+  "toolchain": { "gradle": "not found", "java": "not found", "intellij_sdk": "absent (UKMA_JETBRAINS_SDK not set)" },
+  "honesty": "No JetBrains build or smoke was executed in this environment; nothing here claims IDE parity. The green-runner evidence (the .zip build + smoke) must come from a CI run with the SDK."
+}

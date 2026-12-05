@@ -1,0 +1,61 @@
+# Phase 11 ledger - S11-S10 (History import onboarding, ADR-098)
+# INV-10: this `done` is derived from the G-110 gate result + the evidence dir.
+
+slice: S11-S10
+operator: "Copilot - Phase 11 S11 history import"
+timestamp: 2026-12-05T11:55:00+08:00
+change:
+  from: proposed
+  to: done
+decision: >
+  G-110 adjudicated: `cargo test -p ukma-integration --test
+  history_import` -> 7 tests, 0 failed (re-run 2026-12-05 in this
+  segment). T1 (memory-domain): `memory.import_history` maps a JSONL/JSON
+  chat log to session + episode records with a provenance record; it is
+  idempotent by import key; the `preview` mode does not consume the key
+  (ADR-098). T2 (crates/ukma-cli/tests/cli.rs): `ukma import <file>` with
+  format auto-detection (claude-code transcript / generic JSONL); the e2e
+  `import_a_chat_log_then_search_the_imported_content_and_replay_is_a_noop`
+  proves import -> `memory.search` finds the imported content -> replay is
+  a no-op returning the stored provenance. T3 (failure paths): malformed
+  content => INVALID_SCHEMA; duplicate import (same key + same content) =>
+  idempotent no-op returning the stored provenance; same key + different
+  content => IDEMPOTENCY_CONFLICT; a missing idempotency key and an
+  oversized input (the 1 MiB gateway cap binds before the 16 MiB domain
+  cap) => INVALID_SCHEMA at the gateway, with the service-level
+  RESOURCE_LIMIT path covered by the domain unit tests. T4: five-class +
+  e2e (7 integration tests: positive, positive-preview,
+  positive-replay, negative-malformed, negative-conflict,
+  authorization, oversized). ADR-098 was accepted in this entry: the
+  import key is required on the wire; preview does not consume it; a
+  replay returns the stored provenance, not a fresh one.
+
+decisions:
+  - "ADR-098 adjudicated accepted in this entry: `import_key` is required on the wire (a missing key is INVALID_SCHEMA); preview does not consume the key (a subsequent full import with the same key still applies); same key + same content is an idempotent no-op returning the stored provenance; same key + different content is IDEMPOTENCY_CONFLICT"
+  - "the oversized-input negative test is honest about where the cap binds: the 1 MiB gateway input cap returns INVALID_SCHEMA before the 16 MiB domain content cap; the service-level RESOURCE_LIMIT path is proven by the domain unit tests, not by the gateway test"
+  - "authorization: `memory.import_history` requires `memory:write`; a resolver granted a set lacking it is FORBIDDEN (the gateway checks required_scopes against granted scopes, deny-by-default)"
+
+changes:
+  - "memory-domain: the HistoryImport request (content: String, import_key: String required, preview: bool default false) + the provenance record + the idempotency semantics"
+  - "crates/ukma-integration/tests/history_import.rs (T4: 7 tests, five classes + the oversized negative)"
+  - "crates/ukma-cli/tests/cli.rs (T2: the import e2e - import -> search finds the content -> replay is a no-op with the stored provenance)"
+  - "docs/four-domain-gap-closure/evidence/s10/ (G-110 evidence)"
+
+tests:
+  - "G-110: pass (cargo test -p ukma-integration --test history_import -> 7 tests, 0 failed)"
+  - "ukma-cli e2e: pass (25/25 CLI tests incl. import_a_chat_log_then_search_the_imported_content_and_replay_is_a_noop)"
+  - "memory-domain import_history: 8/8 lib tests (domain unit tests incl. the service-level RESOURCE_LIMIT path)"
+license: "none"
+gate:
+  id: G-110
+  command: "cargo test -p ukma-integration --test history_import"
+  result: "pass (7/7)"
+  evidence: ../evidence/s10/
+notes: >
+  Import semantics (ADR-098): a JSONL/JSON chat log (a flat JSON array of
+  turns, each element requiring `role`) maps to session + episode records
+  with a provenance record. The import key is the idempotency axis: same
+  key + same content is a no-op replay returning the stored provenance;
+  same key + different content is IDEMPOTENCY_CONFLICT; preview leaves
+  the key unconsumed. The receipt has no `preview` field - the preview
+  signals are `changed: false` + empty `session_ids` + null `provenance`.

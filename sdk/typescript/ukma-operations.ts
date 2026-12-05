@@ -168,6 +168,7 @@ export type OperationId =
   | 'document.watch' |
   | 'document.unwatch' |
   | 'document.watch_list' |
+  | 'memory.import_history' |
   | 'namespace.write' |
   | 'namespace.move' |
   | 'namespace.remove' |
@@ -360,6 +361,7 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'document.watch', uri: 'ukma.document.watch.v1', mcp: 'ukma_document_watch_v1', scopes: ['document:index'], idempotency: 'required' },
   { id: 'document.unwatch', uri: 'ukma.document.unwatch.v1', mcp: 'ukma_document_unwatch_v1', scopes: ['document:index'], idempotency: 'required' },
   { id: 'document.watch_list', uri: 'ukma.document.watch_list.v1', mcp: 'ukma_document_watch_list_v1', scopes: ['document:read'], idempotency: 'not_required' },
+  { id: 'memory.import_history', uri: 'ukma.memory.import_history.v1', mcp: 'ukma_memory_import_history_v1', scopes: ['memory:write'], idempotency: 'required' },
   { id: 'namespace.write', uri: 'ukma.namespace.write.v1', mcp: 'ukma_namespace_write_v1', scopes: ['namespace:write'], idempotency: 'required' },
   { id: 'namespace.move', uri: 'ukma.namespace.move.v1', mcp: 'ukma_namespace_move_v1', scopes: ['namespace:write'], idempotency: 'required' },
   { id: 'namespace.remove', uri: 'ukma.namespace.remove.v1', mcp: 'ukma_namespace_remove_v1', scopes: ['namespace:write'], idempotency: 'required' },

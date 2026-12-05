@@ -2776,6 +2776,98 @@ pub struct PeerStatusView {
     pub state: PeerGrantState,
 }
 
+// ---------------------------------------------------------------------------
+// S11-S10: local history import (ADR-098)
+// ---------------------------------------------------------------------------
+
+/// The detected format of an imported history file (ADR-098).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HistoryFormat {
+    /// A Claude-Code style file: a JSON array of `{role, content}` objects.
+    ClaudeCode,
+    /// Plain JSONL: one JSON object per line, each a turn.
+    GenericJsonl,
+    /// A JSON document: an array of turn objects or a single turn object.
+    Json,
+}
+
+/// `memory.import_history` request (ADR-098).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HistoryImport {
+    /// Stable key identifying this import; the idempotency identity.
+    pub import_key: String,
+    /// The history file content (JSON or JSONL).
+    pub content: String,
+    /// Parse only: no writes, the key is not consumed.
+    #[serde(default)]
+    pub preview: bool,
+}
+
+/// One imported log-session group and where it landed (ADR-098).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportedSessionRef {
+    /// The session id inside the source log (or `default`).
+    pub log_session_id: String,
+    /// The memory session created for it.
+    pub session_id: String,
+    /// The episode created for it.
+    pub episode_id: String,
+    /// Turns imported into it.
+    pub turn_count: u32,
+}
+
+/// Provenance of an import: what was imported from where, for whom (ADR-098).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImportProvenance {
+    /// The import key.
+    pub import_key: String,
+    /// Importing tenant.
+    pub tenant_id: String,
+    /// Importing project.
+    pub project_id: String,
+    /// sha256 of the imported content.
+    pub content_hash: String,
+    /// The detected format.
+    pub format: HistoryFormat,
+    /// Log-session groups imported.
+    pub session_count: u32,
+    /// Turns imported.
+    pub turn_count: u32,
+    /// One ref per imported group.
+    pub sessions: Vec<ImportedSessionRef>,
+    /// Instant the import was committed (Unix seconds).
+    pub created_at: i64,
+}
+
+/// `memory.import_history` response (ADR-098).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HistoryImportReceipt {
+    /// The import key.
+    pub import_key: String,
+    /// Whether this import wrote anything (false on replay and preview).
+    pub changed: bool,
+    /// True when this was an idempotent replay of an earlier import.
+    pub idempotent_replay: bool,
+    /// The detected format.
+    pub format: HistoryFormat,
+    /// Log-session groups in the content.
+    pub session_count: u32,
+    /// Turns in the content.
+    pub turn_count: u32,
+    /// The memory sessions created (empty on preview and replay).
+    pub session_ids: Vec<String>,
+    /// sha256 of the imported content.
+    pub content_hash: String,
+    /// The provenance (None on preview).
+    pub provenance: Option<ImportProvenance>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

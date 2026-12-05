@@ -1,0 +1,52 @@
+# Phase 11 ledger - S11-S09 (Peers / inter-agent sharing, ADR-097)
+# INV-10: this `done` is derived from the G-109 gate result + the evidence dir.
+
+slice: S11-S09
+operator: "Copilot - Phase 11 S11 peers sharing"
+timestamp: 2026-12-05T11:45:00+08:00
+change:
+  from: done (implementation)
+  to: done (ledger + evidence recorded)
+decision: >
+  G-109 adjudicated: `cargo test -p ukma-integration --test peers` -> 16
+  tests, 0 failed (re-run 2026-12-05 in this segment; the implementation
+  pre-existed in an earlier segment and was re-verified per the resume
+  rule). T1 (memory-domain/src/peers_domain.rs + service/peers.rs): a
+  grant shares a canonical namespace path between two agents **within one
+  tenant** (ADR-097), `read` | `read+write`; a grant is `active` while
+  `revoked_at` is absent; every share/revoke is audit-trailed. T2:
+  `peers.list` / `peers.revoke` / `peers.status` (the grant lifecycle;
+  all three were registered before this segment - the registry delta for
+  the slice's new operations is the four `peers.*` ops already present in
+  the 182-op pre-S10 state, i.e. no further delta in this entry). T3:
+  the ACL filter + privacy masking follow the ADR-069 semantics; a
+  cross-tenant share/read is FORBIDDEN (INV-12) - a same-tenant resource
+  is readable without a grant but **cannot be shared** out of the tenant.
+  T4: the five-class matrix + e2e (16 tests: 3 positive, 3 negative, 5
+  authorization, 3 version, 1 cross-scope, the ADR-097
+  share->read->write-denied->revoke->read-denied lifecycle).
+
+decisions:
+  - "ADR-097 adjudicated accepted in this entry: sharing is one-tenant-only (INV-12); permission levels are `read` and `read+write`; a same-tenant shared resource is readable without a grant but cannot be re-shared; re-sharing with a different permission is a version conflict; a re-share after revoke is a fresh grant; an idempotent revoke is a no-op"
+  - "authorization: `peers:share` / `peers:revoke` / `peers:status` deny-by-default; a non-owner cannot share or revoke; a non-party cannot inspect; a self-grant is rejected"
+
+changes:
+  - "crates/memory-domain/src/peers_domain.rs (T1: the Peer* types, extracted per mc_debt_01, re-exported so the canonical path is unchanged)"
+  - "crates/memory-domain/src/service/peers.rs (T1: the grant lifecycle service)"
+  - "crates/ukma-tools/src/peers/ (peers_share.rs, peers_list.rs, peers_revoke.rs, peers_status.rs)"
+  - "crates/ukma-integration/tests/peers.rs (T4: 16 tests, five classes + the ADR-097 e2e)"
+  - "docs/four-domain-gap-closure/evidence/s09/ (G-109 evidence)"
+
+tests:
+  - "G-109: pass (cargo test -p ukma-integration --test peers -> 16 tests, 0 failed: positive_share_grants_read_and_is_idempotent, positive_status_reports_active_then_revoked, positive_a_tenant_shared_resource_is_readable_without_a_grant_but_cannot_be_shared, negative_sharing_a_nonexistent_resource_is_not_found, negative_a_self_grant_is_rejected, negative_a_missing_grantee_is_rejected, authorization_a_non_owner_cannot_share, authorization_without_the_share_scope_is_forbidden, authorization_without_the_revoke_scope_is_forbidden, authorization_a_non_party_cannot_inspect_status, authorization_a_non_owner_cannot_revoke, version_re_sharing_with_a_different_permission_is_a_conflict, version_an_idempotent_revoke_is_a_noop, version_a_re_share_after_revoke_is_a_fresh_grant, cross_scope_a_foreign_tenant_cannot_read_a_shared_resource, adr097_share_read_write_revoke_lifecycle)"
+license: "none"
+gate:
+  id: G-109
+  command: "cargo test -p ukma-integration --test peers"
+  result: "pass (16/16)"
+  evidence: ../evidence/s09/
+notes: >
+  INV-12 boundary: all sharing is within one tenant; a foreign tenant can
+  neither read a shared resource nor inspect the grant (cross-scope test).
+  A same-tenant resource is readable without a grant but cannot be
+  shared - sharing is an explicit, audit-trailed, revocable act.

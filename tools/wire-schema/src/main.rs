@@ -267,6 +267,9 @@ macro_rules! wire_table {
     ("peers.revoke", "response", mem::domain::PeerRevokeReceipt),
     ("peers.status", "request", mem::domain::PeerStatus),
     ("peers.status", "response", mem::domain::PeerStatusView),
+    // ADR-098 (S11-S10): local history import.
+    ("memory.import_history", "request", mem::domain::HistoryImport),
+    ("memory.import_history", "response", mem::domain::HistoryImportReceipt),
     ("traceability.accept_link", "request", tr::domain::AcceptLink),
         ("traceability.accept_link", "response", tr::domain::TraceLink),
         ("traceability.analyze_change_impact", "request", tr::domain::TraceImpactQuery),

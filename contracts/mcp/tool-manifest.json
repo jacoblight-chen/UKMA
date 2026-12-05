@@ -4435,6 +4435,33 @@
       ]
     },
     {
+      "name": "ukma_memory_import_history_v1",
+      "description": "memory.import_history (api v1)",
+      "operation_id": "memory.import_history",
+      "operation_uri": "ukma.memory.import_history.v1",
+      "input_schema": "contracts/mcp/tools/ukma_memory_import_history_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/memory.import_history.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/memory.import_history.response.schema.json",
+      "required_scopes": [
+        "memory:write"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "IDEMPOTENCY_CONFLICT",
+        "RESOURCE_LIMIT"
+      ]
+    },
+    {
       "name": "ukma_namespace_write_v1",
       "description": "namespace.write (api v1)",
       "operation_id": "namespace.write",

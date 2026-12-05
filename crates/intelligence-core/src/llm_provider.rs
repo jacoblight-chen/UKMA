@@ -168,21 +168,53 @@ impl LlmProvider for NullLlm {
 /// OpenAI-compatible chat completions provider.
 /// Requires the `openai` feature for HTTP transport.
 #[cfg(feature = "openai")]
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct OpenAiLlm {
     base_url: String,
     api_key: String,
     model: String,
+    timeout: Option<std::time::Duration>,
+}
+
+// `Debug` is implemented without printing the API key (S11-S01: the key never
+// appears in any report, note, or error message).
+#[cfg(feature = "openai")]
+impl std::fmt::Debug for OpenAiLlm {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OpenAiLlm")
+            .field("base_url", &self.base_url)
+            .field("api_key", &"<redacted>")
+            .field("model", &self.model)
+            .field("timeout", &self.timeout)
+            .finish()
+    }
 }
 
 #[cfg(feature = "openai")]
 impl OpenAiLlm {
-    /// Create a new provider.
+    /// Create a new provider (the per-call timeout stays the 120 s default).
     pub fn new(base_url: &str, api_key: &str, model: &str) -> Self {
         Self {
             base_url: base_url.trim_end_matches('/').to_string(),
             api_key: api_key.to_string(),
             model: model.to_string(),
+            timeout: None,
+        }
+    }
+
+    /// Create with an explicit per-call timeout (S11-S01 wiring:
+    /// `UKMA_LLM_TIMEOUT_SECS`).
+    pub fn with_timeout(
+        base_url: &str,
+        api_key: &str,
+        model: &str,
+        timeout: std::time::Duration,
+    ) -> Self {
+        Self {
+            base_url: base_url.trim_end_matches('/').to_string(),
+            api_key: api_key.to_string(),
+            model: model.to_string(),
+            timeout: Some(timeout),
         }
     }
 
@@ -221,10 +253,14 @@ impl LlmProvider for OpenAiLlm {
         }
 
         let url = format!("{}/chat/completions", self.base_url);
-        let response = ureq::post(&url)
+        let mut request = ureq::post(&url)
             .set("Authorization", &format!("Bearer {}", self.api_key))
-            .set("Content-Type", "application/json")
-            .timeout(std::time::Duration::from_secs(120))
+            .set("Content-Type", "application/json");
+        request = match self.timeout {
+            Some(timeout) => request.timeout(timeout),
+            None => request.timeout(std::time::Duration::from_secs(120)),
+        };
+        let response = request
             .send_string(&body.to_string())
             .map_err(|e| LlmError::Transport {
                 reason: e.to_string(),

@@ -17,6 +17,7 @@ REG = yaml.safe_load(Path("contracts/api/operation-registry.yaml").read_text(enc
 SCHEMA_DIR = Path("contracts/schema/v1")
 MCP_DIR = Path("contracts/mcp")
 GEN_DIR = Path("crates/ukma-contracts/src/generated")
+GO_DIR = Path("sdk/go")
 TS_DIR = Path("sdk/typescript")
 
 SHARED = json.loads((SCHEMA_DIR / "shared.schema.json").read_text(encoding="utf-8"))
@@ -298,6 +299,74 @@ def generate_rust(ops):
     return "\n".join(lines)
 
 
+def generate_go(ops):
+    entries = ",\n".join(
+        '\t{ID: "%s", URI: "%s", MCP: "%s", Scopes: []string{%s}, Idempotency: "%s"},'
+        % (
+            op["operation_id"],
+            op["operation_uri"],
+            op["mcp_tool"],
+            ", ".join(f'"{s}"' for s in op["required_scopes"]),
+            op["idempotency"],
+        )
+        for op in ops
+    )
+    stubs = "\n".join(
+        f"type {pascal(op['operation_id'])}Request struct{{ Payload json.RawMessage }}\n"
+        f"type {pascal(op['operation_id'])}Response struct{{ Payload json.RawMessage }}"
+        for op in ops
+    )
+    return (
+        "// GENERATED FILE — do not edit by hand.\n"
+        "// Source: contracts/api/operation-registry.yaml (spec §41.1).\n"
+        "// Regenerate: python scripts/gen_contracts.py\n"
+        "package ukma\n"
+        "\n"
+        'import "encoding/json"\n'
+        "\n"
+        "// OperationId is a canonical operation id from the registry (spec §41.1).\n"
+        "type OperationId string\n"
+        "\n"
+        "// OperationSpec is the fully declared contract of one operation (spec §41.1).\n"
+        "type OperationSpec struct {\n"
+        "\t// ID is the canonical operation id, e.g. `code.find_symbols`.\n"
+        "\tID OperationId\n"
+        "\t// URI is the canonical operation URI, e.g. `ukma.code.find_symbols.v1`.\n"
+        "\tURI string\n"
+        "\t// MCP is the registry-derived MCP tool name.\n"
+        "\tMCP string\n"
+        "\t// Scopes are the required authorization scopes (deny-by-default).\n"
+        "\tScopes []string\n"
+        "\t// Idempotency is `required` or `not_required`.\n"
+        "\tIdempotency string\n"
+        "}\n"
+        "\n"
+        "// OPERATIONS is the registry-derived spec table (single source: the registry).\n"
+        "var OPERATIONS = []OperationSpec{\n"
+        + entries
+        + "\n}\n"
+        "\n"
+        "// SpecFor looks up the spec of an operation id (nil when the id is not registered).\n"
+        "func SpecFor(op OperationId) *OperationSpec {\n"
+        "\tfor i := range OPERATIONS {\n"
+        "\t\tif OPERATIONS[i].ID == op {\n"
+        "\t\t\treturn &OPERATIONS[i]\n"
+        "\t\t}\n"
+        "\t}\n"
+        "\treturn nil\n"
+        "}\n"
+        "\n"
+        "// OperationCount is the number of registered operations (the registry's own count).\n"
+        "func OperationCount() int { return len(OPERATIONS) }\n"
+        "\n"
+        "// Per-operation request / response payload carriers (ADR-085): thin,\n"
+        "// registry-derived named types. The payload is validated against the\n"
+        "// operation's JSON schema by the server, not by the client.\n"
+        + stubs
+        + "\n"
+    )
+
+
 def main() -> None:
     ops = REG["operations"]
     # ADR-075: the registry's own count is the single source of truth; the
@@ -383,9 +452,14 @@ def main() -> None:
     )
     (TS_DIR / "ukma-operations.ts").write_text(ts, encoding="utf-8")
 
+    # ---- Go ----
+    GO_DIR.mkdir(parents=True, exist_ok=True)
+    (GO_DIR / "ukma_operations.go").write_text(generate_go(ops), encoding="utf-8")
+
     print(f"rust operations: {len(ops)}")
     print(f"mcp tools: {len(manifest['tools'])} (+{len(manifest['tools'])} input schemas)")
     print(f"ts operation ids: {len(ops)}")
+    print(f"go operations: {len(ops)}")
 
 
 if __name__ == "__main__":

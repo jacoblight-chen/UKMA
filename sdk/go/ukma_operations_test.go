@@ -10,7 +10,7 @@ import (
 // registryTotal mirrors `counts.total` in contracts/api/operation-registry.yaml
 // (the single source). A change here is a deliberate surface change and must
 // be paired with the registry + a regeneration.
-const registryTotal = 177
+const registryTotal = 183
 
 func TestOperationCountMatchesRegistry(t *testing.T) {
 	if got := len(OPERATIONS); got != registryTotal {

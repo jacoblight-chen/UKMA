@@ -33,7 +33,7 @@ const KNOWN_LARGE: [(&str, usize); 6] = [
     ("crates/code-intelligence/src/service.rs", 4_844),
     ("crates/embedding-engine/src/onnx_runtime.rs", 3_250),
     ("crates/ukma-mcp/src/handlers.rs", 2_874),
-    ("crates/memory-domain/src/domain.rs", 2_966),
+    ("crates/memory-domain/src/domain.rs", 3_040),
     ("crates/ukma-cli/src/lib.rs", 2_200),
     ("crates/document-intelligence/src/service.rs", 2_644),
 ];

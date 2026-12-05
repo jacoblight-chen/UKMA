@@ -4729,6 +4729,125 @@
         }
       ]
     },
+    "HistoryFormat": {
+      "description": "The detected format of an imported history file (ADR-098).",
+      "oneOf": [
+        {
+          "description": "A Claude-Code style file: a JSON array of `{role, content}` objects.",
+          "enum": [
+            "claude_code"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Plain JSONL: one JSON object per line, each a turn.",
+          "enum": [
+            "generic_jsonl"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A JSON document: an array of turn objects or a single turn object.",
+          "enum": [
+            "json"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "HistoryImport": {
+      "description": "`memory.import_history` request (ADR-098).",
+      "properties": {
+        "content": {
+          "description": "The history file content (JSON or JSONL).",
+          "type": "string"
+        },
+        "import_key": {
+          "description": "Stable key identifying this import; the idempotency identity.",
+          "type": "string"
+        },
+        "preview": {
+          "default": false,
+          "description": "Parse only: no writes, the key is not consumed.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "content",
+        "import_key"
+      ],
+      "type": "object"
+    },
+    "HistoryImportReceipt": {
+      "description": "`memory.import_history` response (ADR-098).",
+      "properties": {
+        "changed": {
+          "description": "Whether this import wrote anything (false on replay and preview).",
+          "type": "boolean"
+        },
+        "content_hash": {
+          "description": "sha256 of the imported content.",
+          "type": "string"
+        },
+        "format": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/HistoryFormat"
+            }
+          ],
+          "description": "The detected format."
+        },
+        "idempotent_replay": {
+          "description": "True when this was an idempotent replay of an earlier import.",
+          "type": "boolean"
+        },
+        "import_key": {
+          "description": "The import key.",
+          "type": "string"
+        },
+        "provenance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ImportProvenance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The provenance (None on preview)."
+        },
+        "session_count": {
+          "description": "Log-session groups in the content.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "session_ids": {
+          "description": "The memory sessions created (empty on preview and replay).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "turn_count": {
+          "description": "Turns in the content.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "changed",
+        "content_hash",
+        "format",
+        "idempotent_replay",
+        "import_key",
+        "session_count",
+        "session_ids",
+        "turn_count"
+      ],
+      "type": "object"
+    },
     "HotPath": {
       "description": "One ranked hot path.",
       "properties": {
@@ -4952,6 +5071,101 @@
           "type": "string"
         }
       ]
+    },
+    "ImportProvenance": {
+      "description": "Provenance of an import: what was imported from where, for whom (ADR-098).",
+      "properties": {
+        "content_hash": {
+          "description": "sha256 of the imported content.",
+          "type": "string"
+        },
+        "created_at": {
+          "description": "Instant the import was committed (Unix seconds).",
+          "format": "int64",
+          "type": "integer"
+        },
+        "format": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/HistoryFormat"
+            }
+          ],
+          "description": "The detected format."
+        },
+        "import_key": {
+          "description": "The import key.",
+          "type": "string"
+        },
+        "project_id": {
+          "description": "Importing project.",
+          "type": "string"
+        },
+        "session_count": {
+          "description": "Log-session groups imported.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "sessions": {
+          "description": "One ref per imported group.",
+          "items": {
+            "$ref": "#/$defs/ImportedSessionRef"
+          },
+          "type": "array"
+        },
+        "tenant_id": {
+          "description": "Importing tenant.",
+          "type": "string"
+        },
+        "turn_count": {
+          "description": "Turns imported.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "content_hash",
+        "created_at",
+        "format",
+        "import_key",
+        "project_id",
+        "session_count",
+        "sessions",
+        "tenant_id",
+        "turn_count"
+      ],
+      "type": "object"
+    },
+    "ImportedSessionRef": {
+      "description": "One imported log-session group and where it landed (ADR-098).",
+      "properties": {
+        "episode_id": {
+          "description": "The episode created for it.",
+          "type": "string"
+        },
+        "log_session_id": {
+          "description": "The session id inside the source log (or `default`).",
+          "type": "string"
+        },
+        "session_id": {
+          "description": "The memory session created for it.",
+          "type": "string"
+        },
+        "turn_count": {
+          "description": "Turns imported into it.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "episode_id",
+        "log_session_id",
+        "session_id",
+        "turn_count"
+      ],
+      "type": "object"
     },
     "ImporterMatch": {
       "description": "One importing file of a module (CAPI-33).",
@@ -12481,6 +12695,10 @@
     "memory.get_consolidation_job": {
       "request": "GetMemoryJob",
       "response": "MemoryJobView"
+    },
+    "memory.import_history": {
+      "request": "HistoryImport",
+      "response": "HistoryImportReceipt"
     },
     "memory.list": {
       "request": "ListMemoryQuery",

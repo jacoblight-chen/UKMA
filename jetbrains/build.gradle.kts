@@ -1,9 +1,10 @@
 // UKMA JetBrains plugin — Gradle build (scaffold).
 //
-// Honest boundary: this build is NOT executed by the repository's acceptance
-// gates. It requires the IntelliJ Platform SDK and the Gradle toolchain,
-// which this workspace does not provision. Run it on a machine with the
-// SDK to produce the distributable .zip (see README.md).
+// Honest boundary (ADR-099): this build runs in CI only when the IntelliJ
+// Platform SDK is available on the runner (gated by `UKMA_JETBRAINS_SDK`).
+// Without the SDK the CI job reports `sdk: skipped` and makes no parity
+// claim; the distributable `.zip` claim holds only while a green runner
+// exists. Run it on a machine with the SDK to produce the `.zip`.
 
 plugins {
     kotlin("jvm") version "1.9.24"

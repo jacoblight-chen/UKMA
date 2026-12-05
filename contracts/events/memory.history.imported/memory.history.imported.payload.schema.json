@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/events/memory.history.imported.payload.schema.json",
+  "title": "memory.history.imported payload",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "import_key",
+    "tenant_id",
+    "project_id",
+    "content_hash"
+  ],
+  "properties": {
+    "import_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "tenant_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "content_hash": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64
+    },
+    "format": {
+      "type": "string",
+      "maxLength": 32
+    },
+    "session_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "turn_count": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

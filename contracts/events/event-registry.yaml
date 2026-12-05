@@ -833,3 +833,19 @@ events:
   produced_by:
   - live.invoke
   family: live.tool.*
+- event_type: memory.history.imported
+  event_version: '1'
+  aggregate_kind: import
+  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.history.imported.payload.schema.json
+  payload_schema_path: contracts/events/memory.history.imported/memory.history.imported.payload.schema.json
+  required_scopes:
+  - memory:write
+  producer: MemoryService
+  consumers: *id004
+  ordering_key: import_key
+  dedup_key: operation_id
+  privacy_class: confidential
+  retention_policy: P5Y
+  produced_by:
+  - memory.import_history
+  family: memory.history.*

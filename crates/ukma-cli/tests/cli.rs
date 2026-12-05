@@ -620,3 +620,110 @@ fn status_without_a_project_reports_no_snapshot() {
     assert!(status.contains("run `ukma init`"), "{status}");
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// The `ukma import` e2e (S11-S10): import a chat-log file, search the
+/// imported content back, and verify a re-import is an idempotent no-op.
+fn import_file(label: &str, content: &str) -> String {
+    let dir = std::env::temp_dir().join(format!("ukma-cli-import-{label}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let file = dir.join("history.json");
+    std::fs::write(&file, content).expect("file");
+    file.to_string_lossy().into_owned()
+}
+
+#[test]
+fn import_a_chat_log_then_search_the_imported_content_and_replay_is_a_noop() {
+    let content = r#"[{"role": "user", "content": "imported-needle-42", "sessionId": "log-s1"}]"#;
+    let file = import_file("e2e", content);
+    let parsed = format!("import {file}");
+    let gateway = default_gateway();
+    let first = run(&gateway, &parse(&parsed), None).expect("import runs");
+    let receipt: serde_json::Value = serde_json::from_str(&first).expect("receipt JSON");
+    assert_eq!(receipt["data"]["changed"], true, "{first}");
+    assert_eq!(receipt["data"]["idempotent_replay"], false, "{first}");
+    assert_eq!(receipt["data"]["format"], "claude_code", "{first}");
+
+    // The imported turn is searchable through `memory.search` (the JSON body
+    // must be one CLI token, hence the space-free marker).
+    let search = run(
+        &gateway,
+        &parse(r#"call memory.search {"query":{"query":"imported-needle-42","kinds":[],"max_results":20,"detail":"full","max_tokens":400}}"#),
+        None,
+    )
+    .expect("search runs");
+    assert!(search.contains("imported-needle-42"), "{search}");
+
+    // Re-importing the same file is an idempotent no-op (the default key is
+    // derived from the content hash).
+    let replay = run(&gateway, &parse(&parsed), None).expect("re-import runs");
+    let replay: serde_json::Value = serde_json::from_str(&replay).expect("receipt JSON");
+    assert_eq!(replay["data"]["changed"], false, "{replay}");
+    assert_eq!(replay["data"]["idempotent_replay"], true, "{replay}");
+    assert_eq!(
+        replay["data"]["provenance"]["import_key"], replay["data"]["import_key"],
+        "a replay returns the original provenance"
+    );
+    let _ = std::fs::remove_dir_all(
+        std::env::temp_dir().join(format!("ukma-cli-import-e2e-{}", std::process::id())),
+    );
+}
+
+#[test]
+fn import_a_malformed_file_is_an_api_failure() {
+    let file = import_file("malformed", "this is not a chat log at all");
+    let gateway = default_gateway();
+    let error = run(&gateway, &parse(&format!("import {file}")), None)
+        .expect_err("a malformed log must not import");
+    match error {
+        CliError::Api { code, .. } => assert_eq!(code, "INVALID_SCHEMA", "{code}"),
+        other => panic!("expected an API error, got {other:?}"),
+    }
+}
+
+#[test]
+fn import_preview_writes_nothing_and_an_explicit_key_conflicts_on_a_different_content() {
+    let gateway = default_gateway();
+    let first_file = import_file("preview", r#"[{"role": "user", "content": "one"}]"#);
+    let preview = run(
+        &gateway,
+        &parse(&format!(
+            "import {first_file} --import-key k1 --import-preview"
+        )),
+        None,
+    )
+    .expect("preview runs");
+    let preview: serde_json::Value = serde_json::from_str(&preview).expect("receipt JSON");
+    assert_eq!(preview["data"]["changed"], false, "{preview}");
+    assert_eq!(
+        preview["data"]["provenance"],
+        serde_json::Value::Null,
+        "{preview}"
+    );
+    let real = run(
+        &gateway,
+        &parse(&format!("import {first_file} --import-key k1")),
+        None,
+    )
+    .expect("the real import after a preview");
+    let real: serde_json::Value = serde_json::from_str(&real).expect("receipt JSON");
+    assert_eq!(real["data"]["changed"], true, "{real}");
+
+    // A different content under the same consumed key is a conflict.
+    let other_file = import_file("conflict", r#"[{"role": "user", "content": "two"}]"#);
+    let conflict = run(
+        &gateway,
+        &parse(&format!("import {other_file} --import-key k1")),
+        None,
+    )
+    .expect_err("same key, different content must conflict");
+    match conflict {
+        CliError::Api { code, .. } => assert_eq!(code, "IDEMPOTENCY_CONFLICT", "{code}"),
+        other => panic!("expected an API error, got {other:?}"),
+    }
+    let _ = std::fs::remove_dir_all(
+        std::env::temp_dir().join(format!("ukma-cli-import-preview-{}", std::process::id())),
+    );
+    let _ = std::fs::remove_dir_all(
+        std::env::temp_dir().join(format!("ukma-cli-import-conflict-{}", std::process::id())),
+    );
+}

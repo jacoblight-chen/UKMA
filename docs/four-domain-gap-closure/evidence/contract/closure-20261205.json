@@ -1,0 +1,21 @@
+{
+  "gate": "G-112 / G-113 (full gate re-run)",
+  "slice": "S11-S12",
+  "timestamp": "2026-12-05T12:40:00+08:00",
+  "base": "S11-S00..S11-S11 closure - 183 operations / 33 scopes (registry measured)",
+  "outcome": "pass - full gate re-run in one run: fmt / check / clippy -D warnings / full workspace suite / contract-check / wire --check / coverage_matrix / claim_level all green",
+  "results": {
+    "fmt": "pass (cargo fmt --all -- --check -> clean; one reformat applied in this run: crates/memory-domain/src/service/import_history.rs - the use order + one or_insert_with block, plus the clippy fix in the history_import test)",
+    "check": "pass (cargo check --workspace --all-targets -> exit 0)",
+    "clippy": "pass (cargo clippy --workspace --all-targets -- -D warnings -> exit 0; one fix in this run: the assert_eq!-with-a-literal-bool in crates/ukma-integration/tests/history_import.rs -> assert!)",
+    "workspace_suite": "pass (cargo test --workspace --all-targets --no-fail-fast -> exit 0; 148 suites / 1933 tests / 0 failed; log: closure-20261205-test.log)",
+    "contract_check": "pass (cargo run -p ukma-contract-check -> checks passed: 13700, checks failed: 0, 'All contract-closure checks passed')",
+    "wire_schema_check": "pass (cargo run -p ukma-wire-schema -- --check -> 'wire schema up to date (\"contracts/schema/v1/wire.schema.json\")')",
+    "coverage_matrix": "pass (cargo test -p ukma-integration --test coverage_matrix -> 6 tests, 0 failed)",
+    "claim_level": "pass (cargo test -p ukma-integration --test claim_level -> 1 test, 0 failed; the four derived flags equal the declared flags)"
+  },
+  "artifacts": [
+    "closure-20261205-fullgate.log (the fmt/check/clippy leg)",
+    "closure-20261205-test.log (the workspace suite leg)"
+  ]
+}

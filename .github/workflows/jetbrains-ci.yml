@@ -1,0 +1,62 @@
+name: jetbrains-ci
+
+# S11-S11 / G-111 (ADR-099): the JetBrains plugin build and smoke gate.
+# The SDK download is gated: without the IntelliJ Platform SDK the job
+# reports `sdk: skipped` and makes NO parity claim. The distributable
+# .zip claim holds only while a green runner exists (T3 README boundary).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "jetbrains/**"
+      - ".github/workflows/jetbrains-ci.yml"
+  pull_request:
+    paths:
+      - "jetbrains/**"
+  workflow_dispatch:
+
+jobs:
+  jetbrains:
+    name: jetbrains (G-111, sdk: skipped without the SDK)
+    runs-on: ubuntu-latest
+    env:
+      UKMA_JETBRAINS_SDK: "" # set on a runner with the SDK (gate: T1)
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: SDK gate
+        id: sdk
+        run: |
+          if [ -n "$UKMA_JETBRAINS_SDK" ]; then
+            echo "sdk=present" >> "$GITHUB_OUTPUT"
+            echo "the IntelliJ Platform SDK is available; the build and smoke run"
+          else
+            echo "sdk=skipped" >> "$GITHUB_OUTPUT"
+            echo "sdk: skipped — no IntelliJ Platform SDK on this runner; no parity claim"
+          fi
+
+      - uses: actions/setup-java@v4
+        if: steps.sdk.outputs.sdk == 'present'
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: build (gradle buildPlugin)
+        if: steps.sdk.outputs.sdk == 'present'
+        working-directory: jetbrains
+        run: gradle buildPlugin --no-daemon
+
+      - name: smoke (plugin load / REST client loopback / tool window)
+        if: steps.sdk.outputs.sdk == 'present'
+        working-directory: jetbrains
+        run: bash smoke.sh
+
+      - name: record the outcome
+        if: always()
+        run: |
+          if [ "${{ steps.sdk.outputs.sdk }}" = "skipped" ]; then
+            echo "G-111 outcome: sdk: skipped (no parity claim; the .zip claim holds only while a green runner exists)"
+          else
+            echo "G-111 outcome: green (build + smoke passed)"
+          fi

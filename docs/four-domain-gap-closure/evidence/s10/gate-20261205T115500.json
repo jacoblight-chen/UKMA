@@ -1,0 +1,15 @@
+{
+  "gate": "G-110",
+  "slice": "S11-S10",
+  "timestamp": "2026-12-05T11:55:00+08:00",
+  "base": "S11-S00..S11-S09 closure - registry at 182 operations / 31 scopes; +1 op (memory.import_history) in this slice",
+  "outcome": "pass (7/7 integration + the CLI e2e; registry +1 op / 0 errors / 0 events)",
+  "results": {
+    "g110": "pass (cargo test -p ukma-integration --test history_import -> 7 tests, 0 failed: positive import maps the chat log to sessions + episodes with a provenance record; preview does not consume the key; replay is an idempotent no-op returning the stored provenance; malformed content is INVALID_SCHEMA; same key + different content is IDEMPOTENCY_CONFLICT; a resolver lacking memory:write is FORBIDDEN; an oversized input is INVALID_SCHEMA at the 1 MiB gateway cap)",
+    "t1_domain": "memory-domain: HistoryImport (content: String; import_key: String required; preview: bool default false) + the provenance record + idempotency by import key; 8/8 domain lib tests (incl. the service-level RESOURCE_LIMIT path over the 16 MiB domain cap)",
+    "t2_cli": "ukma-cli e2e `ukma import <file>` (format auto-detection: claude-code transcript / generic JSONL); `import_a_chat_log_then_search_the_imported_content_and_replay_is_a_noop` proves import -> memory.search finds the imported content -> replay is a no-op with the stored provenance (replay provenance.import_key matches)",
+    "t3_failure_paths": "malformed => INVALID_SCHEMA; duplicate (same key + same content) => idempotent no-op; same key + different content => IDEMPOTENCY_CONFLICT; missing idempotency key / oversized at the gateway => INVALID_SCHEMA (the 1 MiB gateway input cap binds before the 16 MiB domain cap; the RESOURCE_LIMIT path is the domain unit tests')",
+    "t4_matrix": "7 integration tests: positive, positive-preview, positive-replay, negative-malformed, negative-conflict, authorization (FORBIDDEN without memory:write), oversized"
+  },
+  "honesty": "The oversized negative test reports where the cap binds (INVALID_SCHEMA at the gateway, not RESOURCE_LIMIT); the service-level RESOURCE_LIMIT is proven by the domain unit tests. A replay returns the stored provenance, not a fresh one; a preview leaves the key unconsumed."
+}

@@ -1251,11 +1251,11 @@ fn register_memory(
         AppendTurn, BeginReconsolidation, CloseAgentScope, CommitReconsolidation, CommitSession,
         CompileContext, CompileRule, Consolidate, DeleteSession, EvaluateEviction,
         ExtractionDiffRequest, FindConflicts, FoldMemory, ForgetMemory, GetMemoryBudget,
-        GetMemoryJob, GetMemoryStats, GetSession, ListMemoryQuery, ListSessions, ListSkills,
-        ListWorkingBlocks, LiveFind, LiveInvoke, LiveList, LiveMount, LiveMounts, LiveRegister,
-        LiveStatus, LiveSync, LiveUnmount, LiveUnregister, MemoryContextQuery, NamespaceMove,
-        NamespaceRemove, NamespaceWrite, OpenAgentScope, PageIn, PageOut, PeerList, PeerRevoke,
-        PeerShare, PeerStatus, PrivacyActivate, PrivacyGet, PrivacyScan, PrivacyUpsert,
+        GetMemoryJob, GetMemoryStats, GetSession, HistoryImport, ListMemoryQuery, ListSessions,
+        ListSkills, ListWorkingBlocks, LiveFind, LiveInvoke, LiveList, LiveMount, LiveMounts,
+        LiveRegister, LiveStatus, LiveSync, LiveUnmount, LiveUnregister, MemoryContextQuery,
+        NamespaceMove, NamespaceRemove, NamespaceWrite, OpenAgentScope, PageIn, PageOut, PeerList,
+        PeerRevoke, PeerShare, PeerStatus, PrivacyActivate, PrivacyGet, PrivacyScan, PrivacyUpsert,
         ProposeFact, PutWorkingBlock, RecordProcedureOutcome, RefreshSummary, RegisterProcedure,
         RegisterSkill, RemoveWorkingBlock, RetrieveMemory, ReviewExtraction, ReviewProcedure,
         SearchMemory, StoreEpisode, StoreExtraction, UpdateMemory, VerifyFact,
@@ -1655,6 +1655,13 @@ fn register_memory(
     bind!(gateway, "peers.list", service, peer_list, PeerList);
     bind!(gateway, "peers.revoke", service, peer_revoke, PeerRevoke);
     bind!(gateway, "peers.status", service, peer_status, PeerStatus);
+    bind!(
+        gateway,
+        "memory.import_history",
+        service,
+        import_history,
+        HistoryImport
+    );
     Ok(())
 }
 

@@ -11,6 +11,7 @@
 //! bytes. That is what makes a reported number checkable rather than asserted.
 
 pub mod dataset;
+pub mod judge;
 pub mod scoring;
 
 use std::collections::BTreeMap;
@@ -28,6 +29,17 @@ pub use scoring::{aggregate, Aggregate, SampleScore};
 
 /// How many results a sample retrieves.
 pub const DEFAULT_TOP_K: u32 = 5;
+
+/// The judge arm's outcome for a run (S11-S07, ADR-087).
+#[derive(Debug, Clone, PartialEq)]
+pub struct JudgeSummary {
+    /// The judge model: the provider's stable id (a versioned model name;
+    /// the provider trait exposes no separate version accessor, so the
+    /// report's `version` field repeats it).
+    pub model: String,
+    /// One verdict per sample, aligned 1:1 with `RunReport.outcomes`.
+    pub per_sample: Vec<judge::JudgeVerdict>,
+}
 
 /// Harness identity, recorded in every report so a number can be traced to code.
 pub const HARNESS: &str = "ukma-memory-eval";
@@ -62,6 +74,10 @@ pub struct RunReport {
     pub by_category: BTreeMap<String, Aggregate>,
     /// Results requested per sample.
     pub top_k: u32,
+    /// The judge arm's outcome, when `--judge` was enabled (S11-S07).
+    /// `None` keeps the report byte-identical to the retrieval-only
+    /// baseline, so a reported number still diff-checks against an older run.
+    pub judge: Option<JudgeSummary>,
 }
 
 fn context(scopes: &[&str], key: &str) -> RequestContext {
@@ -130,10 +146,69 @@ pub fn run(
         aggregate: aggregate(&scores),
         by_category,
         top_k,
+        judge: None,
+    })
+}
+
+/// Run every sample against a fresh store, with the judge arm enabled
+/// (S11-S07, ADR-087). The judge scores each sample's retrieval against
+/// the gold answer; a per-sample judge failure is recorded as an
+/// `error` verdict, never a crash and never a guessed score.
+pub fn run_with_judge(
+    format: DatasetFormat,
+    location: &str,
+    dataset_text: &str,
+    top_k: u32,
+    arm: &judge::JudgeArm,
+) -> Result<RunReport, DatasetError> {
+    let samples = dataset::parse(format, dataset_text, location)?;
+    let mut outcomes = Vec::with_capacity(samples.len());
+    let mut per_sample = Vec::with_capacity(samples.len());
+    for sample in &samples {
+        let (outcome, retrieved) = run_sample_full(sample, top_k);
+        per_sample.push(arm.verdict(&sample.question, &sample.answer, &retrieved));
+        outcomes.push(outcome);
+    }
+    let scores: Vec<SampleScore> = outcomes
+        .iter()
+        .map(|outcome| outcome.score.clone())
+        .collect();
+    let mut by_category: BTreeMap<String, Vec<SampleScore>> = BTreeMap::new();
+    for outcome in &outcomes {
+        if outcome.category.is_empty() {
+            continue;
+        }
+        by_category
+            .entry(outcome.category.clone())
+            .or_default()
+            .push(outcome.score.clone());
+    }
+    let by_category = by_category
+        .into_iter()
+        .map(|(category, scores)| (category, aggregate(&scores)))
+        .collect();
+    Ok(RunReport {
+        format,
+        location: location.to_string(),
+        dataset_digest: sha256_hex(dataset_text.as_bytes()),
+        outcomes,
+        aggregate: aggregate(&scores),
+        by_category,
+        top_k,
+        judge: Some(JudgeSummary {
+            model: arm.model(),
+            per_sample,
+        }),
     })
 }
 
 fn run_sample(sample: &EvalSample, top_k: u32) -> SampleOutcome {
+    run_sample_full(sample, top_k).0
+}
+
+/// The same as `run_sample`, but also returns the retrieved summaries so
+/// the judge arm can score them (S11-S07).
+fn run_sample_full(sample: &EvalSample, top_k: u32) -> (SampleOutcome, Vec<String>) {
     let service = MemoryService::new();
     let mut index = 0u32;
     // M9-S16-T6: map a stored record back to the haystack turn it came from, so
@@ -202,16 +277,19 @@ fn run_sample(sample: &EvalSample, top_k: u32) -> SampleOutcome {
         // sample should not hide the score of the other nine hundred.
         Err(_) => (Vec::new(), Vec::new()),
     };
-    SampleOutcome {
-        id: sample.id.clone(),
-        category: sample.category.clone(),
-        score: scoring::score_by_evidence(
-            &sample.answer,
-            &sample.evidence,
-            &returned_indices,
-            &summaries,
-        ),
-    }
+    (
+        SampleOutcome {
+            id: sample.id.clone(),
+            category: sample.category.clone(),
+            score: scoring::score_by_evidence(
+                &sample.answer,
+                &sample.evidence,
+                &returned_indices,
+                &summaries,
+            ),
+        },
+        summaries,
+    )
 }
 
 /// Render the report as JSON.
@@ -259,18 +337,68 @@ pub fn render(report: &RunReport) -> Value {
         json!("the same dataset and top_k produce the same report bytes"),
     );
 
+    // The judge block appears only when the judge arm was enabled
+    // (S11-S07), so the retrieval-only report stays byte-identical to the
+    // baseline. A non-deterministic judge makes the full report
+    // non-reproducible; with a deterministic judge (e.g. a test double)
+    // the same dataset and top_k still produce the same bytes.
+    let judge_summary = report.judge.as_ref();
+    if let Some(summary) = judge_summary {
+        let scored: Vec<f64> = summary
+            .per_sample
+            .iter()
+            .filter_map(|verdict| verdict.score)
+            .collect();
+        let errors = summary.per_sample.len() - scored.len();
+        let mut block = Map::new();
+        block.insert("enabled".into(), json!(true));
+        block.insert("model".into(), json!(summary.model));
+        block.insert("version".into(), json!(summary.model));
+        block.insert(
+            "note".into(),
+            json!("the provider trait exposes the versioned model name as its stable id; `version` repeats it"),
+        );
+        block.insert("scored".into(), json!(scored.len()));
+        block.insert("errors".into(), json!(errors));
+        block.insert(
+            "mean_score".into(),
+            if scored.is_empty() {
+                Value::Null
+            } else {
+                json!(round(scored.iter().sum::<f64>() / scored.len() as f64))
+            },
+        );
+        disclosure.insert("judge".into(), Value::Object(block));
+    }
+
     let samples: Vec<Value> = report
         .outcomes
         .iter()
-        .map(|outcome| {
-            json!({
+        .enumerate()
+        .map(|(position, outcome)| {
+            let mut sample = json!({
                 "id": outcome.id,
                 "category": outcome.category,
                 "hit": outcome.score.hit,
                 "reciprocal_rank": round(outcome.score.reciprocal_rank),
                 "answer_f1": round(outcome.score.answer_f1),
                 "retrieved": outcome.score.retrieved,
-            })
+            });
+            if let Some(summary) = judge_summary {
+                let verdict = &summary.per_sample[position];
+                let mut judge = Map::new();
+                judge.insert("status".into(), json!(verdict.status));
+                judge.insert(
+                    "score".into(),
+                    match verdict.score {
+                        Some(score) => json!(score),
+                        None => Value::Null,
+                    },
+                );
+                judge.insert("detail".into(), json!(verdict.detail));
+                sample["judge"] = Value::Object(judge);
+            }
+            sample
         })
         .collect();
     let by_category: Map<String, Value> = report
@@ -374,5 +502,163 @@ mod tests {
         let first = render(&run(DatasetFormat::Locomo, "l.json", LOCOMO, 5).expect("ran"));
         let second = render(&run(DatasetFormat::Locomo, "l.json", LOCOMO, 5).expect("ran"));
         assert_eq!(first, second, "the report is not reproducible");
+    }
+
+    // ── S11-S07: the judge arm (ADR-087), via the S11-S01 wiring ─────────
+
+    use intelligence_core::llm_provider::NullLlm;
+    use judge::JudgeArm;
+    use std::sync::Arc;
+    use ukma_composition::llm::LlmRuntime;
+
+    /// A deterministic judge double: the same input, the same score.
+    fn scored_judge() -> JudgeArm {
+        match JudgeArm::new(LlmRuntime::with_provider(Arc::new(NullLlm::new("0.85")))) {
+            Ok(arm) => arm,
+            Err(error) => panic!("a configured runtime wires the arm: {error}"),
+        }
+    }
+
+    /// A judge double whose calls fail: the failure path must be honest.
+    fn failing_judge() -> JudgeArm {
+        struct FailingLlm;
+        impl intelligence_core::llm_provider::LlmProvider for FailingLlm {
+            fn chat(
+                &self,
+                _messages: &[intelligence_core::llm_provider::ChatMessage],
+                _tools: &[intelligence_core::llm_provider::ToolDefinition],
+                _max_tokens: Option<u32>,
+                _temperature: Option<f32>,
+            ) -> intelligence_core::llm_provider::LlmResult<
+                intelligence_core::llm_provider::ChatResponse,
+            > {
+                Err(intelligence_core::llm_provider::LlmError::Transport {
+                    reason: "the judge endpoint is unreachable".to_string(),
+                })
+            }
+            fn available(&self) -> bool {
+                false
+            }
+            fn id(&self) -> &str {
+                "failing-llm"
+            }
+        }
+        match JudgeArm::new(LlmRuntime::with_provider(Arc::new(FailingLlm))) {
+            Ok(arm) => arm,
+            Err(error) => panic!("a configured runtime wires the arm: {error}"),
+        }
+    }
+
+    #[test]
+    fn the_judge_arm_scores_the_run_and_discloses_model_and_version() {
+        // Positive path: the judge runs, the report carries the verdicts, and
+        // the disclosure names the judge model + version (ADR-087).
+        let report = run_with_judge(
+            DatasetFormat::Locomo,
+            "locomo.json",
+            LOCOMO,
+            DEFAULT_TOP_K,
+            &scored_judge(),
+        )
+        .expect("ran");
+        let value = render(&report);
+        let judge = value["disclosure"]["judge"]
+            .as_object()
+            .expect("judge block");
+        assert_eq!(judge.get("enabled"), Some(&json!(true)));
+        assert_eq!(judge.get("model"), Some(&json!("null-llm")));
+        assert_eq!(judge.get("version"), Some(&json!("null-llm")));
+        assert_eq!(judge.get("scored"), Some(&json!(1)));
+        assert_eq!(judge.get("errors"), Some(&json!(0)));
+        assert_eq!(judge.get("mean_score"), Some(&json!(0.85)));
+        let sample_judge = value["samples"][0]["judge"]
+            .as_object()
+            .expect("sample judge");
+        assert_eq!(sample_judge.get("status"), Some(&json!("scored")));
+        assert_eq!(sample_judge.get("score"), Some(&json!(0.85)));
+    }
+
+    #[test]
+    fn a_judge_failure_records_an_error_verdict_instead_of_crashing() {
+        // Failure path: one broken judge call must not hide the retrieval
+        // score of the same run — it is recorded as an error verdict.
+        let report = run_with_judge(
+            DatasetFormat::Locomo,
+            "locomo.json",
+            LOCOMO,
+            DEFAULT_TOP_K,
+            &failing_judge(),
+        )
+        .expect("ran");
+        assert!(report.outcomes[0].score.hit, "retrieval still scores");
+        let value = render(&report);
+        let judge = value["disclosure"]["judge"]
+            .as_object()
+            .expect("judge block");
+        assert_eq!(judge.get("scored"), Some(&json!(0)));
+        assert_eq!(judge.get("errors"), Some(&json!(1)));
+        assert_eq!(judge.get("mean_score"), Some(&Value::Null));
+        assert_eq!(value["samples"][0]["judge"]["status"], json!("error"));
+    }
+
+    #[test]
+    fn an_unwired_judge_arm_is_refused_and_the_report_stays_judge_free() {
+        // Fail-closed (authorization-class) path: no configured provider =>
+        // a named refusal naming the missing variable names (never the
+        // values), and a run without `--judge` stays byte-identical to the
+        // retrieval-only baseline (no judge block anywhere).
+        let error = match JudgeArm::new(LlmRuntime::default()) {
+            Ok(_) => panic!("an unwired runtime must be refused, but the arm wired"),
+            Err(error) => error,
+        };
+        assert!(
+            error.contains("UKMA_LLM_") || error.contains("unwired"),
+            "the refusal must name what is missing: {error}"
+        );
+        assert!(
+            !error.contains("sk-"),
+            "the refusal must never name credential material"
+        );
+        let value = render(&run(DatasetFormat::Locomo, "l.json", LOCOMO, 5).expect("ran"));
+        assert!(value["disclosure"].get("judge").is_none(), "no judge block");
+        for sample in value["samples"].as_array().expect("samples") {
+            assert!(sample.get("judge").is_none(), "no sample judge block");
+        }
+    }
+
+    #[test]
+    fn the_version_is_the_versioned_model_name_repeated() {
+        // Version path: the provider trait exposes the versioned model name
+        // as its stable id, so the disclosure's `version` repeats it (and
+        // the harness version stays at the top level, as before).
+        let report = run_with_judge(
+            DatasetFormat::Locomo,
+            "locomo.json",
+            LOCOMO,
+            DEFAULT_TOP_K,
+            &scored_judge(),
+        )
+        .expect("ran");
+        let value = render(&report);
+        let judge = value["disclosure"]["judge"]
+            .as_object()
+            .expect("judge block");
+        assert_eq!(judge.get("version"), judge.get("model"));
+        assert_eq!(value["harness_version"], json!(HARNESS_VERSION));
+    }
+
+    #[test]
+    fn a_deterministic_judge_renders_the_same_report_twice() {
+        // Reproducibility with the judge arm: a deterministic judge keeps
+        // the report byte-stable, so a reported judge number diff-checks.
+        let first = render(
+            &run_with_judge(DatasetFormat::Locomo, "l.json", LOCOMO, 5, &scored_judge())
+                .expect("ran"),
+        );
+        let second = render(
+            &run_with_judge(DatasetFormat::Locomo, "l.json", LOCOMO, 5, &scored_judge())
+                .expect("ran"),
+        );
+        assert_eq!(first, second, "the judge report is not reproducible");
     }
 }
