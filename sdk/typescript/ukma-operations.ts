@@ -162,7 +162,29 @@ export type OperationId =
   | 'system.key_issue' |
   | 'system.key_revoke' |
   | 'system.pack_export' |
-  | 'system.pack_import';
+  | 'system.pack_import' |
+  | 'code.list_routes' |
+  | 'code.graph_status' |
+  | 'document.watch' |
+  | 'document.unwatch' |
+  | 'document.watch_list' |
+  | 'namespace.write' |
+  | 'namespace.move' |
+  | 'namespace.remove' |
+  | 'live.register' |
+  | 'live.unregister' |
+  | 'live.list' |
+  | 'live.status' |
+  | 'live.sync' |
+  | 'live.find' |
+  | 'live.invoke' |
+  | 'live.mount' |
+  | 'live.unmount' |
+  | 'live.mounts' |
+  | 'peers.share' |
+  | 'peers.list' |
+  | 'peers.revoke' |
+  | 'peers.status';
 
 export interface OperationSpec {
   readonly id: OperationId;
@@ -333,4 +355,26 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'system.key_revoke', uri: 'ukma.system.key_revoke.v1', mcp: 'ukma_system_key_revoke_v1', scopes: ['system:key_admin'], idempotency: 'required' },
   { id: 'system.pack_export', uri: 'ukma.system.pack_export.v1', mcp: 'ukma_system_pack_export_v1', scopes: ['system:manage'], idempotency: 'required' },
   { id: 'system.pack_import', uri: 'ukma.system.pack_import.v1', mcp: 'ukma_system_pack_import_v1', scopes: ['system:manage'], idempotency: 'required' },
+  { id: 'code.list_routes', uri: 'ukma.code.list_routes.v1', mcp: 'ukma_code_list_routes_v1', scopes: ['code:read'], idempotency: 'not_required' },
+  { id: 'code.graph_status', uri: 'ukma.code.graph_status.v1', mcp: 'ukma_code_graph_status_v1', scopes: ['code:read'], idempotency: 'not_required' },
+  { id: 'document.watch', uri: 'ukma.document.watch.v1', mcp: 'ukma_document_watch_v1', scopes: ['document:index'], idempotency: 'required' },
+  { id: 'document.unwatch', uri: 'ukma.document.unwatch.v1', mcp: 'ukma_document_unwatch_v1', scopes: ['document:index'], idempotency: 'required' },
+  { id: 'document.watch_list', uri: 'ukma.document.watch_list.v1', mcp: 'ukma_document_watch_list_v1', scopes: ['document:read'], idempotency: 'not_required' },
+  { id: 'namespace.write', uri: 'ukma.namespace.write.v1', mcp: 'ukma_namespace_write_v1', scopes: ['namespace:write'], idempotency: 'required' },
+  { id: 'namespace.move', uri: 'ukma.namespace.move.v1', mcp: 'ukma_namespace_move_v1', scopes: ['namespace:write'], idempotency: 'required' },
+  { id: 'namespace.remove', uri: 'ukma.namespace.remove.v1', mcp: 'ukma_namespace_remove_v1', scopes: ['namespace:write'], idempotency: 'required' },
+  { id: 'live.register', uri: 'ukma.live.register.v1', mcp: 'ukma_live_register_v1', scopes: ['live:invoke'], idempotency: 'required' },
+  { id: 'live.unregister', uri: 'ukma.live.unregister.v1', mcp: 'ukma_live_unregister_v1', scopes: ['live:invoke'], idempotency: 'required' },
+  { id: 'live.list', uri: 'ukma.live.list.v1', mcp: 'ukma_live_list_v1', scopes: ['live:read'], idempotency: 'not_required' },
+  { id: 'live.status', uri: 'ukma.live.status.v1', mcp: 'ukma_live_status_v1', scopes: ['live:read'], idempotency: 'not_required' },
+  { id: 'live.sync', uri: 'ukma.live.sync.v1', mcp: 'ukma_live_sync_v1', scopes: ['live:invoke'], idempotency: 'required' },
+  { id: 'live.find', uri: 'ukma.live.find.v1', mcp: 'ukma_live_find_v1', scopes: ['live:read'], idempotency: 'not_required' },
+  { id: 'live.invoke', uri: 'ukma.live.invoke.v1', mcp: 'ukma_live_invoke_v1', scopes: ['live:invoke'], idempotency: 'required' },
+  { id: 'live.mount', uri: 'ukma.live.mount.v1', mcp: 'ukma_live_mount_v1', scopes: ['live:invoke'], idempotency: 'required' },
+  { id: 'live.unmount', uri: 'ukma.live.unmount.v1', mcp: 'ukma_live_unmount_v1', scopes: ['live:invoke'], idempotency: 'required' },
+  { id: 'live.mounts', uri: 'ukma.live.mounts.v1', mcp: 'ukma_live_mounts_v1', scopes: ['live:read'], idempotency: 'not_required' },
+  { id: 'peers.share', uri: 'ukma.peers.share.v1', mcp: 'ukma_peers_share_v1', scopes: ['peers:share'], idempotency: 'required' },
+  { id: 'peers.list', uri: 'ukma.peers.list.v1', mcp: 'ukma_peers_list_v1', scopes: ['peers:list'], idempotency: 'not_required' },
+  { id: 'peers.revoke', uri: 'ukma.peers.revoke.v1', mcp: 'ukma_peers_revoke_v1', scopes: ['peers:revoke'], idempotency: 'required' },
+  { id: 'peers.status', uri: 'ukma.peers.status.v1', mcp: 'ukma_peers_status_v1', scopes: ['peers:status'], idempotency: 'not_required' },
 ];

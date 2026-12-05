@@ -14,10 +14,19 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use super::agents::ConfigFormat;
 use super::{io_error, SetupError};
+
+/// The marker prefix of a hook command this installer owns.
+///
+/// The full command is `{binary} hook --event <kind>`; matching on the
+/// prefix (not the full command) is what lets `ukma uninstall` remove the
+/// installer's own hooks after the binary path changed.
+pub fn hook_marker(binary: &Path) -> String {
+    format!("{} hook --event ", binary.display())
+}
 
 /// The start marker of the managed TOML block.
 pub const TOML_BEGIN: &str = "# >>> ukma (managed by `ukma install`; remove with `ukma uninstall`)";
@@ -572,6 +581,184 @@ pub fn install_yaml(
     })
 }
 
+// ---------------------------------------------------------------- TOML block extra ---
+
+/// Append (or refresh) the managed TOML block with optional extra keys
+/// (e.g. a runtime that documents its transport field).
+pub fn install_toml_block(
+    path: &Path,
+    binary: &Path,
+    args: &[String],
+    extra: &[(&str, &str)],
+    dry_run: bool,
+) -> Result<Plan, SetupError> {
+    let block = super::agents::toml_block_extra(binary, args, extra);
+    let created = !path.exists();
+    let existing = if created {
+        String::new()
+    } else {
+        fs::read_to_string(path).map_err(|error| io_error("read", path, &error))?
+    };
+    // The block is recognised by the begin marker; a re-install with a
+    // different set of extra keys replaces the old block.
+    let after = match block_range(&existing) {
+        Some((begin, end)) => format!("{}{block}{}", &existing[..begin], &existing[end..]),
+        None => {
+            let mut text = existing.clone();
+            if !text.is_empty() {
+                if !text.ends_with('\n') {
+                    text.push('\n');
+                }
+                text.push('\n');
+            }
+            text.push_str(&block);
+            text
+        }
+    };
+    let changed = after != existing;
+    if changed {
+        if !dry_run {
+            write_text(path, &after)?;
+        }
+        Ok(Plan {
+            path: path.to_path_buf(),
+            changed: true,
+            created,
+            detail: String::new(),
+        })
+    } else {
+        Ok(Plan::unchanged(path))
+    }
+}
+
+// ---------------------------------------------------------------- YAML patch items ---
+//
+// The dsh `cordis.patch.yml` is a top-level YAML array of `insert:` items.
+// The managed item is the one whose `id` is `mcp-ukma`; everything else
+// (user items, comments, order) is preserved.
+
+/// The byte range of the managed dsh item, when the document has one.
+///
+/// The item is the top-level list entry (a line starting with `- ` at
+/// column 0) whose indented body contains `id: mcp-ukma`.
+fn patch_item_range(text: &str) -> Option<(usize, usize)> {
+    // Split into (line, byte_start, byte_end) for the lines.
+    let mut lines: Vec<(String, usize, usize)> = Vec::new();
+    let mut offset = 0usize;
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim_end_matches(['\r', '\n']);
+        lines.push((trimmed.to_string(), offset, offset + line.len()));
+        offset += line.len();
+    }
+    // For each line, determine: is it a top-level item start, and does
+    // its body (until the next top-level item) contain `id: mcp-ukma`?
+    let mut item_starts: Vec<usize> = Vec::new();
+    for (index, (trimmed, _, _)) in lines.iter().enumerate() {
+        if trimmed.starts_with("- ") {
+            item_starts.push(index);
+        }
+    }
+    for (item_index, &line_index) in item_starts.iter().enumerate() {
+        let end_line = item_starts
+            .get(item_index + 1)
+            .copied()
+            .unwrap_or(lines.len());
+        let has_managed_id = (line_index..end_line).any(|i| {
+            let trimmed = lines[i].0.trim_start();
+            // The managed id is a nested list item (`- id: ...`); the
+            // leading dash is part of the YAML list syntax, not the key.
+            let key = trimmed.strip_prefix("- ").unwrap_or(trimmed);
+            key.starts_with("id: mcp-ukma")
+        });
+        if has_managed_id {
+            return Some((lines[line_index].1, lines[end_line - 1].2));
+        }
+    }
+    None
+}
+
+/// Append (or refresh) the managed dsh `insert:` item.
+pub fn install_patch_items(
+    path: &Path,
+    binary: &Path,
+    args: &[String],
+    dry_run: bool,
+) -> Result<Plan, SetupError> {
+    let created = !path.exists();
+    let existing = if created {
+        String::new()
+    } else {
+        fs::read_to_string(path).map_err(|error| io_error("read", path, &error))?
+    };
+    let item = super::agents::dsh_patch_item(binary, args, "mcp-ukma");
+    let normalised = normalise_patch_items(&existing);
+    let after = match patch_item_range(&normalised) {
+        Some((begin, end)) => format!("{}{}{}", &normalised[..begin], item, &normalised[end..]),
+        None => {
+            // An empty (or `[]`) document renders as the single item; a
+            // document with other items gets the managed item appended at
+            // the end (the user's items keep their order and position).
+            if normalised.trim().is_empty() || normalised.trim() == "[]" {
+                item
+            } else {
+                let mut text = normalised;
+                if !text.is_empty() && !text.ends_with('\n') {
+                    text.push('\n');
+                }
+                text.push_str(&item);
+                text
+            }
+        }
+    };
+    let changed = after != existing;
+    if changed && !dry_run {
+        write_text(path, &after)?;
+    }
+    Ok(Plan {
+        path: path.to_path_buf(),
+        changed,
+        created,
+        detail: String::new(),
+    })
+}
+
+/// Collapse an empty (or `[]`) document to `""` so the writer treats it
+/// as a fresh file; a non-empty document is returned as-is.
+fn normalise_patch_items(text: &str) -> String {
+    if text.trim().is_empty() || text.trim() == "[]" {
+        String::new()
+    } else {
+        text.to_string()
+    }
+}
+
+/// Remove the managed dsh `insert:` item.
+pub fn remove_patch_items(path: &Path, dry_run: bool) -> Result<Plan, SetupError> {
+    if !path.exists() {
+        return Ok(Plan::unchanged(path));
+    }
+    let existing = fs::read_to_string(path).map_err(|error| io_error("read", path, &error))?;
+    let Some((begin, end)) = patch_item_range(&existing) else {
+        return Ok(Plan::unchanged(path));
+    };
+    let mut after = format!("{}{}", &existing[..begin], &existing[end..]);
+    // A dsh file that held nothing but the managed item is left as `[]`
+    // rather than deleted: dsh refuses a file that is not a top-level
+    // array.
+    if after.trim().is_empty() || after.trim() == "[]" {
+        after = "[]\n".to_string();
+    }
+    if after != existing && !dry_run {
+        write_text(path, &after)?;
+    }
+    Ok(Plan {
+        path: path.to_path_buf(),
+        changed: after != existing,
+        created: false,
+        detail: String::new(),
+    })
+}
+
 /// Remove the `ukma:` entry from a YAML file's `mcp_servers:` map.
 pub fn remove_yaml(path: &Path, container: &str, dry_run: bool) -> Result<Plan, SetupError> {
     if !path.exists() {
@@ -636,6 +823,192 @@ pub fn remove_yaml(path: &Path, container: &str, dry_run: bool) -> Result<Plan, 
     Ok(Plan {
         path: path.to_path_buf(),
         changed: after != existing,
+        created: false,
+        detail: String::new(),
+    })
+}
+
+/// The wall-clock budget a wired hook has before it must give up. The
+/// number is shared with the hook crate so an installer and a runtime
+/// agree on it instead of each inventing one.
+const HOOK_TIMEOUT_MS: u64 = 1_500;
+
+/// The lifecycle hook block one installer owns. The marker prefix is
+/// derived from the binary, so an uninstall recognises the installer's
+/// own commands even after the binary moved.
+fn hooks_block(binary: &Path) -> Value {
+    let command = format!("{} hook", binary.display());
+    let entry = |event: &str| {
+        json!([{
+            "hooks": [{
+                "type": "command",
+                "command": format!("{command} --event {event}"),
+                "timeout": HOOK_TIMEOUT_MS,
+            }]
+        }])
+    };
+    json!({
+        "hooks": {
+            "SessionStart": entry("session_start"),
+            "TurnEnd": entry("turn_end"),
+            "Stop": entry("session_end"),
+        }
+    })
+}
+
+/// Whether `entry` is a hook entry this installer owns (its `command`
+/// starts with the marker).
+fn entry_owned(entry: &Value, binary: &Path) -> bool {
+    entry
+        .get("hooks")
+        .and_then(Value::as_array)
+        .is_some_and(|hooks| {
+            hooks.iter().any(|hook| {
+                hook.get("command")
+                    .and_then(Value::as_str)
+                    .is_some_and(|command| command.starts_with(&hook_marker(binary)))
+            })
+        })
+}
+
+/// The installer's own hook entries for `document`, keyed by event.
+fn hook_entries_owned(document: &Map<String, Value>, binary: &Path) -> Vec<(String, Value)> {
+    let Some(hooks) = document.get("hooks").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let mut owned: Vec<(String, Value)> = Vec::new();
+    for (json, value) in hooks {
+        let Some(array) = value.as_array() else {
+            continue;
+        };
+        let entry = array
+            .iter()
+            .filter(|entry| entry_owned(entry, binary))
+            .cloned()
+            .collect::<Vec<Value>>();
+        if !entry.is_empty() {
+            owned.push((json.clone(), Value::Array(entry)));
+        }
+    }
+    owned
+}
+
+/// Whether the installer still owns any hook entry in `document`.
+pub fn hook_group_owned(document: &Value, binary: &Path) -> bool {
+    !hook_entries_owned(document.as_object().expect("an object"), binary).is_empty()
+}
+
+/// Add (or refresh) the installer's lifecycle hook entries in a JSON file.
+///
+/// Merge-only and idempotent: user hook entries survive, and a re-install
+/// over an identical document reports no change.
+pub fn install_hooks(path: &Path, binary: &Path, dry_run: bool) -> Result<Plan, SetupError> {
+    let existing = read_object(path)?;
+    let created = existing.is_none();
+    let mut map = existing.unwrap_or_default();
+    let block = hooks_block(binary);
+    let block_hook = block
+        .get("hooks")
+        .and_then(Value::as_object)
+        .expect("a block object");
+    let hooks_slot = match map.get_mut("hooks") {
+        Some(Value::Object(hooks)) => hooks,
+        Some(_) => {
+            return Err(SetupError::Config {
+                path: path.to_path_buf(),
+                detail: "`hooks` exists but is not a JSON object".into(),
+            });
+        }
+        None => {
+            map.insert("hooks".into(), Value::Object(Map::new()));
+            map.get_mut("hooks")
+                .and_then(Value::as_object_mut)
+                .expect("just inserted")
+        }
+    };
+    let mut changed = false;
+    for (event, entries) in block_hook.iter() {
+        let Some(want) = entries.as_array() else {
+            continue;
+        };
+        let want = want
+            .first()
+            .expect("a managed block is one entry per event");
+        match hooks_slot.get(event).and_then(Value::as_array).cloned() {
+            Some(current) if current.iter().any(|entry| entry == want) => {} // already
+            // installed; leave the array (and the user's order) untouched
+            Some(current) => {
+                let user_entries: Vec<Value> = current
+                    .into_iter()
+                    .filter(|entry| !entry_owned(entry, binary))
+                    .collect();
+                let mut fresh = user_entries;
+                fresh.push(want.clone());
+                hooks_slot.insert(event.clone(), Value::Array(fresh));
+                changed = true;
+            }
+            None => {
+                hooks_slot.insert(event.clone(), Value::Array(vec![want.clone()]));
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        write_object(path, &map, dry_run)?;
+    }
+    Ok(Plan {
+        path: path.to_path_buf(),
+        changed,
+        created,
+        detail: String::new(),
+    })
+}
+
+/// Remove the installer's own hook entries from a JSON file. User entries
+/// survive; a file without the installer's wiring reports no change.
+pub fn remove_hooks(path: &Path, binary: &Path, dry_run: bool) -> Result<Plan, SetupError> {
+    if !path.exists() {
+        return Ok(Plan::unchanged(path));
+    }
+    let existing = read_object(path)?;
+    let Some(mut map) = existing else {
+        return Ok(Plan::unchanged(path));
+    };
+    let owned = hook_entries_owned(&map, binary);
+    if owned.is_empty() {
+        return Ok(Plan::unchanged(path));
+    }
+    let hooks = map
+        .get_mut("hooks")
+        .and_then(Value::as_object_mut)
+        .expect("an object with entries");
+    for (json, _entries) in owned {
+        // Filter the *full* event array from the file, so entries that mix
+        // managed and user hooks in one group survive with the user's part.
+        let Some(array) = hooks.get(&json).and_then(Value::as_array).cloned() else {
+            continue;
+        };
+        let kept: Vec<Value> = array
+            .iter()
+            .filter(|entry| !entry_owned(entry, binary))
+            .cloned()
+            .collect();
+        if kept.is_empty() {
+            // Drop the whole event when nothing survives in it.
+            hooks.remove(&json);
+        } else {
+            hooks.insert(json, Value::Array(kept));
+        }
+    }
+    if hooks.is_empty() {
+        map.remove("hooks");
+    }
+    if !dry_run {
+        write_object(path, &map, dry_run)?;
+    }
+    Ok(Plan {
+        path: path.to_path_buf(),
+        changed: true,
         created: false,
         detail: String::new(),
     })

@@ -13,8 +13,8 @@
 
 use super::*;
 use crate::domain::{
-    PeerGrant, PeerGrantList, PeerGrantState, PeerList, PeerRevoke, PeerRevokeReceipt,
-    PeerShare, PeerShareReceipt, PeerStatus, PeerStatusView,
+    PeerGrant, PeerGrantList, PeerGrantState, PeerList, PeerRevoke, PeerRevokeReceipt, PeerShare,
+    PeerShareReceipt, PeerStatus, PeerStatusView,
 };
 
 fn ns_key(ctx: &RequestContext, path: &str) -> String {
@@ -40,7 +40,10 @@ fn rfc3339(secs: i64) -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = if m <= 2 { y + 1 } else { y };
-    format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", y, m, d, hour, min, sec)
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+        y, m, d, hour, min, sec
+    )
 }
 
 /// A deterministic grant identifier: one grant per (path, grantee) in a
@@ -69,8 +72,7 @@ impl MemoryService {
         if Some(request.grantee_agent_id.as_str()) == caller.as_deref() {
             return Err(MemoryError::InvalidArgument {
                 field: "grantee_agent_id".to_string(),
-                reason: "self-grant is refused (the owner already has full access)"
-                    .to_string(),
+                reason: "self-grant is refused (the owner already has full access)".to_string(),
             });
         }
         let fingerprint = request_fingerprint(
@@ -113,16 +115,17 @@ impl MemoryService {
             field: "agent_id".to_string(),
             reason: "the caller must be an agent to share a resource".to_string(),
         })?;
-        let owner = resource
-            .owner_agent_id
-            .clone()
-            .ok_or_else(|| MemoryError::InvalidArgument {
-                field: "resource".to_string(),
-                reason: format!(
-                    "{} is tenant-shared (no owner); only an owned resource can be shared",
-                    request.resource.path
-                ),
-            })?;
+        let owner =
+            resource
+                .owner_agent_id
+                .clone()
+                .ok_or_else(|| MemoryError::InvalidArgument {
+                    field: "resource".to_string(),
+                    reason: format!(
+                        "{} is tenant-shared (no owner); only an owned resource can be shared",
+                        request.resource.path
+                    ),
+                })?;
         if owner != caller {
             return Err(MemoryError::Forbidden {
                 required_scope: format!(
@@ -194,11 +197,7 @@ impl MemoryService {
     /// `peers.list`: list the grants where `request.agent_id` (default: the
     /// calling agent) is a party — the owner or the grantee. Sorted by
     /// `grant_id` for a stable, deterministic order.
-    pub fn peer_list(
-        &self,
-        ctx: &RequestContext,
-        request: &PeerList,
-    ) -> Result<PeerGrantList> {
+    pub fn peer_list(&self, ctx: &RequestContext, request: &PeerList) -> Result<PeerGrantList> {
         self.authorizer.require_scope(ctx, SCOPE_PEERS_LIST)?;
         let state = self.lock();
         let agent = request
@@ -212,9 +211,7 @@ impl MemoryService {
         let mut grants: Vec<PeerGrant> = state
             .peer_grants
             .values()
-            .filter(|grant| {
-                grant.owner_agent_id == agent || grant.grantee_agent_id == agent
-            })
+            .filter(|grant| grant.owner_agent_id == agent || grant.grantee_agent_id == agent)
             .cloned()
             .collect();
         grants.sort_by(|a, b| a.grant_id.cmp(&b.grant_id));
@@ -230,12 +227,13 @@ impl MemoryService {
     ) -> Result<PeerRevokeReceipt> {
         self.authorizer.require_scope(ctx, SCOPE_PEERS_REVOKE)?;
         let mut state = self.lock();
-        let grant = state
-            .peer_grants
-            .get(&request.grant_id)
-            .ok_or_else(|| MemoryError::NotFound {
-                resource: request.grant_id.clone(),
-            })?;
+        let grant =
+            state
+                .peer_grants
+                .get(&request.grant_id)
+                .ok_or_else(|| MemoryError::NotFound {
+                    resource: request.grant_id.clone(),
+                })?;
         // Only the owner may revoke a grant.
         if ctx.scope.agent_id.as_deref() != Some(grant.owner_agent_id.as_str()) {
             return Err(MemoryError::Forbidden {
@@ -251,7 +249,9 @@ impl MemoryService {
         }
         let mut revoked = grant.clone();
         revoked.revoked_at = Some(rfc3339(self.now()));
-        state.peer_grants.insert(request.grant_id.clone(), revoked.clone());
+        state
+            .peer_grants
+            .insert(request.grant_id.clone(), revoked.clone());
         self.record_event(
             "peers.share.revoked",
             &revoked.path,
@@ -277,12 +277,13 @@ impl MemoryService {
     ) -> Result<PeerStatusView> {
         self.authorizer.require_scope(ctx, SCOPE_PEERS_STATUS)?;
         let state = self.lock();
-        let grant = state
-            .peer_grants
-            .get(&request.grant_id)
-            .ok_or_else(|| MemoryError::NotFound {
-                resource: request.grant_id.clone(),
-            })?;
+        let grant =
+            state
+                .peer_grants
+                .get(&request.grant_id)
+                .ok_or_else(|| MemoryError::NotFound {
+                    resource: request.grant_id.clone(),
+                })?;
         // Only a party (owner or grantee) may inspect a grant.
         let requesting = ctx.scope.agent_id.as_deref();
         let is_party = requesting == Some(grant.owner_agent_id.as_str())

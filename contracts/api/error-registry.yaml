@@ -1,4 +1,4 @@
-spec_version: 1.2.3
+spec_version: 1.4.0
 api_major: 1
 source: docs/UKMA_v1.2.3_Full_Spec.md §31.3 (closed union) + §15 (retry semantics)
 closure: closed
@@ -180,3 +180,23 @@ error_codes:
   retryable: true
   category: runtime
   description: Unexpected internal failure.
+- code: LIVE_UNREACHABLE
+  retryable: true
+  category: transport
+  description: A live node's transport is unreachable; fail-closed, never a silent skip.
+- code: LIVE_INVOKE_DENIED
+  retryable: false
+  category: authorization
+  description: The live node refused the tool invocation (confirm gate or node policy).
+- code: NAMESPACE_PATH_RO
+  retryable: false
+  category: validation
+  description: The write targets a read-only domain (e.g. the `code` domain).
+- code: WATCH_INVALID_TARGET
+  retryable: false
+  category: validation
+  description: The watched URL or source ref is not a valid refresh target (ADR-084).
+- code: GRAPH_RESTORE_INCOMPLETE
+  retryable: true
+  category: storage
+  description: The persisted symbol graph could not be fully restored (ADR-092).

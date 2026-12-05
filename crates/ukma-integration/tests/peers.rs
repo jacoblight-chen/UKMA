@@ -97,7 +97,8 @@ fn system(scopes: &[&str]) -> (ukma_mcp::Gateway, Arc<MemoryService>) {
         directory: ukma_mcp::default_directory(),
     };
     let gateway = build(&services).expect("the gateway builds");
-    let gateway = gateway.with_scope_resolver(Arc::new(StaticScopes::new().grant(PRINCIPAL, scopes)));
+    let gateway =
+        gateway.with_scope_resolver(Arc::new(StaticScopes::new().grant(PRINCIPAL, scopes)));
     (gateway, memory)
 }
 
@@ -153,8 +154,7 @@ fn dispatch_keyed(
 fn ok(gateway: &ukma_mcp::Gateway, operation: &str, ctx: &RequestContext, input: Value) -> Value {
     let response = dispatch(gateway, operation, ctx, input);
     assert_eq!(
-        response["status"],
-        "ok",
+        response["status"], "ok",
         "{operation} should succeed, got {response}"
     );
     response["data"].clone()
@@ -168,8 +168,7 @@ fn error(
 ) -> Value {
     let response = dispatch(gateway, operation, ctx, input);
     assert_eq!(
-        response["status"],
-        "error",
+        response["status"], "error",
         "{operation} should fail, got {response}"
     );
     response["error"].clone()
@@ -184,8 +183,7 @@ fn ok_keyed(
 ) -> Value {
     let response = dispatch_keyed(gateway, operation, ctx, input, key);
     assert_eq!(
-        response["status"],
-        "ok",
+        response["status"], "ok",
         "{operation} should succeed, got {response}"
     );
     response["data"].clone()
@@ -240,17 +238,35 @@ fn positive_share_grants_read_and_is_idempotent() {
     write_owned(&gateway, PATH);
 
     // First share (keyed): a fresh grant, and its idempotency key is recorded.
-    let first = ok_keyed(&gateway, "peers.share", &a(PEER_SCOPES), share_input(PATH, "ent-peer", B, "read"), "share-1");
+    let first = ok_keyed(
+        &gateway,
+        "peers.share",
+        &a(PEER_SCOPES),
+        share_input(PATH, "ent-peer", B, "read"),
+        "share-1",
+    );
     assert_eq!(first["grant"]["grantee_agent_id"], B);
     assert_eq!(first["grant"]["owner_agent_id"], A);
     assert_eq!(first["idempotent_replay"], false);
 
     // The grantee can now read the resource.
-    assert!(visible(&memory, &b(PEER_SCOPES), PATH), "a read grant must make the resource visible to the grantee");
+    assert!(
+        visible(&memory, &b(PEER_SCOPES), PATH),
+        "a read grant must make the resource visible to the grantee"
+    );
 
     // Idempotency-key replay: the same key + the same request replays the grant.
-    let replay = ok_keyed(&gateway, "peers.share", &a(PEER_SCOPES), share_input(PATH, "ent-peer", B, "read"), "share-1");
-    assert_eq!(replay["idempotent_replay"], true, "a same-key re-share must be an idempotent replay");
+    let replay = ok_keyed(
+        &gateway,
+        "peers.share",
+        &a(PEER_SCOPES),
+        share_input(PATH, "ent-peer", B, "read"),
+        "share-1",
+    );
+    assert_eq!(
+        replay["idempotent_replay"], true,
+        "a same-key re-share must be an idempotent replay"
+    );
     assert_eq!(
         replay["grant"]["grant_id"], first["grant"]["grant_id"],
         "a same-key re-share must return the same grant"
@@ -258,7 +274,12 @@ fn positive_share_grants_read_and_is_idempotent() {
 
     // Natural dedup: a fresh key re-sharing the same active permission is a
     // no-op that returns the same (deterministic) grant id.
-    let noop = ok(&gateway, "peers.share", &a(PEER_SCOPES), share_input(PATH, "ent-peer", B, "read"));
+    let noop = ok(
+        &gateway,
+        "peers.share",
+        &a(PEER_SCOPES),
+        share_input(PATH, "ent-peer", B, "read"),
+    );
     assert_eq!(
         noop["grant"]["grant_id"], first["grant"]["grant_id"],
         "a fresh-key same-permission re-share must return the same grant"
@@ -281,16 +302,36 @@ fn positive_share_grants_read_and_is_idempotent() {
 fn positive_status_reports_active_then_revoked() {
     let (gateway, _) = system(PEER_SCOPES);
     write_owned(&gateway, PATH);
-    let share = ok(&gateway, "peers.share", &a(PEER_SCOPES), share_input(PATH, "ent-peer", B, "read"));
+    let share = ok(
+        &gateway,
+        "peers.share",
+        &a(PEER_SCOPES),
+        share_input(PATH, "ent-peer", B, "read"),
+    );
     let grant_id = share["grant"]["grant_id"].as_str().unwrap().to_string();
 
     // Active before revoke.
-    let active = ok(&gateway, "peers.status", &a(PEER_SCOPES), json!({ "grant_id": grant_id }));
+    let active = ok(
+        &gateway,
+        "peers.status",
+        &a(PEER_SCOPES),
+        json!({ "grant_id": grant_id }),
+    );
     assert_eq!(active["state"], "active");
 
     // Revoked after revoke.
-    ok(&gateway, "peers.revoke", &a(PEER_SCOPES), revoke_input(&grant_id));
-    let revoked = ok(&gateway, "peers.status", &a(PEER_SCOPES), json!({ "grant_id": grant_id }));
+    ok(
+        &gateway,
+        "peers.revoke",
+        &a(PEER_SCOPES),
+        revoke_input(&grant_id),
+    );
+    let revoked = ok(
+        &gateway,
+        "peers.status",
+        &a(PEER_SCOPES),
+        json!({ "grant_id": grant_id }),
+    );
     assert_eq!(revoked["state"], "revoked");
 }
 
@@ -306,10 +347,18 @@ fn positive_a_tenant_shared_resource_is_readable_without_a_grant_but_cannot_be_s
         write_input(path, "ent-shared", "artifact:1"),
     );
     // Any agent in the tenant can read it without a grant.
-    assert!(visible(&memory, &b(PEER_SCOPES), path), "an ownerless resource must be tenant-shared (readable)");
+    assert!(
+        visible(&memory, &b(PEER_SCOPES), path),
+        "an ownerless resource must be tenant-shared (readable)"
+    );
     // But it cannot be shared (there is no owner to grant it).
-    let response = error(&gateway, "peers.share", &a(PEER_SCOPES), share_input(path, "ent-shared", B, "read"));
-    assert_eq!(code(&response), "INVALID_SCHEMA");
+    let response = error(
+        &gateway,
+        "peers.share",
+        &a(PEER_SCOPES),
+        share_input(path, "ent-shared", B, "read"),
+    );
+    assert_eq!(code(&response), "INVALID_ARGUMENT");
 }
 
 // ---------------------------------------------------------------------------
@@ -332,8 +381,13 @@ fn negative_sharing_a_nonexistent_resource_is_not_found() {
 fn negative_a_self_grant_is_rejected() {
     let (gateway, _) = system(PEER_SCOPES);
     write_owned(&gateway, PATH);
-    let response = error(&gateway, "peers.share", &a(PEER_SCOPES), share_input(PATH, "ent-peer", A, "read"));
-    assert_eq!(code(&response), "INVALID_SCHEMA");
+    let response = error(
+        &gateway,
+        "peers.share",
+        &a(PEER_SCOPES),
+        share_input(PATH, "ent-peer", A, "read"),
+    );
+    assert_eq!(code(&response), "INVALID_ARGUMENT");
 }
 
 #[test]
@@ -357,7 +411,12 @@ fn authorization_a_non_owner_cannot_share() {
     let (gateway, _) = system(PEER_SCOPES);
     write_owned(&gateway, PATH);
     // B is not the owner, so B's share is refused (the domain owner check).
-    let response = error(&gateway, "peers.share", &b(PEER_SCOPES), share_input(PATH, "ent-peer", C, "read"));
+    let response = error(
+        &gateway,
+        "peers.share",
+        &b(PEER_SCOPES),
+        share_input(PATH, "ent-peer", C, "read"),
+    );
     assert_eq!(code(&response), "FORBIDDEN");
 }
 
@@ -366,7 +425,12 @@ fn authorization_without_the_share_scope_is_forbidden() {
     // The resolver grants the namespace write scope but not `peers:share`.
     let (gateway, _) = system(&["namespace:write"]);
     write_owned(&gateway, PATH);
-    let response = error(&gateway, "peers.share", &a(PEER_SCOPES), share_input(PATH, "ent-peer", B, "read"));
+    let response = error(
+        &gateway,
+        "peers.share",
+        &a(PEER_SCOPES),
+        share_input(PATH, "ent-peer", B, "read"),
+    );
     assert_eq!(code(&response), "FORBIDDEN");
 }
 
@@ -374,9 +438,19 @@ fn authorization_without_the_share_scope_is_forbidden() {
 fn authorization_without_the_revoke_scope_is_forbidden() {
     let (gateway, _) = system(&["namespace:write", "peers:share"]);
     write_owned(&gateway, PATH);
-    let share = ok(&gateway, "peers.share", &a(PEER_SCOPES), share_input(PATH, "ent-peer", B, "read"));
+    let share = ok(
+        &gateway,
+        "peers.share",
+        &a(PEER_SCOPES),
+        share_input(PATH, "ent-peer", B, "read"),
+    );
     let grant_id = share["grant"]["grant_id"].as_str().unwrap().to_string();
-    let response = error(&gateway, "peers.revoke", &a(PEER_SCOPES), revoke_input(&grant_id));
+    let response = error(
+        &gateway,
+        "peers.revoke",
+        &a(PEER_SCOPES),
+        revoke_input(&grant_id),
+    );
     assert_eq!(code(&response), "FORBIDDEN");
 }
 
@@ -384,7 +458,12 @@ fn authorization_without_the_revoke_scope_is_forbidden() {
 fn authorization_a_non_party_cannot_inspect_status() {
     let (gateway, _) = system(PEER_SCOPES);
     write_owned(&gateway, PATH);
-    let share = ok(&gateway, "peers.share", &a(PEER_SCOPES), share_input(PATH, "ent-peer", B, "read"));
+    let share = ok(
+        &gateway,
+        "peers.share",
+        &a(PEER_SCOPES),
+        share_input(PATH, "ent-peer", B, "read"),
+    );
     let grant_id = share["grant"]["grant_id"].as_str().unwrap().to_string();
     // C is neither the owner nor the grantee.
     let response = error(
@@ -400,9 +479,19 @@ fn authorization_a_non_party_cannot_inspect_status() {
 fn authorization_a_non_owner_cannot_revoke() {
     let (gateway, _) = system(PEER_SCOPES);
     write_owned(&gateway, PATH);
-    let share = ok(&gateway, "peers.share", &a(PEER_SCOPES), share_input(PATH, "ent-peer", B, "read"));
+    let share = ok(
+        &gateway,
+        "peers.share",
+        &a(PEER_SCOPES),
+        share_input(PATH, "ent-peer", B, "read"),
+    );
     let grant_id = share["grant"]["grant_id"].as_str().unwrap().to_string();
-    let response = error(&gateway, "peers.revoke", &b(PEER_SCOPES), revoke_input(&grant_id));
+    let response = error(
+        &gateway,
+        "peers.revoke",
+        &b(PEER_SCOPES),
+        revoke_input(&grant_id),
+    );
     assert_eq!(code(&response), "FORBIDDEN");
 }
 
@@ -414,8 +503,18 @@ fn authorization_a_non_owner_cannot_revoke() {
 fn version_re_sharing_with_a_different_permission_is_a_conflict() {
     let (gateway, _) = system(PEER_SCOPES);
     write_owned(&gateway, PATH);
-    ok(&gateway, "peers.share", &a(PEER_SCOPES), share_input(PATH, "ent-peer", B, "read"));
-    let response = error(&gateway, "peers.share", &a(PEER_SCOPES), share_input(PATH, "ent-peer", B, "read_write"));
+    ok(
+        &gateway,
+        "peers.share",
+        &a(PEER_SCOPES),
+        share_input(PATH, "ent-peer", B, "read"),
+    );
+    let response = error(
+        &gateway,
+        "peers.share",
+        &a(PEER_SCOPES),
+        share_input(PATH, "ent-peer", B, "read_write"),
+    );
     assert_eq!(
         code(&response),
         "LINK_STATE_CONFLICT",
@@ -427,23 +526,56 @@ fn version_re_sharing_with_a_different_permission_is_a_conflict() {
 fn version_an_idempotent_revoke_is_a_noop() {
     let (gateway, _) = system(PEER_SCOPES);
     write_owned(&gateway, PATH);
-    let share = ok(&gateway, "peers.share", &a(PEER_SCOPES), share_input(PATH, "ent-peer", B, "read"));
+    let share = ok(
+        &gateway,
+        "peers.share",
+        &a(PEER_SCOPES),
+        share_input(PATH, "ent-peer", B, "read"),
+    );
     let grant_id = share["grant"]["grant_id"].as_str().unwrap().to_string();
-    let first = ok(&gateway, "peers.revoke", &a(PEER_SCOPES), revoke_input(&grant_id));
+    let first = ok(
+        &gateway,
+        "peers.revoke",
+        &a(PEER_SCOPES),
+        revoke_input(&grant_id),
+    );
     assert_eq!(first["idempotent_replay"], false);
-    let replay = ok(&gateway, "peers.revoke", &a(PEER_SCOPES), revoke_input(&grant_id));
-    assert_eq!(replay["idempotent_replay"], true, "a second revoke must be an idempotent no-op");
+    let replay = ok(
+        &gateway,
+        "peers.revoke",
+        &a(PEER_SCOPES),
+        revoke_input(&grant_id),
+    );
+    assert_eq!(
+        replay["idempotent_replay"], true,
+        "a second revoke must be an idempotent no-op"
+    );
 }
 
 #[test]
 fn version_a_re_share_after_revoke_is_a_fresh_grant() {
     let (gateway, _) = system(PEER_SCOPES);
     write_owned(&gateway, PATH);
-    let share = ok(&gateway, "peers.share", &a(PEER_SCOPES), share_input(PATH, "ent-peer", B, "read"));
+    let share = ok(
+        &gateway,
+        "peers.share",
+        &a(PEER_SCOPES),
+        share_input(PATH, "ent-peer", B, "read"),
+    );
     let grant_id = share["grant"]["grant_id"].as_str().unwrap().to_string();
-    ok(&gateway, "peers.revoke", &a(PEER_SCOPES), revoke_input(&grant_id));
+    ok(
+        &gateway,
+        "peers.revoke",
+        &a(PEER_SCOPES),
+        revoke_input(&grant_id),
+    );
     // Re-sharing after a revoke creates a fresh active grant (not a replay).
-    let again = ok(&gateway, "peers.share", &a(PEER_SCOPES), share_input(PATH, "ent-peer", B, "read"));
+    let again = ok(
+        &gateway,
+        "peers.share",
+        &a(PEER_SCOPES),
+        share_input(PATH, "ent-peer", B, "read"),
+    );
     assert_eq!(again["idempotent_replay"], false);
 }
 
@@ -455,7 +587,12 @@ fn version_a_re_share_after_revoke_is_a_fresh_grant() {
 fn cross_scope_a_foreign_tenant_cannot_read_a_shared_resource() {
     let (gateway, memory) = system(PEER_SCOPES);
     write_owned(&gateway, PATH);
-    ok(&gateway, "peers.share", &a(PEER_SCOPES), share_input(PATH, "ent-peer", B, "read"));
+    ok(
+        &gateway,
+        "peers.share",
+        &a(PEER_SCOPES),
+        share_input(PATH, "ent-peer", B, "read"),
+    );
     // The same grantee, but in a different tenant: the resource is keyed by
     // tenant + project, so the foreign tenant cannot see it.
     assert!(
@@ -477,10 +614,18 @@ fn adr097_share_read_write_revoke_lifecycle() {
     write_owned(&gateway, PATH);
 
     // (1) A shares it with B (read).
-    ok(&gateway, "peers.share", &a(PEER_SCOPES), share_input(PATH, "ent-peer", B, "read"));
+    ok(
+        &gateway,
+        "peers.share",
+        &a(PEER_SCOPES),
+        share_input(PATH, "ent-peer", B, "read"),
+    );
 
     // (2) B can read it.
-    assert!(visible(&memory, &b(PEER_SCOPES), PATH), "the read grantee must be able to read");
+    assert!(
+        visible(&memory, &b(PEER_SCOPES), PATH),
+        "the read grantee must be able to read"
+    );
 
     // (3) B cannot write it (a read grant is not read_write).
     let denied = error(
@@ -496,9 +641,19 @@ fn adr097_share_read_write_revoke_lifecycle() {
     );
 
     // (4) A revokes.
-    let share = ok(&gateway, "peers.share", &a(PEER_SCOPES), share_input(PATH, "ent-peer", B, "read"));
+    let share = ok(
+        &gateway,
+        "peers.share",
+        &a(PEER_SCOPES),
+        share_input(PATH, "ent-peer", B, "read"),
+    );
     let grant_id = share["grant"]["grant_id"].as_str().unwrap().to_string();
-    ok(&gateway, "peers.revoke", &a(PEER_SCOPES), revoke_input(&grant_id));
+    ok(
+        &gateway,
+        "peers.revoke",
+        &a(PEER_SCOPES),
+        revoke_input(&grant_id),
+    );
 
     // (5) B can no longer read it.
     assert!(
@@ -507,12 +662,20 @@ fn adr097_share_read_write_revoke_lifecycle() {
     );
 
     // A read_write grant does permit the grantee to write.
-    ok(&gateway, "peers.share", &a(PEER_SCOPES), share_input(PATH, "ent-peer", B, "read_write"));
+    ok(
+        &gateway,
+        "peers.share",
+        &a(PEER_SCOPES),
+        share_input(PATH, "ent-peer", B, "read_write"),
+    );
     let write = ok(
         &gateway,
         "namespace.write",
         &b(PEER_SCOPES),
         write_input(PATH, "ent-peer", "artifact:3"),
     );
-    assert!(write["etag"].as_str().is_some(), "a read_write grantee must be able to write");
+    assert!(
+        write["etag"].as_str().is_some(),
+        "a read_write grantee must be able to write"
+    );
 }

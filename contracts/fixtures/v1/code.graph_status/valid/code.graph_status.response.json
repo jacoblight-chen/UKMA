@@ -1,18 +1,18 @@
 {
   "api_version": "1",
-  "request_id": "x",
-  "trace_id": "x",
+  "request_id": "req-1",
+  "trace_id": "trace-1",
   "status": "ok",
   "data": {
+    "backend": "sqlite",
     "repository_id": null,
-    "backend": "memory",
-    "persisted_revisions": 0,
     "in_memory_revisions": 1,
+    "outbox_pending": 0,
     "pending_restore": 0,
-    "restored_revisions": 0,
-    "restored_nodes": 0,
-    "restored_edges": 0,
-    "outbox_pending": 0
+    "persisted_revisions": 1,
+    "restored_edges": 12,
+    "restored_nodes": 34,
+    "restored_revisions": 1
   },
   "warnings": [],
   "partial_reasons": [],

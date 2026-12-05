@@ -16,6 +16,7 @@
 //! - **An install is idempotent.** `install` reports what it changed and re-running
 //!   it changes nothing.
 
+pub mod capture;
 pub mod installer;
 pub mod protocol;
 pub mod runner;
@@ -47,14 +48,18 @@ pub mod codes {
     pub const INVALID_EVENT: &str = "INVALID_ARGUMENT";
 }
 
-/// Decode an event from JSON, mapping any failure to a degraded outcome.
-pub fn decode_event(json: &str) -> Result<HookEvent, HookOutcome> {
+/// Decode an event from JSON, mapping any failure to a boxed degraded
+/// outcome. The error is boxed so the wire protocol stays one small value:
+/// the error of a decode is a diagnostic the plugin prints, not a
+/// first-class result. Call sites that only need the fields go through
+/// [`Deref`](std::ops::Deref).
+pub fn decode_event(json: &str) -> Result<HookEvent, Box<HookOutcome>> {
     serde_json::from_str::<HookEvent>(json).map_err(|error| {
-        HookOutcome::degraded(
+        Box::new(HookOutcome::degraded(
             HookEventKind::Error,
             codes::INVALID_EVENT,
             format!("not a hook event: {error}"),
-        )
+        ))
     })
 }
 

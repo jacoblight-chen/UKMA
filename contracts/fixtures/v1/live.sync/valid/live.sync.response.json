@@ -1,11 +1,12 @@
 {
   "api_version": "1",
-  "request_id": "x",
-  "trace_id": "x",
+  "request_id": "req-1",
+  "trace_id": "trace-1",
   "status": "ok",
   "data": {
-    "node_id": "x",
-    "tool_count": 0
+    "node_id": "node-a",
+    "tool_count": 3,
+    "affected_mounts": []
   },
   "warnings": [],
   "partial_reasons": [],

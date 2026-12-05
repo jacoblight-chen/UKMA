@@ -217,6 +217,8 @@ pub enum MediaFormat {
     Pdf,
     /// DOCX
     Docx,
+    /// `text/html` (S11-S08, ADR-096)
+    Html,
 }
 
 impl MediaFormat {
@@ -234,6 +236,7 @@ impl MediaFormat {
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => {
                 Some(MediaFormat::Docx)
             }
+            "text/html" | "application/xhtml+xml" => Some(MediaFormat::Html),
             _ => None,
         }
     }
@@ -244,6 +247,7 @@ impl MediaFormat {
             MediaFormat::Markdown => "ukma-markdown",
             MediaFormat::Pdf => "ukma-pdf-textlayer",
             MediaFormat::Docx => "ukma-docx",
+            MediaFormat::Html => "ukma-html",
         }
     }
 }
@@ -1048,6 +1052,12 @@ pub enum DocumentError {
         /// Cost the provider reported.
         actual: u32,
     },
+    /// A watch target is invalid (ADR-084, S11): an empty url or a schedule
+    /// below the floor. Fail-closed: nothing is registered.
+    WatchInvalidTarget {
+        /// Why the target is invalid.
+        reason: String,
+    },
 }
 
 impl DocumentError {
@@ -1078,6 +1088,7 @@ impl DocumentError {
             DocumentError::ResourceLimit { .. } => "RESOURCE_LIMIT",
             DocumentError::CapabilityUnavailable { .. } => "CAPABILITY_UNAVAILABLE",
             DocumentError::CostCeilingExceeded { .. } => "RESOURCE_LIMIT",
+            DocumentError::WatchInvalidTarget { .. } => "WATCH_INVALID_TARGET",
         }
     }
 }
@@ -1150,6 +1161,9 @@ impl std::fmt::Display for DocumentError {
                 f,
                 "derivation cost {actual} exceeds the ceiling of {ceiling}"
             ),
+            DocumentError::WatchInvalidTarget { reason } => {
+                write!(f, "watch target invalid: {reason}")
+            }
         }
     }
 }
@@ -1304,4 +1318,62 @@ pub struct ArchitectureDoc {
     pub source: String,
     /// Section titles in order.
     pub sections: Vec<String>,
+}
+
+/// `document.watch` (ADR-084, S11): register a watch on a remote resource.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocumentWatch {
+    /// The remote resource url.
+    pub url: String,
+    /// The artifact ref the refresh re-ingests from.
+    pub source_ref: String,
+    /// Seconds between refreshes (floor: 300).
+    pub schedule_seconds: u64,
+}
+
+/// `document.unwatch` (ADR-084, S11): remove a watch.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocumentUnwatch {
+    /// Watch id.
+    pub watch_id: String,
+}
+
+/// Receipt for `document.unwatch`.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocumentUnwatchReceipt {
+    /// True when this call removed the watch.
+    pub deleted: bool,
+}
+
+/// `document.watch_list` (ADR-084, S11).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct DocumentWatchList {}
+
+/// One registered watch, as a caller sees it.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocumentWatchView {
+    /// The watch id.
+    pub watch_id: String,
+    /// The url being watched.
+    pub url: String,
+    /// The artifact ref the refresh re-ingests from.
+    pub source_ref: String,
+    /// Seconds between refreshes.
+    pub schedule_seconds: u64,
+    /// Whether the last refresh failed.
+    pub stale: bool,
+}
+
+/// The `document.watch_list` result: the caller's watches, in registration
+/// order.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct DocumentWatchListResult {
+    /// The caller's watches.
+    pub items: Vec<DocumentWatchView>,
 }

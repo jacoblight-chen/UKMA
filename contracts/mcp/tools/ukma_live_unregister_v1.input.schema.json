@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.ukma.dev/v1/live.unregister.request.schema.json",
-  "title": "live.unregister Request (Phase 10 typed candidate)",
+  "title": "Live unregister request",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -26,10 +26,10 @@
   },
   "$defs": {
     "wire.LiveUnregister": {
-      "description": "Request for `live.unregister`.",
+      "description": "`live.unregister` request (ADR-081).",
       "properties": {
         "node_id": {
-          "description": "Node id to remove.",
+          "description": "Node to remove.",
           "type": "string"
         }
       },

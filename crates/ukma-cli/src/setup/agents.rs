@@ -21,6 +21,14 @@ const CURSOR_RULES: &str = include_str!("../../../../agent-rules/cursor/UKMA.md"
 const WINDSURF_RULES: &str = include_str!("../../../../agent-rules/windsurf/UKMA.md");
 const CODEX_RULES: &str = include_str!("../../../../agent-rules/codex/UKMA.md");
 const CLINE_RULES: &str = include_str!("../../../../agent-rules/cline/UKMA.md");
+const FACTORY_DRUID_RULES: &str = include_str!("../../../../agent-rules/factory-droid/UKMA.md");
+const KIMI_CODE_RULES: &str = include_str!("../../../../agent-rules/kimi-code/UKMA.md");
+const QWEN_CODE_RULES: &str = include_str!("../../../../agent-rules/qwen-code/UKMA.md");
+const GROK_BUILD_RULES: &str = include_str!("../../../../agent-rules/grok-build/UKMA.md");
+const DSH_RULES: &str = include_str!("../../../../agent-rules/dsh/UKMA.md");
+const PI_RULES: &str = include_str!("../../../../agent-rules/pi/UKMA.md");
+const QODER_RULES: &str = include_str!("../../../../agent-rules/qoder/UKMA.md");
+const IBM_BOB_RULES: &str = include_str!("../../../../agent-rules/ibm-bob/UKMA.md");
 
 /// VS Code custom-instruction frontmatter for the Copilot rules file (the
 /// `.instructions.md` convention requires it).
@@ -29,16 +37,19 @@ const COPILOT_RULES_PREFIX: &str = "---\napplyTo: \"**\"\n---\n\n";
 /// How an agent stores its MCP servers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConfigFormat {
-    /// A JSON object `{"<container>": {"ukma": {"command": …, "args": […]}}}`.
+    /// A JSON object `{"<container>": {"ukma": {"command": ?? "args": [?�]}}}`.
     JsonMcpServers,
-    /// VS Code `.vscode/mcp.json`: `{"servers": {"ukma": {"type": "stdio", …}}}`.
+    /// VS Code `.vscode/mcp.json`: `{"servers": {"ukma": {"type": "stdio", ?�}}}`.
     JsonVsCodeServers,
-    /// opencode: `{"mcp": {"ukma": {"type": "local", "command": […], …}}}`.
+    /// opencode: `{"mcp": {"ukma": {"type": "local", "command": [?�], ?�}}}`.
     JsonOpencode,
     /// A TOML file extended with a managed `[mcp_servers.ukma]` block.
     TomlBlock,
     /// A YAML file whose `mcp_servers:` map gains a `ukma:` entry (Hermes).
     YamlMcpServers,
+    /// A top-level YAML array file (a dsh `cordis.patch.yml`) that gains one
+    /// managed `insert:` item.
+    YamlPatchItems,
 }
 
 impl ConfigFormat {
@@ -50,6 +61,7 @@ impl ConfigFormat {
             ConfigFormat::JsonOpencode => Some("mcp"),
             ConfigFormat::TomlBlock => None,
             ConfigFormat::YamlMcpServers => Some("mcp_servers"),
+            ConfigFormat::YamlPatchItems => None,
         }
     }
 }
@@ -69,6 +81,12 @@ pub enum ConfigPath {
     /// once Antigravity migrated, else the legacy
     /// `~/.gemini/antigravity/mcp_config.json`.
     AntigravityMcp,
+    /// A migrated config location whose preferred and legacy names both live
+    /// under the home directory (IBM Bob).
+    AntigravityStyle(&'static str, &'static str),
+    /// The Copilot JetBrains plugin's user-level `mcp.json`, resolved from
+    /// `LOCALAPPDATA` (Windows) or `XDG_CONFIG_HOME` (elsewhere).
+    CopilotJetBrains,
     /// Not configurable over MCP.
     Unsupported,
 }
@@ -82,6 +100,29 @@ pub enum RulesPath {
     Project(&'static str),
 }
 
+/// How UKMA captures one runtime's conversation (S11-S02, ADR-091).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptureMode {
+    /// A native lifecycle hook (only Claude Code exposes one).
+    Native,
+    /// No lifecycle callback: the agent is driven through the MCP tools and
+    /// the fallback capture decides the turn boundaries.
+    McpFallback,
+    /// No hook mechanism at all; the user wires the runtime by hand.
+    Manual,
+}
+
+impl CaptureMode {
+    /// The wire token.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CaptureMode::Native => "native",
+            CaptureMode::McpFallback => "mcp_fallback",
+            CaptureMode::Manual => "manual",
+        }
+    }
+}
+
 /// One supported coding agent.
 #[derive(Debug)]
 pub struct Agent {
@@ -89,6 +130,9 @@ pub struct Agent {
     pub id: &'static str,
     /// The display name.
     pub name: &'static str,
+    /// Extra keys written on the server entry, in order (e.g. Droid's
+    /// `type: "stdio"`, Pi's `exposure: "direct"`).
+    pub entry_extra: &'static [(&'static str, &'static str)],
     /// Probes whose existence implies the agent is installed (any-of).
     pub detect: &'static [ConfigPath],
     /// Where the MCP configuration lives.
@@ -101,6 +145,8 @@ pub struct Agent {
     pub rules_prefix: &'static str,
     /// The embedded rules body.
     pub rules_body: &'static str,
+    /// How UKMA captures this runtime's conversation.
+    pub capture: CaptureMode,
     /// Why an agent is skipped, when it is not configurable over MCP.
     pub note: &'static str,
 }
@@ -132,8 +178,26 @@ impl Agent {
                 let (preferred, other) = antigravity_config_paths(ctx);
                 vec![preferred, other]
             }
+            ConfigPath::AntigravityStyle(preferred_rel, legacy_rel) => {
+                vec![join(&ctx.home, preferred_rel), join(&ctx.home, legacy_rel)]
+            }
+            ConfigPath::CopilotJetBrains => vec![copilot_jetbrains_mcp_path_from(Some(&ctx.home))],
             ConfigPath::Unsupported => Vec::new(),
         }
+    }
+
+    /// How UKMA captures this runtime's conversation.
+    pub fn capture_mode(&self) -> CaptureMode {
+        self.capture
+    }
+
+    /// Whether this runtime exposes a native lifecycle hook.
+    ///
+    /// Only Claude Code does: every other installable runtime is driven
+    /// through the MCP tools, and `Manual` runtimes have no mechanism at
+    /// all.
+    pub fn hooks_supported(&self) -> bool {
+        matches!(self.capture, CaptureMode::Native)
     }
 
     /// The resolved rules path, when the agent has one.
@@ -164,6 +228,17 @@ impl Agent {
                     || join(&ctx.home, ".gemini/config/.migrated").exists()
                     || join(&ctx.home, ".gemini/antigravity").exists()
             }
+            ConfigPath::AntigravityStyle(preferred_rel, _) => {
+                join(&ctx.home, preferred_rel).exists()
+                    || join(&ctx.home, preferred_rel)
+                        .parent()
+                        .map(std::path::Path::exists)
+                        .unwrap_or(false)
+            }
+            ConfigPath::CopilotJetBrains => copilot_jetbrains_mcp_path_from(Some(&ctx.home))
+                .parent()
+                .map(std::path::Path::exists)
+                .unwrap_or(false),
             ConfigPath::Unsupported => false,
         })
     }
@@ -186,6 +261,40 @@ fn cline_storage_rel() -> &'static str {
     } else {
         ".config/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json"
     }
+}
+
+/// The Copilot JetBrains plugin's user-level `mcp.json`.
+///
+/// The plugin resolves its root from `LOCALAPPDATA` (Windows) or
+/// `XDG_CONFIG_HOME` (elsewhere); following its own resolution keeps the
+/// wiring where the plugin looks for it.
+pub fn copilot_jetbrains_mcp_path() -> PathBuf {
+    copilot_jetbrains_mcp_path_from(None)
+}
+
+/// The path with an explicit home override (the test harness sets `HOME`
+/// to a scratch directory and expects the non-Windows resolution to follow
+/// it).
+fn copilot_jetbrains_mcp_path_from(home_override: Option<&std::path::Path>) -> PathBuf {
+    let base = if cfg!(windows) {
+        // A test harness that sets `LOCALAPPDATA` (or the scratch home)
+        // wins over the default path.
+        std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .or_else(|| home_override.map(|p| p.to_path_buf()))
+            .unwrap_or_else(|| PathBuf::from("C:\\Users\\default\\AppData\\Local"))
+    } else {
+        let home = home_override
+            .map(|p| p.to_path_buf())
+            .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+            .unwrap_or_default();
+        std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".config"))
+    };
+    base.join("github-copilot")
+        .join("intellij")
+        .join("mcp.json")
 }
 
 /// `$HERMES_HOME/config.yaml`, falling back to `<home>/.hermes/config.yaml`.
@@ -237,6 +346,7 @@ pub const AGENTS: &[Agent] = &[
     Agent {
         id: "claude-code",
         name: "Claude Code",
+        entry_extra: &[],
         detect: &[
             ConfigPath::Home(".claude"),
             ConfigPath::Home(".claude.json"),
@@ -246,55 +356,65 @@ pub const AGENTS: &[Agent] = &[
         rules: Some(RulesPath::Home(".claude/UKMA.md")),
         rules_prefix: "",
         rules_body: CLAUDE_RULES,
+        capture: CaptureMode::Native,
         note: "",
     },
     Agent {
         id: "cursor",
         name: "Cursor",
+        entry_extra: &[],
         detect: &[ConfigPath::Home(".cursor")],
         config: ConfigPath::Home(".cursor/mcp.json"),
         format: ConfigFormat::JsonMcpServers,
         rules: Some(RulesPath::Home(".cursor/UKMA.md")),
         rules_prefix: "",
         rules_body: CURSOR_RULES,
+        capture: CaptureMode::McpFallback,
         note: "",
     },
     Agent {
         id: "windsurf",
         name: "Windsurf",
+        entry_extra: &[],
         detect: &[ConfigPath::Home(".codeium/windsurf")],
         config: ConfigPath::Home(".codeium/windsurf/mcp_config.json"),
         format: ConfigFormat::JsonMcpServers,
         rules: Some(RulesPath::Home(".windsurf/UKMA.md")),
         rules_prefix: "",
         rules_body: WINDSURF_RULES,
+        capture: CaptureMode::McpFallback,
         note: "",
     },
     Agent {
         id: "codex",
         name: "Codex CLI",
+        entry_extra: &[],
         detect: &[ConfigPath::Home(".codex")],
         config: ConfigPath::Home(".codex/config.toml"),
         format: ConfigFormat::TomlBlock,
         rules: Some(RulesPath::Home(".codex/UKMA.md")),
         rules_prefix: "",
         rules_body: CODEX_RULES,
+        capture: CaptureMode::McpFallback,
         note: "",
     },
     Agent {
         id: "cline",
         name: "Cline",
+        entry_extra: &[],
         detect: &[ConfigPath::ClineStorage, ConfigPath::Home(".cline")],
         config: ConfigPath::ClineStorage,
         format: ConfigFormat::JsonMcpServers,
         rules: Some(RulesPath::Home(".cline/UKMA.md")),
         rules_prefix: "",
         rules_body: CLINE_RULES,
+        capture: CaptureMode::McpFallback,
         note: "",
     },
     Agent {
         id: "copilot-vscode",
         name: "GitHub Copilot (VS Code)",
+        entry_extra: &[],
         detect: &[ConfigPath::Project(".vscode")],
         config: ConfigPath::Project(".vscode/mcp.json"),
         format: ConfigFormat::JsonVsCodeServers,
@@ -303,33 +423,39 @@ pub const AGENTS: &[Agent] = &[
         )),
         rules_prefix: COPILOT_RULES_PREFIX,
         rules_body: COMMON_RULES,
+        capture: CaptureMode::McpFallback,
         note: "",
     },
     Agent {
         id: "copilot-cli",
         name: "GitHub Copilot CLI",
+        entry_extra: &[],
         detect: &[ConfigPath::Home(".copilot")],
         config: ConfigPath::Home(".copilot/mcp-config.json"),
         format: ConfigFormat::JsonMcpServers,
         rules: Some(RulesPath::Home(".copilot/UKMA.md")),
         rules_prefix: "",
         rules_body: COMMON_RULES,
+        capture: CaptureMode::McpFallback,
         note: "",
     },
     Agent {
         id: "gemini-cli",
         name: "Gemini CLI",
+        entry_extra: &[],
         detect: &[ConfigPath::Home(".gemini")],
         config: ConfigPath::Home(".gemini/settings.json"),
         format: ConfigFormat::JsonMcpServers,
         rules: Some(RulesPath::Home(".gemini/UKMA.md")),
         rules_prefix: "",
         rules_body: COMMON_RULES,
+        capture: CaptureMode::McpFallback,
         note: "",
     },
     Agent {
         id: "opencode",
         name: "opencode",
+        entry_extra: &[],
         detect: &[
             ConfigPath::Home(".config/opencode"),
             ConfigPath::Home(".opencode"),
@@ -339,22 +465,26 @@ pub const AGENTS: &[Agent] = &[
         rules: Some(RulesPath::Home(".config/opencode/UKMA.md")),
         rules_prefix: "",
         rules_body: COMMON_RULES,
+        capture: CaptureMode::McpFallback,
         note: "",
     },
     Agent {
         id: "kiro",
         name: "Kiro",
+        entry_extra: &[],
         detect: &[ConfigPath::Home(".kiro")],
         config: ConfigPath::Home(".kiro/settings/mcp.json"),
         format: ConfigFormat::JsonMcpServers,
         rules: Some(RulesPath::Home(".kiro/UKMA.md")),
         rules_prefix: "",
         rules_body: COMMON_RULES,
+        capture: CaptureMode::McpFallback,
         note: "",
     },
     Agent {
         id: "hermes",
         name: "Hermes Agent",
+        entry_extra: &[],
         detect: &[ConfigPath::HermesHome],
         config: ConfigPath::HermesHome,
         format: ConfigFormat::YamlMcpServers,
@@ -363,11 +493,13 @@ pub const AGENTS: &[Agent] = &[
         rules: None,
         rules_prefix: "",
         rules_body: COMMON_RULES,
+        capture: CaptureMode::McpFallback,
         note: "",
     },
     Agent {
         id: "antigravity",
         name: "Antigravity IDE",
+        entry_extra: &[],
         detect: &[ConfigPath::AntigravityMcp],
         config: ConfigPath::AntigravityMcp,
         format: ConfigFormat::JsonMcpServers,
@@ -376,17 +508,140 @@ pub const AGENTS: &[Agent] = &[
         rules: None,
         rules_prefix: "",
         rules_body: COMMON_RULES,
+        capture: CaptureMode::McpFallback,
+        note: "",
+    },
+    Agent {
+        id: "qwen-code",
+        name: "Qwen Code",
+        entry_extra: &[],
+        detect: &[ConfigPath::Home(".qwen")],
+        config: ConfigPath::Home(".qwen/settings.json"),
+        format: ConfigFormat::JsonMcpServers,
+        rules: Some(RulesPath::Home(".qwen/QWEN.md")),
+        rules_prefix: "",
+        rules_body: QWEN_CODE_RULES,
+        capture: CaptureMode::McpFallback,
+        note: "",
+    },
+    Agent {
+        id: "kimi-code",
+        name: "Kimi Code",
+        entry_extra: &[],
+        detect: &[ConfigPath::Home(".kimi-code")],
+        config: ConfigPath::Home(".kimi-code/mcp.json"),
+        format: ConfigFormat::JsonMcpServers,
+        rules: Some(RulesPath::Home(".kimi-code/AGENTS.md")),
+        rules_prefix: "",
+        rules_body: KIMI_CODE_RULES,
+        capture: CaptureMode::McpFallback,
+        note: "",
+    },
+    Agent {
+        id: "qoder",
+        name: "Qoder",
+        entry_extra: &[],
+        detect: &[ConfigPath::Home(".qoder")],
+        config: ConfigPath::Home(".qoder/settings.json"),
+        format: ConfigFormat::JsonMcpServers,
+        rules: Some(RulesPath::Home(".qoder/UKMA.md")),
+        rules_prefix: "",
+        rules_body: QODER_RULES,
+        capture: CaptureMode::McpFallback,
+        note: "",
+    },
+    Agent {
+        id: "pi",
+        name: "Pi",
+        entry_extra: &[("exposure", "direct")],
+        detect: &[ConfigPath::Home(".pi")],
+        config: ConfigPath::Home(".pi/agent/mcp.json"),
+        format: ConfigFormat::JsonMcpServers,
+        rules: Some(RulesPath::Home(".pi/agent/AGENTS.md")),
+        rules_prefix: "",
+        rules_body: PI_RULES,
+        capture: CaptureMode::McpFallback,
+        note: "",
+    },
+    Agent {
+        id: "ibm-bob",
+        name: "IBM Bob",
+        entry_extra: &[],
+        detect: &[ConfigPath::Home(".bob")],
+        config: ConfigPath::AntigravityStyle(
+            ".bob/settings/mcp.json",
+            ".bob/settings/mcp_settings.json",
+        ),
+        format: ConfigFormat::JsonMcpServers,
+        rules: Some(RulesPath::Home(".bob/UKMA.md")),
+        rules_prefix: "",
+        rules_body: IBM_BOB_RULES,
+        capture: CaptureMode::McpFallback,
+        note: "",
+    },
+    Agent {
+        id: "factory-droid",
+        name: "Factory Droid",
+        entry_extra: &[("type", "stdio")],
+        detect: &[ConfigPath::Home(".factory")],
+        config: ConfigPath::Home(".factory/mcp.json"),
+        format: ConfigFormat::JsonMcpServers,
+        rules: Some(RulesPath::Home(".factory/AGENTS.md")),
+        rules_prefix: "",
+        rules_body: FACTORY_DRUID_RULES,
+        capture: CaptureMode::McpFallback,
+        note: "",
+    },
+    Agent {
+        id: "grok-build",
+        name: "Grok Build",
+        entry_extra: &[],
+        detect: &[ConfigPath::Home(".grok")],
+        config: ConfigPath::Home(".grok/config.toml"),
+        format: ConfigFormat::TomlBlock,
+        rules: Some(RulesPath::Home(".grok/rules/UKMA.md")),
+        rules_prefix: "",
+        rules_body: GROK_BUILD_RULES,
+        capture: CaptureMode::McpFallback,
+        note: "",
+    },
+    Agent {
+        id: "dsh",
+        name: "Dsh (DeepSeek Harness)",
+        entry_extra: &[],
+        detect: &[ConfigPath::Home(".dsh")],
+        config: ConfigPath::Home(".dsh/cordis.patch.yml"),
+        format: ConfigFormat::YamlPatchItems,
+        rules: Some(RulesPath::Home(".dsh/AGENTS.md")),
+        rules_prefix: "",
+        rules_body: DSH_RULES,
+        capture: CaptureMode::McpFallback,
+        note: "",
+    },
+    Agent {
+        id: "copilot-jetbrains",
+        name: "GitHub Copilot (JetBrains)",
+        entry_extra: &[("type", "stdio")],
+        detect: &[ConfigPath::CopilotJetBrains],
+        config: ConfigPath::CopilotJetBrains,
+        format: ConfigFormat::JsonVsCodeServers,
+        rules: None,
+        rules_prefix: "",
+        rules_body: COMMON_RULES,
+        capture: CaptureMode::McpFallback,
         note: "",
     },
     Agent {
         id: "jetbrains",
         name: "JetBrains IDEs",
+        entry_extra: &[],
         detect: &[],
         config: ConfigPath::Unsupported,
         format: ConfigFormat::JsonMcpServers,
         rules: None,
         rules_prefix: "",
         rules_body: COMMON_RULES,
+        capture: CaptureMode::Manual,
         note: "the JetBrains plugin is a REST client, not an MCP client; point it at `ukma-server`",
     },
 ];
@@ -409,6 +664,31 @@ pub fn detected(ctx: &SetupContext) -> Vec<&'static Agent> {
         .collect()
 }
 
+/// One runtime in the hook support matrix (S11-S02, ADR-091).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HookProbe {
+    /// The `--target` id.
+    pub id: &'static str,
+    /// How UKMA captures the runtime's conversation.
+    pub capture_mode: CaptureMode,
+    /// Whether the runtime exposes a native lifecycle hook.
+    pub hooks_supported: bool,
+}
+
+/// The hook support matrix over every known runtime: one native (Claude
+/// Code), one `McpFallback` for every other installable runtime, and one
+/// `Manual` (JetBrains, a REST client with no hook mechanism).
+pub fn hook_matrix() -> Vec<HookProbe> {
+    AGENTS
+        .iter()
+        .map(|agent| HookProbe {
+            id: agent.id,
+            capture_mode: agent.capture_mode(),
+            hooks_supported: agent.hooks_supported(),
+        })
+        .collect()
+}
+
 /// The server arguments written into every agent configuration.
 pub fn server_args(index_root: &str) -> Vec<String> {
     vec![
@@ -424,30 +704,98 @@ pub fn server_entry(
     ctx: &SetupContext,
     index_root: &str,
 ) -> serde_json::Value {
+    server_entry_extra(format, ctx, index_root, &[])
+}
+
+/// The JSON entry with the agent's own extra keys (e.g. Droid's
+/// `type: "stdio"`, Pi's `exposure: "direct"`).
+pub fn server_entry_extra(
+    format: ConfigFormat,
+    ctx: &SetupContext,
+    index_root: &str,
+    extra: &[(&str, &str)],
+) -> serde_json::Value {
     let binary = ctx.binary.display().to_string();
     let args = server_args(index_root);
+    let mut entry = serde_json::Map::new();
+    // Apply the agent's extra keys first, then the format's keys, so a
+    // format key wins over an extra key (the stdio type is the default).
+    for (key, value) in extra {
+        entry.insert(key.to_string(), json!(value));
+    }
     match format {
         ConfigFormat::JsonMcpServers | ConfigFormat::TomlBlock | ConfigFormat::YamlMcpServers => {
-            json!({
-                "command": binary,
-                "args": args,
-            })
+            entry.insert("command".to_string(), json!(binary));
+            entry.insert("args".to_string(), json!(args));
         }
-        ConfigFormat::JsonVsCodeServers => json!({
-            "type": "stdio",
-            "command": binary,
-            "args": args,
-        }),
+        ConfigFormat::JsonVsCodeServers => {
+            entry.insert("command".to_string(), json!(binary));
+            entry.insert("args".to_string(), json!(args));
+            // The stdio type is the default for this shape; an agent may
+            // override it via entry_extra (e.g. a runtime that names its
+            // transport field explicitly).
+            if !entry.contains_key("type") {
+                entry.insert("type".to_string(), json!("stdio"));
+            }
+        }
         ConfigFormat::JsonOpencode => {
             let mut command = vec![binary];
             command.extend(args);
-            json!({
-                "type": "local",
-                "command": command,
-                "enabled": true,
-            })
+            if !entry.contains_key("type") {
+                entry.insert("type".to_string(), json!("local"));
+            }
+            entry.insert("command".to_string(), json!(command));
+            entry.insert("enabled".to_string(), json!(true));
         }
+        ConfigFormat::YamlPatchItems => unreachable!("a patch item is not a JSON entry"),
     }
+    serde_json::Value::Object(entry)
+}
+
+/// The single-quoted TOML scalar used in the managed block.
+fn toml_scalar(text: &str) -> String {
+    format!("'{}'", text.replace('\\', "\\\\").replace('\'', "\\'"))
+}
+
+/// The managed TOML block (the existing `toml_block` plus optional extra
+/// keys, e.g. a runtime that documents its transport field).
+pub fn toml_block_extra(
+    binary: &std::path::Path,
+    args: &[String],
+    extra: &[(&str, &str)],
+) -> String {
+    let rendered: Vec<String> = args.iter().map(|arg| toml_scalar(arg)).collect();
+    let extra_lines = extra
+        .iter()
+        .map(|(key, value)| format!("{key} = {}\n", toml_scalar(value)))
+        .collect::<String>();
+    format!(
+        "{}\n[mcp_servers.ukma]\ncommand = {}\n{}args = [{}]{}\n\n",
+        super::config::TOML_BEGIN,
+        toml_scalar(&binary.display().to_string()),
+        extra_lines,
+        rendered.join(", "),
+        super::config::TOML_END
+    )
+}
+
+/// The managed dsh patch item for one server (the dsh entry is a top-level
+/// `insert:` item in a `cordis.patch.yml`).
+pub fn dsh_patch_item(binary: &std::path::Path, args: &[String], id: &str) -> String {
+    let binary = binary.display().to_string();
+    let args_quoted = args
+        .iter()
+        .map(|arg| dsh_yaml_scalar(arg))
+        .collect::<Vec<_>>();
+    format!(
+        "- insert:\n    - id: {id}\n      name: ukma\n      config:\n        serverName: ukma\n        command: '{binary}'\n        args: [{args_quoted}]\n",
+        args_quoted = args_quoted.join(", ")
+    )
+}
+
+/// The single-quoted YAML scalar for a dsh entry.
+fn dsh_yaml_scalar(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "''"))
 }
 
 #[cfg(test)]
@@ -492,9 +840,11 @@ mod tests {
             {
                 let relative = match relative {
                     ConfigPath::Home(rel) | ConfigPath::Project(rel) => *rel,
+                    ConfigPath::AntigravityStyle(rel, _) => *rel,
                     ConfigPath::ClineStorage
                     | ConfigPath::HermesHome
                     | ConfigPath::AntigravityMcp
+                    | ConfigPath::CopilotJetBrains
                     | ConfigPath::Unsupported => continue,
                 };
                 let path = PathBuf::from(relative);

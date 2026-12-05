@@ -2041,6 +2041,23 @@ pub enum MemoryError {
         /// Detail.
         detail: String,
     },
+    /// A `ukma://` write targeted the read-only `code` domain (ADR-080).
+    NamespacePathReadOnly {
+        /// The path.
+        path: String,
+    },
+    /// An external live MCP server is unreachable (ADR-081, fail-closed).
+    LiveUnreachable {
+        /// The node.
+        node_id: String,
+    },
+    /// A non-read-only live tool was invoked without confirmation (ADR-081).
+    LiveInvokeDenied {
+        /// The node.
+        node_id: String,
+        /// The tool.
+        tool_name: String,
+    },
 }
 
 impl MemoryError {
@@ -2073,6 +2090,9 @@ impl MemoryError {
             MemoryError::EncryptionUnavailable { .. } => "ENCRYPTION_UNAVAILABLE",
             MemoryError::ModelUnavailable { .. } => "MODEL_UNAVAILABLE",
             MemoryError::CapabilityUnavailable { .. } => "CAPABILITY_UNAVAILABLE",
+            MemoryError::NamespacePathReadOnly { .. } => "NAMESPACE_PATH_RO",
+            MemoryError::LiveUnreachable { .. } => "LIVE_UNREACHABLE",
+            MemoryError::LiveInvokeDenied { .. } => "LIVE_INVOKE_DENIED",
         }
     }
 
@@ -2151,6 +2171,15 @@ impl fmt::Display for MemoryError {
                 write!(f, "{capability} is not implemented by this build")
             }
             MemoryError::InvalidInstant { detail } => write!(f, "invalid instant: {detail}"),
+            MemoryError::NamespacePathReadOnly { path } => {
+                write!(f, "{path} is in the read-only code domain")
+            }
+            MemoryError::LiveUnreachable { node_id } => {
+                write!(f, "the server of {node_id} is unreachable")
+            }
+            MemoryError::LiveInvokeDenied { node_id, tool_name } => {
+                write!(f, "{node_id}:{tool_name} is not read-only and was not confirmed")
+            }
         }
     }
 }
@@ -2338,6 +2367,413 @@ pub struct MemoryStats {
     pub folded: u64,
     /// Working memory blocks in the caller's sandbox.
     pub working_blocks: u64,
+}
+
+// ---------------------------------------------------------------------------
+// Phase 10: writable `ukma://` namespace (ADR-080)
+// ---------------------------------------------------------------------------
+
+/// A `ukma://` resource address (ADR-080 §1).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NamespaceRef {
+    /// Canonical path, e.g. `ukma://t/p/memory/entity-1`.
+    pub path: String,
+    /// Domain segment (`memory`, `session`, `skill`, `rule`, `document`,
+    /// `live` — `code` is read-only).
+    pub domain: String,
+    /// Entity inside the domain.
+    pub entity_id: String,
+}
+
+/// `namespace.write` request (ADR-080).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamespaceWrite {
+    /// Resource to write.
+    pub resource: NamespaceRef,
+    /// Artifact ref of the new content.
+    pub content_ref: String,
+    /// CAS precondition: must match the current etag when present.
+    pub expected_etag: Option<String>,
+}
+
+/// `namespace.write` response.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamespaceWriteReceipt {
+    /// The resource written.
+    pub resource: NamespaceRef,
+    /// The new etag.
+    pub etag: String,
+    /// The new revision.
+    pub revision: String,
+    /// Whether this is an idempotent replay of an earlier write.
+    pub idempotent_replay: bool,
+}
+
+/// `namespace.move` request (ADR-080).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamespaceMove {
+    /// The resource to move.
+    pub source: NamespaceRef,
+    /// The new address.
+    pub target: NamespaceRef,
+    /// CAS precondition: must match the source's etag when present.
+    pub expected_etag: Option<String>,
+}
+
+/// `namespace.move` response.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamespaceMoveReceipt {
+    /// The resource moved.
+    pub source: NamespaceRef,
+    /// The new address.
+    pub target: NamespaceRef,
+    /// The new etag.
+    pub etag: String,
+    /// The new revision.
+    pub revision: String,
+}
+
+/// `namespace.remove` request (ADR-080).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamespaceRemove {
+    /// The resource to remove.
+    pub resource: NamespaceRef,
+    /// CAS precondition: must match the resource's etag when present.
+    pub expected_etag: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
+// Phase 10: live context domain (ADR-081)
+// ---------------------------------------------------------------------------
+
+/// Transport to an external live MCP server (ADR-081).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LiveTransport {
+    /// Standard input/output.
+    Stdio,
+    /// HTTP.
+    Http,
+}
+
+/// A registered live context node.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveNodeView {
+    /// Node id.
+    pub node_id: String,
+    /// Transport to the server.
+    pub transport: LiveTransport,
+    /// The external server's endpoint.
+    pub endpoint: String,
+    /// Tools in the discovered catalog.
+    pub tool_count: u32,
+    /// Last probe state: `reachable` / `unreachable`.
+    pub status: String,
+}
+
+/// `live.register` request (ADR-081).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveRegister {
+    /// Node id.
+    pub node_id: String,
+    /// Transport to the server.
+    pub transport: LiveTransport,
+    /// The external server's endpoint.
+    pub endpoint: String,
+    /// Arguments for a stdio server.
+    pub args: Vec<String>,
+}
+
+/// `live.unregister` request (ADR-081).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveUnregister {
+    /// Node to remove.
+    pub node_id: String,
+}
+
+/// `live.list` request (ADR-081).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LiveList {
+    /// Optional node id filter.
+    pub node_id: Option<String>,
+}
+
+/// `live.status` request (ADR-081).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveStatus {
+    /// Node to probe.
+    pub node_id: String,
+}
+
+/// `live.status` response (ADR-081).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveNodeStatus {
+    /// The probed node.
+    pub node_id: String,
+    /// Whether the server answered.
+    pub reachable: bool,
+    /// Tools in the node's catalog.
+    pub tool_count: u32,
+}
+
+/// `live.sync` request (ADR-081).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveSync {
+    /// Node whose catalog to re-sync.
+    pub node_id: String,
+}
+
+/// `live.sync` response (ADR-081).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveSyncResult {
+    /// The re-synced node.
+    pub node_id: String,
+    /// Tools in the fresh catalog.
+    pub tool_count: u32,
+    /// Mounts whose pinned tool changed.
+    pub affected_mounts: Vec<String>,
+}
+
+/// `live.find` request (ADR-081).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveFind {
+    /// Query terms.
+    pub query: String,
+    /// Maximum matches, `1..=200`.
+    pub limit: u32,
+}
+
+/// One `live.find` match (ADR-081).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveToolMatch {
+    /// The node the tool lives on.
+    pub node_id: String,
+    /// Tool name.
+    pub tool_name: String,
+    /// Tool description.
+    pub description: String,
+    /// Whether the tool executes without confirmation.
+    pub read_only: bool,
+    /// The scorer's score.
+    pub score: f64,
+}
+
+/// `live.invoke` request (ADR-081).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveInvoke {
+    /// Node to invoke on.
+    pub node_id: String,
+    /// Tool to run.
+    pub tool_name: String,
+    /// Artifact ref of the invocation arguments.
+    pub args_ref: Option<String>,
+    /// The confirmation flag a non-read-only tool requires.
+    pub confirm: bool,
+}
+
+/// `live.invoke` response (ADR-081).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveInvokeResult {
+    /// The invoked node.
+    pub node_id: String,
+    /// The invoked tool.
+    pub tool_name: String,
+    /// Whether the invocation was served.
+    pub ok: bool,
+    /// Artifact ref of the result.
+    pub result_ref: Option<String>,
+}
+
+/// `live.mount` request (ADR-081).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveMount {
+    /// Node the tool lives on.
+    pub node_id: String,
+    /// Tool to pin.
+    pub tool_name: String,
+    /// The `live/...` target.
+    pub target: String,
+    /// Whether the mount executes transparently.
+    pub read_only: bool,
+}
+
+/// A mounted live tool (ADR-081).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveMountView {
+    /// Mount id.
+    pub mount_id: String,
+    /// The node the tool lives on.
+    pub node_id: String,
+    /// The pinned tool.
+    pub tool_name: String,
+    /// The `live/...` target.
+    pub target: String,
+    /// Whether the mount executes transparently.
+    pub read_only: bool,
+}
+
+/// `live.mounts` request (ADR-081).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LiveMounts {
+    /// Optional node id filter.
+    pub node_id: Option<String>,
+}
+
+/// `live.unmount` request (ADR-081).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveUnmount {
+    /// Mount to remove.
+    pub mount_id: String,
+}
+
+// ---------------------------------------------------------------------------
+// S11-S09: agent-to-agent sharing (ADR-097)
+// ---------------------------------------------------------------------------
+
+/// A peer grant's permission (ADR-097).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PeerPermission {
+    /// Read access to the shared path.
+    Read,
+    /// Read and write access.
+    ReadWrite,
+}
+
+/// A peer grant: an ACL entry on a `ukma://` path (ADR-097).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PeerGrant {
+    /// Deterministic grant id.
+    pub grant_id: String,
+    /// Owning tenant.
+    pub tenant_id: String,
+    /// Owning project.
+    pub project_id: String,
+    /// The shared path.
+    pub path: String,
+    /// The agent that owns the resource.
+    pub owner_agent_id: String,
+    /// The agent the grant is for.
+    pub grantee_agent_id: String,
+    /// The permission.
+    pub permission: PeerPermission,
+    /// When the grant was created (RFC3339).
+    pub created_at: String,
+    /// When the grant was revoked; `None` while active.
+    pub revoked_at: Option<String>,
+}
+
+/// `peers.list` response (ADR-097).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PeerGrantList {
+    /// The caller's grants, sorted by `grant_id`.
+    pub grants: Vec<PeerGrant>,
+}
+
+/// A grant's lifecycle state (ADR-097).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PeerGrantState {
+    /// In force.
+    Active,
+    /// Revoked.
+    Revoked,
+}
+
+/// `peers.share` request (ADR-097).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PeerShare {
+    /// The resource to share (must be owned by the caller).
+    pub resource: NamespaceRef,
+    /// The agent to share it with.
+    pub grantee_agent_id: String,
+    /// The permission to grant.
+    pub permission: PeerPermission,
+}
+
+/// `peers.share` response (ADR-097).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PeerShareReceipt {
+    /// The grant.
+    pub grant: PeerGrant,
+    /// Whether this is an idempotent replay of an earlier share.
+    pub idempotent_replay: bool,
+}
+
+/// `peers.list` request (ADR-097).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PeerList {
+    /// The agent to list grants for; defaults to the calling agent.
+    pub agent_id: Option<String>,
+}
+
+/// `peers.revoke` request (ADR-097).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PeerRevoke {
+    /// Grant to revoke.
+    pub grant_id: String,
+}
+
+/// `peers.revoke` response (ADR-097).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PeerRevokeReceipt {
+    /// The revoked grant.
+    pub grant: PeerGrant,
+    /// Whether this is an idempotent no-op (already revoked).
+    pub idempotent_replay: bool,
+}
+
+/// `peers.status` request (ADR-097).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PeerStatus {
+    /// Grant to inspect.
+    pub grant_id: String,
+}
+
+/// `peers.status` response (ADR-097).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PeerStatusView {
+    /// The grant.
+    pub grant: PeerGrant,
+    /// Its lifecycle state.
+    pub state: PeerGrantState,
 }
 
 #[cfg(test)]

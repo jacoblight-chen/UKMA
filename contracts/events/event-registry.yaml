@@ -1,4 +1,4 @@
-spec_version: 1.3.0
+spec_version: 1.4.0
 api_major: 1
 source: docs/UKMA_v1.2.3_Full_Spec.md §31.5 (envelope) + §40.6 (registry fields)
 closure: closed
@@ -720,3 +720,116 @@ events:
   - memory.privacy_upsert
   - memory.privacy_activate
   family: memory.privacy.*
+- event_type: document.watch.refreshed
+  event_version: '1'
+  aggregate_kind: document_watch
+  payload_schema_id: https://schemas.ukma.dev/v1/events/document.watch.refreshed.payload.schema.json
+  payload_schema_path: contracts/events/document.watch.refreshed/document.watch.refreshed.payload.schema.json
+  required_scopes:
+  - document:index
+  producer: DocumentService
+  consumers: *id001
+  ordering_key: watch_id
+  dedup_key: operation_id
+  privacy_class: internal
+  retention_policy: P2Y
+  produced_by:
+  - document.watch
+  family: document.watch.*
+- event_type: document.watch.stale
+  event_version: '1'
+  aggregate_kind: document_watch
+  payload_schema_id: https://schemas.ukma.dev/v1/events/document.watch.stale.payload.schema.json
+  payload_schema_path: contracts/events/document.watch.stale/document.watch.stale.payload.schema.json
+  required_scopes:
+  - document:index
+  producer: DocumentService
+  consumers: *id001
+  ordering_key: watch_id
+  dedup_key: operation_id
+  privacy_class: internal
+  retention_policy: P2Y
+  produced_by:
+  - document.watch
+  family: document.watch.*
+- event_type: namespace.written
+  event_version: '1'
+  aggregate_kind: namespace_node
+  payload_schema_id: https://schemas.ukma.dev/v1/events/namespace.written.payload.schema.json
+  payload_schema_path: contracts/events/namespace.written/namespace.written.payload.schema.json
+  required_scopes:
+  - namespace:write
+  producer: NamespaceService
+  consumers: *id001
+  ordering_key: path
+  dedup_key: operation_id
+  privacy_class: internal
+  retention_policy: P2Y
+  produced_by:
+  - namespace.write
+  family: namespace.*
+- event_type: namespace.moved
+  event_version: '1'
+  aggregate_kind: namespace_node
+  payload_schema_id: https://schemas.ukma.dev/v1/events/namespace.moved.payload.schema.json
+  payload_schema_path: contracts/events/namespace.moved/namespace.moved.payload.schema.json
+  required_scopes:
+  - namespace:write
+  producer: NamespaceService
+  consumers: *id001
+  ordering_key: path
+  dedup_key: operation_id
+  privacy_class: internal
+  retention_policy: P2Y
+  produced_by:
+  - namespace.move
+  family: namespace.*
+- event_type: namespace.removed
+  event_version: '1'
+  aggregate_kind: namespace_node
+  payload_schema_id: https://schemas.ukma.dev/v1/events/namespace.removed.payload.schema.json
+  payload_schema_path: contracts/events/namespace.removed/namespace.removed.payload.schema.json
+  required_scopes:
+  - namespace:write
+  producer: NamespaceService
+  consumers: *id001
+  ordering_key: path
+  dedup_key: operation_id
+  privacy_class: internal
+  retention_policy: P2Y
+  produced_by:
+  - namespace.remove
+  family: namespace.*
+- event_type: live.catalog.synced
+  event_version: '1'
+  aggregate_kind: live_node
+  payload_schema_id: https://schemas.ukma.dev/v1/events/live.catalog.synced.payload.schema.json
+  payload_schema_path: contracts/events/live.catalog.synced/live.catalog.synced.payload.schema.json
+  required_scopes:
+  - live:invoke
+  producer: LiveCatalogService
+  consumers: *id001
+  ordering_key: node_id
+  dedup_key: operation_id
+  privacy_class: internal
+  retention_policy: P2Y
+  produced_by:
+  - live.register
+  - live.sync
+  family: live.catalog.*
+- event_type: live.tool.invoked
+  event_version: '1'
+  aggregate_kind: live_node
+  payload_schema_id: https://schemas.ukma.dev/v1/events/live.tool.invoked.payload.schema.json
+  payload_schema_path: contracts/events/live.tool.invoked/live.tool.invoked.payload.schema.json
+  required_scopes:
+  - live:invoke
+  producer: LiveCatalogService
+  consumers: *id001
+  ordering_key: node_id
+  dedup_key: operation_id
+  privacy_class: internal
+  retention_policy: P2Y
+  produced_by:
+  - live.invoke
+  family: live.tool.*

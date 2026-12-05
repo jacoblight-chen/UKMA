@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.ukma.dev/v1/live.find.request.schema.json",
-  "title": "live.find Request (Phase 10 typed candidate)",
+  "title": "Live find request",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -26,16 +26,16 @@
   },
   "$defs": {
     "wire.LiveFind": {
-      "description": "Request for `live.find` (semantic search over the tool catalog).",
+      "description": "`live.find` request (ADR-081).",
       "properties": {
         "limit": {
-          "description": "Maximum matches (1..=200).",
+          "description": "Maximum matches, `1..=200`.",
           "format": "uint32",
           "minimum": 0.0,
           "type": "integer"
         },
         "query": {
-          "description": "Natural-language query.",
+          "description": "Query terms.",
           "type": "string"
         }
       },

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.ukma.dev/v1/live.register.request.schema.json",
-  "title": "live.register Request (Phase 10 typed candidate)",
+  "title": "Live register request",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -26,22 +26,21 @@
   },
   "$defs": {
     "wire.LiveRegister": {
-      "description": "Request for `live.register` (Phase 10 ADR-081).",
+      "description": "`live.register` request (ADR-081).",
       "properties": {
         "args": {
-          "default": [],
-          "description": "Optional args (stdio) / path (http).",
+          "description": "Arguments for a stdio server.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "endpoint": {
-          "description": "stdio: command. http: base url.",
+          "description": "The external server's endpoint.",
           "type": "string"
         },
         "node_id": {
-          "description": "Node id to register.",
+          "description": "Node id.",
           "type": "string"
         },
         "transport": {
@@ -50,10 +49,11 @@
               "$ref": "#/$defs/wire.LiveTransport"
             }
           ],
-          "description": "Transport kind."
+          "description": "Transport to the server."
         }
       },
       "required": [
+        "args",
         "endpoint",
         "node_id",
         "transport"
@@ -61,17 +61,17 @@
       "type": "object"
     },
     "wire.LiveTransport": {
-      "description": "Transport for a registered live MCP server.",
+      "description": "Transport to an external live MCP server (ADR-081).",
       "oneOf": [
         {
-          "description": "Local stdio process.",
+          "description": "Standard input/output.",
           "enum": [
             "stdio"
           ],
           "type": "string"
         },
         {
-          "description": "Streamable HTTP endpoint.",
+          "description": "HTTP.",
           "enum": [
             "http"
           ],

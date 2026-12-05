@@ -7,6 +7,7 @@ publish = false
 description = "PostgreSQL canonical adapter: MetadataPort, OutboxPort, canonical schema version and capability probing (profile C)"
 
 [dependencies]
+code-intelligence = { path = "../../code-intelligence" }
 storage-ports = { path = "../../storage-ports" }
 ukma-contracts = { path = "../../ukma-contracts" }
 serde_json = "1"

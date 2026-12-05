@@ -27,6 +27,14 @@ cp agent-rules/windsurf/UKMA.md ~/.windsurf/UKMA.md
 cp agent-rules/codex/UKMA.md    ~/.codex/UKMA.md
 cp agent-rules/cline/UKMA.md    ~/.cline/UKMA.md
 cp agent-rules/common/UKMA.md   ~/.copilot/UKMA.md   # Copilot CLI, Gemini, opencode, Kiro
+cp agent-rules/qwen-code/UKMA.md  ~/.qwen/QWEN.md
+cp agent-rules/kimi-code/UKMA.md  ~/.kimi-code/AGENTS.md
+cp agent-rules/qoder/UKMA.md      ~/.qoder/UKMA.md
+cp agent-rules/pi/UKMA.md         ~/.pi/agent/AGENTS.md
+cp agent-rules/ibm-bob/UKMA.md    ~/.bob/UKMA.md
+cp agent-rules/factory-droid/UKMA.md ~/.factory/AGENTS.md
+cp agent-rules/grok-build/UKMA.md  ~/.grok/rules/UKMA.md
+cp agent-rules/dsh/UKMA.md        ~/.dsh/AGENTS.md
 ```
 
 | `--target` | MCP configuration | rules file |
@@ -43,7 +51,16 @@ cp agent-rules/common/UKMA.md   ~/.copilot/UKMA.md   # Copilot CLI, Gemini, open
 | `kiro` | `~/.kiro/settings/mcp.json` | `~/.kiro/UKMA.md` |
 | `hermes` | `$HERMES_HOME/config.yaml` (or `~/.hermes/config.yaml`), `mcp_servers` block | — (Hermes has no rules file UKMA can write) |
 | `antigravity` | `~/.gemini/config/mcp_config.json`, else `~/.gemini/antigravity/mcp_config.json` | — (shares `~/.gemini/GEMINI.md` with the Gemini CLI; left to the user) |
-| `jetbrains` | — | — (the plugin is a REST client, not an MCP client) |
+| `qwen-code` | `~/.qwen/settings.json` | `~/.qwen/QWEN.md` |
+| `kimi-code` | `~/.kimi-code/mcp.json` | `~/.kimi-code/AGENTS.md` |
+| `qoder` | `~/.qoder/settings.json` | `~/.qoder/UKMA.md` |
+| `pi` | `~/.pi/agent/mcp.json` | `~/.pi/agent/AGENTS.md` |
+| `ibm-bob` | `~/.bob/settings/mcp.json` (else `mcp_settings.json`) | `~/.bob/UKMA.md` |
+| `factory-droid` | `~/.factory/mcp.json` | `~/.factory/AGENTS.md` |
+| `grok-build` | `~/.grok/config.toml` (managed block) | `~/.grok/rules/UKMA.md` |
+| `dsh` | `~/.dsh/cordis.patch.yml` (YAML patch item) | `~/.dsh/AGENTS.md` |
+| `copilot-jetbrains` | `%LOCALAPPDATA%\github-copilot\intellij\mcp.json` (Windows) / `$XDG_CONFIG_HOME/github-copilot/intellij/mcp.json` (elsewhere) | — (plugin user-level file; no rules file) |
+| `jetbrains` | — | — (the plugin is a REST client, not an MCP client; capture is manual) |
 
 `ukma uninstall --yes` reverses all of it (and leaves a rules file you edited
 alone). `ukma uninstall --target kiro --yes` narrows the scope. Antigravity's

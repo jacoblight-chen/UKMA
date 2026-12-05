@@ -167,6 +167,20 @@ pub const SCOPE_CONSOLIDATE: &str = "memory:consolidate";
 pub const SCOPE_PROCEDURE_WRITE: &str = "memory:procedure_write";
 /// Scope needed to review a procedure (§34.2 MAPI-21).
 pub const SCOPE_PROCEDURE_REVIEW: &str = "memory:procedure_review";
+/// Scope needed to write a `ukma://` namespace resource (ADR-080).
+pub const SCOPE_NAMESPACE_WRITE: &str = "namespace:write";
+/// Scope needed to read the live context (ADR-081).
+pub const SCOPE_LIVE_READ: &str = "live:read";
+/// Scope needed to invoke the live context (ADR-081).
+pub const SCOPE_LIVE_INVOKE: &str = "live:invoke";
+/// Scope needed to share a namespace resource (ADR-097).
+pub const SCOPE_PEERS_SHARE: &str = "peers:share";
+/// Scope needed to list peer grants (ADR-097).
+pub const SCOPE_PEERS_LIST: &str = "peers:list";
+/// Scope needed to revoke a peer grant (ADR-097).
+pub const SCOPE_PEERS_REVOKE: &str = "peers:revoke";
+/// Scope needed to inspect a peer grant (ADR-097).
+pub const SCOPE_PEERS_STATUS: &str = "peers:status";
 
 /// Deterministic policy identifier (§22.3).
 pub const POLICY_DETERMINISTIC: &str = "deterministic-v1";
@@ -460,6 +474,111 @@ struct ServiceState {
     /// (`extract: true`). The worker (M9-S05) drains these; the domain only
     /// records them so a commit is never a lost request.
     extraction_requests: BTreeMap<String, ExtractionRequest>,
+    /// Writable `ukma://` namespace resources (ADR-080), keyed by
+    /// `tenant|project|path`.
+    namespaces: BTreeMap<String, NamespaceResource>,
+    /// Peer grants (ADR-097), keyed by grant id.
+    peer_grants: BTreeMap<String, crate::domain::PeerGrant>,
+    /// Seeded external live MCP servers (ADR-081), keyed by endpoint. An
+    /// endpoint that is never seeded is unreachable (fail-closed).
+    live_servers: BTreeMap<String, Vec<LiveToolSpec>>,
+    /// Registered live context nodes (ADR-081), keyed by
+    /// `tenant|project|node_id`.
+    live_nodes: BTreeMap<String, LiveNode>,
+    /// Mounted live tools (ADR-081), keyed by `tenant|project|mount_id`.
+    live_mounts: BTreeMap<String, LiveMountRecord>,
+}
+
+/// A writable `ukma://` namespace resource (ADR-080).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct NamespaceResource {
+    /// Canonical path, e.g. `ukma://t/p/memory/entity-1`.
+    path: String,
+    /// Domain segment (`memory`, `session`, `skill`, `rule`, `document`,
+    /// `live`).
+    domain: String,
+    /// Entity inside the domain.
+    entity_id: String,
+    /// Artifact ref of the content.
+    content_ref: String,
+    /// Optimistic-concurrency etag.
+    etag: String,
+    /// Content revision tag.
+    revision: String,
+    /// Owning tenant.
+    tenant_id: String,
+    /// Owning project.
+    project_id: String,
+    /// The agent that created the resource; `None` means tenant-shared
+    /// (S11-S09, ADR-097).
+    owner_agent_id: Option<String>,
+}
+
+/// Read projection of a namespace resource (ADR-083 WebDAV surface).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NamespaceEntry {
+    /// Canonical path.
+    pub path: String,
+    /// Domain segment.
+    pub domain: String,
+    /// Entity inside the domain.
+    pub entity_id: String,
+    /// Artifact ref of the content.
+    pub content_ref: String,
+    /// Etag observed by the reader.
+    pub etag: String,
+    /// Revision observed by the reader.
+    pub revision: String,
+}
+
+/// One tool of a live MCP server's catalog (ADR-081).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct LiveToolSpec {
+    /// Tool name.
+    name: String,
+    /// What the tool does.
+    description: String,
+    /// Whether the tool may execute without an explicit confirmation.
+    read_only: bool,
+}
+
+/// A registered live context node (ADR-081).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct LiveNode {
+    /// Node id.
+    node_id: String,
+    /// `stdio` or `http`.
+    transport: String,
+    /// The external server's endpoint.
+    endpoint: String,
+    /// Last probe state: `reachable` / `unreachable`.
+    status: String,
+    /// The tool catalog discovered at register/sync.
+    catalog: Vec<LiveToolSpec>,
+    /// Owning tenant.
+    tenant_id: String,
+    /// Owning project.
+    project_id: String,
+}
+
+/// A mounted live tool (ADR-081): a tool pinned under a `live/...` target
+/// with provenance and a version that a catalog sync bumps.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct LiveMountRecord {
+    /// Mount id.
+    mount_id: String,
+    /// The node the tool lives on.
+    node_id: String,
+    /// The pinned tool.
+    tool_name: String,
+    /// The `live/...` namespace target.
+    target: String,
+    /// Whether the mount executes transparently.
+    read_only: bool,
+    /// `live.{node}.{tool}`.
+    provenance: String,
+    /// `v{n}`; bumped by a catalog sync that changes the pinned tool.
+    version: String,
 }
 
 /// A durable request to extract memory from an archived session range.
@@ -530,6 +649,11 @@ pub struct MemoryService {
     /// it calibrated: the RRF scale is per-query, so a fixed number would not
     /// transfer. The best record always survives (it is 100% of itself).
     score_floor: f64,
+    /// Vector store the namespace ops synchronise against (ADR-080 INV-12).
+    /// `None` (in-memory mode) means no vector state exists to sync.
+    vector: Option<Arc<dyn storage_ports::VectorPort>>,
+    /// Profile every namespace vector is stored under (ADR-080).
+    namespace_profile: String,
 }
 
 impl std::fmt::Debug for MemoryService {
@@ -564,7 +688,17 @@ impl MemoryService {
             consolidation: None,
             translation_cache: None,
             score_floor: 0.0,
+            vector: None,
+            namespace_profile: "namespace".to_string(),
         }
+    }
+
+    /// Attach the vector store the namespace ops synchronise against
+    /// (ADR-080 INV-12): a write re-embeds, a move updates the uri, a
+    /// remove deletes — and a sync failure fails the op and rolls back.
+    pub fn with_vector(mut self, port: Arc<dyn storage_ports::VectorPort>) -> Self {
+        self.vector = Some(port);
+        self
     }
 
     /// Calibrate the score threshold for the planned-merge page
@@ -1355,6 +1489,9 @@ pub use lifecycle::FractalMemoryPort;
 mod governance;
 mod knowledge;
 mod lifecycle;
+mod live;
+mod namespaces;
+mod peers;
 mod search_ops;
 mod sessions;
 mod skills;

@@ -1,12 +1,10 @@
 {
   "api_version": "1",
-  "request_id": "x",
-  "trace_id": "x",
+  "request_id": "req-1",
+  "trace_id": "trace-1",
   "status": "ok",
   "data": {
-    "deleted": true,
-    "document_id": "x",
-    "removed_blocks": 0
+    "deleted": true
   },
   "warnings": [],
   "partial_reasons": [],

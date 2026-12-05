@@ -34,6 +34,10 @@ impl MemoryService {
         match kind {
             JobKind::Consolidation => self.consolidation.is_some(),
             JobKind::TranslationCacheWarm => self.translation_cache.is_some(),
+            // The watch state lives with the document service (ADR-084): the
+            // worker's refresh runner is the real path. The domain never runs
+            // it silently (INV-06).
+            JobKind::WatchRefresh => false,
             _ => true,
         }
     }
@@ -47,6 +51,9 @@ impl MemoryService {
             JobKind::TranslationCacheWarm if self.translation_cache.is_none() => {
                 Some("no TranslationCachePort is wired in this build")
             }
+            JobKind::WatchRefresh => Some(
+                "watch refresh runs in the document service (ADR-084); the domain never runs it silently",
+            ),
             _ => None,
         }
     }
@@ -96,6 +103,15 @@ impl MemoryService {
             }
             JobKind::Consolidation => self.run_consolidation(now),
             JobKind::TranslationCacheWarm => self.warm_translation_cache(now),
+            // The watch state lives with the document service (ADR-084): the
+            // worker's refresh runner is the real path. In the domain the job
+            // is a loud refusal, never a silent no-op (INV-06).
+            JobKind::WatchRefresh => Err(MemoryError::CapabilityUnavailable {
+                capability: self
+                    .maintenance_gap(JobKind::WatchRefresh)
+                    .unwrap_or("no watch refresh runner is wired in this build")
+                    .to_string(),
+            }),
         }
     }
 

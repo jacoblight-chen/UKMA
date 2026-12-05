@@ -422,6 +422,7 @@ fn sign(key_path: &Path, out: &Path) -> Result<(), String> {
                     "public_key".into(),
                     json!(hex(key.verifying_key().as_bytes())),
                 );
+                object.insert("signature_bytes".into(), json!(hex(&signature.to_bytes())));
                 object.insert(
                     "signature_note".into(),
                     json!("the private key is held outside the repository; verify with `cargo run -p ukma-release-evidence -- verify`"),

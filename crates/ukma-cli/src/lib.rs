@@ -1143,7 +1143,9 @@ fn hook(parsed: &Parsed) -> Result<String, CliError> {
             // A malformed event is reported as the protocol's own degraded outcome,
             // not as a crash: the agent must survive a bad payload.
             Err(outcome) => {
-                return Ok(serde_json::to_string(&outcome).unwrap_or_else(|_| "{}".into()))
+                // The decode error is a boxed degraded outcome; the fields
+                // are read through `Deref`.
+                return Ok(serde_json::to_string(&*outcome).unwrap_or_else(|_| "{}".into()));
             }
         }
     };

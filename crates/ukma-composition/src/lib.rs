@@ -29,6 +29,9 @@ use ukma_contracts::{ScopeRef, StorageStatus};
 
 pub use memory_domain::persistence::{AdapterProfileConfig, AdapterProfileKind};
 
+/// The process-wide LLM runtime (S11-S01, ADR-090).
+pub mod llm;
+
 /// The scope a profile reads and writes.
 ///
 /// A process that builds two ports of the same profile (the worker keeps the
@@ -209,12 +212,64 @@ pub fn build(config: &AdapterProfileConfig) -> Result<Composed, String> {
                 adapters: vec!["sqlite".to_string(), "filesystem-artifacts".to_string()],
             })
         }
-        AdapterProfileKind::Postgres { .. } => Err(
-            "profile `postgres` (PostgreSQL + Qdrant + Neo4j) is declared but not built in this \
-             binary; see ADR-061/ADR-062"
-                .to_string(),
-        ),
+        AdapterProfileKind::Postgres { url, qdrant_url } => {
+            // Fail closed (ADR-061/ADR-062): every service of the profile must
+            // answer before one of them is handed to the stack. The probe
+            // refuses with `CAPABILITY_UNAVAILABLE` naming the first service
+            // that did not answer, in the order they are asked.
+            if !probe_reachable(url, 5432) {
+                return Err(capability_unavailable("postgres", "PostgreSQL", url));
+            }
+            if !probe_reachable(qdrant_url, 6333) {
+                return Err(capability_unavailable("qdrant", "Qdrant", qdrant_url));
+            }
+            Err(
+                "profile `postgres` passed the reachability probes but the storage build is \
+                 declared but not wired in this binary; see ADR-061/ADR-062"
+                    .to_string(),
+            )
+        }
     }
+}
+
+/// Probe a service URL (ADR-062): a TCP connect with a short deadline.
+///
+/// A URL that cannot even be parsed, or a connect that times out or is
+/// refused, is unreachable; only an established connection counts.
+fn probe_reachable(url: &str, default_port: u16) -> bool {
+    if url.trim().is_empty() {
+        return false;
+    }
+    let (host, port) = split_host_port(url, default_port);
+    use std::net::ToSocketAddrs;
+    let deadline = std::time::Duration::from_secs(2);
+    let first = (host.as_str(), port)
+        .to_socket_addrs()
+        .map(|addrs| addrs.into_iter().next())
+        .unwrap_or(None);
+    match first {
+        Some(socket_addr) => std::net::TcpStream::connect_timeout(&socket_addr, deadline).is_ok(),
+        None => false,
+    }
+}
+
+fn split_host_port(url: &str, default_port: u16) -> (String, u16) {
+    let without_scheme = url.split_once("://").map(|(_, rest)| rest).unwrap_or(url);
+    let hostport = without_scheme.split(['/', '?', '#']).next().unwrap_or("");
+    match hostport.rsplit_once(':') {
+        Some((host, port)) => (
+            host.to_string(),
+            port.parse::<u16>().unwrap_or(default_port),
+        ),
+        None => (hostport.to_string(), default_port),
+    }
+}
+
+fn capability_unavailable(service: &str, name: &str, target: &str) -> String {
+    format!(
+        "CAPABILITY_UNAVAILABLE: the `postgres` profile is declared but its services are \
+         unreachable; the first unreachable service is {name} (`{service}`, at {target})"
+    )
 }
 
 static SHARED_PACKS: std::sync::OnceLock<Option<std::sync::Arc<ukma_pack::PackStore>>> =
@@ -337,6 +392,49 @@ pub fn profile_from_env() -> Result<Option<AdapterProfileConfig>, String> {
             "unknown UKMA_PROFILE `{other}`; expected memory|sqlite|postgres"
         )),
     }
+}
+
+/// Profile-C startup probe (ADR-061/ADR-062): fail closed before the stack
+/// is handed to the domains.
+///
+/// The services are asked in the order the stack needs them — PostgreSQL
+/// first, Qdrant second — and the refusal names the *first* service that
+/// did not answer. A missing DSN is an unreachable PostgreSQL; there is no
+/// silent fallback to an in-memory profile.
+pub fn profile_c_probe(dsn: Option<&str>, qdrant_url: Option<&str>) -> Result<(), String> {
+    let dsn = dsn
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_default();
+    if dsn.is_empty() || !probe_reachable(dsn, 5432) {
+        return Err(capability_unavailable(
+            "postgres",
+            "PostgreSQL",
+            if dsn.is_empty() {
+                "(no DSN configured)"
+            } else {
+                dsn
+            },
+        ));
+    }
+    let qdrant = qdrant_url
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_default();
+    if qdrant.is_empty() || !probe_reachable(qdrant, 6333) {
+        return Err(capability_unavailable(
+            "qdrant",
+            "Qdrant",
+            if qdrant.is_empty() {
+                "(no url configured)"
+            } else {
+                qdrant
+            },
+        ));
+    }
+    Err(
+        "profile C passed the reachability probes but the storage build is declared but \
+         not wired in this binary; see ADR-061/ADR-062"
+            .to_string(),
+    )
 }
 
 struct SharedRuntime {
@@ -571,11 +669,11 @@ mod tests {
     }
 
     #[test]
-    fn postgres_profile_is_declared_unavailable() {
+    fn postgres_profile_fails_closed_naming_the_first_unreachable_service() {
         let result = build(&AdapterProfileConfig {
             kind: AdapterProfileKind::Postgres {
-                url: "postgres://x".into(),
-                qdrant_url: "http://x".into(),
+                url: "postgres://127.0.0.1:1/x".into(),
+                qdrant_url: "http://127.0.0.1:1".into(),
             },
             tenant_id: "t".into(),
             project_id: "p".into(),
@@ -584,7 +682,85 @@ mod tests {
             Ok(_) => panic!("postgres must not silently degrade"),
             Err(error) => error,
         };
-        assert!(error.contains("not built"), "got: {error}");
+        assert!(
+            error.contains("CAPABILITY_UNAVAILABLE"),
+            "the registered code must be in the refusal: {error}"
+        );
+        assert!(
+            error.contains("PostgreSQL"),
+            "the first unreachable service is named: {error}"
+        );
+    }
+
+    /// A live PostgreSQL (a local listener) plus a dead Qdrant: the probe
+    /// must get past postgres and name qdrant instead.
+    #[test]
+    fn postgres_profile_names_qdrant_when_only_qdrant_is_unreachable() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener binds");
+        let port = listener.local_addr().expect("listener addr").port();
+        let result = build(&AdapterProfileConfig {
+            kind: AdapterProfileKind::Postgres {
+                url: format!("postgres://127.0.0.1:{port}/x"),
+                qdrant_url: "http://127.0.0.1:1".into(),
+            },
+            tenant_id: "t".into(),
+            project_id: "p".into(),
+        });
+        let error = match result {
+            Ok(_) => panic!("postgres must not silently degrade"),
+            Err(error) => error,
+        };
+        assert!(
+            error.contains("Qdrant"),
+            "with postgres answering, the refusal names qdrant: {error}"
+        );
+    }
+
+    #[test]
+    fn profile_c_probe_fails_closed_when_nothing_is_configured() {
+        let error = match profile_c_probe(None, None) {
+            Ok(()) => panic!("an unconfigured profile C must refuse"),
+            Err(error) => error,
+        };
+        assert!(
+            error.contains("CAPABILITY_UNAVAILABLE"),
+            "the registered code must be in the refusal: {error}"
+        );
+        assert!(
+            error.contains("PostgreSQL"),
+            "the first service, postgres, is named: {error}"
+        );
+    }
+
+    #[test]
+    fn profile_c_probe_names_postgres_when_the_dsn_is_unreachable() {
+        let error =
+            match profile_c_probe(Some("postgres://127.0.0.1:1/x"), Some("http://127.0.0.1:1")) {
+                Ok(()) => panic!("an unreachable dsn must refuse"),
+                Err(error) => error,
+            };
+        assert!(
+            error.contains("PostgreSQL"),
+            "the dsn service is named first: {error}"
+        );
+    }
+
+    #[test]
+    fn profile_c_probe_names_qdrant_when_only_qdrant_is_unreachable() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener binds");
+        let port = listener.local_addr().expect("listener addr").port();
+        let error = match profile_c_probe(
+            Some(&format!("postgres://127.0.0.1:{port}/x")),
+            Some("http://127.0.0.1:1"),
+        ) {
+            Ok(()) => panic!("an unreachable qdrant must refuse"),
+            Err(error) => error,
+        };
+        assert!(
+            error.contains("Qdrant"),
+            "with the dsn answering, the refusal names qdrant: {error}"
+        );
+        assert!(error.contains("CAPABILITY_UNAVAILABLE"), "got: {error}");
     }
 
     #[test]

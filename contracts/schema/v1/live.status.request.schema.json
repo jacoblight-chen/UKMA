@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.ukma.dev/v1/live.status.request.schema.json",
-  "title": "live.status Request (Phase 10 typed candidate)",
+  "title": "Live status request",
   "type": "object",
   "additionalProperties": false,
   "required": [

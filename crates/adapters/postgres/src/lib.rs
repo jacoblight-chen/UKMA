@@ -12,6 +12,8 @@
 //! unavailable when no DSN is supplied, so the router keeps failing closed
 //! instead of degrading silently (ADR-038).
 
+pub mod graph_persistence;
+
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 

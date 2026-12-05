@@ -8,6 +8,7 @@
 //! drops to `partial`. Reporting an empty image as success would be a lie.
 
 pub mod docx;
+pub mod html;
 pub mod markdown;
 pub mod pdf;
 
@@ -129,7 +130,7 @@ impl DocumentParserPort for DocumentParsers {
     fn supports(&self, format: MediaFormat) -> bool {
         matches!(
             format,
-            MediaFormat::Markdown | MediaFormat::Pdf | MediaFormat::Docx
+            MediaFormat::Markdown | MediaFormat::Pdf | MediaFormat::Docx | MediaFormat::Html
         )
     }
 
@@ -150,6 +151,7 @@ impl DocumentParserPort for DocumentParsers {
             MediaFormat::Markdown => markdown::MarkdownParser::new().parse(source, bytes, limits),
             MediaFormat::Pdf => pdf::PdfParser::new().parse(source, bytes, limits),
             MediaFormat::Docx => docx::DocxParser::new().parse(source, bytes, limits),
+            MediaFormat::Html => html::HtmlParser::new().parse(source, bytes, limits),
         }
     }
 }

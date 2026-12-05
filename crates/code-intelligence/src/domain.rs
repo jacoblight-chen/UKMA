@@ -206,6 +206,58 @@ impl<T> Page<T> {
     }
 }
 
+/// Honesty level of a route destination (ADR-079 / INV-11).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RouteLevel {
+    /// The destination is a string literal read directly from the source.
+    RouteLiteral,
+    /// The destination is computed (a call, a template literal, a
+    /// concatenation): never resolved, never guessed (INV-11).
+    RouteInferred,
+}
+
+/// A framework route declaration bound to a handler symbol, when it
+/// resolved (ADR-079).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouteBinding {
+    /// Framework id (or `navigation` for a navigation link).
+    pub framework: String,
+    /// HTTP method, or `*`.
+    pub method: String,
+    /// URL pattern (a literal, or the best-effort text of a computed path).
+    pub url_pattern: String,
+    /// The handler symbol id, when the handler resolved.
+    pub handler_id: Option<String>,
+    /// Honesty level (INV-11).
+    pub level: RouteLevel,
+    /// `true` only when the destination is a literal and the handler (when
+    /// read) resolved to a symbol.
+    pub resolved: bool,
+    /// Repository-relative path of the declaration.
+    pub file: String,
+    /// 1-based line of the declaration.
+    pub line: u32,
+}
+
+/// Request: list the framework route bindings of one revision (`CAPI-34`).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListRoutesQuery {
+    /// Repository identity.
+    pub repository_id: String,
+    /// The revision to read (content-addressed).
+    pub revision: String,
+    /// Only bindings whose `url_pattern` starts with this prefix.
+    pub url_prefix: Option<String>,
+    /// Only bindings of this framework id.
+    pub framework: Option<String>,
+    /// Paging.
+    pub page: PageRequest,
+}
+
 /// Handle returned by an accepted analysis job.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1216,4 +1268,38 @@ pub struct ImporterMatch {
     pub line: u32,
     /// Evidence ids of the import edge.
     pub evidence: Vec<String>,
+}
+
+/// `code.graph_status` (CAPI-35, S03, ADR-092).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct GraphStatusQuery {
+    /// Restrict the counts to one repository.
+    #[serde(default)]
+    pub repository_id: Option<String>,
+}
+
+/// The shared graph's state (CAPI-35, S03, ADR-092).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GraphStatusView {
+    /// The queried repository (when a filter was given).
+    pub repository_id: Option<String>,
+    /// The backing store (`memory`, `sqlite`, `postgres`).
+    pub backend: String,
+    /// Revisions in the store.
+    pub persisted_revisions: u64,
+    /// Revisions currently served in memory.
+    pub in_memory_revisions: u64,
+    /// `persisted_revisions - in_memory_revisions`, floored at zero (a
+    /// saturated approximation, not an exact pending count).
+    pub pending_restore: u64,
+    /// Restores served since this process started.
+    pub restored_revisions: u64,
+    /// Nodes restored.
+    pub restored_nodes: u64,
+    /// Edges restored.
+    pub restored_edges: u64,
+    /// Outbox entries awaiting an ack.
+    pub outbox_pending: u64,
 }

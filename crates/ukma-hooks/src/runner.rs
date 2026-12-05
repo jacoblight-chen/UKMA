@@ -273,7 +273,8 @@ impl HookRunner {
                     payload: proposal.payload.clone(),
                 })
                 .collect();
-            self.service
+            let receipt = self
+                .service
                 .store_extraction(
                     ctx,
                     &StoreExtraction {
@@ -286,6 +287,7 @@ impl HookRunner {
                     HookFailure::Other((error.code().to_string(), error.to_string()))
                 })?;
             outcome.extraction_requested = true;
+            outcome.extraction_id = Some(receipt.extraction_id);
         }
         Ok(outcome)
     }
@@ -301,7 +303,8 @@ impl HookRunner {
         if Self::timed_out(started, budget) {
             return Err(HookFailure::Timeout);
         }
-        self.service
+        let commit = self
+            .service
             .session_commit(
                 ctx,
                 &CommitSession {
@@ -313,6 +316,7 @@ impl HookRunner {
             .map_err(|error| HookFailure::Other((error.code().to_string(), error.to_string())))?;
         outcome.committed = true;
         outcome.extraction_requested = self.config.extract_on_session_end;
+        outcome.job_id = commit.job_id;
         Ok(outcome)
     }
 

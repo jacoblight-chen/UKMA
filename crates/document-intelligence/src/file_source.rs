@@ -96,9 +96,13 @@ impl FileDocumentSourcePort {
     #[cfg(feature = "http-media")]
     fn read_http(&self, url: &str, artifact_ref: &str) -> Result<Vec<u8>> {
         // The URL is not logged (it may carry a bearer token in its query).
-        let response = self.agent.get(url).call().map_err(|_| DocumentError::SourceUnavailable {
-            artifact_ref: artifact_ref.to_string(),
-        })?;
+        let response =
+            self.agent
+                .get(url)
+                .call()
+                .map_err(|_| DocumentError::SourceUnavailable {
+                    artifact_ref: artifact_ref.to_string(),
+                })?;
         // Honour Content-Length when the server announces it, so an over-large
         // body is refused before a byte is read.
         if let Some(announced) = response

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.ukma.dev/v1/live.sync.request.schema.json",
-  "title": "live.sync Request (Phase 10 typed candidate)",
+  "title": "Live sync request",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -26,10 +26,10 @@
   },
   "$defs": {
     "wire.LiveSync": {
-      "description": "Request for `live.sync`.",
+      "description": "`live.sync` request (ADR-081).",
       "properties": {
         "node_id": {
-          "description": "Node id to re-sync.",
+          "description": "Node whose catalog to re-sync.",
           "type": "string"
         }
       },

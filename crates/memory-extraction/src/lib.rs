@@ -12,6 +12,7 @@
 
 pub mod batch_merger;
 pub mod consolidation_bridge;
+pub mod consolidation_port;
 pub mod extraction_service;
 pub mod memory_schema;
 pub mod merge_engine;
@@ -22,6 +23,7 @@ pub mod react_extractor;
 pub mod reader_model;
 pub mod session_hook;
 
+pub use consolidation_port::{ConsolidationDecision, LlmConsolidationPort};
 pub use extraction_service::{
     ConfigSource, ExtractionFailure, ExtractionOutcome, ExtractionService, ExtractorConfig,
     MemoryProposal, ENV_API_KEY, ENV_BASE_URL, ENV_MODEL,

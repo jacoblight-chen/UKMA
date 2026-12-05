@@ -1,14 +1,14 @@
 {
   "api_version": "1",
-  "request_id": "x",
-  "trace_id": "x",
+  "request_id": "req-1",
+  "trace_id": "trace-1",
   "status": "ok",
   "data": {
-    "schedule_seconds": 0,
-    "source_ref": "x",
-    "stale": true,
-    "url": "x",
-    "watch_id": "x"
+    "watch_id": "watch-1",
+    "url": "https://example.com/a.md",
+    "source_ref": "src-a",
+    "schedule_seconds": 300,
+    "stale": false
   },
   "warnings": [],
   "partial_reasons": [],

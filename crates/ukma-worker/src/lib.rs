@@ -46,6 +46,10 @@ pub struct MaintenanceOutcome {
 pub struct Maintenance {
     service: Arc<MemoryService>,
     now: Box<dyn Fn() -> i64 + Send + Sync>,
+    /// The ADR-084 deployment seam: a `watch_refresh` runner wired to the
+    /// deployment's document service. The worker has no document port, so the
+    /// wiring is offered by the deployment.
+    refresh: Option<Box<dyn Fn(i64) -> Result<MaintenanceOutcome> + Send + Sync>>,
 }
 
 impl Maintenance {
@@ -67,7 +71,20 @@ impl Maintenance {
         service: Arc<MemoryService>,
         now: Box<dyn Fn() -> i64 + Send + Sync>,
     ) -> Self {
-        Self { service, now }
+        Self {
+            service,
+            now,
+            refresh: None,
+        }
+    }
+
+    /// Offer a `watch_refresh` runner (the ADR-084 deployment seam).
+    pub fn with_refresh(
+        mut self,
+        refresh: impl Fn(i64) -> Result<MaintenanceOutcome> + Send + Sync + 'static,
+    ) -> Self {
+        self.refresh = Some(Box::new(refresh));
+        self
     }
 
     /// Whether this build can actually run `kind`.
@@ -75,8 +92,13 @@ impl Maintenance {
     /// Delegated to the domain: the algorithms live with the state they read, so
     /// the answer cannot drift from what `run` does. Availability is a fact about
     /// the wired service (its injected ports), not the kind in general (INV-06).
+    /// `watch_refresh` is the exception: its runner is offered by the deployment,
+    /// so the answer is a fact about this wiring.
     pub fn available(&self, kind: JobKind) -> bool {
-        self.service.maintenance_available(kind)
+        match kind {
+            JobKind::WatchRefresh => self.refresh.is_some(),
+            _ => self.service.maintenance_available(kind),
+        }
     }
 
     /// Run one job kind.
@@ -85,6 +107,14 @@ impl Maintenance {
     /// rather than gating what may happen next: a retry re-runs the same kind
     /// from the same canonical state and reaches the same answer.
     pub fn run(&self, kind: JobKind, _checkpoint: Option<&str>) -> Result<MaintenanceOutcome> {
+        if let JobKind::WatchRefresh = kind {
+            return match &self.refresh {
+                Some(refresh) => refresh((self.now)()),
+                None => Err(MemoryError::CapabilityUnavailable {
+                    capability: "no watch refresh runner is wired in this build".to_string(),
+                }),
+            };
+        }
         let report = self.service.run_maintenance(kind, (self.now)())?;
         Ok(MaintenanceOutcome {
             summary: report.summary,

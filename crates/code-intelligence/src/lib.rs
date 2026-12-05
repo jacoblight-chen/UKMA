@@ -12,10 +12,13 @@
 //!   parsers for (ADR-048 O-01).
 
 pub mod domain;
+pub mod frameworks;
 pub mod parsers;
+pub mod persistence;
 pub mod pro;
 pub mod search;
 pub mod service;
+pub mod synthesis;
 
 use serde::{Deserialize, Serialize};
 
@@ -117,6 +120,28 @@ pub enum CodeError {
         /// The reused key.
         key: String,
     },
+    /// A writer whose lease is no longer the scope's current lease was
+    /// fenced (a newer lease token was claimed); the save is rejected.
+    /// Reported as the registered `ETAG_MISMATCH` code (a stale writer is an
+    /// optimistic-concurrency mismatch: re-claim the lease, do not retry).
+    WriterFenced {
+        /// The fenced writer identity.
+        owner: String,
+    },
+    /// The store could not perform the requested operation (a write to the
+    /// backing storage failed). Reported as the registered
+    /// `STORAGE_UNAVAILABLE` code (retryable).
+    StorageUnavailable {
+        /// Safe reason.
+        reason: String,
+    },
+    /// A persisted revision failed a hard restore gate (schema version,
+    /// fingerprint, or scope/source-set mismatch). A hard failure, never a
+    /// silent in-memory fallback (ADR-092, S03).
+    GraphRestoreIncomplete {
+        /// Why the restore was incomplete.
+        reason: String,
+    },
 }
 
 impl CodeError {
@@ -140,6 +165,13 @@ impl CodeError {
             CodeError::SourceRevisionMismatch { .. } => "SOURCE_REVISION_MISMATCH",
             CodeError::ContextBudgetExceeded { .. } => "CONTEXT_BUDGET_EXCEEDED",
             CodeError::IdempotencyConflict { .. } => "IDEMPOTENCY_CONFLICT",
+            // No `WRITER_FENCED` code exists in the closed registry: a fenced
+            // writer is an optimistic-concurrency mismatch.
+            CodeError::WriterFenced { .. } => "ETAG_MISMATCH",
+            // `STORAGE_UNAVAILABLE` is a registered (retryable) code.
+            CodeError::StorageUnavailable { .. } => "STORAGE_UNAVAILABLE",
+            // `GRAPH_RESTORE_INCOMPLETE` is activated from reserved (ADR-092).
+            CodeError::GraphRestoreIncomplete { .. } => "GRAPH_RESTORE_INCOMPLETE",
         }
     }
 }
@@ -187,6 +219,15 @@ impl std::fmt::Display for CodeError {
                     f,
                     "idempotency key {key} was reused with different arguments"
                 )
+            }
+            CodeError::WriterFenced { owner } => {
+                write!(f, "writer {owner} is fenced: a newer lease was claimed")
+            }
+            CodeError::StorageUnavailable { reason } => {
+                write!(f, "storage unavailable: {reason}")
+            }
+            CodeError::GraphRestoreIncomplete { reason } => {
+                write!(f, "graph restore incomplete: {reason}")
             }
         }
     }

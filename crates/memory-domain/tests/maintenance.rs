@@ -91,9 +91,10 @@ fn availability_and_gaps_agree() {
             available += 1;
         }
     }
-    // The default service wires no ports, so the two port-gated kinds are
+    // The default service wires no ports, so the two port-gated kinds and the
+    // watch-refresh kind (a loud refusal in the domain, ADR-084) are
     // unavailable; the other seven always run.
-    assert_eq!(available, 7, "seven of the nine kinds are implemented");
+    assert_eq!(available, 7, "seven of the ten kinds are implemented");
     assert_eq!(
         service.maintenance_gap(JobKind::Consolidation),
         Some("consolidation needs a ConsolidationPort; the domain never calls a model (ADR-065)")

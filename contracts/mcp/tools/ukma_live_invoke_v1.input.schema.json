@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.ukma.dev/v1/live.invoke.request.schema.json",
-  "title": "live.invoke Request (Phase 10 typed candidate)",
+  "title": "Live invoke request",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -26,26 +26,25 @@
   },
   "$defs": {
     "wire.LiveInvoke": {
-      "description": "Request for `live.invoke`.",
+      "description": "`live.invoke` request (ADR-081).",
       "properties": {
         "args_ref": {
-          "default": null,
-          "description": "Opaque args artifact ref.",
+          "description": "Artifact ref of the invocation arguments.",
           "type": [
             "string",
             "null"
           ]
         },
         "confirm": {
-          "description": "Confirmation flag (required for non-read-only tools).",
+          "description": "The confirmation flag a non-read-only tool requires.",
           "type": "boolean"
         },
         "node_id": {
-          "description": "Node id.",
+          "description": "Node to invoke on.",
           "type": "string"
         },
         "tool_name": {
-          "description": "Tool name.",
+          "description": "Tool to run.",
           "type": "string"
         }
       },

@@ -11,6 +11,7 @@
 //!   `CAPABILITY_UNAVAILABLE` ? never an empty document.
 
 pub mod domain;
+pub mod file_source;
 pub mod media;
 pub mod media_provider;
 pub mod parsers;
@@ -20,6 +21,7 @@ pub use domain::{
     ArchitectureDoc, DocSourceSummary, DocumentError, DocumentSource, GenerateArchitectureDoc,
     ListDocSources, MediaFormat, ParsedDocument, RequirementCandidate, Result,
 };
+pub use file_source::FileDocumentSourcePort;
 pub use media::{
     derived_artifact_ref, DerivedArtifactPort, InMemoryDerivedArtifacts, MediaCapability,
     MediaDerivation, MediaProvider, MediaSpec, DEFAULT_MAX_COST_UNITS, MAX_MEDIA_BYTES,

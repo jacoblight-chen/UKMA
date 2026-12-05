@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.ukma.dev/v1/live.mounts.request.schema.json",
-  "title": "live.mounts Request (Phase 10 typed candidate)",
+  "title": "Live mounts request",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -26,11 +26,11 @@
   },
   "$defs": {
     "wire.LiveMounts": {
-      "description": "Request for `live.mounts`.",
+      "description": "`live.mounts` request (ADR-081).",
       "properties": {
         "node_id": {
           "default": null,
-          "description": "Optional node id filter (empty lists all).",
+          "description": "Optional node id filter.",
           "type": [
             "string",
             "null"

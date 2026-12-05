@@ -71,6 +71,20 @@ impl MediaProvider for CompositeMediaProvider {
         capabilities
     }
 
+    fn capability_report(&self) -> Vec<String> {
+        // Aggregate the sub-providers' reports in provider order, so a
+        // versioned engine is not flattened to its bare capability.
+        let mut report: Vec<String> = Vec::new();
+        for provider in &self.providers {
+            for entry in provider.capability_report() {
+                if !report.contains(&entry) {
+                    report.push(entry);
+                }
+            }
+        }
+        report
+    }
+
     fn describe(&self, spec: &MediaSpec<'_>, bytes: &[u8]) -> Result<MediaDerivation> {
         if bytes.len() as u64 > MAX_MEDIA_BYTES {
             return Err(DocumentError::SourceTooLarge {
@@ -150,6 +164,32 @@ impl TesseractOcr {
 impl MediaProvider for TesseractOcr {
     fn capabilities(&self) -> Vec<MediaCapability> {
         vec![MediaCapability::Ocr]
+    }
+
+    /// The version is captured by probing the binary: `tesseract --version`
+    /// prints `tesseract v5.x.x` on its first line. A probe that fails
+    /// reports the bare capability — the engine is still present (it was
+    /// probed at construction), only its version is unknown.
+    fn capability_report(&self) -> Vec<String> {
+        let version = std::process::Command::new(&self.bin)
+            .arg("--version")
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .and_then(|output| {
+                let text = String::from_utf8_lossy(&output.stdout);
+                text.lines()
+                    .next()?
+                    .trim()
+                    .split_whitespace()
+                    .last()
+                    .map(|token| token.trim_start_matches('v').to_string())
+            })
+            .filter(|version| !version.is_empty());
+        match version {
+            Some(version) => vec![format!("ocr:tesseract-{version}")],
+            None => vec!["ocr:tesseract".to_string()],
+        }
     }
 
     fn describe(&self, spec: &MediaSpec<'_>, bytes: &[u8]) -> Result<MediaDerivation> {

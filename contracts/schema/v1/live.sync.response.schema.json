@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.ukma.dev/v1/live.sync.response.schema.json",
-  "title": "live.sync Response (Phase 10 typed candidate)",
+  "title": "Live sync response",
   "type": "object",
   "additionalProperties": false,
   "required": [

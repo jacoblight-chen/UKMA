@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.ukma.dev/v1/namespace.move.request.schema.json",
-  "title": "namespace.move Request (Phase 10 typed candidate)",
+  "title": "Namespace move request",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -26,11 +26,10 @@
   },
   "$defs": {
     "wire.NamespaceMove": {
-      "description": "Request for `namespace.move` (Phase 10 ADR-080).",
+      "description": "`namespace.move` request (ADR-080).",
       "properties": {
         "expected_etag": {
-          "default": null,
-          "description": "CAS precondition.",
+          "description": "CAS precondition: must match the source's etag when present.",
           "type": [
             "string",
             "null"
@@ -42,7 +41,7 @@
               "$ref": "#/$defs/wire.NamespaceRef"
             }
           ],
-          "description": "Source reference."
+          "description": "The resource to move."
         },
         "target": {
           "allOf": [
@@ -50,7 +49,7 @@
               "$ref": "#/$defs/wire.NamespaceRef"
             }
           ],
-          "description": "Target reference."
+          "description": "The new address."
         }
       },
       "required": [
@@ -60,18 +59,18 @@
       "type": "object"
     },
     "wire.NamespaceRef": {
-      "description": "A `ukma://<tenant>/<project>/<domain>/...` namespace resource reference.",
+      "description": "A `ukma://` resource address (ADR-080 §1).",
       "properties": {
         "domain": {
-          "description": "Domain segment (`memory`, `session`, `skill`, `rule`, `document`, `live`).",
+          "description": "Domain segment (`memory`, `session`, `skill`, `rule`, `document`, `live` — `code` is read-only).",
           "type": "string"
         },
         "entity_id": {
-          "description": "Entity id within the domain.",
+          "description": "Entity inside the domain.",
           "type": "string"
         },
         "path": {
-          "description": "Canonical `ukma://` path.",
+          "description": "Canonical path, e.g. `ukma://t/p/memory/entity-1`.",
           "type": "string"
         }
       },

@@ -521,7 +521,10 @@ mod tests {
         let err = store
             .save_revision(&scope, &first, &payload, None)
             .expect_err("fenced");
-        assert_eq!(err.code(), "WRITER_FENCED");
+        // A fenced writer is an optimistic-concurrency mismatch on the wire:
+        // the closed error registry has no `WRITER_FENCED` code, so the wire
+        // code is `ETAG_MISMATCH` (the `WriterFenced` variant carries the owner).
+        assert_eq!(err.code(), "ETAG_MISMATCH");
         let etag = store
             .save_revision(&scope, &second, &payload, None)
             .expect("save");

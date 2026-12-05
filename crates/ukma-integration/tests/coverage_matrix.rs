@@ -171,7 +171,7 @@ fn the_matrix_covers_the_whole_closed_error_and_operation_set() {
         for test in spec.tests {
             let family: String = test.split('-').next().unwrap_or_default().to_string();
             assert!(
-                ["CAPI", "MAPI", "DAPI", "TAPI", "SYS", "PRO"].contains(&family.as_str()),
+                ["CAPI", "MAPI", "DAPI", "TAPI", "SYS", "PRO", "G"].contains(&family.as_str()),
                 "{} names an unknown test family `{test}`",
                 spec.operation_id
             );

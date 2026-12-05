@@ -14,7 +14,10 @@
 //! - `script` / `style` are stripped, not parsed; their bytes are counted so a
 //!   JS-only page is detectable.
 
-use super::{block_id, content_hash, finish_document, Anchor, DocLink, DocumentParserPort, ParseLimits, ParseOutput};
+use super::{
+    block_id, content_hash, finish_document, Anchor, DocLink, DocumentParserPort, ParseLimits,
+    ParseOutput,
+};
 use crate::domain::{
     BlockKind, DocumentBlock, DocumentSource, MediaFormat, ParseDiagnostic, ParseStatus, Result,
     Severity, Span,
@@ -262,7 +265,14 @@ impl Builder {
         } else {
             ParseStatus::Complete
         };
-        let id = self.push_block(pending.kind, span.clone(), Some(text.clone()), pending.level, None, status);
+        let id = self.push_block(
+            pending.kind,
+            span.clone(),
+            Some(text.clone()),
+            pending.level,
+            None,
+            status,
+        );
         // A heading registers an anchor so a `#anchor` link resolves back to it.
         if pending.kind == BlockKind::Heading && !text.is_empty() {
             self.register_anchor(&text, &id);
@@ -325,7 +335,10 @@ impl DocumentParserPort for HtmlParser {
 
         // Count newlines up to `pos` (inclusive of the char at `pos`).
         let line_at = |html: &str, upto: usize| -> u32 {
-            1 + html[..upto.min(html.len())].bytes().filter(|b| *b == b'\n').count() as u32
+            1 + html[..upto.min(html.len())]
+                .bytes()
+                .filter(|b| *b == b'\n')
+                .count() as u32
         };
 
         while pos < bytes_len {
@@ -347,8 +360,14 @@ impl DocumentParserPort for HtmlParser {
                 let newlines = tag_text.bytes().filter(|b| *b == b'\n').count() as u32;
 
                 // Skip comments and DOCTYPE.
-                if tag_text.trim_start().to_ascii_uppercase().starts_with("<!--")
-                    || tag_text.trim_start().to_ascii_uppercase().starts_with("<!DOCTYPE")
+                if tag_text
+                    .trim_start()
+                    .to_ascii_uppercase()
+                    .starts_with("<!--")
+                    || tag_text
+                        .trim_start()
+                        .to_ascii_uppercase()
+                        .starts_with("<!DOCTYPE")
                 {
                     line += newlines;
                     pos = end;
@@ -370,7 +389,9 @@ impl DocumentParserPort for HtmlParser {
                         .unwrap_or(bytes_len);
                     let after_close = if skip_end < bytes_len {
                         let tail = &html[skip_end..];
-                        tail.find('>').map(|rel| skip_end + rel + 1).unwrap_or(skip_end)
+                        tail.find('>')
+                            .map(|rel| skip_end + rel + 1)
+                            .unwrap_or(skip_end)
                     } else {
                         skip_end
                     };
@@ -441,7 +462,12 @@ impl DocumentParserPort for HtmlParser {
                                     block_id,
                                     target: href.to_string(),
                                     kind,
-                                    span: Span::new(tag_line_start, tag_line_start, end as u64, end as u64),
+                                    span: Span::new(
+                                        tag_line_start,
+                                        tag_line_start,
+                                        end as u64,
+                                        end as u64,
+                                    ),
                                 });
                             }
                         }
@@ -450,17 +476,17 @@ impl DocumentParserPort for HtmlParser {
                         builder.flush_pending(line_at(&html, end), end);
                         if builder.include_images {
                             let src = attr(&attrs, "src").unwrap_or("").to_string();
-                            let span = Span::new(
-                                tag_line_start,
-                                tag_line_start,
-                                pos as u64,
-                                end as u64,
-                            );
+                            let span =
+                                Span::new(tag_line_start, tag_line_start, pos as u64, end as u64);
                             let diag_span = span.clone();
                             let id = builder.push_block(
                                 BlockKind::Image,
                                 span,
-                                Some(if src.is_empty() { "(image)".to_string() } else { src }),
+                                Some(if src.is_empty() {
+                                    "(image)".to_string()
+                                } else {
+                                    src
+                                }),
                                 None,
                                 None,
                                 ParseStatus::Unparsed,
@@ -468,7 +494,9 @@ impl DocumentParserPort for HtmlParser {
                             // OCR_NOT_IMPLEMENTED diagnostic (ADR-048 O-02).
                             builder.diagnostics.push(ParseDiagnostic {
                                 code: "OCR_NOT_IMPLEMENTED".to_string(),
-                                message: "image region left unparsed: OCR is not enabled (ADR-048 O-02)".to_string(),
+                                message:
+                                    "image region left unparsed: OCR is not enabled (ADR-048 O-02)"
+                                        .to_string(),
                                 span: Some(diag_span),
                                 severity: Severity::Warning,
                             });
@@ -499,7 +527,10 @@ impl DocumentParserPort for HtmlParser {
                 pos = end;
             } else {
                 // Text up to the next '<'.
-                let next = html[pos..].find('<').map(|rel| pos + rel).unwrap_or(bytes_len);
+                let next = html[pos..]
+                    .find('<')
+                    .map(|rel| pos + rel)
+                    .unwrap_or(bytes_len);
                 let raw = &html[pos..next];
                 let text = strip_tags_for_text(raw);
                 if !text.trim().is_empty() {
@@ -594,7 +625,13 @@ fn flush_cell(builder: &mut Builder, line: u32, byte_end: usize) {
 }
 
 /// Top-level text flush (a paragraph).
-fn flush_text(builder: &mut Builder, line_start: u32, byte_start: usize, byte_end: usize, text: &str) {
+fn flush_text(
+    builder: &mut Builder,
+    line_start: u32,
+    byte_start: usize,
+    byte_end: usize,
+    text: &str,
+) {
     builder.pending = Some(Pending {
         kind: BlockKind::Paragraph,
         level: None,

@@ -54,16 +54,13 @@ fn peer_access_allowed(
     // A non-owner needs an active (non-revoked) peer grant for this path in
     // the calling tenant; a write additionally requires `read_write`.
     let tenant = ctx.scope.tenant_id.as_str();
-    state
-        .peer_grants
-        .values()
-        .any(|grant| {
-            grant.tenant_id == tenant
-                && grant.path == path
-                && grant.grantee_agent_id == requesting.unwrap_or("")
-                && grant.revoked_at.is_none()
-                && (!write || grant.permission == crate::domain::PeerPermission::ReadWrite)
-        })
+    state.peer_grants.values().any(|grant| {
+        grant.tenant_id == tenant
+            && grant.path == path
+            && grant.grantee_agent_id == requesting.unwrap_or("")
+            && grant.revoked_at.is_none()
+            && (!write || grant.permission == crate::domain::PeerPermission::ReadWrite)
+    })
 }
 
 /// Validate a namespace reference (ADR-080 §1): the `code` domain is read-only;
@@ -179,7 +176,13 @@ impl MemoryService {
         // `read_write` grant (a `read` grant, or no grant, is refused). A
         // create (no existing resource) makes the writing agent the owner.
         if let Some(existing) = state.namespaces.get(&key) {
-            if !peer_access_allowed(&state, ctx, &request.resource.path, &existing.owner_agent_id, true) {
+            if !peer_access_allowed(
+                &state,
+                ctx,
+                &request.resource.path,
+                &existing.owner_agent_id,
+                true,
+            ) {
                 return Err(MemoryError::Forbidden {
                     required_scope: format!(
                         "peers:write on {} (owned by {})",

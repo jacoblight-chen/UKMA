@@ -299,12 +299,21 @@ fn default_memory() -> Arc<MemoryService> {
 
 impl Services {
     /// Default in-memory wiring (development profile, no persistence).
+    /// The code domain carries an in-process shared graph
+    /// ([`InMemoryCodeGraphStore`]): `code.graph_status` answers, and
+    /// re-analysis restores from the store. Persistence across processes
+    /// is out of scope for the development profile.
     pub fn in_memory() -> Self {
         Self {
-            code: Arc::new(CodeIntelligenceService::new(
-                Arc::new(UnifiedParser::new()),
-                Arc::new(InMemorySources::new()),
-            )),
+            code: Arc::new(
+                CodeIntelligenceService::new(
+                    Arc::new(UnifiedParser::new()),
+                    Arc::new(InMemorySources::new()),
+                )
+                .with_graph_store(Arc::new(
+                    code_intelligence::persistence::InMemoryCodeGraphStore::new(),
+                )),
+            ),
             document: Arc::new(DocumentService::new(
                 Arc::new(DocumentParsers::new()),
                 Arc::new(InMemoryDocuments::new()),
@@ -323,6 +332,23 @@ impl Services {
     pub fn with_document(mut self, document: Arc<DocumentService>) -> Self {
         self.document = document;
         self
+    }
+
+    /// The document domain reads `document.ingest` from the local file
+    /// system instead of an in-memory store (the development profile
+    /// where callers pass `file://` artifact refs).
+    pub fn with_file_documents(self) -> Self {
+        let mut this = self;
+        this.document = Arc::new(
+            DocumentService::new(
+                Arc::new(DocumentParsers::new()),
+                Arc::new(document_intelligence::FileDocumentSourcePort::new()),
+            )
+            .with_architecture_port(Arc::new(ArchitectureFactsAdapter {
+                code: Arc::clone(&this.code),
+            })),
+        );
+        this
     }
 
     /// Attach a concrete media provider when the deployment configured one
@@ -744,10 +770,10 @@ fn register_code(
         AiContextQuery, AnalyzeRepository, CancelJob, CircularDepsQuery, CodeRevisionDiff,
         ComplexityQuery, CuratedContextQuery, DeadImportsQuery, EditContextQuery, EntryPointsQuery,
         ErrorSearchQuery, ExportGraphQuery, FindImplementorsQuery, FindImportersQuery,
-        GetDetailedSymbolQuery, GetJob, GetSymbol, HotPathsQuery, ImpactQuery, IndexDirectory,
-        IndexFiles, InvalidateCodeRevision, ModuleSummaryQuery, PatternSearchQuery, PrContextQuery,
-        ReferenceQuery, RelatedTestsQuery, SignatureQuery, SymbolQuery, TraversalQuery,
-        TraverseQuery,
+        GetDetailedSymbolQuery, GetJob, GetSymbol, GraphStatusQuery, HotPathsQuery, ImpactQuery,
+        IndexDirectory, IndexFiles, InvalidateCodeRevision, ListRoutesQuery, ModuleSummaryQuery,
+        PatternSearchQuery, PrContextQuery, ReferenceQuery, RelatedTestsQuery, SignatureQuery,
+        SymbolQuery, TraversalQuery, TraverseQuery,
     };
 
     {
@@ -986,6 +1012,21 @@ fn register_code(
         find_importers,
         FindImportersQuery
     );
+    // S11 / S03 (ADR-078 / ADR-092).
+    bind!(
+        gateway,
+        "code.list_routes",
+        service,
+        list_routes,
+        ListRoutesQuery
+    );
+    bind!(
+        gateway,
+        "code.graph_status",
+        service,
+        graph_status,
+        GraphStatusQuery
+    );
     Ok(())
 }
 
@@ -997,10 +1038,12 @@ fn register_document(
     jobs: &JobIndex,
 ) -> Result<(), String> {
     use document_intelligence::domain::{
-        CancelJob, DescribeMedia, DocumentIngest, DocumentRevisionDiff, ExtractRelations,
-        ExtractRequirements, GenerateArchitectureDoc, GetDocument, GetJob, GetSourceSpan,
-        InvalidateDocumentRevision, ListDocSources, ListRequirements, ParsePreview,
-        RemoveDocSource, ReviewRequirement, SearchDocument, VerifyConsistency,
+        CancelJob, DescribeMedia, DocumentIngest, DocumentRevisionDiff, DocumentUnwatch,
+        DocumentUnwatchReceipt, DocumentWatch, DocumentWatchList, DocumentWatchListResult,
+        DocumentWatchView, ExtractRelations, ExtractRequirements, GenerateArchitectureDoc,
+        GetDocument, GetJob, GetSourceSpan, InvalidateDocumentRevision, ListDocSources,
+        ListRequirements, ParsePreview, RemoveDocSource, ReviewRequirement, SearchDocument,
+        VerifyConsistency,
     };
 
     {
@@ -1134,6 +1177,66 @@ fn register_document(
         describe_media,
         DescribeMedia
     );
+    // ADR-084 (S11): the watch surface. The service methods take scalars,
+    // so these are bound by hand (the `bind!` macro fits `&Request` only).
+    {
+        let service = Arc::clone(service);
+        gateway.register(
+            "document.watch",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                typed(ctx, input, |request_context, request: DocumentWatch| {
+                    service
+                        .register_watch(
+                            request_context,
+                            &request.url,
+                            &request.source_ref,
+                            request.schedule_seconds,
+                        )
+                        .map_err(from_domain)
+                })
+            }),
+        )?;
+    }
+    {
+        let service = Arc::clone(service);
+        gateway.register(
+            "document.unwatch",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                typed(ctx, input, |request_context, request: DocumentUnwatch| {
+                    let deleted = service
+                        .unwatch(request_context, &request.watch_id)
+                        .map_err(from_domain)?;
+                    Ok(DocumentUnwatchReceipt { deleted })
+                })
+            }),
+        )?;
+    }
+    {
+        let service = Arc::clone(service);
+        gateway.register(
+            "document.watch_list",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                typed(
+                    ctx,
+                    input,
+                    |request_context, _request: DocumentWatchList| {
+                        let watches = service.list_watches(request_context).map_err(from_domain)?;
+                        let items = watches
+                            .into_iter()
+                            .map(|w| DocumentWatchView {
+                                watch_id: w.watch_id,
+                                url: w.url,
+                                source_ref: w.source_ref,
+                                schedule_seconds: w.schedule_seconds,
+                                stale: w.stale,
+                            })
+                            .collect();
+                        Ok(DocumentWatchListResult { items })
+                    },
+                )
+            }),
+        )?;
+    }
     Ok(())
 }
 
@@ -1149,11 +1252,13 @@ fn register_memory(
         CompileContext, CompileRule, Consolidate, DeleteSession, EvaluateEviction,
         ExtractionDiffRequest, FindConflicts, FoldMemory, ForgetMemory, GetMemoryBudget,
         GetMemoryJob, GetMemoryStats, GetSession, ListMemoryQuery, ListSessions, ListSkills,
-        ListWorkingBlocks, MemoryContextQuery, OpenAgentScope, PageIn, PageOut, PrivacyActivate,
-        PrivacyGet, PrivacyScan, PrivacyUpsert, ProposeFact, PutWorkingBlock,
-        RecordProcedureOutcome, RefreshSummary, RegisterProcedure, RegisterSkill,
-        RemoveWorkingBlock, RetrieveMemory, ReviewExtraction, ReviewProcedure, SearchMemory,
-        StoreEpisode, StoreExtraction, UpdateMemory, VerifyFact,
+        ListWorkingBlocks, LiveFind, LiveInvoke, LiveList, LiveMount, LiveMounts, LiveRegister,
+        LiveStatus, LiveSync, LiveUnmount, LiveUnregister, MemoryContextQuery, NamespaceMove,
+        NamespaceRemove, NamespaceWrite, OpenAgentScope, PageIn, PageOut, PeerList, PeerRevoke,
+        PeerShare, PeerStatus, PrivacyActivate, PrivacyGet, PrivacyScan, PrivacyUpsert,
+        ProposeFact, PutWorkingBlock, RecordProcedureOutcome, RefreshSummary, RegisterProcedure,
+        RegisterSkill, RemoveWorkingBlock, RetrieveMemory, ReviewExtraction, ReviewProcedure,
+        SearchMemory, StoreEpisode, StoreExtraction, UpdateMemory, VerifyFact,
     };
 
     bind!(
@@ -1502,6 +1607,54 @@ fn register_memory(
         memory_stats,
         GetMemoryStats
     );
+    // ADR-083 / ADR-085 / ADR-086 (S12): namespaces, live context, peers.
+    bind!(
+        gateway,
+        "namespace.write",
+        service,
+        namespace_write,
+        NamespaceWrite
+    );
+    bind!(
+        gateway,
+        "namespace.move",
+        service,
+        namespace_move,
+        NamespaceMove
+    );
+    bind!(
+        gateway,
+        "namespace.remove",
+        service,
+        namespace_remove,
+        NamespaceRemove
+    );
+    bind!(
+        gateway,
+        "live.register",
+        service,
+        live_register,
+        LiveRegister
+    );
+    bind!(
+        gateway,
+        "live.unregister",
+        service,
+        live_unregister,
+        LiveUnregister
+    );
+    bind!(gateway, "live.list", service, live_list, LiveList);
+    bind!(gateway, "live.status", service, live_status, LiveStatus);
+    bind!(gateway, "live.sync", service, live_sync, LiveSync);
+    bind!(gateway, "live.find", service, live_find, LiveFind);
+    bind!(gateway, "live.invoke", service, live_invoke, LiveInvoke);
+    bind!(gateway, "live.mount", service, live_mount, LiveMount);
+    bind!(gateway, "live.unmount", service, live_unmount, LiveUnmount);
+    bind!(gateway, "live.mounts", service, live_mounts, LiveMounts);
+    bind!(gateway, "peers.share", service, peer_share, PeerShare);
+    bind!(gateway, "peers.list", service, peer_list, PeerList);
+    bind!(gateway, "peers.revoke", service, peer_revoke, PeerRevoke);
+    bind!(gateway, "peers.status", service, peer_status, PeerStatus);
     Ok(())
 }
 
@@ -1739,16 +1892,28 @@ fn register_system(
             let tools = manifest::tools();
             let domain_tools = tools.iter().filter(|tool| !tool.system).count();
             let system_tools = tools.iter().filter(|tool| tool.system).count();
+            // Projected from the registry: every non-system domain appears,
+            // in stable order, with its registered operation count.
+            let mut domain_names: Vec<&str> = tools.iter().map(|tool| tool.domain).collect();
+            domain_names.sort();
+            domain_names.dedup();
+            let domains = domain_names
+                .into_iter()
+                .filter(|domain| *domain != "system")
+                .map(|domain| {
+                    (
+                        domain.to_string(),
+                        serde_json::json!(tools
+                            .iter()
+                            .filter(|tool| tool.domain == domain)
+                            .count()),
+                    )
+                })
+                .collect::<serde_json::Map<String, serde_json::Value>>();
             Ok(GatewayOutcome::data(serde_json::json!({
                 "spec_version": "1.3.0",
                 "api_major": 1,
-                "domains": {
-                    "code": tools.iter().filter(|tool| tool.domain == "code").count(),
-                    "document": tools.iter().filter(|tool| tool.domain == "document").count(),
-                    "memory": tools.iter().filter(|tool| tool.domain == "memory").count(),
-                    "traceability": tools.iter().filter(|tool| tool.domain == "traceability").count(),
-                    "pro": tools.iter().filter(|tool| tool.domain == "pro").count(),
-                },
+                "domains": domains,
                 "domain_operations": domain_tools,
                 "system_operations": system_tools,
                 "schemas": "preliminary (JSON Schemas are not claimed closed)",

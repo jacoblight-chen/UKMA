@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.ukma.dev/v1/document.watch.response.schema.json",
-  "title": "document.watch Response (Phase 10 typed candidate)",
+  "title": "Register watch response",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -31,7 +31,7 @@
       ]
     },
     "data": {
-      "$ref": "wire.schema.json#/$defs/DocumentWatchView"
+      "$ref": "wire.schema.json#/$defs/WatchView"
     },
     "error": {
       "$ref": "shared.schema.json#/$defs/ErrorDetail"

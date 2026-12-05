@@ -2978,6 +2978,32 @@
       ],
       "type": "object"
     },
+    "DocumentUnwatch": {
+      "description": "`document.unwatch` (ADR-084, S11): remove a watch.",
+      "properties": {
+        "watch_id": {
+          "description": "Watch id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "watch_id"
+      ],
+      "type": "object"
+    },
+    "DocumentUnwatchReceipt": {
+      "description": "Receipt for `document.unwatch`.",
+      "properties": {
+        "deleted": {
+          "description": "True when this call removed the watch.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "deleted"
+      ],
+      "type": "object"
+    },
     "DocumentView": {
       "description": "Result of `document.get_document`.",
       "properties": {
@@ -3027,6 +3053,86 @@
         "document_id",
         "etag",
         "source"
+      ],
+      "type": "object"
+    },
+    "DocumentWatch": {
+      "description": "`document.watch` (ADR-084, S11): register a watch on a remote resource.",
+      "properties": {
+        "schedule_seconds": {
+          "description": "Seconds between refreshes (floor: 300).",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "source_ref": {
+          "description": "The artifact ref the refresh re-ingests from.",
+          "type": "string"
+        },
+        "url": {
+          "description": "The remote resource url.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schedule_seconds",
+        "source_ref",
+        "url"
+      ],
+      "type": "object"
+    },
+    "DocumentWatchList": {
+      "description": "`document.watch_list` (ADR-084, S11).",
+      "type": "object"
+    },
+    "DocumentWatchListResult": {
+      "description": "The `document.watch_list` result: the caller's watches, in registration order.",
+      "properties": {
+        "items": {
+          "description": "The caller's watches.",
+          "items": {
+            "$ref": "#/$defs/DocumentWatchView"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "DocumentWatchView": {
+      "description": "One registered watch, as a caller sees it.",
+      "properties": {
+        "schedule_seconds": {
+          "description": "Seconds between refreshes.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "source_ref": {
+          "description": "The artifact ref the refresh re-ingests from.",
+          "type": "string"
+        },
+        "stale": {
+          "description": "Whether the last refresh failed.",
+          "type": "boolean"
+        },
+        "url": {
+          "description": "The url being watched.",
+          "type": "string"
+        },
+        "watch_id": {
+          "description": "The watch id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schedule_seconds",
+        "source_ref",
+        "stale",
+        "url",
+        "watch_id"
       ],
       "type": "object"
     },
@@ -4514,6 +4620,89 @@
       ],
       "type": "object"
     },
+    "GraphStatusQuery": {
+      "description": "`code.graph_status` (CAPI-35, S03, ADR-092).",
+      "properties": {
+        "repository_id": {
+          "default": null,
+          "description": "Restrict the counts to one repository.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "GraphStatusView": {
+      "description": "The shared graph's state (CAPI-35, S03, ADR-092).",
+      "properties": {
+        "backend": {
+          "description": "The backing store (`memory`, `sqlite`, `postgres`).",
+          "type": "string"
+        },
+        "in_memory_revisions": {
+          "description": "Revisions currently served in memory.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "outbox_pending": {
+          "description": "Outbox entries awaiting an ack.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "pending_restore": {
+          "description": "`persisted_revisions - in_memory_revisions`, floored at zero (a saturated approximation, not an exact pending count).",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "persisted_revisions": {
+          "description": "Revisions in the store.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "repository_id": {
+          "description": "The queried repository (when a filter was given).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "restored_edges": {
+          "description": "Edges restored.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "restored_nodes": {
+          "description": "Nodes restored.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "restored_revisions": {
+          "description": "Restores served since this process started.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "backend",
+        "in_memory_revisions",
+        "outbox_pending",
+        "pending_restore",
+        "persisted_revisions",
+        "restored_edges",
+        "restored_nodes",
+        "restored_revisions"
+      ],
+      "type": "object"
+    },
     "HistoricalValidity": {
       "description": "Historical truth of a link at its asserted revision (§40.3).",
       "oneOf": [
@@ -5136,6 +5325,47 @@
       ],
       "type": "object"
     },
+    "ListRoutesQuery": {
+      "description": "Request: list the framework route bindings of one revision (`CAPI-34`).",
+      "properties": {
+        "framework": {
+          "description": "Only bindings of this framework id.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "page": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/CodePageRequest"
+            }
+          ],
+          "description": "Paging."
+        },
+        "repository_id": {
+          "description": "Repository identity.",
+          "type": "string"
+        },
+        "revision": {
+          "description": "The revision to read (content-addressed).",
+          "type": "string"
+        },
+        "url_prefix": {
+          "description": "Only bindings whose `url_pattern` starts with this prefix.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "page",
+        "repository_id",
+        "revision"
+      ],
+      "type": "object"
+    },
     "ListSessions": {
       "description": "`memory.session_list` request (MAPI-31).",
       "properties": {
@@ -5202,6 +5432,407 @@
         "agent_id",
         "page",
         "session_id"
+      ],
+      "type": "object"
+    },
+    "LiveFind": {
+      "description": "`live.find` request (ADR-081).",
+      "properties": {
+        "limit": {
+          "description": "Maximum matches, `1..=200`.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "query": {
+          "description": "Query terms.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "limit",
+        "query"
+      ],
+      "type": "object"
+    },
+    "LiveInvoke": {
+      "description": "`live.invoke` request (ADR-081).",
+      "properties": {
+        "args_ref": {
+          "description": "Artifact ref of the invocation arguments.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "confirm": {
+          "description": "The confirmation flag a non-read-only tool requires.",
+          "type": "boolean"
+        },
+        "node_id": {
+          "description": "Node to invoke on.",
+          "type": "string"
+        },
+        "tool_name": {
+          "description": "Tool to run.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "confirm",
+        "node_id",
+        "tool_name"
+      ],
+      "type": "object"
+    },
+    "LiveInvokeResult": {
+      "description": "`live.invoke` response (ADR-081).",
+      "properties": {
+        "node_id": {
+          "description": "The invoked node.",
+          "type": "string"
+        },
+        "ok": {
+          "description": "Whether the invocation was served.",
+          "type": "boolean"
+        },
+        "result_ref": {
+          "description": "Artifact ref of the result.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tool_name": {
+          "description": "The invoked tool.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node_id",
+        "ok",
+        "tool_name"
+      ],
+      "type": "object"
+    },
+    "LiveList": {
+      "description": "`live.list` request (ADR-081).",
+      "properties": {
+        "node_id": {
+          "default": null,
+          "description": "Optional node id filter.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "LiveMount": {
+      "description": "`live.mount` request (ADR-081).",
+      "properties": {
+        "node_id": {
+          "description": "Node the tool lives on.",
+          "type": "string"
+        },
+        "read_only": {
+          "description": "Whether the mount executes transparently.",
+          "type": "boolean"
+        },
+        "target": {
+          "description": "The `live/...` target.",
+          "type": "string"
+        },
+        "tool_name": {
+          "description": "Tool to pin.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node_id",
+        "read_only",
+        "target",
+        "tool_name"
+      ],
+      "type": "object"
+    },
+    "LiveMountView": {
+      "description": "A mounted live tool (ADR-081).",
+      "properties": {
+        "mount_id": {
+          "description": "Mount id.",
+          "type": "string"
+        },
+        "node_id": {
+          "description": "The node the tool lives on.",
+          "type": "string"
+        },
+        "read_only": {
+          "description": "Whether the mount executes transparently.",
+          "type": "boolean"
+        },
+        "target": {
+          "description": "The `live/...` target.",
+          "type": "string"
+        },
+        "tool_name": {
+          "description": "The pinned tool.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mount_id",
+        "node_id",
+        "read_only",
+        "target",
+        "tool_name"
+      ],
+      "type": "object"
+    },
+    "LiveMounts": {
+      "description": "`live.mounts` request (ADR-081).",
+      "properties": {
+        "node_id": {
+          "default": null,
+          "description": "Optional node id filter.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "LiveNodeStatus": {
+      "description": "`live.status` response (ADR-081).",
+      "properties": {
+        "node_id": {
+          "description": "The probed node.",
+          "type": "string"
+        },
+        "reachable": {
+          "description": "Whether the server answered.",
+          "type": "boolean"
+        },
+        "tool_count": {
+          "description": "Tools in the node's catalog.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "node_id",
+        "reachable",
+        "tool_count"
+      ],
+      "type": "object"
+    },
+    "LiveNodeView": {
+      "description": "A registered live context node.",
+      "properties": {
+        "endpoint": {
+          "description": "The external server's endpoint.",
+          "type": "string"
+        },
+        "node_id": {
+          "description": "Node id.",
+          "type": "string"
+        },
+        "status": {
+          "description": "Last probe state: `reachable` / `unreachable`.",
+          "type": "string"
+        },
+        "tool_count": {
+          "description": "Tools in the discovered catalog.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "transport": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/LiveTransport"
+            }
+          ],
+          "description": "Transport to the server."
+        }
+      },
+      "required": [
+        "endpoint",
+        "node_id",
+        "status",
+        "tool_count",
+        "transport"
+      ],
+      "type": "object"
+    },
+    "LiveRegister": {
+      "description": "`live.register` request (ADR-081).",
+      "properties": {
+        "args": {
+          "description": "Arguments for a stdio server.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "endpoint": {
+          "description": "The external server's endpoint.",
+          "type": "string"
+        },
+        "node_id": {
+          "description": "Node id.",
+          "type": "string"
+        },
+        "transport": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/LiveTransport"
+            }
+          ],
+          "description": "Transport to the server."
+        }
+      },
+      "required": [
+        "args",
+        "endpoint",
+        "node_id",
+        "transport"
+      ],
+      "type": "object"
+    },
+    "LiveStatus": {
+      "description": "`live.status` request (ADR-081).",
+      "properties": {
+        "node_id": {
+          "description": "Node to probe.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node_id"
+      ],
+      "type": "object"
+    },
+    "LiveSync": {
+      "description": "`live.sync` request (ADR-081).",
+      "properties": {
+        "node_id": {
+          "description": "Node whose catalog to re-sync.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node_id"
+      ],
+      "type": "object"
+    },
+    "LiveSyncResult": {
+      "description": "`live.sync` response (ADR-081).",
+      "properties": {
+        "affected_mounts": {
+          "description": "Mounts whose pinned tool changed.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "node_id": {
+          "description": "The re-synced node.",
+          "type": "string"
+        },
+        "tool_count": {
+          "description": "Tools in the fresh catalog.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "affected_mounts",
+        "node_id",
+        "tool_count"
+      ],
+      "type": "object"
+    },
+    "LiveToolMatch": {
+      "description": "One `live.find` match (ADR-081).",
+      "properties": {
+        "description": {
+          "description": "Tool description.",
+          "type": "string"
+        },
+        "node_id": {
+          "description": "The node the tool lives on.",
+          "type": "string"
+        },
+        "read_only": {
+          "description": "Whether the tool executes without confirmation.",
+          "type": "boolean"
+        },
+        "score": {
+          "description": "The scorer's score.",
+          "format": "double",
+          "type": "number"
+        },
+        "tool_name": {
+          "description": "Tool name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "description",
+        "node_id",
+        "read_only",
+        "score",
+        "tool_name"
+      ],
+      "type": "object"
+    },
+    "LiveTransport": {
+      "description": "Transport to an external live MCP server (ADR-081).",
+      "oneOf": [
+        {
+          "description": "Standard input/output.",
+          "enum": [
+            "stdio"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "HTTP.",
+          "enum": [
+            "http"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "LiveUnmount": {
+      "description": "`live.unmount` request (ADR-081).",
+      "properties": {
+        "mount_id": {
+          "description": "Mount to remove.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mount_id"
+      ],
+      "type": "object"
+    },
+    "LiveUnregister": {
+      "description": "`live.unregister` request (ADR-081).",
+      "properties": {
+        "node_id": {
+          "description": "Node to remove.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node_id"
       ],
       "type": "object"
     },
@@ -6186,6 +6817,183 @@
       ],
       "type": "object"
     },
+    "NamespaceMove": {
+      "description": "`namespace.move` request (ADR-080).",
+      "properties": {
+        "expected_etag": {
+          "description": "CAS precondition: must match the source's etag when present.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/NamespaceRef"
+            }
+          ],
+          "description": "The resource to move."
+        },
+        "target": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/NamespaceRef"
+            }
+          ],
+          "description": "The new address."
+        }
+      },
+      "required": [
+        "source",
+        "target"
+      ],
+      "type": "object"
+    },
+    "NamespaceMoveReceipt": {
+      "description": "`namespace.move` response.",
+      "properties": {
+        "etag": {
+          "description": "The new etag.",
+          "type": "string"
+        },
+        "revision": {
+          "description": "The new revision.",
+          "type": "string"
+        },
+        "source": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/NamespaceRef"
+            }
+          ],
+          "description": "The resource moved."
+        },
+        "target": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/NamespaceRef"
+            }
+          ],
+          "description": "The new address."
+        }
+      },
+      "required": [
+        "etag",
+        "revision",
+        "source",
+        "target"
+      ],
+      "type": "object"
+    },
+    "NamespaceRef": {
+      "description": "A `ukma://` resource address (ADR-080 §1).",
+      "properties": {
+        "domain": {
+          "description": "Domain segment (`memory`, `session`, `skill`, `rule`, `document`, `live` — `code` is read-only).",
+          "type": "string"
+        },
+        "entity_id": {
+          "description": "Entity inside the domain.",
+          "type": "string"
+        },
+        "path": {
+          "description": "Canonical path, e.g. `ukma://t/p/memory/entity-1`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "domain",
+        "entity_id",
+        "path"
+      ],
+      "type": "object"
+    },
+    "NamespaceRemove": {
+      "description": "`namespace.remove` request (ADR-080).",
+      "properties": {
+        "expected_etag": {
+          "description": "CAS precondition: must match the resource's etag when present.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resource": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/NamespaceRef"
+            }
+          ],
+          "description": "The resource to remove."
+        }
+      },
+      "required": [
+        "resource"
+      ],
+      "type": "object"
+    },
+    "NamespaceWrite": {
+      "description": "`namespace.write` request (ADR-080).",
+      "properties": {
+        "content_ref": {
+          "description": "Artifact ref of the new content.",
+          "type": "string"
+        },
+        "expected_etag": {
+          "description": "CAS precondition: must match the current etag when present.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resource": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/NamespaceRef"
+            }
+          ],
+          "description": "Resource to write."
+        }
+      },
+      "required": [
+        "content_ref",
+        "resource"
+      ],
+      "type": "object"
+    },
+    "NamespaceWriteReceipt": {
+      "description": "`namespace.write` response.",
+      "properties": {
+        "etag": {
+          "description": "The new etag.",
+          "type": "string"
+        },
+        "idempotent_replay": {
+          "description": "Whether this is an idempotent replay of an earlier write.",
+          "type": "boolean"
+        },
+        "resource": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/NamespaceRef"
+            }
+          ],
+          "description": "The resource written."
+        },
+        "revision": {
+          "description": "The new revision.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "etag",
+        "idempotent_replay",
+        "resource",
+        "revision"
+      ],
+      "type": "object"
+    },
     "NormativeStrength": {
       "description": "How strongly a statement is expressed (`§33.1 normative_strength`).",
       "oneOf": [
@@ -6582,6 +7390,75 @@
       ],
       "type": "object"
     },
+    "Page_for_LiveMountView": {
+      "description": "One page of results.",
+      "properties": {
+        "items": {
+          "description": "Items.",
+          "items": {
+            "$ref": "#/$defs/LiveMountView"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "description": "Cursor for the next page.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "Page_for_LiveNodeView": {
+      "description": "One page of results.",
+      "properties": {
+        "items": {
+          "description": "Items.",
+          "items": {
+            "$ref": "#/$defs/LiveNodeView"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "description": "Cursor for the next page.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "Page_for_LiveToolMatch": {
+      "description": "One page of results.",
+      "properties": {
+        "items": {
+          "description": "Items.",
+          "items": {
+            "$ref": "#/$defs/LiveToolMatch"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "description": "Cursor for the next page.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
     "Page_for_MemoryView": {
       "description": "One page of results.",
       "properties": {
@@ -6709,6 +7586,29 @@
         },
         "next_cursor": {
           "description": "Cursor for the next page.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "Page_for_RouteBinding": {
+      "description": "One page of results.",
+      "properties": {
+        "items": {
+          "description": "Items in this page.",
+          "items": {
+            "$ref": "#/$defs/RouteBinding"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "description": "Cursor for the next page, when more items exist.",
           "type": [
             "string",
             "null"
@@ -7143,6 +8043,260 @@
         "repository_id",
         "revision",
         "scope"
+      ],
+      "type": "object"
+    },
+    "PeerGrant": {
+      "description": "A peer grant: an ACL entry on a `ukma://` path (ADR-097).",
+      "properties": {
+        "created_at": {
+          "description": "When the grant was created (RFC3339).",
+          "type": "string"
+        },
+        "grant_id": {
+          "description": "Deterministic grant id.",
+          "type": "string"
+        },
+        "grantee_agent_id": {
+          "description": "The agent the grant is for.",
+          "type": "string"
+        },
+        "owner_agent_id": {
+          "description": "The agent that owns the resource.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The shared path.",
+          "type": "string"
+        },
+        "permission": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/PeerPermission"
+            }
+          ],
+          "description": "The permission."
+        },
+        "project_id": {
+          "description": "Owning project.",
+          "type": "string"
+        },
+        "revoked_at": {
+          "description": "When the grant was revoked; `None` while active.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tenant_id": {
+          "description": "Owning tenant.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "created_at",
+        "grant_id",
+        "grantee_agent_id",
+        "owner_agent_id",
+        "path",
+        "permission",
+        "project_id",
+        "tenant_id"
+      ],
+      "type": "object"
+    },
+    "PeerGrantList": {
+      "description": "`peers.list` response (ADR-097).",
+      "properties": {
+        "grants": {
+          "description": "The caller's grants, sorted by `grant_id`.",
+          "items": {
+            "$ref": "#/$defs/PeerGrant"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "grants"
+      ],
+      "type": "object"
+    },
+    "PeerGrantState": {
+      "description": "A grant's lifecycle state (ADR-097).",
+      "oneOf": [
+        {
+          "description": "In force.",
+          "enum": [
+            "active"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Revoked.",
+          "enum": [
+            "revoked"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "PeerList": {
+      "description": "`peers.list` request (ADR-097).",
+      "properties": {
+        "agent_id": {
+          "default": null,
+          "description": "The agent to list grants for; defaults to the calling agent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "PeerPermission": {
+      "description": "A peer grant's permission (ADR-097).",
+      "oneOf": [
+        {
+          "description": "Read access to the shared path.",
+          "enum": [
+            "read"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Read and write access.",
+          "enum": [
+            "read_write"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "PeerRevoke": {
+      "description": "`peers.revoke` request (ADR-097).",
+      "properties": {
+        "grant_id": {
+          "description": "Grant to revoke.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "grant_id"
+      ],
+      "type": "object"
+    },
+    "PeerRevokeReceipt": {
+      "description": "`peers.revoke` response (ADR-097).",
+      "properties": {
+        "grant": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/PeerGrant"
+            }
+          ],
+          "description": "The revoked grant."
+        },
+        "idempotent_replay": {
+          "description": "Whether this is an idempotent no-op (already revoked).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "grant",
+        "idempotent_replay"
+      ],
+      "type": "object"
+    },
+    "PeerShare": {
+      "description": "`peers.share` request (ADR-097).",
+      "properties": {
+        "grantee_agent_id": {
+          "description": "The agent to share it with.",
+          "type": "string"
+        },
+        "permission": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/PeerPermission"
+            }
+          ],
+          "description": "The permission to grant."
+        },
+        "resource": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/NamespaceRef"
+            }
+          ],
+          "description": "The resource to share (must be owned by the caller)."
+        }
+      },
+      "required": [
+        "grantee_agent_id",
+        "permission",
+        "resource"
+      ],
+      "type": "object"
+    },
+    "PeerShareReceipt": {
+      "description": "`peers.share` response (ADR-097).",
+      "properties": {
+        "grant": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/PeerGrant"
+            }
+          ],
+          "description": "The grant."
+        },
+        "idempotent_replay": {
+          "description": "Whether this is an idempotent replay of an earlier share.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "grant",
+        "idempotent_replay"
+      ],
+      "type": "object"
+    },
+    "PeerStatus": {
+      "description": "`peers.status` request (ADR-097).",
+      "properties": {
+        "grant_id": {
+          "description": "Grant to inspect.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "grant_id"
+      ],
+      "type": "object"
+    },
+    "PeerStatusView": {
+      "description": "`peers.status` response (ADR-097).",
+      "properties": {
+        "grant": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/PeerGrant"
+            }
+          ],
+          "description": "The grant."
+        },
+        "state": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/PeerGrantState"
+            }
+          ],
+          "description": "Its lifecycle state."
+        }
+      },
+      "required": [
+        "grant",
+        "state"
       ],
       "type": "object"
     },
@@ -8751,6 +9905,81 @@
         "reason"
       ],
       "type": "object"
+    },
+    "RouteBinding": {
+      "description": "A framework route declaration bound to a handler symbol, when it resolved (ADR-079).",
+      "properties": {
+        "file": {
+          "description": "Repository-relative path of the declaration.",
+          "type": "string"
+        },
+        "framework": {
+          "description": "Framework id (or `navigation` for a navigation link).",
+          "type": "string"
+        },
+        "handler_id": {
+          "description": "The handler symbol id, when the handler resolved.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "level": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/RouteLevel"
+            }
+          ],
+          "description": "Honesty level (INV-11)."
+        },
+        "line": {
+          "description": "1-based line of the declaration.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "method": {
+          "description": "HTTP method, or `*`.",
+          "type": "string"
+        },
+        "resolved": {
+          "description": "`true` only when the destination is a literal and the handler (when read) resolved to a symbol.",
+          "type": "boolean"
+        },
+        "url_pattern": {
+          "description": "URL pattern (a literal, or the best-effort text of a computed path).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "framework",
+        "level",
+        "line",
+        "method",
+        "resolved",
+        "url_pattern"
+      ],
+      "type": "object"
+    },
+    "RouteLevel": {
+      "description": "Honesty level of a route destination (ADR-079 / INV-11).",
+      "oneOf": [
+        {
+          "description": "The destination is a string literal read directly from the source.",
+          "enum": [
+            "route_literal"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The destination is computed (a call, a template literal, a concatenation): never resolved, never guessed (INV-11).",
+          "enum": [
+            "route_inferred"
+          ],
+          "type": "string"
+        }
+      ]
     },
     "RuleClause": {
       "additionalProperties": false,
@@ -10796,6 +12025,48 @@
       ],
       "type": "object"
     },
+    "WatchView": {
+      "description": "A watch as a caller sees it.",
+      "properties": {
+        "last_revision": {
+          "description": "Last observed content hash; `None` until the first refresh.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "schedule_seconds": {
+          "description": "Seconds between refreshes.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "source_ref": {
+          "description": "The artifact ref the refresh re-ingests from.",
+          "type": "string"
+        },
+        "stale": {
+          "description": "Whether the last refresh failed.",
+          "type": "boolean"
+        },
+        "url": {
+          "description": "The url being watched.",
+          "type": "string"
+        },
+        "watch_id": {
+          "description": "The watch id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schedule_seconds",
+        "source_ref",
+        "stale",
+        "url",
+        "watch_id"
+      ],
+      "type": "object"
+    },
     "WindowState": {
       "description": "State of a reconsolidation window (§23.4, §34.1).",
       "oneOf": [
@@ -10983,6 +12254,10 @@
       "request": "GetSymbol",
       "response": "CodeSymbol"
     },
+    "code.graph_status": {
+      "request": "GraphStatusQuery",
+      "response": "GraphStatusView"
+    },
     "code.index_directory": {
       "request": "IndexDirectory",
       "response": "IndexedRevision"
@@ -10994,6 +12269,10 @@
     "code.invalidate_revision": {
       "request": "InvalidateCodeRevision",
       "response": "CodeChangeReceipt"
+    },
+    "code.list_routes": {
+      "request": "ListRoutesQuery",
+      "response": "Page_for_RouteBinding"
     },
     "code.pr_context": {
       "request": "PrContextQuery",
@@ -11091,9 +12370,61 @@
       "request": "SearchDocument",
       "response": "Page_for_SearchHit"
     },
+    "document.unwatch": {
+      "request": "DocumentUnwatch",
+      "response": "DocumentUnwatchReceipt"
+    },
     "document.verify_consistency": {
       "request": "VerifyConsistency",
       "response": "ConsistencyReport"
+    },
+    "document.watch": {
+      "request": "DocumentWatch",
+      "response": "WatchView"
+    },
+    "document.watch_list": {
+      "request": "DocumentWatchList",
+      "response": "DocumentWatchListResult"
+    },
+    "live.find": {
+      "request": "LiveFind",
+      "response": "Page_for_LiveToolMatch"
+    },
+    "live.invoke": {
+      "request": "LiveInvoke",
+      "response": "LiveInvokeResult"
+    },
+    "live.list": {
+      "request": "LiveList",
+      "response": "Page_for_LiveNodeView"
+    },
+    "live.mount": {
+      "request": "LiveMount",
+      "response": "LiveMountView"
+    },
+    "live.mounts": {
+      "request": "LiveMounts",
+      "response": "Page_for_LiveMountView"
+    },
+    "live.register": {
+      "request": "LiveRegister",
+      "response": "LiveNodeView"
+    },
+    "live.status": {
+      "request": "LiveStatus",
+      "response": "LiveNodeStatus"
+    },
+    "live.sync": {
+      "request": "LiveSync",
+      "response": "LiveSyncResult"
+    },
+    "live.unmount": {
+      "request": "LiveUnmount",
+      "response": "DeletionReceipt"
+    },
+    "live.unregister": {
+      "request": "LiveUnregister",
+      "response": "DeletionReceipt"
     },
     "memory.begin_reconsolidation": {
       "request": "BeginReconsolidation",
@@ -11274,6 +12605,34 @@
     "memory.verify_fact": {
       "request": "VerifyFact",
       "response": "MemoryChangeReceipt"
+    },
+    "namespace.move": {
+      "request": "NamespaceMove",
+      "response": "NamespaceMoveReceipt"
+    },
+    "namespace.remove": {
+      "request": "NamespaceRemove",
+      "response": "DeletionReceipt"
+    },
+    "namespace.write": {
+      "request": "NamespaceWrite",
+      "response": "NamespaceWriteReceipt"
+    },
+    "peers.list": {
+      "request": "PeerList",
+      "response": "PeerGrantList"
+    },
+    "peers.revoke": {
+      "request": "PeerRevoke",
+      "response": "PeerRevokeReceipt"
+    },
+    "peers.share": {
+      "request": "PeerShare",
+      "response": "PeerShareReceipt"
+    },
+    "peers.status": {
+      "request": "PeerStatus",
+      "response": "PeerStatusView"
     },
     "pro.analyze_coupling": {
       "request": "ProRevisionRequest",

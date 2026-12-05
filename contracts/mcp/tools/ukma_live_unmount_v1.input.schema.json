@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.ukma.dev/v1/live.unmount.request.schema.json",
-  "title": "live.unmount Request (Phase 10 typed candidate)",
+  "title": "Live unmount request",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -26,10 +26,10 @@
   },
   "$defs": {
     "wire.LiveUnmount": {
-      "description": "Request for `live.unmount`.",
+      "description": "`live.unmount` request (ADR-081).",
       "properties": {
         "mount_id": {
-          "description": "Mount id to remove.",
+          "description": "Mount to remove.",
           "type": "string"
         }
       },

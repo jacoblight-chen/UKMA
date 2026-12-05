@@ -1,12 +1,13 @@
 {
   "api_version": "1",
-  "request_id": "x",
-  "trace_id": "x",
+  "request_id": "req-1",
+  "trace_id": "trace-1",
   "status": "ok",
   "data": {
-    "node_id": "x",
+    "node_id": "node-a",
+    "tool_name": "summarize",
     "ok": true,
-    "tool_name": "x"
+    "result_ref": "urn:result:inv-1"
   },
   "warnings": [],
   "partial_reasons": [],

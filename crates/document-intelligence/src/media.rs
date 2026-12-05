@@ -142,6 +142,17 @@ pub trait MediaProvider: Send + Sync {
         self.capabilities().contains(&capability)
     }
 
+    /// The operator-facing capability report: which engine is actually
+    /// available, and at which version. The default is the bare capability
+    /// name — an engine with a version (e.g. tesseract) overrides this to
+    /// report `ocr:tesseract-<version>`.
+    fn capability_report(&self) -> Vec<String> {
+        self.capabilities()
+            .iter()
+            .map(|capability| capability.as_str().to_string())
+            .collect()
+    }
+
     /// Derive text. An implementation that cannot serve the request returns
     /// `CapabilityUnavailable` — never a silently empty string.
     fn describe(&self, spec: &MediaSpec<'_>, bytes: &[u8]) -> Result<MediaDerivation>;

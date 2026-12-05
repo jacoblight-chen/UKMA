@@ -17,10 +17,10 @@
 //!
 //! Honesty: the port never parses. Restore is a reload of the payload; when
 //! a persisted payload fails validation (schema version, fingerprint, or
-//! source-set mismatch) the store reports
-//! [`crate::CodeError::RestoreIncomplete`] and the service's recovery is a
-//! re-parse. A *stale* payload is a historical record (stale-not-delete) and
-//! is never an error: the reader re-parses and re-persists.
+//! source-set mismatch) the caller verifies it with
+//! [`PersistedCodeRevision::verify_fingerprint`] and the service's recovery
+//! is a re-parse. A *stale* payload is a historical record (stale-not-delete)
+//! and is never an error: the reader re-parses and re-persists.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
@@ -502,10 +502,17 @@ mod tests {
         assert_eq!(first.token, 1);
         assert_eq!(second.token, 2);
         let payload = payload("repo", "abc", "main");
+        // A fenced save is an optimistic-concurrency mismatch; the closed
+        // error registry has no `WRITER_FENCED` code, so the wire code is
+        // `ETAG_MISMATCH` (the `WriterFenced` variant carries the owner).
         let err = store
             .save_revision(&scope, &first, &payload, None)
             .unwrap_err();
-        assert_eq!(err.code(), "WRITER_FENCED");
+        assert_eq!(err.code(), "ETAG_MISMATCH");
+        assert!(
+            matches!(err, CodeError::WriterFenced { .. }),
+            "the error is the fenced-writer variant: {err:?}"
+        );
         assert!(store.save_revision(&scope, &second, &payload, None).is_ok());
     }
 

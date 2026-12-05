@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::domain::{MemoryError, Result};
 
-/// The nine registered maintenance jobs (§27.3).
+/// The ten registered maintenance jobs (§27.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum JobKind {
@@ -32,11 +32,13 @@ pub enum JobKind {
     StaleKnowledgeRefScan,
     /// Review procedures.
     ProcedureReview,
+    /// Refresh due remote-resource watches (ADR-084, S11).
+    WatchRefresh,
 }
 
 impl JobKind {
     /// Every job kind.
-    pub const ALL: [JobKind; 9] = [
+    pub const ALL: [JobKind; 10] = [
         JobKind::TtlSweep,
         JobKind::FsrsRefresh,
         JobKind::EntropyCandidateScan,
@@ -46,6 +48,7 @@ impl JobKind {
         JobKind::IndexRebuild,
         JobKind::StaleKnowledgeRefScan,
         JobKind::ProcedureReview,
+        JobKind::WatchRefresh,
     ];
 
     /// Stable token.
@@ -60,6 +63,7 @@ impl JobKind {
             JobKind::IndexRebuild => "index_rebuild",
             JobKind::StaleKnowledgeRefScan => "stale_knowledge_ref_scan",
             JobKind::ProcedureReview => "procedure_review",
+            JobKind::WatchRefresh => "watch_refresh",
         }
     }
 
@@ -396,7 +400,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_nine_registered_jobs_are_present() {
+    fn the_ten_registered_jobs_are_present() {
         let names: Vec<&str> = JobKind::ALL.iter().map(|kind| kind.as_str()).collect();
         assert_eq!(
             names,
@@ -410,6 +414,7 @@ mod tests {
                 "index_rebuild",
                 "stale_knowledge_ref_scan",
                 "procedure_review",
+                "watch_refresh",
             ]
         );
         assert_eq!(JobKind::FsrsRefresh.interval_seconds(), Some(3_600));

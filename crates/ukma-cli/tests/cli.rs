@@ -108,13 +108,17 @@ fn the_worker_runs_one_pass_and_reports_the_gaps() {
         "the seven runnable kinds run: {report}"
     );
     assert_eq!(report["retried"], 0);
+    // The default worker wires no ports: the two port-gated kinds plus
+    // `watch_refresh` (a loud refusal in the domain, ADR-084 — it runs in
+    // the document service, which this service cannot reach) are the
+    // unavailable kinds.
     let unavailable = report["unavailable_kinds"]
         .as_array()
         .expect("unavailable list");
     assert_eq!(
         unavailable.len(),
-        2,
-        "the two kinds needing a missing port are named: {report}"
+        3,
+        "the kinds needing a missing port are named: {report}"
     );
 
     // A second pass in the same time bucket must not re-run the same jobs.

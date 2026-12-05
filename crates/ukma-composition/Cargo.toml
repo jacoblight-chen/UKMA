@@ -12,6 +12,7 @@ default = []
 openai = ["intelligence-core/openai"]
 
 [dependencies]
+serde_json = "1"
 ukma-crypto = { path = "../ukma-crypto" }
 intelligence-core = { path = "../intelligence-core" }
 memory-domain = { path = "../memory-domain" }

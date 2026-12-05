@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.ukma.dev/v1/live.mount.response.schema.json",
-  "title": "live.mount Response (Phase 10 typed candidate)",
+  "title": "Live mount response",
   "type": "object",
   "additionalProperties": false,
   "required": [

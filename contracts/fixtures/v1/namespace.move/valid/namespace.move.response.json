@@ -1,21 +1,21 @@
 {
   "api_version": "1",
-  "request_id": "x",
-  "trace_id": "x",
+  "request_id": "req-1",
+  "trace_id": "trace-1",
   "status": "ok",
   "data": {
-    "etag": "x",
-    "revision": "x",
     "source": {
-      "domain": "x",
-      "entity_id": "x",
-      "path": "x"
+      "path": "ukma://tenant-a/project-1/memory/note-1",
+      "domain": "memory",
+      "entity_id": "note-1"
     },
     "target": {
-      "domain": "x",
-      "entity_id": "x",
-      "path": "x"
-    }
+      "path": "ukma://tenant-a/project-1/skill/skill-1",
+      "domain": "skill",
+      "entity_id": "skill-1"
+    },
+    "etag": "\"e2\"",
+    "revision": "2"
   },
   "warnings": [],
   "partial_reasons": [],

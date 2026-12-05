@@ -31,14 +31,17 @@ use crate::domain::{
     CuratedContextQuery, CuratedMatch, DeadImport, DeadImportsQuery, DetailedSymbol, Direction,
     DirtyPolicy, EditContextQuery, EditContextResult, EntryPoint, EntryPointsQuery, ErrorMatch,
     ErrorSearchQuery, ExportGraphQuery, FindImplementorsQuery, FindImportersQuery,
-    GetDetailedSymbolQuery, GetJob, GetSymbol, GraphExport, HotPath, HotPathsQuery, ImpactQuery,
-    ImpactReport, ImplementorMatch, ImportMatchMode, ImporterMatch, IndexDirectory, IndexFile,
-    IndexFiles, IndexedRevision, InvalidateCodeRevision, JobHandle, JobView, ModuleSummary,
-    ModuleSummaryQuery, Page, PatternMatch, PatternScope, PatternSearchQuery, PrContextFormat,
-    PrContextQuery, PrContextReport, ReferenceLocation, ReferenceQuery, RelatedTest,
-    RelatedTestsQuery, RepoRevision, SignatureQuery, SourceFile, SourceSnapshot, SymbolQuery,
-    SymbolRef, TraversalQuery, TraverseQuery, TraverseResult,
+    GetDetailedSymbolQuery, GetJob, GetSymbol, GraphExport, GraphStatusQuery, GraphStatusView,
+    HotPath, HotPathsQuery, ImpactQuery, ImpactReport, ImplementorMatch, ImportMatchMode,
+    ImporterMatch, IndexDirectory, IndexFile, IndexFiles, IndexedRevision, InvalidateCodeRevision,
+    JobHandle, JobView, ListRoutesQuery, ModuleSummary, ModuleSummaryQuery, Page, PatternMatch,
+    PatternScope, PatternSearchQuery, PrContextFormat, PrContextQuery, PrContextReport,
+    ReferenceLocation, ReferenceQuery, RelatedTest, RelatedTestsQuery, RepoRevision, RouteBinding,
+    SignatureQuery, SourceFile, SourceSnapshot, SymbolQuery, SymbolRef, TraversalQuery,
+    TraverseQuery, TraverseResult,
 };
+use crate::persistence::{CodeGraphStore, PersistedCodeRevision, PERSISTED_REVISION_SCHEMA};
+use crate::synthesis::SynthesizedEdge;
 use crate::{
     CodeAnalysisManifest, CodeDiagnostic, CodeEdge, CodeEdgeKind, CodeError, CodeLocation,
     CodeResult, EdgeResolution, ParsedSource, ParserPort, SupportLevel, Symbol, SymbolKind,
@@ -310,6 +313,18 @@ struct RevisionIndex {
     sources: BTreeMap<String, String>,
 }
 
+/// The synthesis view of one revision: the synthesized (non-literal) edges
+/// with their honesty levels (ADR-087 / INV-11).
+#[derive(Debug, Clone, Default)]
+pub struct SynthesisView {
+    /// The synthesized edges (every edge carries its level; `None` targets
+    /// are unresolved by construction).
+    pub edges: Vec<SynthesizedEdge>,
+}
+
+/// Wall-clock budget for one synthesis pass over a revision.
+const SYNTHESIS_BUDGET_MS: u64 = 30_000;
+
 impl RevisionIndex {
     fn rebuild_adjacency(&mut self) {
         self.incoming.clear();
@@ -368,6 +383,12 @@ struct ServiceState {
     idempotency: HashMap<String, (String, String)>,
     generation: GenerationPointer,
     sequence: u64,
+    /// Restores served since this process started (S03, ADR-092).
+    restored_revisions: u64,
+    /// Nodes restored.
+    restored_nodes: u64,
+    /// Edges restored.
+    restored_edges: u64,
 }
 
 impl ServiceState {
@@ -389,6 +410,10 @@ pub struct CodeIntelligenceService {
     embedder: Option<(Arc<dyn EmbeddingPort>, String)>,
     /// Effective mode after the RAM gate (`WithModel` or `GraphOnly`).
     backend_mode: BackendMode,
+    /// The shared persistent graph (S03, ADR-092). `None` keeps the
+    /// in-process-only shape: no restore, no persistence, and
+    /// `code.graph_status` answers `CAPABILITY_UNAVAILABLE`.
+    graph_store: Option<Arc<dyn CodeGraphStore>>,
 }
 
 impl std::fmt::Debug for CodeIntelligenceService {
@@ -408,7 +433,16 @@ impl CodeIntelligenceService {
             search_policy: crate::search::SearchPolicy::default(),
             embedder: None,
             backend_mode: BackendMode::WithModel,
+            graph_store: None,
         }
+    }
+
+    /// Wire the shared persistent graph (S03, ADR-092). A revision then
+    /// persists with the analysis and a matching persisted revision restores
+    /// without re-parsing.
+    pub fn with_graph_store(mut self, store: Arc<dyn CodeGraphStore>) -> Self {
+        self.graph_store = Some(store);
+        self
     }
 
     /// Replace the authorizer.
@@ -622,17 +656,37 @@ impl CodeIntelligenceService {
             .copied()
             .collect();
 
-        {
-            let mut state = self.lock();
-            advance_to(&mut state, job_id, Stage::Parsing)?;
-        }
-        let built = self.build_revision(ctx, &request, &snapshot, &discovered, &parseable);
-        let (mut index, diagnostics) = match built {
-            Ok(value) => value,
-            Err(error) => {
+        // S03 (ADR-092): a matching persisted revision is served without
+        // re-parsing; a mismatched candidate is a hard failure, never a
+        // silent in-memory fallback.
+        let restored = if let Some(store) = &self.graph_store {
+            self.try_restore(ctx, &request, &parseable, store)?
+        } else {
+            None
+        };
+        let (mut index, diagnostics) = match restored {
+            Some(index) => {
                 let mut state = self.lock();
-                let _ = state.jobs.fail(job_id, &error.to_string());
-                return Err(error);
+                advance_to(&mut state, job_id, Stage::Parsing)?;
+                state.restored_revisions += 1;
+                state.restored_nodes += index.symbols.len() as u64;
+                state.restored_edges += index.edges.len() as u64;
+                (index, Vec::new())
+            }
+            None => {
+                {
+                    let mut state = self.lock();
+                    advance_to(&mut state, job_id, Stage::Parsing)?;
+                }
+                let built = self.build_revision(ctx, &request, &snapshot, &discovered, &parseable);
+                match built {
+                    Ok(value) => value,
+                    Err(error) => {
+                        let mut state = self.lock();
+                        let _ = state.jobs.fail(job_id, &error.to_string());
+                        return Err(error);
+                    }
+                }
             }
         };
 
@@ -665,6 +719,15 @@ impl CodeIntelligenceService {
                 index.commit_sha.clone(),
             );
             state.generation.publish(&generation);
+            // S03 (ADR-092): the revision is canonical; persist it before
+            // the job reaches Ready. A fenced writer or a storage failure
+            // fails the job, never a silent in-memory-only commit.
+            if let Some(store) = &self.graph_store {
+                if let Err(error) = self.persist_revision(ctx, &index, store) {
+                    let _ = state.jobs.fail(job_id, &error.to_string());
+                    return Err(error);
+                }
+            }
             advance_to(&mut state, job_id, Stage::Ready)?;
         }
         self.job_view(ctx, job_id)
@@ -813,6 +876,218 @@ impl CodeIntelligenceService {
         Ok((index, diagnostics))
     }
 
+    // -- S03 (ADR-092): the persistent shared code graph ----------------------
+
+    /// Serve a matching persisted revision without re-parsing.
+    ///
+    /// A candidate is a hard `GRAPH_RESTORE_INCOMPLETE` failure on a schema
+    /// version, fingerprint, or scope mismatch — never a silent in-memory
+    /// fallback. A *stale* payload, or a source-set mismatch (only parsed
+    /// files are recorded, so a discovery set with unparseable files can
+    /// never match) is a deliberate re-parse, not an error.
+    fn try_restore(
+        &self,
+        ctx: &RequestContext,
+        request: &AnalyzeRepository,
+        parseable: &[&SourceFile],
+        store: &Arc<dyn CodeGraphStore>,
+    ) -> CodeResult<Option<RevisionIndex>> {
+        let Some(payload) = store.load_revision(
+            &ctx.scope,
+            &request.revision.repository_id,
+            &request.revision.commit_sha,
+        )?
+        else {
+            return Ok(None);
+        };
+        if payload.schema != PERSISTED_REVISION_SCHEMA {
+            return Err(CodeError::GraphRestoreIncomplete {
+                reason: format!(
+                    "persisted schema {} does not match the supported schema {PERSISTED_REVISION_SCHEMA}",
+                    payload.schema
+                ),
+            });
+        }
+        if !payload.verify_fingerprint() {
+            return Err(CodeError::GraphRestoreIncomplete {
+                reason: "persisted fingerprint does not match the payload content".to_string(),
+            });
+        }
+        if payload.scope.tenant_id != ctx.scope.tenant_id
+            || payload.scope.project_id != ctx.scope.project_id
+        {
+            return Err(CodeError::GraphRestoreIncomplete {
+                reason: "persisted revision belongs to a different scope".to_string(),
+            });
+        }
+        let parseable_paths: BTreeSet<String> =
+            parseable.iter().map(|file| file.path.clone()).collect();
+        if payload.stale || !payload.sources.keys().eq(&parseable_paths) {
+            // A historical record (stale-not-delete): re-parse and
+            // re-persist.
+            return Ok(None);
+        }
+        let mut symbols: BTreeMap<String, Symbol> = BTreeMap::new();
+        for symbol in payload.symbols {
+            symbols.insert(symbol.id.clone(), symbol);
+        }
+        let sources = payload.sources.clone();
+        let mut index = RevisionIndex {
+            scope: ctx.scope.clone(),
+            repository_id: request.revision.repository_id.clone(),
+            commit_sha: request.revision.commit_sha.clone(),
+            generation: payload.generation.clone(),
+            etag: format!("\"etag-{}-{}\"", request.revision.commit_sha, sources.len()),
+            stale: false,
+            manifest: payload.manifest.clone(),
+            symbols,
+            edges: payload.edges.clone(),
+            incoming: BTreeMap::new(),
+            outgoing: BTreeMap::new(),
+            sources,
+        };
+        index.rebuild_adjacency();
+        Ok(Some(index))
+    }
+
+    /// Persist a committed revision to the shared graph.
+    ///
+    /// The writer lease is claimed per scope (monotonic token); the save
+    /// is create-or-replace under the current lease (the CAS gate serves
+    /// external writers); the outbox append plus ack are idempotent, so a
+    /// `kill -9` between them replays the same payload (at-least-once).
+    fn persist_revision(
+        &self,
+        ctx: &RequestContext,
+        index: &RevisionIndex,
+        store: &Arc<dyn CodeGraphStore>,
+    ) -> CodeResult<()> {
+        let files: Vec<(String, String, String)> = index
+            .sources
+            .iter()
+            .map(|(path, content)| {
+                let language = SourceFile::new(path, content)
+                    .language()
+                    .unwrap_or_else(|| "unknown".to_string());
+                (path.clone(), language, content.clone())
+            })
+            .collect();
+        let context = crate::synthesis::SynthesisContext {
+            symbols: &index.symbols,
+            files: &files,
+        };
+        let synthesis = crate::synthesis::run(
+            &crate::synthesis::default_synthesizers(),
+            &context,
+            std::time::Duration::from_millis(SYNTHESIS_BUDGET_MS),
+        );
+        let payload = PersistedCodeRevision {
+            schema: PERSISTED_REVISION_SCHEMA,
+            scope: ctx.scope.clone(),
+            repository_id: index.repository_id.clone(),
+            revision_id: index.commit_sha.clone(),
+            generation: index.generation.clone(),
+            fingerprint: String::new(),
+            stale: false,
+            manifest: index.manifest.clone(),
+            symbols: index.symbols.values().cloned().collect(),
+            edges: index.edges.clone(),
+            routes: self.routes_of(index),
+            synthesized: synthesis.edges,
+            synthesis_elapsed_ms: synthesis.elapsed_ms,
+            synthesis_deferred: synthesis.deferred,
+            sources: index.sources.clone(),
+        }
+        .with_fingerprint();
+        let lease = store.claim_writer(&ctx.scope, "ukma-analyze")?;
+        store.save_revision(&ctx.scope, &lease, &payload, None)?;
+        store.outbox_append(&ctx.scope, &payload)?;
+        store.outbox_ack(&ctx.scope, &payload.revision_id)?;
+        Ok(())
+    }
+
+    /// The framework route bindings of a revision's sources: the same
+    /// extraction `code.list_routes` runs, unfiltered.
+    fn routes_of(&self, index: &RevisionIndex) -> Vec<RouteBinding> {
+        let mut drafts: Vec<crate::frameworks::RouteDraft> = Vec::new();
+        for (path, content) in &index.sources {
+            if let Some(language) = SourceFile::new(path, content).language() {
+                if let Some(framework) =
+                    crate::frameworks::detect_framework(&language, path, content)
+                {
+                    drafts.extend(crate::frameworks::extract_route_drafts(
+                        path, &language, content, framework,
+                    ));
+                }
+            }
+            drafts.extend(crate::frameworks::extract_navigation_drafts(path, content));
+        }
+        drafts
+            .into_iter()
+            .map(|draft| {
+                crate::frameworks::resolve(draft, &|name| {
+                    index
+                        .symbols
+                        .values()
+                        .find(|symbol| symbol.name == name)
+                        .map(|symbol| symbol.id.clone())
+                })
+            })
+            .collect()
+    }
+
+    // -- CAPI-35 ------------------------------------------------------------
+
+    /// `code.graph_status` (CAPI-35, S03, ADR-092): the shared graph's
+    /// state. Without a store the capability is honestly unavailable
+    /// (`CAPABILITY_UNAVAILABLE`), never a fake zero.
+    pub fn graph_status(
+        &self,
+        ctx: &RequestContext,
+        request: &GraphStatusQuery,
+    ) -> CodeResult<GraphStatusView> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        let store = self
+            .graph_store
+            .as_ref()
+            .ok_or_else(|| CodeError::CapabilityUnavailable {
+                language: "no code graph store is wired in this build".to_string(),
+            })?;
+        let (in_memory, counters) = {
+            let state = self.lock();
+            let in_memory = if let Some(repository) = &request.repository_id {
+                state
+                    .revisions
+                    .values()
+                    .filter(|index| &index.repository_id == repository)
+                    .count() as u64
+            } else {
+                state.revisions.len() as u64
+            };
+            (
+                in_memory,
+                (
+                    state.restored_revisions,
+                    state.restored_nodes,
+                    state.restored_edges,
+                ),
+            )
+        };
+        let persisted = store.revision_count(&ctx.scope, request.repository_id.as_deref())?;
+        let outbox_pending = store.outbox_pending(&ctx.scope)?.len() as u64;
+        Ok(GraphStatusView {
+            repository_id: request.repository_id.clone(),
+            backend: store.backend().to_string(),
+            persisted_revisions: persisted,
+            in_memory_revisions: in_memory,
+            pending_restore: persisted.saturating_sub(in_memory),
+            restored_revisions: counters.0,
+            restored_nodes: counters.1,
+            restored_edges: counters.2,
+            outbox_pending,
+        })
+    }
+
     // -- CAPI-02 / CAPI-03 ---------------------------------------------------
 
     /// `code.get_analysis_job`.
@@ -959,6 +1234,99 @@ impl CodeIntelligenceService {
             items.push(symbol.clone());
         }
         Page::of(items, &request.page)
+    }
+
+    // -- CAPI-34 / CAPI-35 (Phase 10) -----------------------------------------
+
+    /// `code.list_routes` (CAPI-34, ADR-079): the framework route bindings of
+    /// one revision, re-derived from the raw sources and resolved against the
+    /// revision's complete symbol map (a handler defined in a later file still
+    /// resolves). Content-addressed: each revision is bound to its own
+    /// content.
+    pub fn list_routes(
+        &self,
+        ctx: &RequestContext,
+        request: &ListRoutesQuery,
+    ) -> CodeResult<Page<RouteBinding>> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        request.page.validate()?;
+        let state = self.lock();
+        let index = self.index_for(ctx, &state, &request.repository_id, &request.revision)?;
+
+        let mut drafts: Vec<crate::frameworks::RouteDraft> = Vec::new();
+        for (path, content) in &index.sources {
+            if let Some(language) = SourceFile::new(path, content).language() {
+                if let Some(framework) =
+                    crate::frameworks::detect_framework(&language, path, content)
+                {
+                    drafts.extend(crate::frameworks::extract_route_drafts(
+                        path, &language, content, framework,
+                    ));
+                }
+            }
+            // Navigation / markup links carry their own `navigation` id.
+            drafts.extend(crate::frameworks::extract_navigation_drafts(path, content));
+        }
+        let bindings = drafts
+            .into_iter()
+            .map(|draft| {
+                crate::frameworks::resolve(draft, &|name| {
+                    index
+                        .symbols
+                        .values()
+                        .find(|symbol| symbol.name == name)
+                        .map(|symbol| symbol.id.clone())
+                })
+            })
+            .filter(|binding| {
+                request
+                    .url_prefix
+                    .as_deref()
+                    .is_none_or(|prefix| binding.url_pattern.starts_with(prefix))
+                    && request
+                        .framework
+                        .as_deref()
+                        .is_none_or(|framework| binding.framework == framework)
+            });
+        Page::of(bindings.collect(), &request.page)
+    }
+
+    /// `code.synthesized_edges` (CAPI-35, ADR-087 / INV-11): the
+    /// dynamic-dispatch and cross-language bridge edges synthesized over one
+    /// revision's raw sources, each labeled with its honesty level (never
+    /// `static_exact`; a `None` target is unresolved by construction).
+    pub fn synthesized_edges(
+        &self,
+        ctx: &RequestContext,
+        repository_id: &str,
+        revision: &str,
+    ) -> CodeResult<SynthesisView> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        let state = self.lock();
+        let index = self.index_for(ctx, &state, repository_id, revision)?;
+
+        let files: Vec<(String, String, String)> = index
+            .sources
+            .iter()
+            .map(|(path, content)| {
+                let language = SourceFile::new(path, content)
+                    .language()
+                    .unwrap_or_else(|| "unknown".to_string());
+                (path.clone(), language, content.clone())
+            })
+            .collect();
+        let context = crate::synthesis::SynthesisContext {
+            symbols: &index.symbols,
+            files: &files,
+        };
+        let result = crate::synthesis::run(
+            &crate::synthesis::default_synthesizers(),
+            &context,
+            std::time::Duration::from_millis(SYNTHESIS_BUDGET_MS),
+        );
+        Ok(SynthesisView {
+            edges: result.edges,
+        })
     }
 
     // -- CAPI-06 -------------------------------------------------------------
@@ -4110,5 +4478,367 @@ impl CodeIntelligencePort for CodeIntelligenceService {
         request: &InvalidateCodeRevision,
     ) -> CodeResult<ChangeReceipt> {
         CodeIntelligenceService::invalidate_revision(self, ctx, request)
+    }
+}
+
+#[cfg(test)]
+mod s03_tests {
+    use super::*;
+    use crate::persistence::{InMemoryCodeGraphStore, PERSISTED_REVISION_SCHEMA};
+    use crate::UnportedParser;
+    use ukma_contracts::{Consistency, RequestContext};
+
+    fn ctx(scope: ScopeRef, scopes: Vec<String>) -> RequestContext {
+        RequestContext {
+            request_id: "req-s03".into(),
+            trace_id: "trace-s03".into(),
+            scope,
+            principal_id: "tester".into(),
+            scopes,
+            deadline_at: None,
+            consistency: Consistency::ReadYourWrites,
+            required_generation: None,
+            snapshot_id: None,
+            idempotency_key: None,
+            expected_etag: None,
+            delegation_token: None,
+        }
+    }
+
+    fn self_scope(tenant: &str) -> ScopeRef {
+        ScopeRef {
+            tenant_id: tenant.into(),
+            project_id: "project-s03".into(),
+            repo_id: None,
+            workspace_id: None,
+            agent_id: None,
+            session_id: None,
+        }
+    }
+
+    fn request() -> AnalyzeRepository {
+        AnalyzeRepository {
+            revision: RepoRevision::git("repo-1", "cafe1234"),
+            parser_profile: "default".into(),
+            include_globs: Vec::new(),
+            exclude_globs: Vec::new(),
+            asynchronous: true,
+        }
+    }
+
+    fn minimal_payload(scope: ScopeRef) -> crate::persistence::PersistedCodeRevision {
+        crate::persistence::PersistedCodeRevision {
+            schema: PERSISTED_REVISION_SCHEMA,
+            scope,
+            repository_id: "repo-1".to_string(),
+            revision_id: "cafe1234".to_string(),
+            generation: "gen-test".to_string(),
+            fingerprint: String::new(),
+            stale: false,
+            manifest: CodeAnalysisManifest {
+                repository_id: "repo-1".to_string(),
+                commit_sha: "cafe1234".to_string(),
+                parser_profile: "default".to_string(),
+                indexed_files: 1,
+                skipped_files: 0,
+                diagnostics: Vec::new(),
+                graph_generation: "gen-test".to_string(),
+            },
+            symbols: Vec::new(),
+            edges: Vec::new(),
+            routes: Vec::new(),
+            synthesized: Vec::new(),
+            synthesis_elapsed_ms: 0,
+            synthesis_deferred: 0,
+            sources: BTreeMap::new(),
+        }
+        .with_fingerprint()
+    }
+
+    /// Service carrying the store (the test keeps the other Arc).
+    /// A fresh store as the port.
+    fn port() -> Arc<dyn CodeGraphStore> {
+        Arc::new(InMemoryCodeGraphStore::new())
+    }
+
+    /// Service carrying the store (the test keeps the other Arc).
+    fn service_with(store: &Arc<dyn CodeGraphStore>) -> CodeIntelligenceService {
+        CodeIntelligenceService::new(
+            Arc::new(UnportedParser::new()),
+            Arc::new(InMemorySources::new()),
+        )
+        .with_graph_store(Arc::clone(store))
+    }
+
+    /// Seed the store and return it as the port the service carries.
+    fn seeded(store: Arc<dyn CodeGraphStore>) -> Arc<dyn CodeGraphStore> {
+        let scope = self_scope("tenant-s03");
+        let mut payload = minimal_payload(scope.clone());
+        payload
+            .sources
+            .insert("src/lib.rs".to_string(), "fn alpha() {}\n".to_string());
+        let payload = payload.with_fingerprint();
+        let lease = store.claim_writer(&scope, "unit").expect("lease");
+        store
+            .save_revision(&scope, &lease, &payload, None)
+            .expect("saved");
+        store
+    }
+
+    fn parseable() -> SourceFile {
+        SourceFile::new("src/lib.rs", "fn alpha() {}\n")
+    }
+
+    /// The happy path: a matching candidate (schema + fingerprint + scope +
+    /// source set) restores without re-parsing.
+    #[test]
+    fn a_matching_candidate_restores_without_reparse() {
+        let store = seeded(port());
+        let service = service_with(&store);
+        let scope = self_scope("tenant-s03");
+        let file = parseable();
+        let parseable: Vec<&SourceFile> = vec![&file];
+        let restored = service
+            .try_restore(
+                &ctx(scope.clone(), vec!["code:index".into()]),
+                &request(),
+                &parseable,
+                &store,
+            )
+            .expect("no hard failure")
+            .expect("a matching candidate restores");
+        assert_eq!(restored.commit_sha, "cafe1234");
+        assert_eq!(restored.sources.len(), 1);
+    }
+
+    /// An absent candidate is a re-parse, not an error.
+    #[test]
+    fn an_absent_candidate_is_a_reparse() {
+        let store = port();
+        let service = service_with(&store);
+        let scope = self_scope("tenant-s03");
+        let file = parseable();
+        let parseable: Vec<&SourceFile> = vec![&file];
+        let restored = service
+            .try_restore(
+                &ctx(scope, vec!["code:index".into()]),
+                &request(),
+                &parseable,
+                &store,
+            )
+            .expect("no hard failure");
+        assert!(restored.is_none(), "absent means re-parse");
+    }
+
+    /// A schema-version mismatch is a hard failure (never a fallback).
+    #[test]
+    fn a_schema_mismatch_is_a_hard_restore_failure() {
+        let store = port();
+        let service = service_with(&store);
+        let scope = self_scope("tenant-s03");
+        let mut payload = minimal_payload(scope.clone());
+        payload.schema = PERSISTED_REVISION_SCHEMA + 1;
+        let lease = store.claim_writer(&scope, "unit").expect("lease");
+        store
+            .save_revision(&scope, &lease, &payload, None)
+            .expect("saved");
+        let file = parseable();
+        let parseable: Vec<&SourceFile> = vec![&file];
+        let error = service
+            .try_restore(
+                &ctx(scope, vec!["code:index".into()]),
+                &request(),
+                &parseable,
+                &store,
+            )
+            .expect_err("a schema mismatch hard-fails");
+        assert!(
+            matches!(error, CodeError::GraphRestoreIncomplete { .. }),
+            "schema mismatch: {error:?}"
+        );
+    }
+
+    /// A fingerprint mismatch is a hard failure (never a fallback).
+    #[test]
+    fn a_fingerprint_mismatch_is_a_hard_restore_failure() {
+        let store = port();
+        let service = service_with(&store);
+        let scope = self_scope("tenant-s03");
+        let payload = minimal_payload(scope.clone());
+        let lease = store.claim_writer(&scope, "unit").expect("lease");
+        store
+            .save_revision(&scope, &lease, &payload, None)
+            .expect("saved");
+        // Corrupt the stored content in place: change a field without
+        // recomputing the fingerprint, then replace the stored payload
+        // (create-or-replace). The stored fingerprint is now stale.
+        let loaded = store
+            .load_revision(&scope, "repo-1", "cafe1234")
+            .expect("load")
+            .expect("present");
+        let mut corrupted = loaded;
+        corrupted
+            .sources
+            .insert("src/lib.rs".to_string(), "fn alpha() {}\n".to_string());
+        store
+            .save_revision(&scope, &lease, &corrupted, None)
+            .expect("corrupted content replaces");
+        let file = parseable();
+        let parseable: Vec<&SourceFile> = vec![&file];
+        let error = service
+            .try_restore(
+                &ctx(scope, vec!["code:index".into()]),
+                &request(),
+                &parseable,
+                &store,
+            )
+            .expect_err("a fingerprint mismatch hard-fails");
+        assert!(
+            matches!(error, CodeError::GraphRestoreIncomplete { .. }),
+            "fingerprint mismatch: {error:?}"
+        );
+    }
+
+    /// A scope mismatch is a hard failure.
+    #[test]
+    fn a_scope_mismatch_is_a_hard_restore_failure() {
+        let store = port();
+        let service = service_with(&store);
+        // The payload's scope field names another tenant, but the row is
+        // stored under the requesting scope's key, so it is found on load
+        // and refused on the scope check.
+        let scope = self_scope("tenant-s03");
+        let mut payload = minimal_payload(self_scope("tenant-other"));
+        payload
+            .sources
+            .insert("src/lib.rs".to_string(), "fn alpha() {}\n".to_string());
+        let payload = payload.with_fingerprint();
+        let lease = store.claim_writer(&scope, "unit").expect("lease");
+        store
+            .save_revision(&scope, &lease, &payload, None)
+            .expect("saved");
+        let file = parseable();
+        let parseable: Vec<&SourceFile> = vec![&file];
+        let error = service
+            .try_restore(
+                &ctx(scope, vec!["code:index".into()]),
+                &request(),
+                &parseable,
+                &store,
+            )
+            .expect_err("a scope mismatch hard-fails");
+        assert!(
+            matches!(error, CodeError::GraphRestoreIncomplete { .. }),
+            "scope mismatch: {error:?}"
+        );
+    }
+
+    /// A stale payload is a re-parse (stale-not-delete), not an error.
+    #[test]
+    fn a_stale_payload_is_a_reparse_not_an_error() {
+        let store = port();
+        let service = service_with(&store);
+        let scope = self_scope("tenant-s03");
+        let mut payload = minimal_payload(scope.clone());
+        payload
+            .sources
+            .insert("src/lib.rs".to_string(), "fn alpha() {}\n".to_string());
+        payload.stale = true;
+        let payload = payload.with_fingerprint();
+        let lease = store.claim_writer(&scope, "unit").expect("lease");
+        store
+            .save_revision(&scope, &lease, &payload, None)
+            .expect("saved");
+        let file = parseable();
+        let parseable: Vec<&SourceFile> = vec![&file];
+        let restored = service
+            .try_restore(
+                &ctx(scope, vec!["code:index".into()]),
+                &request(),
+                &parseable,
+                &store,
+            )
+            .expect("a stale payload is not an error");
+        assert!(restored.is_none(), "stale means re-parse");
+    }
+
+    /// A source-set mismatch (only parsed files are recorded) is a
+    /// deliberate re-parse, not an error.
+    #[test]
+    fn a_source_set_mismatch_is_a_reparse_not_an_error() {
+        let store = port();
+        let service = service_with(&store);
+        let scope = self_scope("tenant-s03");
+        let mut payload = minimal_payload(scope.clone());
+        payload
+            .sources
+            .insert("src/other.rs".to_string(), "fn beta() {}\n".to_string());
+        let payload = payload.with_fingerprint();
+        let lease = store.claim_writer(&scope, "unit").expect("lease");
+        store
+            .save_revision(&scope, &lease, &payload, None)
+            .expect("saved");
+        let file = parseable();
+        let parseable: Vec<&SourceFile> = vec![&file];
+        let restored = service
+            .try_restore(
+                &ctx(scope, vec!["code:index".into()]),
+                &request(),
+                &parseable,
+                &store,
+            )
+            .expect("a source-set mismatch is not an error");
+        assert!(restored.is_none(), "a mismatched source set means re-parse");
+    }
+
+    /// Without a store, the status is honestly unavailable.
+    #[test]
+    fn graph_status_without_a_store_is_capability_unavailable() {
+        let service = CodeIntelligenceService::new(
+            Arc::new(UnportedParser::new()),
+            Arc::new(InMemorySources::new()),
+        );
+        let scope = self_scope("tenant-s03");
+        let error = service
+            .graph_status(
+                &ctx(scope, vec!["code:read".into()]),
+                &GraphStatusQuery::default(),
+            )
+            .expect_err("no store: unavailable");
+        assert_eq!(error.code(), "CAPABILITY_UNAVAILABLE");
+    }
+
+    /// A caller without `code:read` is refused (authorization).
+    #[test]
+    fn graph_status_without_the_read_scope_is_refused() {
+        let store = port();
+        let service = service_with(&store);
+        let scope = self_scope("tenant-s03");
+        let error = service
+            .graph_status(
+                &ctx(scope, vec!["code:index".into()]),
+                &GraphStatusQuery::default(),
+            )
+            .expect_err("refused");
+        assert_eq!(error.code(), "FORBIDDEN");
+    }
+
+    /// The status reports the backend and a consistent zero state.
+    #[test]
+    fn graph_status_reports_the_backend_and_zero_state() {
+        let store = port();
+        let service = service_with(&store);
+        let scope = self_scope("tenant-s03");
+        let view = service
+            .graph_status(
+                &ctx(scope, vec!["code:read".into()]),
+                &GraphStatusQuery::default(),
+            )
+            .expect("status");
+        assert_eq!(view.backend, "memory");
+        assert_eq!(view.persisted_revisions, 0);
+        assert_eq!(view.in_memory_revisions, 0);
+        assert_eq!(view.pending_restore, 0);
+        assert_eq!(view.outbox_pending, 0);
     }
 }

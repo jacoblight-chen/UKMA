@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.ukma.dev/v1/namespace.move.request.schema.json",
-  "title": "namespace.move Request (Phase 10 typed candidate)",
+  "title": "Namespace move request",
   "type": "object",
   "additionalProperties": false,
   "required": [

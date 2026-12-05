@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.ukma.dev/v1/peers.revoke.request.schema.json",
-  "title": "peers.revoke Request (Phase 11 typed candidate)",
+  "title": "Peers revoke request",
   "type": "object",
   "additionalProperties": false,
   "required": [

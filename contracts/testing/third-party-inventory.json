@@ -3,7 +3,7 @@
   "command": "cargo metadata --locked --all-features --format-version 1",
   "counts": {
     "blocked": 0,
-    "external": 387,
+    "external": 392,
     "unlicensed": 0,
     "workspace": 38
   },
@@ -738,6 +738,14 @@
     },
     {
       "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
+      "name": "errno",
+      "reason": "permissive",
+      "version": "0.3.15",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
       "license": "MIT/Apache-2.0",
       "name": "fallible-iterator",
       "reason": "permissive",
@@ -766,6 +774,14 @@
       "name": "fancy-regex",
       "reason": "permissive",
       "version": "0.13.0",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "Apache-2.0 OR MIT",
+      "name": "fastrand",
+      "reason": "permissive",
+      "version": "2.5.0",
       "workspace_member": false
     },
     {
@@ -1278,6 +1294,14 @@
       "name": "libsqlite3-sys",
       "reason": "permissive",
       "version": "0.30.1",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+      "name": "linux-raw-sys",
+      "reason": "permissive",
+      "version": "0.12.1",
       "workspace_member": false
     },
     {
@@ -1890,6 +1914,14 @@
     },
     {
       "decision": "allowed",
+      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+      "name": "rustix",
+      "reason": "permissive",
+      "version": "1.1.6",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
       "license": "Apache-2.0 OR ISC OR MIT",
       "name": "rustls",
       "reason": "permissive",
@@ -2214,6 +2246,14 @@
       "name": "synstructure",
       "reason": "permissive",
       "version": "0.14.0",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
+      "name": "tempfile",
+      "reason": "permissive",
+      "version": "3.27.0",
       "workspace_member": false
     },
     {

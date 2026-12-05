@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.ukma.dev/v1/code.list_routes.request.schema.json",
-  "title": "code.list_routes Request (Phase 10 typed candidate)",
+  "title": "List routes request",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -48,11 +48,10 @@
       "type": "object"
     },
     "wire.ListRoutesQuery": {
-      "description": "Request for `code.list_routes` (Phase 10 ADR-079).",
+      "description": "Request: list the framework route bindings of one revision (`CAPI-34`).",
       "properties": {
         "framework": {
-          "default": null,
-          "description": "Optional framework filter.",
+          "description": "Only bindings of this framework id.",
           "type": [
             "string",
             "null"
@@ -64,19 +63,18 @@
               "$ref": "#/$defs/wire.CodePageRequest"
             }
           ],
-          "description": "Page."
+          "description": "Paging."
         },
         "repository_id": {
-          "description": "Repository the query is bound to.",
+          "description": "Repository identity.",
           "type": "string"
         },
         "revision": {
-          "description": "Revision (commit SHA or a registered alias).",
+          "description": "The revision to read (content-addressed).",
           "type": "string"
         },
         "url_prefix": {
-          "default": null,
-          "description": "Optional URL prefix filter.",
+          "description": "Only bindings whose `url_pattern` starts with this prefix.",
           "type": [
             "string",
             "null"

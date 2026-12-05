@@ -199,7 +199,7 @@ fn items(data: &Value) -> Vec<Value> {
 }
 
 fn register_input(node_id: &str, endpoint: &str) -> Value {
-    json!({ "node_id": node_id, "transport": "stdio", "endpoint": endpoint })
+    json!({ "node_id": node_id, "transport": "stdio", "endpoint": endpoint, "args": [] })
 }
 
 fn unregister_input(node_id: &str) -> Value {
@@ -491,14 +491,16 @@ fn positive_find_over_the_stored_catalog_offline() {
         &rig.full_ctx(None),
         find_input("search", 0),
     );
-    assert_eq!(code(&response), "INVALID_SCHEMA");
+    // The `1..=200` bound is a domain policy (the wire schema allows 0), so
+    // the rejection is `INVALID_ARGUMENT`, not a schema violation.
+    assert_eq!(code(&response), "INVALID_ARGUMENT");
     let response = error(
         &rig.gateway,
         "live.find",
         &rig.full_ctx(None),
         find_input("search", 201),
     );
-    assert_eq!(code(&response), "INVALID_SCHEMA");
+    assert_eq!(code(&response), "INVALID_ARGUMENT");
 }
 
 // ---------------------------------------------------------------------------
@@ -655,14 +657,15 @@ fn negative_mount_validates_target_node_and_tool() {
         &rig.full_ctx(None),
         register_input("fixture", "fixture-mcp"),
     );
-    // A target outside the `live/` namespace is rejected.
+    // A target outside the `live/` namespace is rejected (a domain policy;
+    // the wire schema carries no pattern, so `INVALID_ARGUMENT`).
     let response = error(
         &rig.gateway,
         "live.mount",
         &rig.full_ctx(None),
         mount_input("fixture", "search_docs", "memory/x", true),
     );
-    assert_eq!(code(&response), "INVALID_SCHEMA");
+    assert_eq!(code(&response), "INVALID_ARGUMENT");
     // An unknown tool / an unknown node are not found.
     let response = error(
         &rig.gateway,

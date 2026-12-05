@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.ukma.dev/v1/document.watch_list.request.schema.json",
-  "title": "document.watch_list Request (Phase 10 typed candidate)",
+  "title": "List watches request",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -26,17 +26,7 @@
   },
   "$defs": {
     "wire.DocumentWatchList": {
-      "description": "Request for `document.watch_list`.",
-      "properties": {
-        "source_ref": {
-          "default": null,
-          "description": "Optional source ref filter (empty lists all).",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
+      "description": "`document.watch_list` (ADR-084, S11).",
       "type": "object"
     },
     "shared.ID": {

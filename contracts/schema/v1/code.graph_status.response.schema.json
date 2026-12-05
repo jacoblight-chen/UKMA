@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.ukma.dev/v1/code.graph_status.response.schema.json",
-  "title": "code.graph_status Response (Phase 11 ADR-092)",
+  "title": "Graph status response",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -71,6 +71,28 @@
       "if": {
         "properties": {
           "status": {
+            "const": "error"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "error"
+        ],
+        "not": {
+          "required": [
+            "data"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
             "const": "ok"
           }
         },
@@ -93,6 +115,45 @@
       "if": {
         "properties": {
           "status": {
+            "const": "partial"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "partial_reasons"
+        ],
+        "properties": {
+          "partial_reasons": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "ok"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "data"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
             "const": "error"
           }
         },
@@ -103,12 +164,7 @@
       "then": {
         "required": [
           "error"
-        ],
-        "not": {
-          "required": [
-            "data"
-          ]
-        }
+        ]
       }
     },
     {

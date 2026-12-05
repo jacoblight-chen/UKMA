@@ -124,6 +124,24 @@ pub fn env_with_code(commit: &str, files: Vec<SourceFile>) -> Env {
     env_of(services_with(code, empty_documents()))
 }
 
+/// Environment carrying a pre-wired code service (the persistent-graph
+/// scenarios, G-103): the service already carries its graph store, so the
+/// `code.analyze_repository` dispatch restores from / persists to it.
+pub fn env_with_code_service(code: Arc<CodeIntelligenceService>) -> Env {
+    let services = Services {
+        code,
+        document: Arc::new(empty_documents()),
+        memory: Arc::new(MemoryService::new()),
+        trace: Arc::new(TraceabilityService::new()),
+        jobs: JobIndex::new(),
+        pro: Arc::new(ProService::new()),
+        storage: ukma_mcp::default_storage_status(),
+        packs: Arc::new(ukma_pack::PackStore::in_memory()),
+        directory: ukma_mcp::default_directory(),
+    };
+    env_of(services)
+}
+
 /// Environment whose document service holds `artifacts`, plus their hashes.
 pub fn env_with_documents(artifacts: Vec<(&str, Vec<u8>)>) -> (Env, Vec<String>) {
     let mut documents = InMemoryDocuments::new();

@@ -1,4 +1,4 @@
-spec_version: 1.3.0
+spec_version: 1.4.0
 api_major: 1
 source: docs/UKMA_v1.2.3_Full_Spec.md §32.2/§33.2/§34.2/§35.2 (auth column) + §14
 default_policy: deny_by_default
@@ -82,3 +82,24 @@ scopes:
 - scope: system:key_admin
   domain: system
   grants: Create/list accounts and users, grant/revoke ACLs, issue/revoke API keys (ADR-068); kept separate from `system:manage` so metrics/settings management never implies identity administration.
+- scope: namespace:write
+  domain: namespace
+  grants: Write, move, and remove namespace nodes in writable domains.
+- scope: live:read
+  domain: live
+  grants: Read the live catalog, node status, and mounted tools.
+- scope: live:invoke
+  domain: live
+  grants: Register and unregister live nodes, invoke live tools, mount and unmount live tools.
+- scope: peers:share
+  domain: peers
+  grants: Share memory namespaces with other agents.
+- scope: peers:list
+  domain: peers
+  grants: List peer grants visible to this agent.
+- scope: peers:revoke
+  domain: peers
+  grants: Revoke peer grants this agent owns.
+- scope: peers:status
+  domain: peers
+  grants: Read the state of a peer grant.

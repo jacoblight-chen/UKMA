@@ -32,6 +32,7 @@ use storage_ports::{
 };
 use ukma_contracts::ScopeRef;
 
+pub mod graph_persistence;
 pub mod snapshot;
 
 const SCHEMA_VERSION: &str = "1";

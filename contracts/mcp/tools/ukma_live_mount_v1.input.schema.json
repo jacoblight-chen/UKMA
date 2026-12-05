@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.ukma.dev/v1/live.mount.request.schema.json",
-  "title": "live.mount Request (Phase 10 typed candidate)",
+  "title": "Live mount request",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -26,22 +26,22 @@
   },
   "$defs": {
     "wire.LiveMount": {
-      "description": "Request for `live.mount`.",
+      "description": "`live.mount` request (ADR-081).",
       "properties": {
         "node_id": {
-          "description": "Node id.",
+          "description": "Node the tool lives on.",
           "type": "string"
         },
         "read_only": {
-          "description": "Read-only mount (transparent on read).",
+          "description": "Whether the mount executes transparently.",
           "type": "boolean"
         },
         "target": {
-          "description": "Target `live/...` namespace path.",
+          "description": "The `live/...` target.",
           "type": "string"
         },
         "tool_name": {
-          "description": "Tool name.",
+          "description": "Tool to pin.",
           "type": "string"
         }
       },

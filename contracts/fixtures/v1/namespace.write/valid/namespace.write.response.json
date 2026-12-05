@@ -1,17 +1,17 @@
 {
   "api_version": "1",
-  "request_id": "x",
-  "trace_id": "x",
+  "request_id": "req-1",
+  "trace_id": "trace-1",
   "status": "ok",
   "data": {
-    "etag": "x",
-    "idempotent_replay": true,
     "resource": {
-      "domain": "x",
-      "entity_id": "x",
-      "path": "x"
+      "path": "ukma://tenant-a/project-1/memory/note-1",
+      "domain": "memory",
+      "entity_id": "note-1"
     },
-    "revision": "x"
+    "etag": "\"e1\"",
+    "revision": "1",
+    "idempotent_replay": false
   },
   "warnings": [],
   "partial_reasons": [],

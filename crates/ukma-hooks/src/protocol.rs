@@ -150,6 +150,13 @@ pub struct HookOutcome {
     /// The registered error code, when the failure came from the gateway.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
+    /// The extraction the hook recorded, when one was (S11-S02: the plugin
+    /// can diff and review it without re-asking the service).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extraction_id: Option<String>,
+    /// The durable extraction job the commit recorded, when one was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job_id: Option<String>,
 }
 
 impl HookOutcome {

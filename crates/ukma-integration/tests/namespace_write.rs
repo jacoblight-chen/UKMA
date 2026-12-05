@@ -289,9 +289,11 @@ fn negative_a_non_writable_domain_is_rejected() {
         &full_ctx(None),
         write_input("ukma://t/p/kernel/ent", "kernel", "ent", "artifact:1"),
     );
+    // The writable-domain set (ADR-080) is domain policy, not a wire
+    // constraint, so the rejection is `INVALID_ARGUMENT`.
     assert_eq!(
         code(&response),
-        "INVALID_SCHEMA",
+        "INVALID_ARGUMENT",
         "a non-writable domain must be rejected, got {response}"
     );
 }
@@ -305,7 +307,9 @@ fn negative_an_empty_content_ref_is_rejected() {
         &full_ctx(None),
         write_input("ukma://t/p/memory/ent", "memory", "ent", "  "),
     );
-    assert_eq!(code(&response), "INVALID_SCHEMA");
+    // Blank-string validation is domain policy (no wire constraint on
+    // `content_ref`), so the rejection is `INVALID_ARGUMENT`.
+    assert_eq!(code(&response), "INVALID_ARGUMENT");
 }
 
 // ---------------------------------------------------------------------------

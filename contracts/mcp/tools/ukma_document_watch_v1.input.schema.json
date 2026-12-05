@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.ukma.dev/v1/document.watch.request.schema.json",
-  "title": "document.watch Request (Phase 10 typed candidate)",
+  "title": "Register watch request",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -26,20 +26,20 @@
   },
   "$defs": {
     "wire.DocumentWatch": {
-      "description": "Request for `document.watch` (Phase 10 ADR-084).",
+      "description": "`document.watch` (ADR-084, S11): register a watch on a remote resource.",
       "properties": {
         "schedule_seconds": {
-          "description": "Schedule interval in seconds (>= 300).",
+          "description": "Seconds between refreshes (floor: 300).",
           "format": "uint64",
           "minimum": 0.0,
           "type": "integer"
         },
         "source_ref": {
-          "description": "Source ref to re-ingest.",
+          "description": "The artifact ref the refresh re-ingests from.",
           "type": "string"
         },
         "url": {
-          "description": "Remote URI to watch.",
+          "description": "The remote resource url.",
           "type": "string"
         }
       },

@@ -19,6 +19,9 @@ path = "src/main.rs"
 # terminating proxy does not need it, and a self-signed default would be worse
 # than no TLS at all.
 tls = ["dep:rustls", "dep:rustls-pemfile"]
+# The WebDAV surface is declared but not built in this binary: the test suite
+# is gated on this feature so it compiles away until the module lands.
+webdav = []
 
 [dependencies]
 serde_json = "1"

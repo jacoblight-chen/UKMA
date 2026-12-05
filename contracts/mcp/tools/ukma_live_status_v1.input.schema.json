@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.ukma.dev/v1/live.status.request.schema.json",
-  "title": "live.status Request (Phase 10 typed candidate)",
+  "title": "Live status request",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -26,10 +26,10 @@
   },
   "$defs": {
     "wire.LiveStatus": {
-      "description": "Request for `live.status`.",
+      "description": "`live.status` request (ADR-081).",
       "properties": {
         "node_id": {
-          "description": "Node id to probe.",
+          "description": "Node to probe.",
           "type": "string"
         }
       },

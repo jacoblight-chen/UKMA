@@ -1,18 +1,24 @@
 {
   "api_version": "1",
-  "request_id": "x",
-  "trace_id": "x",
+  "request_id": "req-1",
+  "trace_id": "trace-1",
   "status": "ok",
   "data": {
-    "cache_invalidation": "pending",
-    "legal_hold": true,
     "memory": {
-      "id": "x",
-      "kind": "working",
-      "revision": "x"
+      "id": "note-1",
+      "kind": "semantic",
+      "revision": "3"
     },
-    "projections": [],
-    "tombstone_revision": "x"
+    "tombstone_revision": "4",
+    "projections": [
+      {
+        "name": "search",
+        "state": "pending"
+      }
+    ],
+    "cache_invalidation": "pending",
+    "backup_expiry_at": "2026-02-01T00:00:00Z",
+    "legal_hold": false
   },
   "warnings": [],
   "partial_reasons": [],

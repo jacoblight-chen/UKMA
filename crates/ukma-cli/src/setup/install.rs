@@ -8,7 +8,7 @@
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-use super::agents::{self, Agent, ConfigFormat};
+use super::agents::{self, Agent, CaptureMode, ConfigFormat};
 use super::config::{self, Plan};
 use super::{SetupContext, SetupError};
 
@@ -56,6 +56,9 @@ pub struct AgentAction {
     pub path: Option<PathBuf>,
     /// A short human note.
     pub detail: String,
+    /// How UKMA captures this runtime's conversation (the S11-S02
+    /// `capture_mode` column of the report).
+    pub capture: Option<CaptureMode>,
 }
 
 /// A request to wire agents up.
@@ -281,11 +284,22 @@ fn install_agent(
             action: Action::Skipped,
             path: None,
             detail: agent.note.to_string(),
+            capture: Some(agent.capture_mode()),
         });
     };
     let plan = match agent.format {
         ConfigFormat::TomlBlock => {
-            config::install_toml(&path, &ctx.binary, &request.server_args(), request.dry_run)?
+            if agent.entry_extra.is_empty() {
+                config::install_toml(&path, &ctx.binary, &request.server_args(), request.dry_run)?
+            } else {
+                config::install_toml_block(
+                    &path,
+                    &ctx.binary,
+                    &request.server_args(),
+                    agent.entry_extra,
+                    request.dry_run,
+                )?
+            }
         }
         ConfigFormat::YamlMcpServers => config::install_yaml(
             &path,
@@ -296,10 +310,16 @@ fn install_agent(
             &request.server_args(),
             request.dry_run,
         )?,
+        ConfigFormat::YamlPatchItems => config::install_patch_items(
+            &path,
+            &ctx.binary,
+            &request.server_args(),
+            request.dry_run,
+        )?,
         format => config::install_json(
             &path,
             format,
-            &agents::server_entry(format, ctx, &request.index_root),
+            &agents::server_entry_extra(format, ctx, &request.index_root, agent.entry_extra),
             request.dry_run,
         )?,
     };
@@ -329,12 +349,37 @@ fn install_agent(
             };
         }
     }
+    // S11-S02: runtimes that expose a native lifecycle hook get the
+    // managed hook entries in their settings file; the merge is
+    // idempotent and never touches the user's own hooks.
+    let mut hooks_changed = false;
+    if agent.hooks_supported() {
+        let hooks_path = join(&ctx.home, ".claude/settings.json");
+        let plan = config::install_hooks(&hooks_path, &ctx.binary, request.dry_run)?;
+        if plan.changed {
+            hooks_changed = true;
+            if !detail.is_empty() {
+                detail.push(';');
+            }
+            detail = format!(
+                "{} {} {}",
+                detail,
+                if request.dry_run {
+                    "would write"
+                } else {
+                    "written"
+                },
+                hooks_path.display()
+            );
+        }
+    }
     Ok(AgentAction {
         id: agent.id,
         name: agent.name,
-        action: classify(&plan, rules_changed, request.dry_run),
+        action: classify(&plan, rules_changed || hooks_changed, request.dry_run),
         path: Some(plan.path),
         detail,
+        capture: Some(agent.capture_mode()),
     })
 }
 
@@ -356,14 +401,31 @@ fn uninstall_agent(
             action: Action::Skipped,
             path: None,
             detail: agent.note.to_string(),
+            capture: Some(agent.capture_mode()),
         });
     }
     let mut changed_any = false;
     let mut notes: Vec<String> = Vec::new();
     let mut first: Option<PathBuf> = None;
+    // S11-S02: the native-hook runtime's settings file loses only the
+    // installer's own hook entries; the user's hooks survive.
+    let mut hooks_changed = false;
+    if agent.hooks_supported() {
+        let hooks_path = join(&ctx.home, ".claude/settings.json");
+        let plan = config::remove_hooks(&hooks_path, &ctx.binary, request.dry_run)?;
+        if plan.changed {
+            hooks_changed = true;
+            changed_any = true;
+            notes.push(format!("hooks removed {}", hooks_path.display()));
+        }
+    }
     for path in &paths {
         let plan = match agent.format {
-            ConfigFormat::TomlBlock => config::remove_toml(path, request.dry_run)?,
+            ConfigFormat::TomlBlock => {
+                // A block with extra keys is removed by the same marker-based
+                // range; the plain path is equivalent.
+                config::remove_toml(path, request.dry_run)?
+            }
             ConfigFormat::YamlMcpServers => config::remove_yaml(
                 path,
                 ConfigFormat::YamlMcpServers
@@ -371,6 +433,7 @@ fn uninstall_agent(
                     .expect("a container"),
                 request.dry_run,
             )?,
+            ConfigFormat::YamlPatchItems => config::remove_patch_items(path, request.dry_run)?,
             format => config::remove_json(path, format, request.dry_run)?,
         };
         if first.is_none() {
@@ -396,7 +459,7 @@ fn uninstall_agent(
             notes.push(rules.detail.clone());
         }
     }
-    let action = if changed_any || rules_changed {
+    let action = if changed_any || rules_changed || hooks_changed {
         if request.dry_run {
             Action::Planned
         } else {
@@ -411,7 +474,17 @@ fn uninstall_agent(
         action,
         path: first,
         detail: notes.join("; "),
+        capture: Some(agent.capture_mode()),
     })
+}
+
+/// Join a `/`-separated relative path with the platform separator.
+fn join(root: &std::path::Path, relative: &str) -> PathBuf {
+    let mut path = root.to_path_buf();
+    for part in relative.split('/') {
+        path.push(part);
+    }
+    path
 }
 
 fn remove_cli(ctx: &SetupContext, request: &UninstallRequest) -> Result<AgentAction, SetupError> {
@@ -428,6 +501,7 @@ fn remove_cli(ctx: &SetupContext, request: &UninstallRequest) -> Result<AgentAct
             action: Action::Skipped,
             path: None,
             detail: format!("{} not found", binary.display()),
+            capture: None,
         }
     } else if request.dry_run {
         AgentAction {
@@ -436,6 +510,7 @@ fn remove_cli(ctx: &SetupContext, request: &UninstallRequest) -> Result<AgentAct
             action: Action::Planned,
             path: Some(binary),
             detail: "would delete".into(),
+            capture: None,
         }
     } else {
         // The binary being uninstalled is often the one running this command. A
@@ -466,6 +541,7 @@ fn remove_cli(ctx: &SetupContext, request: &UninstallRequest) -> Result<AgentAct
                 action: Action::Removed,
                 path: Some(binary),
                 detail,
+                capture: None,
             },
             None => AgentAction {
                 id: "cli",
@@ -475,6 +551,7 @@ fn remove_cli(ctx: &SetupContext, request: &UninstallRequest) -> Result<AgentAct
                 detail: "could not delete; a running binary must be removed \
                          from a shell that is not using it"
                     .into(),
+                capture: None,
             },
         }
     };
@@ -522,6 +599,7 @@ mod tests {
                     action: Action::Configured,
                     path: None,
                     detail: String::new(),
+                    capture: None,
                 },
                 AgentAction {
                     id: "b",
@@ -529,6 +607,7 @@ mod tests {
                     action: Action::Skipped,
                     path: None,
                     detail: String::new(),
+                    capture: None,
                 },
                 AgentAction {
                     id: "c",
@@ -536,6 +615,7 @@ mod tests {
                     action: Action::Skipped,
                     path: None,
                     detail: String::new(),
+                    capture: None,
                 },
             ],
         );

@@ -120,12 +120,7 @@ fn dispatch(
     serde_json::to_value(response).expect("envelope serialises")
 }
 
-fn ok(
-    gateway: &ukma_mcp::Gateway,
-    operation: &str,
-    ctx: &RequestContext,
-    input: Value,
-) -> Value {
+fn ok(gateway: &ukma_mcp::Gateway, operation: &str, ctx: &RequestContext, input: Value) -> Value {
     let response = dispatch(gateway, operation, ctx, input);
     assert_eq!(
         response["status"], "ok",
@@ -158,7 +153,13 @@ fn code(response: &Value) -> String {
 /// `sha256:<hex>` of the given bytes (the same format the source verifies).
 fn sha256_hex(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
-    format!("sha256:{}", digest.iter().map(|b| format!("{b:02x}")).collect::<String>())
+    format!(
+        "sha256:{}",
+        digest
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    )
 }
 
 /// Write a markdown fixture to a unique temp path; returns the path and the
@@ -239,14 +240,31 @@ fn ingest_reads_a_real_file_and_searches_end_to_end() {
         &gateway,
         "document.ingest",
         &full_ctx(None),
-        ingest_input(&path.to_string_lossy(), "text/markdown", &hash, "plain-text/1", true),
+        ingest_input(
+            &path.to_string_lossy(),
+            "text/markdown",
+            &hash,
+            "plain-text/1",
+            true,
+        ),
     );
-    assert_eq!(job["stage"], "ready", "ingest runs the job to Ready, got {job}");
+    assert_eq!(
+        job["stage"], "ready",
+        "ingest runs the job to Ready, got {job}"
+    );
 
     // The indexed content is retrievable by search.
-    let page = ok(&gateway, "document.search", &full_ctx(None), search_input(TENANT, "fox"));
+    let page = ok(
+        &gateway,
+        "document.search",
+        &full_ctx(None),
+        search_input(TENANT, "fox"),
+    );
     let hits = page["items"].as_array().expect("a page carries items");
-    assert!(!hits.is_empty(), "the fixture text is searchable, got {page}");
+    assert!(
+        !hits.is_empty(),
+        "the fixture text is searchable, got {page}"
+    );
     let joined: String = hits
         .iter()
         .map(|hit| hit["snippet"].as_str().unwrap_or("").to_string())
@@ -267,9 +285,18 @@ fn ingest_resolves_a_file_uri_reference() {
         &gateway,
         "document.ingest",
         &full_ctx(None),
-        ingest_input(&ref_with_scheme, "text/markdown", &hash, "plain-text/1", true),
+        ingest_input(
+            &ref_with_scheme,
+            "text/markdown",
+            &hash,
+            "plain-text/1",
+            true,
+        ),
     );
-    assert_eq!(job["stage"], "ready", "a file:// reference ingests, got {job}");
+    assert_eq!(
+        job["stage"], "ready",
+        "a file:// reference ingests, got {job}"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -298,7 +325,13 @@ fn ingest_rejects_a_synchronous_contract() {
         &gateway,
         "document.ingest",
         &full_ctx(None),
-        ingest_input(&path.to_string_lossy(), "text/markdown", &hash, "plain-text/1", false),
+        ingest_input(
+            &path.to_string_lossy(),
+            "text/markdown",
+            &hash,
+            "plain-text/1",
+            false,
+        ),
     );
     assert_eq!(code(&response), "INVALID_SCHEMA");
 }
@@ -311,7 +344,13 @@ fn ingest_rejects_an_unsupported_media_type() {
         &gateway,
         "document.ingest",
         &full_ctx(None),
-        ingest_input(&path.to_string_lossy(), "application/x-unknown", "", "plain-text/1", true),
+        ingest_input(
+            &path.to_string_lossy(),
+            "application/x-unknown",
+            "",
+            "plain-text/1",
+            true,
+        ),
     );
     assert_eq!(code(&response), "UNSUPPORTED_MEDIA_TYPE");
 }
@@ -329,7 +368,13 @@ fn ingest_is_forbidden_without_the_index_scope() {
         &gateway,
         "document.ingest",
         &full_ctx(None),
-        ingest_input(&path.to_string_lossy(), "text/markdown", &hash, "plain-text/1", true),
+        ingest_input(
+            &path.to_string_lossy(),
+            "text/markdown",
+            &hash,
+            "plain-text/1",
+            true,
+        ),
     );
     assert_eq!(code(&response), "FORBIDDEN");
 }
@@ -342,7 +387,13 @@ fn ingest_is_forbidden_without_the_index_scope() {
 fn replaying_the_same_ingest_joins_the_existing_job() {
     let gateway = file_gateway(ALL_SCOPES);
     let (path, hash) = write_fixture("ukma-idem", MARKDOWN);
-    let input = ingest_input(&path.to_string_lossy(), "text/markdown", &hash, "plain-text/1", true);
+    let input = ingest_input(
+        &path.to_string_lossy(),
+        "text/markdown",
+        &hash,
+        "plain-text/1",
+        true,
+    );
     let first = ok(&gateway, "document.ingest", &full_ctx(None), input.clone());
     // The same dedup key (tenant|project|artifact_ref|revision|profile)
     // joins the live job, so the replay returns the same job id.
@@ -363,7 +414,13 @@ fn a_reused_idempotency_key_with_a_different_payload_conflicts() {
         &gateway,
         "document.ingest",
         &full_ctx(Some("shared-key")),
-        ingest_input(&path_a.to_string_lossy(), "text/markdown", &hash_a, "plain-text/1", true),
+        ingest_input(
+            &path_a.to_string_lossy(),
+            "text/markdown",
+            &hash_a,
+            "plain-text/1",
+            true,
+        ),
     );
     // Reusing the key for a different artifact is a conflict, never a silent
     // second write.
@@ -371,7 +428,13 @@ fn a_reused_idempotency_key_with_a_different_payload_conflicts() {
         &gateway,
         "document.ingest",
         &full_ctx(Some("shared-key")),
-        ingest_input(&path_b.to_string_lossy(), "text/markdown", &hash_b, "plain-text/1", true),
+        ingest_input(
+            &path_b.to_string_lossy(),
+            "text/markdown",
+            &hash_b,
+            "plain-text/1",
+            true,
+        ),
     );
     assert_eq!(code(&response), "IDEMPOTENCY_CONFLICT");
 }
@@ -388,7 +451,13 @@ fn a_foreign_tenant_cannot_search_the_indexed_document() {
         &gateway,
         "document.ingest",
         &full_ctx(None),
-        ingest_input(&path.to_string_lossy(), "text/markdown", &hash, "plain-text/1", true),
+        ingest_input(
+            &path.to_string_lossy(),
+            "text/markdown",
+            &hash,
+            "plain-text/1",
+            true,
+        ),
     );
     // A search bound to a different tenant is refused (not a silent empty
     // result set).
@@ -415,7 +484,13 @@ fn an_overlarge_source_is_refused_by_the_size_cap() {
         &gateway,
         "document.ingest",
         &full_ctx(None),
-        ingest_input(&path.to_string_lossy(), "text/markdown", &hash, "plain-text/1", true),
+        ingest_input(
+            &path.to_string_lossy(),
+            "text/markdown",
+            &hash,
+            "plain-text/1",
+            true,
+        ),
     );
     assert_eq!(code(&response), "SOURCE_TOO_LARGE");
 }
@@ -431,7 +506,13 @@ fn a_content_hash_mismatch_fails_the_read() {
         &gateway,
         "document.ingest",
         &full_ctx(None),
-        ingest_input(&path.to_string_lossy(), "text/markdown", wrong, "plain-text/1", true),
+        ingest_input(
+            &path.to_string_lossy(),
+            "text/markdown",
+            wrong,
+            "plain-text/1",
+            true,
+        ),
     );
     assert_eq!(code(&response), "SOURCE_UNAVAILABLE");
 }

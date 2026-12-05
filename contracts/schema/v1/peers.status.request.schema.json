@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.ukma.dev/v1/peers.status.request.schema.json",
-  "title": "peers.status Request (Phase 11 typed candidate)",
+  "title": "Peers status request",
   "type": "object",
   "additionalProperties": false,
   "required": [

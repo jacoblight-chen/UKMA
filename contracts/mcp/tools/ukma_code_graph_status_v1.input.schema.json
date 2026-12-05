@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.ukma.dev/v1/code.graph_status.request.schema.json",
-  "title": "code.graph_status Request (Phase 11 ADR-092)",
+  "title": "Graph status request",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -26,11 +26,11 @@
   },
   "$defs": {
     "wire.GraphStatusQuery": {
-      "description": "Request for `code.graph_status` (Phase 11 S03, ADR-092).",
+      "description": "`code.graph_status` (CAPI-35, S03, ADR-092).",
       "properties": {
         "repository_id": {
           "default": null,
-          "description": "Restrict to one repository; `None` is all repositories in the scope.",
+          "description": "Restrict the counts to one repository.",
           "type": [
             "string",
             "null"

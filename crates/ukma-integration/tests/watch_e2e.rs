@@ -179,8 +179,13 @@ fn rig(
     };
     let outbox = Arc::new(InMemoryOutbox::new());
     let outbox_port: Arc<dyn OutboxPort> = outbox.clone();
+    // The service's wall clock starts at zero; a 600-second schedule is due
+    // by the worker's `Clock::new(1_000)`, so the due time is a test fact.
+    let clock = Clock::new(0);
     let doc = Arc::new(
-        DocumentService::new(Arc::new(DocumentParsers::new()), sources).with_outbox(outbox_port),
+        DocumentService::new(Arc::new(DocumentParsers::new()), sources)
+            .with_outbox(outbox_port)
+            .with_clock(clock.reader()),
     );
     let gateway = build_with(tenant, project, scopes, Arc::clone(&doc));
     (gateway, outbox, doc)

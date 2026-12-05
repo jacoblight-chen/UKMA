@@ -4,10 +4,10 @@
 //! extraction, the link extraction, and the honest JS-only boundary (a page with
 //! no extractable text is `partial`, not `complete`).
 
-use document_intelligence::domain::{
-    BlockKind, DocCompleteness, DocumentSource, ParseStatus,
+use document_intelligence::domain::{BlockKind, DocCompleteness, DocumentSource, ParseStatus};
+use document_intelligence::parsers::{
+    html::HtmlParser, DocumentParserPort, ParseLimits, ParseOutput,
 };
-use document_intelligence::parsers::{html::HtmlParser, DocumentParserPort, ParseLimits, ParseOutput};
 
 fn source() -> DocumentSource {
     DocumentSource {
@@ -58,7 +58,10 @@ fn the_web_page_produces_the_expected_blocks() {
         .iter()
         .filter(|block| block.kind == BlockKind::TableCell)
         .count();
-    assert_eq!(table_cells, 4, "the table has four cells; actual blocks: {rows:?}");
+    assert_eq!(
+        table_cells, 4,
+        "the table has four cells; actual blocks: {rows:?}"
+    );
     // The paragraph contains the link text (the <a> is stripped, the text is kept).
     let paragraph = output
         .document
@@ -99,7 +102,10 @@ fn script_and_style_content_is_never_emitted_as_text() {
 fn the_link_is_recorded() {
     let output = parse(WEB_PAGE);
     assert!(
-        output.links.iter().any(|link| link.target == "https://example.com/docs"),
+        output
+            .links
+            .iter()
+            .any(|link| link.target == "https://example.com/docs"),
         "the <a href> link must be recorded; actual: {:?}",
         output.links
     );
@@ -120,9 +126,18 @@ fn table_cells_carry_their_text() {
         .filter(|block| block.kind == BlockKind::TableCell)
         .map(|block| block.text.clone().unwrap_or_default())
         .collect();
-    assert!(cell_texts.contains(&"Name".to_string()), "cells: {cell_texts:?}");
-    assert!(cell_texts.contains(&"alpha".to_string()), "cells: {cell_texts:?}");
-    assert!(cell_texts.contains(&"1".to_string()), "cells: {cell_texts:?}");
+    assert!(
+        cell_texts.contains(&"Name".to_string()),
+        "cells: {cell_texts:?}"
+    );
+    assert!(
+        cell_texts.contains(&"alpha".to_string()),
+        "cells: {cell_texts:?}"
+    );
+    assert!(
+        cell_texts.contains(&"1".to_string()),
+        "cells: {cell_texts:?}"
+    );
 }
 
 /// A JS-only page: no extractable text, only a script block. It is partial,
@@ -147,11 +162,11 @@ fn a_js_only_page_is_partial_and_honestly_marked() {
     );
     // The script content is not emitted as a block.
     assert!(
-        !output
-            .document
-            .blocks
-            .iter()
-            .any(|block| block.text.as_deref().unwrap_or("").contains("var x")),
+        !output.document.blocks.iter().any(|block| block
+            .text
+            .as_deref()
+            .unwrap_or("")
+            .contains("var x")),
         "script content must not be emitted as a block"
     );
 }

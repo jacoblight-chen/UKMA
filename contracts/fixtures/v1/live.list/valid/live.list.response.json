@@ -1,10 +1,19 @@
 {
   "api_version": "1",
-  "request_id": "x",
-  "trace_id": "x",
+  "request_id": "req-1",
+  "trace_id": "trace-1",
   "status": "ok",
   "data": {
-    "items": []
+    "items": [
+      {
+        "node_id": "node-a",
+        "transport": "stdio",
+        "endpoint": "/usr/bin/toolserver",
+        "tool_count": 3,
+        "status": "ready"
+      }
+    ],
+    "next_cursor": null
   },
   "warnings": [],
   "partial_reasons": [],

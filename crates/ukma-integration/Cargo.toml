@@ -27,3 +27,10 @@ ukma-adapter-postgres = { path = "../adapters/postgres" }
 ukma-adapter-qdrant = { path = "../adapters/qdrant" }
 ukma-adapter-neo4j = { path = "../adapters/neo4j" }
 ukma-adapter-sqlite = { path = "../adapters/sqlite" }
+
+[dev-dependencies]
+intelligence-core = { path = "../intelligence-core" }
+ukma-cli = { path = "../ukma-cli" }
+ukma-hooks = { path = "../ukma-hooks" }
+memory-extraction = { path = "../memory-extraction" }
+ukma-worker = { path = "../ukma-worker" }

@@ -2,18 +2,18 @@
   "api_version": "1",
   "operation": "ukma.live.unmount.v1",
   "context": {
-    "request_id": "x",
-    "trace_id": "x",
+    "request_id": "req-1",
+    "trace_id": "trace-1",
     "scope": {
-      "tenant_id": "x",
-      "project_id": "x"
+      "tenant_id": "tenant-a",
+      "project_id": "project-1"
     },
-    "principal_id": "x",
+    "principal_id": "principal-a",
     "scopes": [],
     "consistency": "eventual"
   },
   "input": {
-    "mount_id": "x"
+    "mount_id": "mount-1"
   },
-  "unexpected_field": true
+  "unexpected": "boom"
 }

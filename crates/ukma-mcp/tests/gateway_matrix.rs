@@ -409,12 +409,25 @@ fn the_system_operations_describe_the_registry() {
             .filter(|spec| spec.operation_id.split('.').next() == Some(domain))
             .count()
     };
-    assert_eq!(
-        capabilities["domain_operations"],
-        count("code") + count("document") + count("memory") + count("pro") + count("traceability")
-    );
+    // The capabilities surface is a projection of the registry: the domain
+    // total is every non-system operation, and each domain's count is its
+    // registered share.
+    let domain_total = ukma_contracts::generated::OPERATIONS
+        .iter()
+        .filter(|spec| spec.operation_id.split('.').next() != Some("system"))
+        .count();
+    assert_eq!(capabilities["domain_operations"], domain_total);
     assert_eq!(capabilities["system_operations"], count("system"));
-    for domain in ["code", "document", "memory", "traceability", "pro"] {
+    for domain in [
+        "code",
+        "document",
+        "live",
+        "memory",
+        "namespace",
+        "peers",
+        "pro",
+        "traceability",
+    ] {
         assert_eq!(capabilities["domains"][domain], count(domain), "{domain}");
     }
 
