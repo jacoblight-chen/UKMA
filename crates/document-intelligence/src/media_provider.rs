@@ -180,7 +180,6 @@ impl MediaProvider for TesseractOcr {
                 let text = String::from_utf8_lossy(&output.stdout);
                 text.lines()
                     .next()?
-                    .trim()
                     .split_whitespace()
                     .last()
                     .map(|token| token.trim_start_matches('v').to_string())
@@ -408,6 +407,18 @@ impl MediaProvider for HttpMediaProvider {
 mod tests {
     use super::*;
 
+    /// Tests that temporarily mutate the process environment serialize on this
+    /// lock (environment variables are process-global).
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// Find the first byte offset at which `pattern` starts inside `haystack`.
+    #[cfg(feature = "http-media")]
+    fn find_subsequence(haystack: &[u8], pattern: &[u8]) -> Option<usize> {
+        haystack
+            .windows(pattern.len())
+            .position(|window| window == pattern)
+    }
+
     #[test]
     fn an_empty_composite_reports_every_capability_unavailable() {
         let provider = CompositeMediaProvider::new(Vec::new());
@@ -464,5 +475,309 @@ mod tests {
         };
         let derivation = provider.describe(&spec, b"bytes").expect("described");
         assert_eq!(derivation.text, "a photo of a cat");
+    }
+
+    // ---------------------------------------------------------------------
+    // S11-S06 T1: tesseract capability detection (the `ocr-tesseract` arm)
+    // ---------------------------------------------------------------------
+
+    #[cfg(feature = "ocr-tesseract")]
+    #[test]
+    fn tesseract_from_env_with_a_missing_binary_is_none() {
+        let _guard = ENV_LOCK.lock().expect("the environment lock");
+        let previous = std::env::var(ENV_TESSERACT_BIN).ok();
+        std::env::set_var(ENV_TESSERACT_BIN, "ukma-test-tesseract-does-not-exist-7f3a");
+        let constructed = TesseractOcr::from_env();
+        match previous {
+            Some(value) => std::env::set_var(ENV_TESSERACT_BIN, value),
+            None => std::env::remove_var(ENV_TESSERACT_BIN),
+        }
+        assert!(
+            constructed.is_none(),
+            "a missing binary is not a capability"
+        );
+    }
+
+    #[cfg(feature = "ocr-tesseract")]
+    #[test]
+    fn a_missing_tesseract_reports_the_bare_capability() {
+        // The probe-failure arm: the binary path is set but the version probe
+        // cannot succeed, so the report degrades to the bare capability name
+        // rather than a guessed version.
+        let tesseract = TesseractOcr::with_binary("ukma-test-tesseract-does-not-exist-7f3a");
+        assert_eq!(
+            tesseract.capability_report(),
+            vec!["ocr:tesseract".to_string()]
+        );
+    }
+
+    #[cfg(feature = "ocr-tesseract")]
+    #[test]
+    fn a_real_tesseract_reports_its_version() {
+        // DSN-gated pattern (S11-S04): when a `tesseract` binary is installed
+        // the version probe must produce `ocr:tesseract-<version>`; when it is
+        // not, the test records an honest skip and the CI media job is the
+        // positive-path evidence.
+        let probe = std::process::Command::new("tesseract")
+            .arg("--version")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        let Ok(status) = probe else {
+            eprintln!("skipped: no `tesseract` binary on this machine (install docs: docs/deployment/media-engines.md)");
+            return;
+        };
+        if !status.success() {
+            eprintln!("skipped: `tesseract --version` failed on this machine");
+            return;
+        }
+        let tesseract = TesseractOcr::with_binary("tesseract");
+        let report = tesseract.capability_report();
+        assert_eq!(report.len(), 1, "one report entry, got {report:?}");
+        let version = report[0]
+            .strip_prefix("ocr:tesseract-")
+            .expect("the versioned report shape");
+        assert!(
+            !version.is_empty() && !version.contains(' '),
+            "the version is a single token, got {:?}",
+            report[0]
+        );
+    }
+
+    #[cfg(feature = "ocr-tesseract")]
+    #[test]
+    fn a_tesseract_that_cannot_run_is_capability_unavailable() {
+        let tesseract = TesseractOcr::with_binary("ukma-test-tesseract-does-not-exist-7f3a");
+        let spec = MediaSpec {
+            capability: MediaCapability::Ocr,
+            media_type: "image/png",
+            language_hint: None,
+            max_cost_units: 10,
+        };
+        let error = tesseract
+            .describe(&spec, b"png-bytes")
+            .expect_err("cannot run");
+        assert_eq!(error.code(), "CAPABILITY_UNAVAILABLE");
+    }
+
+    #[cfg(feature = "ocr-tesseract")]
+    #[test]
+    fn tesseract_refuses_a_media_type_outside_its_allow_list() {
+        let tesseract = TesseractOcr::with_binary("ukma-test-tesseract-does-not-exist-7f3a");
+        let spec = MediaSpec {
+            capability: MediaCapability::Ocr,
+            media_type: "audio/wav",
+            language_hint: None,
+            max_cost_units: 10,
+        };
+        let error = tesseract.describe(&spec, b"bytes").expect_err("refused");
+        assert_eq!(error.code(), "UNSUPPORTED_MEDIA_TYPE");
+    }
+
+    #[cfg(feature = "ocr-tesseract")]
+    #[test]
+    fn tesseract_refuses_an_oversized_image_before_running_the_binary() {
+        let tesseract = TesseractOcr::with_binary("ukma-test-tesseract-does-not-exist-7f3a");
+        let spec = MediaSpec {
+            capability: MediaCapability::Ocr,
+            media_type: "image/png",
+            language_hint: None,
+            max_cost_units: 10,
+        };
+        let oversized = vec![0u8; (MAX_MEDIA_BYTES + 1) as usize];
+        let error = tesseract.describe(&spec, &oversized).expect_err("refused");
+        assert_eq!(error.code(), "SOURCE_TOO_LARGE");
+    }
+
+    // ---------------------------------------------------------------------
+    // S11-S06 T2: the default engine policy (nothing configured => None)
+    // ---------------------------------------------------------------------
+
+    #[test]
+    fn a_partially_configured_deployment_builds_no_provider() {
+        let _guard = ENV_LOCK.lock().expect("the environment lock");
+        let names = [
+            ENV_TESSERACT_BIN,
+            ENV_MEDIA_BASE_URL,
+            ENV_MEDIA_API_KEY,
+            ENV_MEDIA_MODEL,
+        ];
+        let previous: Vec<(&str, Option<String>)> = names
+            .iter()
+            .map(|name| (*name, std::env::var(name).ok()))
+            .collect();
+        for (name, _) in &previous {
+            std::env::remove_var(name);
+        }
+        // A partial configuration (two of three media variables, a tesseract
+        // binary that does not exist) is not a capability.
+        std::env::set_var(ENV_MEDIA_BASE_URL, "http://127.0.0.1:9");
+        std::env::set_var(ENV_MEDIA_API_KEY, "test-key");
+        std::env::set_var(ENV_TESSERACT_BIN, "ukma-test-tesseract-does-not-exist-7f3a");
+        let provider = media_provider_from_env();
+        for (name, value) in previous {
+            match value {
+                Some(value) => std::env::set_var(name, value),
+                None => std::env::remove_var(name),
+            }
+        }
+        assert!(
+            provider.is_none(),
+            "a partial configuration must not claim a capability"
+        );
+    }
+
+    // ---------------------------------------------------------------------
+    // S11-S06 T4: the http-media port (audio/video), loopback e2e
+    // ---------------------------------------------------------------------
+
+    /// A loopback media service fixture: answers `POST /v1/media/describe`
+    /// with a fixed JSON derivation (200), or 404s everything when `fail` is
+    /// set. `None` for the body also 404s the describe path. The fixture does
+    /// not inspect the request body (base64 media bytes), only the request
+    /// line.
+    #[cfg(feature = "http-media")]
+    fn media_service_fixture(fail: bool, body: Option<&'static str>) -> u16 {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("the fixture binds loopback");
+        let port = listener
+            .local_addr()
+            .expect("the fixture has a port")
+            .port();
+        std::thread::spawn(move || {
+            for _ in 0..8 {
+                let (mut stream, _) = match listener.accept() {
+                    Ok(pair) => pair,
+                    Err(_) => break,
+                };
+                let mut request = Vec::new();
+                let mut chunk = [0u8; 8192];
+                let mut content_length = 0usize;
+                let mut headers_complete = false;
+                while !headers_complete {
+                    match stream.read(&mut chunk) {
+                        Ok(0) => break,
+                        Ok(n) => {
+                            request.extend_from_slice(&chunk[..n]);
+                            if let Some(position) = find_subsequence(&request, b"\r\n\r\n") {
+                                let head = String::from_utf8_lossy(&request[..position])
+                                    .to_ascii_lowercase();
+                                for line in head.lines().skip(1) {
+                                    let (name, value) = line.split_once(':').unwrap_or((line, ""));
+                                    if name.trim() == "content-length" {
+                                        content_length = value.trim().parse().unwrap_or(0);
+                                    }
+                                }
+                                headers_complete = true;
+                            }
+                        }
+                        Err(_) => break,
+                    }
+                }
+                // Drain the body; the fixture does not inspect it.
+                let mut received = 0usize;
+                while received < content_length {
+                    match stream.read(&mut chunk) {
+                        Ok(0) => break,
+                        Ok(n) => received += n,
+                        Err(_) => break,
+                    }
+                }
+                let head = String::from_utf8_lossy(&request).to_ascii_lowercase();
+                let is_describe = head.contains("post") && head.contains("/v1/media/describe");
+                let (status, payload) = match (fail, is_describe, body) {
+                    (true, _, _) => ("404 Not Found", ""),
+                    (_, false, _) => ("404 Not Found", ""),
+                    (_, true, Some(body)) => ("200 OK", body),
+                    (_, true, None) => ("404 Not Found", ""),
+                };
+                let response = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+                    payload.len()
+                );
+                if stream.write_all(response.as_bytes()).is_err() || stream.flush().is_err() {
+                    break;
+                }
+            }
+        });
+        port
+    }
+
+    #[cfg(feature = "http-media")]
+    #[test]
+    fn a_loopback_media_service_serves_transcription_end_to_end() {
+        let port = media_service_fixture(
+            false,
+            Some(
+                r##"{"text": "# Transcript\n\nThe gate works end to end.\n", "provider": "fixture-media", "model": "fixture-1", "cost_units": 3, "truncated": false}"##,
+            ),
+        );
+        let provider =
+            HttpMediaProvider::new(format!("http://127.0.0.1:{port}"), "test-key", "fixture-1");
+        assert_eq!(
+            provider.capabilities(),
+            vec![MediaCapability::Transcription, MediaCapability::Description]
+        );
+        let spec = MediaSpec {
+            capability: MediaCapability::Transcription,
+            media_type: "audio/wav",
+            language_hint: Some("en"),
+            max_cost_units: 10,
+        };
+        let derivation = provider
+            .describe(&spec, b"fake-wav-bytes")
+            .expect("the fixture serves the transcription");
+        assert!(
+            derivation.text.contains("gate"),
+            "text: {:?}",
+            derivation.text
+        );
+        assert_eq!(derivation.provider, "fixture-media");
+        assert_eq!(derivation.model, "fixture-1");
+        assert_eq!(derivation.cost_units, 3);
+        assert!(!derivation.truncated);
+    }
+
+    #[cfg(feature = "http-media")]
+    #[test]
+    fn a_media_service_404_is_capability_unavailable() {
+        let port = media_service_fixture(true, None);
+        let provider =
+            HttpMediaProvider::new(format!("http://127.0.0.1:{port}"), "test-key", "fixture-1");
+        let spec = MediaSpec {
+            capability: MediaCapability::Description,
+            media_type: "video/mp4",
+            language_hint: None,
+            max_cost_units: 10,
+        };
+        let error = provider
+            .describe(&spec, b"fake-video-bytes")
+            .expect_err("a 404 is not a capability");
+        assert_eq!(error.code(), "CAPABILITY_UNAVAILABLE");
+    }
+
+    #[cfg(feature = "http-media")]
+    #[test]
+    fn a_media_service_over_the_cost_ceiling_is_refused() {
+        let port = media_service_fixture(
+            false,
+            Some(
+                r##"{"text": "text", "provider": "fixture-media", "model": "fixture-1", "cost_units": 1000, "truncated": false}"##,
+            ),
+        );
+        let provider =
+            HttpMediaProvider::new(format!("http://127.0.0.1:{port}"), "test-key", "fixture-1");
+        let spec = MediaSpec {
+            capability: MediaCapability::Description,
+            media_type: "image/png",
+            language_hint: None,
+            max_cost_units: 10,
+        };
+        let error = provider
+            .describe(&spec, b"fake-image-bytes")
+            .expect_err("over the ceiling is refused");
+        assert_eq!(error.code(), "RESOURCE_LIMIT");
     }
 }

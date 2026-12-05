@@ -1,0 +1,82 @@
+# Phase 11 ledger - S11-S06 (Media / OCR default engine policy)
+# INV-10: this `done` is derived from the G-106 gate result + the evidence dir.
+
+slice: S11-S06
+operator: "Copilot - Phase 11 S06 media / OCR default engine policy"
+timestamp: 2026-12-05T10:10:00+08:00
+change:
+  from: proposed
+  to: done
+decision: >
+  G-106 green in four runs: (1) default features - `cargo test
+  -p ukma-integration --test media_engine` passes 12 tests (the
+  pre-existing ten + the S11-S06 T3 scanned-PDF partial->full
+  ingest pair); (2) `--features http-media` - 14 tests (plus the T4
+  loopback media-service pipeline e2e + the 404 fail-closed arm);
+  (3) `document-intelligence --features ocr-tesseract --lib` - 18
+  tests (the six T1 tesseract capability-detection tests); (4)
+  `document-intelligence --features http-media --lib` - 15 tests
+  (the three T4 adapter tests). fmt clean; clippy 0 warnings
+  (workspace all-targets plus a targeted run over the feature-gated
+  code); full `cargo test --workspace --no-fail-fast` 177 suites /
+  1904 tests / 0 failed (the S05 baseline was 177 / 1901; the +3
+  are the default-build additions); contract-check 13615 / 0
+  (baseline held - S06 added no ops/schemas/fixtures). ADR-095
+  adjudicated accepted in this entry.
+
+decisions:
+  - "T1 capability detection: the `TesseractOcr` probe-failure and binary-absence arms are now covered by ocr-tesseract-gated unit tests - `from_env()` with a missing binary is `None` (a missing binary is not a capability); a missing binary degrades the capability report to the bare `ocr:tesseract` (never a guessed version); a tesseract that cannot run is `CAPABILITY_UNAVAILABLE`; a media type outside the `ocr` allow-list is `UNSUPPORTED_MEDIA_TYPE`; an over-64-MiB image is refused `SOURCE_TOO_LARGE` *before* the binary is launched. The positive version probe (`ocr:tesseract-<version>`) follows the S04 DSN-gated pattern: this machine has no `tesseract` binary, so the test prints an honest `skipped:` and passes; the CI media job (binary installed) is the positive-path evidence. Two pre-existing feature-gated clippy lints in the tesseract arm were fixed (a redundant `trim()` before `split_whitespace()` in the version probe - behaviour-identical; an `expect`-after-`is_none` in the new fixture - replaced with a match)"
+  - "T2 default engine policy: the wiring was already formalized in the M9 slice (`Services::with_media_from_env`, called from `default_gateway`) and is verified by the new `a_partially_configured_deployment_builds_no_provider` test (a partial configuration - two of three media variables, a tesseract binary that does not exist - builds no provider: `media_provider_from_env()` is `None`, never a guess). The install-script documentation is `docs/deployment/media-engines.md`: tesseract install per OS + `UKMA_TESSERACT_BIN` + the `ocr-tesseract`/`media` build features + the probe semantics; the HTTP media-service wire contract (POST `/v1/media/describe`, Bearer auth, JSON request/response, the 404/ceiling/empty-text error mapping) + the `http-media`/`media` features; the composite routing (per-capability first-wins, fail-closed when unconfigured) and the G-106 verification commands"
+  - "T3 the PDF-OCR path at the `document.ingest` level: a scanned PDF (built with `lopdf` in the test, same shape as the `p4_pdf_docx` fixture) ingested without an engine commits as `partial` - `get_ingest_job` carries the unparsed ratio and `get_document` reports `completeness: partial` - and no OCR text is searchable (never silently treated as empty); the same scan ingested with a wired engine + `media_capability: \"ocr\"` appends the derived text as a block, and that text is indexed and searchable (the honest partial -> full transition the operator can verify through `document.ingest` alone). The partial side's parser-level diagnostics (`OCR_NOT_IMPLEMENTED`) remain covered by `p4_pdf_docx.rs`; the ingest-level media derivation failure stays the pre-existing M9-S15-T8 behaviour (swallowed, document stays partial - not expanded in this slice)"
+  - "T4 the media pipeline e2e (audio/video via the `http-media` port): adapter-level - a loopback media service (std TcpListener, no new dependency) serves transcription end to end with the service's provider/model/cost provenance, a 404 is `CAPABILITY_UNAVAILABLE`, and a `cost_units` value above the ceiling is refused `RESOURCE_LIMIT`; service-level (cfg-gated `http-media` in the gate suite) - the same fixture drives `document.describe_media` through the full pipeline (wired `HttpMediaProvider` + the gateway), the derived text is indexed and searchable, and a 404 from the service fails closed through the pipeline"
+
+changes:
+  - "crates/document-intelligence/src/media_provider.rs (the S11-S06 test section: the `ENV_LOCK` test serialization + `find_subsequence` helper (cfg-gated `http-media`); T1 - six ocr-tesseract-gated `TesseractOcr` tests; T2 - `a_partially_configured_deployment_builds_no_provider` (snapshot/restore of the four env vars under the lock); T4 - the `media_service_fixture` loopback server + three http-media-gated adapter tests; the two clippy fixes in the feature-gated code)"
+  - "crates/ukma-integration/Cargo.toml (`lopdf` added to `[dev-dependencies]` - already a workspace dependency of document-intelligence; used only in `tests/` to build the T3 scanned-PDF fixture; no new third-party package)"
+  - "crates/ukma-integration/tests/media_engine.rs (the S11-S06 T3 section: the `scanned_pdf()` fixture (ported from `p4_pdf_docx.rs`), `scan_gateway`, `ingest_scan_input`, `a_scanned_pdf_ingested_without_an_engine_stays_partial_and_unsearchable`, `a_scanned_pdf_ingested_with_a_wired_engine_becomes_searchable`; the S11-S06 T4 section: the cfg-gated `http_media_e2e` module with the loopback fixture + `a_loopback_media_service_serves_the_pipeline_end_to_end` + `a_404_media_service_is_capability_unavailable_in_the_pipeline`)"
+  - "docs/deployment/media-engines.md (NEW - the T2 install-script documentation: the default engine policy, tesseract per-OS install + `UKMA_TESSERACT_BIN` + build features + probe semantics, the HTTP media-service wire contract + env vars + build features, the composite routing, and the G-106 verification commands)"
+  - "docs/four-domain-gap-closure/evidence/s06/ (gate evidence: output.jsonl, SHA256.txt, gate-20261205T095936.json)"
+
+tests:
+  - "G-106 v1: cargo test -p ukma-integration --test media_engine -> 12 passed, 0 failed (output.jsonl)"
+  - "G-106 v2: cargo test -p ukma-integration --test media_engine --features http-media -> 14 passed, 0 failed (output.jsonl)"
+  - "T1: cargo test -p document-intelligence --features ocr-tesseract --lib -> 18 passed, 0 failed (output.jsonl; the real-tesseract version probe honestly skipped on this machine - no binary)"
+  - "T4: cargo test -p document-intelligence --features http-media --lib -> 15 passed, 0 failed (output.jsonl)"
+  - "fmt: cargo fmt --all --check -> exit 0"
+  - "clippy: cargo clippy --workspace --all-targets -- -D warnings -> 0 warnings; cargo clippy -p document-intelligence --features ocr-tesseract,http-media --all-targets -- -D warnings -> 0 warnings"
+  - "unit suites: cargo test --workspace --no-fail-fast -> 177 suites, 1904 tests, 0 failed"
+  - "contract-check: cargo run -p ukma-contract-check -> 13615 passed, 0 failed (baseline held)"
+license: "none"
+gate:
+  id: G-106
+  command: "cargo test -p ukma-integration --test media_engine && cargo test -p ukma-integration --test media_engine --features http-media"
+  result: pass
+  evidence: ../evidence/s06/
+notes: >
+  Recorded behaviour for later slices: (1) The G-106 gate now has two
+  variants (as refined for G-105 in S05): the default-features build
+  (12 tests, including the T3 scanned-PDF pair) and the
+  `--features http-media` build (14 tests, plus the T4 pipeline e2e +
+  the 404 arm). Both must be green; the feature-gated unit arms
+  (ocr-tesseract lib 18; http-media lib 15) are the capability
+  evidence. (2) `tesseract` is not installed on this machine: the
+  positive version-probe test (`a_real_tesseract_reports_its_version`)
+  follows the S04 DSN-gated pattern - it prints `skipped:` and passes
+  locally, and the CI media job (binary installed) is the
+  positive-path evidence. The probe-failure arm (missing binary =>
+  bare `ocr:tesseract`) is asserted unconditionally. (3) The
+  `CostCeilingExceeded` domain error maps to the registered code
+  `RESOURCE_LIMIT` (the cost ceiling is a resource bound); the
+  over-64-MiB refusal is `SOURCE_TOO_LARGE` (the payload limit). No
+  registry change was made (delta zero). (4) `lopdf` (already a
+  workspace dependency of document-intelligence) is added only as a
+  dev-dependency of ukma-integration to build the scanned-PDF test
+  fixture - no new third-party package, the SBOM is unchanged, no
+  re-sign was performed. (5) The ingest media path (M9-S15-T8)
+  describes the source under its own media type (`application/pdf`
+  for a scanned PDF - within the `ocr` allow-list) and swallows
+  derivation failures (the document stays partial, no diagnostic) -
+  pre-existing behaviour, not expanded in this slice. (6) The C-
+  compiler environment repair (MinGW-W64 gcc 16.2.0 at
+  E:\memory\UKMA\mingw64) remains required for every C build in this
+  workspace.

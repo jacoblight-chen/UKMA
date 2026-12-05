@@ -3503,6 +3503,7 @@ dependencies = [
  "graph-engine",
  "indexing-engine",
  "intelligence-core",
+ "lopdf",
  "memory-domain",
  "memory-extraction",
  "serde_json",

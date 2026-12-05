@@ -88,7 +88,7 @@ adrs:
   - id: ADR-095
     title: "Media / OCR default engine policy (tesseract binary present => ocr-tesseract is the default engine; capability report with engine + version; scanned-PDF text layer: ADR-048 partial => full when the engine is available, honestly labeled)"
     blocks: [S11-S06]
-    status: proposed
+    status: accepted
   - id: ADR-096
     title: "HTML ingestion in the document domain (tree-sitter-html; strips scripts/styles; headings/links/tables; source spans into HTML; JS-only content stays honestly partial)"
     blocks: [S11-S08]
@@ -269,17 +269,17 @@ slices:
   - id: S11-S06
     ws: WS-C
     title: "Media / OCR built-in (default engine policy)"
-    status: proposed
+    status: done
     estimate_pd: 8
     adrs: [ADR-095]
     deps: [S11-S00]
     evidence: [docs/four-domain-gap-closure/evidence/s06/]
     gate: G-106
     tasks:
-      - {id: S11-S06-T1, title: "Engine capability detection (tesseract binary present => ocr: tesseract-<version> in capabilities; absent => existing CAPABILITY_UNAVAILABLE)", status: proposed}
-      - {id: S11-S06-T2, title: "Default engine policy (ocr-tesseract adapter is default when binary present; formalize wiring; install script docs)", status: proposed}
-      - {id: S11-S06-T3, title: "PDF-OCR path (scanned PDF -> OCR text layer; ADR-048 partial => full when engine available; report engine + version)", status: proposed}
-      - {id: S11-S06-T4, title: "Media pipeline e2e (image -> OCR/description port -> indexed searchable; audio/video via http-media port)", status: proposed}
+      - {id: S11-S06-T1, title: "Engine capability detection (tesseract binary present => ocr: tesseract-<version> in capabilities; absent => existing CAPABILITY_UNAVAILABLE)", status: done}
+      - {id: S11-S06-T2, title: "Default engine policy (ocr-tesseract adapter is default when binary present; formalize wiring; install script docs)", status: done}
+      - {id: S11-S06-T3, title: "PDF-OCR path (scanned PDF -> OCR text layer; ADR-048 partial => full when engine available; report engine + version)", status: done}
+      - {id: S11-S06-T4, title: "Media pipeline e2e (image -> OCR/description port -> indexed searchable; audio/video via http-media port)", status: done}
 
   - id: S11-S07
     ws: WS-E

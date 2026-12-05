@@ -40,3 +40,6 @@ ukma-cli = { path = "../ukma-cli" }
 ukma-hooks = { path = "../ukma-hooks" }
 memory-extraction = { path = "../memory-extraction" }
 ukma-worker = { path = "../ukma-worker" }
+# `lopdf` is a workspace dependency (document-intelligence builds the scanned-PDF
+# fixtures); used here only in `tests/` to build the S11-S06 T3 fixture.
+lopdf = "0.36"
