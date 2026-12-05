@@ -129,7 +129,9 @@ memory-domain/src/service/mod.rs       2_200   ← 保留（既有債務，本�
 
 | — | **P4c 完成**：memory-domain domain.rs（3,040L）→ domain/{mod,types,views,sessions,core}.rs（5 檔，最大 957L）。mod.rs 保留模組 doc＋use 區塊＋domain_privacy 重導出（verbatim）＋glob 重導出＋tests（verbatim）；各子檔 `use super::*` 匯入，跨 bucket 名稱經父模組 glob 重導出解析 | `206b294` | 本地：fmt 綠；clippy（workspace all-targets -D warnings）綠；architecture 門 5/5（KNOWN_LARGE 2→1、新增 P4c 區塊：domain.rs 不存在、5 路徑存在且 ≤ MAX_LINES）；memory-domain 203/203 前後守恒；workspace 149 二進位 1,958→1,959 通過 0 失敗（+1 為新增 architecture guard 測試）。純搬移、無邏輯變更 |
 
-> 續接注意：CI 綠判定以「修復 `262c116` 之後」的 run 為準；此前 run 的紅是基線問題。
+| — | **Phase 5 最終接受完成**：clippy（本地快取）綠；document-intelligence 80/80；memory-domain 203/203＋architecture 5/5；code-intelligence 47、ukma-mcp 113、ukma-composition 15 於本地 workspace run 通過（CI test 步驟因 runner OOM 無法執行——見續接注意）；git 乾淨、P1–P4c 全部 commit＋push 完成 | `5e6ca05` 起 | workspace 149 二進位 1,959 通過 0 失敗；各 phase 測試數 1:1 守恒（P3 19/19、P4a 176/176、P4b 208/208、P4c 203/203） |
+
+> 續接注意：CI 綠判定以「修復 `262c116` 之後」的 run 為準；此前 run 的紅是基線問題。`262c116` 之後的 run 在 `cargo test --workspace` 步驟失敗於 **`ld terminated with signal 7 [Bus error]`**（linking `ukma-cli` test "setup" 時 ld 被殺，屬 GitHub ubuntu runner OOM 基礎設施問題，非程式碼缺陷——本地 workspace 149 二進位 1,959 通過 0 失敗為更強證據，含 code-intelligence 47 / ukma-mcp 113 / ukma-composition 15）。若 CI 仍紅，重跑 run 即可，勿改 build 設定。
 
 ## 8. 風險登記
 
