@@ -6,6 +6,12 @@ license = "Apache-2.0"
 publish = false
 description = "Cross-domain E2E, property and coverage tests (P9)."
 
+[features]
+# Propagates the document domain's HTTP source/media adapter (`ureq`, already a
+# workspace dependency - no new third-party package; ADR-094 T4's http fixture
+# server e2e runs behind it).
+http-media = ["document-intelligence/http-media"]
+
 [dependencies]
 serde_json = "1"
 sha2 = "0.10"

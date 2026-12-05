@@ -1,0 +1,17 @@
+{
+  "gate": "G-105",
+  "slice": "S11-S05",
+  "timestamp": "20261205T093801+08:00",
+  "base": "S11-S04 closure (2026-12-04) + the 2026-12-05 gate-closure commit 6c3b6e2 (147 binaries / 13615 contract checks)",
+  "results": {
+    "g105": "pass (two variants, both green: (1) default features: cargo test -p ukma-integration --test doc_source -> 14 tests, 0 failed (the five classes: positive fetch->parse->index->search e2e on a real file, file:// resolution, invalid schema x3, authorization, version/CAS + idempotency x2, cross-scope; plus the ADR-094 source-level scenarios: the size cap => SOURCE_TOO_LARGE, the content-hash mismatch => SOURCE_UNAVAILABLE, the missing file => SOURCE_UNAVAILABLE, and the http(s) reference failing closed without the http-media feature); (2) --features http-media: 15 tests, 0 failed - the http fixture server e2e (a loopback std TcpListener fixture, no new dependency: the served markdown ingests to Ready and is searchable) + the 404 negative (SOURCE_UNAVAILABLE); the without-feature fail-closed test is cfg-excluded in that build). NOTE: the ingest path reads its source twice (submit_ingest + run_ingest), so the fixture server serves multiple connections before retiring.",
+    "fmt": "pass (cargo fmt --all --check, exit 0)",
+    "clippy": "pass (0 warnings, --workspace --all-targets -- -D warnings; plus a targeted cargo clippy -p ukma-integration --test doc_source --features http-media -- -D warnings, also 0 warnings, covering the feature-gated code)",
+    "unit_suites": "pass (full cargo test --workspace --no-fail-fast: 177 suites, 1901 tests, 0 failed; the S04 baseline was 177 / 1855 - the +46 are the post-S04 gate-closure commit 6c3b6e2 tests, S05 itself adds 0 tests to the default-feature build and +2 behind http-media)",
+    "contract_check": "pass (13615 checks, 0 failed; baseline 13615 held - S05 added no operations/scopes/errors/events/fixtures)",
+    "release_evidence": "pass (S05 adds no new third-party deps: ureq is already a workspace dependency (document-intelligence's existing http-media feature, M9-S15-T6) and the ukma-integration http-media feature only propagates it; the SBOM is unchanged and no re-sign is required)"
+  },
+  "toolchain": { "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)", "host_arch": "AMD64", "c_compiler": "MinGW-W64 gcc 16.2.0 (E:\\memory\\UKMA\\mingw64; required for every C build in this environment)" },
+  "registry_delta": { "operations": 0, "scopes": 0, "errors": 0, "events": 0, "note": "no contract changes - S05 is a dev-profile source adapter (FileDocumentSourcePort) + the with_file_documents builder + the doc_source integration suite; all error codes used (SOURCE_UNAVAILABLE, SOURCE_TOO_LARGE, INVALID_SCHEMA, UNSUPPORTED_MEDIA_TYPE, FORBIDDEN, IDEMPOTENCY_CONFLICT, CROSS_SCOPE_DENIED) are already registered" },
+  "log_sha256": "8C8520694793AC779421203B97EAC23EEF8CCE490BF611304DD55474191CD57A"
+}

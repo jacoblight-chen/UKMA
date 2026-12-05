@@ -68,7 +68,7 @@ adrs:
   - id: ADR-090
     title: "Default LLM provider adapter in ukma-composition (OpenAI-compatible via ureq; no new third-party dep or crate; unset => MODEL_UNAVAILABLE / CAPABILITY_UNAVAILABLE naming the missing port; ADR-065 preserved)"
     blocks: [S11-S01]
-    status: proposed
+    status: accepted
   - id: ADR-091
     title: "Cross-agent capture (native lifecycle hooks where the target exposes them; MCP fallback capture via session pin + deterministic turn-boundary detection; per-target capture_mode report: native | mcp_fallback | manual)"
     blocks: [S11-S02]
@@ -84,7 +84,7 @@ adrs:
   - id: ADR-094
     title: "Dev-profile FileDocumentSourcePort (local file / file:// / http(s) via ureq; size cap => RESOURCE_LIMIT; credentials never in logs; replaces the dev-only InMemoryDocuments)"
     blocks: [S11-S05]
-    status: proposed
+    status: accepted
   - id: ADR-095
     title: "Media / OCR default engine policy (tesseract binary present => ocr-tesseract is the default engine; capability report with engine + version; scanned-PDF text layer: ADR-048 partial => full when the engine is available, honestly labeled)"
     blocks: [S11-S06]
@@ -254,17 +254,17 @@ slices:
   - id: S11-S05
     ws: WS-B
     title: "Profile A document source port (end-to-end dev ingest)"
-    status: proposed
+    status: done
     estimate_pd: 4
     adrs: [ADR-094]
     deps: [S11-S00]
     evidence: [docs/four-domain-gap-closure/evidence/s05/]
     gate: G-105
     tasks:
-      - {id: S11-S05-T1, title: "FileDocumentSourcePort in dev gateway (local file / file:// / http(s) via ureq; size cap => RESOURCE_LIMIT; credentials never in logs)", status: proposed}
-      - {id: S11-S05-T2, title: "document.ingest end-to-end in Profile A (fetch -> parse -> index -> search)", status: proposed}
-      - {id: S11-S05-T3, title: "Failure paths (missing file / 404 => SOURCE_UNAVAILABLE; oversized => RESOURCE_LIMIT)", status: proposed}
-      - {id: S11-S05-T4, title: "Five-class tests + e2e (local file + http fixture server)", status: proposed}
+      - {id: S11-S05-T1, title: "FileDocumentSourcePort in dev gateway (local file / file:// / http(s) via ureq; size cap => RESOURCE_LIMIT; credentials never in logs)", status: done}
+      - {id: S11-S05-T2, title: "document.ingest end-to-end in Profile A (fetch -> parse -> index -> search)", status: done}
+      - {id: S11-S05-T3, title: "Failure paths (missing file / 404 => SOURCE_UNAVAILABLE; oversized => RESOURCE_LIMIT)", status: done}
+      - {id: S11-S05-T4, title: "Five-class tests + e2e (local file + http fixture server)", status: done}
 
   - id: S11-S06
     ws: WS-C

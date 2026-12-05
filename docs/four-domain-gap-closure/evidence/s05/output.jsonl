@@ -1,0 +1,60 @@
+## G-105 variant 1 (default features): cargo test -p ukma-integration --test doc_source
+cargo :    Compiling ukma-integration v0.1.0 (E:\memory\UKMA\crates\ukma-integration)
+位於 線路:2 字元:158
++ ... Null; $r1 = cargo test -p ukma-integration --test doc_source 2>&1 | O ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling uk...ma-integration):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.30s
+     Running tests\doc_source.rs (target\debug\deps\doc_source-bdc731b005007e92.exe)
+
+running 14 tests
+test with_file_documents_builds_a_gateway ... ok
+test an_http_reference_fails_closed_without_the_http_feature ... ok
+test a_missing_file_is_source_unavailable ... ok
+test ingest_rejects_a_synchronous_contract ... ok
+test ingest_is_forbidden_without_the_index_scope ... ok
+test ingest_rejects_an_empty_parser_profile ... ok
+test a_content_hash_mismatch_fails_the_read ... ok
+test ingest_rejects_an_unsupported_media_type ... ok
+test an_overlarge_source_is_refused_by_the_size_cap ... ok
+test ingest_resolves_a_file_uri_reference ... ok
+test a_foreign_tenant_cannot_search_the_indexed_document ... ok
+test replaying_the_same_ingest_joins_the_existing_job ... ok
+test ingest_reads_a_real_file_and_searches_end_to_end ... ok
+test a_reused_idempotency_key_with_a_different_payload_conflicts ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+## G-105 variant 2: cargo test -p ukma-integration --test doc_source --features http-media
+cargo :    Compiling ukma-integration v0.1.0 (E:\memory\UKMA\crates\ukma-integration)
+位於 線路:2 字元:232
++ ... ring; $r2 = cargo test -p ukma-integration --test doc_source --featur ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling uk...ma-integration):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.77s
+     Running tests\doc_source.rs (target\debug\deps\doc_source-a46c08cea45cede2.exe)
+
+running 15 tests
+test with_file_documents_builds_a_gateway ... ok
+test a_missing_file_is_source_unavailable ... ok
+test ingest_rejects_an_empty_parser_profile ... ok
+test an_http_404_is_source_unavailable ... ok
+test ingest_rejects_a_synchronous_contract ... ok
+test ingest_is_forbidden_without_the_index_scope ... ok
+test a_content_hash_mismatch_fails_the_read ... ok
+test ingest_rejects_an_unsupported_media_type ... ok
+test an_overlarge_source_is_refused_by_the_size_cap ... ok
+test ingest_resolves_a_file_uri_reference ... ok
+test a_foreign_tenant_cannot_search_the_indexed_document ... ok
+test an_http_fixture_server_serves_ingest_end_to_end ... ok
+test ingest_reads_a_real_file_and_searches_end_to_end ... ok
+test a_reused_idempotency_key_with_a_different_payload_conflicts ... ok
+test replaying_the_same_ingest_joins_the_existing_job ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

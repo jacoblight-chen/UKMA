@@ -540,6 +540,7 @@ fn a_missing_file_is_source_unavailable() {
     assert_eq!(code(&response), "SOURCE_UNAVAILABLE");
 }
 
+#[cfg(not(feature = "http-media"))]
 #[test]
 fn an_http_reference_fails_closed_without_the_http_feature() {
     // This test binary links `document-intelligence` with its default features,
@@ -552,6 +553,119 @@ fn an_http_reference_fails_closed_without_the_http_feature() {
         &full_ctx(None),
         ingest_input(
             "http://intranet.example.invalid/spec.md",
+            "text/markdown",
+            "sha256:placeholder",
+            "plain-text/1",
+            true,
+        ),
+    );
+    assert_eq!(code(&response), "SOURCE_UNAVAILABLE");
+}
+
+// ---------------------------------------------------------------------------
+// ADR-094 T4: the http fixture server e2e (behind `http-media`)
+// ---------------------------------------------------------------------------
+
+/// A minimal loopback HTTP fixture server (no new dependency): serves `body`
+/// with 200 for `path` and 404 for anything else, announcing `Content-Length`
+/// so an over-large body is refused before a byte is read. The ingest path
+/// reads its source twice (submission, then the job run), so the server
+/// serves several connections before retiring.
+#[cfg(feature = "http-media")]
+fn http_fixture(path: &str, body: &str) -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("binds loopback");
+    let port = listener.local_addr().expect("a bound address").port();
+    let path = path.to_string();
+    let body = body.to_string();
+    std::thread::spawn(move || {
+        for _ in 0..8 {
+            let (mut stream, _peer) = match listener.accept() {
+                Ok(pair) => pair,
+                Err(_) => break,
+            };
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 1024];
+            while !buf.windows(4).any(|window| window == b"\r\n\r\n") {
+                match std::io::Read::read(&mut stream, &mut chunk) {
+                    Ok(0) => break,
+                    Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                    Err(_) => break,
+                }
+            }
+            let request = String::from_utf8_lossy(&buf);
+            let requested = request
+                .lines()
+                .next()
+                .and_then(|line| line.split_whitespace().nth(1))
+                .unwrap_or("/");
+            let (status, served) = if requested == path {
+                ("200 OK", body.as_str())
+            } else {
+                ("404 Not Found", "not found")
+            };
+            let response = format!(
+                "HTTP/1.0 {status}\r\nContent-Type: text/markdown; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{served}",
+                served.len()
+            );
+            let _ = std::io::Write::write_all(&mut stream, response.as_bytes());
+            let _ = std::io::Write::flush(&mut stream);
+        }
+    });
+    port
+}
+
+#[cfg(feature = "http-media")]
+const HTTP_BODY: &str = "# UKMA HTTP Source\n\nThe http fixture server serves this document. \
+The lazy fox waited at the gate before the rain.\n";
+
+#[cfg(feature = "http-media")]
+#[test]
+fn an_http_fixture_server_serves_ingest_end_to_end() {
+    let gateway = file_gateway(ALL_SCOPES);
+    let port = http_fixture("/fixture.md", HTTP_BODY);
+    let url = format!("http://127.0.0.1:{port}/fixture.md");
+    let hash = sha256_hex(HTTP_BODY.as_bytes());
+    // The fetch goes over the wire (`ureq`, ADR-094): fetch -> parse ->
+    // index -> search, all inside the job.
+    let job = ok(
+        &gateway,
+        "document.ingest",
+        &full_ctx(None),
+        ingest_input(&url, "text/markdown", &hash, "plain-text/1", true),
+    );
+    assert_eq!(job["stage"], "ready", "an http source ingests, got {job}");
+    let page = ok(
+        &gateway,
+        "document.search",
+        &full_ctx(None),
+        search_input(TENANT, "gate"),
+    );
+    let hits = page["items"].as_array().expect("a page carries items");
+    assert!(
+        !hits.is_empty(),
+        "the served text is searchable, got {page}"
+    );
+    let joined: String = hits
+        .iter()
+        .map(|hit| hit["snippet"].as_str().unwrap_or("").to_string())
+        .collect::<String>();
+    assert!(
+        joined.to_ascii_lowercase().contains("gate"),
+        "a hit carries the matched term, got {joined}"
+    );
+}
+
+#[cfg(feature = "http-media")]
+#[test]
+fn an_http_404_is_source_unavailable() {
+    let gateway = file_gateway(ALL_SCOPES);
+    let port = http_fixture("/fixture.md", HTTP_BODY);
+    let response = error(
+        &gateway,
+        "document.ingest",
+        &full_ctx(None),
+        ingest_input(
+            &format!("http://127.0.0.1:{port}/missing.md"),
             "text/markdown",
             "sha256:placeholder",
             "plain-text/1",
