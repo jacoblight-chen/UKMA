@@ -11,9 +11,9 @@ counts:
   peers: 4
   gateway: 18
   traceability: 13
-  system: 35
+  system: 40
   pro: 29
-  total: 226
+  total: 231
 field_contract: §41.1 — every operation MUST carry all 15 fields
 operations:
 - operation_id: code.analyze_repository
@@ -5354,6 +5354,153 @@ operations:
   operation_uri: ukma.system.group_members.v1
   mcp_tool: ukma_system_group_members_v1
   server_method: POST /api/v1/system/group_members
+  declaration_section: '36.4'
+- operation_id: system.template_list
+  api_major: 1
+  domain: system
+  request_schema: https://schemas.ukma.dev/v1/system.template_list.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/system.template_list.response.schema.json
+  required_scopes:
+  - system:key_admin
+  preconditions:
+  - authorized_scope
+  state_machine: read_only
+  consistency_modes: *id001
+  idempotency: not_required
+  concurrency: not_applicable
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - NOT_FOUND
+  events: []
+  storage_ports:
+  - MetadataStore
+  - OutboxPort
+  tests:
+  - SYS-35
+  operation_uri: ukma.system.template_list.v1
+  mcp_tool: ukma_system_template_list_v1
+  server_method: POST /api/v1/system/template_list
+  declaration_section: '36.4'
+- operation_id: system.template_get
+  api_major: 1
+  domain: system
+  request_schema: https://schemas.ukma.dev/v1/system.template_get.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/system.template_get.response.schema.json
+  required_scopes:
+  - system:key_admin
+  preconditions:
+  - authorized_scope
+  state_machine: read_only
+  consistency_modes: *id001
+  idempotency: not_required
+  concurrency: not_applicable
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - NOT_FOUND
+  events: []
+  storage_ports:
+  - MetadataStore
+  - OutboxPort
+  tests:
+  - SYS-36
+  operation_uri: ukma.system.template_get.v1
+  mcp_tool: ukma_system_template_get_v1
+  server_method: POST /api/v1/system/template_get
+  declaration_section: '36.4'
+- operation_id: system.template_publish
+  api_major: 1
+  domain: system
+  request_schema: https://schemas.ukma.dev/v1/system.template_publish.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/system.template_publish.response.schema.json
+  required_scopes:
+  - system:key_admin
+  preconditions:
+  - authorized_scope
+  state_machine: update
+  consistency_modes: *id001
+  idempotency: required
+  concurrency: not_applicable
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - INVALID_ARGUMENT
+  - NOT_FOUND
+  events: []
+  storage_ports:
+  - MetadataStore
+  - OutboxPort
+  tests:
+  - SYS-37
+  operation_uri: ukma.system.template_publish.v1
+  mcp_tool: ukma_system_template_publish_v1
+  server_method: POST /api/v1/system/template_publish
+  declaration_section: '36.4'
+- operation_id: system.template_delete
+  api_major: 1
+  domain: system
+  request_schema: https://schemas.ukma.dev/v1/system.template_delete.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/system.template_delete.response.schema.json
+  required_scopes:
+  - system:key_admin
+  preconditions:
+  - authorized_scope
+  state_machine: delete_tombstone
+  consistency_modes: *id001
+  idempotency: required
+  concurrency: not_applicable
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - NOT_FOUND
+  events: []
+  storage_ports:
+  - MetadataStore
+  - OutboxPort
+  tests:
+  - SYS-38
+  operation_uri: ukma.system.template_delete.v1
+  mcp_tool: ukma_system_template_delete_v1
+  server_method: POST /api/v1/system/template_delete
+  declaration_section: '36.4'
+- operation_id: system.user_freeze
+  api_major: 1
+  domain: system
+  request_schema: https://schemas.ukma.dev/v1/system.user_freeze.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/system.user_freeze.response.schema.json
+  required_scopes:
+  - system:key_admin
+  preconditions:
+  - authorized_scope
+  state_machine: update
+  consistency_modes: *id001
+  idempotency: required
+  concurrency: not_applicable
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - INVALID_ARGUMENT
+  - NOT_FOUND
+  events: []
+  storage_ports:
+  - MetadataStore
+  - OutboxPort
+  tests:
+  - SYS-39
+  operation_uri: ukma.system.user_freeze.v1
+  mcp_tool: ukma_system_user_freeze_v1
+  server_method: POST /api/v1/system/user_freeze
   declaration_section: '36.4'
 - operation_id: system.key_issue
   api_major: 1

@@ -193,6 +193,11 @@ var OPERATIONS = []OperationSpec{
 	{ID: "system.group_list", URI: "ukma.system.group_list.v1", MCP: "ukma_system_group_list_v1", Scopes: []string{"system:key_admin"}, Idempotency: "not_required"},,
 	{ID: "system.group_delete", URI: "ukma.system.group_delete.v1", MCP: "ukma_system_group_delete_v1", Scopes: []string{"system:key_admin"}, Idempotency: "required"},,
 	{ID: "system.group_members", URI: "ukma.system.group_members.v1", MCP: "ukma_system_group_members_v1", Scopes: []string{"system:key_admin"}, Idempotency: "required"},,
+	{ID: "system.template_list", URI: "ukma.system.template_list.v1", MCP: "ukma_system_template_list_v1", Scopes: []string{"system:key_admin"}, Idempotency: "not_required"},,
+	{ID: "system.template_get", URI: "ukma.system.template_get.v1", MCP: "ukma_system_template_get_v1", Scopes: []string{"system:key_admin"}, Idempotency: "not_required"},,
+	{ID: "system.template_publish", URI: "ukma.system.template_publish.v1", MCP: "ukma_system_template_publish_v1", Scopes: []string{"system:key_admin"}, Idempotency: "required"},,
+	{ID: "system.template_delete", URI: "ukma.system.template_delete.v1", MCP: "ukma_system_template_delete_v1", Scopes: []string{"system:key_admin"}, Idempotency: "required"},,
+	{ID: "system.user_freeze", URI: "ukma.system.user_freeze.v1", MCP: "ukma_system_user_freeze_v1", Scopes: []string{"system:key_admin"}, Idempotency: "required"},,
 	{ID: "system.key_issue", URI: "ukma.system.key_issue.v1", MCP: "ukma_system_key_issue_v1", Scopes: []string{"system:key_admin"}, Idempotency: "required"},,
 	{ID: "system.key_revoke", URI: "ukma.system.key_revoke.v1", MCP: "ukma_system_key_revoke_v1", Scopes: []string{"system:key_admin"}, Idempotency: "required"},,
 	{ID: "system.pack_export", URI: "ukma.system.pack_export.v1", MCP: "ukma_system_pack_export_v1", Scopes: []string{"system:manage"}, Idempotency: "required"},,
@@ -606,6 +611,16 @@ type SystemGroupDeleteRequest struct{ Payload json.RawMessage }
 type SystemGroupDeleteResponse struct{ Payload json.RawMessage }
 type SystemGroupMembersRequest struct{ Payload json.RawMessage }
 type SystemGroupMembersResponse struct{ Payload json.RawMessage }
+type SystemTemplateListRequest struct{ Payload json.RawMessage }
+type SystemTemplateListResponse struct{ Payload json.RawMessage }
+type SystemTemplateGetRequest struct{ Payload json.RawMessage }
+type SystemTemplateGetResponse struct{ Payload json.RawMessage }
+type SystemTemplatePublishRequest struct{ Payload json.RawMessage }
+type SystemTemplatePublishResponse struct{ Payload json.RawMessage }
+type SystemTemplateDeleteRequest struct{ Payload json.RawMessage }
+type SystemTemplateDeleteResponse struct{ Payload json.RawMessage }
+type SystemUserFreezeRequest struct{ Payload json.RawMessage }
+type SystemUserFreezeResponse struct{ Payload json.RawMessage }
 type SystemKeyIssueRequest struct{ Payload json.RawMessage }
 type SystemKeyIssueResponse struct{ Payload json.RawMessage }
 type SystemKeyRevokeRequest struct{ Payload json.RawMessage }

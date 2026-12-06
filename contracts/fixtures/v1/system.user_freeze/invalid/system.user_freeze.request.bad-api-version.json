@@ -1,0 +1,20 @@
+{
+  "api_version": "2",
+  "operation": "ukma.system.user_freeze.v1",
+  "context": {
+    "request_id": "x",
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "account_id": "account-1",
+    "user_id": "user-1",
+    "action": "freeze"
+  }
+}

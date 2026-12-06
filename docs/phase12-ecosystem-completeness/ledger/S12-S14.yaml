@@ -1,0 +1,61 @@
+slice: S12-S14
+operator: "copilot (Phase 12 implementation, user-delegated continuous execution)"
+timestamp: "2026-12-06T19:28:20+08:00"
+change:
+  from: proposed
+  to: done
+decision: >-
+  G-214 passed. The five operations implement ADR-112 (INV-20).
+  Memory-templates are the per-memory-type tri-state: the four seeded
+  deployment defaults (working / episodic / semantic / procedural), an
+  account's published override, and `delete` restoring the default. The
+  effective value is the override when one is published, else the
+  default; a fresh account's effective value is the default for every
+  kind, and resolution falls back to the default for an unknown account.
+  A malformed template (trust above 100) is INVALID_ARGUMENT; an unknown
+  kind or account, and deleting a kind with no override, are NOT_FOUND.
+  User freeze is the soft-lock state machine (UNFROZEN -> FROZEN ->
+  UNFROZEN): a frozen user's write operations (idempotency-required)
+  are rejected with USER_FROZEN, naming the user, while their reads
+  still pass and the data stays intact; re-freeze / re-unfreeze are
+  idempotent and not re-audited, and the transition is audit-trailed
+  (user.freeze / user.unfreeze, one record each). A cross-account user
+  and an unknown action are INVALID_ARGUMENT, naming what they refuse.
+  All five ops are system:key_admin; a cross-tenant write is FORBIDDEN
+  naming the account and a cross-tenant read is NOT_FOUND.
+changes:
+  - crates/ukma-security/src/lib.rs: the Template struct (default_trust / ttl_hours / consolidate; validate -> trust > 100 Invalid) + seed_templates() (the four deployment defaults) + Directory += deployment_templates (seeded) / template_overrides / frozen_users (absence = unfrozen) + template_kinds / template_default / template_override / effective_template (the override else the default, source-labelled) / publish_template_override / delete_template_override / user / is_user_frozen / freeze_user (transition audited, idempotent) / unfreeze_user + 4 unit tests (23 total)
+  - crates/ukma-mcp/src/gateway.rs: the freeze gate in verify() (an idempotency-required op by a frozen user is USER_FROZEN, naming the user; reads are unaffected; after the scope deny so a scope refusal is more fundamental)
+  - crates/ukma-mcp/src/handlers/system.rs: the five bindings (system.template_list / template_get / template_publish / template_delete / user_freeze; all system:key_admin; cross-tenant FORBIDDEN naming the account, the list invisible cross-tenant; an unknown action INVALID_ARGUMENT naming it; the template via a full Template deserialisation, malformed -> INVALID_SCHEMA)
+  - crates/ukma-mcp/src/manifest.rs: SYSTEM_OPERATION_COUNT 35 -> 40 (DOMAIN_OPERATION_COUNT unchanged at 191)
+  - crates/ukma-contract-check/src/main.rs: expected_counts() ("system", 40)
+  - contracts/api/operation-registry.yaml: system 35 -> 40, total 226 -> 231; the five entries (SYS-35..39, 36.4, system:key_admin; the two readers read_only / not_required, the three writers update / delete_tombstone / required)
+  - contracts/schema/v1/: the five per-op request + response schemas (the template object is a full object: default_trust 0-100 / ttl_hours integer-or-null / consolidate)
+  - contracts/fixtures/v1/system.{template_list,template_get,template_publish,template_delete,user_freeze}/: 30 fixtures (6 per op)
+  - generated: operations.rs / tool-manifest.json / the composed MCP input schemas / sdk/typescript / sdk/go
+  - crates/ukma-integration/tests/admin_templates_freeze.rs: the G-214 suite (6 tests)
+tests:
+  - cargo fmt --all --check: exit 0
+  - cargo clippy --workspace --all-targets -- -D warnings: exit 0
+  - G-214 (crates/ukma-integration/tests/admin_templates_freeze.rs): 6/0 (the template tri-state e2e: the four seeded defaults, a fresh account's effective value is the default for every kind, publish flips the effective value to the override (the default is still shown), delete restores it, the audit trail records exactly one publish and one delete; the freeze e2e: a non-frozen admin freezes the target, the frozen target's write is USER_FROZEN naming the user, the frozen target's read still passes, the admin unfreezes, the target's write resumes, the audit trail records exactly one freeze and one unfreeze; the freeze state machine is idempotent (a re-freeze / re-unfreeze is not re-audited) and refuses an unknown user; the named refusals: an unknown kind / a malformed template / a delete with no override / an unknown user / an unknown action; FORBIDDEN without system:key_admin; a cross-tenant write FORBIDDEN naming the account and a cross-tenant read NOT_FOUND)
+  - ukma-security unit tests: 23/0
+  - cargo test --workspace --no-fail-fast: exit 0, 2,182 / 0 (200 suites; baseline 2,172 at S13 + 4 security unit + 6 G-214)
+  - cargo run -p ukma-contract-check --release: 17,096 / 0 (delta +307 vs S13's 16,789; all sections PASS)
+license: none
+gate:
+  id: G-214
+  command: "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test -p ukma-integration --test admin_templates_freeze && cargo test --workspace --no-fail-fast && cargo run -p ukma-contract-check --release"
+  result: "PASS (2026-12-06T19:28:20+08:00; fmt exit 0, clippy exit 0, G-214 6/0, workspace 2,182/0, contract-check 17,096/0)"
+  evidence: ../evidence/s14/
+notes: >-
+  The freeze gate is keyed on the acting user, not the operation: an
+  idempotency-required op is the registry-derived write marker, so a
+  frozen user's writes are rejected (USER_FROZEN) while their reads
+  pass and the data stays intact; unfreeze restores. The gate sits
+  after the scope deny so a scope refusal is the more fundamental
+  named refusal, and it reads the directory's frozen set directly (the
+  soft-lock state lives in the directory, not the gateway). The
+  template effective resolution is source-labelled (override | default)
+  so a caller can see which value stands, and it falls back to the
+  default for an unknown account (the account existence is checked by
+  the publish / delete handlers, not the resolution).

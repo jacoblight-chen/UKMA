@@ -4544,6 +4544,138 @@
       ]
     },
     {
+      "name": "ukma_system_template_list_v1",
+      "description": "system.template_list (api v1)",
+      "operation_id": "system.template_list",
+      "operation_uri": "ukma.system.template_list.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_template_list_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.template_list.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.template_list.response.schema.json",
+      "required_scopes": [
+        "system:key_admin"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND"
+      ]
+    },
+    {
+      "name": "ukma_system_template_get_v1",
+      "description": "system.template_get (api v1)",
+      "operation_id": "system.template_get",
+      "operation_uri": "ukma.system.template_get.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_template_get_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.template_get.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.template_get.response.schema.json",
+      "required_scopes": [
+        "system:key_admin"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND"
+      ]
+    },
+    {
+      "name": "ukma_system_template_publish_v1",
+      "description": "system.template_publish (api v1)",
+      "operation_id": "system.template_publish",
+      "operation_uri": "ukma.system.template_publish.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_template_publish_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.template_publish.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.template_publish.response.schema.json",
+      "required_scopes": [
+        "system:key_admin"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT",
+        "NOT_FOUND"
+      ]
+    },
+    {
+      "name": "ukma_system_template_delete_v1",
+      "description": "system.template_delete (api v1)",
+      "operation_id": "system.template_delete",
+      "operation_uri": "ukma.system.template_delete.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_template_delete_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.template_delete.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.template_delete.response.schema.json",
+      "required_scopes": [
+        "system:key_admin"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND"
+      ]
+    },
+    {
+      "name": "ukma_system_user_freeze_v1",
+      "description": "system.user_freeze (api v1)",
+      "operation_id": "system.user_freeze",
+      "operation_uri": "ukma.system.user_freeze.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_user_freeze_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.user_freeze.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.user_freeze.response.schema.json",
+      "required_scopes": [
+        "system:key_admin"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT",
+        "NOT_FOUND"
+      ]
+    },
+    {
       "name": "ukma_system_key_issue_v1",
       "description": "system.key_issue (api v1)",
       "operation_id": "system.key_issue",

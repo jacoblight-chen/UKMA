@@ -1,0 +1,204 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/system.template_list.response.schema.json",
+  "title": "system.template_list Response",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version",
+    "request_id",
+    "trace_id",
+    "status",
+    "warnings",
+    "partial_reasons",
+    "freshness"
+  ],
+  "properties": {
+    "api_version": {
+      "const": "1"
+    },
+    "request_id": {
+      "$ref": "shared.schema.json#/$defs/ID"
+    },
+    "trace_id": {
+      "$ref": "shared.schema.json#/$defs/ID"
+    },
+    "status": {
+      "$ref": "shared.schema.json#/$defs/Status"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "templates"
+      ],
+      "properties": {
+        "templates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "default",
+              "effective",
+              "source"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "default": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "default_trust",
+                  "ttl_hours",
+                  "consolidate"
+                ],
+                "properties": {
+                  "default_trust": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "ttl_hours": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "consolidate": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "effective": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "default_trust",
+                  "ttl_hours",
+                  "consolidate"
+                ],
+                "properties": {
+                  "default_trust": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "ttl_hours": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "consolidate": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "source": {
+                "enum": [
+                  "override",
+                  "default"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "error": {
+      "$ref": "shared.schema.json#/$defs/ErrorDetail"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "partial_reasons": {
+      "type": "array",
+      "items": {
+        "$ref": "shared.schema.json#/$defs/PartialReason"
+      }
+    },
+    "freshness": {
+      "enum": [
+        "current",
+        "stale",
+        "rebuilding",
+        "unknown"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "error"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "error"
+        ],
+        "not": {
+          "required": [
+            "data"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "ok"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "data"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "partial"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "data",
+          "partial_reasons"
+        ],
+        "properties": {
+          "partial_reasons": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ]
+}

@@ -352,7 +352,7 @@ slices:
     title: "Admin completion: memory-templates + user freeze"
     ws: WS-H
     priority: P2
-    status: proposed
+    status: done
     gate: G-214
     estimate_pd: 6
     deps: [S12-S13]

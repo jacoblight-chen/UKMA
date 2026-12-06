@@ -106,6 +106,26 @@ region and nothing else; the direct grants are untouched. The `acl_grant`
 op gained the optional `group` field, and the gateway's user-level
 visibility resolves through `Directory::can` so group membership
 participates in namespace visibility.
+2026-12-06 19:28: S12-S14 done — 231 ops / 37 scopes / 53 errors / 64
+events; 2,182 tests / 0 failed (baseline 2,172 at S13; +4 = the
+`ukma-security` unit tests, +6 = the G-214 suite); contract-check 17,096
+/ 0 failed (delta +307 vs S13: the five ops' registry + MCP tool +
+per-op schemas + fixture surface). The five operations delivered
+(ADR-112, INV-20): `system.template_list` / `template_get` /
+`template_publish` / `template_delete` (the per-memory-type tri-state:
+the four seeded deployment defaults -> an account's published override ->
+delete restores the default; the effective value is source-labelled
+`override` / `default` and falls back to the default for an unknown
+account) and `system.user_freeze` (the soft-lock state machine UNFROZEN
+-> FROZEN -> UNFROZEN; a frozen user's write operations are USER_FROZEN,
+naming the user, while their reads still pass and the data stays
+intact; re-freeze / re-unfreeze are idempotent and not re-audited; the
+transition is audit-trailed). All five are `system:key_admin`; a
+cross-tenant write is FORBIDDEN naming the account and a cross-tenant
+read is NOT_FOUND; a malformed template (trust above 100), an unknown
+kind / account / user, and a delete with no override are named refusals;
+an unknown action and a cross-account user are INVALID_ARGUMENT naming
+them.
 
 ## Slice status
 
@@ -125,7 +145,7 @@ participates in namespace visibility.
 | S12-S11 | Skill completion: find / validate / audit (P2) | WS-F | done | G-211 | 6 | 2026-12-06 18:05: 3 ops (find / validate / audit); validate deterministic (no model call; a failing document is 200 + `violations[]`, never an error code); find two-arm with the honest `mode` label (semantic when the embedder is wired + corpus embedded; lexical otherwise, incl. on embed failure), one-batch embed, L0 by progressive disclosure; audit append-only (one entry per write, owner = last writer), persisted per record, the find index derived (never canonical); 16/0 G-211 suite; contract-check 16,471/0 |
 | S12-S12 | rule_search (P2) | WS-G | done | G-212 | 4 | 2026-12-06 18:39: 1 op implemented (`memory.rule_search`); the T1 evaluator total over 6 fields × 5 operators (60 pinned unit cases; a clause over an unsupplied field is undecidable — fail-closed, INV-06); the op + the provenance type (rule id, compiled version, the structured matched conditions); the hybrid arm (query.text + wired embedder; a full match outranks its own fuzzy arm; offline falls back to the deterministic arm, honestly labeled `mode: hybrid|deterministic` — usable without an LLM); the rule index is derived, never canonical; 11/0 G-212 suite; contract-check 16,542/0 |
 | S12-S13 | Admin completion: groups (P2) | WS-H | done | G-213 | 6 | 2026-12-06 19:03: 4 ops delivered (`system.group_create` / `group_list` / `group_delete` / `group_members`, all `system:key_admin`); ADR-112 grant order implemented (an active direct grant wins; a recorded direct revocation dominates the group grants; a fresh direct grant is a newer decision; a revoked group grant stops matching, casting no shadow); the audited lifecycle (a non-empty delete FORBIDDEN naming the group + count; ids never reused); the `acl_grant` `group` field; the gateway's user-level visibility through `Directory::can`; 8/0 G-213 suite; 2,172/0 workspace; contract-check 16,789/0 |
-| S12-S14 | Admin completion: memory-templates + user freeze (P2) | WS-H | proposed | G-214 | 6 | awaiting ADR-112; +5 `system.*` ops; freeze = soft lock (USER_FROZEN rejects new writes) |
+| S12-S14 | Admin completion: memory-templates + user freeze (P2) | WS-H | done | G-214 | 6 | 2026-12-06 19:28: 5 ops delivered (`system.template_list` / `template_get` / `template_publish` / `template_delete` the per-memory-type tri-state + `system.user_freeze` the soft-lock state machine, all `system:key_admin`); the effective value is source-labelled `override` / `default`; a frozen user's writes are USER_FROZEN (reads still pass, the data stays intact); the transition is audit-trailed, idempotent; 6/0 G-214 suite; 2,182/0 workspace; contract-check 17,096/0 |
 | S12-S15 | Python SDK: codegen + core + the pytest gate (P1) | WS-I | proposed | G-215 | 12 | awaiting ADR-113; stdlib-only; pip `ukma-sdk`; CI `sdk: skipped` without Python (the ADR-099 pattern) |
 | S12-S16 | Full surface closure + e2e + the benchmark regression | WS-J | proposed | G-216 | 8 | the 48 new ops on every surface (CLI/HTTP/MCP/TS/Go/WebDAV); README + honest boundary; benchmark two-run diff empty |
 | S12-S17 | Contract closure + claim-level derivation | WS-ALL | proposed | G-217 / G-218 | 4 | ADR-100 adjudicated: final op/scope/error/event numbers (est. 231 / 37 / 53 / 64); spec 1.6.0 SCHEMA_CLOSED |

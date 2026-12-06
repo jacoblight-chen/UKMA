@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/system.template_publish.request.schema.json",
+  "title": "system.template_publish Request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version",
+    "operation",
+    "context",
+    "input"
+  ],
+  "properties": {
+    "api_version": {
+      "const": "1"
+    },
+    "operation": {
+      "const": "ukma.system.template_publish.v1"
+    },
+    "context": {
+      "$ref": "shared.schema.json#/$defs/RequestContext"
+    },
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "account_id",
+        "kind",
+        "template"
+      ],
+      "properties": {
+        "account_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "kind": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "template": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "default_trust",
+            "ttl_hours",
+            "consolidate"
+          ],
+          "properties": {
+            "default_trust": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "ttl_hours": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "consolidate": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "api_version": "1",
+  "operation": "ukma.system.template_publish.v1",
+  "context": {
+    "request_id": "x",
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "account_id": "account-1",
+    "kind": "semantic",
+    "template": {
+      "default_trust": 90,
+      "ttl_hours": 1,
+      "consolidate": false
+    }
+  },
+  "unexpected": true
+}

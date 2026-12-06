@@ -1,0 +1,27 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "templates": [
+      {
+        "kind": "semantic",
+        "default": {
+          "default_trust": 70,
+          "ttl_hours": null,
+          "consolidate": true
+        },
+        "effective": {
+          "default_trust": 70,
+          "ttl_hours": null,
+          "consolidate": true
+        },
+        "source": "default"
+      }
+    ]
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

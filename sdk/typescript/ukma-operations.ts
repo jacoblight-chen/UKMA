@@ -172,6 +172,11 @@ export type OperationId =
   | 'system.group_list' |
   | 'system.group_delete' |
   | 'system.group_members' |
+  | 'system.template_list' |
+  | 'system.template_get' |
+  | 'system.template_publish' |
+  | 'system.template_delete' |
+  | 'system.user_freeze' |
   | 'system.key_issue' |
   | 'system.key_revoke' |
   | 'system.pack_export' |
@@ -408,6 +413,11 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'system.group_list', uri: 'ukma.system.group_list.v1', mcp: 'ukma_system_group_list_v1', scopes: ['system:key_admin'], idempotency: 'not_required' },
   { id: 'system.group_delete', uri: 'ukma.system.group_delete.v1', mcp: 'ukma_system_group_delete_v1', scopes: ['system:key_admin'], idempotency: 'required' },
   { id: 'system.group_members', uri: 'ukma.system.group_members.v1', mcp: 'ukma_system_group_members_v1', scopes: ['system:key_admin'], idempotency: 'required' },
+  { id: 'system.template_list', uri: 'ukma.system.template_list.v1', mcp: 'ukma_system_template_list_v1', scopes: ['system:key_admin'], idempotency: 'not_required' },
+  { id: 'system.template_get', uri: 'ukma.system.template_get.v1', mcp: 'ukma_system_template_get_v1', scopes: ['system:key_admin'], idempotency: 'not_required' },
+  { id: 'system.template_publish', uri: 'ukma.system.template_publish.v1', mcp: 'ukma_system_template_publish_v1', scopes: ['system:key_admin'], idempotency: 'required' },
+  { id: 'system.template_delete', uri: 'ukma.system.template_delete.v1', mcp: 'ukma_system_template_delete_v1', scopes: ['system:key_admin'], idempotency: 'required' },
+  { id: 'system.user_freeze', uri: 'ukma.system.user_freeze.v1', mcp: 'ukma_system_user_freeze_v1', scopes: ['system:key_admin'], idempotency: 'required' },
   { id: 'system.key_issue', uri: 'ukma.system.key_issue.v1', mcp: 'ukma_system_key_issue_v1', scopes: ['system:key_admin'], idempotency: 'required' },
   { id: 'system.key_revoke', uri: 'ukma.system.key_revoke.v1', mcp: 'ukma_system_key_revoke_v1', scopes: ['system:key_admin'], idempotency: 'required' },
   { id: 'system.pack_export', uri: 'ukma.system.pack_export.v1', mcp: 'ukma_system_pack_export_v1', scopes: ['system:manage'], idempotency: 'required' },

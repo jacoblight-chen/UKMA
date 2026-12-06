@@ -244,6 +244,80 @@ pub struct Group {
     pub created_at: i64,
 }
 
+/// The per-memory-type template settings (ADR-112, S12-S14).
+///
+/// A template is the configuration a deployment seeds as the default for one
+/// memory kind (`working` / `episodic` / `semantic` / `procedural`); an
+/// account may publish a full replacement override, and deleting the override
+/// restores the deployment default. The effective value is the override when
+/// one is published, else the default.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Template {
+    /// The default trust score for records of this kind (0-100).
+    pub default_trust: u8,
+    /// The default TTL in hours for this kind, or `None` for no expiry.
+    pub ttl_hours: Option<u32>,
+    /// Whether new records of this kind are consolidated by default.
+    pub consolidate: bool,
+}
+
+impl Template {
+    /// Refuse a malformed template (INV-10): the trust score is bounded.
+    pub fn validate(&self) -> Result<(), DirectoryError> {
+        if self.default_trust > 100 {
+            return Err(DirectoryError::Invalid(format!(
+                "default_trust is {} but must be 0-100",
+                self.default_trust
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// The four deployment-default templates, keyed by the memory kind token
+/// (ADR-112). Seeded once; an account's override replaces one per kind.
+pub fn seed_templates() -> BTreeMap<String, Template> {
+    let mut templates = BTreeMap::new();
+    // Session/agent scoped and budgeted: a short TTL, no consolidation.
+    templates.insert(
+        "working".to_string(),
+        Template {
+            default_trust: 50,
+            ttl_hours: Some(24),
+            consolidate: false,
+        },
+    );
+    // TTL and FSRS driven: a longer TTL, consolidated.
+    templates.insert(
+        "episodic".to_string(),
+        Template {
+            default_trust: 50,
+            ttl_hours: Some(720),
+            consolidate: true,
+        },
+    );
+    // Versioned, evidence-backed facts: higher trust, no expiry, consolidated.
+    templates.insert(
+        "semantic".to_string(),
+        Template {
+            default_trust: 70,
+            ttl_hours: None,
+            consolidate: true,
+        },
+    );
+    // Abstract procedures only: no expiry, not consolidated.
+    templates.insert(
+        "procedural".to_string(),
+        Template {
+            default_trust: 60,
+            ttl_hours: None,
+            consolidate: false,
+        },
+    );
+    templates
+}
+
 /// Why an authentication failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuthError {
@@ -359,7 +433,7 @@ pub struct AuditRecord {
 }
 
 /// The account/user/key/grant store.
-#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Directory {
     accounts: BTreeMap<String, Account>,
     users: BTreeMap<String, User>,
@@ -380,6 +454,37 @@ pub struct Directory {
     #[serde(default)]
     audit: Vec<AuditRecord>,
     sequence: u64,
+    /// The deployment-default templates, keyed by memory kind (ADR-112,
+    /// S12-S14). Seeded once; never changed by an account.
+    #[serde(default = "seed_templates")]
+    deployment_templates: BTreeMap<String, Template>,
+    /// Account-published template overrides: account -> kind -> Template
+    /// (ADR-112). The effective value is the override, else the default.
+    #[serde(default)]
+    template_overrides: BTreeMap<String, BTreeMap<String, Template>>,
+    /// Frozen user ids (ADR-112, INV-20). Absence is the UNFROZEN state; a
+    /// frozen user's write operations are rejected with USER_FROZEN.
+    #[serde(default)]
+    frozen_users: BTreeSet<String>,
+}
+
+impl Default for Directory {
+    fn default() -> Self {
+        Self {
+            accounts: BTreeMap::new(),
+            users: BTreeMap::new(),
+            keys: BTreeMap::new(),
+            grants: BTreeMap::new(),
+            groups: BTreeMap::new(),
+            revoked_grants: BTreeMap::new(),
+            root_account: None,
+            audit: Vec::new(),
+            sequence: 0,
+            deployment_templates: seed_templates(),
+            template_overrides: BTreeMap::new(),
+            frozen_users: BTreeSet::new(),
+        }
+    }
 }
 
 impl Directory {
@@ -970,6 +1075,149 @@ impl Directory {
         })
     }
 
+    // -- memory templates (ADR-112, S12-S14) -------------------------------
+    /// The sorted memory kind tokens that have a deployment default.
+    pub fn template_kinds(&self) -> Vec<String> {
+        self.deployment_templates.keys().cloned().collect()
+    }
+
+    /// The deployment default for one kind, if it is a known kind.
+    pub fn template_default(&self, kind: &str) -> Option<&Template> {
+        self.deployment_templates.get(kind)
+    }
+
+    /// The account's published override for one kind, if any.
+    pub fn template_override(&self, account_id: &str, kind: &str) -> Option<&Template> {
+        self.template_overrides.get(account_id)?.get(kind)
+    }
+
+    /// The effective template for (account, kind) and its source
+    /// (`override` when the account published one, else `default`).
+    pub fn effective_template(
+        &self,
+        account_id: &str,
+        kind: &str,
+    ) -> Option<(Template, &'static str)> {
+        if let Some(override_) = self.template_override(account_id, kind) {
+            return Some((override_.clone(), "override"));
+        }
+        self.template_default(kind)
+            .map(|default| (default.clone(), "default"))
+    }
+
+    /// Publish the account's override for one kind (a full replacement,
+    /// ADR-112). Audited as `template.publish`.
+    pub fn publish_template_override(
+        &mut self,
+        account_id: &str,
+        kind: &str,
+        template: &Template,
+        now: i64,
+    ) -> Result<(), DirectoryError> {
+        if !self.accounts.contains_key(account_id) {
+            return Err(DirectoryError::NotFound(account_id.to_string()));
+        }
+        if !self.deployment_templates.contains_key(kind) {
+            return Err(DirectoryError::NotFound(kind.to_string()));
+        }
+        template.validate()?;
+        self.template_overrides
+            .entry(account_id.to_string())
+            .or_default()
+            .insert(kind.to_string(), template.clone());
+        self.record_audit("template.publish", "directory", kind, now);
+        Ok(())
+    }
+
+    /// Remove the account's override for one kind, restoring the deployment
+    /// default (ADR-112). Audited as `template.delete`.
+    pub fn delete_template_override(
+        &mut self,
+        account_id: &str,
+        kind: &str,
+        now: i64,
+    ) -> Result<(), DirectoryError> {
+        if !self.accounts.contains_key(account_id) {
+            return Err(DirectoryError::NotFound(account_id.to_string()));
+        }
+        if !self.deployment_templates.contains_key(kind) {
+            return Err(DirectoryError::NotFound(kind.to_string()));
+        }
+        let removed = self
+            .template_overrides
+            .get_mut(account_id)
+            .and_then(|overrides| overrides.remove(kind))
+            .is_some();
+        if !removed {
+            return Err(DirectoryError::NotFound(format!("{kind} has no override")));
+        }
+        self.record_audit("template.delete", "directory", kind, now);
+        Ok(())
+    }
+
+    // -- user freeze (ADR-112, INV-20, S12-S14) ---------------------------
+    /// A stored user by id.
+    pub fn user(&self, user_id: &str) -> Option<&User> {
+        self.users.get(user_id)
+    }
+
+    /// Whether the user is frozen (the UNFROZEN state is absence).
+    pub fn is_user_frozen(&self, user_id: &str) -> bool {
+        self.frozen_users.contains(user_id)
+    }
+
+    /// Freeze a user (the soft lock, ADR-112 / INV-20). Idempotent: a
+    /// second freeze is a no-op and not re-audited. Audited as `user.freeze`.
+    /// Returns whether a state transition happened.
+    pub fn freeze_user(
+        &mut self,
+        account_id: &str,
+        user_id: &str,
+        now: i64,
+    ) -> Result<bool, DirectoryError> {
+        let user = self
+            .users
+            .get(user_id)
+            .ok_or_else(|| DirectoryError::NotFound(user_id.to_string()))?;
+        if user.account_id != account_id {
+            return Err(DirectoryError::Invalid(format!(
+                "user {user_id} belongs to {} and cannot be frozen in {}",
+                user.account_id, account_id
+            )));
+        }
+        let transitioned = self.frozen_users.insert(user_id.to_string());
+        if transitioned {
+            self.record_audit("user.freeze", "directory", user_id, now);
+        }
+        Ok(transitioned)
+    }
+
+    /// Unfreeze a user, restoring their write access (ADR-112 / INV-20).
+    /// Idempotent: unfreezing an unfrozen user is a no-op and not re-audited.
+    /// Audited as `user.unfreeze`. Returns whether a transition happened.
+    pub fn unfreeze_user(
+        &mut self,
+        account_id: &str,
+        user_id: &str,
+        now: i64,
+    ) -> Result<bool, DirectoryError> {
+        let user = self
+            .users
+            .get(user_id)
+            .ok_or_else(|| DirectoryError::NotFound(user_id.to_string()))?;
+        if user.account_id != account_id {
+            return Err(DirectoryError::Invalid(format!(
+                "user {user_id} belongs to {} and cannot be unfrozen in {}",
+                user.account_id, account_id
+            )));
+        }
+        let transitioned = self.frozen_users.remove(user_id);
+        if transitioned {
+            self.record_audit("user.unfreeze", "directory", user_id, now);
+        }
+        Ok(transitioned)
+    }
+
     /// Turn a presented key into a principal.
     ///
     /// The comparison happens over digests: the clear text is never stored, so a
@@ -1554,5 +1802,199 @@ mod tests {
             .create_account("account-2", "acme", "Bare", 80)
             .expect("account");
         assert!(directory.account_has_no_grants("account-2"));
+    }
+
+    fn template_directory() -> Directory {
+        let mut directory = Directory::new();
+        directory
+            .create_account("account-1", "acme", "Acme", 10)
+            .expect("account");
+        directory
+            .create_user("account-1", "user-1", "Ada", Role::User, 20)
+            .expect("user");
+        directory
+    }
+
+    #[test]
+    fn the_template_seeds_four_defaults_and_the_tri_state_resolves() {
+        let mut directory = template_directory();
+        // Seeded: four kinds, sorted.
+        assert_eq!(
+            directory.template_kinds(),
+            vec!["episodic", "procedural", "semantic", "working"]
+        );
+        // A fresh account's effective value is the deployment default.
+        let (effective, source) = directory
+            .effective_template("account-1", "semantic")
+            .expect("semantic");
+        assert_eq!(source, "default");
+        assert_eq!(effective.default_trust, 70);
+        // Publish an override: the effective value flips to the override.
+        let override_ = Template {
+            default_trust: 90,
+            ttl_hours: Some(1),
+            consolidate: false,
+        };
+        directory
+            .publish_template_override("account-1", "semantic", &override_, 30)
+            .expect("publish");
+        let (effective, source) = directory
+            .effective_template("account-1", "semantic")
+            .expect("semantic");
+        assert_eq!(source, "override");
+        assert_eq!(effective.default_trust, 90);
+        // Delete: the effective value falls back to the default.
+        directory
+            .delete_template_override("account-1", "semantic", 40)
+            .expect("delete");
+        let (effective, source) = directory
+            .effective_template("account-1", "semantic")
+            .expect("semantic");
+        assert_eq!(source, "default");
+        assert_eq!(effective.default_trust, 70);
+        // The audit trail records exactly one publish and one delete.
+        let actions: Vec<&str> = directory
+            .audit_log()
+            .iter()
+            .map(|record| record.action.as_str())
+            .collect();
+        assert_eq!(
+            actions
+                .iter()
+                .filter(|token| **token == "template.publish")
+                .count(),
+            1
+        );
+        assert_eq!(
+            actions
+                .iter()
+                .filter(|token| **token == "template.delete")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn the_template_refusals_are_named() {
+        let mut directory = template_directory();
+        // An unknown kind is a named refusal (it has no deployment default).
+        assert!(directory.template_default("bogus").is_none());
+        let template = Template {
+            default_trust: 10,
+            ttl_hours: None,
+            consolidate: false,
+        };
+        assert_eq!(
+            directory
+                .publish_template_override("account-1", "bogus", &template, 30)
+                .expect_err("kind")
+                .code(),
+            "NOT_FOUND"
+        );
+        // An unknown account has no override: its effective value is the
+        // deployment default (account existence is checked by the handler and
+        // by publish/delete, not by resolution).
+        let (effective, source) = directory
+            .effective_template("ghost", "semantic")
+            .expect("semantic");
+        assert_eq!(source, "default");
+        assert_eq!(effective.default_trust, 70);
+        assert_eq!(
+            directory
+                .publish_template_override("ghost", "semantic", &template, 30)
+                .expect_err("account")
+                .code(),
+            "NOT_FOUND"
+        );
+        // A malformed template (trust above 100) is a named refusal.
+        let malformed = Template {
+            default_trust: 101,
+            ttl_hours: None,
+            consolidate: false,
+        };
+        assert_eq!(
+            directory
+                .publish_template_override("account-1", "semantic", &malformed, 30)
+                .expect_err("trust")
+                .code(),
+            "INVALID_ARGUMENT"
+        );
+        // Deleting a kind with no override is a named refusal.
+        assert_eq!(
+            directory
+                .delete_template_override("account-1", "semantic", 40)
+                .expect_err("no override")
+                .code(),
+            "NOT_FOUND"
+        );
+    }
+
+    #[test]
+    fn the_user_freeze_state_machine_is_audited_and_idempotent() {
+        let mut directory = template_directory();
+        assert!(!directory.is_user_frozen("user-1"), "fresh: unfrozen");
+        // Freeze: the transition happens and is audited once.
+        assert!(directory
+            .freeze_user("account-1", "user-1", 30)
+            .expect("freeze"));
+        assert!(directory.is_user_frozen("user-1"));
+        // Re-freeze: idempotent (no transition, no second audit).
+        assert!(!directory
+            .freeze_user("account-1", "user-1", 40)
+            .expect("re-freeze"));
+        // Unfreeze: the transition happens and is audited.
+        assert!(directory
+            .unfreeze_user("account-1", "user-1", 50)
+            .expect("unfreeze"));
+        assert!(!directory.is_user_frozen("user-1"));
+        // Re-unfreeze: idempotent.
+        assert!(!directory
+            .unfreeze_user("account-1", "user-1", 60)
+            .expect("re-unfreeze"));
+        let actions: Vec<&str> = directory
+            .audit_log()
+            .iter()
+            .map(|record| record.action.as_str())
+            .collect();
+        assert_eq!(
+            actions
+                .iter()
+                .filter(|token| **token == "user.freeze")
+                .count(),
+            1
+        );
+        assert_eq!(
+            actions
+                .iter()
+                .filter(|token| **token == "user.unfreeze")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn the_user_freeze_refusals_are_named() {
+        let mut directory = template_directory();
+        // An unknown user is a named refusal.
+        assert_eq!(
+            directory
+                .freeze_user("account-1", "ghost", 30)
+                .expect_err("user")
+                .code(),
+            "NOT_FOUND"
+        );
+        // A user in a different account is a named refusal (names both).
+        directory
+            .create_account("account-2", "acme", "Other", 40)
+            .expect("account");
+        directory
+            .create_user("account-2", "user-2", "Eve", Role::User, 50)
+            .expect("user");
+        let refused = directory
+            .freeze_user("account-2", "user-1", 60)
+            .expect_err("cross-account");
+        assert_eq!(refused.code(), "INVALID_ARGUMENT");
+        assert!(refused.to_string().contains("user-1"));
+        assert!(refused.to_string().contains("account-2"));
     }
 }

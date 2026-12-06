@@ -20,10 +20,11 @@ pub const DOMAIN_OPERATION_COUNT: usize = 191;
 /// Registered system operations (`capabilities`, `get_operation`, `get_job`,
 /// `cancel_job`, `metrics`, `storage_status`, `list_jobs`, `run_job`, the four
 /// `namespace_*` readers, the eight identity operations, the four group
-/// operations (S13, ADR-112), the eight `snapshot_*` operations (S05,
+/// operations (S13, ADR-112), the four `template_*` operations and
+/// `user_freeze` (S14, ADR-112), the eight `snapshot_*` operations (S05,
 /// ADR-105/ADR-106), the `pack_export` / `pack_import` pair, and the
 /// `system.reindex` pass (S08, ADR-107).
-pub const SYSTEM_OPERATION_COUNT: usize = 35;
+pub const SYSTEM_OPERATION_COUNT: usize = 40;
 /// Prefix shared by every MCP tool name.
 pub const TOOL_PREFIX: &str = "ukma_";
 

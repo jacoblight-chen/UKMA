@@ -847,6 +847,29 @@ impl Gateway {
         for scope in spec.required_scopes {
             ctx.require(&[scope])?;
         }
+        // ADR-112 (INV-20): a frozen user's write operations are rejected
+        // with USER_FROZEN; reads are unaffected and the data stays intact.
+        // The gate fires on the mutating ops (idempotency Required), after
+        // the scope deny so a scope refusal is more fundamental.
+        if spec.idempotency == Idempotency::Required {
+            if let Some(directory) = &self.directory {
+                if let Some(user_id) = ctx.principal_id.strip_prefix("user:") {
+                    let frozen = directory
+                        .lock()
+                        .expect("directory lock")
+                        .is_user_frozen(user_id);
+                    if frozen {
+                        return Err(GatewayError::new(
+                            "USER_FROZEN",
+                            format!(
+                                "user {user_id} is frozen; new writes are rejected until unfreeze"
+                            ),
+                            false,
+                        ));
+                    }
+                }
+            }
+        }
         if matches!(spec.idempotency, Idempotency::Required) && ctx.idempotency_key.is_none() {
             return Err(GatewayError::invalid_schema(
                 "this operation requires an idempotency_key",

@@ -668,6 +668,231 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
                 }
             }),
         )?;
+        // -- memory templates + user freeze (ADR-112, S12-S14) ---------------
+        // The per-memory-type tri-state (deployment defaults -> account
+        // override -> restore) and the soft-lock state machine (UNFROZEN ->
+        // FROZEN -> UNFROZEN; USER_FROZEN rejects new writes, data intact,
+        // unfreeze restores).
+        let template_listing = Arc::clone(&directory);
+        gateway.register(
+            "system.template_list",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                require_key_admin(ctx)?;
+                let account_id = input
+                    .get("account_id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| GatewayError::invalid_schema("account_id is required"))?;
+                let directory = template_listing.lock().expect("directory lock");
+                // An account outside the caller's tenant is invisible, not
+                // merely empty (as for the group list).
+                let visible = directory
+                    .account(account_id)
+                    .is_some_and(|account| account.tenant_id == ctx.scope.tenant_id);
+                if !visible {
+                    return Err(GatewayError::new("NOT_FOUND", "account not found", false));
+                }
+                let rows: Vec<Value> = directory
+                    .template_kinds()
+                    .into_iter()
+                    .filter_map(|kind| {
+                        let default = directory.template_default(&kind)?.clone();
+                        let (effective, source) =
+                            directory.effective_template(account_id, &kind)?;
+                        Some(serde_json::json!({
+                            "kind": kind,
+                            "default": default,
+                            "effective": effective,
+                            "source": source,
+                        }))
+                    })
+                    .collect();
+                Ok(GatewayOutcome::data(
+                    serde_json::json!({ "templates": rows }),
+                ))
+            }),
+        )?;
+        let template_getting = Arc::clone(&directory);
+        gateway.register(
+            "system.template_get",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                require_key_admin(ctx)?;
+                let text = |name: &str| {
+                    input
+                        .get(name)
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| GatewayError::invalid_schema(format!("{name} is required")))
+                };
+                let account_id = text("account_id")?;
+                let kind = text("kind")?;
+                let directory = template_getting.lock().expect("directory lock");
+                // An account outside the caller's tenant is invisible.
+                let visible = directory
+                    .account(account_id)
+                    .is_some_and(|account| account.tenant_id == ctx.scope.tenant_id);
+                if !visible {
+                    return Err(GatewayError::new("NOT_FOUND", "account not found", false));
+                }
+                if directory.template_default(kind).is_none() {
+                    return Err(GatewayError::new(
+                        "NOT_FOUND",
+                        format!("template for {kind} not found"),
+                        false,
+                    ));
+                }
+                let default = directory.template_default(kind).expect("checked").clone();
+                let (effective, source) = directory
+                    .effective_template(account_id, kind)
+                    .expect("the kind has a default");
+                Ok(GatewayOutcome::data(serde_json::json!({
+                    "kind": kind,
+                    "default": default,
+                    "effective": effective,
+                    "source": source,
+                })))
+            }),
+        )?;
+        let template_publishing = Arc::clone(&directory);
+        gateway.register(
+            "system.template_publish",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                require_key_admin(ctx)?;
+                let text = |name: &str| {
+                    input
+                        .get(name)
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| GatewayError::invalid_schema(format!("{name} is required")))
+                };
+                let account_id = text("account_id")?;
+                let kind = text("kind")?;
+                let template_value = input
+                    .get("template")
+                    .ok_or_else(|| GatewayError::invalid_schema("template is required"))?;
+                let template: ukma_security::Template =
+                    serde_json::from_value(template_value.clone())
+                        .map_err(|_| GatewayError::invalid_schema("template is malformed"))?;
+                let tenant = ctx.scope.tenant_id.clone();
+                let mut directory = template_publishing.lock().expect("directory lock");
+                let account = directory.account(account_id).cloned().ok_or_else(|| {
+                    GatewayError::new(
+                        "NOT_FOUND",
+                        format!("account {account_id} not found"),
+                        false,
+                    )
+                })?;
+                if account.tenant_id != tenant {
+                    return Err(GatewayError::new(
+                        "FORBIDDEN",
+                        format!("account {account_id} belongs to a different tenant"),
+                        false,
+                    ));
+                }
+                directory
+                    .publish_template_override(account_id, kind, &template, now_seconds())
+                    .map_err(directory_error)?;
+                Ok(GatewayOutcome::data(serde_json::json!({
+                    "account_id": account_id,
+                    "kind": kind,
+                    "source": "override",
+                })))
+            }),
+        )?;
+        let template_deleting = Arc::clone(&directory);
+        gateway.register(
+            "system.template_delete",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                require_key_admin(ctx)?;
+                let text = |name: &str| {
+                    input
+                        .get(name)
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| GatewayError::invalid_schema(format!("{name} is required")))
+                };
+                let account_id = text("account_id")?;
+                let kind = text("kind")?;
+                let tenant = ctx.scope.tenant_id.clone();
+                let mut directory = template_deleting.lock().expect("directory lock");
+                let account = directory.account(account_id).cloned().ok_or_else(|| {
+                    GatewayError::new(
+                        "NOT_FOUND",
+                        format!("account {account_id} not found"),
+                        false,
+                    )
+                })?;
+                if account.tenant_id != tenant {
+                    return Err(GatewayError::new(
+                        "FORBIDDEN",
+                        format!("account {account_id} belongs to a different tenant"),
+                        false,
+                    ));
+                }
+                directory
+                    .delete_template_override(account_id, kind, now_seconds())
+                    .map_err(directory_error)?;
+                Ok(GatewayOutcome::data(serde_json::json!({
+                    "account_id": account_id,
+                    "kind": kind,
+                    "source": "default",
+                })))
+            }),
+        )?;
+        let user_freezing = Arc::clone(&directory);
+        gateway.register(
+            "system.user_freeze",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                require_key_admin(ctx)?;
+                let text = |name: &str| {
+                    input
+                        .get(name)
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| GatewayError::invalid_schema(format!("{name} is required")))
+                };
+                let account_id = text("account_id")?;
+                let user_id = text("user_id")?;
+                let action = text("action")?;
+                let tenant = ctx.scope.tenant_id.clone();
+                let mut directory = user_freezing.lock().expect("directory lock");
+                let account = directory.account(account_id).cloned().ok_or_else(|| {
+                    GatewayError::new(
+                        "NOT_FOUND",
+                        format!("account {account_id} not found"),
+                        false,
+                    )
+                })?;
+                if account.tenant_id != tenant {
+                    return Err(GatewayError::new(
+                        "FORBIDDEN",
+                        format!("account {account_id} belongs to a different tenant"),
+                        false,
+                    ));
+                }
+                let state = match action {
+                    "freeze" => {
+                        directory
+                            .freeze_user(account_id, user_id, now_seconds())
+                            .map_err(directory_error)?;
+                        "FROZEN"
+                    }
+                    "unfreeze" => {
+                        directory
+                            .unfreeze_user(account_id, user_id, now_seconds())
+                            .map_err(directory_error)?;
+                        "UNFROZEN"
+                    }
+                    _ => {
+                        return Err(GatewayError::new(
+                            "INVALID_ARGUMENT",
+                            format!("unknown user_freeze action {action}"),
+                            false,
+                        ));
+                    }
+                };
+                Ok(GatewayOutcome::data(serde_json::json!({
+                    "account_id": account_id,
+                    "user_id": user_id,
+                    "state": state,
+                })))
+            }),
+        )?;
         let issuing = Arc::clone(&directory);
         gateway.register(
             "system.key_issue",

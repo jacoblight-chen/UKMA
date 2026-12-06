@@ -1,0 +1,29 @@
+{
+  "gate_id": "G-214",
+  "timestamp": "2026-12-06T19:28:20+08:00",
+  "command": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test -p ukma-integration --test admin_templates_freeze && cargo test --workspace --no-fail-fast && cargo run -p ukma-contract-check --release",
+  "toolchain": {
+    "cargo": "1.99.1",
+    "python": "3.12.10",
+    "rustc": "1.99.1"
+  },
+  "slice": "S12-S14",
+  "summary": "memory-templates + user freeze (ADR-112, INV-20): the per-memory-type tri-state (four seeded deployment defaults -> an account's published override -> delete restores the default; the effective value is source-labelled override | default and falls back to the default for an unknown account) + the soft-lock state machine (UNFROZEN -> FROZEN -> UNFROZEN; a frozen user's idempotency-required writes are USER_FROZEN naming the user, reads still pass and the data stays intact, re-freeze / re-unfreeze are idempotent and not re-audited, the transition is audit-trailed) + the five ops (system:key_admin; cross-tenant write FORBIDDEN naming the account, read NOT_FOUND; an unknown action / cross-account user INVALID_ARGUMENT naming it); 6/0 G-214 suite (the template tri-state e2e, the freeze e2e chain, the idempotent state machine, named refusals, scope, cross-tenant); 2,182/0 workspace (200 suites; baseline 2,172 at S13 + 4 security unit + 6 G-214); 17,096/0 contract-check (delta +307 vs S13's 16,789).",
+  "host_arch": "x86_64-pc-windows-gnu",
+  "exit_codes": {
+    "cargo fmt --all --check": 0,
+    "cargo clippy --workspace --all-targets -- -D warnings": 0,
+    "cargo test -p ukma-integration --test admin_templates_freeze": 0,
+    "cargo test --workspace --no-fail-fast": 0,
+    "cargo run -p ukma-contract-check --release": 0
+  },
+  "counts": {
+    "gate_suite_passed": 6,
+    "gate_suite_failed": 0,
+    "workspace_passed": 2182,
+    "workspace_failed": 0,
+    "workspace_suites": 200,
+    "contract_check_passed": 17096,
+    "contract_check_failed": 0
+  }
+}
