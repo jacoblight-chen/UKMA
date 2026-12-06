@@ -1,0 +1,201 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/system.reindex.request.schema.json",
+  "title": "system.reindex Request",
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "ukma.system.reindex.v1"
+          }
+        },
+        "required": [
+          "operation"
+        ]
+      },
+      "then": {
+        "properties": {
+          "input": {
+            "$ref": "#/$defs/wire.ReindexSystem"
+          }
+        }
+      }
+    }
+  ],
+  "description": "Request envelope for `system.reindex` (ADR-107, reindex family): re-derive every in-scope document through a tracked job.",
+  "properties": {
+    "api_version": {
+      "const": "1",
+      "description": "The major API version. The request shape is fixed by this value.",
+      "type": "string"
+    },
+    "context": {
+      "$ref": "#/$defs/shared.RequestContext"
+    },
+    "input": {
+      "$ref": "#/$defs/wire.ReindexSystem"
+    },
+    "operation": {
+      "const": "ukma.system.reindex.v1",
+      "description": "The operation URI (ADR-077, ADR-096)."
+    }
+  },
+  "required": [
+    "api_version",
+    "operation",
+    "context",
+    "input"
+  ],
+  "type": "object",
+  "$defs": {
+    "wire.ReindexMode": {
+      "description": "The reindex mode.",
+      "oneOf": [
+        {
+          "description": "Re-derive the semantic layer (blocks + embeddings) from the source.",
+          "enum": [
+            "semantic"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Re-derive only the vector layer from retained artifacts.",
+          "enum": [
+            "vector"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Full re-derive: semantic + vector + derived layers.",
+          "enum": [
+            "full"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "wire.ReindexSystem": {
+      "description": "`system.reindex` (SYS-REINDEX-01): reindex every in-scope document.",
+      "properties": {
+        "mode": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/wire.ReindexMode"
+            }
+          ],
+          "description": "The reindex mode."
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "type": "object"
+    },
+    "shared.ID": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "shared.ISODate": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "shared.Consistency": {
+      "enum": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ]
+    },
+    "shared.ScopeRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tenant_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "project_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "repo_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "workspace_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "agent_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "session_id": {
+          "$ref": "#/$defs/shared.ID"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "project_id"
+      ]
+    },
+    "shared.RequestContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "request_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "trace_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "scope": {
+          "$ref": "#/$defs/shared.ScopeRef"
+        },
+        "principal_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "deadline_at": {
+          "$ref": "#/$defs/shared.ISODate"
+        },
+        "consistency": {
+          "$ref": "#/$defs/shared.Consistency"
+        },
+        "required_generation": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "snapshot_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "idempotency_key": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "expected_etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "delegation_token": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "request_id",
+        "trace_id",
+        "scope",
+        "principal_id",
+        "scopes",
+        "consistency"
+      ]
+    }
+  }
+}

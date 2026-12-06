@@ -379,6 +379,34 @@
       ]
     },
     {
+      "name": "ukma_document_reindex_v1",
+      "description": "document.reindex (api v1)",
+      "operation_id": "document.reindex",
+      "operation_uri": "ukma.document.reindex.v1",
+      "input_schema": "contracts/mcp/tools/ukma_document_reindex_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/document.reindex.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/document.reindex.response.schema.json",
+      "required_scopes": [
+        "document:index"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND",
+        "SOURCE_UNAVAILABLE",
+        "CROSS_SCOPE_DENIED"
+      ]
+    },
+    {
       "name": "ukma_document_get_ingest_job_v1",
       "description": "document.get_ingest_job (api v1)",
       "operation_id": "document.get_ingest_job",
@@ -1847,6 +1875,34 @@
         "UNAUTHENTICATED",
         "FORBIDDEN",
         "INTERNAL",
+        "JOB_NOT_FOUND",
+        "JOB_NOT_CANCELLABLE"
+      ]
+    },
+    {
+      "name": "ukma_system_reindex_v1",
+      "description": "system.reindex (api v1)",
+      "operation_id": "system.reindex",
+      "operation_uri": "ukma.system.reindex.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_reindex_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.reindex.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.reindex.response.schema.json",
+      "required_scopes": [
+        "document:index"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "SOURCE_UNAVAILABLE",
         "JOB_NOT_FOUND",
         "JOB_NOT_CANCELLABLE"
       ]

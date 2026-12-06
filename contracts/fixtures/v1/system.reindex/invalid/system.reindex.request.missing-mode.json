@@ -1,0 +1,16 @@
+{
+  "api_version": "1",
+  "operation": "ukma.system.reindex.v1",
+  "context": {
+    "request_id": "req-reindex-sys-3",
+    "trace_id": "trace-reindex-sys-3",
+    "scope": {
+      "tenant_id": "tenant-reindex",
+      "project_id": "proj-reindex"
+    },
+    "principal_id": "principal-reindex",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {}
+}

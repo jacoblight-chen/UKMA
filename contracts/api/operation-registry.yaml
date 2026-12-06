@@ -4,16 +4,16 @@ status: SCHEMA_CLOSED
 source_file: docs/UKMA_v1.2.3_Full_Spec.md
 counts:
   code: 35
-  document: 21
+  document: 22
   memory: 46
   namespace: 3
   live: 10
   peers: 4
   gateway: 18
   traceability: 13
-  system: 30
+  system: 31
   pro: 29
-  total: 209
+  total: 211
 field_contract: §41.1 — every operation MUST carry all 15 fields
 operations:
 - operation_id: code.analyze_repository
@@ -469,6 +469,38 @@ operations:
   operation_uri: ukma.document.ingest.v1
   mcp_tool: ukma_document_ingest_v1
   server_method: POST /api/v1/document/ingest
+  declaration_section: '33.2'
+- operation_id: document.reindex
+  api_major: 1
+  domain: document
+  request_schema: https://schemas.ukma.dev/v1/document.reindex.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/document.reindex.response.schema.json
+  required_scopes:
+  - document:index
+  preconditions:
+  - document_exists
+  - parser_available
+  state_machine: revision_cas
+  consistency_modes: *id001
+  idempotency: required
+  concurrency: not_applicable
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - NOT_FOUND
+  - SOURCE_UNAVAILABLE
+  - CROSS_SCOPE_DENIED
+  events: []
+  storage_ports:
+  - ArtifactStore
+  - MetadataStore
+  tests:
+  - DAPI-REINDEX-01
+  operation_uri: ukma.document.reindex.v1
+  mcp_tool: ukma_document_reindex_v1
+  server_method: POST /api/v1/document/reindex
   declaration_section: '33.2'
 - operation_id: document.get_ingest_job
   api_major: 1
@@ -2207,6 +2239,37 @@ operations:
   operation_uri: ukma.system.cancel_job.v1
   mcp_tool: ukma_system_cancel_job_v1
   server_method: POST /api/v1/system/cancel_job
+  declaration_section: '36.4'
+- operation_id: system.reindex
+  api_major: 1
+  domain: system
+  request_schema: https://schemas.ukma.dev/v1/system.reindex.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/system.reindex.response.schema.json
+  required_scopes:
+  - document:index
+  preconditions:
+  - parser_available
+  state_machine: job_submit
+  consistency_modes: *id001
+  idempotency: required
+  concurrency: not_applicable
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - SOURCE_UNAVAILABLE
+  - JOB_NOT_FOUND
+  - JOB_NOT_CANCELLABLE
+  events: []
+  storage_ports:
+  - ArtifactStore
+  - MetadataStore
+  tests:
+  - SYS-REINDEX-01
+  operation_uri: ukma.system.reindex.v1
+  mcp_tool: ukma_system_reindex_v1
+  server_method: POST /api/v1/system/reindex
   declaration_section: '36.4'
 # Parity operations (CodeGraph gap closure, spec v1.2.3). Their wire shapes are
 # preliminary candidates like the rest of v1; the 15-field contract, the

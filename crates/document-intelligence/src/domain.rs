@@ -1377,3 +1377,97 @@ pub struct DocumentWatchListResult {
     /// The caller's watches.
     pub items: Vec<DocumentWatchView>,
 }
+
+// ---------------------------------------------------------------------------
+// Reindex (ADR-107, Phase 12 S08)
+// ---------------------------------------------------------------------------
+
+/// The reindex mode.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReindexMode {
+    /// Re-derive the semantic layer (blocks + embeddings) from the source.
+    Semantic,
+    /// Re-derive only the vector layer from retained artifacts.
+    Vector,
+    /// Full re-derive: semantic + vector + derived layers.
+    Full,
+}
+
+/// `document.reindex` (DAPI-REINDEX-01): synchronously re-derive one indexed
+/// document.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReindexDocument {
+    /// The document to reindex.
+    pub document_id: String,
+    /// The reindex mode.
+    pub mode: ReindexMode,
+}
+
+/// Result of `document.reindex`.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReindexResult {
+    /// The document id.
+    pub document_id: String,
+    /// The new generation.
+    pub generation: String,
+    /// The mode that was applied.
+    pub mode: String,
+    /// The block count of the reindexed index.
+    pub block_count: u32,
+    /// Whether the index changed.
+    pub changed: bool,
+    /// The stable content hash (over the block texts).
+    pub content_hash: String,
+}
+
+/// `system.reindex` (SYS-REINDEX-01): reindex every in-scope document.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReindexSystem {
+    /// The reindex mode.
+    pub mode: ReindexMode,
+}
+
+/// One document's outcome within a `system.reindex` report.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReindexDocReport {
+    /// The document id.
+    pub document_id: String,
+    /// `ok` or `failed`.
+    pub status: String,
+    /// The failure reason, if any.
+    #[serde(default)]
+    pub error: Option<String>,
+    /// The content hash, if reindexed.
+    #[serde(default)]
+    pub content_hash: Option<String>,
+    /// The block count, if reindexed.
+    #[serde(default)]
+    pub block_count: Option<u32>,
+}
+
+/// Result of `system.reindex`.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct ReindexReport {
+    /// The job id.
+    pub job_id: String,
+    /// The total in-scope documents.
+    pub total: u32,
+    /// The documents successfully reindexed.
+    pub processed: u32,
+    /// The documents that failed.
+    pub failed: u32,
+    /// Whether the job was cancelled.
+    pub cancelled: bool,
+    /// The last fully-processed document id (the resume checkpoint).
+    #[serde(default)]
+    pub checkpoint: Option<String>,
+    /// Per-document outcomes.
+    pub results: Vec<ReindexDocReport>,
+}

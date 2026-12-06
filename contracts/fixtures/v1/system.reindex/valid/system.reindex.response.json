@@ -1,0 +1,38 @@
+{
+  "api_version": "1",
+  "request_id": "req-reindex-sys-1",
+  "trace_id": "trace-reindex-sys-1",
+  "status": "ok",
+  "data": {
+    "job_id": "job-reindex-sys-1",
+    "total": 3,
+    "processed": 2,
+    "failed": 1,
+    "cancelled": false,
+    "checkpoint": "doc-2",
+    "results": [
+      {
+        "document_id": "doc-1",
+        "status": "ok",
+        "content_hash": "a3f9c2b1d4e5f60718293a4b5c6d7e8f9011a2b3c4d5e6f708192a3b4c5d6e7f",
+        "block_count": 5
+      },
+      {
+        "document_id": "doc-2",
+        "status": "ok",
+        "content_hash": "b4a0d3c2e5f60718293a4b5c6d7e8f9011a2b3c4d5e6f708192a3b4c5d6e7f80",
+        "block_count": 7
+      },
+      {
+        "document_id": "doc-3",
+        "status": "failed",
+        "error": "source unavailable",
+        "content_hash": null,
+        "block_count": null
+      }
+    ]
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

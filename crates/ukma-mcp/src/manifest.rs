@@ -11,15 +11,15 @@ use ukma_contracts::generated::{OperationSpec, OPERATIONS};
 
 use crate::rest;
 
-/// Registered domain operations (code 35 + document 21 + memory 46 + trace 13
+/// Registered domain operations (code 35 + document 22 + memory 46 + trace 13
 /// + pro 29 + live 10 + namespace 3 + peers 4 + gateway 12).
-pub const DOMAIN_OPERATION_COUNT: usize = 179;
+pub const DOMAIN_OPERATION_COUNT: usize = 180;
 /// Registered system operations (`capabilities`, `get_operation`, `get_job`,
 /// `cancel_job`, `metrics`, `storage_status`, `list_jobs`, `run_job`, the four
 /// `namespace_*` readers, the eight identity operations, the eight `snapshot_*`
-/// operations (S05, ADR-105/ADR-106) and the `pack_export` / `pack_import`
-/// pair).
-pub const SYSTEM_OPERATION_COUNT: usize = 30;
+/// operations (S05, ADR-105/ADR-106), the `pack_export` / `pack_import` pair,
+/// and the `system.reindex` pass (S08, ADR-107).
+pub const SYSTEM_OPERATION_COUNT: usize = 31;
 /// Prefix shared by every MCP tool name.
 pub const TOOL_PREFIX: &str = "ukma_";
 

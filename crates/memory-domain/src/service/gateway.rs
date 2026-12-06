@@ -3076,7 +3076,9 @@ mod tests {
         let port = listener.local_addr().expect("addr").port();
         let fixture = std::thread::spawn(move || {
             use std::io::Write;
-            let _ = listener.set_nonblocking(true);
+            // A loopback fixture upstream: answer the single request, flush, and
+            // hold the socket open briefly before the thread (and stream) end so
+            // the client can fully read the response without racing a reset.
             let mut answered = 0;
             while answered < 1 {
                 match listener.accept() {
@@ -3086,11 +3088,12 @@ mod tests {
                             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                             body.len()
                         );
-                        let _ = stream.write_all(response.as_bytes());
+                        if stream.write_all(response.as_bytes()).is_err() {
+                            break;
+                        }
+                        let _ = stream.flush();
+                        std::thread::sleep(std::time::Duration::from_millis(100));
                         answered += 1;
-                    }
-                    Err(ref error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(std::time::Duration::from_millis(20));
                     }
                     Err(_) => break,
                 }

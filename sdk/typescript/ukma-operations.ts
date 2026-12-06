@@ -17,6 +17,7 @@ export type OperationId =
   | 'code.compare_revisions' |
   | 'code.invalidate_revision' |
   | 'document.ingest' |
+  | 'document.reindex' |
   | 'document.get_ingest_job' |
   | 'document.cancel_ingest_job' |
   | 'document.get_document' |
@@ -73,6 +74,7 @@ export type OperationId =
   | 'system.get_operation' |
   | 'system.get_job' |
   | 'system.cancel_job' |
+  | 'system.reindex' |
   | 'code.get_ai_context' |
   | 'code.get_curated_context' |
   | 'code.analyze_complexity' |
@@ -236,6 +238,7 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'code.compare_revisions', uri: 'ukma.code.compare_revisions.v1', mcp: 'ukma_code_compare_revisions_v1', scopes: ['code:read'], idempotency: 'not_required' },
   { id: 'code.invalidate_revision', uri: 'ukma.code.invalidate_revision.v1', mcp: 'ukma_code_invalidate_revision_v1', scopes: ['code:index_admin'], idempotency: 'required' },
   { id: 'document.ingest', uri: 'ukma.document.ingest.v1', mcp: 'ukma_document_ingest_v1', scopes: ['document:index'], idempotency: 'required' },
+  { id: 'document.reindex', uri: 'ukma.document.reindex.v1', mcp: 'ukma_document_reindex_v1', scopes: ['document:index'], idempotency: 'required' },
   { id: 'document.get_ingest_job', uri: 'ukma.document.get_ingest_job.v1', mcp: 'ukma_document_get_ingest_job_v1', scopes: ['document:read'], idempotency: 'not_required' },
   { id: 'document.cancel_ingest_job', uri: 'ukma.document.cancel_ingest_job.v1', mcp: 'ukma_document_cancel_ingest_job_v1', scopes: ['document:index'], idempotency: 'required' },
   { id: 'document.get_document', uri: 'ukma.document.get_document.v1', mcp: 'ukma_document_get_document_v1', scopes: ['document:read'], idempotency: 'not_required' },
@@ -292,6 +295,7 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'system.get_operation', uri: 'ukma.system.get_operation.v1', mcp: 'ukma_system_get_operation_v1', scopes: ['system:read'], idempotency: 'not_required' },
   { id: 'system.get_job', uri: 'ukma.system.get_job.v1', mcp: 'ukma_system_get_job_v1', scopes: ['system:read'], idempotency: 'not_required' },
   { id: 'system.cancel_job', uri: 'ukma.system.cancel_job.v1', mcp: 'ukma_system_cancel_job_v1', scopes: ['system:manage'], idempotency: 'required' },
+  { id: 'system.reindex', uri: 'ukma.system.reindex.v1', mcp: 'ukma_system_reindex_v1', scopes: ['document:index'], idempotency: 'required' },
   { id: 'code.get_ai_context', uri: 'ukma.code.get_ai_context.v1', mcp: 'ukma_code_get_ai_context_v1', scopes: ['code:read'], idempotency: 'not_required' },
   { id: 'code.get_curated_context', uri: 'ukma.code.get_curated_context.v1', mcp: 'ukma_code_get_curated_context_v1', scopes: ['code:read'], idempotency: 'not_required' },
   { id: 'code.analyze_complexity', uri: 'ukma.code.analyze_complexity.v1', mcp: 'ukma_code_analyze_complexity_v1', scopes: ['code:read'], idempotency: 'not_required' },

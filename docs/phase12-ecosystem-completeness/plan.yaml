@@ -262,7 +262,7 @@ slices:
     title: "reindex (document + system scope)"
     ws: WS-C
     priority: P1
-    status: ready
+    status: done
     gate: G-208
     estimate_pd: 6
     deps: [S12-S00]

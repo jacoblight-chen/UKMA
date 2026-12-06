@@ -1,0 +1,17 @@
+{
+  "api_version": "1",
+  "request_id": "req-reindex-doc-1",
+  "trace_id": "trace-reindex-doc-1",
+  "status": "ok",
+  "data": {
+    "document_id": "doc-reindex-1",
+    "generation": "gen-9f3a1c2e",
+    "mode": "semantic",
+    "block_count": 12,
+    "changed": true,
+    "content_hash": "a3f9c2b1d4e5f60718293a4b5c6d7e8f9011a2b3c4d5e6f708192a3b4c5d6e7f"
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

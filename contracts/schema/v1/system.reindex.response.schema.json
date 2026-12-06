@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/system.reindex.response.schema.json",
+  "title": "system.reindex Response",
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "ok"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "not": {
+          "required": [
+            "error"
+          ]
+        },
+        "properties": {
+          "data": {
+            "$ref": "wire.schema.json#/$defs/ReindexReport"
+          }
+        },
+        "required": [
+          "data"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "error"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "not": {
+          "required": [
+            "data"
+          ]
+        },
+        "properties": {
+          "error": {
+            "$ref": "shared.schema.json#/$defs/ErrorDetail"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "partial"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "minItems": 1,
+        "properties": {
+          "data": {
+            "$ref": "wire.schema.json#/$defs/ReindexReport"
+          },
+          "partial_reasons": {
+            "items": {
+              "$ref": "shared.schema.json#/$defs/PartialReason"
+            },
+            "type": "array"
+          }
+        }
+      }
+    }
+  ],
+  "description": "Response envelope for `system.reindex` (ADR-107): a per-URI pass report, never silent about partial completion.",
+  "properties": {
+    "api_version": {
+      "const": "1",
+      "description": "The major API version.",
+      "type": "string"
+    },
+    "data": {
+      "$ref": "wire.schema.json#/$defs/ReindexReport"
+    },
+    "error": {
+      "$ref": "shared.schema.json#/$defs/ErrorDetail"
+    },
+    "freshness": {
+      "description": "The freshness of the data.",
+      "enum": [
+        "current",
+        "stale",
+        "rebuilding",
+        "unknown"
+      ]
+    },
+    "partial_reasons": {
+      "description": "The partial completion reasons (required when status is `partial`).",
+      "items": {
+        "$ref": "shared.schema.json#/$defs/PartialReason"
+      },
+      "type": "array"
+    },
+    "request_id": {
+      "description": "The correlation id (the request's context.request_id).",
+      "type": "string"
+    },
+    "status": {
+      "description": "The overall status.",
+      "enum": [
+        "ok",
+        "partial",
+        "error"
+      ]
+    },
+    "trace_id": {
+      "description": "The tracing id.",
+      "type": "string"
+    },
+    "warnings": {
+      "description": "Non-fatal warnings.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "api_version",
+    "request_id",
+    "trace_id",
+    "status",
+    "warnings",
+    "partial_reasons",
+    "freshness"
+  ],
+  "type": "object"
+}

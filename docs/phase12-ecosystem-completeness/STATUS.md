@@ -24,6 +24,13 @@ system.snapshot_* ops' registry + MCP tool surface counted; pre-existing
 15,562 unchanged). Whole snapshot surface delivered (ADR-105/106):
 commit/log/versions/show + diff/diff_paths/ignore + restore; content-addressed
 and deterministic with the LLM unwired
+2026-12-06 15:07: S12-S08 done — 211 ops / 37 scopes / 53 errors / 64
+events; 2,109 tests / 0 failed (baseline 2,064 at S07; +45 = 30 tests in the
+slice's new test files + 15 not individually attributable, named in the
+ledger); contract-check 15,736 / 0 failed (the 2 reindex ops' registry + MCP
+tool surface counted; pre-existing 15,600 unchanged). Reindex surface
+delivered (ADR-107): document.reindex (synchronous, 3 modes) + system.reindex
+(job-tracked cancellable pass); deterministic with the LLM unwired
 
 ## Slice status
 
@@ -37,7 +44,7 @@ and deterministic with the LLM unwired
 | S12-S05 | Snapshot: commit / log / versions / show (P1) | WS-B | done | G-205 | 8 | 2026-12-06 12:02: 4 ops (commit/log/versions/show) + the ignore type; content-addressed (id = sha256(manifest), ADR-105), append-only immutable manifests, commit idempotent (re-commit of the same revision graph = no-op); cross-domain (namespace+document+memory) in the manifest; 7+5+4+6 = 22 tests |
 | S12-S06 | Snapshot: diff / diff-paths / ignore (P1) | WS-B | done | G-206 | 6 | 2026-12-06 12:02: 3 ops (diff / diff_paths / ignore_rules get\|set\|clear) + pagination; three-way delta (added/changed/removed/tombstoned) over the content-addressed revision graph + deletion ledger; anchored-glob ignore (set = full replacement, clear = empty) increments ignore_rules_version on the next commit; 5+5 = 10 tests |
 | S12-S07 | Snapshot: restore (P1) | WS-B | done | G-207 | 10 | 2026-12-06 12:02: restore op (ADR-106); three-way delta + apply; rollback arm (partial failure -> full rollback -> retry succeeds); idempotent replay; restored_from marker (the restore commits, parent = pre-restore HEAD); revives a URI tombstoned during B but present in A; SNAPSHOT_RESTORE_INCOMPLETE fail-closed; 6 tests |
-| S12-S08 | reindex (document + system scope) (P1) | WS-C | ready | G-208 | 6 | ADR-107 accepted; +2 ops; deterministic (byte-identical) when the LLM is unwired |
+| S12-S08 | reindex (document + system scope) (P1) | WS-C | done | G-208 | 6 | 2026-12-06 15:07: 2 ops implemented (document.reindex synchronous 3-mode; system.reindex job-tracked cancellable pass with per-doc containment, checkpoint, per-URI reporting); source-404 fail-closed leaves the index untouched; determinism arm holds (LLM unwired, byte-identical); 15/0 G-208 suite + 15/0 the crate test binary |
 | S12-S09 | Content metadata: set_tags / batch / attrs + the search filter (P2) | WS-D | ready | G-209 | 6 | ADR-108 accepted; +3 `document.*` ops; caps: 32 tags/URI, batch 1–50, attr value ≤ 4 KiB |
 | S12-S10 | FS completion: copy / mkdir / attrs (P2) | WS-E | ready | G-210 | 8 | ADR-109 accepted; +4 `namespace.*` ops; WebDAV surface route extension (MKCOL/PROPFIND) |
 | S12-S11 | Skill completion: find / validate / audit (P2) | WS-F | ready | G-211 | 6 | ADR-110 accepted; +3 `memory.skill_*` ops; validate is deterministic (no LLM) |

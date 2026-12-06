@@ -7,8 +7,10 @@ use super::{
 use crate::context::OpContext;
 use crate::defaults::now_seconds;
 use crate::error::{from_domain, GatewayError};
-use crate::gateway::{typed, Gateway, GatewayOutcome};
+use crate::gateway::{decode, encode, typed, Gateway, GatewayOutcome};
 use crate::manifest;
+use document_intelligence::domain::ReindexSystem;
+use document_intelligence::service::DocumentService;
 use memory_domain::domain::{
     SnapshotCommit, SnapshotDiff, SnapshotDiffPaths, SnapshotIgnoreRules, SnapshotLog,
     SnapshotRestore, SnapshotShow, SnapshotVersions,
@@ -18,15 +20,26 @@ use serde_json::Value;
 use std::sync::Arc;
 use ukma_contracts::StorageStatus;
 
-pub(crate) fn register_system(
-    gateway: &mut Gateway,
-    jobs: &JobIndex,
-    memory: &Arc<memory_domain::service::MemoryService>,
-    storage: &StorageStatus,
-    llm: &Value,
-    packs: &Arc<ukma_pack::PackStore>,
-    directory: &Arc<std::sync::Mutex<ukma_security::Directory>>,
-) -> Result<(), String> {
+/// The shared dependencies `register_system` binds (kept in a struct so the
+/// binder stays within the clippy argument limit as surfaces are added).
+pub(crate) struct SystemDeps<'a> {
+    pub(crate) document: &'a Arc<DocumentService>,
+    pub(crate) jobs: &'a JobIndex,
+    pub(crate) memory: &'a Arc<memory_domain::service::MemoryService>,
+    pub(crate) storage: &'a StorageStatus,
+    pub(crate) llm: &'a Value,
+    pub(crate) packs: &'a Arc<ukma_pack::PackStore>,
+    pub(crate) directory: &'a Arc<std::sync::Mutex<ukma_security::Directory>>,
+}
+
+pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Result<(), String> {
+    let document = deps.document;
+    let jobs = deps.jobs;
+    let memory = deps.memory;
+    let storage = deps.storage;
+    let llm = deps.llm;
+    let packs = deps.packs;
+    let directory = deps.directory;
     {
         let status = storage.clone();
         gateway.register(
@@ -819,6 +832,45 @@ pub(crate) fn register_system(
                     svc.snapshot_diff_paths(request_context, &request)
                         .map_err(from_domain)
                 })
+            }),
+        )?;
+    }
+    // S12-S08 (G-208): whole-scope re-index as a cancellable job. The job
+    // lives in the document service's job manager; it is mirrored into the
+    // gateway job index so `system.get_job` can observe it like any other
+    // job (the final stage is visible: `ready` or `cancelled`).
+    {
+        let document = Arc::clone(document);
+        let jobs = jobs.clone();
+        gateway.register(
+            "system.reindex",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                let request_context = ctx.to_request_context();
+                let request: ReindexSystem = decode(input)?;
+                let report = document
+                    .system_reindex(&request_context, &request)
+                    .map_err(from_domain)?;
+                let data = encode(&report)?;
+                let cancelled = data
+                    .get("cancelled")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                jobs.record(JobRecord {
+                    job_id: data
+                        .get("job_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string(),
+                    tenant_id: request_context.scope.tenant_id.clone(),
+                    project_id: request_context.scope.project_id.clone(),
+                    kind: "system.reindex".to_string(),
+                    stage: if cancelled { "cancelled" } else { "ready" }.to_string(),
+                    canonical_committed: true,
+                    cancellable: false,
+                    cancelled,
+                    diagnostics: Vec::new(),
+                });
+                Ok(GatewayOutcome::data(data))
             }),
         )?;
     }

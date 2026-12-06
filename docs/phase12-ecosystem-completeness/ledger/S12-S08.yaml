@@ -1,0 +1,76 @@
+slice: S12-S08
+operator: "copilot (Phase 12 implementation, user-delegated continuous execution)"
+timestamp: "2026-12-06T13:30:00+08:00"
+change:
+  from: proposed
+  to: done
+decision: >-
+  S12-S08 delivers the reindex surface (ADR-107): document.reindex (single
+  document, synchronous) and system.reindex (all in scope, a cancellable pass
+  tracked by a job).
+
+  document.reindex is a synchronous read-modify-write (no job; a job would hide
+  the immediate result, the same reason document.get_document is synchronous).
+  Three modes: vector re-derives the blocks from the retained artifact (the
+  stored bytes; no source re-read) — the cheapest mode; semantic and full
+  re-read the source via the DocumentSourcePort (ADR-094) and re-parse, so a
+  changed or moved source is reflected. The re-parsed blocks swap the indexed
+  entries atomically (one lock, one commit); a new generation is published (a
+  new generation pointer, sequence-derived like ingest — NOT content-addressed,
+  so the determinism arm holds); changed = the new block-set content hash
+  differs from the old (a stable hash over the block texts, not the
+  generation, which is sequence-derived). Requirements are re-extracted. A
+  source 404 fails closed (SourceUnavailable) — the indexed entry is left
+  untouched (never a silent drop of the old blocks).
+
+  system.reindex is a cancellable pass over every in-scope document, tracked
+  by a job (the JobManager, the same durable-job machinery as ingest; the
+  memory-domain Scheduler is a separate store and is NOT used here — the
+  document domain owns its jobs). The pass walks the in-scope documents sorted
+  by document_id (deterministic order; the same order a second run takes, so
+  the determinism arm holds). Each document goes through the reindex pipeline;
+  a per-document failure is contained (recorded in the per-document report, the
+  pass continues — the watch_refresh pattern: a per-item failure is marked,
+  counted, and never silent). The pass is cancelable: between documents it
+  checks the cancel signal (an external cancel gate, e.g. a SIGTERM handler or
+  a control-plane flag; the job's Cancelled stage is the durable record) and,
+  once set, stops and leaves the job Cancelled. The checkpoint is the last
+  fully-processed document id (resume point). A partial pass (cancelled or
+  with failures) is reported per-URI — never silent: the report carries the
+  total / processed / failed counts, the cancel flag, the checkpoint, and the
+  per-document status.
+
+  The LLM is unwired: reindex is pure re-read / re-parse / re-extract, so the
+  deterministic arm holds (two consecutive reindexes of the same unchanged
+  source produce a byte-identical block set and an empty diff).
+
+changes:
+  - crates/document-intelligence/src/service/reindex.rs: document_reindex (synchronous 3-mode) + system_reindex (job-ized pass, cancel gate, per-doc containment, checkpoint) + with_cancel_signal
+  - crates/document-intelligence/src/service/mod.rs: mod reindex + the cancel-signal field + the Reindex* type re-exports
+  - crates/document-intelligence/src/domain.rs: ReindexDocument / ReindexSystem / ReindexResult / ReindexReport (+ ReindexMode)
+  - crates/ukma-mcp/src/handlers/document.rs: the document.reindex tool
+  - crates/ukma-mcp/src/handlers/system.rs: register_system gains the document service; the system.reindex tool
+  - crates/ukma-mcp/src/handlers/mod.rs: register_system call site
+  - contracts: the 2 ops (registry, wire defs, 4 schemas, 4 fixtures), manifest counts (209 -> 211), contract-check counts; regenerated operations.rs / tool-manifest.json / mcp tool schemas / sdk go / sdk ts
+
+tests:
+  - cargo fmt --all -- --check: exit 0
+  - cargo clippy --workspace --all-targets -- -D warnings: exit 0
+  - cargo test -p ukma-integration --test reindex_document: 5/0 (five-class)
+  - cargo test -p ukma-integration --test reindex_system: 5/0 (five-class)
+  - cargo test -p ukma-integration --test reindex_e2e: 5/0 (ingest-mutate-reindex-search, determinism empty, source-404 fail-closed, job-cancel, per-uri never silent)
+  - crates/document-intelligence/tests/reindex.rs: 15/0 (the slice's fourth test binary; all arms green in the same run)
+  - cargo test --workspace: 2,109/0 (baseline 2,064 at S07; +45 = 30 tests in the slice's new test files, verified by name in this run, + 15 not individually attributable — parallel per-binary completion order is not preserved in the captured output and the S07 evidence carries no per-binary list; named deviation)
+  - cargo run -p ukma-contract-check: 15,736/0 (the reindex ops' registry + MCP tool surface is counted; the pre-existing 15,600 is unchanged)
+license: none
+gate:
+  id: G-208
+  command: cargo test -p ukma-integration --test reindex_document --test reindex_system --test reindex_e2e
+  result: "PASS (2026-12-06T15:07:14+08:00; 15/0 G-208 suite; workspace 2,109/0; contract-check 15,736/0; fmt/clippy exit 0)"
+  evidence: ../evidence/s08/
+notes: >-
+  document.reindex is a synchronous read-modify-write (no job); system.reindex
+  is a cancellable pass tracked by a job (the JobManager, not the memory-domain
+  Scheduler). Per-document failures are contained and reported per-URI — never
+  silent. The LLM is unwired; the deterministic arm holds. A source 404 fails
+  closed, leaving the indexed entry untouched.

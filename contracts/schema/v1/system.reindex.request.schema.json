@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/system.reindex.request.schema.json",
+  "title": "system.reindex Request",
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "ukma.system.reindex.v1"
+          }
+        },
+        "required": [
+          "operation"
+        ]
+      },
+      "then": {
+        "properties": {
+          "input": {
+            "$ref": "wire.schema.json#/$defs/ReindexSystem"
+          }
+        }
+      }
+    }
+  ],
+  "description": "Request envelope for `system.reindex` (ADR-107, reindex family): re-derive every in-scope document through a tracked job.",
+  "properties": {
+    "api_version": {
+      "const": "1",
+      "description": "The major API version. The request shape is fixed by this value.",
+      "type": "string"
+    },
+    "context": {
+      "$ref": "shared.schema.json#/$defs/RequestContext"
+    },
+    "input": {
+      "$ref": "wire.schema.json#/$defs/ReindexSystem"
+    },
+    "operation": {
+      "const": "ukma.system.reindex.v1",
+      "description": "The operation URI (ADR-077, ADR-096)."
+    }
+  },
+  "required": [
+    "api_version",
+    "operation",
+    "context",
+    "input"
+  ],
+  "type": "object"
+}

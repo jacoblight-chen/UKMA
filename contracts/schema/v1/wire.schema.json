@@ -10234,6 +10234,210 @@
       ],
       "type": "object"
     },
+    "ReindexDocReport": {
+      "description": "One document's outcome within a `system.reindex` report.",
+      "properties": {
+        "block_count": {
+          "default": null,
+          "description": "The block count, if reindexed.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "content_hash": {
+          "default": null,
+          "description": "The content hash, if reindexed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "document_id": {
+          "description": "The document id.",
+          "type": "string"
+        },
+        "error": {
+          "default": null,
+          "description": "The failure reason, if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "description": "`ok` or `failed`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "document_id",
+        "status"
+      ],
+      "type": "object"
+    },
+    "ReindexDocument": {
+      "description": "`document.reindex` (DAPI-REINDEX-01): synchronously re-derive one indexed document.",
+      "properties": {
+        "document_id": {
+          "description": "The document to reindex.",
+          "type": "string"
+        },
+        "mode": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/ReindexMode"
+            }
+          ],
+          "description": "The reindex mode."
+        }
+      },
+      "required": [
+        "document_id",
+        "mode"
+      ],
+      "type": "object"
+    },
+    "ReindexMode": {
+      "description": "The reindex mode.",
+      "oneOf": [
+        {
+          "description": "Re-derive the semantic layer (blocks + embeddings) from the source.",
+          "enum": [
+            "semantic"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Re-derive only the vector layer from retained artifacts.",
+          "enum": [
+            "vector"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Full re-derive: semantic + vector + derived layers.",
+          "enum": [
+            "full"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "ReindexReport": {
+      "description": "Result of `system.reindex`.",
+      "properties": {
+        "cancelled": {
+          "description": "Whether the job was cancelled.",
+          "type": "boolean"
+        },
+        "checkpoint": {
+          "default": null,
+          "description": "The last fully-processed document id (the resume checkpoint).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "failed": {
+          "description": "The documents that failed.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "job_id": {
+          "description": "The job id.",
+          "type": "string"
+        },
+        "processed": {
+          "description": "The documents successfully reindexed.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "results": {
+          "description": "Per-document outcomes.",
+          "items": {
+            "$ref": "#/$defs/ReindexDocReport"
+          },
+          "type": "array"
+        },
+        "total": {
+          "description": "The total in-scope documents.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cancelled",
+        "failed",
+        "job_id",
+        "processed",
+        "results",
+        "total"
+      ],
+      "type": "object"
+    },
+    "ReindexResult": {
+      "description": "Result of `document.reindex`.",
+      "properties": {
+        "block_count": {
+          "description": "The block count of the reindexed index.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "changed": {
+          "description": "Whether the index changed.",
+          "type": "boolean"
+        },
+        "content_hash": {
+          "description": "The stable content hash (over the block texts).",
+          "type": "string"
+        },
+        "document_id": {
+          "description": "The document id.",
+          "type": "string"
+        },
+        "generation": {
+          "description": "The new generation.",
+          "type": "string"
+        },
+        "mode": {
+          "description": "The mode that was applied.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "block_count",
+        "changed",
+        "content_hash",
+        "document_id",
+        "generation",
+        "mode"
+      ],
+      "type": "object"
+    },
+    "ReindexSystem": {
+      "description": "`system.reindex` (SYS-REINDEX-01): reindex every in-scope document.",
+      "properties": {
+        "mode": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/ReindexMode"
+            }
+          ],
+          "description": "The reindex mode."
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "type": "object"
+    },
     "RelatedTest": {
       "description": "One test that exercises a symbol.",
       "properties": {
@@ -13613,6 +13817,10 @@
       "request": "ParsePreview",
       "response": "ParsedDocument"
     },
+    "document.reindex": {
+      "request": "ReindexDocument",
+      "response": "ReindexResult"
+    },
     "document.remove_source": {
       "request": "RemoveDocSource",
       "response": "DocDeletionReceipt"
@@ -14080,6 +14288,10 @@
     "pro.security_trace_data_flow": {
       "request": "ProRevisionRequest",
       "response": "ProReport"
+    },
+    "system.reindex": {
+      "request": "ReindexSystem",
+      "response": "ReindexReport"
     },
     "traceability.accept_link": {
       "request": "AcceptLink",

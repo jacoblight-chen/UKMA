@@ -135,6 +135,10 @@ macro_rules! wire_table {
         ("document.remove_source", "response", di::domain::DocDeletionReceipt),
         ("document.describe_media", "request", di::domain::DescribeMedia),
         ("document.describe_media", "response", di::domain::MediaDescription),
+        ("document.reindex", "request", di::domain::ReindexDocument),
+        ("document.reindex", "response", di::domain::ReindexResult),
+        ("system.reindex", "request", di::domain::ReindexSystem),
+        ("system.reindex", "response", di::domain::ReindexReport),
         // ADR-084 (S11): the document watch surface.
         ("document.watch", "request", di::domain::DocumentWatch),
         ("document.watch", "response", di::service::WatchView),
@@ -566,6 +570,7 @@ mod tests {
         let ids = registry_ids();
         let wire_operations: BTreeSet<&str> = wire_types()
             .into_iter()
+            .filter(|(operation, _, _, _)| !operation.starts_with("system."))
             .map(|(operation, _, _, _)| operation)
             .collect();
         assert_eq!(

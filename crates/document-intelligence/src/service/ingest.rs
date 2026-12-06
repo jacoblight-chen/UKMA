@@ -345,7 +345,7 @@ impl DocumentService {
 
     // -- DAPI-04 -------------------------------------------------------------
 
-    fn extract_candidates(
+    pub(crate) fn extract_candidates(
         &self,
         index: &DocIndex,
         profile: &str,

@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/document.reindex.request.schema.json",
+  "title": "document.reindex Request",
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "ukma.document.reindex.v1"
+          }
+        },
+        "required": [
+          "operation"
+        ]
+      },
+      "then": {
+        "properties": {
+          "input": {
+            "$ref": "wire.schema.json#/$defs/ReindexDocument"
+          }
+        }
+      }
+    }
+  ],
+  "description": "Request envelope for `document.reindex` (ADR-107, reindex family): synchronously re-derive one indexed document.",
+  "properties": {
+    "api_version": {
+      "const": "1",
+      "description": "The major API version. The request shape is fixed by this value.",
+      "type": "string"
+    },
+    "context": {
+      "$ref": "shared.schema.json#/$defs/RequestContext"
+    },
+    "input": {
+      "$ref": "wire.schema.json#/$defs/ReindexDocument"
+    },
+    "operation": {
+      "const": "ukma.document.reindex.v1",
+      "description": "The operation URI (ADR-077, ADR-096)."
+    }
+  },
+  "required": [
+    "api_version",
+    "operation",
+    "context",
+    "input"
+  ],
+  "type": "object"
+}

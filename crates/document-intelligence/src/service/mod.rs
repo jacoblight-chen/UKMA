@@ -12,6 +12,7 @@
 //! - cross-tenant/project reads and relation extraction are refused explicitly.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use indexing_engine::{GenerationPointer, JobError, JobManager, Stage};
@@ -27,7 +28,8 @@ use crate::domain::{
     ExtractRequirements, ExtractedRelation, GenerateArchitectureDoc, GetDocument, GetJob,
     GetSourceSpan, InvalidateDocumentRevision, JobHandle, JobView, ListDocSources,
     ListRequirements, MediaDescription, MediaFormat, MediaProvenance, NormativeStrength, Page,
-    ParseDiagnostic, ParsePreview, ParseStatus, RemoveDocSource, RequirementCandidate,
+    ParseDiagnostic, ParsePreview, ParseStatus, ReindexDocReport, ReindexDocument, ReindexMode,
+    ReindexReport, ReindexResult, ReindexSystem, RemoveDocSource, RequirementCandidate,
     RequirementReviewResult, RequirementStatus, Result, ReviewDecision, ReviewRequirement,
     SearchDocument, SearchHit, Severity, SourceSpanView, Span, ValidationState, VerifyConsistency,
 };
@@ -61,6 +63,7 @@ mod ingest;
 mod inmemory_artifacts;
 mod media;
 mod queries;
+mod reindex;
 mod relations;
 mod requirements;
 mod revisions;
@@ -305,6 +308,9 @@ pub struct DocumentService {
     /// both the registration and the refresh pass.
     clock: Box<dyn Fn() -> i64 + Send + Sync>,
     state: Mutex<ServiceState>,
+    /// External cancel gate for long-running system operations (e.g. `system.reindex`).
+    /// When set, the operation stops before the next document and records `cancelled: true`.
+    cancel: Option<Arc<AtomicBool>>,
 }
 
 impl std::fmt::Debug for DocumentService {
@@ -326,7 +332,15 @@ impl DocumentService {
             outbox: None,
             clock: Box::new(now_secs),
             state: Mutex::new(ServiceState::default()),
+            cancel: None,
         }
+    }
+
+    /// Attach an external cancel gate so long-running system operations (e.g.
+    /// `system.reindex`) stop before the next document once the gate is set.
+    pub fn with_cancel_signal(mut self, gate: Arc<AtomicBool>) -> Self {
+        self.cancel = Some(gate);
+        self
     }
 
     /// Wire the durable event sink (enables `document.watch.*` event

@@ -38,6 +38,7 @@ var OPERATIONS = []OperationSpec{
 	{ID: "code.compare_revisions", URI: "ukma.code.compare_revisions.v1", MCP: "ukma_code_compare_revisions_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
 	{ID: "code.invalidate_revision", URI: "ukma.code.invalidate_revision.v1", MCP: "ukma_code_invalidate_revision_v1", Scopes: []string{"code:index_admin"}, Idempotency: "required"},,
 	{ID: "document.ingest", URI: "ukma.document.ingest.v1", MCP: "ukma_document_ingest_v1", Scopes: []string{"document:index"}, Idempotency: "required"},,
+	{ID: "document.reindex", URI: "ukma.document.reindex.v1", MCP: "ukma_document_reindex_v1", Scopes: []string{"document:index"}, Idempotency: "required"},,
 	{ID: "document.get_ingest_job", URI: "ukma.document.get_ingest_job.v1", MCP: "ukma_document_get_ingest_job_v1", Scopes: []string{"document:read"}, Idempotency: "not_required"},,
 	{ID: "document.cancel_ingest_job", URI: "ukma.document.cancel_ingest_job.v1", MCP: "ukma_document_cancel_ingest_job_v1", Scopes: []string{"document:index"}, Idempotency: "required"},,
 	{ID: "document.get_document", URI: "ukma.document.get_document.v1", MCP: "ukma_document_get_document_v1", Scopes: []string{"document:read"}, Idempotency: "not_required"},,
@@ -94,6 +95,7 @@ var OPERATIONS = []OperationSpec{
 	{ID: "system.get_operation", URI: "ukma.system.get_operation.v1", MCP: "ukma_system_get_operation_v1", Scopes: []string{"system:read"}, Idempotency: "not_required"},,
 	{ID: "system.get_job", URI: "ukma.system.get_job.v1", MCP: "ukma_system_get_job_v1", Scopes: []string{"system:read"}, Idempotency: "not_required"},,
 	{ID: "system.cancel_job", URI: "ukma.system.cancel_job.v1", MCP: "ukma_system_cancel_job_v1", Scopes: []string{"system:manage"}, Idempotency: "required"},,
+	{ID: "system.reindex", URI: "ukma.system.reindex.v1", MCP: "ukma_system_reindex_v1", Scopes: []string{"document:index"}, Idempotency: "required"},,
 	{ID: "code.get_ai_context", URI: "ukma.code.get_ai_context.v1", MCP: "ukma_code_get_ai_context_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
 	{ID: "code.get_curated_context", URI: "ukma.code.get_curated_context.v1", MCP: "ukma_code_get_curated_context_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
 	{ID: "code.analyze_complexity", URI: "ukma.code.analyze_complexity.v1", MCP: "ukma_code_analyze_complexity_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
@@ -279,6 +281,8 @@ type CodeInvalidateRevisionRequest struct{ Payload json.RawMessage }
 type CodeInvalidateRevisionResponse struct{ Payload json.RawMessage }
 type DocumentIngestRequest struct{ Payload json.RawMessage }
 type DocumentIngestResponse struct{ Payload json.RawMessage }
+type DocumentReindexRequest struct{ Payload json.RawMessage }
+type DocumentReindexResponse struct{ Payload json.RawMessage }
 type DocumentGetIngestJobRequest struct{ Payload json.RawMessage }
 type DocumentGetIngestJobResponse struct{ Payload json.RawMessage }
 type DocumentCancelIngestJobRequest struct{ Payload json.RawMessage }
@@ -391,6 +395,8 @@ type SystemGetJobRequest struct{ Payload json.RawMessage }
 type SystemGetJobResponse struct{ Payload json.RawMessage }
 type SystemCancelJobRequest struct{ Payload json.RawMessage }
 type SystemCancelJobResponse struct{ Payload json.RawMessage }
+type SystemReindexRequest struct{ Payload json.RawMessage }
+type SystemReindexResponse struct{ Payload json.RawMessage }
 type CodeGetAiContextRequest struct{ Payload json.RawMessage }
 type CodeGetAiContextResponse struct{ Payload json.RawMessage }
 type CodeGetCuratedContextRequest struct{ Payload json.RawMessage }

@@ -18,8 +18,8 @@ pub(crate) fn register_document(
         DocumentUnwatchReceipt, DocumentWatch, DocumentWatchList, DocumentWatchListResult,
         DocumentWatchView, ExtractRelations, ExtractRequirements, GenerateArchitectureDoc,
         GetDocument, GetJob, GetSourceSpan, InvalidateDocumentRevision, ListDocSources,
-        ListRequirements, ParsePreview, RemoveDocSource, ReviewRequirement, SearchDocument,
-        VerifyConsistency,
+        ListRequirements, ParsePreview, ReindexDocument, RemoveDocSource, ReviewRequirement,
+        SearchDocument, VerifyConsistency,
     };
 
     {
@@ -213,5 +213,14 @@ pub(crate) fn register_document(
             }),
         )?;
     }
+    // S12-S08 (G-208): re-index a document (synchronous) or the whole scope
+    // (job, cancellable).
+    bind!(
+        gateway,
+        "document.reindex",
+        service,
+        document_reindex,
+        ReindexDocument
+    );
     Ok(())
 }

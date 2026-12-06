@@ -688,12 +688,15 @@ pub fn build(services: &Services) -> Result<Gateway, String> {
     register_trace(&mut gateway, &services.trace, &services.jobs)?;
     register_system(
         &mut gateway,
-        &services.jobs,
-        &services.memory,
-        &services.storage,
-        &services.llm,
-        &services.packs,
-        &services.directory,
+        &system::SystemDeps {
+            document: &services.document,
+            jobs: &services.jobs,
+            memory: &services.memory,
+            storage: &services.storage,
+            llm: &services.llm,
+            packs: &services.packs,
+            directory: &services.directory,
+        },
     )?;
     register_pro(&mut gateway, &services.pro)?;
     // M9-S01: the durability boundary. A persistent memory domain writes its

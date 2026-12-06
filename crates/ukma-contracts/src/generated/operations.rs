@@ -111,6 +111,8 @@ pub enum OperationId {
     CodeInvalidateRevision,
     /// `document.ingest`
     DocumentIngest,
+    /// `document.reindex`
+    DocumentReindex,
     /// `document.get_ingest_job`
     DocumentGetIngestJob,
     /// `document.cancel_ingest_job`
@@ -223,6 +225,8 @@ pub enum OperationId {
     SystemGetJob,
     /// `system.cancel_job`
     SystemCancelJob,
+    /// `system.reindex`
+    SystemReindex,
     /// `code.get_ai_context`
     CodeGetAiContext,
     /// `code.get_curated_context`
@@ -944,6 +948,38 @@ pub const OPERATIONS: &[OperationSpec] = &[
         tests: &["DAPI-01"],
         mcp_tool: "ukma_document_ingest_v1",
         server_method: "POST /api/v1/document/ingest",
+    },
+    OperationSpec {
+        operation_id: "document.reindex",
+        api_major: 1,
+        operation_uri: "ukma.document.reindex.v1",
+        request_schema: "https://schemas.ukma.dev/v1/document.reindex.request.schema.json",
+        response_schema: "https://schemas.ukma.dev/v1/document.reindex.response.schema.json",
+        required_scopes: &["document:index"],
+        preconditions: &["document_exists", "parser_available"],
+        state_machine: StateMachine::RevisionCas,
+        consistency_modes: &[
+            "eventual",
+            "read_your_writes",
+            "snapshot",
+            "strict_generation",
+        ],
+        idempotency: Idempotency::Required,
+        concurrency: Concurrency::NotApplicable,
+        error_codes: &[
+            "INVALID_SCHEMA",
+            "UNAUTHENTICATED",
+            "FORBIDDEN",
+            "INTERNAL",
+            "NOT_FOUND",
+            "SOURCE_UNAVAILABLE",
+            "CROSS_SCOPE_DENIED",
+        ],
+        events: &[],
+        storage_ports: &["ArtifactStore", "MetadataStore"],
+        tests: &["DAPI-REINDEX-01"],
+        mcp_tool: "ukma_document_reindex_v1",
+        server_method: "POST /api/v1/document/reindex",
     },
     OperationSpec {
         operation_id: "document.get_ingest_job",
@@ -2705,6 +2741,38 @@ pub const OPERATIONS: &[OperationSpec] = &[
         tests: &["SYS-04"],
         mcp_tool: "ukma_system_cancel_job_v1",
         server_method: "POST /api/v1/system/cancel_job",
+    },
+    OperationSpec {
+        operation_id: "system.reindex",
+        api_major: 1,
+        operation_uri: "ukma.system.reindex.v1",
+        request_schema: "https://schemas.ukma.dev/v1/system.reindex.request.schema.json",
+        response_schema: "https://schemas.ukma.dev/v1/system.reindex.response.schema.json",
+        required_scopes: &["document:index"],
+        preconditions: &["parser_available"],
+        state_machine: StateMachine::JobSubmit,
+        consistency_modes: &[
+            "eventual",
+            "read_your_writes",
+            "snapshot",
+            "strict_generation",
+        ],
+        idempotency: Idempotency::Required,
+        concurrency: Concurrency::NotApplicable,
+        error_codes: &[
+            "INVALID_SCHEMA",
+            "UNAUTHENTICATED",
+            "FORBIDDEN",
+            "INTERNAL",
+            "SOURCE_UNAVAILABLE",
+            "JOB_NOT_FOUND",
+            "JOB_NOT_CANCELLABLE",
+        ],
+        events: &[],
+        storage_ports: &["ArtifactStore", "MetadataStore"],
+        tests: &["SYS-REINDEX-01"],
+        mcp_tool: "ukma_system_reindex_v1",
+        server_method: "POST /api/v1/system/reindex",
     },
     OperationSpec {
         operation_id: "code.get_ai_context",
@@ -7053,6 +7121,7 @@ pub const OPERATION_ENUM: &[OperationId] = &[
     OperationId::CodeCompareRevisions,
     OperationId::CodeInvalidateRevision,
     OperationId::DocumentIngest,
+    OperationId::DocumentReindex,
     OperationId::DocumentGetIngestJob,
     OperationId::DocumentCancelIngestJob,
     OperationId::DocumentGetDocument,
@@ -7109,6 +7178,7 @@ pub const OPERATION_ENUM: &[OperationId] = &[
     OperationId::SystemGetOperation,
     OperationId::SystemGetJob,
     OperationId::SystemCancelJob,
+    OperationId::SystemReindex,
     OperationId::CodeGetAiContext,
     OperationId::CodeGetCuratedContext,
     OperationId::CodeAnalyzeComplexity,
