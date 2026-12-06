@@ -27,8 +27,9 @@ pub(crate) fn register_memory(
         ProfileDelete, ProfileGet, ProfileList, ProfileUpsert, ProposeFact, PutWorkingBlock,
         RecordProcedureOutcome, RefreshSummary, RegisterProcedure, RegisterSkill,
         RemoveWorkingBlock, RetrieveMemory, ReviewExtraction, ReviewProcedure, SearchMemory,
-        StoreEpisode, StoreExtraction, UpdateMemory, UpstreamCreate, UpstreamDelete, UpstreamGet,
-        UpstreamImportVlm, UpstreamList, UpstreamTest, UpstreamUpdate, VerifyFact,
+        SkillAudit, SkillFind, SkillValidate, StoreEpisode, StoreExtraction, UpdateMemory,
+        UpstreamCreate, UpstreamDelete, UpstreamGet, UpstreamImportVlm, UpstreamList, UpstreamTest,
+        UpstreamUpdate, VerifyFact,
     };
 
     bind!(
@@ -334,6 +335,21 @@ pub(crate) fn register_memory(
         service,
         skill_list,
         ListSkills
+    );
+    bind!(gateway, "memory.skill_find", service, skill_find, SkillFind);
+    bind!(
+        gateway,
+        "memory.skill_validate",
+        service,
+        skill_validate,
+        SkillValidate
+    );
+    bind!(
+        gateway,
+        "memory.skill_audit",
+        service,
+        skill_audit,
+        SkillAudit
     );
     bind!(
         gateway,

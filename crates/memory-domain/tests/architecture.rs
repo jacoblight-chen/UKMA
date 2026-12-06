@@ -34,9 +34,11 @@ const KNOWN_LARGE: [(&str, usize); 2] = [
     // S05, ADR-105/ADR-106) lives in `service/snapshot.rs` (state structs +
     // 8 methods); the residual `snapshot_projects` field + import remain in
     // `ServiceState`, which is why this module sits above the ceiling. The
-    // ADR-109 `attrs` / `attrs_revision` fields (Phase 12 S10) also remain
-    // here: resource attributes are core state, not a separate domain.
-    ("crates/memory-domain/src/service/mod.rs", 2_222),
+    // ADR-109 `attrs` / `attrs_revision` fields (Phase 12 S10) and the ADR-110
+    // `skill_audit_log` / `skill_index` / `skill_index_stale` fields (Phase 12
+    // S11) also remain here: resource attributes and skill history are core
+    // state, not separate domains.
+    ("crates/memory-domain/src/service/mod.rs", 2_295),
     // The gateway domain (Phase 12 S01-S04) lives in one module by design
     // (ADR-101..ADR-104): upstreams, profiles, keys, capture and the S04
     // proxy data plane share the sealed-key invariants (INV-18).

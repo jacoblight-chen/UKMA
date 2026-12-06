@@ -1,0 +1,86 @@
+slice: S12-S11
+operator: "copilot (Phase 12 implementation, user-delegated continuous execution)"
+timestamp: "2026-12-06T18:05:50+08:00"
+change:
+  from: proposed
+  to: done
+decision: >-
+  S12-S11 delivers skill completion (ADR-110): memory.skill_find,
+  memory.skill_validate, memory.skill_audit — the three operations that
+  complete the skill domain (register / body / list shipped with ADR-072).
+
+  skill_validate is deterministic schema validation of a SKILL.md document
+  and never calls a model. A failing document is a 200 + `violations[]`
+  result, never an error code: the violations are structured
+  (field / code / message) and machine-readable. The checks: a YAML
+  frontmatter block (missing is a named violation, an unterminated block is
+  one), `name` present + non-empty + matching `^[a-z0-9][a-z0-9-]*$` (a
+  format miss is a named violation), `description` present + non-empty, and
+  the 64 KiB size cap. An empty body is INVALID_ARGUMENT (a request
+  problem, not a document problem).
+
+  skill_find is a two-arm search with an honest label. A derived projection
+  (per live skill: the `name + description` text, its tokens, and — when
+  the embedding profile is wired — its text's embedding) is rebuilt on
+  demand (after any mutation or on first use); the corpus is embedded in
+  one batch, never per query; it is never persisted as canonical data. When
+  the profile is wired and the corpus is embedded, the query is embedded and
+  the live skills are ranked by cosine similarity (`mode: semantic`).
+  Otherwise — offline, or on any embed failure — the ranking falls back to
+  normalised token-overlap in `[0,1]` (`mode: lexical`), so a caller can
+  always tell which arm produced the order. `max_results` is clamped to
+  1..=50 and 0 is INVALID_ARGUMENT. Each hit carries the L0 line (the
+  sidecar abstract, falling back to the description) plus the artifact
+  `ukma://` uri — progressive disclosure: a find gives the L0, a fetch
+  gives the body.
+
+  skill_audit returns the append-only change history of a skill: one entry
+  per write (`skill_register` appends `registered` for a new skill,
+  `updated` for a version bump; a no-op replay appends nothing), each with
+  the version, the writer (the scope's agent id, or the principal), the
+  instant (RFC 3339 on the wire) and the action. Ownership is the last
+  writer. The history is persisted per record (`mem/skill_audit/{name}`);
+  a skill with no history is NOT_FOUND. All three ops admit `memory:read`
+  only (the audit is a read of the canonical history, not a state query).
+
+  No new event types, no new scopes, no new error codes beyond the
+  registered ones (audit adds NOT_FOUND to its error set).
+
+changes:
+  - crates/memory-domain/src/domain/core.rs: SkillFind / SkillValidate / SkillAudit request types + SKILL_FIND_MAX_RESULTS
+  - crates/memory-domain/src/domain/views.rs: SkillFindResult / SkillFindHit / SkillValidateResult / SkillViolation / SkillAuditResult / SkillAuditEntry
+  - crates/memory-domain/src/skill.rs: SKILL_NAME_FORMAT / SKILL_MAX_BODY_BYTES / is_valid_skill_name / validate_skill_markdown (the frontmatter parse + the named violations) / cosine / SkillFindIndex (+ Entry)
+  - crates/memory-domain/src/service/mod.rs: ServiceState gains skill_audit_log (persisted) + skill_index / skill_index_stale (derived); SkillAuditRecord; rebuild_skill_index (one-batch embed); persistence wiring (state_to_persisted / persisted_to_state reset the derived projection)
+  - crates/memory-domain/src/service/skills.rs: skill_register appends the audit entry + marks the index stale (created only); the three new ops (skill_find two-arm, skill_validate 200+violations, skill_audit append-only history + owner)
+  - crates/memory-domain/src/persistence.rs: skill_audit_log round-trip (per-record key mem/skill_audit/{name})
+  - crates/ukma-mcp/src/handlers/memory.rs: the three tool bindings
+  - crates/ukma-integration/tests/skill_closure.rs (new): the G-211 suite (16 tests)
+  - crates/ukma-integration/Cargo.toml: the embedding-engine dependency (vector-space feature; the test's stub EmbeddingPort)
+  - crates/ukma-mcp/src/manifest.rs: DOMAIN_OPERATION_COUNT 187 -> 190 (the registry drift check, PROP-10)
+  - crates/ukma-contract-check/src/main.rs: the expected counts (memory 46 -> 49)
+  - contracts: the 3 ops (registry, wire defs, 6 per-op schemas, 9 fixtures), the registry counts (total 218 -> 221, memory 49), manifest counts, contract-check counts; regenerated operations.rs / tool-manifest.json / mcp tool schemas / sdk go / sdk ts
+  - scripts/gen_parity_schemas.py + scripts/gen_parity_fixtures.py: the 3 per-op entries (the scripts' OPS dicts are the source of truth)
+  - crates/memory-domain/tests/architecture.rs: the mod.rs cap 2,222 -> 2,295 (the ADR-110 skill fields are core state, named in the ratchet comment)
+
+tests:
+  - cargo fmt --all --check: exit 0 (rustfmt collapsed the three new bind! invocations to one line each; applied)
+  - cargo clippy --workspace --all-targets -- -D warnings: exit 0
+  - cargo test -p ukma-integration --test skill_closure: 16/0 (G-211: positive (a valid document validates clean; find offline ranks lexically with the L0 line + the ukma:// uri; find wired ranks semantically with mode: semantic; the audit lifecycle registered -> updated with owner = the last writer), validation (missing name / bad name format / missing description / oversized body are 200 + structured violations; an empty body is INVALID_ARGUMENT; max_results 0 is INVALID_ARGUMENT), authorization (all three FORBIDDEN with only namespace:write; find admitted with memory:read), not-found (auditing an absent skill is NOT_FOUND), cross-scope (skills do not leak across service instances))
+  - cargo test --workspace --no-fail-fast: exit 0, 2,144 passed / 0 failed (baseline 2,128 at S10; +16 = the G-211 suite)
+  - cargo run -p ukma-contract-check: 16,471 / 0 (delta +214 vs the S10-recorded 16,257: the 3 ops' registry + MCP tool + wire + per-op schema + fixture surface; all sections PASS)
+license: none
+gate:
+  id: G-211
+  command: cargo test -p ukma-integration --test skill_closure
+  result: "PASS (2026-12-06T18:05:50+08:00; 16/0 G-211 suite; workspace exit 0 with 2,144 passed / 0 failed; contract-check 16,471 / 0; fmt/clippy exit 0)"
+  evidence: ../evidence/s11/
+notes: >-
+  Skill completion (ADR-110): find / validate / audit complete the skill
+  domain. Validate is deterministic (never a model call) and a failing
+  document is a 200 + structured violations[], never an error code. Find
+  is two-arm with an honest mode label (semantic when the embedding
+  profile is wired and the corpus is embedded; lexical otherwise, including
+  on any embed failure) and returns the L0 line by progressive disclosure.
+  Audit is the append-only change history (one entry per write, ownership =
+  the last writer), persisted per record; the find index is a derived
+  projection, never canonical data.

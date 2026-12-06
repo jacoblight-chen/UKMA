@@ -418,6 +418,220 @@ pub fn describe_rule(rule: &Rule) -> String {
         .join(" && ")
 }
 
+// -- Skill completion (Phase 12 S11, ADR-110) -------------------------------
+
+/// The `SKILL.md` name format (ADR-110).
+pub const SKILL_NAME_FORMAT: &str = "^[a-z0-9][a-z0-9-]*$";
+/// The size cap of a `SKILL.md` body (ADR-110). A skill document is a
+/// short, readable artifact — the cap bounds it without cutting any real
+/// skill.
+pub const SKILL_MAX_BODY_BYTES: usize = 64 * 1024;
+
+/// Whether a name matches `^[a-z0-9][a-z0-9-]*$` (ADR-110).
+pub fn is_valid_skill_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    match chars.next() {
+        Some(first) if first.is_ascii_lowercase() || first.is_ascii_digit() => {}
+        _ => return false,
+    }
+    chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// A `SKILL.md` frontmatter parse outcome.
+enum Frontmatter {
+    /// The document has no opening `---`.
+    Missing,
+    /// The block is opened but never closed.
+    Malformed,
+    /// The flat `key: value` fields of the block.
+    Ok(std::collections::BTreeMap<String, String>),
+}
+
+/// Parse the YAML frontmatter block (the lines between the opening and
+/// closing `---`) as a flat `key: value` map. A missing opening `---` is
+/// `Missing`; an opened block without a closing `---` is `Malformed`.
+fn parse_frontmatter(body: &str) -> Frontmatter {
+    let lines: Vec<&str> = body.lines().collect();
+    // The block must open with `---` on the first non-empty line.
+    let open = match lines.iter().position(|line| !line.trim().is_empty()) {
+        Some(index) if lines[index].trim() == "---" => index,
+        _ => return Frontmatter::Missing,
+    };
+    let mut closed = false;
+    let mut fields = std::collections::BTreeMap::new();
+    for line in lines.iter().skip(open + 1) {
+        if line.trim() == "---" {
+            closed = true;
+            break;
+        }
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Some((key, value)) = line.split_once(':') {
+            let key = key.trim();
+            if !key.is_empty() && !fields.contains_key(key) {
+                fields.insert(key.to_string(), value.trim().to_string());
+            }
+        }
+    }
+    if !closed {
+        return Frontmatter::Malformed;
+    }
+    Frontmatter::Ok(fields)
+}
+
+/// Deterministic schema validation of a `SKILL.md` document (ADR-110).
+///
+/// Returns a structured violations list; an empty list means the document
+/// is valid. A document that fails validation is a **200 + `violations[]`**
+/// result, not an error code. Nothing here calls a model.
+pub fn validate_skill_markdown(body: &str) -> Vec<crate::domain::SkillViolation> {
+    use crate::domain::SkillViolation;
+    let mut violations: Vec<SkillViolation> = Vec::new();
+    // The size cap.
+    if body.len() > SKILL_MAX_BODY_BYTES {
+        violations.push(SkillViolation {
+            field: "size".to_string(),
+            code: "LIMIT".to_string(),
+            message: format!(
+                "the body is {} bytes, above the cap of {SKILL_MAX_BODY_BYTES} bytes",
+                body.len()
+            ),
+        });
+    }
+    // The frontmatter block and its required fields.
+    match parse_frontmatter(body) {
+        Frontmatter::Missing => violations.push(SkillViolation {
+            field: "frontmatter".to_string(),
+            code: "MISSING".to_string(),
+            message: "the document has no YAML frontmatter block".to_string(),
+        }),
+        Frontmatter::Malformed => violations.push(SkillViolation {
+            field: "frontmatter".to_string(),
+            code: "MALFORMED".to_string(),
+            message: "the frontmatter block is not terminated by a closing `---` line".to_string(),
+        }),
+        Frontmatter::Ok(fields) => {
+            // `name`: required, non-empty, and the format.
+            let name = fields.get("name").map(|value| value.trim());
+            match name {
+                None | Some("") => violations.push(SkillViolation {
+                    field: "name".to_string(),
+                    code: "MISSING".to_string(),
+                    message: "the frontmatter has no non-empty `name`".to_string(),
+                }),
+                Some(name) if !is_valid_skill_name(name) => violations.push(SkillViolation {
+                    field: "name".to_string(),
+                    code: "FORMAT".to_string(),
+                    message: format!("the name must match {SKILL_NAME_FORMAT}"),
+                }),
+                Some(_) => {}
+            }
+            // `description`: required, non-empty.
+            match fields.get("description").map(|value| value.trim()) {
+                None => violations.push(SkillViolation {
+                    field: "description".to_string(),
+                    code: "MISSING".to_string(),
+                    message: "the frontmatter has no `description`".to_string(),
+                }),
+                Some("") => violations.push(SkillViolation {
+                    field: "description".to_string(),
+                    code: "MISSING".to_string(),
+                    message: "the frontmatter `description` must be non-empty".to_string(),
+                }),
+                Some(_) => {}
+            }
+        }
+    }
+    violations
+}
+
+/// The cosine similarity of two same-length vectors, in `[-1, 1]`; `0.0`
+/// when the dimensions differ or the vectors are degenerate.
+pub fn cosine(a: &[f32], b: &[f32]) -> f64 {
+    if a.len() != b.len() || a.is_empty() {
+        return 0.0;
+    }
+    let (mut dot, mut norm_a, mut norm_b) = (0.0f64, 0.0f64, 0.0f64);
+    for (x, y) in a.iter().zip(b.iter()) {
+        let (x, y) = (f64::from(*x), f64::from(*y));
+        dot += x * y;
+        norm_a += x * x;
+        norm_b += y * y;
+    }
+    let denominator = (norm_a * norm_b).sqrt();
+    if denominator == 0.0 {
+        0.0
+    } else {
+        dot / denominator
+    }
+}
+
+/// One indexed skill for `memory.skill_find` (ADR-110).
+#[derive(Debug, Clone)]
+pub struct SkillFindIndexEntry {
+    /// The `name + description` search text.
+    text: String,
+    /// The tokenized text (the lexical arm).
+    tokens: Vec<String>,
+    /// The text's embedding (the semantic arm), when the profile is wired.
+    vector: Option<Vec<f32>>,
+}
+
+impl SkillFindIndexEntry {
+    pub fn new(text: String, tokens: Vec<String>, vector: Option<Vec<f32>>) -> Self {
+        Self {
+            text,
+            tokens,
+            vector,
+        }
+    }
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+    pub fn tokens(&self) -> &[String] {
+        &self.tokens
+    }
+    pub fn vector(&self) -> Option<&[f32]> {
+        self.vector.as_deref()
+    }
+}
+
+/// The derived projection `memory.skill_find` ranks over (ADR-110).
+///
+/// For each live skill it stores the `name + description` text, its tokenized
+/// form (the lexical arm) and — when the embedding profile is wired — the
+/// text's embedding (the semantic arm). The corpus is embedded in one batch
+/// at index time, never per query. A derived projection, like the memory
+/// search index: never persisted as canonical data.
+#[derive(Debug, Clone, Default)]
+pub struct SkillFindIndex {
+    entries: std::collections::BTreeMap<String, SkillFindIndexEntry>,
+}
+
+impl SkillFindIndex {
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+    /// Whether the corpus is embedded (the semantic arm can run).
+    pub fn has_vectors(&self) -> bool {
+        self.entries.values().any(|entry| entry.vector.is_some())
+    }
+    pub fn names(&self) -> Vec<&String> {
+        self.entries.keys().collect()
+    }
+    pub fn get(&self, name: &str) -> Option<&SkillFindIndexEntry> {
+        self.entries.get(name)
+    }
+    pub fn replace_all(
+        &mut self,
+        entries: std::collections::BTreeMap<String, SkillFindIndexEntry>,
+    ) {
+        self.entries = entries;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

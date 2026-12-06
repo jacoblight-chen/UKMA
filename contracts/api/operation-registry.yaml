@@ -5,7 +5,7 @@ source_file: docs/UKMA_v1.2.3_Full_Spec.md
 counts:
   code: 35
   document: 25
-  memory: 46
+  memory: 49
   namespace: 7
   live: 10
   peers: 4
@@ -13,7 +13,7 @@ counts:
   traceability: 13
   system: 31
   pro: 29
-  total: 218
+  total: 221
 field_contract: §41.1 — every operation MUST carry all 15 fields
 operations:
 - operation_id: code.analyze_repository
@@ -4792,6 +4792,92 @@ operations:
   operation_uri: ukma.memory.skill_list.v1
   mcp_tool: ukma_memory_skill_list_v1
   server_method: POST /api/v1/memory/skill_list
+  declaration_section: '34.2'
+# Phase 12 S11 (ADR-110): skill find / validate / audit.
+- operation_id: memory.skill_find
+  api_major: 1
+  domain: memory
+  request_schema: https://schemas.ukma.dev/v1/memory.skill_find.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/memory.skill_find.response.schema.json
+  required_scopes:
+  - memory:read
+  preconditions:
+  - authorized_scope
+  state_machine: read_only
+  consistency_modes: *id001
+  idempotency: not_required
+  concurrency: immutable_snapshot
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - INVALID_ARGUMENT
+  events: []
+  storage_ports:
+  - MetadataStore
+  tests:
+  - MAPI-46
+  operation_uri: ukma.memory.skill_find.v1
+  mcp_tool: ukma_memory_skill_find_v1
+  server_method: POST /api/v1/memory/skill_find
+  declaration_section: '34.2'
+- operation_id: memory.skill_validate
+  api_major: 1
+  domain: memory
+  request_schema: https://schemas.ukma.dev/v1/memory.skill_validate.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/memory.skill_validate.response.schema.json
+  required_scopes:
+  - memory:read
+  preconditions:
+  - authorized_scope
+  state_machine: read_only
+  consistency_modes: *id001
+  idempotency: not_required
+  concurrency: immutable_snapshot
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - INVALID_ARGUMENT
+  events: []
+  storage_ports:
+  - MetadataStore
+  tests:
+  - MAPI-47
+  operation_uri: ukma.memory.skill_validate.v1
+  mcp_tool: ukma_memory_skill_validate_v1
+  server_method: POST /api/v1/memory/skill_validate
+  declaration_section: '34.2'
+- operation_id: memory.skill_audit
+  api_major: 1
+  domain: memory
+  request_schema: https://schemas.ukma.dev/v1/memory.skill_audit.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/memory.skill_audit.response.schema.json
+  required_scopes:
+  - memory:read
+  preconditions:
+  - authorized_scope
+  state_machine: read_only
+  consistency_modes: *id001
+  idempotency: not_required
+  concurrency: immutable_snapshot
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - INVALID_ARGUMENT
+  - NOT_FOUND
+  events: []
+  storage_ports:
+  - MetadataStore
+  tests:
+  - MAPI-48
+  operation_uri: ukma.memory.skill_audit.v1
+  mcp_tool: ukma_memory_skill_audit_v1
+  server_method: POST /api/v1/memory/skill_audit
   declaration_section: '34.2'
 - operation_id: memory.rule_compile
   api_major: 1

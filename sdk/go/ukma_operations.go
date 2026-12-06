@@ -174,6 +174,9 @@ var OPERATIONS = []OperationSpec{
 	{ID: "memory.compile_context", URI: "ukma.memory.compile_context.v1", MCP: "ukma_memory_compile_context_v1", Scopes: []string{"memory:read"}, Idempotency: "not_required"},,
 	{ID: "memory.skill_register", URI: "ukma.memory.skill_register.v1", MCP: "ukma_memory_skill_register_v1", Scopes: []string{"memory:procedure_write"}, Idempotency: "required"},,
 	{ID: "memory.skill_list", URI: "ukma.memory.skill_list.v1", MCP: "ukma_memory_skill_list_v1", Scopes: []string{"memory:read"}, Idempotency: "not_required"},,
+	{ID: "memory.skill_find", URI: "ukma.memory.skill_find.v1", MCP: "ukma_memory_skill_find_v1", Scopes: []string{"memory:read"}, Idempotency: "not_required"},,
+	{ID: "memory.skill_validate", URI: "ukma.memory.skill_validate.v1", MCP: "ukma_memory_skill_validate_v1", Scopes: []string{"memory:read"}, Idempotency: "not_required"},,
+	{ID: "memory.skill_audit", URI: "ukma.memory.skill_audit.v1", MCP: "ukma_memory_skill_audit_v1", Scopes: []string{"memory:read"}, Idempotency: "not_required"},,
 	{ID: "memory.rule_compile", URI: "ukma.memory.rule_compile.v1", MCP: "ukma_memory_rule_compile_v1", Scopes: []string{"memory:manage"}, Idempotency: "required"},,
 	{ID: "system.namespace_ls", URI: "ukma.system.namespace_ls.v1", MCP: "ukma_system_namespace_ls_v1", Scopes: []string{"system:read"}, Idempotency: "not_required"},,
 	{ID: "system.namespace_tree", URI: "ukma.system.namespace_tree.v1", MCP: "ukma_system_namespace_tree_v1", Scopes: []string{"system:read"}, Idempotency: "not_required"},,
@@ -560,6 +563,12 @@ type MemorySkillRegisterRequest struct{ Payload json.RawMessage }
 type MemorySkillRegisterResponse struct{ Payload json.RawMessage }
 type MemorySkillListRequest struct{ Payload json.RawMessage }
 type MemorySkillListResponse struct{ Payload json.RawMessage }
+type MemorySkillFindRequest struct{ Payload json.RawMessage }
+type MemorySkillFindResponse struct{ Payload json.RawMessage }
+type MemorySkillValidateRequest struct{ Payload json.RawMessage }
+type MemorySkillValidateResponse struct{ Payload json.RawMessage }
+type MemorySkillAuditRequest struct{ Payload json.RawMessage }
+type MemorySkillAuditResponse struct{ Payload json.RawMessage }
 type MemoryRuleCompileRequest struct{ Payload json.RawMessage }
 type MemoryRuleCompileResponse struct{ Payload json.RawMessage }
 type SystemNamespaceLsRequest struct{ Payload json.RawMessage }

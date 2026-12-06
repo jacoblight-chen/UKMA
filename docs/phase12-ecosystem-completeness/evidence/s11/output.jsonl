@@ -1,0 +1,50 @@
+E: fmt-check
+FMT_APPLY_EXIT=0
+FMT_CHECK_EXIT=0
+E: clippy
+cargo :    Finished `dev` profile [unoptimized + debuginfo] target(s)
+CLIPPY_EXIT=0
+E: G-211 skill_closure
+    Running tests\skill_closure.rs (target\debug\deps\skill_closure.exe)
+
+running 16 tests
+test a_valid_skill_document_validates_clean ... ok
+test find_offline_ranks_by_lexical_overlap ... ok
+test find_with_a_wired_embedder_ranks_semantically ... ok
+test a_skill_audit_records_the_registered_then_updated_lifecycle ... ok
+test a_document_without_a_name_reports_a_structured_violation ... ok
+test a_bad_name_format_reports_a_format_violation ... ok
+test a_document_without_a_description_reports_a_violation ... ok
+test an_oversized_document_reports_a_limit_violation ... ok
+test validating_an_empty_body_is_invalid_argument ... ok
+test finding_with_zero_max_results_is_invalid_argument ... ok
+test find_is_forbidden_without_memory_read ... ok
+test validate_is_forbidden_without_memory_read ... ok
+test audit_is_forbidden_without_memory_read ... ok
+test find_is_admitted_with_memory_read ... ok
+test auditing_an_absent_skill_is_not_found ... ok
+test skills_do_not_leak_across_service_instances ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+G211_EXIT=0
+E: workspace
+    Finished `test` profile [unoptimized + debuginfo] target(s)
+SUITE_PASS_TOTAL=2144 SUITE_FAIL_TOTAL=0
+TEST_EXIT=0
+E: contract-check
+UKMA v1.2.3 contract-closure check
+------------------------------------------------------------
+DOC-01       PASS  ok=11    failed=0
+DOC-03       PASS  ok=3978  failed=0
+SCHEMA-01    PASS  ok=5232  failed=0
+SCHEMA-03    PASS  ok=1808  failed=0
+FIXTURES     PASS  ok=1448  failed=0
+DRIFT        PASS  ok=1550  failed=0
+DOC-04       PASS  ok=3     failed=0
+------------------------------------------------------------
+checks passed: 16471
+checks failed: 0
+
+All contract-closure checks passed.
+CONTRACT_EXIT=0

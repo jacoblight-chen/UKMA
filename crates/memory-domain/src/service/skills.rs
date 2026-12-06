@@ -310,6 +310,33 @@ impl MemoryService {
         state.skills.insert(name.to_string(), skill.clone());
         state.sequence += 1;
         state.generation += 1;
+        // Phase 12 S11 (ADR-110): a register is a write, so it appends one
+        // entry to the skill's append-only change history and marks the
+        // derived find index stale (rebuilt on the next `skill_find`).
+        // A no-op replay (`created == false`) appends nothing.
+        if created {
+            let writer = ctx
+                .scope
+                .agent_id
+                .clone()
+                .unwrap_or_else(|| ctx.principal_id.clone());
+            let action = if skill.version == 1 {
+                "registered".to_string()
+            } else {
+                "updated".to_string()
+            };
+            state
+                .skill_audit_log
+                .entry(skill.name.clone())
+                .or_default()
+                .push(SkillAuditRecord {
+                    version: skill.version,
+                    writer,
+                    at: now,
+                    action,
+                });
+            state.skill_index_stale = true;
+        }
         Ok(SkillView {
             name: skill.name.clone(),
             version: skill.version,
@@ -380,6 +407,193 @@ impl MemoryService {
             })
             .collect();
         Page::of(items, &request.page)
+    }
+
+    // -- Phase 12 S11 (ADR-110): skill find / validate / audit --------------
+
+    /// `memory.skill_find` — find live skills by text (ADR-110).
+    ///
+    /// Two-arm search with an honest label. When the embedding profile is
+    /// wired and the corpus is embedded, the query is embedded and the live
+    /// skills are ranked by cosine similarity (`mode: semantic`). Otherwise
+    /// — offline, or on any embed failure — the query falls back to
+    /// normalised token-overlap scoring (`mode: lexical`). A caller can always
+    /// tell which arm produced the order.
+    pub fn skill_find(&self, ctx: &RequestContext, request: &SkillFind) -> Result<SkillFindResult> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        if request.max_results == 0 {
+            return Err(MemoryError::InvalidArgument {
+                field: "max_results".to_string(),
+                reason: "must be at least 1".to_string(),
+            });
+        }
+        let max_results = request.max_results.clamp(1, SKILL_FIND_MAX_RESULTS);
+        let requested = ItemScope::from_context(ctx);
+        let mut state = self.lock();
+        // Rebuild the derived projection on first use or after a mutation.
+        if state.skill_index_stale || state.skill_index.is_empty() {
+            self.rebuild_skill_index(&mut state);
+        }
+        // Semantic arm: embed the query, rank by cosine.
+        if state.skill_index.has_vectors() {
+            if let Some(port) = self.embedder.as_deref() {
+                if let Ok(vectors) = port.embed(&self.embedding_profile, &[request.query.clone()]) {
+                    if let Some(query_vector) = vectors.into_iter().next() {
+                        let mut scored: Vec<(String, f64)> = Vec::new();
+                        for name in state.skill_index.names() {
+                            if let Some(entry) = state.skill_index.get(name.as_str()) {
+                                if let Some(vector) = entry.vector() {
+                                    let score = crate::skill::cosine(&query_vector, vector);
+                                    if score > 0.0 {
+                                        scored.push((name.clone(), score));
+                                    }
+                                }
+                            }
+                        }
+                        if !scored.is_empty() {
+                            scored.sort_by(|left, right| {
+                                right
+                                    .1
+                                    .partial_cmp(&left.1)
+                                    .unwrap_or(std::cmp::Ordering::Equal)
+                                    .then_with(|| left.0.cmp(&right.0))
+                            });
+                            return Ok(self.skill_find_hits(
+                                &state,
+                                &requested,
+                                &scored,
+                                max_results,
+                                "semantic",
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        // Lexical arm: normalised token-overlap score in `[0,1]`.
+        let query_tokens = crate::search::tokenize(&request.query);
+        let distinct_query: std::collections::BTreeSet<&str> =
+            query_tokens.iter().map(String::as_str).collect();
+        let denominator = distinct_query.len().max(1) as f64;
+        let mut scored: Vec<(String, f64)> = Vec::new();
+        for name in state.skill_index.names() {
+            let Some(entry) = state.skill_index.get(name.as_str()) else {
+                continue;
+            };
+            let skill_tokens = entry.tokens();
+            let overlap = distinct_query
+                .iter()
+                .filter(|wanted| skill_tokens.iter().any(|have| have.as_str() == **wanted))
+                .count() as f64;
+            if overlap > 0.0 {
+                scored.push((name.clone(), overlap / denominator));
+            }
+        }
+        scored.sort_by(|left, right| {
+            right
+                .1
+                .partial_cmp(&left.1)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| left.0.cmp(&right.0))
+        });
+        Ok(self.skill_find_hits(&state, &requested, &scored, max_results, "lexical"))
+    }
+
+    /// Build the `skill_find` hits: L0 from the sidecar (falling back to the
+    /// description), the artifact `uri`, and the score. Clamped to
+    /// `max_results`.
+    fn skill_find_hits(
+        &self,
+        state: &ServiceState,
+        requested: &ItemScope,
+        scored: &[(String, f64)],
+        max_results: u32,
+        mode: &str,
+    ) -> SkillFindResult {
+        let hits: Vec<SkillFindHit> = scored
+            .iter()
+            .take(max_results as usize)
+            .filter_map(|(name, score)| {
+                let skill = state.skills.get(name).filter(|skill| !skill.deleted)?;
+                let abstract_line = state
+                    .summaries
+                    .get(&format!("skill:{name}"))
+                    .map(|sidecar| sidecar.abstract_line.clone())
+                    .filter(|line| !line.is_empty())
+                    .unwrap_or_else(|| skill.description.clone());
+                Some(SkillFindHit {
+                    name: name.clone(),
+                    version: skill.version,
+                    uri: skill.uri(&requested.tenant_id, &requested.project_id),
+                    abstract_line,
+                    score: *score,
+                })
+            })
+            .collect();
+        SkillFindResult {
+            mode: mode.to_string(),
+            hits,
+        }
+    }
+
+    /// `memory.skill_validate` — deterministic schema validation of a `SKILL.md`
+    /// (ADR-110). A document that fails is a 200 + `violations[]`, never an
+    /// error code: the violations are structured and machine-readable.
+    /// Nothing here calls a model.
+    pub fn skill_validate(
+        &self,
+        ctx: &RequestContext,
+        request: &SkillValidate,
+    ) -> Result<SkillValidateResult> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        if request.body.trim().is_empty() {
+            return Err(MemoryError::InvalidArgument {
+                field: "body".to_string(),
+                reason: "must be non-empty".to_string(),
+            });
+        }
+        let violations = crate::skill::validate_skill_markdown(&request.body);
+        Ok(SkillValidateResult {
+            valid: violations.is_empty(),
+            violations,
+        })
+    }
+
+    /// `memory.skill_audit` — the append-only change history of a skill
+    /// (ADR-110). Ownership is the last writer. A skill with no history is
+    /// `NOT_FOUND` (the history is only ever appended by `skill_register`).
+    pub fn skill_audit(
+        &self,
+        ctx: &RequestContext,
+        request: &SkillAudit,
+    ) -> Result<SkillAuditResult> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        let state = self.lock();
+        let entries = state
+            .skill_audit_log
+            .get(&request.name)
+            .filter(|entries| !entries.is_empty())
+            .ok_or_else(|| MemoryError::NotFound {
+                resource: format!("skill {} history", request.name),
+            })?;
+        let owner = entries
+            .iter()
+            .max_by_key(|entry| entry.version)
+            .map(|entry| entry.writer.clone());
+        let entries = entries
+            .iter()
+            .map(|entry| SkillAuditEntry {
+                version: entry.version,
+                writer: entry.writer.clone(),
+                at: crate::time::format_rfc3339(entry.at),
+                action: entry.action.clone(),
+            })
+            .collect();
+        Ok(SkillAuditResult {
+            name: request.name.clone(),
+            owner,
+            entries,
+        })
     }
 
     /// `memory.rule_compile` — compile an expression into a recallable rule.

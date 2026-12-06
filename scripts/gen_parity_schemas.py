@@ -33,7 +33,11 @@ OPS = {
     "namespace.copy": ("NamespaceCopy", "NamespaceCopyReceipt"),
     "namespace.mkdir": ("NamespaceMkdir", "NamespaceMkdirReceipt"),
     "namespace.set_attrs": ("NamespaceSetAttrs", "NamespaceSetAttrsResult"),
-    "namespace.get_attrs": ("NamespaceGetAttrs", "NamespaceGetAttrsResult"),}
+    "namespace.get_attrs": ("NamespaceGetAttrs", "NamespaceGetAttrsResult"),
+    # S12-S11 (G-211, ADR-110): skill completion.
+    "memory.skill_find": ("SkillFind", "SkillFindResult"),
+    "memory.skill_validate": ("SkillValidate", "SkillValidateResult"),
+    "memory.skill_audit": ("SkillAudit", "SkillAuditResult"),}
 
 def request_schema(op: str, input_def: str) -> dict:
     return {

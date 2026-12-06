@@ -307,7 +307,7 @@ slices:
     title: "Skill completion: find / validate / audit"
     ws: WS-F
     priority: P2
-    status: ready
+    status: done
     gate: G-211
     estimate_pd: 6
     deps: [S12-S00]

@@ -43,9 +43,11 @@ pub(crate) use crate::domain::{
     PrivacyEntryView, PrivacyGet, PrivacyScan, PrivacyScanResult, PrivacyStateView, PrivacyUpsert,
     ProcedureState, PutWorkingBlock, Ref, RefreshSummary, RegisterSkill, RemoveWorkingBlock,
     Result, RetrieveMemory, ReviewExtraction, ReviewReceipt, RuleView, SearchMemory, SessionCommit,
-    SessionDeletionReceipt, SessionSummary, SessionView, SkillSummary, SkillView, StoreEpisode,
-    StoreExtraction, SummaryRefreshReceipt, SummaryView, Trust, TurnReceipt, TurnView,
-    UpdateMemory, VerificationState, WorkingState,
+    SessionDeletionReceipt, SessionSummary, SessionView, SkillAudit, SkillAuditEntry,
+    SkillAuditResult, SkillFind, SkillFindHit, SkillFindResult, SkillSummary, SkillValidate,
+    SkillValidateResult, SkillView, StoreEpisode, StoreExtraction, SummaryRefreshReceipt,
+    SummaryView, Trust, TurnReceipt, TurnView, UpdateMemory, VerificationState, WorkingState,
+    SKILL_FIND_MAX_RESULTS,
 };
 pub(crate) use crate::episodic::{self, Episode, SweepAction, SweepDecision};
 pub(crate) use crate::fsrs::{self, FsrsState};
@@ -492,6 +494,30 @@ struct ServiceState {
     key_sequence: u64,
     /// Snapshot domain (S05, ADR-105/ADR-106), keyed by `tenant|project`.
     snapshot_projects: BTreeMap<String, SnapshotProjectState>,
+    /// Skill change history (Phase 12 S11, ADR-110), keyed by skill name.
+    /// Append-only: a `skill_register` appends one entry per new version.
+    skill_audit_log: BTreeMap<String, Vec<SkillAuditRecord>>,
+    /// The derived `memory.skill_find` projection (ADR-110): per live skill,
+    /// the `name + description` text, its tokens and (when the profile is
+    /// wired) its embedding. Rebuilt on demand; never canonical data.
+    skill_index: crate::skill::SkillFindIndex,
+    /// Set by every skill mutation; the next `skill_find` rebuilds once.
+    skill_index_stale: bool,
+}
+
+/// One append-only entry of a skill's change history (Phase 12 S11, ADR-110).
+/// Stored as the canonical form (epoch instant); the wire view re-formats
+/// the instant to RFC 3339.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SkillAuditRecord {
+    /// The version this entry produced.
+    version: u64,
+    /// The writer (the scope's agent id, or the principal).
+    writer: String,
+    /// The instant of the write (epoch seconds).
+    at: i64,
+    /// `registered` (a new skill) or `updated` (a version bump).
+    action: String,
 }
 
 /// A writable `ukma://` namespace resource (ADR-080; attributes per
@@ -1157,6 +1183,48 @@ impl MemoryService {
         state.index_stale = false;
     }
 
+    /// Rebuild the `memory.skill_find` projection from canonical state
+    /// (Phase 12 S11, ADR-110).
+    ///
+    /// For each live skill it stores the `name + description` text, its
+    /// tokens (the lexical arm) and — when the embedding profile is wired —
+    /// the text's embedding (the semantic arm). The corpus is embedded in
+    /// one batch, never per query. A derived projection: rebuilt on demand,
+    /// never persisted as canonical data.
+    fn rebuild_skill_index(&self, state: &mut ServiceState) {
+        let skills: Vec<&crate::skill::Skill> = state
+            .skills
+            .values()
+            .filter(|skill| !skill.deleted)
+            .collect();
+        let texts: Vec<String> = skills
+            .iter()
+            .map(|skill| format!("{} {}", skill.name, skill.description))
+            .collect();
+        let embeddings: Option<Vec<Vec<f32>>> = match self.embedder.as_deref() {
+            Some(port) if !texts.is_empty() => port.embed(&self.embedding_profile, &texts).ok(),
+            _ => None,
+        };
+        let entries: std::collections::BTreeMap<String, crate::skill::SkillFindIndexEntry> = skills
+            .iter()
+            .enumerate()
+            .map(|(position, skill)| {
+                let text = format!("{} {}", skill.name, skill.description);
+                let tokens = crate::search::tokenize(&text);
+                let vector = embeddings
+                    .as_ref()
+                    .and_then(|vectors| vectors.get(position))
+                    .cloned();
+                (
+                    skill.name.clone(),
+                    crate::skill::SkillFindIndexEntry::new(text, tokens, vector),
+                )
+            })
+            .collect();
+        state.skill_index.replace_all(entries);
+        state.skill_index_stale = false;
+    }
+
     /// Persist the current service state through the attached backend.
     /// Returns the number of entries written, or an error if no backend is set.
     pub fn flush(&self) -> Result<usize> {
@@ -1248,6 +1316,7 @@ impl MemoryService {
             summaries: map(&state.summaries),
             skills: map(&state.skills),
             rules: map(&state.rules),
+            skill_audit_log: map(&state.skill_audit_log),
             privacy: serde_json::to_value(&state.privacy).ok(),
             privacy_enabled: state.privacy_enabled,
             privacy_config: serde_json::to_value(&state.privacy_config).ok(),
@@ -1296,6 +1365,7 @@ impl MemoryService {
         restore(&persisted.summaries, &mut state.summaries);
         restore(&persisted.skills, &mut state.skills);
         restore(&persisted.rules, &mut state.rules);
+        restore(&persisted.skill_audit_log, &mut state.skill_audit_log);
         state.privacy = match &persisted.privacy {
             Some(privacy) => serde_json::from_value(privacy.clone()).unwrap_or_default(),
             None => ukma_privacy::Catalog::default(),
@@ -1309,6 +1379,9 @@ impl MemoryService {
         // Derived projection: rebuilt from canonical data on the next search.
         state.index = crate::index::MemoryIndex::new();
         state.index_stale = true;
+        // Derived projection: rebuilt from canonical data on the next find.
+        state.skill_index = crate::skill::SkillFindIndex::default();
+        state.skill_index_stale = true;
     }
 
     /// Replace the authorizer.

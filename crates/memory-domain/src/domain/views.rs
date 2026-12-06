@@ -158,6 +158,97 @@ pub struct SkillSummary {
     pub uri: String,
 }
 
+/// One hit of a `memory.skill_find` (Phase 12 S11, ADR-110).
+///
+/// Progressive disclosure: a find returns the **L0** line (the sidecar
+/// abstract) plus the identity, never the body. A caller that wants the
+/// full text fetches it by the `uri`.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SkillFindHit {
+    /// Name.
+    pub name: String,
+    /// Version.
+    pub version: u64,
+    /// `ukma://` address of the artifact.
+    pub uri: String,
+    /// L0 line (the sidecar abstract); empty when the skill has no
+    /// description to summarise.
+    pub abstract_line: String,
+    /// Relevance score on `[0,1]` (cosine for the semantic arm, normalised
+    /// overlap for the lexical arm).
+    pub score: f64,
+}
+
+/// `memory.skill_find` response (Phase 12 S11, ADR-110).
+///
+/// `mode` is the honest label of the arm that produced the ranking:
+/// `semantic` (an embedder ran) or `lexical` (offline / no embedder). A
+/// caller can always tell which scoring produced the order.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SkillFindResult {
+    /// The scoring arm: `semantic` | `lexical`.
+    pub mode: String,
+    /// The ranked hits, best first.
+    pub hits: Vec<SkillFindHit>,
+}
+
+/// One validation violation (Phase 12 S11, ADR-110).
+///
+/// A document that fails validation is a **200 + `violations[]`** result,
+/// not an error code: the violations are structured and machine-readable.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillViolation {
+    /// The offending field (`name`, `description`, `frontmatter`, `size`).
+    pub field: String,
+    /// The stable violation code (`MISSING`, `MALFORMED`, `FORMAT`, `LIMIT`).
+    pub code: String,
+    /// A human-readable explanation.
+    pub message: String,
+}
+
+/// `memory.skill_validate` response (Phase 12 S11, ADR-110).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillValidateResult {
+    /// Whether the document passed every check.
+    pub valid: bool,
+    /// The structured violations; empty when `valid` is true.
+    pub violations: Vec<SkillViolation>,
+}
+
+/// One entry of a skill's append-only change history (Phase 12 S11, ADR-110).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillAuditEntry {
+    /// The version this entry produced.
+    pub version: u64,
+    /// The writer (the scope's agent id, or the principal).
+    pub writer: String,
+    /// The instant of the write (RFC 3339).
+    pub at: String,
+    /// `registered` (a new skill) or `updated` (a version bump).
+    pub action: String,
+}
+
+/// `memory.skill_audit` response (Phase 12 S11, ADR-110).
+///
+/// The history is append-only; ownership is the last writer (the `writer`
+/// of the newest entry).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillAuditResult {
+    /// The skill name.
+    pub name: String,
+    /// The owner: the last writer (`None` when the history is empty).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    /// The change history, oldest first.
+    pub entries: Vec<SkillAuditEntry>,
+}
+
 /// A compiled rule, as the wire sees it.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

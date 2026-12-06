@@ -239,6 +239,13 @@ macro_rules! wire_table {
     ("memory.skill_list", "response", mem::domain::Page<mem::domain::SkillSummary>),
     ("memory.skill_register", "request", mem::domain::RegisterSkill),
     ("memory.skill_register", "response", mem::domain::SkillView),
+    // Phase 12 S11 (ADR-110): skill find / validate / audit.
+    ("memory.skill_find", "request", mem::domain::SkillFind),
+    ("memory.skill_find", "response", mem::domain::SkillFindResult),
+    ("memory.skill_validate", "request", mem::domain::SkillValidate),
+    ("memory.skill_validate", "response", mem::domain::SkillValidateResult),
+    ("memory.skill_audit", "request", mem::domain::SkillAudit),
+    ("memory.skill_audit", "response", mem::domain::SkillAuditResult),
     ("memory.compile_context", "request", mem::domain::CompileContext),
     ("memory.compile_context", "response", mem::domain::CompiledContextView),
     ("memory.stats", "request", mem::domain::GetMemoryStats),

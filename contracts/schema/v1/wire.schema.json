@@ -12173,6 +12173,156 @@
       ],
       "type": "object"
     },
+    "SkillAudit": {
+      "additionalProperties": false,
+      "description": "`memory.skill_audit` request (Phase 12 S11, ADR-110).\n\nReads the append-only change history of one registered skill: who wrote each version, when, and whether it was a registration or an update. Ownership is the last writer.",
+      "properties": {
+        "name": {
+          "description": "The skill name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "SkillAuditEntry": {
+      "description": "One entry of a skill's append-only change history (Phase 12 S11, ADR-110).",
+      "properties": {
+        "action": {
+          "description": "`registered` (a new skill) or `updated` (a version bump).",
+          "type": "string"
+        },
+        "at": {
+          "description": "The instant of the write (RFC 3339).",
+          "type": "string"
+        },
+        "version": {
+          "description": "The version this entry produced.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "writer": {
+          "description": "The writer (the scope's agent id, or the principal).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "at",
+        "version",
+        "writer"
+      ],
+      "type": "object"
+    },
+    "SkillAuditResult": {
+      "description": "`memory.skill_audit` response (Phase 12 S11, ADR-110).\n\nThe history is append-only; ownership is the last writer (the `writer` of the newest entry).",
+      "properties": {
+        "entries": {
+          "description": "The change history, oldest first.",
+          "items": {
+            "$ref": "#/$defs/SkillAuditEntry"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "The skill name.",
+          "type": "string"
+        },
+        "owner": {
+          "description": "The owner: the last writer (`None` when the history is empty).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "entries",
+        "name"
+      ],
+      "type": "object"
+    },
+    "SkillFind": {
+      "additionalProperties": false,
+      "description": "`memory.skill_find` request (Phase 12 S11, ADR-110).\n\nA hybrid retrieval over the registered skills' **name + description**: semantic when an embedder is wired, lexical when offline. The chosen arm is reported honestly in the result (`mode: semantic | lexical`) — a caller can never mistake a lexical ranking for a semantic one.",
+      "properties": {
+        "max_results": {
+          "default": 10,
+          "description": "Maximum hits to return; bounded by [`SKILL_FIND_MAX_RESULTS`].",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "query": {
+          "description": "The free-text query.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "type": "object"
+    },
+    "SkillFindHit": {
+      "description": "One hit of a `memory.skill_find` (Phase 12 S11, ADR-110).\n\nProgressive disclosure: a find returns the **L0** line (the sidecar abstract) plus the identity, never the body. A caller that wants the full text fetches it by the `uri`.",
+      "properties": {
+        "abstract_line": {
+          "description": "L0 line (the sidecar abstract); empty when the skill has no description to summarise.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Name.",
+          "type": "string"
+        },
+        "score": {
+          "description": "Relevance score on `[0,1]` (cosine for the semantic arm, normalised overlap for the lexical arm).",
+          "format": "double",
+          "type": "number"
+        },
+        "uri": {
+          "description": "`ukma://` address of the artifact.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Version.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "abstract_line",
+        "name",
+        "score",
+        "uri",
+        "version"
+      ],
+      "type": "object"
+    },
+    "SkillFindResult": {
+      "description": "`memory.skill_find` response (Phase 12 S11, ADR-110).\n\n`mode` is the honest label of the arm that produced the ranking: `semantic` (an embedder ran) or `lexical` (offline / no embedder). A caller can always tell which scoring produced the order.",
+      "properties": {
+        "hits": {
+          "description": "The ranked hits, best first.",
+          "items": {
+            "$ref": "#/$defs/SkillFindHit"
+          },
+          "type": "array"
+        },
+        "mode": {
+          "description": "The scoring arm: `semantic` | `lexical`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "hits",
+        "mode"
+      ],
+      "type": "object"
+    },
     "SkillSummary": {
       "description": "One row of a skill listing.",
       "properties": {
@@ -12200,6 +12350,41 @@
         "name",
         "uri",
         "version"
+      ],
+      "type": "object"
+    },
+    "SkillValidate": {
+      "additionalProperties": false,
+      "description": "`memory.skill_validate` request (Phase 12 S11, ADR-110).\n\nA deterministic schema validation of a `SKILL.md` document (frontmatter `name` / `description`, the name format, the size cap). The outcome is a structured violations list returned as **200 + `violations[]`** — a document that fails validation is a normal result, not an error code.",
+      "properties": {
+        "body": {
+          "description": "The `SKILL.md` content, including its YAML frontmatter.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "body"
+      ],
+      "type": "object"
+    },
+    "SkillValidateResult": {
+      "description": "`memory.skill_validate` response (Phase 12 S11, ADR-110).",
+      "properties": {
+        "valid": {
+          "description": "Whether the document passed every check.",
+          "type": "boolean"
+        },
+        "violations": {
+          "description": "The structured violations; empty when `valid` is true.",
+          "items": {
+            "$ref": "#/$defs/SkillViolation"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "valid",
+        "violations"
       ],
       "type": "object"
     },
@@ -12258,6 +12443,29 @@
         "updated_at",
         "uri",
         "version"
+      ],
+      "type": "object"
+    },
+    "SkillViolation": {
+      "description": "One validation violation (Phase 12 S11, ADR-110).\n\nA document that fails validation is a **200 + `violations[]`** result, not an error code: the violations are structured and machine-readable.",
+      "properties": {
+        "code": {
+          "description": "The stable violation code (`MISSING`, `MALFORMED`, `FORMAT`, `LIMIT`).",
+          "type": "string"
+        },
+        "field": {
+          "description": "The offending field (`name`, `description`, `frontmatter`, `size`).",
+          "type": "string"
+        },
+        "message": {
+          "description": "A human-readable explanation.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "field",
+        "message"
       ],
       "type": "object"
     },
@@ -14648,6 +14856,14 @@
       "request": "ListSessions",
       "response": "Page_for_SessionSummary"
     },
+    "memory.skill_audit": {
+      "request": "SkillAudit",
+      "response": "SkillAuditResult"
+    },
+    "memory.skill_find": {
+      "request": "SkillFind",
+      "response": "SkillFindResult"
+    },
     "memory.skill_list": {
       "request": "ListSkills",
       "response": "Page_for_SkillSummary"
@@ -14655,6 +14871,10 @@
     "memory.skill_register": {
       "request": "RegisterSkill",
       "response": "SkillView"
+    },
+    "memory.skill_validate": {
+      "request": "SkillValidate",
+      "response": "SkillValidateResult"
     },
     "memory.stats": {
       "request": "GetMemoryStats",

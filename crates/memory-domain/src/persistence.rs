@@ -176,6 +176,9 @@ impl MemoryPersistence {
     fn rule_key(id: &str) -> String {
         format!("{KEY_PREFIX}rule/{id}")
     }
+    fn skill_audit_key(id: &str) -> String {
+        format!("{KEY_PREFIX}skill_audit/{id}")
+    }
     fn privacy_key() -> String {
         format!("{KEY_PREFIX}privacy")
     }
@@ -283,6 +286,10 @@ impl MemoryPersistence {
             self.put(port, &Self::rule_key(id), value)?;
             count += 1;
         }
+        for (id, value) in &state.skill_audit_log {
+            self.put(port, &Self::skill_audit_key(id), value)?;
+            count += 1;
+        }
         if let Some(value) = state.privacy.as_ref() {
             self.put(port, &Self::privacy_key(), value)?;
             count += 1;
@@ -375,6 +382,7 @@ impl MemoryPersistence {
         let mut summaries = BTreeMap::new();
         let mut skills = BTreeMap::new();
         let mut rules = BTreeMap::new();
+        let mut skill_audit_log = BTreeMap::new();
 
         let mut cursor: Option<String> = None;
         loop {
@@ -441,6 +449,9 @@ impl MemoryPersistence {
                         Some(("rule", id)) => {
                             rules.insert(id.to_string(), value.clone());
                         }
+                        Some(("skill_audit", id)) => {
+                            skill_audit_log.insert(id.to_string(), value.clone());
+                        }
                         _ => {}
                     }
                 }
@@ -473,6 +484,7 @@ impl MemoryPersistence {
             summaries,
             skills,
             rules,
+            skill_audit_log,
             privacy,
             privacy_enabled,
             privacy_config,
@@ -532,6 +544,9 @@ pub struct PersistedState {
     pub skills: BTreeMap<String, Value>,
     /// Compiled rules (ADR-072).
     pub rules: BTreeMap<String, Value>,
+    /// Skill change history (Phase 12 S11, ADR-110), keyed by skill name;
+    /// the value is the append-only entry array.
+    pub skill_audit_log: BTreeMap<String, Value>,
     /// Whether masking is on.
     pub privacy_enabled: bool,
     /// Masking policy (M9-S08-T7).

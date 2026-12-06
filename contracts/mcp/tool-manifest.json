@@ -4034,6 +4034,85 @@
       ]
     },
     {
+      "name": "ukma_memory_skill_find_v1",
+      "description": "memory.skill_find (api v1)",
+      "operation_id": "memory.skill_find",
+      "operation_uri": "ukma.memory.skill_find.v1",
+      "input_schema": "contracts/mcp/tools/ukma_memory_skill_find_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/memory.skill_find.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/memory.skill_find.response.schema.json",
+      "required_scopes": [
+        "memory:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT"
+      ]
+    },
+    {
+      "name": "ukma_memory_skill_validate_v1",
+      "description": "memory.skill_validate (api v1)",
+      "operation_id": "memory.skill_validate",
+      "operation_uri": "ukma.memory.skill_validate.v1",
+      "input_schema": "contracts/mcp/tools/ukma_memory_skill_validate_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/memory.skill_validate.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/memory.skill_validate.response.schema.json",
+      "required_scopes": [
+        "memory:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT"
+      ]
+    },
+    {
+      "name": "ukma_memory_skill_audit_v1",
+      "description": "memory.skill_audit (api v1)",
+      "operation_id": "memory.skill_audit",
+      "operation_uri": "ukma.memory.skill_audit.v1",
+      "input_schema": "contracts/mcp/tools/ukma_memory_skill_audit_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/memory.skill_audit.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/memory.skill_audit.response.schema.json",
+      "required_scopes": [
+        "memory:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT",
+        "NOT_FOUND"
+      ]
+    },
+    {
       "name": "ukma_memory_rule_compile_v1",
       "description": "memory.rule_compile (api v1)",
       "operation_id": "memory.rule_compile",

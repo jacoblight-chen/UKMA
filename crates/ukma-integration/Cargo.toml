@@ -22,6 +22,7 @@ ukma-pack = { path = "../ukma-pack" }
 code-intelligence = { path = "../code-intelligence" }
 document-intelligence = { path = "../document-intelligence" }
 memory-domain = { path = "../memory-domain" }
+embedding-engine = { path = "../embedding-engine", features = ["vector-space"] }
 traceability-engine = { path = "../traceability-engine" }
 graph-engine = { path = "../graph-engine" }
 indexing-engine = { path = "../indexing-engine" }

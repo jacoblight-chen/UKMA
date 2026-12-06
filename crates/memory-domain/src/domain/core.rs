@@ -2,6 +2,11 @@
 
 use super::*;
 
+/// The largest `max_results` a `memory.skill_find` request may return
+/// (Phase 12 S11, ADR-110). A find is a bounded shortlist, not a corpus
+/// dump — a caller that wants every skill uses `memory.skill_list`.
+pub const SKILL_FIND_MAX_RESULTS: u32 = 50;
+
 /// `memory.refresh_summary` request (MAPI-37).
 ///
 /// Regenerates the L0/L1 sidecars (ADR-067). An empty `memory_ids` refreshes
@@ -60,6 +65,54 @@ pub struct RegisterSkill {
 pub struct ListSkills {
     /// Page request.
     pub page: PageRequest,
+}
+
+/// `memory.skill_find` request (Phase 12 S11, ADR-110).
+///
+/// A hybrid retrieval over the registered skills' **name + description**:
+/// semantic when an embedder is wired, lexical when offline. The chosen arm
+/// is reported honestly in the result (`mode: semantic | lexical`) — a caller
+/// can never mistake a lexical ranking for a semantic one.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SkillFind {
+    /// The free-text query.
+    pub query: String,
+    /// Maximum hits to return; bounded by [`SKILL_FIND_MAX_RESULTS`].
+    #[serde(default = "default_skill_find_max_results")]
+    pub max_results: u32,
+}
+
+fn default_skill_find_max_results() -> u32 {
+    10
+}
+
+/// `memory.skill_validate` request (Phase 12 S11, ADR-110).
+///
+/// A deterministic schema validation of a `SKILL.md` document (frontmatter
+/// `name` / `description`, the name format, the size cap). The outcome is a
+/// structured violations list returned as **200 + `violations[]`** — a
+/// document that fails validation is a normal result, not an error code.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SkillValidate {
+    /// The `SKILL.md` content, including its YAML frontmatter.
+    pub body: String,
+}
+
+/// `memory.skill_audit` request (Phase 12 S11, ADR-110).
+///
+/// Reads the append-only change history of one registered skill: who wrote
+/// each version, when, and whether it was a registration or an update.
+/// Ownership is the last writer.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SkillAudit {
+    /// The skill name.
+    pub name: String,
 }
 
 /// `memory.rule_compile` request (MAPI-44).
