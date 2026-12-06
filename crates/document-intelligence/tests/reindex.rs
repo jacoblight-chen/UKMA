@@ -19,7 +19,7 @@
 //! request hash is the placeholder, which skips hash verification), and arm the
 //! cancel gate on a specific read.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -281,6 +281,8 @@ fn search_hits(svc: &DocumentService, ctx: &RequestContext, query: &str) -> usiz
                 cursor: None,
                 limit: 200,
             },
+            tags: Vec::new(),
+            attrs: BTreeMap::new(),
         },
     )
     .expect("search")

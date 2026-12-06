@@ -4,6 +4,8 @@
 //! Domain types only: no database SDK, no second API registry, no second error
 //! enum. Wire envelopes and JSON Schemas stay in `ukma-contracts`.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 /// Validation state of an extracted claim (`§33.1 ValidationState`).
@@ -701,6 +703,12 @@ pub struct DocumentView {
     /// text-bearing artifact (ADR-073).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub media: Option<MediaProvenance>,
+    /// Content metadata tags (ADR-108, S09), sorted.
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// Content metadata attributes (ADR-108, S09).
+    #[serde(default)]
+    pub attrs: BTreeMap<String, String>,
 }
 
 /// Analysis manifest of a parsed document.
@@ -762,6 +770,15 @@ pub struct SearchDocument {
     pub languages: Vec<String>,
     /// Restrict to these block kinds.
     pub block_kinds: Vec<BlockKind>,
+    /// Content-metadata filter (ADR-108, S09): a document matches only when it
+    /// carries **all** of these tags. Empty = no filter (existing callers
+    /// are unaffected).
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// Content-metadata filter (ADR-108, S09): a document matches only when
+    /// it carries **all** of these `key = value` pairs. Empty = no filter.
+    #[serde(default)]
+    pub attrs: BTreeMap<String, String>,
     /// Page.
     pub page: PageRequest,
 }
@@ -1058,6 +1075,13 @@ pub enum DocumentError {
         /// Why the target is invalid.
         reason: String,
     },
+    /// A content-metadata key (tag or attribute) uses the reserved `ukma.*`
+    /// prefix, which is owned by the deployment, not the caller (ADR-108,
+    /// S09). A user write to it is a schema violation: `INVALID_SCHEMA`.
+    ReservedPrefix {
+        /// The offending key.
+        key: String,
+    },
 }
 
 impl DocumentError {
@@ -1089,6 +1113,7 @@ impl DocumentError {
             DocumentError::CapabilityUnavailable { .. } => "CAPABILITY_UNAVAILABLE",
             DocumentError::CostCeilingExceeded { .. } => "RESOURCE_LIMIT",
             DocumentError::WatchInvalidTarget { .. } => "WATCH_INVALID_TARGET",
+            DocumentError::ReservedPrefix { .. } => "INVALID_SCHEMA",
         }
     }
 }
@@ -1163,6 +1188,9 @@ impl std::fmt::Display for DocumentError {
             ),
             DocumentError::WatchInvalidTarget { reason } => {
                 write!(f, "watch target invalid: {reason}")
+            }
+            DocumentError::ReservedPrefix { key } => {
+                write!(f, "metadata key `{key}` uses the reserved `ukma.*` prefix")
             }
         }
     }
@@ -1470,4 +1498,113 @@ pub struct ReindexReport {
     pub checkpoint: Option<String>,
     /// Per-document outcomes.
     pub results: Vec<ReindexDocReport>,
+}
+
+// ---------------------------------------------------------------------------
+// Content metadata (ADR-108, Phase 12 S09)
+// ---------------------------------------------------------------------------
+
+/// `document.set_tags` (DAPI-META-01): replace one document's tags.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetDocTags {
+    /// The document to tag.
+    pub document_id: String,
+    /// The full tag list (replace semantics; 1..=32 entries, each a
+    /// non-empty string that does not use the reserved `ukma.*` prefix).
+    pub tags: Vec<String>,
+}
+
+/// Result of `document.set_tags`.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetDocTagsResult {
+    /// The document id.
+    pub document_id: String,
+    /// The stored tag list (sorted).
+    pub tags: Vec<String>,
+    /// The new document etag (metadata is part of the revision identity).
+    pub etag: String,
+    /// Whether the stored metadata changed.
+    pub changed: bool,
+}
+
+/// One entry of a `document.batch_set_tags` request: the tags for one URI.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BatchSetDocTagsEntry {
+    /// The document to tag.
+    pub document_id: String,
+    /// The full tag list (same rules as `document.set_tags`).
+    pub tags: Vec<String>,
+}
+
+/// `document.batch_set_tags` (DAPI-BATCH-META-01): set tags for 1..=50
+/// documents in one call. A per-document failure is contained: it is
+/// recorded in the per-URI report and the batch continues — partial
+/// success is never silent.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BatchSetDocTags {
+    /// The per-URI tag sets (1..=50).
+    pub entries: Vec<BatchSetDocTagsEntry>,
+}
+
+/// One document's outcome within a `document.batch_set_tags` result.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BatchSetDocTagsDocResult {
+    /// The document id.
+    pub document_id: String,
+    /// `ok` or `failed`.
+    pub status: String,
+    /// The failure reason (the registered error code), if failed.
+    #[serde(default)]
+    pub error: Option<String>,
+    /// The stored tag list (sorted), if ok.
+    #[serde(default)]
+    pub tags: Option<Vec<String>>,
+    /// The new document etag, if ok.
+    #[serde(default)]
+    pub etag: Option<String>,
+}
+
+/// Result of `document.batch_set_tags`.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct BatchSetDocTagsResult {
+    /// The total URIs in the batch.
+    pub total: u32,
+    /// The URIs whose tags were set.
+    pub succeeded: u32,
+    /// The URIs that failed (each named in `results` — never silent).
+    pub failed: u32,
+    /// Per-URI outcomes (request order).
+    pub results: Vec<BatchSetDocTagsDocResult>,
+}
+
+/// `document.set_attrs` (DAPI-ATTRS-01): replace one document's attributes.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetDocAttrs {
+    /// The document to attribute.
+    pub document_id: String,
+    /// The full attribute map (replace semantics; each key is a non-empty
+    /// string that does not use the reserved `ukma.*` prefix; each value is
+    /// at most 4 KiB).
+    pub attrs: BTreeMap<String, String>,
+}
+
+/// Result of `document.set_attrs`.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetDocAttrsResult {
+    /// The document id.
+    pub document_id: String,
+    /// The stored attribute count.
+    pub attr_count: u32,
+    /// The new document etag (metadata is part of the revision identity).
+    pub etag: String,
+    /// Whether the stored metadata changed.
+    pub changed: bool,
 }

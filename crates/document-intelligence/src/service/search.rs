@@ -42,6 +42,22 @@ impl DocumentService {
             {
                 continue;
             }
+            // Content metadata filter (ADR-108, S09): AND semantics — a
+            // document matches only when it carries **all** of the requested
+            // tags and **all** of the requested `key = value` pairs. An empty
+            // filter is a no-op (existing callers are unaffected).
+            if !request.tags.is_empty() && !request.tags.iter().all(|tag| index.tags.contains(tag))
+            {
+                continue;
+            }
+            if !request.attrs.is_empty()
+                && !request
+                    .attrs
+                    .iter()
+                    .all(|(key, value)| index.attrs.get(key).is_some_and(|stored| stored == value))
+            {
+                continue;
+            }
             for block in &index.blocks {
                 let Some(text) = block.text.as_deref() else {
                     continue;

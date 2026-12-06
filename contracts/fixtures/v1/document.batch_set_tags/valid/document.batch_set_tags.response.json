@@ -1,0 +1,32 @@
+{
+  "api_version": "1",
+  "request_id": "req-batch-tags-1",
+  "trace_id": "trace-batch-tags-1",
+  "status": "ok",
+  "data": {
+    "total": 2,
+    "succeeded": 1,
+    "failed": 1,
+    "results": [
+      {
+        "document_id": "doc-meta-1",
+        "status": "ok",
+        "error": null,
+        "tags": [
+          "release"
+        ],
+        "etag": "\"etag-doc-meta-1-4-m1\""
+      },
+      {
+        "document_id": "doc-meta-2",
+        "status": "failed",
+        "error": "NOT_FOUND",
+        "tags": null,
+        "etag": null
+      }
+    ]
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

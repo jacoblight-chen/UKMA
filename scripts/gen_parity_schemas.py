@@ -26,6 +26,10 @@ OPS = {
     "code.pr_context": ("PrContextQuery", "PrContextReport"),
     "document.list_doc_sources": ("ListDocSources", "Page_for_DocSourceSummary"),
     "document.generate_architecture_doc": ("GenerateArchitectureDoc", "ArchitectureDoc"),
+    # S12-S09 (G-209, ADR-108): content metadata.
+    "document.set_tags": ("SetDocTags", "SetDocTagsResult"),
+    "document.batch_set_tags": ("BatchSetDocTags", "BatchSetDocTagsResult"),
+    "document.set_attrs": ("SetDocAttrs", "SetDocAttrsResult"),
 }
 
 def request_schema(op: str, input_def: str) -> dict:

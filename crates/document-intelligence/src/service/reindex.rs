@@ -13,6 +13,17 @@
 
 use super::*;
 
+/// Content metadata retained across a reindex (ADR-108): a reparse must
+/// not drop it, and when it is present the re-indexed document's etag
+/// carries the metadata revision, so the revision identity keeps
+/// reflecting the metadata state.
+#[derive(Clone)]
+struct RetainedMetadata {
+    tags: BTreeSet<String>,
+    attrs: BTreeMap<String, String>,
+    metadata_revision: u64,
+}
+
 impl DocumentService {
     // -- S08: reindex ---------------------------------------------------------
 
@@ -25,8 +36,9 @@ impl DocumentService {
     ) -> Result<ReindexResult> {
         self.authorizer.require_scope(ctx, SCOPE_INDEX)?;
         // Read the source, the previous content hash, the retained artifact
-        // (for `vector` mode) and the document's own scope before re-parsing.
-        let (scope, source, old_content_hash, retained) = {
+        // (for `vector` mode), the content metadata (it survives the reindex,
+        // ADR-108) and the document's own scope before re-parsing.
+        let (scope, source, old_content_hash, retained, metadata) = {
             let state = self.lock();
             let doc = state.documents.get(&request.document_id).ok_or_else(|| {
                 DocumentError::NotFound {
@@ -39,6 +51,11 @@ impl DocumentService {
                 doc.source.clone(),
                 Self::content_hash(&doc.blocks),
                 Some(doc.artifact.clone()),
+                RetainedMetadata {
+                    tags: doc.tags.clone(),
+                    attrs: doc.attrs.clone(),
+                    metadata_revision: doc.metadata_revision,
+                },
             )
         };
         let (content_hash, block_count, generation) = self.reparse(
@@ -47,6 +64,7 @@ impl DocumentService {
             &source,
             request.mode,
             retained,
+            metadata,
         )?;
         let changed = old_content_hash != content_hash;
         Ok(ReindexResult {
@@ -144,7 +162,7 @@ impl DocumentService {
         document_id: &str,
         mode: ReindexMode,
     ) -> Result<(String, u32)> {
-        let (scope, source, retained) = {
+        let (scope, source, retained, metadata) = {
             let state = self.lock();
             let doc = state
                 .documents
@@ -156,11 +174,16 @@ impl DocumentService {
                 doc.scope.clone(),
                 doc.source.clone(),
                 Some(doc.artifact.clone()),
+                RetainedMetadata {
+                    tags: doc.tags.clone(),
+                    attrs: doc.attrs.clone(),
+                    metadata_revision: doc.metadata_revision,
+                },
             )
         };
         let _ = ctx; // the document's own scope is authoritative, not the request's
         let (content_hash, block_count, _) =
-            self.reparse(&scope, document_id, &source, mode, retained)?;
+            self.reparse(&scope, document_id, &source, mode, retained, metadata)?;
         Ok((content_hash, block_count))
     }
 
@@ -174,6 +197,7 @@ impl DocumentService {
         source: &DocumentSource,
         mode: ReindexMode,
         retained: Option<Vec<u8>>,
+        metadata: RetainedMetadata,
     ) -> Result<(String, u32, String)> {
         let bytes = if mode == ReindexMode::Vector {
             match retained {
@@ -219,7 +243,17 @@ impl DocumentService {
             generation: generation.clone(),
             artifact: bytes,
             media: None,
+            // Content metadata survives the reindex: it is a separate layer
+            // from the parsed blocks (ADR-108) — a reparse must not drop it.
+            tags: metadata.tags,
+            attrs: metadata.attrs,
+            metadata_revision: metadata.metadata_revision,
         };
+        if index.metadata_revision > 0 {
+            // The re-indexed document still carries content metadata, so its
+            // revision identity keeps the metadata revision.
+            index.etag = Self::metadata_etag(&index);
+        }
         index.requirements = self.extract_candidates(&index, EXTRACTOR_PROFILE)?;
         let mut state = self.lock();
         state.documents.insert(document_id.to_string(), index);

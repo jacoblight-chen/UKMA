@@ -4,6 +4,7 @@
 //! apply: valid, invalid input, cross-scope, FORBIDDEN, stale index, missing
 //! evidence, idempotent retry, capability missing and pagination.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use document_intelligence::domain::{
@@ -491,6 +492,8 @@ fn dapi06_search_matches_terms_and_respects_scope_and_kinds() {
                 languages: Vec::new(),
                 block_kinds: Vec::new(),
                 page: PageRequest::new(10),
+                tags: Vec::new(),
+                attrs: BTreeMap::new(),
             },
         )
         .unwrap();
@@ -509,6 +512,8 @@ fn dapi06_search_matches_terms_and_respects_scope_and_kinds() {
                 languages: Vec::new(),
                 block_kinds: vec![BlockKind::Heading],
                 page: PageRequest::new(10),
+                tags: Vec::new(),
+                attrs: BTreeMap::new(),
             },
         )
         .unwrap();
@@ -528,6 +533,8 @@ fn dapi06_search_matches_terms_and_respects_scope_and_kinds() {
                 languages: Vec::new(),
                 block_kinds: Vec::new(),
                 page: PageRequest::new(10),
+                tags: Vec::new(),
+                attrs: BTreeMap::new(),
             }
         )
         .unwrap_err()
@@ -939,6 +946,8 @@ fn dapi13_invalidate_is_stale_not_delete() {
                 languages: Vec::new(),
                 block_kinds: Vec::new(),
                 page: PageRequest::new(10),
+                tags: Vec::new(),
+                attrs: BTreeMap::new(),
             }
         )
         .unwrap_err()

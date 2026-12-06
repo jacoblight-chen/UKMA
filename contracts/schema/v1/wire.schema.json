@@ -459,6 +459,125 @@
       },
       "type": "array"
     },
+    "BatchSetDocTags": {
+      "description": "`document.batch_set_tags` (DAPI-BATCH-META-01): set tags for 1..=50 documents in one call. A per-document failure is contained: it is recorded in the per-URI report and the batch continues — partial success is never silent.",
+      "properties": {
+        "entries": {
+          "description": "The per-URI tag sets (1..=50).",
+          "items": {
+            "$ref": "#/$defs/BatchSetDocTagsEntry"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "entries"
+      ],
+      "type": "object"
+    },
+    "BatchSetDocTagsDocResult": {
+      "description": "One document's outcome within a `document.batch_set_tags` result.",
+      "properties": {
+        "document_id": {
+          "description": "The document id.",
+          "type": "string"
+        },
+        "error": {
+          "default": null,
+          "description": "The failure reason (the registered error code), if failed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "etag": {
+          "default": null,
+          "description": "The new document etag, if ok.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "description": "`ok` or `failed`.",
+          "type": "string"
+        },
+        "tags": {
+          "default": null,
+          "description": "The stored tag list (sorted), if ok.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "document_id",
+        "status"
+      ],
+      "type": "object"
+    },
+    "BatchSetDocTagsEntry": {
+      "description": "One entry of a `document.batch_set_tags` request: the tags for one URI.",
+      "properties": {
+        "document_id": {
+          "description": "The document to tag.",
+          "type": "string"
+        },
+        "tags": {
+          "description": "The full tag list (same rules as `document.set_tags`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "document_id",
+        "tags"
+      ],
+      "type": "object"
+    },
+    "BatchSetDocTagsResult": {
+      "description": "Result of `document.batch_set_tags`.",
+      "properties": {
+        "failed": {
+          "description": "The URIs that failed (each named in `results` — never silent).",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "results": {
+          "description": "Per-URI outcomes (request order).",
+          "items": {
+            "$ref": "#/$defs/BatchSetDocTagsDocResult"
+          },
+          "type": "array"
+        },
+        "succeeded": {
+          "description": "The URIs whose tags were set.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "total": {
+          "description": "The total URIs in the batch.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "failed",
+        "results",
+        "succeeded",
+        "total"
+      ],
+      "type": "object"
+    },
     "BeginReconsolidation": {
       "description": "`memory.begin_reconsolidation` (MAPI-16).",
       "properties": {
@@ -3040,6 +3159,14 @@
     "DocumentView": {
       "description": "Result of `document.get_document`.",
       "properties": {
+        "attrs": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Content metadata attributes (ADR-108, S09).",
+          "type": "object"
+        },
         "blocks": {
           "allOf": [
             {
@@ -3078,6 +3205,14 @@
             }
           ],
           "description": "Source description."
+        },
+        "tags": {
+          "default": [],
+          "description": "Content metadata tags (ADR-108, S09), sorted.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -11253,6 +11388,14 @@
     "SearchDocument": {
       "description": "`document.search` (DAPI-06).",
       "properties": {
+        "attrs": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Content-metadata filter (ADR-108, S09): a document matches only when it carries **all** of these `key = value` pairs. Empty = no filter.",
+          "type": "object"
+        },
         "block_kinds": {
           "description": "Restrict to these block kinds.",
           "items": {
@@ -11289,6 +11432,14 @@
         "query": {
           "description": "Query string.",
           "type": "string"
+        },
+        "tags": {
+          "default": [],
+          "description": "Content-metadata filter (ADR-108, S09): a document matches only when it carries **all** of these tags. Empty = no filter (existing callers are unaffected).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "tenant_id": {
           "description": "Scope the search runs in.",
@@ -11578,6 +11729,109 @@
         "turn_count",
         "turns",
         "updated_at"
+      ],
+      "type": "object"
+    },
+    "SetDocAttrs": {
+      "description": "`document.set_attrs` (DAPI-ATTRS-01): replace one document's attributes.",
+      "properties": {
+        "attrs": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The full attribute map (replace semantics; each key is a non-empty string that does not use the reserved `ukma.*` prefix; each value is at most 4 KiB).",
+          "type": "object"
+        },
+        "document_id": {
+          "description": "The document to attribute.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "attrs",
+        "document_id"
+      ],
+      "type": "object"
+    },
+    "SetDocAttrsResult": {
+      "description": "Result of `document.set_attrs`.",
+      "properties": {
+        "attr_count": {
+          "description": "The stored attribute count.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "changed": {
+          "description": "Whether the stored metadata changed.",
+          "type": "boolean"
+        },
+        "document_id": {
+          "description": "The document id.",
+          "type": "string"
+        },
+        "etag": {
+          "description": "The new document etag (metadata is part of the revision identity).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "attr_count",
+        "changed",
+        "document_id",
+        "etag"
+      ],
+      "type": "object"
+    },
+    "SetDocTags": {
+      "description": "`document.set_tags` (DAPI-META-01): replace one document's tags.",
+      "properties": {
+        "document_id": {
+          "description": "The document to tag.",
+          "type": "string"
+        },
+        "tags": {
+          "description": "The full tag list (replace semantics; 1..=32 entries, each a non-empty string that does not use the reserved `ukma.*` prefix).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "document_id",
+        "tags"
+      ],
+      "type": "object"
+    },
+    "SetDocTagsResult": {
+      "description": "Result of `document.set_tags`.",
+      "properties": {
+        "changed": {
+          "description": "Whether the stored metadata changed.",
+          "type": "boolean"
+        },
+        "document_id": {
+          "description": "The document id.",
+          "type": "string"
+        },
+        "etag": {
+          "description": "The new document etag (metadata is part of the revision identity).",
+          "type": "string"
+        },
+        "tags": {
+          "description": "The stored tag list (sorted).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "changed",
+        "document_id",
+        "etag",
+        "tags"
       ],
       "type": "object"
     },
@@ -13761,6 +14015,10 @@
       "request": "TraverseQuery",
       "response": "TraverseResult"
     },
+    "document.batch_set_tags": {
+      "request": "BatchSetDocTags",
+      "response": "BatchSetDocTagsResult"
+    },
     "document.cancel_ingest_job": {
       "request": "DocumentCancelJob",
       "response": "DocumentJobView"
@@ -13832,6 +14090,14 @@
     "document.search": {
       "request": "SearchDocument",
       "response": "Page_for_SearchHit"
+    },
+    "document.set_attrs": {
+      "request": "SetDocAttrs",
+      "response": "SetDocAttrsResult"
+    },
+    "document.set_tags": {
+      "request": "SetDocTags",
+      "response": "SetDocTagsResult"
     },
     "document.unwatch": {
       "request": "DocumentUnwatch",

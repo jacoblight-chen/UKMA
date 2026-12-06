@@ -118,6 +118,14 @@
     "wire.SearchDocument": {
       "description": "`document.search` (DAPI-06).",
       "properties": {
+        "attrs": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Content-metadata filter (ADR-108, S09): a document matches only when it carries **all** of these `key = value` pairs. Empty = no filter.",
+          "type": "object"
+        },
         "block_kinds": {
           "description": "Restrict to these block kinds.",
           "items": {
@@ -154,6 +162,14 @@
         "query": {
           "description": "Query string.",
           "type": "string"
+        },
+        "tags": {
+          "default": [],
+          "description": "Content-metadata filter (ADR-108, S09): a document matches only when it carries **all** of these tags. Empty = no filter (existing callers are unaffected).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "tenant_id": {
           "description": "Scope the search runs in.",

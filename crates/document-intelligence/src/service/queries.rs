@@ -28,6 +28,8 @@ impl DocumentService {
             completeness: index.completeness.as_str().to_string(),
             etag: index.etag.clone(),
             media: index.media.clone(),
+            tags: index.tags.iter().cloned().collect(),
+            attrs: index.attrs.clone(),
         })
     }
 

@@ -14,12 +14,12 @@ pub(crate) fn register_document(
     jobs: &JobIndex,
 ) -> Result<(), String> {
     use document_intelligence::domain::{
-        CancelJob, DescribeMedia, DocumentIngest, DocumentRevisionDiff, DocumentUnwatch,
-        DocumentUnwatchReceipt, DocumentWatch, DocumentWatchList, DocumentWatchListResult,
-        DocumentWatchView, ExtractRelations, ExtractRequirements, GenerateArchitectureDoc,
-        GetDocument, GetJob, GetSourceSpan, InvalidateDocumentRevision, ListDocSources,
-        ListRequirements, ParsePreview, ReindexDocument, RemoveDocSource, ReviewRequirement,
-        SearchDocument, VerifyConsistency,
+        BatchSetDocTags, CancelJob, DescribeMedia, DocumentIngest, DocumentRevisionDiff,
+        DocumentUnwatch, DocumentUnwatchReceipt, DocumentWatch, DocumentWatchList,
+        DocumentWatchListResult, DocumentWatchView, ExtractRelations, ExtractRequirements,
+        GenerateArchitectureDoc, GetDocument, GetJob, GetSourceSpan, InvalidateDocumentRevision,
+        ListDocSources, ListRequirements, ParsePreview, ReindexDocument, RemoveDocSource,
+        ReviewRequirement, SearchDocument, SetDocAttrs, SetDocTags, VerifyConsistency,
     };
 
     {
@@ -221,6 +221,29 @@ pub(crate) fn register_document(
         service,
         document_reindex,
         ReindexDocument
+    );
+    // S12-S09 (G-209): content metadata (ADR-108) — tags (single + batch)
+    // and attributes. All writes are `document:index`-gated.
+    bind!(
+        gateway,
+        "document.set_tags",
+        service,
+        set_document_tags,
+        SetDocTags
+    );
+    bind!(
+        gateway,
+        "document.batch_set_tags",
+        service,
+        batch_set_document_tags,
+        BatchSetDocTags
+    );
+    bind!(
+        gateway,
+        "document.set_attrs",
+        service,
+        set_document_attrs,
+        SetDocAttrs
     );
     Ok(())
 }

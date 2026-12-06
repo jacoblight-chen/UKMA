@@ -11,7 +11,7 @@
 //! - a document with unparsed regions is never reported as `complete`;
 //! - cross-tenant/project reads and relation extraction are refused explicitly.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -62,6 +62,7 @@ mod consistency;
 mod ingest;
 mod inmemory_artifacts;
 mod media;
+mod metadata;
 mod queries;
 mod reindex;
 mod relations;
@@ -126,6 +127,16 @@ pub(crate) struct DocIndex {
     artifact: Vec<u8>,
     /// Set when the blocks were derived from media (ADR-073).
     media: Option<MediaProvenance>,
+    /// Content metadata tags (ADR-108, S09): sorted, <= 32, no `ukma.*`.
+    tags: BTreeSet<String>,
+    /// Content metadata attributes (ADR-108, S09): no `ukma.*` keys, values
+    /// <= 4 KiB.
+    attrs: BTreeMap<String, String>,
+    /// Metadata revision counter: a set that changes nothing still rewrites
+    /// the same value, but one that changes the metadata advances the
+    /// document's revision identity (etag), so a snapshot taken afterwards
+    /// points at a distinct revision.
+    metadata_revision: u64,
 }
 
 impl DocIndex {

@@ -277,7 +277,7 @@ slices:
     title: "Content metadata: set_tags / batch / attrs + the search filter"
     ws: WS-D
     priority: P2
-    status: ready
+    status: done
     gate: G-209
     estimate_pd: 6
     deps: [S12-S00]

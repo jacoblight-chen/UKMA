@@ -146,6 +146,13 @@ macro_rules! wire_table {
         ("document.unwatch", "response", di::domain::DocumentUnwatchReceipt),
         ("document.watch_list", "request", di::domain::DocumentWatchList),
         ("document.watch_list", "response", di::domain::DocumentWatchListResult),
+        // S12-S09 (G-209, ADR-108): content metadata.
+        ("document.set_tags", "request", di::domain::SetDocTags),
+        ("document.set_tags", "response", di::domain::SetDocTagsResult),
+        ("document.batch_set_tags", "request", di::domain::BatchSetDocTags),
+        ("document.batch_set_tags", "response", di::domain::BatchSetDocTagsResult),
+        ("document.set_attrs", "request", di::domain::SetDocAttrs),
+        ("document.set_attrs", "response", di::domain::SetDocAttrsResult),
         ("memory.begin_reconsolidation", "request", mem::domain::BeginReconsolidation),
         ("memory.begin_reconsolidation", "response", mem::domain::ReconsolidationWindow),
         ("memory.close_agent_scope", "request", mem::domain::CloseAgentScope),

@@ -1,0 +1,18 @@
+{
+  "api_version": "1",
+  "operation": "ukma.document.set_attrs.v1",
+  "context": {
+    "request_id": "req-set-attrs-2",
+    "trace_id": "trace-set-attrs-2",
+    "scope": {
+      "tenant_id": "tenant-meta",
+      "project_id": "proj-meta"
+    },
+    "principal_id": "principal-meta",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "document_id": "doc-meta-1"
+  }
+}

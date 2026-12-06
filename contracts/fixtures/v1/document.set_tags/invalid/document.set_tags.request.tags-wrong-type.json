@@ -1,0 +1,19 @@
+{
+  "api_version": "1",
+  "operation": "ukma.document.set_tags.v1",
+  "context": {
+    "request_id": "req-set-tags-3",
+    "trace_id": "trace-set-tags-3",
+    "scope": {
+      "tenant_id": "tenant-meta",
+      "project_id": "proj-meta"
+    },
+    "principal_id": "principal-meta",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "document_id": "doc-meta-1",
+    "tags": "release"
+  }
+}

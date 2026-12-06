@@ -11,9 +11,10 @@ use ukma_contracts::generated::{OperationSpec, OPERATIONS};
 
 use crate::rest;
 
-/// Registered domain operations (code 35 + document 22 + memory 46 + trace 13
-/// + pro 29 + live 10 + namespace 3 + peers 4 + gateway 12).
-pub const DOMAIN_OPERATION_COUNT: usize = 180;
+/// Registered domain operations (code 35 + document 25 (S09: the three
+/// content-metadata operations, ADR-108) + memory 46 + traceability 13
+/// + pro 29 + live 10 + namespace 3 + peers 4 + gateway 18).
+pub const DOMAIN_OPERATION_COUNT: usize = 183;
 /// Registered system operations (`capabilities`, `get_operation`, `get_job`,
 /// `cancel_job`, `metrics`, `storage_status`, `list_jobs`, `run_job`, the four
 /// `namespace_*` readers, the eight identity operations, the eight `snapshot_*`

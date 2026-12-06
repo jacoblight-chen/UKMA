@@ -39,6 +39,9 @@ var OPERATIONS = []OperationSpec{
 	{ID: "code.invalidate_revision", URI: "ukma.code.invalidate_revision.v1", MCP: "ukma_code_invalidate_revision_v1", Scopes: []string{"code:index_admin"}, Idempotency: "required"},,
 	{ID: "document.ingest", URI: "ukma.document.ingest.v1", MCP: "ukma_document_ingest_v1", Scopes: []string{"document:index"}, Idempotency: "required"},,
 	{ID: "document.reindex", URI: "ukma.document.reindex.v1", MCP: "ukma_document_reindex_v1", Scopes: []string{"document:index"}, Idempotency: "required"},,
+	{ID: "document.set_tags", URI: "ukma.document.set_tags.v1", MCP: "ukma_document_set_tags_v1", Scopes: []string{"document:index"}, Idempotency: "required"},,
+	{ID: "document.batch_set_tags", URI: "ukma.document.batch_set_tags.v1", MCP: "ukma_document_batch_set_tags_v1", Scopes: []string{"document:index"}, Idempotency: "required"},,
+	{ID: "document.set_attrs", URI: "ukma.document.set_attrs.v1", MCP: "ukma_document_set_attrs_v1", Scopes: []string{"document:index"}, Idempotency: "required"},,
 	{ID: "document.get_ingest_job", URI: "ukma.document.get_ingest_job.v1", MCP: "ukma_document_get_ingest_job_v1", Scopes: []string{"document:read"}, Idempotency: "not_required"},,
 	{ID: "document.cancel_ingest_job", URI: "ukma.document.cancel_ingest_job.v1", MCP: "ukma_document_cancel_ingest_job_v1", Scopes: []string{"document:index"}, Idempotency: "required"},,
 	{ID: "document.get_document", URI: "ukma.document.get_document.v1", MCP: "ukma_document_get_document_v1", Scopes: []string{"document:read"}, Idempotency: "not_required"},,
@@ -283,6 +286,12 @@ type DocumentIngestRequest struct{ Payload json.RawMessage }
 type DocumentIngestResponse struct{ Payload json.RawMessage }
 type DocumentReindexRequest struct{ Payload json.RawMessage }
 type DocumentReindexResponse struct{ Payload json.RawMessage }
+type DocumentSetTagsRequest struct{ Payload json.RawMessage }
+type DocumentSetTagsResponse struct{ Payload json.RawMessage }
+type DocumentBatchSetTagsRequest struct{ Payload json.RawMessage }
+type DocumentBatchSetTagsResponse struct{ Payload json.RawMessage }
+type DocumentSetAttrsRequest struct{ Payload json.RawMessage }
+type DocumentSetAttrsResponse struct{ Payload json.RawMessage }
 type DocumentGetIngestJobRequest struct{ Payload json.RawMessage }
 type DocumentGetIngestJobResponse struct{ Payload json.RawMessage }
 type DocumentCancelIngestJobRequest struct{ Payload json.RawMessage }

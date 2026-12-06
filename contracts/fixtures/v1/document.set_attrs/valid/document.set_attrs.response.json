@@ -1,0 +1,15 @@
+{
+  "api_version": "1",
+  "request_id": "req-set-attrs-1",
+  "trace_id": "trace-set-attrs-1",
+  "status": "ok",
+  "data": {
+    "document_id": "doc-meta-1",
+    "attr_count": 2,
+    "etag": "\"etag-doc-meta-1-4-m1\"",
+    "changed": true
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

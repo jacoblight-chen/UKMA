@@ -18,6 +18,9 @@ export type OperationId =
   | 'code.invalidate_revision' |
   | 'document.ingest' |
   | 'document.reindex' |
+  | 'document.set_tags' |
+  | 'document.batch_set_tags' |
+  | 'document.set_attrs' |
   | 'document.get_ingest_job' |
   | 'document.cancel_ingest_job' |
   | 'document.get_document' |
@@ -239,6 +242,9 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'code.invalidate_revision', uri: 'ukma.code.invalidate_revision.v1', mcp: 'ukma_code_invalidate_revision_v1', scopes: ['code:index_admin'], idempotency: 'required' },
   { id: 'document.ingest', uri: 'ukma.document.ingest.v1', mcp: 'ukma_document_ingest_v1', scopes: ['document:index'], idempotency: 'required' },
   { id: 'document.reindex', uri: 'ukma.document.reindex.v1', mcp: 'ukma_document_reindex_v1', scopes: ['document:index'], idempotency: 'required' },
+  { id: 'document.set_tags', uri: 'ukma.document.set_tags.v1', mcp: 'ukma_document_set_tags_v1', scopes: ['document:index'], idempotency: 'required' },
+  { id: 'document.batch_set_tags', uri: 'ukma.document.batch_set_tags.v1', mcp: 'ukma_document_batch_set_tags_v1', scopes: ['document:index'], idempotency: 'required' },
+  { id: 'document.set_attrs', uri: 'ukma.document.set_attrs.v1', mcp: 'ukma_document_set_attrs_v1', scopes: ['document:index'], idempotency: 'required' },
   { id: 'document.get_ingest_job', uri: 'ukma.document.get_ingest_job.v1', mcp: 'ukma_document_get_ingest_job_v1', scopes: ['document:read'], idempotency: 'not_required' },
   { id: 'document.cancel_ingest_job', uri: 'ukma.document.cancel_ingest_job.v1', mcp: 'ukma_document_cancel_ingest_job_v1', scopes: ['document:index'], idempotency: 'required' },
   { id: 'document.get_document', uri: 'ukma.document.get_document.v1', mcp: 'ukma_document_get_document_v1', scopes: ['document:read'], idempotency: 'not_required' },

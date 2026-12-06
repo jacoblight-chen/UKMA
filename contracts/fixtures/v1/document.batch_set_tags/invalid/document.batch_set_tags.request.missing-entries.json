@@ -1,0 +1,16 @@
+{
+  "api_version": "1",
+  "operation": "ukma.document.batch_set_tags.v1",
+  "context": {
+    "request_id": "req-batch-tags-2",
+    "trace_id": "trace-batch-tags-2",
+    "scope": {
+      "tenant_id": "tenant-meta",
+      "project_id": "proj-meta"
+    },
+    "principal_id": "principal-meta",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {}
+}

@@ -407,6 +407,93 @@
       ]
     },
     {
+      "name": "ukma_document_set_tags_v1",
+      "description": "document.set_tags (api v1)",
+      "operation_id": "document.set_tags",
+      "operation_uri": "ukma.document.set_tags.v1",
+      "input_schema": "contracts/mcp/tools/ukma_document_set_tags_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/document.set_tags.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/document.set_tags.response.schema.json",
+      "required_scopes": [
+        "document:index"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "INVALID_ARGUMENT",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND",
+        "RESOURCE_LIMIT",
+        "CROSS_SCOPE_DENIED"
+      ]
+    },
+    {
+      "name": "ukma_document_batch_set_tags_v1",
+      "description": "document.batch_set_tags (api v1)",
+      "operation_id": "document.batch_set_tags",
+      "operation_uri": "ukma.document.batch_set_tags.v1",
+      "input_schema": "contracts/mcp/tools/ukma_document_batch_set_tags_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/document.batch_set_tags.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/document.batch_set_tags.response.schema.json",
+      "required_scopes": [
+        "document:index"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "INVALID_ARGUMENT",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND",
+        "RESOURCE_LIMIT",
+        "CROSS_SCOPE_DENIED"
+      ]
+    },
+    {
+      "name": "ukma_document_set_attrs_v1",
+      "description": "document.set_attrs (api v1)",
+      "operation_id": "document.set_attrs",
+      "operation_uri": "ukma.document.set_attrs.v1",
+      "input_schema": "contracts/mcp/tools/ukma_document_set_attrs_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/document.set_attrs.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/document.set_attrs.response.schema.json",
+      "required_scopes": [
+        "document:index"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "INVALID_ARGUMENT",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND",
+        "RESOURCE_LIMIT",
+        "CROSS_SCOPE_DENIED"
+      ]
+    },
+    {
       "name": "ukma_document_get_ingest_job_v1",
       "description": "document.get_ingest_job (api v1)",
       "operation_id": "document.get_ingest_job",

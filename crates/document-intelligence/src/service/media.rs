@@ -145,6 +145,9 @@ impl DocumentService {
                 generation: format!("gen-derived-{sequence}"),
                 artifact: text.as_bytes().to_vec(),
                 media: Some(provenance),
+                tags: BTreeSet::new(),
+                attrs: BTreeMap::new(),
+                metadata_revision: 0,
             },
         );
         Ok(parsed.document.document_id)

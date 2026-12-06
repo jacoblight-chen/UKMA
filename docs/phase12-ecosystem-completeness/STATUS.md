@@ -31,6 +31,16 @@ ledger); contract-check 15,736 / 0 failed (the 2 reindex ops' registry + MCP
 tool surface counted; pre-existing 15,600 unchanged). Reindex surface
 delivered (ADR-107): document.reindex (synchronous, 3 modes) + system.reindex
 (job-tracked cancellable pass); deterministic with the LLM unwired
+2026-12-06 15:43: S12-S09 done — 214 ops / 37 scopes / 53 errors / 64
+events; workspace exit 0 with 0 failed suites (the per-suite totals are not
+individually attributable in the line-wrapped captured output; named in the
+ledger); contract-check 15,952 / 0 failed (delta +216 vs S08: the 3 ops'
+registry + MCP tool + wire + per-op schema + fixture surface). Content
+metadata delivered (ADR-108): set_tags / batch_set_tags / set_attrs
+(replace semantics, `document:index`-gated + own-scope), the additive
+search filter, the no-op etag rule, the contained batch, the caps as
+RESOURCE_LIMIT, `ukma.*` as INVALID_SCHEMA; metadata survives a reindex;
+deterministic with the LLM unwired
 
 ## Slice status
 
@@ -45,7 +55,7 @@ delivered (ADR-107): document.reindex (synchronous, 3 modes) + system.reindex
 | S12-S06 | Snapshot: diff / diff-paths / ignore (P1) | WS-B | done | G-206 | 6 | 2026-12-06 12:02: 3 ops (diff / diff_paths / ignore_rules get\|set\|clear) + pagination; three-way delta (added/changed/removed/tombstoned) over the content-addressed revision graph + deletion ledger; anchored-glob ignore (set = full replacement, clear = empty) increments ignore_rules_version on the next commit; 5+5 = 10 tests |
 | S12-S07 | Snapshot: restore (P1) | WS-B | done | G-207 | 10 | 2026-12-06 12:02: restore op (ADR-106); three-way delta + apply; rollback arm (partial failure -> full rollback -> retry succeeds); idempotent replay; restored_from marker (the restore commits, parent = pre-restore HEAD); revives a URI tombstoned during B but present in A; SNAPSHOT_RESTORE_INCOMPLETE fail-closed; 6 tests |
 | S12-S08 | reindex (document + system scope) (P1) | WS-C | done | G-208 | 6 | 2026-12-06 15:07: 2 ops implemented (document.reindex synchronous 3-mode; system.reindex job-tracked cancellable pass with per-doc containment, checkpoint, per-URI reporting); source-404 fail-closed leaves the index untouched; determinism arm holds (LLM unwired, byte-identical); 15/0 G-208 suite + 15/0 the crate test binary |
-| S12-S09 | Content metadata: set_tags / batch / attrs + the search filter (P2) | WS-D | ready | G-209 | 6 | ADR-108 accepted; +3 `document.*` ops; caps: 32 tags/URI, batch 1–50, attr value ≤ 4 KiB |
+| S12-S09 | Content metadata: set_tags / batch / attrs + the search filter (P2) | WS-D | done | G-209 | 6 | 2026-12-06 15:43: 3 ops implemented (set_tags / batch_set_tags / set_attrs, replace semantics, `document:index`-gated + own-scope); the additive search filter (all tags AND all key=value; empty = no-op); a re-set of the same set is an honest no-op (changed = false, etag unchanged) and the minted etag of a changed write is the document's etag from then on; a batch's per-URI failure is contained and renamed; schema-level failures reject the whole batch; caps (32 tags / 4 KiB / 50 URIs) are RESOURCE_LIMIT; `ukma.*` is INVALID_SCHEMA; metadata survives a reindex (its etag re-mints the metadata revision); 9/0 G-209 suite; contract-check 15,952/0 |
 | S12-S10 | FS completion: copy / mkdir / attrs (P2) | WS-E | ready | G-210 | 8 | ADR-109 accepted; +4 `namespace.*` ops; WebDAV surface route extension (MKCOL/PROPFIND) |
 | S12-S11 | Skill completion: find / validate / audit (P2) | WS-F | ready | G-211 | 6 | ADR-110 accepted; +3 `memory.skill_*` ops; validate is deterministic (no LLM) |
 | S12-S12 | rule_search (P2) | WS-G | ready | G-212 | 4 | ADR-111 accepted; +1 `memory.rule_search` op; usable without an LLM |

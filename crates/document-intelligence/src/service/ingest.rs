@@ -229,6 +229,9 @@ impl DocumentService {
             generation: generation.clone(),
             artifact: bytes,
             media: None,
+            tags: BTreeSet::new(),
+            attrs: BTreeMap::new(),
+            metadata_revision: 0,
         };
         // requirement extraction runs as part of the pipeline (EXTRACTING)
         index.requirements = self.extract_candidates(&index, EXTRACTOR_PROFILE)?;
