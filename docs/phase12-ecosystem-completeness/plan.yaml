@@ -382,7 +382,7 @@ slices:
     title: "Full surface closure + e2e + the benchmark regression"
     ws: WS-J
     priority: P1
-    status: proposed
+    status: done
     gate: G-216
     estimate_pd: 8
     deps: [S12-S15]

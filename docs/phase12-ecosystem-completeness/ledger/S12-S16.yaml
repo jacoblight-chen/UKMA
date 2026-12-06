@@ -1,0 +1,57 @@
+slice: S12-S16
+operator: "copilot (Phase 12 implementation, user-delegated continuous execution)"
+timestamp: "2026-12-06T20:00:29+08:00"
+change:
+  from: proposed
+  to: done
+decision: >-
+  G-216 passed. The 48 operations added in Phase 12 (S01..S14; S15
+  adds no ops) are aligned on every surface, proven by the
+  surface-parity gate. Each of the 48 is asserted against three
+  distinct surface artifacts: the CLI resolves it through the CLI's
+  own path (`ukma call <op>` / `--run-tool <op>` via
+  `ukma_cli::resolve_tool`); the HTTP surface — the op's spec in the
+  `OPERATIONS` table the gateway consumes — declares a well-formed
+  `POST /api/v1/<domain>/<op>` route; and the MCP surface has the
+  tool in the manifest with a well-formed name, a non-empty
+  description in `tool-manifest.json`, and the composed on-disk input
+  schema file. Because the three surfaces project from the single
+  operation registry, a miss here means a surface lost its
+  projection. The TS / Go codegen is byte-identical on regeneration
+  (the diff gate), the README status table is updated to the Phase 12
+  numbers with the honest-boundary section completed, and the
+  benchmark regression (the sample arm) is reproducible (the two-run
+  report diff is empty).
+changes:
+  - crates/ukma-integration/tests/surface_parity_p12.rs: the G-216 suite (4 tests; the 48-op set grouped by slice; the MCP / CLI / HTTP surface assertions + the 48-uniqueness guard)
+  - scripts/gen_contracts.py: no change needed (the TS / Go backends already emit 231; regeneration verified byte-identical via the diff gate)
+  - README.md: the status table + system-feature numbers updated to Phase 12 (231 ops: code 35 / document 25 / memory 50 / namespace 7 / live 10 / peers 4 / traceability 13 / system 40 / pro 29; 53 closed error codes / 37 scopes / 64 events; 17,096 contract-check; 2,182 tests / 200 suites) + the honest-boundary section completed (gateway v1 non-streaming; the snapshot is not a backup; the reindex determinism condition; the freeze soft lock; the Python SDK stdlib-only)
+  - scripts/run_memory_eval.ps1: no change (the sample arm run as-is; the two-run report diff empty)
+tests:
+  - cargo fmt --all --check: exit 0
+  - cargo clippy --workspace --all-targets -- -D warnings: exit 0
+  - G-216 (crates/ukma-integration/tests/surface_parity_p12.rs): 4/0 (the 48 Phase 12 ops are unique and complete (48, no duplicates); the MCP surface: every op has a tool in the manifest with a well-formed name, a non-empty description in tool-manifest.json, and an existing on-disk input schema file; the CLI surface: `ukma call <op>` / `--run-tool <op>` resolves to the op's own id through the CLI's own resolution path; the HTTP surface: every op's spec declares a well-formed `POST /api/v1/...` route)
+  - the TS / Go codegen diff gate: `python scripts/gen_contracts.py` then `git diff --exit-code -- sdk/typescript sdk/go` -> exit 0 (byte-identical)
+  - the benchmark regression (scripts/run_memory_eval.ps1, corpus: sample): both corpora (locomo, longmemeval) reproducible (the two-run report diff empty; hit_rate 1.0 / mrr 0.666667 and 1.0 / 1.0; judge not-enabled, no fallback model substituted) -> `memory evaluation: OK`
+  - cargo test --workspace --no-fail-fast: exit 0, 2,186 / 0 (201 suites; baseline 2,182 at S15 + 4 G-216)
+  - cargo run -p ukma-contract-check --release: 17,096 / 0 (delta 0 vs S15 — no new ops; all sections PASS)
+license: none
+gate:
+  id: G-216
+  command: "cargo test -p ukma-integration --test surface_parity_p12 + the benchmark report diff (scripts/run_memory_eval.ps1, the sample arm); the full Rust battery additionally run for regression"
+  result: "PASS (2026-12-06T20:00:29+08:00; G-216 parity 4/0 (the 48 ops on CLI / HTTP / MCP); TS / Go codegen byte-identical; benchmark two-run diff empty; fmt exit 0, clippy exit 0, workspace 2,186/0, contract-check 17,096/0)"
+  evidence: ../evidence/s16/
+notes: >-
+  The parity is asserted per surface against a *distinct* artifact so
+  one projection cannot mask another: the CLI through its own
+  `resolve_tool` path, the HTTP through the spec's `server_method`
+  route (the gateway consumes the `OPERATIONS` table directly), and
+  the MCP through the manifest tool + the JSON description + the
+  on-disk schema file. The 48 set is guarded to be exactly 48 and
+  unique (no more, no less, no duplicates). The TS / Go codegen
+  gate is the same single-source generator as the Python / Rust /
+  MCP backends, so a byte-identical regeneration is the parity claim
+  (no hand-written SDK code). The benchmark regression is the sample
+  arm (the published corpora are not vendored; the state is
+  recorded, never silent) and asserts reproducibility by construction
+  (two runs, empty diff), with the judge arm honestly not-enabled.

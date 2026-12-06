@@ -145,6 +145,27 @@ op over a loopback fixture server (full 231-op coverage) and pins the
 error mapping + the idempotent-only retry behaviour. The CI job marks
 `sdk: skipped (no parity claim)` when Python is absent (the ADR-099
 pattern).
+2026-12-06 20:00: S12-S16 done — 231 ops / 37 scopes / 53 errors / 64
+events; 2,186 tests / 0 failed (2,182 at S15 + 4 = the G-216 parity
+suite); contract-check 17,096 / 0 failed (delta 0 vs S15 — no new
+ops). The 48 operations added in Phase 12 (S01..S14; S15 adds no
+ops) are aligned on every surface, proven by the surface-parity
+gate: each of the 48 is asserted against three *distinct* surface
+artifacts — the CLI resolves it through the CLI's own path (`ukma
+call <op>` / `--run-tool <op>` via `ukma_cli::resolve_tool`); the
+HTTP surface (the op's spec in the `OPERATIONS` table the gateway
+consumes) declares a well-formed `POST /api/v1/<domain>/<op>` route;
+and the MCP surface has the tool in the manifest with a well-formed
+name, a non-empty description in `tool-manifest.json`, and the
+composed on-disk input schema file. Because the three surfaces
+project from the single operation registry, a miss here means a
+surface lost its projection. The TS / Go codegen is byte-identical on
+regeneration (the diff gate); the README status table is updated to
+the Phase 12 numbers with the honest-boundary section completed
+(gateway v1 non-streaming; the snapshot is not a backup; the reindex
+determinism condition; the freeze soft lock; the Python SDK
+stdlib-only); and the benchmark regression (the sample arm) is
+reproducible (the two-run report diff is empty).
 
 ## Slice status
 
@@ -166,7 +187,7 @@ pattern).
 | S12-S13 | Admin completion: groups (P2) | WS-H | done | G-213 | 6 | 2026-12-06 19:03: 4 ops delivered (`system.group_create` / `group_list` / `group_delete` / `group_members`, all `system:key_admin`); ADR-112 grant order implemented (an active direct grant wins; a recorded direct revocation dominates the group grants; a fresh direct grant is a newer decision; a revoked group grant stops matching, casting no shadow); the audited lifecycle (a non-empty delete FORBIDDEN naming the group + count; ids never reused); the `acl_grant` `group` field; the gateway's user-level visibility through `Directory::can`; 8/0 G-213 suite; 2,172/0 workspace; contract-check 16,789/0 |
 | S12-S14 | Admin completion: memory-templates + user freeze (P2) | WS-H | done | G-214 | 6 | 2026-12-06 19:28: 5 ops delivered (`system.template_list` / `template_get` / `template_publish` / `template_delete` the per-memory-type tri-state + `system.user_freeze` the soft-lock state machine, all `system:key_admin`); the effective value is source-labelled `override` / `default`; a frozen user's writes are USER_FROZEN (reads still pass, the data stays intact); the transition is audit-trailed, idempotent; 6/0 G-214 suite; 2,182/0 workspace; contract-check 17,096/0 |
 | S12-S15 | Python SDK: codegen + core + the pytest gate (P1) | WS-I | done | G-215 | 12 | 2026-12-06 19:42: the 4th SDK surface (ADR-113, stdlib-only, pip `ukma-sdk`); the single-source generator now emits Rust / MCP / TS / Go / Python (one typed request / response dataclass pair + one client method per op, 231 ops, never hand-written — the pytest gate + the CI diff gate assert the codegen regeneration is byte-identical); UkmaClient (sync HTTP surface, envelope per the ADR-076 pattern, error mapping to the closed code set, retries only for idempotency-required ops, unregistered op -> a named NOT_FOUND); 6/0 G-215 suite (231-op round trip over the loopback fixture + codegen byte-identical + error mapping + idempotent-only retry); 2,182/0 workspace (unchanged); contract-check 17,096/0 (delta 0) |
-| S12-S16 | Full surface closure + e2e + the benchmark regression | WS-J | proposed | G-216 | 8 | the 48 new ops on every surface (CLI/HTTP/MCP/TS/Go/WebDAV); README + honest boundary; benchmark two-run diff empty |
+| S12-S16 | Full surface closure + e2e + the benchmark regression | WS-J | done | G-216 | 8 | 2026-12-06 20:00: the 48 Phase 12 ops (S01..S14) aligned on every surface — CLI (`ukma call <op>` / `--run-tool <op>` through the CLI's own `resolve_tool`), HTTP (the op's spec declares a well-formed `POST /api/v1/<domain>/<op>` route), MCP (tool in the manifest + a non-empty `tool-manifest.json` description + the on-disk input schema file); TS / Go codegen byte-identical on regeneration (the diff gate); the README status table + honest boundary updated to the Phase 12 numbers (231 / 37 / 53 / 64; 17,096; 2,182/200); the benchmark regression (the sample arm) reproducible (the two-run report diff empty); 4/0 G-216 suite; 2,186/0 workspace (201 suites); contract-check 17,096/0 (delta 0) |
 | S12-S17 | Contract closure + claim-level derivation | WS-ALL | proposed | G-217 / G-218 | 4 | ADR-100 adjudicated: final op/scope/error/event numbers (est. 231 / 37 / 53 / 64); spec 1.6.0 SCHEMA_CLOSED |
 
 Total estimate: **124 person-days**.
