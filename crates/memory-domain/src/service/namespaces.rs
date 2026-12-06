@@ -1,24 +1,43 @@
-//! Writable `ukma://` namespace (Phase 10, ADR-080).
+//! Writable `ukma://` namespace (Phase 10, ADR-080; FS completion, Phase 12
+//! ADR-109).
 //!
 //! `namespace.write` / `namespace.move` / `namespace.remove` implement the three
-//! namespace operations. All are own-tenant only, etag-CAS protected,
+//! namespace operations; `namespace.copy` / `namespace.mkdir` /
+//! `namespace.set_attrs` / `namespace.get_attrs` complete the file-system
+//! surface (ADR-109). All write ops are own-tenant only, etag-CAS protected,
 //! idempotent, and — when a [`VectorPort`](storage_ports::VectorPort) is
 //! attached — synchronise vector state with content state: re-embed on write,
-//! update-uri on move, delete on remove. A vector sync failure fails the
-//! operation and rolls back the state mutation (ADR-080 §1-§3, INV-12).
+//! update-uri on move, delete on remove, two-phase copy (vector first, rolled
+//! back on failure). A directory node is structural (no vector state). A
+//! vector sync failure fails the operation and rolls back the state mutation
+//! (ADR-080 §1-§3, ADR-109, INV-12).
 //!
 //! Split out of `service/mod.rs`. A child module may read its parent's private
 //! names, so nothing here is more public than it was before.
 
 use super::*;
 use crate::domain::{
-    NamespaceMove, NamespaceMoveReceipt, NamespaceRef, NamespaceRemove, NamespaceWrite,
+    NamespaceCopy, NamespaceCopyReceipt, NamespaceGetAttrs, NamespaceGetAttrsResult,
+    NamespaceMkdir, NamespaceMkdirReceipt, NamespaceMove, NamespaceMoveReceipt, NamespaceRef,
+    NamespaceRemove, NamespaceSetAttrs, NamespaceSetAttrsResult, NamespaceWrite,
     NamespaceWriteReceipt,
 };
 
 /// Writable domain segments (ADR-080 §1). `code` is read-only and never appears
 /// here — it is refused with `NAMESPACE_PATH_RO`.
 const WRITABLE_DOMAINS: &[&str] = &["memory", "session", "skill", "rule", "document", "live"];
+
+/// A copy-plan node (source path, copied ref, content, owner, attrs).
+type CopyNode = (
+    String,
+    NamespaceRef,
+    String,
+    Option<String>,
+    std::collections::BTreeMap<String, String>,
+);
+
+/// The pre-existing target node's state (content, revision, domain, entity id).
+type PreExisting = Option<(String, String, String, String)>;
 
 /// A composite map key: owning scope + canonical path. A foreign tenant builds a
 /// different key and therefore never sees another tenant's resources
@@ -150,6 +169,66 @@ fn derived_vector(content_ref: &str, dim: usize) -> Vec<f32> {
     out
 }
 
+/// The reserved `content_ref` marker for a directory node (`namespace.mkdir`,
+/// ADR-109; the WebDAV surface's MKCOL marker, ADR-083).
+pub const COLLECTION_MARKER: &str = "collection";
+
+/// The reserved metadata prefix (ADR-109, mirroring ADR-108): owned by the
+/// deployment.
+pub const RESERVED_PREFIX: &str = "ukma.";
+
+/// The maximum attribute value size in bytes (ADR-109, mirroring ADR-108):
+/// 4 KiB.
+pub const MAX_ATTR_VALUE_BYTES: usize = 4 * 1024;
+
+/// A resource's etag (Phase 12, ADR-109): it covers the content revision
+/// **and** the attributes revision — a metadata change (and only a metadata
+/// change) moves the revision identity, mirroring ADR-108.
+fn resource_etag(path: &str, revision: &str, attrs_revision: u64) -> String {
+    format!(
+        "etag:{}",
+        request_fingerprint(
+            "namespace.etag",
+            &format!("{path}|{revision}|{attrs_revision}")
+        )
+    )
+}
+
+/// The resources of the subtree rooted at `path` (the resource at `path`,
+/// when present, plus every resource below it), in path order (the map is
+/// keyed by path — Phase 12, ADR-109).
+fn subtree_resources<'a>(
+    state: &'a super::ServiceState,
+    path: &'a str,
+) -> Vec<&'a super::NamespaceResource> {
+    let prefix = format!("{path}/");
+    state
+        .namespaces
+        .values()
+        .filter(|resource| resource.path == path || resource.path.starts_with(&prefix))
+        .collect()
+}
+
+/// The `NamespaceRef` of the copy of the source resource at `resource_path`
+/// under the target root (ADR-109): the source root maps to the target
+/// root; a child keeps the target's domain segment and appends its suffix to
+/// the target's entity.
+fn copied_ref(
+    source: &crate::domain::NamespaceRef,
+    resource_path: &str,
+    target: &crate::domain::NamespaceRef,
+) -> crate::domain::NamespaceRef {
+    if resource_path == source.path {
+        return target.clone();
+    }
+    let suffix = &resource_path[source.path.len()..];
+    crate::domain::NamespaceRef {
+        path: format!("{}{suffix}", target.path),
+        domain: target.domain.clone(),
+        entity_id: format!("{}{suffix}", target.entity_id),
+    }
+}
+
 impl MemoryService {
     /// `namespace.write` — write (or update) a writable `ukma://` resource.
     pub fn namespace_write(
@@ -237,13 +316,13 @@ impl MemoryService {
                 &format!("{}|{}|{}", request.resource.path, request.content_ref, now)
             )
         );
-        let etag = format!(
-            "etag:{}",
-            request_fingerprint(
-                "namespace.etag",
-                &format!("{}|{}", request.resource.path, revision)
-            )
-        );
+        // A content write keeps the resource's attributes (and their revision;
+        // ADR-109), and the etag covers both revisions.
+        let (attrs, attrs_revision) = match state.namespaces.get(&key) {
+            Some(resource) => (resource.attrs.clone(), resource.attrs_revision),
+            None => (std::collections::BTreeMap::new(), 0),
+        };
+        let etag = resource_etag(&request.resource.path, &revision, attrs_revision);
         // Vector synchronisation (re-embed): a failure fails the operation and
         // rolls back — no state commit, no event (ADR-080 INV-12).
         if let Some(port) = &self.vector {
@@ -284,6 +363,8 @@ impl MemoryService {
                 tenant_id: scope.tenant_id,
                 project_id: scope.project_id,
                 owner_agent_id,
+                attrs,
+                attrs_revision,
             },
         );
         if let Some(key) = &ctx.idempotency_key {
@@ -385,6 +466,8 @@ impl MemoryService {
         let source_content = source.content_ref.clone();
         // S11-S09 (ADR-097): a move preserves the resource's owner.
         let source_owner = source.owner_agent_id.clone();
+        // A move preserves the resource's attributes (ADR-109).
+        let (source_attrs, source_attrs_revision) = (source.attrs.clone(), source.attrs_revision);
         let now = self.now();
         let revision = format!(
             "ns:{}",
@@ -393,13 +476,7 @@ impl MemoryService {
                 &format!("{}|{}|{}", request.source.path, request.target.path, now)
             )
         );
-        let etag = format!(
-            "etag:{}",
-            request_fingerprint(
-                "namespace.move.etag",
-                &format!("{}|{}", request.target.path, revision)
-            )
-        );
+        let etag = resource_etag(&request.target.path, &revision, source_attrs_revision);
         // Vector synchronisation (update-uri): delete the source vector, upsert
         // the target vector (same content, new uri). A partial failure rolls
         // back the vector side (ADR-080 INV-12).
@@ -448,6 +525,8 @@ impl MemoryService {
                 tenant_id: scope.tenant_id,
                 project_id: scope.project_id,
                 owner_agent_id: source_owner,
+                attrs: source_attrs,
+                attrs_revision: source_attrs_revision,
             },
         );
         if let Some(key) = &ctx.idempotency_key {
@@ -578,6 +657,631 @@ impl MemoryService {
         Ok(outcome.receipt)
     }
 
+    /// `namespace.copy` (Phase 12, ADR-109): deep-copy the subtree under
+    /// `source` to `target` — content + index + revision. The target gains a
+    /// fresh revision root (every node's revision is re-minted, so the two
+    /// trees are independent); a re-copy overwrites the target. Vector state
+    /// is synchronised through the `VectorPort` (INV-12, the two-phase
+    /// pattern of ADR-080): the vector side is written **first** and a sync
+    /// failure rolls the vector side back — the state is untouched (no
+    /// drift, no partial copy).
+    pub fn namespace_copy(
+        &self,
+        ctx: &RequestContext,
+        request: &NamespaceCopy,
+    ) -> Result<NamespaceCopyReceipt> {
+        self.authorizer.require_scope(ctx, SCOPE_NAMESPACE_WRITE)?;
+        validate_ref(&request.source)?;
+        validate_ref(&request.target)?;
+        if request.source.path == request.target.path {
+            return Err(MemoryError::InvalidArgument {
+                field: "target".to_string(),
+                reason: "target must differ from source".to_string(),
+            });
+        }
+        let source_prefix = format!("{}/", request.source.path);
+        if request.target.path.starts_with(&source_prefix) {
+            return Err(MemoryError::InvalidArgument {
+                field: "target".to_string(),
+                reason: "target must not be inside the source subtree".to_string(),
+            });
+        }
+        let target_prefix = format!("{}/", request.target.path);
+        if request.source.path.starts_with(&target_prefix) {
+            return Err(MemoryError::InvalidArgument {
+                field: "source".to_string(),
+                reason: "source must not be inside the target subtree".to_string(),
+            });
+        }
+        let scope_ref = &ctx.scope;
+        let fingerprint = request_fingerprint(
+            "namespace.copy",
+            &format!("{:?}|{:?}", request.source, request.target),
+        );
+        let mut state = self.lock();
+        // Idempotent replay: the subtree is already in place; recompute the
+        // receipt from the committed target (the copy is a fixed point).
+        if let Some(key) = &ctx.idempotency_key {
+            if let Some(previous) = state.idempotency.get(key) {
+                if previous.fingerprint != fingerprint {
+                    return Err(MemoryError::IdempotencyConflict { key: key.clone() });
+                }
+                let target_root = state.namespaces.get(&ns_key(ctx, &request.target.path));
+                let copied = subtree_resources(&state, &request.target.path).len() as u32;
+                return Ok(NamespaceCopyReceipt {
+                    source: request.source.clone(),
+                    target: request.target.clone(),
+                    target_etag: target_root.as_ref().map(|resource| resource.etag.clone()),
+                    target_revision: target_root
+                        .as_ref()
+                        .map(|resource| resource.revision.clone()),
+                    copied,
+                    idempotent_replay: true,
+                });
+            }
+        }
+        let scope = ItemScope::from_context(ctx);
+        // The read phase (the subtree's references die at the block's end,
+        // so the state is free to commit): the subtree, the tenant check,
+        // the root's ACL, the CAS and the plan (owned data).
+        let (plan, root_etag): (Vec<CopyNode>, String) = {
+            // An empty subtree is a named absence.
+            let source_items = subtree_resources(&state, &request.source.path);
+            if source_items.is_empty() {
+                return Err(MemoryError::NotFound {
+                    resource: request.source.path.clone(),
+                });
+            }
+            // Every node must be in this tenant (a foreign node is named;
+            // the op never partially copies).
+            for resource in &source_items {
+                if resource.tenant_id != scope.tenant_id || resource.project_id != scope.project_id
+                {
+                    return Err(MemoryError::CrossScopeDenied {
+                        requested: format!("{}/{}", scope.tenant_id, scope.project_id),
+                        actual: format!("{}/{}", resource.tenant_id, resource.project_id),
+                    });
+                }
+            }
+            // S11-S09 (ADR-097): a copy reads the source tree and writes
+            // the target — a non-owner needs a `read_write` grant on the
+            // root.
+            let root = source_items
+                .iter()
+                .find(|resource| resource.path == request.source.path);
+            if let Some(root) = root {
+                if !peer_access_allowed(
+                    &state,
+                    ctx,
+                    &request.source.path,
+                    &root.owner_agent_id,
+                    true,
+                ) {
+                    return Err(MemoryError::Forbidden {
+                        required_scope: format!(
+                            "peers:write on {} (owned by {})",
+                            request.source.path,
+                            root.owner_agent_id.as_deref().unwrap_or("the tenant")
+                        ),
+                    });
+                }
+            }
+            // CAS against the source root's etag (an absent root has none).
+            let root_etag = root
+                .map(|resource| resource.etag.clone())
+                .unwrap_or_default();
+            if let Some(expected) = &request.expected_etag {
+                if *expected != root_etag {
+                    return Err(MemoryError::EtagMismatch {
+                        expected: expected.clone(),
+                        actual: root_etag.clone(),
+                    });
+                }
+            }
+            // Plan the copy (owned data, so the state is free to commit):
+            // (source path, the copied ref, content, owner, attrs).
+            let plan = source_items
+                .iter()
+                .map(|resource| {
+                    (
+                        resource.path.clone(),
+                        copied_ref(&request.source, &resource.path, &request.target),
+                        resource.content_ref.clone(),
+                        resource.owner_agent_id.clone(),
+                        resource.attrs.clone(),
+                    )
+                })
+                .collect();
+            (plan, root_etag)
+        };
+        let now = self.now();
+        // Snapshot the pre-existing target state (for the vector rollback).
+        let pre_existing: Vec<(String, PreExisting)> = plan
+            .iter()
+            .map(|(_, ref_, _, _, _)| {
+                let existing = state.namespaces.get(&ns_key(ctx, &ref_.path));
+                (
+                    ref_.path.clone(),
+                    existing.map(|resource| {
+                        (
+                            resource.content_ref.clone(),
+                            resource.revision.clone(),
+                            resource.domain.clone(),
+                            resource.entity_id.clone(),
+                        )
+                    }),
+                )
+            })
+            .collect();
+        // Vector synchronisation (the two-phase pattern, ADR-080 INV-12):
+        // write every target vector (a fresh revision root) **before** the
+        // state commit; a failure rolls the vector side back.
+        if let Some(port) = &self.vector {
+            let dim = ensure_profile(port.as_ref(), scope_ref, &self.namespace_profile)?;
+            let mut items: Vec<storage_ports::VectorItem> = Vec::with_capacity(plan.len());
+            for (source_path, ref_, content, _, _) in &plan {
+                let revision = format!(
+                    "ns:{}",
+                    request_fingerprint(
+                        "namespace.copy.revision",
+                        &format!("{source_path}|{}|{now}", ref_.path)
+                    )
+                );
+                items.push(storage_ports::VectorItem {
+                    id: ref_.path.clone(),
+                    revision: revision.clone(),
+                    vector: derived_vector(content, dim),
+                    metadata: ns_metadata(ref_, &revision),
+                });
+            }
+            if let Err(error) = port.upsert(scope_ref, &self.namespace_profile, &items) {
+                // Roll the vector side back: re-store the pre-existing
+                // targets, remove the newly written ones (ADR-080 INV-12).
+                for (target_path, existing) in &pre_existing {
+                    match existing {
+                        Some((content, revision, domain, entity_id)) => {
+                            let item = storage_ports::VectorItem {
+                                id: target_path.clone(),
+                                revision: revision.clone(),
+                                vector: derived_vector(content, dim),
+                                metadata: ns_metadata(
+                                    &crate::domain::NamespaceRef {
+                                        path: target_path.clone(),
+                                        domain: domain.clone(),
+                                        entity_id: entity_id.clone(),
+                                    },
+                                    revision,
+                                ),
+                            };
+                            let _ = port.upsert(scope_ref, &self.namespace_profile, &[item]);
+                        }
+                        None => {
+                            let _ = port.delete(scope_ref, &self.namespace_profile, target_path);
+                        }
+                    }
+                }
+                return Err(MemoryError::SourceUnavailable {
+                    reference: format!(
+                        "vector copy sync failed for {} → {}: {error}",
+                        request.source.path, request.target.path
+                    ),
+                });
+            }
+        }
+        // Commit state: mint the target nodes (fresh revision roots; a
+        // re-copy overwrites the target). The two trees are independent
+        // from here on (a fresh revision on every copied node).
+        let mut copied = 0u32;
+        for (source_path, ref_, content, owner, attrs) in &plan {
+            let revision = format!(
+                "ns:{}",
+                request_fingerprint(
+                    "namespace.copy.revision",
+                    &format!("{source_path}|{}|{now}", ref_.path)
+                )
+            );
+            state.namespaces.insert(
+                ns_key(ctx, &ref_.path),
+                super::NamespaceResource {
+                    path: ref_.path.clone(),
+                    domain: ref_.domain.clone(),
+                    entity_id: ref_.entity_id.clone(),
+                    content_ref: content.clone(),
+                    etag: resource_etag(&ref_.path, &revision, 0),
+                    revision,
+                    tenant_id: scope.tenant_id.clone(),
+                    project_id: scope.project_id.clone(),
+                    owner_agent_id: owner.clone(),
+                    attrs: attrs.clone(),
+                    attrs_revision: 0,
+                },
+            );
+            copied += 1;
+        }
+        if let Some(key) = &ctx.idempotency_key {
+            state.idempotency.insert(
+                key.clone(),
+                IdempotentOutcome {
+                    fingerprint,
+                    resource_id: request.target.path.clone(),
+                    etag: root_etag.clone(),
+                },
+            );
+        }
+        self.record_event(
+            "namespace.copied",
+            &request.target.path,
+            now as u64,
+            ctx.idempotency_key.clone(),
+            serde_json::json!({
+                "operation_id": request_fingerprint(
+                    "namespace.copied",
+                    &format!("{}|{}", request.target.path, now)
+                ),
+                "source_path": request.source.path,
+                "target_path": request.target.path,
+                "copied_node_count": copied,
+            }),
+        );
+        let target_root = state.namespaces.get(&ns_key(ctx, &request.target.path));
+        Ok(NamespaceCopyReceipt {
+            source: request.source.clone(),
+            target: request.target.clone(),
+            target_etag: target_root.as_ref().map(|resource| resource.etag.clone()),
+            target_revision: target_root
+                .as_ref()
+                .map(|resource| resource.revision.clone()),
+            copied,
+            idempotent_replay: false,
+        })
+    }
+
+    /// `namespace.mkdir` (Phase 12, ADR-109): create an explicit directory
+    /// node (an empty directory is stat-able). A directory is structural
+    /// (not content): it carries the reserved `collection` marker and has
+    /// **no** vector state (a refinement of ADR-080's MKCOL-via-write —
+    /// the WebDAV surface's MKCOL now dispatches this op). A re-create of
+    /// an existing collection is a no-op (idempotent, no event); an existing
+    /// non-collection node is a named state conflict.
+    pub fn namespace_mkdir(
+        &self,
+        ctx: &RequestContext,
+        request: &NamespaceMkdir,
+    ) -> Result<NamespaceMkdirReceipt> {
+        self.authorizer.require_scope(ctx, SCOPE_NAMESPACE_WRITE)?;
+        validate_ref(&request.resource)?;
+        let fingerprint =
+            request_fingerprint("namespace.mkdir", &format!("{:?}", request.resource));
+        let mut state = self.lock();
+        // Idempotent replay of an earlier mkdir (the node is in place).
+        if let Some(key) = &ctx.idempotency_key {
+            if let Some(previous) = state.idempotency.get(key) {
+                if previous.fingerprint != fingerprint {
+                    return Err(MemoryError::IdempotencyConflict { key: key.clone() });
+                }
+                let stored = state
+                    .namespaces
+                    .get(&ns_key(ctx, &request.resource.path))
+                    .ok_or_else(|| MemoryError::NotFound {
+                        resource: request.resource.path.clone(),
+                    })?;
+                return Ok(NamespaceMkdirReceipt {
+                    resource: request.resource.clone(),
+                    etag: stored.etag.clone(),
+                    revision: stored.revision.clone(),
+                    idempotent_replay: true,
+                });
+            }
+        }
+        let scope = ItemScope::from_context(ctx);
+        let key = ns_key(ctx, &request.resource.path);
+        if let Some(existing) = state.namespaces.get(&key) {
+            // A foreign node is a named refusal (existence is never leaked
+            // past the envelope's own mapping).
+            if existing.tenant_id != scope.tenant_id || existing.project_id != scope.project_id {
+                return Err(MemoryError::CrossScopeDenied {
+                    requested: format!("{}/{}", scope.tenant_id, scope.project_id),
+                    actual: format!("{}/{}", existing.tenant_id, existing.project_id),
+                });
+            }
+            // CAS against the existing node (a stale precondition is a
+            // conflict even on the no-op path).
+            if let Some(expected) = &request.expected_etag {
+                if expected != &existing.etag {
+                    return Err(MemoryError::EtagMismatch {
+                        expected: expected.clone(),
+                        actual: existing.etag.clone(),
+                    });
+                }
+            }
+            if existing.content_ref == COLLECTION_MARKER {
+                // A re-create of a collection is a no-op (idempotent; no
+                // event — the node is unchanged).
+                return Ok(NamespaceMkdirReceipt {
+                    resource: request.resource.clone(),
+                    etag: existing.etag.clone(),
+                    revision: existing.revision.clone(),
+                    idempotent_replay: true,
+                });
+            }
+            // A non-collection node cannot become a directory (a named
+            // refusal naming the state, ADR-109).
+            return Err(MemoryError::StateConflict {
+                resource: request.resource.path.clone(),
+                state: "a file resource".to_string(),
+                operation: "mkdir".to_string(),
+            });
+        }
+        // An absent node has no etag (a present precondition is a conflict).
+        if let Some(expected) = &request.expected_etag {
+            if !expected.is_empty() {
+                return Err(MemoryError::EtagMismatch {
+                    expected: expected.clone(),
+                    actual: String::new(),
+                });
+            }
+        }
+        // No vector sync: a directory is structural, not content (ADR-109).
+        let now = self.now();
+        let revision = format!(
+            "ns:{}",
+            request_fingerprint(
+                "namespace.mkdir.revision",
+                &format!("{}|{}", request.resource.path, now)
+            )
+        );
+        let etag = resource_etag(&request.resource.path, &revision, 0);
+        state.namespaces.insert(
+            key,
+            super::NamespaceResource {
+                path: request.resource.path.clone(),
+                domain: request.resource.domain.clone(),
+                entity_id: request.resource.entity_id.clone(),
+                content_ref: COLLECTION_MARKER.to_string(),
+                etag: etag.clone(),
+                revision: revision.clone(),
+                tenant_id: scope.tenant_id,
+                project_id: scope.project_id,
+                owner_agent_id: ctx.scope.agent_id.clone(),
+                attrs: std::collections::BTreeMap::new(),
+                attrs_revision: 0,
+            },
+        );
+        if let Some(key) = &ctx.idempotency_key {
+            state.idempotency.insert(
+                key.clone(),
+                IdempotentOutcome {
+                    fingerprint,
+                    resource_id: request.resource.path.clone(),
+                    etag: etag.clone(),
+                },
+            );
+        }
+        self.record_event(
+            "namespace.dir.created",
+            &request.resource.path,
+            now as u64,
+            ctx.idempotency_key.clone(),
+            serde_json::json!({
+                "operation_id": request_fingerprint(
+                    "namespace.dir.created",
+                    &format!("{}|{}", request.resource.path, now)
+                ),
+                "path": request.resource.path,
+            }),
+        );
+        Ok(NamespaceMkdirReceipt {
+            resource: request.resource.clone(),
+            etag,
+            revision,
+            idempotent_replay: false,
+        })
+    }
+
+    /// `namespace.set_attrs` (Phase 12, ADR-109; the ADR-108 design):
+    /// replace a resource's string→string attributes (an empty map clears
+    /// them; a write of the same set is a no-op). A changed set advances
+    /// the resource's attributes revision and re-mints its etag (the minted
+    /// etag is the resource's etag from then on — a later no-op and
+    /// `namespace.get_attrs` agree on the revision identity). The `ukma.*`
+    /// prefix is reserved for the deployment (a schema violation); a value
+    /// above 4 KiB is a named `RESOURCE_LIMIT`.
+    pub fn namespace_set_attrs(
+        &self,
+        ctx: &RequestContext,
+        request: &NamespaceSetAttrs,
+    ) -> Result<NamespaceSetAttrsResult> {
+        self.authorizer.require_scope(ctx, SCOPE_NAMESPACE_WRITE)?;
+        validate_ref(&request.resource)?;
+        Self::validate_namespace_attrs(&request.attrs)?;
+        let fingerprint = request_fingerprint(
+            "namespace.set_attrs",
+            &format!("{:?}|{:?}", request.resource, request.attrs),
+        );
+        let mut state = self.lock();
+        // Idempotent replay: the stored attribute set is the outcome.
+        if let Some(key) = &ctx.idempotency_key {
+            if let Some(previous) = state.idempotency.get(key) {
+                if previous.fingerprint != fingerprint {
+                    return Err(MemoryError::IdempotencyConflict { key: key.clone() });
+                }
+                let stored = state
+                    .namespaces
+                    .get(&ns_key(ctx, &request.resource.path))
+                    .ok_or_else(|| MemoryError::NotFound {
+                        resource: request.resource.path.clone(),
+                    })?;
+                return Ok(NamespaceSetAttrsResult {
+                    resource: request.resource.clone(),
+                    attr_count: stored.attrs.len() as u32,
+                    etag: stored.etag.clone(),
+                    changed: false,
+                });
+            }
+        }
+        let scope = ItemScope::from_context(ctx);
+        let key = ns_key(ctx, &request.resource.path);
+        // The read checks (scope, ACL, CAS) run before the mutable borrow.
+        {
+            let resource = state
+                .namespaces
+                .get(&key)
+                .ok_or_else(|| MemoryError::NotFound {
+                    resource: request.resource.path.clone(),
+                })?;
+            if resource.tenant_id != scope.tenant_id || resource.project_id != scope.project_id {
+                return Err(MemoryError::CrossScopeDenied {
+                    requested: format!("{}/{}", scope.tenant_id, scope.project_id),
+                    actual: format!("{}/{}", resource.tenant_id, resource.project_id),
+                });
+            }
+            // S11-S09 (ADR-097): a non-owner needs a `read_write` peer grant.
+            if !peer_access_allowed(
+                &state,
+                ctx,
+                &request.resource.path,
+                &resource.owner_agent_id,
+                true,
+            ) {
+                return Err(MemoryError::Forbidden {
+                    required_scope: format!(
+                        "peers:write on {} (owned by {})",
+                        request.resource.path,
+                        resource.owner_agent_id.as_deref().unwrap_or("the tenant")
+                    ),
+                });
+            }
+            if let Some(expected) = &request.expected_etag {
+                if expected != &resource.etag {
+                    return Err(MemoryError::EtagMismatch {
+                        expected: expected.clone(),
+                        actual: resource.etag.clone(),
+                    });
+                }
+            }
+        }
+        let resource = state
+            .namespaces
+            .get_mut(&key)
+            .expect("checked present above");
+        let changed = resource.attrs != request.attrs;
+        let etag = if changed {
+            resource.attrs_revision += 1;
+            resource.attrs = request.attrs.clone();
+            let now = self.now();
+            let etag = resource_etag(
+                &request.resource.path,
+                &resource.revision,
+                resource.attrs_revision,
+            );
+            resource.etag = etag.clone();
+            self.record_event(
+                "namespace.attrs.updated",
+                &request.resource.path,
+                now as u64,
+                ctx.idempotency_key.clone(),
+                serde_json::json!({
+                    "operation_id": request_fingerprint(
+                        "namespace.attrs.updated",
+                        &format!("{}|{}", request.resource.path, now)
+                    ),
+                    "path": request.resource.path,
+                    "attr_count": request.attrs.len(),
+                }),
+            );
+            etag
+        } else {
+            resource.etag.clone()
+        };
+        if let Some(key) = &ctx.idempotency_key {
+            state.idempotency.insert(
+                key.clone(),
+                IdempotentOutcome {
+                    fingerprint,
+                    resource_id: request.resource.path.clone(),
+                    etag: etag.clone(),
+                },
+            );
+        }
+        Ok(NamespaceSetAttrsResult {
+            resource: request.resource.clone(),
+            attr_count: request.attrs.len() as u32,
+            etag,
+            changed,
+        })
+    }
+
+    /// The non-empty key rule, the reserved `ukma.*` prefix and the 4 KiB
+    /// value cap (ADR-109, mirroring ADR-108).
+    fn validate_namespace_attrs(attrs: &std::collections::BTreeMap<String, String>) -> Result<()> {
+        for (key, value) in attrs {
+            if key.is_empty() {
+                return Err(MemoryError::InvalidArgument {
+                    field: "attrs".to_string(),
+                    reason: "an empty key".to_string(),
+                });
+            }
+            if key.starts_with(RESERVED_PREFIX) {
+                return Err(MemoryError::ReservedPrefix { key: key.clone() });
+            }
+            if value.len() > MAX_ATTR_VALUE_BYTES {
+                return Err(MemoryError::ResourceLimit {
+                    detail: format!(
+                        "attribute `{key}` is {} bytes, the limit is {MAX_ATTR_VALUE_BYTES}",
+                        value.len()
+                    ),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// `namespace.get_attrs` (Phase 12, ADR-109): read a resource's
+    /// attributes (a read projection, `memory:read`-gated). A missing
+    /// resource, a foreign tenant's resource and an ACL refusal are all
+    /// `NOT_FOUND` — existence is never leaked (matching the WebDAV read
+    /// projection, ADR-083).
+    pub fn namespace_get_attrs(
+        &self,
+        ctx: &RequestContext,
+        request: &NamespaceGetAttrs,
+    ) -> Result<NamespaceGetAttrsResult> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        let scope = ItemScope::from_context(ctx);
+        let state = self.lock();
+        let resource = state
+            .namespaces
+            .get(&ns_key(ctx, &request.resource.path))
+            .ok_or_else(|| MemoryError::NotFound {
+                resource: request.resource.path.clone(),
+            })?;
+        // A foreign tenant's resource: named absence (never leaked).
+        if resource.tenant_id != scope.tenant_id || resource.project_id != scope.project_id {
+            return Err(MemoryError::NotFound {
+                resource: request.resource.path.clone(),
+            });
+        }
+        // S11-S09 (ADR-097) ACL: a non-owner needs an active read grant; a
+        // refusal is a named absence (existence is never leaked).
+        if !peer_access_allowed(
+            &state,
+            ctx,
+            &request.resource.path,
+            &resource.owner_agent_id,
+            false,
+        ) {
+            return Err(MemoryError::NotFound {
+                resource: request.resource.path.clone(),
+            });
+        }
+        Ok(NamespaceGetAttrsResult {
+            resource: request.resource.clone(),
+            attrs: resource.attrs.clone(),
+            attr_count: resource.attrs.len() as u32,
+            etag: resource.etag.clone(),
+        })
+    }
+
     /// Read the namespace resource at `path` for `ctx` (a read projection, for
     /// the WebDAV surface — ADR-083). Returns `None` when the resource is not
     /// in this tenant's namespace: the map is keyed by tenant, so a foreign
@@ -603,6 +1307,8 @@ impl MemoryService {
             content_ref: resource.content_ref.clone(),
             etag: resource.etag.clone(),
             revision: resource.revision.clone(),
+            attrs: resource.attrs.clone(),
+            is_collection: resource.content_ref == COLLECTION_MARKER,
         })
     }
 }

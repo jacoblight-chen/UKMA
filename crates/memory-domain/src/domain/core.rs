@@ -715,6 +715,56 @@ pub struct NamespaceRemove {
     pub expected_etag: Option<String>,
 }
 
+/// `namespace.copy` request (Phase 12, ADR-109): deep-copy the subtree under
+/// `source` to `target` (content + index + revision; the target gains a fresh
+/// revision root; a re-copy overwrites the target).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamespaceCopy {
+    /// The subtree root to copy (every resource whose path is `source.path`
+    /// or below it).
+    pub source: NamespaceRef,
+    /// The target address (the subtree root's new location).
+    pub target: NamespaceRef,
+    /// CAS precondition: must match the source root's etag when present (a
+    /// source that is not itself a resource has no etag).
+    pub expected_etag: Option<String>,
+}
+
+/// `namespace.mkdir` request (Phase 12, ADR-109): create an explicit
+/// directory node (an empty directory is stat-able / ls-able).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamespaceMkdir {
+    /// The directory node to create.
+    pub resource: NamespaceRef,
+    /// CAS precondition: must match the existing resource's etag when the
+    /// path already holds a resource.
+    pub expected_etag: Option<String>,
+}
+
+/// `namespace.set_attrs` request (Phase 12, ADR-109; the ADR-108 design):
+/// replace a resource's string→string attributes (an empty map clears them;
+/// values are at most 4 KiB; the `ukma.*` prefix is reserved).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamespaceSetAttrs {
+    /// The resource to attribute.
+    pub resource: NamespaceRef,
+    /// The full attribute map (replace semantics).
+    pub attrs: std::collections::BTreeMap<String, String>,
+    /// CAS precondition: must match the resource's etag when present.
+    pub expected_etag: Option<String>,
+}
+
+/// `namespace.get_attrs` request (Phase 12, ADR-109).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamespaceGetAttrs {
+    /// The resource to read.
+    pub resource: NamespaceRef,
+}
+
 // ---------------------------------------------------------------------------
 // Phase 10: live context domain (ADR-081)
 // ---------------------------------------------------------------------------

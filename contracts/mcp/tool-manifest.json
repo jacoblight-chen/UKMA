@@ -4899,6 +4899,128 @@
       ]
     },
     {
+      "name": "ukma_namespace_copy_v1",
+      "description": "namespace.copy (api v1)",
+      "operation_id": "namespace.copy",
+      "operation_uri": "ukma.namespace.copy.v1",
+      "input_schema": "contracts/mcp/tools/ukma_namespace_copy_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/namespace.copy.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/namespace.copy.response.schema.json",
+      "required_scopes": [
+        "namespace:write"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "INVALID_ARGUMENT",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND",
+        "CROSS_SCOPE_DENIED",
+        "ETAG_MISMATCH",
+        "NAMESPACE_PATH_RO",
+        "IDEMPOTENCY_CONFLICT",
+        "SOURCE_UNAVAILABLE"
+      ]
+    },
+    {
+      "name": "ukma_namespace_mkdir_v1",
+      "description": "namespace.mkdir (api v1)",
+      "operation_id": "namespace.mkdir",
+      "operation_uri": "ukma.namespace.mkdir.v1",
+      "input_schema": "contracts/mcp/tools/ukma_namespace_mkdir_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/namespace.mkdir.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/namespace.mkdir.response.schema.json",
+      "required_scopes": [
+        "namespace:write"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "INVALID_ARGUMENT",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND",
+        "CROSS_SCOPE_DENIED",
+        "NAMESPACE_PATH_RO",
+        "LINK_STATE_CONFLICT",
+        "IDEMPOTENCY_CONFLICT",
+        "ETAG_MISMATCH"
+      ]
+    },
+    {
+      "name": "ukma_namespace_set_attrs_v1",
+      "description": "namespace.set_attrs (api v1)",
+      "operation_id": "namespace.set_attrs",
+      "operation_uri": "ukma.namespace.set_attrs.v1",
+      "input_schema": "contracts/mcp/tools/ukma_namespace_set_attrs_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/namespace.set_attrs.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/namespace.set_attrs.response.schema.json",
+      "required_scopes": [
+        "namespace:write"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "INVALID_ARGUMENT",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND",
+        "RESOURCE_LIMIT",
+        "CROSS_SCOPE_DENIED",
+        "NAMESPACE_PATH_RO",
+        "ETAG_MISMATCH",
+        "IDEMPOTENCY_CONFLICT"
+      ]
+    },
+    {
+      "name": "ukma_namespace_get_attrs_v1",
+      "description": "namespace.get_attrs (api v1)",
+      "operation_id": "namespace.get_attrs",
+      "operation_uri": "ukma.namespace.get_attrs.v1",
+      "input_schema": "contracts/mcp/tools/ukma_namespace_get_attrs_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/namespace.get_attrs.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/namespace.get_attrs.response.schema.json",
+      "required_scopes": [
+        "memory:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND"
+      ]
+    },
+    {
       "name": "ukma_live_register_v1",
       "description": "live.register (api v1)",
       "operation_id": "live.register",

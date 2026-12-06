@@ -1,0 +1,23 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "copied": 0,
+    "idempotent_replay": true,
+    "source": {
+      "domain": "x",
+      "entity_id": "x",
+      "path": "x"
+    },
+    "target": {
+      "domain": "x",
+      "entity_id": "x",
+      "path": "x"
+    }
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

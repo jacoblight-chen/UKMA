@@ -206,6 +206,10 @@ var OPERATIONS = []OperationSpec{
 	{ID: "namespace.write", URI: "ukma.namespace.write.v1", MCP: "ukma_namespace_write_v1", Scopes: []string{"namespace:write"}, Idempotency: "required"},,
 	{ID: "namespace.move", URI: "ukma.namespace.move.v1", MCP: "ukma_namespace_move_v1", Scopes: []string{"namespace:write"}, Idempotency: "required"},,
 	{ID: "namespace.remove", URI: "ukma.namespace.remove.v1", MCP: "ukma_namespace_remove_v1", Scopes: []string{"namespace:write"}, Idempotency: "required"},,
+	{ID: "namespace.copy", URI: "ukma.namespace.copy.v1", MCP: "ukma_namespace_copy_v1", Scopes: []string{"namespace:write"}, Idempotency: "required"},,
+	{ID: "namespace.mkdir", URI: "ukma.namespace.mkdir.v1", MCP: "ukma_namespace_mkdir_v1", Scopes: []string{"namespace:write"}, Idempotency: "required"},,
+	{ID: "namespace.set_attrs", URI: "ukma.namespace.set_attrs.v1", MCP: "ukma_namespace_set_attrs_v1", Scopes: []string{"namespace:write"}, Idempotency: "required"},,
+	{ID: "namespace.get_attrs", URI: "ukma.namespace.get_attrs.v1", MCP: "ukma_namespace_get_attrs_v1", Scopes: []string{"memory:read"}, Idempotency: "not_required"},,
 	{ID: "live.register", URI: "ukma.live.register.v1", MCP: "ukma_live_register_v1", Scopes: []string{"live:invoke"}, Idempotency: "required"},,
 	{ID: "live.unregister", URI: "ukma.live.unregister.v1", MCP: "ukma_live_unregister_v1", Scopes: []string{"live:invoke"}, Idempotency: "required"},,
 	{ID: "live.list", URI: "ukma.live.list.v1", MCP: "ukma_live_list_v1", Scopes: []string{"live:read"}, Idempotency: "not_required"},,
@@ -620,6 +624,14 @@ type NamespaceMoveRequest struct{ Payload json.RawMessage }
 type NamespaceMoveResponse struct{ Payload json.RawMessage }
 type NamespaceRemoveRequest struct{ Payload json.RawMessage }
 type NamespaceRemoveResponse struct{ Payload json.RawMessage }
+type NamespaceCopyRequest struct{ Payload json.RawMessage }
+type NamespaceCopyResponse struct{ Payload json.RawMessage }
+type NamespaceMkdirRequest struct{ Payload json.RawMessage }
+type NamespaceMkdirResponse struct{ Payload json.RawMessage }
+type NamespaceSetAttrsRequest struct{ Payload json.RawMessage }
+type NamespaceSetAttrsResponse struct{ Payload json.RawMessage }
+type NamespaceGetAttrsRequest struct{ Payload json.RawMessage }
+type NamespaceGetAttrsResponse struct{ Payload json.RawMessage }
 type LiveRegisterRequest struct{ Payload json.RawMessage }
 type LiveRegisterResponse struct{ Payload json.RawMessage }
 type LiveUnregisterRequest struct{ Payload json.RawMessage }

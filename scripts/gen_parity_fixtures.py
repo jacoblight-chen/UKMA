@@ -29,6 +29,11 @@ OPS = {
     "code.pr_context": ("PrContextQuery", "PrContextReport"),
     "document.list_doc_sources": ("ListDocSources", "Page_for_DocSourceSummary"),
     "document.generate_architecture_doc": ("GenerateArchitectureDoc", "ArchitectureDoc"),
+    # S12-S10 (G-210, ADR-109): FS completion.
+    "namespace.copy": ("NamespaceCopy", "NamespaceCopyReceipt"),
+    "namespace.mkdir": ("NamespaceMkdir", "NamespaceMkdirReceipt"),
+    "namespace.set_attrs": ("NamespaceSetAttrs", "NamespaceSetAttrsResult"),
+    "namespace.get_attrs": ("NamespaceGetAttrs", "NamespaceGetAttrsResult"),
 }
 
 DEFS = {}

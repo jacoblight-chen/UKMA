@@ -29,8 +29,11 @@ OPS = {
     # S12-S09 (G-209, ADR-108): content metadata.
     "document.set_tags": ("SetDocTags", "SetDocTagsResult"),
     "document.batch_set_tags": ("BatchSetDocTags", "BatchSetDocTagsResult"),
-    "document.set_attrs": ("SetDocAttrs", "SetDocAttrsResult"),
-}
+    "document.set_attrs": ("SetDocAttrs", "SetDocAttrsResult"),    # S12-S10 (G-210, ADR-109): FS completion.
+    "namespace.copy": ("NamespaceCopy", "NamespaceCopyReceipt"),
+    "namespace.mkdir": ("NamespaceMkdir", "NamespaceMkdirReceipt"),
+    "namespace.set_attrs": ("NamespaceSetAttrs", "NamespaceSetAttrsResult"),
+    "namespace.get_attrs": ("NamespaceGetAttrs", "NamespaceGetAttrsResult"),}
 
 def request_schema(op: str, input_def: str) -> dict:
     return {

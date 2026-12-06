@@ -7585,6 +7585,201 @@
       ],
       "type": "object"
     },
+    "NamespaceCopy": {
+      "description": "`namespace.copy` request (Phase 12, ADR-109): deep-copy the subtree under `source` to `target` (content + index + revision; the target gains a fresh revision root; a re-copy overwrites the target).",
+      "properties": {
+        "expected_etag": {
+          "description": "CAS precondition: must match the source root's etag when present (a source that is not itself a resource has no etag).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/NamespaceRef"
+            }
+          ],
+          "description": "The subtree root to copy (every resource whose path is `source.path` or below it)."
+        },
+        "target": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/NamespaceRef"
+            }
+          ],
+          "description": "The target address (the subtree root's new location)."
+        }
+      },
+      "required": [
+        "source",
+        "target"
+      ],
+      "type": "object"
+    },
+    "NamespaceCopyReceipt": {
+      "description": "`namespace.copy` response (Phase 12, ADR-109).",
+      "properties": {
+        "copied": {
+          "description": "The number of resources copied (the subtree node count).",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "idempotent_replay": {
+          "description": "Whether this is an idempotent replay of an earlier copy.",
+          "type": "boolean"
+        },
+        "source": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/NamespaceRef"
+            }
+          ],
+          "description": "The subtree root copied."
+        },
+        "target": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/NamespaceRef"
+            }
+          ],
+          "description": "The subtree root's new location."
+        },
+        "target_etag": {
+          "description": "The target root's etag (`None` when the source path was not itself a resource, so the target root does not exist).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "target_revision": {
+          "description": "The target root's revision (see `target_etag`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "copied",
+        "idempotent_replay",
+        "source",
+        "target"
+      ],
+      "type": "object"
+    },
+    "NamespaceGetAttrs": {
+      "description": "`namespace.get_attrs` request (Phase 12, ADR-109).",
+      "properties": {
+        "resource": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/NamespaceRef"
+            }
+          ],
+          "description": "The resource to read."
+        }
+      },
+      "required": [
+        "resource"
+      ],
+      "type": "object"
+    },
+    "NamespaceGetAttrsResult": {
+      "description": "`namespace.get_attrs` response (Phase 12, ADR-109).",
+      "properties": {
+        "attr_count": {
+          "description": "The stored attribute count.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "attrs": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The stored attributes.",
+          "type": "object"
+        },
+        "etag": {
+          "description": "The resource's etag.",
+          "type": "string"
+        },
+        "resource": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/NamespaceRef"
+            }
+          ],
+          "description": "The resource read."
+        }
+      },
+      "required": [
+        "attr_count",
+        "attrs",
+        "etag",
+        "resource"
+      ],
+      "type": "object"
+    },
+    "NamespaceMkdir": {
+      "description": "`namespace.mkdir` request (Phase 12, ADR-109): create an explicit directory node (an empty directory is stat-able / ls-able).",
+      "properties": {
+        "expected_etag": {
+          "description": "CAS precondition: must match the existing resource's etag when the path already holds a resource.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resource": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/NamespaceRef"
+            }
+          ],
+          "description": "The directory node to create."
+        }
+      },
+      "required": [
+        "resource"
+      ],
+      "type": "object"
+    },
+    "NamespaceMkdirReceipt": {
+      "description": "`namespace.mkdir` response (Phase 12, ADR-109).",
+      "properties": {
+        "etag": {
+          "description": "The node's etag (the existing node's etag on a no-op re-create).",
+          "type": "string"
+        },
+        "idempotent_replay": {
+          "description": "Whether the node already existed (a no-op re-create).",
+          "type": "boolean"
+        },
+        "resource": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/NamespaceRef"
+            }
+          ],
+          "description": "The directory node."
+        },
+        "revision": {
+          "description": "The node's revision.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "etag",
+        "idempotent_replay",
+        "resource",
+        "revision"
+      ],
+      "type": "object"
+    },
     "NamespaceMove": {
       "description": "`namespace.move` request (ADR-080).",
       "properties": {
@@ -7697,6 +7892,72 @@
         }
       },
       "required": [
+        "resource"
+      ],
+      "type": "object"
+    },
+    "NamespaceSetAttrs": {
+      "description": "`namespace.set_attrs` request (Phase 12, ADR-109; the ADR-108 design): replace a resource's string→string attributes (an empty map clears them; values are at most 4 KiB; the `ukma.*` prefix is reserved).",
+      "properties": {
+        "attrs": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The full attribute map (replace semantics).",
+          "type": "object"
+        },
+        "expected_etag": {
+          "description": "CAS precondition: must match the resource's etag when present.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resource": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/NamespaceRef"
+            }
+          ],
+          "description": "The resource to attribute."
+        }
+      },
+      "required": [
+        "attrs",
+        "resource"
+      ],
+      "type": "object"
+    },
+    "NamespaceSetAttrsResult": {
+      "description": "`namespace.set_attrs` response (Phase 12, ADR-109; the ADR-108 design).",
+      "properties": {
+        "attr_count": {
+          "description": "The stored attribute count.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "changed": {
+          "description": "Whether the stored attributes changed.",
+          "type": "boolean"
+        },
+        "etag": {
+          "description": "The resource's etag (the minted etag of a changed write is the resource's etag from then on; a no-op leaves it unchanged).",
+          "type": "string"
+        },
+        "resource": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/NamespaceRef"
+            }
+          ],
+          "description": "The resource attributed."
+        }
+      },
+      "required": [
+        "attr_count",
+        "changed",
+        "etag",
         "resource"
       ],
       "type": "object"
@@ -14411,6 +14672,18 @@
       "request": "VerifyFact",
       "response": "MemoryChangeReceipt"
     },
+    "namespace.copy": {
+      "request": "NamespaceCopy",
+      "response": "NamespaceCopyReceipt"
+    },
+    "namespace.get_attrs": {
+      "request": "NamespaceGetAttrs",
+      "response": "NamespaceGetAttrsResult"
+    },
+    "namespace.mkdir": {
+      "request": "NamespaceMkdir",
+      "response": "NamespaceMkdirReceipt"
+    },
     "namespace.move": {
       "request": "NamespaceMove",
       "response": "NamespaceMoveReceipt"
@@ -14418,6 +14691,10 @@
     "namespace.remove": {
       "request": "NamespaceRemove",
       "response": "DeletionReceipt"
+    },
+    "namespace.set_attrs": {
+      "request": "NamespaceSetAttrs",
+      "response": "NamespaceSetAttrsResult"
     },
     "namespace.write": {
       "request": "NamespaceWrite",

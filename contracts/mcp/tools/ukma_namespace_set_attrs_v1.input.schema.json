@@ -1,0 +1,188 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/namespace.set_attrs.request.schema.json",
+  "title": "namespace.set_attrs Request (Phase 4 typed candidate)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version",
+    "operation",
+    "context",
+    "input"
+  ],
+  "properties": {
+    "api_version": {
+      "const": "1"
+    },
+    "operation": {
+      "const": "ukma.namespace.set_attrs.v1"
+    },
+    "context": {
+      "$ref": "#/$defs/shared.RequestContext"
+    },
+    "input": {
+      "$ref": "#/$defs/wire.NamespaceSetAttrs"
+    }
+  },
+  "$defs": {
+    "wire.NamespaceRef": {
+      "description": "A `ukma://` resource address (ADR-080 §1).",
+      "properties": {
+        "domain": {
+          "description": "Domain segment (`memory`, `session`, `skill`, `rule`, `document`, `live` — `code` is read-only).",
+          "type": "string"
+        },
+        "entity_id": {
+          "description": "Entity inside the domain.",
+          "type": "string"
+        },
+        "path": {
+          "description": "Canonical path, e.g. `ukma://t/p/memory/entity-1`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "domain",
+        "entity_id",
+        "path"
+      ],
+      "type": "object"
+    },
+    "wire.NamespaceSetAttrs": {
+      "description": "`namespace.set_attrs` request (Phase 12, ADR-109; the ADR-108 design): replace a resource's string→string attributes (an empty map clears them; values are at most 4 KiB; the `ukma.*` prefix is reserved).",
+      "properties": {
+        "attrs": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The full attribute map (replace semantics).",
+          "type": "object"
+        },
+        "expected_etag": {
+          "description": "CAS precondition: must match the resource's etag when present.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resource": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/wire.NamespaceRef"
+            }
+          ],
+          "description": "The resource to attribute."
+        }
+      },
+      "required": [
+        "attrs",
+        "resource"
+      ],
+      "type": "object"
+    },
+    "shared.ID": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "shared.ISODate": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "shared.Consistency": {
+      "enum": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ]
+    },
+    "shared.ScopeRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tenant_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "project_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "repo_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "workspace_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "agent_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "session_id": {
+          "$ref": "#/$defs/shared.ID"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "project_id"
+      ]
+    },
+    "shared.RequestContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "request_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "trace_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "scope": {
+          "$ref": "#/$defs/shared.ScopeRef"
+        },
+        "principal_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "deadline_at": {
+          "$ref": "#/$defs/shared.ISODate"
+        },
+        "consistency": {
+          "$ref": "#/$defs/shared.Consistency"
+        },
+        "required_generation": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "snapshot_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "idempotency_key": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "expected_etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "delegation_token": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "request_id",
+        "trace_id",
+        "scope",
+        "principal_id",
+        "scopes",
+        "consistency"
+      ]
+    }
+  }
+}

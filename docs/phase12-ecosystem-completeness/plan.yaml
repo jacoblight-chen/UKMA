@@ -292,7 +292,7 @@ slices:
     title: "FS completion: copy / mkdir / attrs"
     ws: WS-E
     priority: P2
-    status: ready
+    status: done
     gate: G-210
     estimate_pd: 8
     deps: [S12-S00]

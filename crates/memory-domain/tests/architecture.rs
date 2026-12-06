@@ -33,8 +33,10 @@ const KNOWN_LARGE: [(&str, usize); 2] = [
     // The central domain service module. Its snapshot domain state (Phase 12
     // S05, ADR-105/ADR-106) lives in `service/snapshot.rs` (state structs +
     // 8 methods); the residual `snapshot_projects` field + import remain in
-    // `ServiceState`, which is why this module sits above the ceiling.
-    ("crates/memory-domain/src/service/mod.rs", 2_210),
+    // `ServiceState`, which is why this module sits above the ceiling. The
+    // ADR-109 `attrs` / `attrs_revision` fields (Phase 12 S10) also remain
+    // here: resource attributes are core state, not a separate domain.
+    ("crates/memory-domain/src/service/mod.rs", 2_222),
     // The gateway domain (Phase 12 S01-S04) lives in one module by design
     // (ADR-101..ADR-104): upstreams, profiles, keys, capture and the S04
     // proxy data plane share the sealed-key invariants (INV-18).

@@ -6,14 +6,14 @@ counts:
   code: 35
   document: 25
   memory: 46
-  namespace: 3
+  namespace: 7
   live: 10
   peers: 4
   gateway: 18
   traceability: 13
   system: 31
   pro: 29
-  total: 214
+  total: 218
 field_contract: §41.1 — every operation MUST carry all 15 fields
 operations:
 - operation_id: code.analyze_repository
@@ -5763,6 +5763,151 @@ operations:
   operation_uri: ukma.namespace.remove.v1
   mcp_tool: ukma_namespace_remove_v1
   server_method: POST /api/v1/namespace/remove
+  declaration_section: '34.2'
+- operation_id: namespace.copy
+  api_major: 1
+  domain: namespace
+  request_schema: https://schemas.ukma.dev/v1/namespace.copy.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/namespace.copy.response.schema.json
+  required_scopes:
+  - namespace:write
+  preconditions:
+  - authorized_scope
+  - writable_domain
+  - etag_matches
+  state_machine: optimistic_etag
+  consistency_modes: *id001
+  idempotency: required
+  concurrency: expected_etag
+  error_codes:
+  - INVALID_SCHEMA
+  - INVALID_ARGUMENT
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - NOT_FOUND
+  - CROSS_SCOPE_DENIED
+  - ETAG_MISMATCH
+  - NAMESPACE_PATH_RO
+  - IDEMPOTENCY_CONFLICT
+  - SOURCE_UNAVAILABLE
+  events:
+  - namespace.copied
+  storage_ports:
+  - MetadataStore
+  - ArtifactStore
+  - OutboxPort
+  tests:
+  - G-210
+  operation_uri: ukma.namespace.copy.v1
+  mcp_tool: ukma_namespace_copy_v1
+  server_method: POST /api/v1/namespace/copy
+  declaration_section: '34.2'
+- operation_id: namespace.mkdir
+  api_major: 1
+  domain: namespace
+  request_schema: https://schemas.ukma.dev/v1/namespace.mkdir.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/namespace.mkdir.response.schema.json
+  required_scopes:
+  - namespace:write
+  preconditions:
+  - authorized_scope
+  - writable_domain
+  - etag_matches
+  state_machine: optimistic_etag
+  consistency_modes: *id001
+  idempotency: required
+  concurrency: expected_etag
+  error_codes:
+  - INVALID_SCHEMA
+  - INVALID_ARGUMENT
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - NOT_FOUND
+  - CROSS_SCOPE_DENIED
+  - NAMESPACE_PATH_RO
+  - LINK_STATE_CONFLICT
+  - IDEMPOTENCY_CONFLICT
+  - ETAG_MISMATCH
+  events:
+  - namespace.dir.created
+  storage_ports:
+  - MetadataStore
+  - ArtifactStore
+  - OutboxPort
+  tests:
+  - G-210
+  operation_uri: ukma.namespace.mkdir.v1
+  mcp_tool: ukma_namespace_mkdir_v1
+  server_method: POST /api/v1/namespace/mkdir
+  declaration_section: '34.2'
+- operation_id: namespace.set_attrs
+  api_major: 1
+  domain: namespace
+  request_schema: https://schemas.ukma.dev/v1/namespace.set_attrs.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/namespace.set_attrs.response.schema.json
+  required_scopes:
+  - namespace:write
+  preconditions:
+  - authorized_scope
+  - writable_domain
+  - etag_matches
+  state_machine: revision_cas
+  consistency_modes: *id001
+  idempotency: required
+  concurrency: expected_etag
+  error_codes:
+  - INVALID_SCHEMA
+  - INVALID_ARGUMENT
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - NOT_FOUND
+  - RESOURCE_LIMIT
+  - CROSS_SCOPE_DENIED
+  - NAMESPACE_PATH_RO
+  - ETAG_MISMATCH
+  - IDEMPOTENCY_CONFLICT
+  events:
+  - namespace.attrs.updated
+  storage_ports:
+  - MetadataStore
+  - ArtifactStore
+  - OutboxPort
+  tests:
+  - G-210
+  operation_uri: ukma.namespace.set_attrs.v1
+  mcp_tool: ukma_namespace_set_attrs_v1
+  server_method: POST /api/v1/namespace/set_attrs
+  declaration_section: '34.2'
+- operation_id: namespace.get_attrs
+  api_major: 1
+  domain: namespace
+  request_schema: https://schemas.ukma.dev/v1/namespace.get_attrs.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/namespace.get_attrs.response.schema.json
+  required_scopes:
+  - memory:read
+  preconditions:
+  - authorized_scope
+  state_machine: read_only
+  consistency_modes: *id001
+  idempotency: not_required
+  concurrency: not_applicable
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - NOT_FOUND
+  events: []
+  storage_ports:
+  - MetadataStore
+  tests:
+  - G-210
+  operation_uri: ukma.namespace.get_attrs.v1
+  mcp_tool: ukma_namespace_get_attrs_v1
+  server_method: POST /api/v1/namespace/get_attrs
   declaration_section: '34.2'
 - operation_id: live.register
   api_major: 1

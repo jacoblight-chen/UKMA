@@ -20,11 +20,12 @@ pub(crate) fn register_memory(
         GetMemoryJob, GetMemoryStats, GetSession, HistoryImport, KeyCaptureReset, KeyIssue,
         KeyList, KeyRevoke, ListMemoryQuery, ListSessions, ListSkills, ListWorkingBlocks, LiveFind,
         LiveInvoke, LiveList, LiveMount, LiveMounts, LiveRegister, LiveStatus, LiveSync,
-        LiveUnmount, LiveUnregister, LogsRequest, MemoryContextQuery, NamespaceMove,
-        NamespaceRemove, NamespaceWrite, OpenAgentScope, OverviewRequest, PageIn, PageOut,
-        PeerList, PeerRevoke, PeerShare, PeerStatus, PrivacyActivate, PrivacyGet, PrivacyScan,
-        PrivacyUpsert, ProfileDelete, ProfileGet, ProfileList, ProfileUpsert, ProposeFact,
-        PutWorkingBlock, RecordProcedureOutcome, RefreshSummary, RegisterProcedure, RegisterSkill,
+        LiveUnmount, LiveUnregister, LogsRequest, MemoryContextQuery, NamespaceCopy,
+        NamespaceGetAttrs, NamespaceMkdir, NamespaceMove, NamespaceRemove, NamespaceSetAttrs,
+        NamespaceWrite, OpenAgentScope, OverviewRequest, PageIn, PageOut, PeerList, PeerRevoke,
+        PeerShare, PeerStatus, PrivacyActivate, PrivacyGet, PrivacyScan, PrivacyUpsert,
+        ProfileDelete, ProfileGet, ProfileList, ProfileUpsert, ProposeFact, PutWorkingBlock,
+        RecordProcedureOutcome, RefreshSummary, RegisterProcedure, RegisterSkill,
         RemoveWorkingBlock, RetrieveMemory, ReviewExtraction, ReviewProcedure, SearchMemory,
         StoreEpisode, StoreExtraction, UpdateMemory, UpstreamCreate, UpstreamDelete, UpstreamGet,
         UpstreamImportVlm, UpstreamList, UpstreamTest, UpstreamUpdate, VerifyFact,
@@ -397,6 +398,35 @@ pub(crate) fn register_memory(
         service,
         namespace_remove,
         NamespaceRemove
+    );
+    // ADR-109 (Phase 12, S12-S10): FS completion (copy, mkdir, attrs).
+    bind!(
+        gateway,
+        "namespace.copy",
+        service,
+        namespace_copy,
+        NamespaceCopy
+    );
+    bind!(
+        gateway,
+        "namespace.mkdir",
+        service,
+        namespace_mkdir,
+        NamespaceMkdir
+    );
+    bind!(
+        gateway,
+        "namespace.set_attrs",
+        service,
+        namespace_set_attrs,
+        NamespaceSetAttrs
+    );
+    bind!(
+        gateway,
+        "namespace.get_attrs",
+        service,
+        namespace_get_attrs,
+        NamespaceGetAttrs
     );
     bind!(
         gateway,

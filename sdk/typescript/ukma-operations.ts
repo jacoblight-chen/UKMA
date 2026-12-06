@@ -185,6 +185,10 @@ export type OperationId =
   | 'namespace.write' |
   | 'namespace.move' |
   | 'namespace.remove' |
+  | 'namespace.copy' |
+  | 'namespace.mkdir' |
+  | 'namespace.set_attrs' |
+  | 'namespace.get_attrs' |
   | 'live.register' |
   | 'live.unregister' |
   | 'live.list' |
@@ -409,6 +413,10 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'namespace.write', uri: 'ukma.namespace.write.v1', mcp: 'ukma_namespace_write_v1', scopes: ['namespace:write'], idempotency: 'required' },
   { id: 'namespace.move', uri: 'ukma.namespace.move.v1', mcp: 'ukma_namespace_move_v1', scopes: ['namespace:write'], idempotency: 'required' },
   { id: 'namespace.remove', uri: 'ukma.namespace.remove.v1', mcp: 'ukma_namespace_remove_v1', scopes: ['namespace:write'], idempotency: 'required' },
+  { id: 'namespace.copy', uri: 'ukma.namespace.copy.v1', mcp: 'ukma_namespace_copy_v1', scopes: ['namespace:write'], idempotency: 'required' },
+  { id: 'namespace.mkdir', uri: 'ukma.namespace.mkdir.v1', mcp: 'ukma_namespace_mkdir_v1', scopes: ['namespace:write'], idempotency: 'required' },
+  { id: 'namespace.set_attrs', uri: 'ukma.namespace.set_attrs.v1', mcp: 'ukma_namespace_set_attrs_v1', scopes: ['namespace:write'], idempotency: 'required' },
+  { id: 'namespace.get_attrs', uri: 'ukma.namespace.get_attrs.v1', mcp: 'ukma_namespace_get_attrs_v1', scopes: ['memory:read'], idempotency: 'not_required' },
   { id: 'live.register', uri: 'ukma.live.register.v1', mcp: 'ukma_live_register_v1', scopes: ['live:invoke'], idempotency: 'required' },
   { id: 'live.unregister', uri: 'ukma.live.unregister.v1', mcp: 'ukma_live_unregister_v1', scopes: ['live:invoke'], idempotency: 'required' },
   { id: 'live.list', uri: 'ukma.live.list.v1', mcp: 'ukma_live_list_v1', scopes: ['live:read'], idempotency: 'not_required' },

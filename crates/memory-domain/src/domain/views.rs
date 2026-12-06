@@ -652,6 +652,68 @@ pub struct NamespaceMoveReceipt {
     pub revision: String,
 }
 
+/// `namespace.copy` response (Phase 12, ADR-109).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamespaceCopyReceipt {
+    /// The subtree root copied.
+    pub source: NamespaceRef,
+    /// The subtree root's new location.
+    pub target: NamespaceRef,
+    /// The target root's etag (`None` when the source path was not itself a
+    /// resource, so the target root does not exist).
+    pub target_etag: Option<String>,
+    /// The target root's revision (see `target_etag`).
+    pub target_revision: Option<String>,
+    /// The number of resources copied (the subtree node count).
+    pub copied: u32,
+    /// Whether this is an idempotent replay of an earlier copy.
+    pub idempotent_replay: bool,
+}
+
+/// `namespace.mkdir` response (Phase 12, ADR-109).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamespaceMkdirReceipt {
+    /// The directory node.
+    pub resource: NamespaceRef,
+    /// The node's etag (the existing node's etag on a no-op re-create).
+    pub etag: String,
+    /// The node's revision.
+    pub revision: String,
+    /// Whether the node already existed (a no-op re-create).
+    pub idempotent_replay: bool,
+}
+
+/// `namespace.set_attrs` response (Phase 12, ADR-109; the ADR-108 design).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamespaceSetAttrsResult {
+    /// The resource attributed.
+    pub resource: NamespaceRef,
+    /// The stored attribute count.
+    pub attr_count: u32,
+    /// The resource's etag (the minted etag of a changed write is the
+    /// resource's etag from then on; a no-op leaves it unchanged).
+    pub etag: String,
+    /// Whether the stored attributes changed.
+    pub changed: bool,
+}
+
+/// `namespace.get_attrs` response (Phase 12, ADR-109).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamespaceGetAttrsResult {
+    /// The resource read.
+    pub resource: NamespaceRef,
+    /// The stored attributes.
+    pub attrs: std::collections::BTreeMap<String, String>,
+    /// The stored attribute count.
+    pub attr_count: u32,
+    /// The resource's etag.
+    pub etag: String,
+}
+
 /// A registered live context node.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

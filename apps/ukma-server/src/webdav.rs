@@ -185,6 +185,7 @@ impl WebDav {
             "revision": entry.revision,
             "etag": entry.etag,
             "is_collection": entry.content_ref == COLLECTION_MARKER,
+            "attrs": entry.attrs,
             "content_length": entry.content_ref.len(),
         });
         let mut response = HttpResponse::json(200, body.to_string());
@@ -270,8 +271,10 @@ impl WebDav {
         self.dispatch_write(gateway, "namespace.move", context, input, 201)
     }
 
-    /// A MKCOL: creates a collection (a resource marked with the reserved
-    /// `content_ref` marker).
+    /// A MKCOL: creates an explicit directory node (`namespace.mkdir`,
+    /// ADR-109 — the reserved `content_ref` marker is the service's own;
+    /// a re-MKCOL is an idempotent no-op, an MKCOL on a non-collection
+    /// is a named 409).
     fn mkcol(
         &self,
         gateway: &Gateway,
@@ -283,10 +286,9 @@ impl WebDav {
     ) -> HttpResponse {
         let input = json!({
             "resource": { "path": path, "domain": domain, "entity_id": entity },
-            "content_ref": COLLECTION_MARKER,
             "expected_etag": conditional_etag(request),
         });
-        self.dispatch_write(gateway, "namespace.write", context, input, 201)
+        self.dispatch_write(gateway, "namespace.mkdir", context, input, 201)
     }
 
     /// Dispatch a write op through the gateway and map the outcome to a WebDAV
@@ -337,7 +339,7 @@ impl WebDav {
                     "NOT_FOUND" | "ALREADY_DELETED" => 404,
                     "FORBIDDEN" | "CROSS_SCOPE_DENIED" => 403,
                     "NAMESPACE_PATH_RO" => 403,
-                    "IDEMPOTENCY_CONFLICT" => 409,
+                    "IDEMPOTENCY_CONFLICT" | "LINK_STATE_CONFLICT" => 409,
                     _ => 500,
                 };
                 // A cross-scope or missing resource reports the domain's own

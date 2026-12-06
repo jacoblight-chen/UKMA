@@ -494,7 +494,8 @@ struct ServiceState {
     snapshot_projects: BTreeMap<String, SnapshotProjectState>,
 }
 
-/// A writable `ukma://` namespace resource (ADR-080).
+/// A writable `ukma://` namespace resource (ADR-080; attributes per
+/// Phase 12, ADR-109).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct NamespaceResource {
     /// Canonical path, e.g. `ukma://t/p/memory/entity-1`.
@@ -506,7 +507,9 @@ struct NamespaceResource {
     entity_id: String,
     /// Artifact ref of the content.
     content_ref: String,
-    /// Optimistic-concurrency etag.
+    /// Optimistic-concurrency etag (covers content revision **and** the
+    /// attributes revision, ADR-109: a metadata change moves the revision
+    /// identity, mirroring ADR-108).
     etag: String,
     /// Content revision tag.
     revision: String,
@@ -517,6 +520,11 @@ struct NamespaceResource {
     /// The agent that created the resource; `None` means tenant-shared
     /// (S11-S09, ADR-097).
     owner_agent_id: Option<String>,
+    /// String→string attributes (ADR-109; the ADR-108 design).
+    attrs: std::collections::BTreeMap<String, String>,
+    /// The attributes revision (a changed attribute set advances it; a
+    /// content write keeps it).
+    attrs_revision: u64,
 }
 
 /// Read projection of a namespace resource (ADR-083 WebDAV surface).
@@ -534,6 +542,10 @@ pub struct NamespaceEntry {
     pub etag: String,
     /// Revision observed by the reader.
     pub revision: String,
+    /// The resource's attributes (ADR-109).
+    pub attrs: std::collections::BTreeMap<String, String>,
+    /// Whether the resource is a directory node (`mkdir`, ADR-109).
+    pub is_collection: bool,
 }
 
 /// One tool of a live MCP server's catalog (ADR-081).

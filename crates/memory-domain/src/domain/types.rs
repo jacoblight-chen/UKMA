@@ -762,6 +762,13 @@ pub enum MemoryError {
         /// The unavailable URIs, named explicitly.
         detail: String,
     },
+    /// A metadata key used the reserved `ukma.*` prefix — owned by the
+    /// deployment (Phase 12, ADR-108/ADR-109). A schema violation, not a
+    /// content judgement (maps to `INVALID_SCHEMA`).
+    ReservedPrefix {
+        /// The offending key.
+        key: String,
+    },
 }
 
 impl MemoryError {
@@ -801,6 +808,7 @@ impl MemoryError {
             MemoryError::BudgetExceeded { .. } => "BUDGET_EXCEEDED",
             MemoryError::UpstreamUnreachable { .. } => "UPSTREAM_UNREACHABLE",
             MemoryError::SnapshotRestoreIncomplete { .. } => "SNAPSHOT_RESTORE_INCOMPLETE",
+            MemoryError::ReservedPrefix { .. } => "INVALID_SCHEMA",
         }
     }
 
@@ -899,6 +907,9 @@ impl fmt::Display for MemoryError {
             }
             MemoryError::SnapshotRestoreIncomplete { detail } => {
                 write!(f, "snapshot restore could not complete: {detail}")
+            }
+            MemoryError::ReservedPrefix { key } => {
+                write!(f, "the reserved prefix `ukma.*` is deployment-owned: {key}")
             }
         }
     }

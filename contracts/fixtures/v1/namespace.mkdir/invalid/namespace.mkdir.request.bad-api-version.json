@@ -1,0 +1,22 @@
+{
+  "api_version": "2",
+  "operation": "ukma.namespace.mkdir.v1",
+  "context": {
+    "request_id": "x",
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "resource": {
+      "domain": "x",
+      "entity_id": "x",
+      "path": "x"
+    }
+  }
+}

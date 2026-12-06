@@ -15,7 +15,9 @@ use code_intelligence::service::{CodeIntelligenceService, InMemorySources};
 use document_intelligence::parsers::DocumentParsers;
 use document_intelligence::service::{DocumentService, InMemoryDocuments};
 use memory_domain::service::MemoryService;
+use serde_json::json;
 use traceability_engine::service::TraceabilityService;
+use ukma_contracts::{Consistency, RequestContext, RequestEnvelope, ScopeRef};
 use ukma_mcp::gateway::StaticScopes;
 use ukma_mcp::{build, JobIndex};
 use ukma_server::{HttpRequest, Server};
@@ -45,6 +47,7 @@ fn server(read_only: bool) -> Server {
         jobs: JobIndex::new(),
         pro: Arc::new(ProService::new()),
         storage: ukma_mcp::default_storage_status(),
+        llm: serde_json::json!({ "status": "unwired" }),
         packs: Arc::new(ukma_pack::PackStore::in_memory()),
         directory: ukma_mcp::default_directory(),
     };
@@ -70,6 +73,7 @@ fn server_without_webdav() -> Server {
         jobs: JobIndex::new(),
         pro: Arc::new(ProService::new()),
         storage: ukma_mcp::default_storage_status(),
+        llm: serde_json::json!({ "status": "unwired" }),
         packs: Arc::new(ukma_pack::PackStore::in_memory()),
         directory: ukma_mcp::default_directory(),
     };
@@ -100,6 +104,69 @@ fn has_header(response: &ukma_server::HttpResponse, name: &str, value: &str) -> 
         .headers
         .iter()
         .any(|(key, val)| key.to_ascii_lowercase() == name && val == value)
+}
+
+/// The `etag` header value (case-insensitive name).
+fn etag_header(response: &ukma_server::HttpResponse) -> Option<String> {
+    response
+        .headers
+        .iter()
+        .find(|(key, _)| key.to_ascii_lowercase() == "etag")
+        .map(|(_, val)| val.to_string())
+}
+
+/// Build a server with the WebDAV surface over a given memory service (so a
+/// direct op dispatch through `server.gateway()` and the surface see one
+/// state).
+fn server_with(memory: Arc<MemoryService>, read_only: bool) -> Server {
+    let services = ukma_mcp::Services {
+        code: Arc::new(CodeIntelligenceService::new(
+            Arc::new(UnifiedParser::new()),
+            Arc::new(InMemorySources::new()),
+        )),
+        document: Arc::new(DocumentService::new(
+            Arc::new(DocumentParsers::new()),
+            Arc::new(InMemoryDocuments::new()),
+        )),
+        memory: memory.clone(),
+        trace: Arc::new(TraceabilityService::new()),
+        jobs: JobIndex::new(),
+        pro: Arc::new(ProService::new()),
+        storage: ukma_mcp::default_storage_status(),
+        llm: serde_json::json!({ "status": "unwired" }),
+        packs: Arc::new(ukma_pack::PackStore::in_memory()),
+        directory: ukma_mcp::default_directory(),
+    };
+    let gateway = build(&services).expect("the gateway builds");
+    let gateway =
+        gateway.with_scope_resolver(Arc::new(StaticScopes::new().grant(PRINCIPAL, ALL_SCOPES)));
+    Server::new(gateway).with_webdav(memory, read_only)
+}
+
+/// The request context the WebDAV surface builds (headers, no bearer) — so a
+/// direct dispatch and the surface name the same resource.
+fn dav_ctx() -> RequestContext {
+    RequestContext {
+        request_id: "req-dav".into(),
+        trace_id: "trace-dav".into(),
+        scope: ScopeRef {
+            tenant_id: TENANT.into(),
+            project_id: PROJECT.into(),
+            repo_id: None,
+            workspace_id: None,
+            agent_id: None,
+            session_id: None,
+        },
+        principal_id: PRINCIPAL.into(),
+        scopes: vec!["namespace:write".to_string(), "memory:read".to_string()],
+        deadline_at: None,
+        consistency: Consistency::ReadYourWrites,
+        required_generation: None,
+        snapshot_id: None,
+        idempotency_key: Some("dav:smoke:1".to_string()),
+        expected_etag: Some("\"dav\"".to_string()),
+        delegation_token: None,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -301,4 +368,86 @@ fn feature_off_the_route_is_absent_404_not_501() {
             "an absent surface is a 404, never a 501, got {response:?}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// ADR-109 (Phase 12, S12-S10): FS completion — MKCOL over `namespace.mkdir`,
+// PROPFIND exposing attributes
+// ---------------------------------------------------------------------------
+
+#[test]
+fn mkcol_recreate_is_an_idempotent_no_op() {
+    let server = server(false);
+    let first = server.handle(req("MKCOL", "/dav/document/coll-3", ""));
+    assert_eq!(
+        first.status, 201,
+        "a MKCOL creates a collection, got {first:?}"
+    );
+    // A re-MKCOL: the node is a collection → an idempotent no-op (a 201,
+    // the same etag).
+    let again = server.handle(req("MKCOL", "/dav/document/coll-3", ""));
+    assert_eq!(
+        again.status, 201,
+        "a re-MKCOL is an idempotent no-op (a 201), got {again:?}"
+    );
+    assert_eq!(
+        etag_header(&first),
+        etag_header(&again),
+        "the no-op returns the same etag, got {first:?} then {again:?}"
+    );
+}
+
+#[test]
+fn mkcol_on_a_non_collection_is_a_named_409() {
+    let server = server(false);
+    server.handle(req("PUT", "/dav/memory/file-3", "payload"));
+    // A MKCOL on a file resource: a named state conflict (a 409).
+    let conflict = server.handle(req("MKCOL", "/dav/memory/file-3", ""));
+    assert_eq!(
+        conflict.status, 409,
+        "a MKCOL on a non-collection is a named 409, got {conflict:?}"
+    );
+    assert!(
+        conflict.body.contains("LINK_STATE_CONFLICT"),
+        "the 409 names the state conflict: {conflict:?}"
+    );
+}
+
+#[test]
+fn propfind_exposes_attributes_set_through_the_envelope() {
+    let memory = Arc::new(MemoryService::new());
+    let server = server_with(memory, false);
+    // Write the resource (PUT).
+    let put = server.handle(req("PUT", "/dav/memory/attr-1", "payload"));
+    assert_eq!(put.status, 201, "a PUT writes the resource, got {put:?}");
+    // Set attributes through the envelope directly (the surface has no
+    // attributes method — the honest boundary is the envelope's own).
+    let response = server.gateway().dispatch(RequestEnvelope {
+        api_version: "1".into(),
+        operation: "namespace.set_attrs".into(),
+        context: dav_ctx(),
+        input: json!({
+            "resource": {
+                "path": "ukma://tenant-dav/project-dav/memory/attr-1",
+                "domain": "memory",
+                "entity_id": "attr-1",
+            },
+            "attrs": { "team": "search" },
+        }),
+    });
+    assert_eq!(
+        serde_json::to_value(&response).expect("the envelope serialises")["status"],
+        "ok",
+        "a set_attrs dispatch through the envelope succeeds, got {response:?}"
+    );
+    // PROPFIND: the attributes are exposed in the metadata.
+    let propfind = server.handle(req("PROPFIND", "/dav/memory/attr-1", ""));
+    assert_eq!(
+        propfind.status, 200,
+        "a PROPFIND reads the metadata, got {propfind:?}"
+    );
+    assert!(
+        propfind.body.contains("\"team\":\"search\""),
+        "a PROPFIND exposes the attributes, got {propfind:?}"
+    );
 }
