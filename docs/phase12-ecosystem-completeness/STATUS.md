@@ -4,9 +4,12 @@
 > `ledger/<slice>.yaml` entry FIRST, then update `plan.yaml`. A slice is `done`
 > only when its gate passes AND the ledger entry + evidence directory exist.
 
-**Phase status: in_progress** (started 2026-12-05; base = HEAD 7b01dcb,
-re-verified 183 ops / 33 scopes / 48 errors / 52 events; 179 suites / 1,959
-tests / 0 failed; contract-check 13,700 / 0 failed pre-reservation.
+**Phase status: done** (started 2026-12-05; closed 2026-12-06 at S12-S17;
+base = HEAD 7b01dcb, re-verified 183 ops / 33 scopes / 48 errors / 52
+events; 179 suites / 1,959 tests / 0 failed; contract-check 13,700 / 0
+failed pre-reservation). Final: 231 ops / 37 scopes / 53 errors / 64
+events; 201 suites / 2,186 tests / 0 failed; contract-check 17,096 / 0
+failed; spec 1.6.0 SCHEMA_CLOSED. 18/18 slices done.
 2026-12-05 22:40: S12-S01 done — 190 ops / 37 scopes / 53 errors / 64
 events; 1,972 tests / 0 failed; contract-check 14,361 / 0 failed.
 2026-12-06 11:30: S12-S02 done — 195 ops / 37 scopes / 53 errors / 64
@@ -166,6 +169,29 @@ the Phase 12 numbers with the honest-boundary section completed
 determinism condition; the freeze soft lock; the Python SDK
 stdlib-only); and the benchmark regression (the sample arm) is
 reproducible (the two-run report diff is empty).
+2026-12-06 20:16: S12-S17 done — 231 ops / 37 scopes / 53 errors / 64
+events; 2,186 tests / 0 failed (201 suites; unchanged from S16 — the
+closure adds no new ops or tests, it adjudicates the numbers and closes
+the spec); contract-check 17,096 / 0 failed (delta 0). The registry is
+closed at 1.6.0 SCHEMA_CLOSED with the final numbers adjudicated here
+(ADR-100): 231 / 37 / 53 / 64 (per ADR-075 the registry's measured
+`counts` block is the single source of truth, so the planning estimate
+231/37/45/60 is retired). The spec_version 1.5.0 -> 1.6.0 bump was
+applied consistently across the four contract registries, the four
+runtime version constants (the MCP manifest / health / capabilities /
+bench report, the desktop stub server) and their test assertions, the
+status-file meta and the regenerated tool-manifest. The change is
+additive-only: api_major stays 1, the closed sets stay closed, and the
+wire envelope's api_version label stays at its v1.2.3 base (the gateway
+validates major == 1 only). The wire schema is up to date (regeneration
++ `--check`); the TS / Go / Python codegen is byte-identical on
+regeneration (the diff gate); the claim-level derivation (G-218) and the
+coverage matrix hold. The full gate re-run in one pass re-verifies every
+done claim: 2,186 / 0 across 201 suites, contract-check 17,096 / 0,
+wire schema up to date. This is a reconciliation, not a feature: the
+Python SDK (S15) already declared `__spec__ = "1.6.0"`; the closure
+brings the registry's declared version in line with the surface that
+already shipped.
 
 ## Slice status
 
@@ -188,7 +214,7 @@ reproducible (the two-run report diff is empty).
 | S12-S14 | Admin completion: memory-templates + user freeze (P2) | WS-H | done | G-214 | 6 | 2026-12-06 19:28: 5 ops delivered (`system.template_list` / `template_get` / `template_publish` / `template_delete` the per-memory-type tri-state + `system.user_freeze` the soft-lock state machine, all `system:key_admin`); the effective value is source-labelled `override` / `default`; a frozen user's writes are USER_FROZEN (reads still pass, the data stays intact); the transition is audit-trailed, idempotent; 6/0 G-214 suite; 2,182/0 workspace; contract-check 17,096/0 |
 | S12-S15 | Python SDK: codegen + core + the pytest gate (P1) | WS-I | done | G-215 | 12 | 2026-12-06 19:42: the 4th SDK surface (ADR-113, stdlib-only, pip `ukma-sdk`); the single-source generator now emits Rust / MCP / TS / Go / Python (one typed request / response dataclass pair + one client method per op, 231 ops, never hand-written — the pytest gate + the CI diff gate assert the codegen regeneration is byte-identical); UkmaClient (sync HTTP surface, envelope per the ADR-076 pattern, error mapping to the closed code set, retries only for idempotency-required ops, unregistered op -> a named NOT_FOUND); 6/0 G-215 suite (231-op round trip over the loopback fixture + codegen byte-identical + error mapping + idempotent-only retry); 2,182/0 workspace (unchanged); contract-check 17,096/0 (delta 0) |
 | S12-S16 | Full surface closure + e2e + the benchmark regression | WS-J | done | G-216 | 8 | 2026-12-06 20:00: the 48 Phase 12 ops (S01..S14) aligned on every surface — CLI (`ukma call <op>` / `--run-tool <op>` through the CLI's own `resolve_tool`), HTTP (the op's spec declares a well-formed `POST /api/v1/<domain>/<op>` route), MCP (tool in the manifest + a non-empty `tool-manifest.json` description + the on-disk input schema file); TS / Go codegen byte-identical on regeneration (the diff gate); the README status table + honest boundary updated to the Phase 12 numbers (231 / 37 / 53 / 64; 17,096; 2,182/200); the benchmark regression (the sample arm) reproducible (the two-run report diff empty); 4/0 G-216 suite; 2,186/0 workspace (201 suites); contract-check 17,096/0 (delta 0) |
-| S12-S17 | Contract closure + claim-level derivation | WS-ALL | proposed | G-217 / G-218 | 4 | ADR-100 adjudicated: final op/scope/error/event numbers (est. 231 / 37 / 53 / 64); spec 1.6.0 SCHEMA_CLOSED |
+| S12-S17 | Contract closure + claim-level derivation | WS-ALL | done | G-217 / G-218 | 4 | 2026-12-06 20:16: registry closed at 1.6.0 SCHEMA_CLOSED; the final numbers adjudicated here (ADR-100) at 231 / 37 / 53 / 64 (the planning estimate 231/37/45/60 retired per ADR-075 — the registry's measured `counts` block is the single source of truth); the spec_version 1.5.0 -> 1.6.0 bump applied additively-only across the four registries, the runtime constants, the test assertions, the status-file meta and the regenerated tool-manifest (api_major stays 1, closed sets unchanged in count, the wire envelope's api_version label stays at its v1.2.3 base); wire schema up to date; TS / Go / Python codegen byte-identical; claim-level derivation (G-218) + coverage matrix hold; 2,186/0 workspace (201 suites, unchanged); contract-check 17,096/0 (delta 0) |
 
 Total estimate: **124 person-days**.
 

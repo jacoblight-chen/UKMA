@@ -1,9 +1,9 @@
 meta:
   plan_version: plan-1.0
-  spec_version: 1.5.0
+  spec_version: 1.6.0
   spec_file: docs/UKMA_v1.2.3_Full_Spec.md
   api_major: 1
-  last_updated: '2026-12-05'
+  last_updated: '2026-12-06'
 claim_level:
   catalog_defined: true
   schema_closed: true
@@ -454,6 +454,33 @@ phase11:
   - "JetBrains green-runner evidence (S11-S11, outcome `sdk: skipped` here, no parity claim) - the adapter is done (lifted 2026-11-20); only the green-runner .zip build + smoke remain. Unblock: JetBrains green-runner workspace access + run the green-runner .zip build + the smoke"
   - "Profile-C three-way parity re-run on the live services (S10-S12; rests on the committed ADR-062 one-run baseline) - the skip-and-pass contract is verified (ports 55432/6333/7474) and the `profile_c.yml` CI job is the authoritative re-run path. Unblock: a runner with Docker + psql + Qdrant + Neo4j (postgres:16.4 / qdrant:1.20.0 / neo4j:5.26.0) to execute the live re-run + the fresh-run diff against the ADR-062 baseline"
   - "Release SBOM signing (S10-S09) - complete: the SBOM is signed with Ed25519 (ADR-059/062); the committed digest records the signature file, algorithm and public key. Only the Ed25519 private key is intentionally kept outside the repository; the release-evidence tool can generate the key, sign the SBOM digest and verify it. The two release-evidence SBOM signature tests require the private key, so they are known-fail in the repo without it. Unblock (to pass those two tests): access to the Ed25519 private key"
+phase12:
+  plan: docs/phase12-ecosystem-completeness/PLAN.md
+  plan_version: plan-12.0
+  spec_from: 1.5.0
+  spec_to: 1.6.0
+  spec_change: additive-only (new ADRs, new ops/scopes/errors/events; no breaking wire change)
+  spec_version_note: >
+    The spec_version bump to 1.6.0 (this plan's declared spec_to) was applied
+    2026-12-06 in S12-S17 (the contract closure): the four contract
+    registries, the runtime version constants (the MCP manifest / health /
+    capabilities / bench report, the desktop stub server) and their test
+    assertions, the status-file meta and the regenerated tool-manifest all
+    carry 1.6.0. Additive-only: api_major stays 1, the closed sets stay
+    closed, and the wire envelope's api_version label stays at its v1.2.3
+    base (the gateway validates major == 1 only). Recorded here at the
+    S12-S17 closure, not back-edited into the S12-S00..S12-S16 ledger.
+  slices: "18 (S12-S00..S12-S17, all done; S12-S17 closes the contract + the claim-level derivation)"
+  operations_registered: 231 (191 domain + 40 system)
+  scopes: 37
+  errors: 53 (unique codes)
+  events: 64 (unique events)
+  counts_note: "ADR-100 final numbers adjudicated in S12-S17: 231 / 37 / 53 / 64 (per ADR-075 the registry's measured `counts` block is the single source of truth, so the planning estimate 231/37/45/60 is retired)"
+  gates: "G-200..G-218; the final gate re-run 2026-12-06 re-verifies every done claim in one pass (workspace 2186/0 across 201 suites; contract-check 17096/0; wire-schema up to date; the 18-slice evidence pack evidence/s00../s17/)"
+  claim_state: derived true (see the top-level claim_level block)
+  deferrals:
+  - "the 64 event-registry entries are the closed event set (SCHEMA_CLOSED); no new event types are added in Phase 12"
+  - "honest boundaries carried forward (README honest-boundary section): the gateway v1 is non-streaming (not-supported-v1); the snapshot is not a backup; the reindex determinism holds only while the LLM is unwired; the user freeze is a soft lock; the Python SDK is stdlib-only"
 open_decisions:
 - id: O-01
   title: 首發語言集（Code Parser）

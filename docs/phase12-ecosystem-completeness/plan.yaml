@@ -18,8 +18,8 @@ meta:
   api_major: 1
   base: "Phase 11 closure + god-file refactor (HEAD 7b01dcb; 179 suites / 1959 tests / 0 failed; contract-check 13700 / 0 failed)"
   created_at: 2026-12-05
-  closed_at: null
-  status: proposed
+  closed_at: 2026-12-06
+  status: done
 
 baseline:
   workspace_crates: 38
@@ -395,13 +395,13 @@ slices:
     title: "Contract closure + claim-level derivation"
     ws: WS-ALL
     priority: P1
-    status: proposed
+    status: done
     gate: "G-217 / G-218"
     estimate_pd: 4
     deps: [S12-S16]
     adr: [ADR-100]
     tasks:
-      - T1: "the registry closure (the final op/scope/error/event numbers adjudicated here; est. 231 / 37 / 45 / 60; spec 1.6.0 SCHEMA_CLOSED)"
+      - T1: "the registry closure (the final op/scope/error/event numbers adjudicated here: 231 / 37 / 53 / 64; spec 1.6.0 SCHEMA_CLOSED; the planning estimate 231/37/45/60 was retired per ADR-075)"
       - T2: "the wire-schema regeneration + the TS / Go / Python codegen diff gate"
       - T3: "the coverage_matrix + the claim_level gate"
       - T4: "STATUS.md + the implementation-status.yaml Phase 12 appendix + the full gate re-run (one pass re-verifies every done claim)"

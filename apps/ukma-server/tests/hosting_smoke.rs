@@ -73,7 +73,7 @@ fn a_health_probe_reports_the_registry() {
     let response = server.handle(HttpRequest::new("GET", "/api/v1/health", ""));
     assert_eq!(response.status, 200, "health is a 200: {}", response.body);
     let body = body(&response);
-    assert_eq!(body["spec_version"], "1.5.0");
+    assert_eq!(body["spec_version"], "1.6.0");
 }
 
 #[test]

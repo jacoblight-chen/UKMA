@@ -1,4 +1,4 @@
-spec_version: 1.5.0
+spec_version: 1.6.0
 api_major: 1
 source: docs/UKMA_v1.2.3_Full_Spec.md §31.3 (closed union) + §15 (retry semantics)
 closure: closed

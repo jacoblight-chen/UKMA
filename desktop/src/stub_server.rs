@@ -46,7 +46,7 @@ fn main() {
                 "/api/v1/health" => (
                     "200 OK",
                     "application/json",
-                    r#"{"status":"ok","spec_version":"1.5.0"}"#,
+                    r#"{"status":"ok","spec_version":"1.6.0"}"#,
                 ),
                 "/studio/" | "/studio" | "/studio/index.html" => (
                     "200 OK",

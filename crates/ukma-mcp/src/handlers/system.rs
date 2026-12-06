@@ -134,7 +134,7 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
                     })
                     .collect::<serde_json::Map<String, serde_json::Value>>();
                 Ok(GatewayOutcome::data(serde_json::json!({
-                    "spec_version": "1.5.0",
+                    "spec_version": "1.6.0",
                     "api_major": 1,
                     "domains": domains,
                     "domain_operations": domain_tools,

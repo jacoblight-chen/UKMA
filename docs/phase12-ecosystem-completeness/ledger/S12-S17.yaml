@@ -1,0 +1,65 @@
+slice: S12-S17
+operator: "copilot (Phase 12 implementation, user-delegated continuous execution)"
+timestamp: "2026-12-06T20:16:57+08:00"
+change:
+  from: proposed
+  to: done
+decision: >-
+  G-217 / G-218 passed. The registry is closed at 1.6.0 SCHEMA_CLOSED with
+  the final numbers adjudicated here (ADR-100): 231 operations (191 domain
+  + 40 system) / 37 scopes / 53 error codes / 64 events. Per ADR-075 the
+  registry's measured `counts` block is the single source of truth, so the
+  planning estimate 231/37/45/60 is retired in favour of the measured
+  231/37/53/64. The spec_version 1.5.0 -> 1.6.0 bump was applied
+  consistently across the four contract registries, the four runtime
+  version constants (the MCP manifest / health / capabilities / bench
+  report, the desktop stub server) and their test assertions, the
+  status-file meta, and the regenerated tool-manifest. The change is
+  additive-only: api_major stays 1, the closed sets stay closed, and the
+  wire envelope's api_version label stays at its v1.2.3 base (the gateway
+  validates major == 1 only). The wire schema is up to date (regeneration
+  + `--check`); the TS / Go / Python codegen is byte-identical on
+  regeneration (the diff gate); the claim-level derivation (G-218) and the
+  coverage matrix hold. The full gate re-run in one pass re-verifies every
+  done claim: 2,186 / 0 across 201 suites, contract-check 17,096 / 0, wire
+  schema up to date.
+changes:
+  - contracts/api/operation-registry.yaml, error-registry.yaml, scope-registry.yaml, contracts/events/event-registry.yaml: spec_version 1.5.0 -> 1.6.0 (the four registries; SCHEMA_CLOSED retained)
+  - contracts/mcp/tool-manifest.json: regenerated via scripts/gen_contracts.py (reads the registry's spec_version -> 1.6.0; 231 tools unchanged)
+  - crates/ukma-mcp/src/manifest.rs, rest.rs, handlers/system.rs, crates/ukma-bench/src/main.rs, desktop/src/stub_server.rs: the runtime spec_version constants 1.5.0 -> 1.6.0
+  - crates/ukma-cli/tests/cli.rs, crates/ukma-mcp/tests/gateway_matrix.rs (2), apps/ukma-server/tests/http.rs, apps/ukma-server/tests/hosting_smoke.rs: the spec_version test assertions 1.5.0 -> 1.6.0
+  - docs/implementation-status.yaml: meta.spec_version 1.6.0 + last_updated 2026-12-06 + the Phase 12 appendix (the final 231 / 37 / 53 / 64, spec 1.6.0 SCHEMA_CLOSED, the 18 slices done, the gate battery, the carried honest boundaries)
+  - docs/phase12-ecosystem-completeness/plan.yaml: the S17 T1 stale estimate 231/37/45/60 corrected to the adjudicated 231/37/53/64 (retired per ADR-075); S17 status proposed -> done
+tests:
+  - cargo fmt --all --check: exit 0
+  - cargo clippy --workspace --all-targets -- -D warnings: exit 0
+  - G-217 (cargo run -p ukma-contract-check --release): 17,096 / 0 (all sections PASS; delta 0 vs S16 - no new ops)
+  - G-217 (cargo run -p ukma-wire-schema -- --check): wire schema up to date (regeneration is a no-op; the wire schema carries no spec_version, so the 1.6.0 bump cannot drift it)
+  - G-218 (cargo test -p ukma-integration --test claim_level): 1/0 (the claim-level derivation holds: catalog_defined / schema_closed / implementation_compliant / production_ready all derive true)
+  - the coverage matrix (cargo test -p ukma-integration --test coverage_matrix): 6/0
+  - the TS / Go / Python codegen diff gate: `python scripts/gen_contracts.py` then `git diff --exit-code -- sdk/typescript sdk/go sdk/python` -> exit 0 (byte-identical; the generated files carry no spec_version constant)
+  - the two ukma-server spec_version suites (http 3/0, hosting_smoke 16/0) and the desktop stub build: pass (the 1.6.0 constant is consumed consistently)
+  - cargo test --workspace: 2,186 / 0 (201 suites; unchanged from S16 - the closure adds no new ops or tests, it adjudicates the numbers and closes the spec)
+license: none
+gate:
+  id: "G-217 / G-218"
+  command: "cargo run -p ukma-contract-check --release && cargo run -p ukma-wire-schema -- --check; cargo test -p ukma-integration --test claim_level (+ the coverage matrix for T3); the full gate re-run re-verifies every done claim"
+  result: "PASS (2026-12-06T20:16:57+08:00; G-217 contract-check 17,096/0 + wire schema up to date; G-218 claim_level 1/0 + coverage_matrix 6/0; codegen byte-identical; fmt exit 0, clippy exit 0, workspace 2,186/0 across 201 suites)"
+  evidence: ../evidence/s17/
+notes: >-
+  The closure is a *reconciliation*, not a feature: the Python SDK (S15)
+  already declared `__spec__ = "1.6.0"`, and the four registries carried
+  `spec_version: 1.5.0` with `status: SCHEMA_CLOSED`. Closing the phase at
+  1.6.0 brings the registry's declared version in line with the surface
+  that already shipped. The bump is additive-only by construction: the
+  gateway validates major == 1 only, the closed sets (ops / scopes /
+  errors / events) are unchanged in count, and the wire envelope's
+  api_version label stays at its v1.2.3 base - so no wire compatibility
+  break. The spec_version appears in exactly one generated artifact
+  (tool-manifest.json, regenerated from the registry) and a closed set of
+  runtime constants + test assertions; the wire schema and the SDK files
+  carry no spec_version, so the bump cannot drift the `--check` gate or
+  the codegen diff gate. The numbers are adjudicated from the registry's
+  measured `counts` block (ADR-075), not the plan's estimate: the estimate
+  said 231/37/45/60, the registry measures 231/37/53/64, and the measured
+  numbers are the final ones.
