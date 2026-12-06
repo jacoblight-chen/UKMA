@@ -32,6 +32,18 @@ pub const ENV_TIMEOUT_SECS: &str = "UKMA_LLM_TIMEOUT_SECS";
 /// The default per-call timeout.
 pub const DEFAULT_TIMEOUT_SECS: u64 = 120;
 
+/// Phase 12 S04 (ADR-104): the opt-in flag that routes the model port
+/// through the local gateway proxy (default off; the S11-S01 direct
+/// path is unchanged when it is unset or anything but `1`).
+pub const ENV_LLM_VIA_GATEWAY: &str = "UKMA_LLM_VIA_GATEWAY";
+/// The issued gateway key secret (the credential for the arm). Never
+/// rendered in any report, note, or error (log hygiene, INV-18).
+pub const ENV_GATEWAY_KEY: &str = "UKMA_GATEWAY_KEY";
+/// The gateway proxy port.
+pub const ENV_GATEWAY_PORT: &str = "UKMA_GATEWAY_PORT";
+/// The default gateway proxy port.
+pub const DEFAULT_GATEWAY_PORT: u16 = 8787;
+
 /// One process-wide LLM runtime.
 ///
 /// `provider` is `None` when the process is unconfigured; the note then says
@@ -45,6 +57,31 @@ impl LlmRuntime {
     /// Build from the environment. Never fails: a missing configuration is an
     /// honest "unwired", which is what the fail-closed paths expect.
     pub fn from_env() -> Self {
+        // Phase 12 S04 (ADR-104): the opt-in arm routes the model port
+        // through the local gateway proxy (base URL = the loopback
+        // proxy, credential = the issued gateway key). Off by default;
+        // when it does not resolve, the S11-S01 direct path below is
+        // taken unchanged.
+        if let Some((base_url, model)) = Self::via_gateway_config() {
+            if let Some(key) = std::env::var(ENV_GATEWAY_KEY)
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+            {
+                #[cfg(feature = "openai")]
+                return Self {
+                    provider: Some(Arc::new(OpenAiLlm::with_timeout(
+                        &base_url,
+                        &key,
+                        &model,
+                        Duration::from_secs(Self::env_timeout_secs()),
+                    ))),
+                };
+                // A build without the adapter: the config stays unused and
+                // the fail-closed paths below are intact.
+                #[cfg(not(feature = "openai"))]
+                let _ = (base_url, model, key);
+            }
+        }
         let read = |name: &str| {
             std::env::var(name)
                 .ok()
@@ -86,6 +123,32 @@ impl LlmRuntime {
         Self {
             provider: Some(provider),
         }
+    }
+
+    /// The resolved via-gateway configuration (ADR-104). `Some` only
+    /// when `UKMA_LLM_VIA_GATEWAY=1` AND the gateway key AND the model
+    /// are set; the key itself is never returned (log hygiene, INV-18) —
+    /// only the loopback base URL and the model. `None` keeps the
+    /// S11-S01 direct path.
+    pub fn via_gateway_config() -> Option<(String, String)> {
+        let read = |name: &str| {
+            std::env::var(name)
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+        };
+        if read(ENV_LLM_VIA_GATEWAY).as_deref() != Some("1") {
+            return None;
+        }
+        if read(ENV_GATEWAY_KEY).is_none() || read(ENV_MODEL).is_none() {
+            return None;
+        }
+        let port = read(ENV_GATEWAY_PORT)
+            .and_then(|value| value.trim().parse::<u16>().ok())
+            .unwrap_or(DEFAULT_GATEWAY_PORT);
+        Some((
+            format!("http://127.0.0.1:{port}/v1"),
+            read(ENV_MODEL).unwrap(),
+        ))
     }
 
     /// The shared provider, when configured.

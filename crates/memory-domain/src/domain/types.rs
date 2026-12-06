@@ -748,6 +748,12 @@ pub enum MemoryError {
         /// The budget that was exceeded, named explicitly.
         detail: String,
     },
+    /// `UPSTREAM_UNREACHABLE`: the selected upstream could not be reached
+    /// (connect / timeout) on a gateway proxy call (Phase 12 ADR-104).
+    UpstreamUnreachable {
+        /// The unreachable chain, named explicitly.
+        detail: String,
+    },
 }
 
 impl MemoryError {
@@ -785,6 +791,7 @@ impl MemoryError {
             MemoryError::LiveInvokeDenied { .. } => "LIVE_INVOKE_DENIED",
             MemoryError::GatewayUnavailable { .. } => "GATEWAY_UNAVAILABLE",
             MemoryError::BudgetExceeded { .. } => "BUDGET_EXCEEDED",
+            MemoryError::UpstreamUnreachable { .. } => "UPSTREAM_UNREACHABLE",
         }
     }
 
@@ -796,6 +803,7 @@ impl MemoryError {
                 | MemoryError::ResourceExhausted { .. }
                 | MemoryError::ResourceLimit { .. }
                 | MemoryError::GatewayUnavailable { .. }
+                | MemoryError::UpstreamUnreachable { .. }
         )
     }
 }
@@ -877,6 +885,9 @@ impl fmt::Display for MemoryError {
                 write!(f, "gateway is unavailable: {detail}")
             }
             MemoryError::BudgetExceeded { detail } => write!(f, "budget exceeded: {detail}"),
+            MemoryError::UpstreamUnreachable { detail } => {
+                write!(f, "upstream unreachable: {detail}")
+            }
         }
     }
 }

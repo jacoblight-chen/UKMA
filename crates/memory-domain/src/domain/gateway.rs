@@ -545,3 +545,59 @@ pub struct DataPurgeReceipt {
     /// The purged record count.
     pub purged_records: u64,
 }
+
+// ---------------------------------------------------------------------------
+// Phase 12 S04 (ADR-104): the gateway proxy data plane. The proxy is a
+// transport surface, not registry ops: these types cross the service API
+// (the listener) but never the public wire envelope, so they carry no
+// schema attributes.
+// ---------------------------------------------------------------------------
+
+/// One message of a proxy chat request (the OpenAI-compatible envelope).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProxyMessage {
+    /// The speaker role (system | user | assistant).
+    pub role: String,
+    /// The message content.
+    pub content: String,
+}
+
+/// A proxy chat-completion request (ADR-104).
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProxyChatRequest {
+    /// The requested model alias (the caller's alias; the gateway maps it
+    /// to the upstream's).
+    pub model: String,
+    /// The conversation messages.
+    pub messages: Vec<ProxyMessage>,
+    /// The capability the request serves (profile selection; "chat" when
+    /// absent).
+    #[serde(default)]
+    pub capability: Option<String>,
+    /// `stream: true` is refused honestly in v1 (not-supported-v1).
+    pub stream: Option<bool>,
+}
+
+/// The proxy chat-completion result (ADR-104): which upstream served it,
+/// how long it took, and the upstream's answer content.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProxyChatResult {
+    /// The upstream that served the request (the one that answered).
+    pub upstream: String,
+    /// The model that was requested upstream.
+    pub model: String,
+    /// The upstream's answer content.
+    pub content: String,
+    /// The round-trip latency in milliseconds.
+    pub latency_ms: u64,
+    /// The upstreams tried, in order (the successful one last).
+    pub attempts: Vec<String>,
+}
+
+/// The aggregated upstream model aliases (the /v1/models response).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProxyModelsResult {
+    /// The aliases, ordered by upstream then alias (deduplicated).
+    pub models: Vec<String>,
+}

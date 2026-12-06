@@ -16,7 +16,7 @@ use code_intelligence::pro::ProService;
 use code_intelligence::service::{CodeIntelligenceService, InMemorySources};
 use document_intelligence::parsers::DocumentParsers;
 use document_intelligence::service::{DocumentService, InMemoryDocuments};
-use memory_domain::service::{AtRestEncryption, MemoryService};
+use memory_domain::service::MemoryService;
 use serde_json::{json, Value};
 use traceability_engine::service::TraceabilityService;
 use ukma_contracts::{Consistency, RequestContext, RequestEnvelope, ScopeRef};
@@ -56,42 +56,10 @@ fn ctx(tenant: &str, scopes: &[&str]) -> RequestContext {
     }
 }
 
-/// A test-only sealer: reversibly "seals" with a prefix so the domain can
-/// round-trip a key without real key material.
-struct TestSealing;
-
-impl AtRestEncryption for TestSealing {
-    fn seal(
-        &self,
-        plaintext: &str,
-        _scope: &str,
-    ) -> Result<String, memory_domain::domain::MemoryError> {
-        Ok(format!("sealed:{plaintext}"))
-    }
-    fn open(
-        &self,
-        sealed: &str,
-        _scope: &str,
-    ) -> Result<String, memory_domain::domain::MemoryError> {
-        sealed
-            .strip_prefix("sealed:")
-            .map(str::to_string)
-            .ok_or_else(|| memory_domain::domain::MemoryError::GatewayUnavailable {
-                detail: "not a sealed value".to_string(),
-            })
-    }
-}
-
 /// Build a gateway over the domain + namespace + peer + gateway ops, granting
 /// the resolver `scopes`, without an at-rest encryption backend.
 fn system(scopes: &[&str]) -> ukma_mcp::Gateway {
     let memory = Arc::new(MemoryService::new());
-    mount(scopes, memory)
-}
-
-/// Build a gateway with the test sealer attached (the key arms).
-fn system_sealed(scopes: &[&str]) -> ukma_mcp::Gateway {
-    let memory = Arc::new(MemoryService::new().with_at_rest_encryption(Arc::new(TestSealing)));
     mount(scopes, memory)
 }
 

@@ -115,9 +115,7 @@ fn mount(scopes: &[&str], memory: Arc<MemoryService>) -> ukma_mcp::Gateway {
 
 /// Build a gateway with the test sealer attached (the key arms).
 fn system(scopes: &[&str]) -> ukma_mcp::Gateway {
-    let memory = Arc::new(
-        MemoryService::new().with_at_rest_encryption(Arc::new(TestSealing)),
-    );
+    let memory = Arc::new(MemoryService::new().with_at_rest_encryption(Arc::new(TestSealing)));
     mount(scopes, memory)
 }
 
@@ -129,12 +127,8 @@ fn system_unsealed(scopes: &[&str]) -> ukma_mcp::Gateway {
 /// A sealer + gateway pair sharing one memory service (the capture arms,
 /// where the data plane records into the same instance the gateway
 /// reads).
-fn system_shared(
-    scopes: &[&str],
-) -> (Arc<MemoryService>, ukma_mcp::Gateway) {
-    let memory = Arc::new(
-        MemoryService::new().with_at_rest_encryption(Arc::new(TestSealing)),
-    );
+fn system_shared(scopes: &[&str]) -> (Arc<MemoryService>, ukma_mcp::Gateway) {
+    let memory = Arc::new(MemoryService::new().with_at_rest_encryption(Arc::new(TestSealing)));
     (memory.clone(), mount(scopes, memory))
 }
 
@@ -213,11 +207,7 @@ fn code(error: &Value) -> String {
 }
 
 /// Issue one key through the gateway; returns the data payload.
-fn issue_key(
-    gateway: &ukma_mcp::Gateway,
-    ctx: &RequestContext,
-    label: &str,
-) -> Value {
+fn issue_key(gateway: &ukma_mcp::Gateway, ctx: &RequestContext, label: &str) -> Value {
     ok(
         gateway,
         "gateway.key_issue",
@@ -311,10 +301,7 @@ fn the_secret_renders_exactly_once() {
         "gw-key-once",
     );
     assert_eq!(conflicting["status"], "error");
-    assert_eq!(
-        code(&conflicting["error"]),
-        "IDEMPOTENCY_CONFLICT"
-    );
+    assert_eq!(code(&conflicting["error"]), "IDEMPOTENCY_CONFLICT");
 }
 
 #[test]
@@ -329,7 +316,10 @@ fn an_unsealed_backend_fails_closed_naming_the_env() {
     );
     assert_eq!(code(&error), "GATEWAY_UNAVAILABLE");
     assert!(
-        error["safe_message"].as_str().unwrap().contains("UKMA_ENCRYPTION_KEY"),
+        error["safe_message"]
+            .as_str()
+            .unwrap()
+            .contains("UKMA_ENCRYPTION_KEY"),
         "the absence must be named (INV-06): {error}"
     );
 }
@@ -409,12 +399,7 @@ fn a_cross_tenant_key_is_not_found() {
 fn an_invalid_limit_is_rejected() {
     let gateway = system(ALL_SCOPES);
     let ctx = ctx(TENANT, ALL_SCOPES);
-    let error = error(
-        &gateway,
-        "gateway.logs",
-        &ctx,
-        json!({ "limit": 201 }),
-    );
+    let error = error(&gateway, "gateway.logs", &ctx, json!({ "limit": 201 }));
     assert_eq!(code(&error), "INVALID_ARGUMENT");
 }
 

@@ -202,7 +202,7 @@ slices:
     title: "Gateway: proxy data plane"
     ws: WS-A
     priority: P0
-    status: ready
+    status: done
     gate: G-204
     estimate_pd: 10
     deps: [S12-S02]

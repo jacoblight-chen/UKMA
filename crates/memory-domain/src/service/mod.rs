@@ -7,7 +7,9 @@
 
 mod maintenance;
 
-pub use gateway::{AtRestEncryption, CipherEncryption};
+pub use gateway::{
+    AtRestEncryption, CipherEncryption, GatewayProxy, DEFAULT_GATEWAY_PORT, GATEWAY_PORT_ENV,
+};
 pub use maintenance::{
     ConsolidationCandidate, ConsolidationPort, MaintenanceReport, PackCompleted,
 };
@@ -440,14 +442,12 @@ struct ServiceState {
     skills: BTreeMap<String, crate::skill::Skill>,
     /// Compiled rules (ADR-072), keyed by `rule:{name}`.
     rules: BTreeMap<String, crate::skill::Rule>,
-    /// L0/L1 sidecars (ADR-067). Derived artefacts, persisted so a cold read of
-    /// `detail: abstract|overview` need not recompute them and the coverage a
-    /// caller was shown stays auditable.
+    /// L0/L1 sidecars (ADR-067): derived artefacts, persisted so a cold read
+    /// of `detail` need not recompute them; the shown coverage stays auditable.
     summaries: BTreeMap<String, crate::summary::SummarySidecar>,
     /// Privacy catalog (ADR-069): the values a masked body refers to.
     privacy: ukma_privacy::Catalog,
-    /// Masking policy for this scope (M9-S08-T7): which categories to look for,
-    /// what to never mask and any caller-supplied rules.
+    /// Masking policy for this scope (M9-S08-T7): look-for, never-mask, caller rules.
     privacy_config: ukma_privacy::Config,
     /// Whether new writes are masked in this scope.
     privacy_enabled: bool,

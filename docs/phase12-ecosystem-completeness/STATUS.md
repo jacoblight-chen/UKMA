@@ -12,7 +12,10 @@ events; 1,972 tests / 0 failed; contract-check 14,361 / 0 failed.
 2026-12-06 11:30: S12-S02 done — 195 ops / 37 scopes / 53 errors / 64
 events; 1,990 tests / 0 failed; contract-check 14,712 / 0 failed.
 2026-12-05 23:37: S12-S03 done — 201 ops / 37 scopes / 53 errors / 64
-events; 2,023 tests / 0 failed; contract-check 15,143 / 0 failed)
+events; 2,023 tests / 0 failed; contract-check 15,143 / 0 failed.
+2026-12-06 09:46: S12-S04 done — 201 ops / 37 scopes / 53 errors / 64
+events; 2,026 tests / 0 failed (verified baseline 2,012 at be65ff8; +14);
+contract-check 15,143 / 0 failed (unchanged))
 
 ## Slice status
 
@@ -22,7 +25,7 @@ events; 2,023 tests / 0 failed; contract-check 15,143 / 0 failed)
 | S12-S01 | Gateway: upstream CRUD + test + import-vlm (P0) | WS-A | done | G-201 | 8 | 2026-12-05: 7 ops implemented in the memory-domain crate (service/gateway.rs); fail-closed key storage (names UKMA_ENCRYPTION_KEY); real HTTP probe; key never renders (INV-18); 9/9 G-201 suite |
 | S12-S02 | Gateway: context-profile policy + overview (P0) | WS-A | done | G-202 | 6 | 2026-12-06: 5 ops implemented (profile ×4 + overview); fail-closed validation (ghost upstream / cycle / zero budget); budget executor (BUDGET_EXCEEDED hard-refuse; missing profile GATEWAY_UNAVAILABLE); overview names every deployment gap (INV-06); 11/11 G-202 suite |
 | S12-S03 | Gateway: keys + capture + logs + data purge (P0) | WS-A | done | G-203 | 8 | 2026-12-05: 6 ops implemented (key ×3 + capture-reset + logs + data-purge); secret sealed at rest, rendered exactly once (a replay returns null; a differing payload IDEMPOTENCY_CONFLICT); fail-closed naming UKMA_ENCRYPTION_KEY; captured bodies privacy-redacted (M9-S08) before the log; admin-only reset/purge; 11/11 G-203 suite |
-| S12-S04 | Gateway: proxy data plane (P0) | WS-A | ready | G-204 | 10 | ADR-104 accepted; transport surface (0 registry ops); non-streaming v1, streaming honestly labeled |
+| S12-S04 | Gateway: proxy data plane (P0) | WS-A | done | G-204 | 10 | 2026-12-06: proxy data plane implemented in memory-domain (service/gateway.rs, 3,136 lines under the 3,200 cap); Bearer fail-closed (one message, no tenant leak); budget-before-routing (BUDGET_EXCEEDED); primary + deduped fallback chain (401/403/connect-failure advances; exhausted = UPSTREAM_UNREACHABLE naming the chain); usage + masked log; streaming honestly refused (not-supported-v1); UKMA_LLM_VIA_GATEWAY loopback arm; 8/8 G-204 suite; 0 registry ops |
 | S12-S05 | Snapshot: commit / log / versions / show (P1) | WS-B | ready | G-205 | 8 | ADR-105 accepted; +4 `system.snapshot_*` ops; manifests point at revisions (no payload copy) |
 | S12-S06 | Snapshot: diff / diff-paths / ignore (P1) | WS-B | proposed | G-206 | 6 | awaiting ADR-105; +3 `system.snapshot_*` ops |
 | S12-S07 | Snapshot: restore (P1) | WS-B | proposed | G-207 | 10 | awaiting ADR-106; +1 op; three-way delta, rollback + SNAPSHOT_RESTORE_INCOMPLETE fail-closed |

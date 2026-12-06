@@ -28,10 +28,11 @@ use crate::domain::{
     KeyCaptureResetReceipt, KeyIssue, KeyIssueReceipt, KeyList, KeyListResult, KeyRevoke,
     KeyRevokeReceipt, KeyStatus, KeyView, LogsRequest, LogsResult, OverviewRequest, OverviewResult,
     ProfileDelete, ProfileDeleteReceipt, ProfileGet, ProfileGetResult, ProfileList,
-    ProfileListResult, ProfileUpsert, ProfileUpsertReceipt, ProfileView, UpstreamCreate,
-    UpstreamCreateReceipt, UpstreamDelete, UpstreamDeleteReceipt, UpstreamGet, UpstreamImportVlm,
-    UpstreamList, UpstreamListResult, UpstreamTest, UpstreamTestOutcome, UpstreamTestResult,
-    UpstreamUpdate, UpstreamUpdateReceipt, UpstreamUsage, UpstreamView,
+    ProfileListResult, ProfileUpsert, ProfileUpsertReceipt, ProfileView, ProxyChatRequest,
+    ProxyChatResult, ProxyModelsResult, UpstreamCreate, UpstreamCreateReceipt, UpstreamDelete,
+    UpstreamDeleteReceipt, UpstreamGet, UpstreamImportVlm, UpstreamList, UpstreamListResult,
+    UpstreamTest, UpstreamTestOutcome, UpstreamTestResult, UpstreamUpdate, UpstreamUpdateReceipt,
+    UpstreamUsage, UpstreamView,
 };
 
 /// At-rest sealing for gateway secrets (Phase 12 S01, ADR-101, INV-18).
@@ -1637,6 +1638,533 @@ impl MemoryService {
         });
         Ok(())
     }
+
+    // ==================== Gateway proxy (ADR-104, Phase 12 S04) ====================
+
+    /// Data-plane authentication (ADR-104): verifies the presented secret
+    /// against the issued gateway keys (unseal + compare). The key IS the
+    /// credential (no scope on the data plane); the secret is never logged
+    /// (log hygiene, INV-18). Fails closed with `GATEWAY_UNAVAILABLE`
+    /// with one message for unknown, revoked, and missing keys alike (no
+    /// existence leak), naming the gap (INV-06).
+    pub fn proxy_authenticate(
+        &self,
+        tenant_id: &str,
+        project_id: &str,
+        secret: &str,
+    ) -> Result<String> {
+        let state = self.lock();
+        for (storage_key, key) in &state.gateway_keys {
+            let parts: Vec<&str> = storage_key.split('|').collect();
+            if parts.len() != 3 || parts[0] != tenant_id || parts[1] != project_id {
+                continue;
+            }
+            if key.status != KeyStatus::Active {
+                continue;
+            }
+            let sealed = &key.secret_sealed;
+            let Ok(opened) = open_api_key(self.encryption.as_ref(), sealed, storage_key) else {
+                continue;
+            };
+            if opened == secret {
+                return Ok(key.key_id.clone());
+            }
+        }
+        Err(MemoryError::GatewayUnavailable {
+            detail: "no active gateway key authenticates this request".to_string(),
+        })
+    }
+
+    /// The `/v1/models` route (ADR-104): aggregates the model aliases of
+    /// the context's upstreams (BTreeMap order = deterministic), deduped
+    /// preserving first-seen order.
+    pub fn proxy_models(&self, ctx: &RequestContext) -> Result<ProxyModelsResult> {
+        self.authorizer.require_scope(ctx, SCOPE_GATEWAY_READ)?;
+        let state = self.lock();
+        let mut models: Vec<String> = Vec::new();
+        for upstream in state.gateway_upstreams.values() {
+            if upstream.tenant_id != ctx.scope.tenant_id
+                || upstream.project_id != ctx.scope.project_id
+            {
+                continue;
+            }
+            for alias in &upstream.model_aliases {
+                if !models.contains(alias) {
+                    models.push(alias.clone());
+                }
+            }
+        }
+        Ok(ProxyModelsResult { models })
+    }
+
+    /// The `/v1/chat/completions` route (ADR-104): profile by capability
+    /// (default `chat`; no profile covering it ⇒ hard `GATEWAY_UNAVAILABLE`
+    /// naming the gap, INV-06) → budget (hard cap; estimate = message
+    /// chars / 4 + 1; over ⇒ `BUDGET_EXCEEDED`, never auto-escalated)
+    /// → upstream primary + fallback chain (deduped; a missing or failing
+    /// hop tries the next — retry stays in the chain) → forward (ureq,
+    /// non-streaming) → log (via `record_gateway_log`, privacy-masked) +
+    /// usage. Streaming is refused honestly (`streaming: not-supported-v1`,
+    /// structured 400). All hops down ⇒ `UPSTREAM_UNREACHABLE` naming the
+    /// chain.
+    pub fn proxy_chat_completion(
+        &self,
+        ctx: &RequestContext,
+        request: &ProxyChatRequest,
+        key_id: &str,
+    ) -> Result<ProxyChatResult> {
+        if request.stream.unwrap_or(false) {
+            return Err(MemoryError::InvalidArgument {
+                field: "stream".to_string(),
+                reason: "streaming: not-supported-v1".to_string(),
+            });
+        }
+        if request.model.trim().is_empty() {
+            return Err(MemoryError::InvalidArgument {
+                field: "model".to_string(),
+                reason: "the model must be named".to_string(),
+            });
+        }
+        validate_key_id(key_id)?;
+        let state = self.lock();
+        let storage_key = gateway_key_key(ctx, key_id);
+        if !state.gateway_keys.contains_key(&storage_key) {
+            return Err(MemoryError::NotFound {
+                resource: key_id.to_string(),
+            });
+        }
+        let capability = request
+            .capability
+            .clone()
+            .filter(|capability| !capability.trim().is_empty())
+            .unwrap_or_else(|| "chat".to_string());
+        let profile = state
+            .gateway_profiles
+            .values()
+            .find(|profile| {
+                profile.tenant_id == ctx.scope.tenant_id
+                    && profile.project_id == ctx.scope.project_id
+                    && profile.capability_tags.iter().any(|tag| tag == &capability)
+            })
+            .or_else(|| {
+                state.gateway_profiles.values().find(|profile| {
+                    profile.tenant_id == ctx.scope.tenant_id
+                        && profile.project_id == ctx.scope.project_id
+                })
+            })
+            .ok_or_else(|| MemoryError::GatewayUnavailable {
+                detail: format!(
+                    "no context profile serves capability `{capability}`; the request is hard-refused rather than routed without a budget"
+                ),
+            })?;
+        let estimated_tokens = request
+            .messages
+            .iter()
+            .map(|message| message.content.len() / 4 + 1)
+            .sum::<usize>() as u64;
+        if estimated_tokens > profile.token_budget {
+            return Err(MemoryError::BudgetExceeded {
+                detail: format!(
+                    "the request of {estimated_tokens} tokens exceeds the budget of {} tokens of profile `{}`; hard-refused (never auto-escalated, never silently downgraded)",
+                    profile.token_budget, profile.identifier
+                ),
+            });
+        }
+        let mut chain: Vec<String> = vec![profile.primary_upstream.clone()];
+        for entry in &profile.fallback_chain {
+            if !chain.iter().any(|existing| existing == entry) {
+                chain.push(entry.clone());
+            }
+        }
+        if chain.is_empty() {
+            return Err(MemoryError::GatewayUnavailable {
+                detail: "no upstream is registered for the selected profile".to_string(),
+            });
+        }
+        let timeout = std::time::Duration::from_secs(profile.timeout_seconds.max(1));
+        let body = serde_json::json!({
+            "model": request.model,
+            "messages": request.messages,
+            "stream": false,
+        })
+        .to_string();
+        let mut attempts: Vec<String> = Vec::new();
+        let mut served: Option<(String, String, u64)> = None;
+        for identifier in &chain {
+            attempts.push(identifier.clone());
+            let upstream_key = format!(
+                "{}|{}|{}",
+                ctx.scope.tenant_id, ctx.scope.project_id, identifier
+            );
+            let Some(upstream) = state.gateway_upstreams.get(&upstream_key) else {
+                // A member that is not registered: skip it, try the next
+                // (per-hop fail-closed; the gap is in the attempt log).
+                continue;
+            };
+            let api_key = match upstream.api_key_sealed.as_ref() {
+                Some(sealed) => Some(open_api_key(
+                    self.encryption.as_ref(),
+                    sealed,
+                    &upstream_key,
+                )?),
+                None => None,
+            };
+            let url = format!(
+                "{}/chat/completions",
+                upstream.base_url.trim_end_matches('/')
+            );
+            let mut request = ureq::post(&url)
+                .timeout(timeout)
+                .set("Content-Type", "application/json");
+            if let Some(key) = &api_key {
+                request = request.set("Authorization", &format!("Bearer {key}"));
+            }
+            let started = std::time::Instant::now();
+            let latency_ms = started.elapsed().as_millis() as u64;
+            let forwarded = match request.send_string(&body) {
+                Err(_) => None, // connect / timeout
+                Ok(response) => {
+                    let status = response.status();
+                    if status == 401 || status == 403 {
+                        None // auth_failed: the fallback chain
+                    } else {
+                        response.into_string().ok()
+                    }
+                }
+            };
+            match forwarded {
+                Some(raw) => {
+                    let content = serde_json::from_str::<serde_json::Value>(&raw)
+                        .ok()
+                        .and_then(|value| {
+                            value["choices"][0]["message"]["content"]
+                                .as_str()
+                                .map(str::to_string)
+                        })
+                        .unwrap_or_default();
+                    served = Some((identifier.clone(), content, latency_ms));
+                    break;
+                }
+                None => continue,
+            }
+        }
+        let (upstream, content, latency_ms) = match served {
+            Some(served) => served,
+            None => {
+                return Err(MemoryError::UpstreamUnreachable {
+                    detail: format!(
+                        "none of the upstreams [{}] could be reached (connect/timeout/auth); the chain is exhausted",
+                        chain.join(", ")
+                    ),
+                });
+            }
+        };
+        // Data-plane bookkeeping (release the guard: the recorders re-lock).
+        drop(state);
+        self.record_upstream_usage(ctx, &upstream, false, latency_ms)?;
+        let record_body = format!(
+            "request model={} messages={} response content={}",
+            request.model,
+            request
+                .messages
+                .iter()
+                .map(|message| message.content.as_str())
+                .collect::<Vec<_>>()
+                .join(" "),
+            content
+        );
+        self.record_gateway_log(
+            ctx,
+            key_id,
+            "ok",
+            Some(latency_ms),
+            Some(&request.model),
+            &record_body,
+        )?;
+        Ok(ProxyChatResult {
+            upstream,
+            model: request.model.clone(),
+            content,
+            latency_ms,
+            attempts,
+        })
+    }
+}
+
+/// The gateway proxy listener (ADR-104, T1): an independent port
+/// (default `UKMA_GATEWAY_PORT` / 8787), parallel to the existing HTTP
+/// surface (envelope mode, INV-13 spirit — not a second protocol).
+/// Routes `/v1/chat/completions` (gateway-key auth → profile by
+/// capability → budget → fallback chain → forward) and `/v1/models`
+/// (upstream alias aggregation). The capability report is
+/// `gateway: running | stopped`.
+pub struct GatewayProxy {
+    running: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+/// The environment variable for the gateway proxy port.
+pub const GATEWAY_PORT_ENV: &str = "UKMA_GATEWAY_PORT";
+/// The default gateway proxy port.
+pub const DEFAULT_GATEWAY_PORT: u16 = 8787;
+
+impl GatewayProxy {
+    /// Start the listener on `127.0.0.1:{port}` (bind must succeed; the
+    /// capability report flips to `running`).
+    pub fn start(memory: std::sync::Arc<MemoryService>, port: u16) -> std::io::Result<Self> {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", port))?;
+        let running = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let thread_running = std::sync::Arc::clone(&running);
+        let thread_memory = std::sync::Arc::clone(&memory);
+        let handle = std::thread::spawn(move || {
+            let _ = listener.set_nonblocking(true);
+            loop {
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        let memory = std::sync::Arc::clone(&thread_memory);
+                        std::thread::scope(|scope| {
+                            scope.spawn(move || {
+                                let _ = serve_connection(memory, stream);
+                            });
+                        });
+                    }
+                    Err(ref error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        if !thread_running.load(std::sync::atomic::Ordering::SeqCst) {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                    }
+                    Err(_) => break,
+                }
+            }
+            thread_running.store(false, std::sync::atomic::Ordering::SeqCst);
+        });
+        Ok(Self {
+            running,
+            handle: Some(handle),
+        })
+    }
+
+    /// The default port: `UKMA_GATEWAY_PORT`, else 8787.
+    pub fn default_port() -> u16 {
+        std::env::var(GATEWAY_PORT_ENV)
+            .ok()
+            .and_then(|value| value.trim().parse().ok())
+            .unwrap_or(DEFAULT_GATEWAY_PORT)
+    }
+
+    /// The T1 capability report: `running` | `stopped`.
+    pub fn status(&self) -> &'static str {
+        if self.running.load(std::sync::atomic::Ordering::SeqCst) {
+            "running"
+        } else {
+            "stopped"
+        }
+    }
+
+    /// Stop the listener (the accept loop polls the flag; the thread
+    /// ends and the capability report is `stopped`).
+    pub fn stop(&mut self) {
+        self.running
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+/// Serve one connection (one request; minimal HTTP/1.1, loopback-only).
+fn serve_connection(
+    memory: std::sync::Arc<MemoryService>,
+    stream: std::net::TcpStream,
+) -> std::io::Result<()> {
+    use std::io::{Read, Write};
+    let mut stream = stream;
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(30)));
+    let mut buffer: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        let read = match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(read) => read,
+            Err(error) => return Err(error),
+        };
+        buffer.extend_from_slice(&chunk[..read]);
+        if let Some(pos) = find_header_end(&buffer) {
+            let header = String::from_utf8_lossy(&buffer[..pos]).to_string();
+            let content_length = header
+                .lines()
+                .find_map(|line| {
+                    let mut parts = line.splitn(2, ':');
+                    let name = parts.next()?.trim().to_ascii_lowercase();
+                    if name == "content-length" {
+                        parts.next()?.trim().parse::<usize>().ok()
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or(0);
+            while buffer.len() < pos + 4 + content_length {
+                match stream.read(&mut chunk) {
+                    Ok(0) => {
+                        // A truncated body: treat the bytes already read
+                        // as the body (the JSON parse fails closed).
+                        break;
+                    }
+                    Ok(read) => buffer.extend_from_slice(&chunk[..read]),
+                    Err(error) => return Err(error),
+                }
+            }
+            break;
+        }
+        if buffer.len() > 1 << 20 {
+            break;
+        }
+    }
+    let pos = find_header_end(&buffer).unwrap_or(buffer.len());
+    let header = String::from_utf8_lossy(&buffer[..pos]).to_string();
+    let body = if buffer.len() >= pos + 4 {
+        buffer[pos + 4..].to_vec()
+    } else {
+        Vec::new()
+    };
+    let first_line = header.lines().next().unwrap_or_default();
+    let mut parts = first_line.split_whitespace();
+    let method = parts.next().unwrap_or_default().to_ascii_uppercase();
+    let path = parts.next().unwrap_or_default();
+    let tenant = header_value(&header, "x-ukma-tenant").unwrap_or_else(|| "default".to_string());
+    let project = header_value(&header, "x-ukma-project").unwrap_or_else(|| "default".to_string());
+    let secret = header_value(&header, "authorization")
+        .map(|value| value.replacen("Bearer ", "", 1).trim().to_string())
+        .unwrap_or_default();
+    let proxy_ctx = RequestContext {
+        request_id: "req-gateway-proxy".into(),
+        trace_id: "trace-gateway-proxy".into(),
+        scope: ScopeRef {
+            tenant_id: tenant.clone(),
+            project_id: project.clone(),
+            repo_id: None,
+            workspace_id: None,
+            agent_id: None,
+            session_id: None,
+        },
+        principal_id: "gateway-proxy".into(),
+        scopes: vec![
+            SCOPE_GATEWAY_WRITE.into(),
+            SCOPE_GATEWAY_READ.into(),
+            SCOPE_GATEWAY_ADMIN.into(),
+        ],
+        deadline_at: None,
+        consistency: ukma_contracts::Consistency::ReadYourWrites,
+        required_generation: None,
+        snapshot_id: None,
+        idempotency_key: None,
+        expected_etag: None,
+        delegation_token: None,
+    };
+    let (status_code, response_body) = match (method.as_str(), path) {
+        ("POST", "/v1/chat/completions") => {
+            let value: serde_json::Value =
+                serde_json::from_slice(&body).unwrap_or(serde_json::json!({}));
+            let request: crate::domain::ProxyChatRequest =
+                serde_json::from_value(value).unwrap_or_default();
+            match memory.proxy_authenticate(&tenant, &project, &secret) {
+                Ok(key_id) => match memory.proxy_chat_completion(&proxy_ctx, &request, &key_id) {
+                    Ok(result) => (
+                        200,
+                        serde_json::json!({
+                            "id": "chatcmpl-proxy",
+                            "object": "chat.completion",
+                            "model": result.model,
+                            "choices": [{
+                                "index": 0,
+                                "message": { "role": "assistant", "content": result.content },
+                                "finish_reason": "stop"
+                            }],
+                            "usage": {
+                                "attempts": result.attempts,
+                                "latency_ms": result.latency_ms
+                            }
+                        }),
+                    ),
+                    Err(error) => error_response(error),
+                },
+                Err(error) => error_response(error),
+            }
+        }
+        ("GET", "/v1/models") => match memory.proxy_models(&proxy_ctx) {
+            Ok(result) => (
+                200,
+                serde_json::json!({
+                    "object": "list",
+                    "data": result.models.iter().map(|model| serde_json::json!({ "id": model })).collect::<Vec<_>>()
+                }),
+            ),
+            Err(error) => error_response(error),
+        },
+        _ => (
+            404,
+            serde_json::json!({
+                "error": { "message": "unknown route", "code": "not_found", "type": "gateway" }
+            }),
+        ),
+    };
+    let reason = match status_code {
+        200 => "OK",
+        400 => "Bad Request",
+        403 => "Forbidden",
+        404 => "Not Found",
+        429 => "Too Many Requests",
+        502 => "Bad Gateway",
+        503 => "Service Unavailable",
+        _ => "Internal Server Error",
+    };
+    let payload = serde_json::to_vec(&response_body).unwrap_or_default();
+    write!(
+        stream,
+        "HTTP/1.1 {status_code} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        payload.len()
+    )?;
+    stream.write_all(&payload)?;
+    Ok(())
+}
+
+/// Find the end of the HTTP header block (`\r\n\r\n`).
+fn find_header_end(buffer: &[u8]) -> Option<usize> {
+    buffer.windows(4).position(|window| window == b"\r\n\r\n")
+}
+
+/// Read one HTTP header value (case-insensitive).
+fn header_value(header: &str, name: &str) -> Option<String> {
+    header.lines().find_map(|line| {
+        let mut parts = line.splitn(2, ':');
+        let line_name = parts.next()?.trim().to_ascii_lowercase();
+        if line_name == name {
+            Some(parts.next()?.trim().to_string())
+        } else {
+            None
+        }
+    })
+}
+
+/// Map a service error to a data-plane HTTP error envelope (no secret
+/// renders, INV-18).
+fn error_response(error: MemoryError) -> (u16, serde_json::Value) {
+    let (status, code) = match error {
+        MemoryError::InvalidArgument { .. } => (400, "invalid_argument"),
+        MemoryError::NotFound { .. } => (404, "not_found"),
+        MemoryError::Forbidden { .. } => (403, "forbidden"),
+        MemoryError::BudgetExceeded { .. } => (429, "budget_exceeded"),
+        MemoryError::UpstreamUnreachable { .. } => (502, "upstream_unreachable"),
+        MemoryError::GatewayUnavailable { .. } => (503, "gateway_unavailable"),
+        _ => (500, "internal"),
+    };
+    (
+        status,
+        serde_json::json!({
+            "error": { "message": error.to_string(), "code": code, "type": "gateway" }
+        }),
+    )
 }
 
 #[cfg(test)]
@@ -2282,7 +2810,7 @@ mod tests {
             .logs(&context, &LogsRequest::default())
             .expect("logs");
         assert_eq!(logs.total, 1);
-        assert_eq!(logs.logs[0].captured, true);
+        assert!(logs.logs[0].captured);
         assert!(
             !logs.logs[0].body.contains("jane.doe@example.com"),
             "the raw email must never render: {:?}",
@@ -2360,5 +2888,243 @@ mod tests {
             .logs(&context, &LogsRequest::default())
             .expect("logs");
         assert_eq!(logs.total, 0, "the purge is irreversible");
+    }
+
+    // ==================== S04 proxy unit tests ====================
+
+    fn chat_request(
+        model: &str,
+        content: &str,
+        stream: Option<bool>,
+        capability: Option<&str>,
+    ) -> ProxyChatRequest {
+        ProxyChatRequest {
+            model: model.into(),
+            messages: vec![crate::domain::ProxyMessage {
+                role: "user".into(),
+                content: content.into(),
+            }],
+            capability: capability.map(str::to_string),
+            stream,
+        }
+    }
+
+    fn upsert_profile(
+        service: &MemoryService,
+        context: &RequestContext,
+        identifier: &str,
+        primary: &str,
+        fallback: &[&str],
+        budget: u64,
+    ) {
+        service
+            .profile_upsert(
+                context,
+                &ProfileUpsert {
+                    identifier: identifier.into(),
+                    capability_tags: vec!["chat".into()],
+                    primary_upstream: primary.into(),
+                    fallback_chain: fallback.iter().map(|entry| (*entry).to_string()).collect(),
+                    token_budget: budget,
+                    timeout_seconds: 2,
+                },
+            )
+            .expect("upserts");
+    }
+
+    #[test]
+    fn a_streaming_request_is_refused_honestly() {
+        let service = service();
+        let context = ctx("t", "p", &[SCOPE_GATEWAY_WRITE, SCOPE_GATEWAY_READ]);
+        let receipt = issue_key(&service, &context);
+        let error = service
+            .proxy_chat_completion(
+                &context,
+                &chat_request("m1", "hello", Some(true), None),
+                &receipt.key_id,
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), "INVALID_ARGUMENT");
+        assert!(
+            error.to_string().contains("streaming: not-supported-v1"),
+            "the refusal must name the gap: {}",
+            error
+        );
+    }
+
+    #[test]
+    fn a_budget_exceeding_request_is_hard_refused() {
+        let service = service();
+        let context = ctx("t", "p", &[SCOPE_GATEWAY_WRITE, SCOPE_GATEWAY_READ]);
+        let receipt = issue_key(&service, &context);
+        service
+            .upstream_create(
+                &context,
+                &UpstreamCreate {
+                    identifier: "up-budget".into(),
+                    base_url: "http://127.0.0.1:1".into(),
+                    api_key: None,
+                    model_aliases: vec!["m1".into()],
+                    capability_tags: vec!["chat".into()],
+                },
+            )
+            .expect("creates");
+        upsert_profile(&service, &context, "prof-1", "up-budget", &[], 10);
+        let long = "x".repeat(1000); // 250 estimated tokens > the budget of 10
+        let error = service
+            .proxy_chat_completion(
+                &context,
+                &chat_request("m1", &long, None, None),
+                &receipt.key_id,
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), "BUDGET_EXCEEDED");
+        assert!(
+            error.to_string().contains("never auto-escalated"),
+            "the refusal must be honest: {}",
+            error
+        );
+    }
+
+    #[test]
+    fn a_missing_profile_fails_closed_naming_the_gap() {
+        let service = service();
+        let context = ctx("t", "p", &[SCOPE_GATEWAY_WRITE, SCOPE_GATEWAY_READ]);
+        let receipt = issue_key(&service, &context);
+        let error = service
+            .proxy_chat_completion(
+                &context,
+                &chat_request("m1", "hello", None, Some("vlm")),
+                &receipt.key_id,
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), "GATEWAY_UNAVAILABLE");
+        assert!(
+            error
+                .to_string()
+                .contains("no context profile serves capability `vlm`"),
+            "the gap must be named: {}",
+            error
+        );
+    }
+
+    #[test]
+    fn an_unreachable_chain_fails_closed_naming_the_chain() {
+        let service = service();
+        let context = ctx("t", "p", &[SCOPE_GATEWAY_WRITE, SCOPE_GATEWAY_READ]);
+        let receipt = issue_key(&service, &context);
+        for identifier in ["up-a", "up-b"] {
+            service
+                .upstream_create(
+                    &context,
+                    &UpstreamCreate {
+                        identifier: identifier.into(),
+                        // A port that is almost certainly closed.
+                        base_url: "http://127.0.0.1:1".into(),
+                        api_key: None,
+                        model_aliases: vec!["m1".into()],
+                        capability_tags: vec!["chat".into()],
+                    },
+                )
+                .expect("creates");
+        }
+        upsert_profile(&service, &context, "prof-1", "up-a", &["up-b"], 10_000);
+        let error = service
+            .proxy_chat_completion(
+                &context,
+                &chat_request("m1", "hello", None, None),
+                &receipt.key_id,
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), "UPSTREAM_UNREACHABLE");
+        assert!(
+            error.to_string().contains("up-a") && error.to_string().contains("up-b"),
+            "the exhausted chain must be named: {}",
+            error
+        );
+    }
+
+    #[test]
+    fn a_wrong_secret_fails_closed_with_one_message() {
+        let service = service();
+        let wrong = service
+            .proxy_authenticate("t", "p", "not-a-secret")
+            .unwrap_err();
+        let unknown = service
+            .proxy_authenticate("t-nobody", "p", "not-a-secret")
+            .unwrap_err();
+        assert_eq!(wrong.code(), "GATEWAY_UNAVAILABLE");
+        assert_eq!(wrong.to_string(), unknown.to_string());
+        assert!(
+            !wrong.to_string().contains("not-a-secret"),
+            "the secret must never render (INV-18)"
+        );
+    }
+
+    #[test]
+    fn a_chat_round_trip_flows_through_the_proxy() {
+        let service = service();
+        let context = ctx("t", "p", &[SCOPE_GATEWAY_WRITE, SCOPE_GATEWAY_READ]);
+        let receipt = issue_key(&service, &context);
+        let secret = receipt.secret.clone().expect("renders at issue");
+        let key_id = service
+            .proxy_authenticate("t", "p", &secret)
+            .expect("authenticates");
+        assert_eq!(key_id, receipt.key_id);
+        // A loopback fixture upstream (multi-request).
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("binds");
+        let port = listener.local_addr().expect("addr").port();
+        let fixture = std::thread::spawn(move || {
+            use std::io::Write;
+            let _ = listener.set_nonblocking(true);
+            let mut answered = 0;
+            while answered < 1 {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let body = r#"{"id":"c1","choices":[{"message":{"content":"hello back"}}],"usage":{"total_tokens":3}}"#;
+                        let response = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        );
+                        let _ = stream.write_all(response.as_bytes());
+                        answered += 1;
+                    }
+                    Err(ref error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+        service
+            .upstream_create(
+                &context,
+                &UpstreamCreate {
+                    identifier: "up-live".into(),
+                    base_url: format!("http://127.0.0.1:{port}"),
+                    api_key: None,
+                    model_aliases: vec!["m1".into()],
+                    capability_tags: vec!["chat".into()],
+                },
+            )
+            .expect("creates");
+        upsert_profile(&service, &context, "prof-1", "up-live", &[], 10_000);
+        let result = service
+            .proxy_chat_completion(
+                &context,
+                &chat_request("m1", "hello", None, None),
+                &receipt.key_id,
+            )
+            .expect("round-trips");
+        assert_eq!(result.upstream, "up-live");
+        assert_eq!(result.content, "hello back");
+        assert_eq!(result.attempts, vec!["up-live".to_string()]);
+        let listed = service.key_list(&context, &KeyList {}).expect("lists");
+        assert_eq!(listed.keys[0].captured_records, 1);
+        let logs = service
+            .logs(&context, &LogsRequest::default())
+            .expect("logs");
+        assert_eq!(logs.total, 1);
+        let _ = fixture.join();
     }
 }
