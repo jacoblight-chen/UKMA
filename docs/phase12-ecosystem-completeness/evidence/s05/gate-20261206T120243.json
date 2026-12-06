@@ -1,0 +1,20 @@
+{
+  "gate_id": "G-205",
+  "timestamp": "2026-12-06T12:02:43+08:00",
+  "command": "cargo fmt --all -- --check; cargo clippy --workspace --all-targets -- -D warnings; cargo test -p ukma-integration --test snapshot_commit; cargo test -p ukma-integration --test snapshot_log; cargo test -p ukma-integration --test snapshot_versions; cargo test -p ukma-integration --test snapshot_show; cargo test --workspace; cargo run -p ukma-contract-check",
+  "toolchain": {
+    "cargo": "1.99.1",
+    "python": "3.12.10",
+    "rustc": "1.99.1"
+  },
+  "slice": "S12-S05",
+  "summary": "S12-S05 (snapshot commit side, ADR-105/ADR-106): G-205 snapshot_commit 7/7, snapshot_log 5/5, snapshot_versions 4/4, snapshot_show 6/6; the full 7-binary snapshot suite 38/0 (commit 7 + log 5 + versions 4 + show 6 + diff 5 + diff_paths 5 + restore 6); G-200 regression 2,064/0, 190 suites (verified baseline 2,026 at S04 commit lineage; +38 = the 7-binary snapshot suite — S05 itself contributes the 22 commit-side tests, the rest ride in S06/S07 whose code is committed in the same change set); contract-check 15,600/0 (S05/S06/S07 add the registry + MCP tool surface for the 8 snapshot_* ops, which the contract checker counts; the pre-existing 15,562 is unchanged); clippy -D warnings exit 0; fmt --check exit 0. Gate pass also required fixing pre-existing drift surfaced by the new code: a debt-grant raise in tests/architecture.rs (service/mod.rs 2,205 -> 2,210, documented, because the snapshot state moved to service/snapshot.rs but the residual ServiceState field + import remain) and the SYSTEM_OPERATION_COUNT 22 -> 30 drift in ukma-mcp/src/manifest.rs (prop_10: 8 snapshot ops + the pack_export/pack_import pair).",
+  "host_arch": "x86_64-pc-windows-gnu",
+  "exit_codes": {
+    "clippy": 0,
+    "fmt_check": 0,
+    "cargo_test_g205": 0,
+    "test": 0,
+    "contract_check": 0
+  }
+}

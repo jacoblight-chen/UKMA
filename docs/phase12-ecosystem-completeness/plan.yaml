@@ -217,7 +217,7 @@ slices:
     title: "Snapshot: commit / log / versions / show"
     ws: WS-B
     priority: P1
-    status: ready
+    status: done
     gate: G-205
     estimate_pd: 8
     deps: [S12-S00]
@@ -232,7 +232,7 @@ slices:
     title: "Snapshot: diff / diff-paths / ignore"
     ws: WS-B
     priority: P1
-    status: proposed
+    status: done
     gate: G-206
     estimate_pd: 6
     deps: [S12-S05]
@@ -247,7 +247,7 @@ slices:
     title: "Snapshot: restore"
     ws: WS-B
     priority: P1
-    status: proposed
+    status: done
     gate: G-207
     estimate_pd: 10
     deps: [S12-S06]

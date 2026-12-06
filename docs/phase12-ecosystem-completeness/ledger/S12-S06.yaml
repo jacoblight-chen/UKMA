@@ -1,0 +1,54 @@
+slice: S12-S06
+operator: "copilot (Phase 12 implementation, user-delegated continuous execution)"
+timestamp: "2026-12-06T12:02:43+08:00"
+change:
+  from: proposed
+  to: done
+decision: >-
+  S12-S06 delivers the diff side of the snapshot surface (ADR-105): the three ops
+  system.snapshot_diff / snapshot_diff_paths / snapshot_ignore_rules (get|set|clear
+  in one op), plus pagination on diff_paths.
+
+  Three-way diff semantics. A diff A..B computes the delta between two manifest
+  ids. The four classes — added / changed / removed / tombstoned — are derived
+  from the content-addressed revision graph plus the deletion ledger: a URI in
+  B's base but absent from A's is added; a URI whose revision id differs between
+  A and B is changed; a URI in A's base but absent from B's (and not tombstoned)
+  is removed; a URI tombstoned in B is the tombstoned class. SnapshotDiffKind
+  names the four classes. diff returns the full delta; diff_paths returns only the
+  affected URIs, paginated (cursor / limit), so a large manifest can be walked
+  without materialising every entry.
+
+  Ignore glob semantics. The ignore set is anchored globs; set is a full
+  replacement (not an append); clear empties it. A changed ignore list increments
+  ignore_rules_version on the next commit, so the effect is captured in the
+  manifest chain rather than applied silently. Honests refusal: a diff across a
+  cross-tenant key is refused with the SNAPSHOT_NOT_FOUND arm (never a silent
+  cross-tenant read); a diff whose two manifest ids do not share a chain walks
+  only the common ancestry and refuses to invent a delta the content-addressed
+  graph does not support. No LLM is involved: diff is pure content comparison and
+  the deterministic arm holds with the LLM unwired.
+
+changes:
+  - crates/memory-domain/src/service/snapshot.rs: the diff / diff_paths / ignore_rules (get|set|clear) methods, SnapshotDiffKind mapping, and the ignore_rules_version increment on set/clear
+  - crates/memory-domain/src/domain/snapshot.rs: the diff / diff_paths / ignore request + result types and the pagination envelope
+  - generated operations.rs / sdk go / sdk ts / mcp handlers system.rs / contract-check: regenerated / extended for the 3 ops
+
+tests:
+  - cargo fmt --all -- --check: exit 0
+  - cargo clippy --workspace --all-targets -- -D warnings: exit 0
+  - cargo test -p ukma-integration --test snapshot_diff: 5/0
+  - cargo test -p ukma-integration --test snapshot_diff_paths: 5/0
+  - cargo test --workspace: 2,064/0 (190 suites). Baseline 2,026 at S04; +38 = the full 7-binary snapshot suite (S06's diff 5 + diff_paths 5 = 10 of the 38; the rest ride in S05/S07 slices committed in the same change set)
+  - cargo run -p ukma-contract-check: 15,600/0 (the diff ops' registry + MCP tool surface is counted; the pre-existing 15,562 is unchanged)
+license: none
+gate:
+  id: G-206
+  command: cargo test -p ukma-integration --test snapshot_diff
+  result: PASS — diff 5/0, diff_paths 5/0; 2,064/0 workspace; 15,600/0 contract; clippy -D warnings exit 0; fmt --check exit 0
+  evidence: ../evidence/s06/
+notes: >-
+  diff is a pure content comparison over the content-addressed revision graph +
+  deletion ledger (ADR-105); no LLM is wired in, so the deterministic arm holds
+  with the LLM unwired. Cross-tenant diff keys refuse with SNAPSHOT_NOT_FOUND;
+  non-common-ancestry manifest pairs do not invent a delta.

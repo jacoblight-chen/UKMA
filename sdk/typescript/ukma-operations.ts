@@ -163,6 +163,14 @@ export type OperationId =
   | 'system.key_revoke' |
   | 'system.pack_export' |
   | 'system.pack_import' |
+  | 'system.snapshot_commit' |
+  | 'system.snapshot_diff' |
+  | 'system.snapshot_restore' |
+  | 'system.snapshot_ignore_rules' |
+  | 'system.snapshot_log' |
+  | 'system.snapshot_versions' |
+  | 'system.snapshot_show' |
+  | 'system.snapshot_diff_paths' |
   | 'code.list_routes' |
   | 'code.graph_status' |
   | 'document.watch' |
@@ -374,6 +382,14 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'system.key_revoke', uri: 'ukma.system.key_revoke.v1', mcp: 'ukma_system_key_revoke_v1', scopes: ['system:key_admin'], idempotency: 'required' },
   { id: 'system.pack_export', uri: 'ukma.system.pack_export.v1', mcp: 'ukma_system_pack_export_v1', scopes: ['system:manage'], idempotency: 'required' },
   { id: 'system.pack_import', uri: 'ukma.system.pack_import.v1', mcp: 'ukma_system_pack_import_v1', scopes: ['system:manage'], idempotency: 'required' },
+  { id: 'system.snapshot_commit', uri: 'ukma.system.snapshot_commit.v1', mcp: 'ukma_system_snapshot_commit_v1', scopes: ['system:snapshot'], idempotency: 'required' },
+  { id: 'system.snapshot_diff', uri: 'ukma.system.snapshot_diff.v1', mcp: 'ukma_system_snapshot_diff_v1', scopes: ['system:snapshot'], idempotency: 'not_required' },
+  { id: 'system.snapshot_restore', uri: 'ukma.system.snapshot_restore.v1', mcp: 'ukma_system_snapshot_restore_v1', scopes: ['system:snapshot'], idempotency: 'required' },
+  { id: 'system.snapshot_ignore_rules', uri: 'ukma.system.snapshot_ignore_rules.v1', mcp: 'ukma_system_snapshot_ignore_rules_v1', scopes: ['system:snapshot'], idempotency: 'required' },
+  { id: 'system.snapshot_log', uri: 'ukma.system.snapshot_log.v1', mcp: 'ukma_system_snapshot_log_v1', scopes: ['system:snapshot'], idempotency: 'not_required' },
+  { id: 'system.snapshot_versions', uri: 'ukma.system.snapshot_versions.v1', mcp: 'ukma_system_snapshot_versions_v1', scopes: ['system:snapshot'], idempotency: 'not_required' },
+  { id: 'system.snapshot_show', uri: 'ukma.system.snapshot_show.v1', mcp: 'ukma_system_snapshot_show_v1', scopes: ['system:snapshot'], idempotency: 'not_required' },
+  { id: 'system.snapshot_diff_paths', uri: 'ukma.system.snapshot_diff_paths.v1', mcp: 'ukma_system_snapshot_diff_paths_v1', scopes: ['system:snapshot'], idempotency: 'not_required' },
   { id: 'code.list_routes', uri: 'ukma.code.list_routes.v1', mcp: 'ukma_code_list_routes_v1', scopes: ['code:read'], idempotency: 'not_required' },
   { id: 'code.graph_status', uri: 'ukma.code.graph_status.v1', mcp: 'ukma_code_graph_status_v1', scopes: ['code:read'], idempotency: 'not_required' },
   { id: 'document.watch', uri: 'ukma.document.watch.v1', mcp: 'ukma_document_watch_v1', scopes: ['document:index'], idempotency: 'required' },

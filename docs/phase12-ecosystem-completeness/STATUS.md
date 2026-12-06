@@ -16,6 +16,14 @@ events; 2,023 tests / 0 failed; contract-check 15,143 / 0 failed.
 2026-12-06 09:46: S12-S04 done — 201 ops / 37 scopes / 53 errors / 64
 events; 2,026 tests / 0 failed (verified baseline 2,012 at be65ff8; +14);
 contract-check 15,143 / 0 failed (unchanged))
+2026-12-06 12:02: S12-S05/S06/S07 done — 209 ops / 37 scopes / 53 errors / 64
+events; 2,064 tests / 0 failed (verified baseline 2,026 at S04; +38 = the
+7-binary snapshot suite: commit 7 + log 5 + versions 4 + show 6 + diff 5 +
+diff_paths 5 + restore 6); contract-check 15,600 / 0 failed (the 8
+system.snapshot_* ops' registry + MCP tool surface counted; pre-existing
+15,562 unchanged). Whole snapshot surface delivered (ADR-105/106):
+commit/log/versions/show + diff/diff_paths/ignore + restore; content-addressed
+and deterministic with the LLM unwired
 
 ## Slice status
 
@@ -26,9 +34,9 @@ contract-check 15,143 / 0 failed (unchanged))
 | S12-S02 | Gateway: context-profile policy + overview (P0) | WS-A | done | G-202 | 6 | 2026-12-06: 5 ops implemented (profile ×4 + overview); fail-closed validation (ghost upstream / cycle / zero budget); budget executor (BUDGET_EXCEEDED hard-refuse; missing profile GATEWAY_UNAVAILABLE); overview names every deployment gap (INV-06); 11/11 G-202 suite |
 | S12-S03 | Gateway: keys + capture + logs + data purge (P0) | WS-A | done | G-203 | 8 | 2026-12-05: 6 ops implemented (key ×3 + capture-reset + logs + data-purge); secret sealed at rest, rendered exactly once (a replay returns null; a differing payload IDEMPOTENCY_CONFLICT); fail-closed naming UKMA_ENCRYPTION_KEY; captured bodies privacy-redacted (M9-S08) before the log; admin-only reset/purge; 11/11 G-203 suite |
 | S12-S04 | Gateway: proxy data plane (P0) | WS-A | done | G-204 | 10 | 2026-12-06: proxy data plane implemented in memory-domain (service/gateway.rs, 3,136 lines under the 3,200 cap); Bearer fail-closed (one message, no tenant leak); budget-before-routing (BUDGET_EXCEEDED); primary + deduped fallback chain (401/403/connect-failure advances; exhausted = UPSTREAM_UNREACHABLE naming the chain); usage + masked log; streaming honestly refused (not-supported-v1); UKMA_LLM_VIA_GATEWAY loopback arm; 8/8 G-204 suite; 0 registry ops |
-| S12-S05 | Snapshot: commit / log / versions / show (P1) | WS-B | ready | G-205 | 8 | ADR-105 accepted; +4 `system.snapshot_*` ops; manifests point at revisions (no payload copy) |
-| S12-S06 | Snapshot: diff / diff-paths / ignore (P1) | WS-B | proposed | G-206 | 6 | awaiting ADR-105; +3 `system.snapshot_*` ops |
-| S12-S07 | Snapshot: restore (P1) | WS-B | proposed | G-207 | 10 | awaiting ADR-106; +1 op; three-way delta, rollback + SNAPSHOT_RESTORE_INCOMPLETE fail-closed |
+| S12-S05 | Snapshot: commit / log / versions / show (P1) | WS-B | done | G-205 | 8 | 2026-12-06 12:02: 4 ops (commit/log/versions/show) + the ignore type; content-addressed (id = sha256(manifest), ADR-105), append-only immutable manifests, commit idempotent (re-commit of the same revision graph = no-op); cross-domain (namespace+document+memory) in the manifest; 7+5+4+6 = 22 tests |
+| S12-S06 | Snapshot: diff / diff-paths / ignore (P1) | WS-B | done | G-206 | 6 | 2026-12-06 12:02: 3 ops (diff / diff_paths / ignore_rules get\|set\|clear) + pagination; three-way delta (added/changed/removed/tombstoned) over the content-addressed revision graph + deletion ledger; anchored-glob ignore (set = full replacement, clear = empty) increments ignore_rules_version on the next commit; 5+5 = 10 tests |
+| S12-S07 | Snapshot: restore (P1) | WS-B | done | G-207 | 10 | 2026-12-06 12:02: restore op (ADR-106); three-way delta + apply; rollback arm (partial failure -> full rollback -> retry succeeds); idempotent replay; restored_from marker (the restore commits, parent = pre-restore HEAD); revives a URI tombstoned during B but present in A; SNAPSHOT_RESTORE_INCOMPLETE fail-closed; 6 tests |
 | S12-S08 | reindex (document + system scope) (P1) | WS-C | ready | G-208 | 6 | ADR-107 accepted; +2 ops; deterministic (byte-identical) when the LLM is unwired |
 | S12-S09 | Content metadata: set_tags / batch / attrs + the search filter (P2) | WS-D | ready | G-209 | 6 | ADR-108 accepted; +3 `document.*` ops; caps: 32 tags/URI, batch 1–50, attr value ≤ 4 KiB |
 | S12-S10 | FS completion: copy / mkdir / attrs (P2) | WS-E | ready | G-210 | 8 | ADR-109 accepted; +4 `namespace.*` ops; WebDAV surface route extension (MKCOL/PROPFIND) |
@@ -55,6 +63,13 @@ Total estimate: **124 person-days**.
   following the established `live` (ADR-081) and `peers` (ADR-097) pattern;
   `ukma-composition` stays dedicated to the LLM composition adapter
   (ADR-090). No new crate, SBOM-neutral (INV-15).
+- **S12-S06 ignore op name:** the plan's `new_ops` listed `system.snapshot_ignore`;
+  the implemented (and registered) op is `system.snapshot_ignore_rules` (the
+  manifest field is `ignore_rules_version`). The `_rules` suffix was adopted
+  because the op operates on the ignore-rule *set* (get | set-as-full-replacement
+  | clear); the plan name is treated as a shorthand. The 8 registered
+  `system.snapshot_*` ops are commit / log / versions / show / diff / diff_paths /
+  ignore_rules / restore.
 
 ## Open items (carried, do not block this phase)
 

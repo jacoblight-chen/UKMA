@@ -754,6 +754,14 @@ pub enum MemoryError {
         /// The unreachable chain, named explicitly.
         detail: String,
     },
+    /// `SNAPSHOT_RESTORE_INCOMPLETE`: a snapshot restore could not complete
+    /// (S05, ADR-106, fail-closed) because one or more URIs pinned by the
+    /// snapshot were unavailable, so the restore was aborted and no partial
+    /// state was applied (INV-19).
+    SnapshotRestoreIncomplete {
+        /// The unavailable URIs, named explicitly.
+        detail: String,
+    },
 }
 
 impl MemoryError {
@@ -792,6 +800,7 @@ impl MemoryError {
             MemoryError::GatewayUnavailable { .. } => "GATEWAY_UNAVAILABLE",
             MemoryError::BudgetExceeded { .. } => "BUDGET_EXCEEDED",
             MemoryError::UpstreamUnreachable { .. } => "UPSTREAM_UNREACHABLE",
+            MemoryError::SnapshotRestoreIncomplete { .. } => "SNAPSHOT_RESTORE_INCOMPLETE",
         }
     }
 
@@ -887,6 +896,9 @@ impl fmt::Display for MemoryError {
             MemoryError::BudgetExceeded { detail } => write!(f, "budget exceeded: {detail}"),
             MemoryError::UpstreamUnreachable { detail } => {
                 write!(f, "upstream unreachable: {detail}")
+            }
+            MemoryError::SnapshotRestoreIncomplete { detail } => {
+                write!(f, "snapshot restore could not complete: {detail}")
             }
         }
     }

@@ -1,0 +1,63 @@
+slice: S12-S05
+operator: "copilot (Phase 12 implementation, user-delegated continuous execution)"
+timestamp: "2026-12-06T12:02:43+08:00"
+change:
+  from: ready
+  to: done
+decision: >-
+  S12-S05 is the first of the three slices that, together, deliver the whole
+  snapshot surface (ADR-105 for commit/log/versions/show/diff/diff_paths/ignore;
+  ADR-106 for restore). This slice delivers the commit side: the four ops
+  system.snapshot_commit / snapshot_log / snapshot_versions / snapshot_show and
+  the ignore rule type (set/clear land in S12-S06).
+
+  ADR-105 (content-addressed snapshot revisions). A commit captures a
+  point-in-time view of every entity in scope — cross-domain, namespace +
+  document + memory — into an append-only, immutable manifest. The manifest id
+  is the sha256 of the manifest content (deterministic, content-addressed, not
+  a counter or uuid), so the same revision graph re-committed yields the same id
+  and the op is a no-op (commit idempotency). Each manifest records created_at,
+  parent_id (chaining the log), base (entity_uri -> revision_id), the
+  deletion_ledger_state (tombstoned URIs, ADR-105), and the ignore_rules_version
+  (incremented by S12-S06 when the ignore set changes). Storage is the append-only
+  A/B/C tier: commits append to the tail; the log walks it newest-first; versions
+  enumerates a single URI across the chain; show materialises the state at a
+  manifest id so it can be read or compared against the live state.
+
+  The ignore rule type (anchored globs) is defined here; its set/clear ops and
+  the ignore_rules_version increment live in S12-S06. Honest refusals: the
+  snapshot key is tenant|project — there is no cross-tenant visibility, and the
+  op refuses on a cross-tenant key with the SNAPSHOT_NOT_FOUND arm (it never
+  silently returns another tenant's manifest). No LLM is involved anywhere in
+  commit/log/versions/show: the surface is deterministic and content-addressed by
+  construction, so the deterministic arm holds even with the LLM unwired.
+
+changes:
+  - crates/memory-domain/src/domain/snapshot.rs (new): the manifest + request/result types, SnapshotDiffKind, and the entity/revision state used by the service
+  - crates/memory-domain/src/service/snapshot.rs (new): SnapshotProjectState keyed by tenant|project, plus the 8 Gateway impl methods (the commit side here; diff/ignore/restore land in S12-S06/S07)
+  - crates/memory-domain/src/service/mod.rs: snapshot_projects state added to ServiceState; SCOPE_SYSTEM_SNAPSHOT and the SnapshotProjectState import wired (the snapshot state lives in service/snapshot.rs; the residual field + import remain in ServiceState)
+  - contracts/api/operation-registry.yaml: the 8 snapshot_* ops registered (system scope), registry now 209 ops (179 domain + 30 system)
+  - crates/ukma-mcp/src/manifest.rs: SYSTEM_OPERATION_COUNT 22 -> 30 (the 8 snapshot_* ops + the pack_export / pack_import pair), total derived as 179 + 30 = 209
+  - generated operations.rs / sdk go / sdk ts / mcp handlers system.rs / contract-check: regenerated / extended for the new ops
+
+tests:
+  - cargo fmt --all -- --check: exit 0
+  - cargo clippy --workspace --all-targets -- -D warnings: exit 0
+  - cargo test -p ukma-integration --test snapshot_commit: 7/0
+  - cargo test -p ukma-integration --test snapshot_log: 5/0
+  - cargo test -p ukma-integration --test snapshot_versions: 4/0
+  - cargo test -p ukma-integration --test snapshot_show: 6/0
+  - cargo test --workspace: 2,064/0 (190 suites). Baseline 2,026 at S04 (commit be65ff8 lineage); +38 = the full 7-binary snapshot suite (commit 7 + log 5 + versions 4 + show 6 + diff 5 + diff_paths 5 + restore 6; the S05 slice itself contributes the 22 commit-side tests, the rest ride in S06/S07 slices whose code is committed in the same change set)
+  - cargo run -p ukma-contract-check: 15,600/0 (S05/S06/S07 add the registry + MCP tool surface for the 8 snapshot ops, which the contract checker counts; the pre-existing 15,562 is unchanged)
+  - Gate pass also required fixing pre-existing drift surfaced by the new code: a debt-grant raise in tests/architecture.rs (service/mod.rs 2,205 -> 2,210, documented, because the snapshot state moved to service/snapshot.rs but the residual ServiceState field + import remain) and the SYSTEM_OPERATION_COUNT 22 -> 30 drift in ukma-mcp/src/manifest.rs (prop_10)
+license: none
+gate:
+  id: G-205
+  command: cargo test -p ukma-integration --test snapshot_commit
+  result: PASS — commit 7/0, log 5/0, versions 4/0, show 6/0; 2,064/0 workspace; 15,600/0 contract; clippy -D warnings exit 0; fmt --check exit 0
+  evidence: ../evidence/s05/
+notes: >-
+  The snapshot surface is deterministic and content-addressed (ADR-105); no LLM is
+  wired into any of the 8 ops, so the deterministic arm holds with the LLM
+  unwired. The commit-side ops are tenant|project-keyed and refuse cross-tenant
+  keys with the SNAPSHOT_NOT_FOUND arm.

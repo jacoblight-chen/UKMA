@@ -26,6 +26,7 @@ pub(crate) use serde::{Deserialize, Serialize};
 pub(crate) use storage_ports::{ArtifactPort, OutboxEvent, OutboxPort, Retention};
 pub(crate) use ukma_contracts::{RequestContext, ScopeRef};
 
+use self::snapshot::SnapshotProjectState;
 pub(crate) use crate::deletion::{self, DeletionGuards};
 pub(crate) use crate::domain::{
     AgentScopeGrant, AgentScopeView, AgentStatus, AppendTurn, AppliedProposal,
@@ -489,7 +490,10 @@ struct ServiceState {
     /// Gateway capture privacy configuration (the default categories).
     gateway_privacy_config: ukma_privacy::Config,
     key_sequence: u64,
+    /// Snapshot domain (S05, ADR-105/ADR-106), keyed by `tenant|project`.
+    snapshot_projects: BTreeMap<String, SnapshotProjectState>,
 }
+
 /// A writable `ukma://` namespace resource (ADR-080).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct NamespaceResource {
@@ -1596,6 +1600,7 @@ mod peers;
 mod search_ops;
 mod sessions;
 mod skills;
+mod snapshot;
 
 impl FractalMemoryPort for MemoryService {
     async fn open_agent_scope(

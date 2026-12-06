@@ -184,6 +184,14 @@ var OPERATIONS = []OperationSpec{
 	{ID: "system.key_revoke", URI: "ukma.system.key_revoke.v1", MCP: "ukma_system_key_revoke_v1", Scopes: []string{"system:key_admin"}, Idempotency: "required"},,
 	{ID: "system.pack_export", URI: "ukma.system.pack_export.v1", MCP: "ukma_system_pack_export_v1", Scopes: []string{"system:manage"}, Idempotency: "required"},,
 	{ID: "system.pack_import", URI: "ukma.system.pack_import.v1", MCP: "ukma_system_pack_import_v1", Scopes: []string{"system:manage"}, Idempotency: "required"},,
+	{ID: "system.snapshot_commit", URI: "ukma.system.snapshot_commit.v1", MCP: "ukma_system_snapshot_commit_v1", Scopes: []string{"system:snapshot"}, Idempotency: "required"},,
+	{ID: "system.snapshot_diff", URI: "ukma.system.snapshot_diff.v1", MCP: "ukma_system_snapshot_diff_v1", Scopes: []string{"system:snapshot"}, Idempotency: "not_required"},,
+	{ID: "system.snapshot_restore", URI: "ukma.system.snapshot_restore.v1", MCP: "ukma_system_snapshot_restore_v1", Scopes: []string{"system:snapshot"}, Idempotency: "required"},,
+	{ID: "system.snapshot_ignore_rules", URI: "ukma.system.snapshot_ignore_rules.v1", MCP: "ukma_system_snapshot_ignore_rules_v1", Scopes: []string{"system:snapshot"}, Idempotency: "required"},,
+	{ID: "system.snapshot_log", URI: "ukma.system.snapshot_log.v1", MCP: "ukma_system_snapshot_log_v1", Scopes: []string{"system:snapshot"}, Idempotency: "not_required"},,
+	{ID: "system.snapshot_versions", URI: "ukma.system.snapshot_versions.v1", MCP: "ukma_system_snapshot_versions_v1", Scopes: []string{"system:snapshot"}, Idempotency: "not_required"},,
+	{ID: "system.snapshot_show", URI: "ukma.system.snapshot_show.v1", MCP: "ukma_system_snapshot_show_v1", Scopes: []string{"system:snapshot"}, Idempotency: "not_required"},,
+	{ID: "system.snapshot_diff_paths", URI: "ukma.system.snapshot_diff_paths.v1", MCP: "ukma_system_snapshot_diff_paths_v1", Scopes: []string{"system:snapshot"}, Idempotency: "not_required"},,
 	{ID: "code.list_routes", URI: "ukma.code.list_routes.v1", MCP: "ukma_code_list_routes_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
 	{ID: "code.graph_status", URI: "ukma.code.graph_status.v1", MCP: "ukma_code_graph_status_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
 	{ID: "document.watch", URI: "ukma.document.watch.v1", MCP: "ukma_document_watch_v1", Scopes: []string{"document:index"}, Idempotency: "required"},,
@@ -563,6 +571,22 @@ type SystemPackExportRequest struct{ Payload json.RawMessage }
 type SystemPackExportResponse struct{ Payload json.RawMessage }
 type SystemPackImportRequest struct{ Payload json.RawMessage }
 type SystemPackImportResponse struct{ Payload json.RawMessage }
+type SystemSnapshotCommitRequest struct{ Payload json.RawMessage }
+type SystemSnapshotCommitResponse struct{ Payload json.RawMessage }
+type SystemSnapshotDiffRequest struct{ Payload json.RawMessage }
+type SystemSnapshotDiffResponse struct{ Payload json.RawMessage }
+type SystemSnapshotRestoreRequest struct{ Payload json.RawMessage }
+type SystemSnapshotRestoreResponse struct{ Payload json.RawMessage }
+type SystemSnapshotIgnoreRulesRequest struct{ Payload json.RawMessage }
+type SystemSnapshotIgnoreRulesResponse struct{ Payload json.RawMessage }
+type SystemSnapshotLogRequest struct{ Payload json.RawMessage }
+type SystemSnapshotLogResponse struct{ Payload json.RawMessage }
+type SystemSnapshotVersionsRequest struct{ Payload json.RawMessage }
+type SystemSnapshotVersionsResponse struct{ Payload json.RawMessage }
+type SystemSnapshotShowRequest struct{ Payload json.RawMessage }
+type SystemSnapshotShowResponse struct{ Payload json.RawMessage }
+type SystemSnapshotDiffPathsRequest struct{ Payload json.RawMessage }
+type SystemSnapshotDiffPathsResponse struct{ Payload json.RawMessage }
 type CodeListRoutesRequest struct{ Payload json.RawMessage }
 type CodeListRoutesResponse struct{ Payload json.RawMessage }
 type CodeGraphStatusRequest struct{ Payload json.RawMessage }

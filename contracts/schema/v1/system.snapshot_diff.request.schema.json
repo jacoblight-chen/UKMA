@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/system.snapshot_diff.request.schema.json",
+  "title": "system.snapshot_diff Request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version",
+    "operation",
+    "context",
+    "input"
+  ],
+  "properties": {
+    "api_version": {
+      "const": "1"
+    },
+    "operation": {
+      "const": "ukma.system.snapshot_diff.v1"
+    },
+    "context": {
+      "$ref": "shared.schema.json#/$defs/RequestContext"
+    },
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "base_manifest",
+        "target_manifest"
+      ],
+      "properties": {
+        "base_manifest": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target_manifest": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

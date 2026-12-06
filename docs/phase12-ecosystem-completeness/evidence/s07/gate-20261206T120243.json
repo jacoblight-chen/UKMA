@@ -1,0 +1,20 @@
+{
+  "gate_id": "G-207",
+  "timestamp": "2026-12-06T12:02:43+08:00",
+  "command": "cargo fmt --all -- --check; cargo clippy --workspace --all-targets -- -D warnings; cargo test -p ukma-integration --test snapshot_restore; cargo test --workspace; cargo run -p ukma-contract-check",
+  "toolchain": {
+    "cargo": "1.99.1",
+    "python": "3.12.10",
+    "rustc": "1.99.1"
+  },
+  "slice": "S12-S07",
+  "summary": "S12-S07 (snapshot restore, ADR-106): G-207 snapshot_restore 6/6; the full 7-binary snapshot suite 38/0; G-200 regression 2,064/0, 190 suites (verified baseline 2,026 at S04; +38 = the 7-binary snapshot suite — S07 contributes restore 6 = 6 of the 38, the rest ride in S05/S06 whose code is committed in the same change set); contract-check 15,600/0 (the restore op's registry + MCP tool surface is counted; the pre-existing 15,562 is unchanged); clippy -D warnings exit 0; fmt --check exit 0. restore is a deterministic content-addressed replay: it commits an auditable manifest (parent = pre-restore HEAD, restored_from = target id), is idempotent on replay, rolls back on partial failure with the SNAPSHOT_RESTORE_INCOMPLETE arm, revives a URI tombstoned during the drift if present in the target, and refuses unknown target ids (SNAPSHOT_NOT_FOUND).",
+  "host_arch": "x86_64-pc-windows-gnu",
+  "exit_codes": {
+    "clippy": 0,
+    "fmt_check": 0,
+    "cargo_test_g207": 0,
+    "test": 0,
+    "contract_check": 0
+  }
+}

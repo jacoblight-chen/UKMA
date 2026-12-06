@@ -16,9 +16,10 @@ use crate::rest;
 pub const DOMAIN_OPERATION_COUNT: usize = 179;
 /// Registered system operations (`capabilities`, `get_operation`, `get_job`,
 /// `cancel_job`, `metrics`, `storage_status`, `list_jobs`, `run_job`, the four
-/// `namespace_*` readers, the eight identity operations and the
-/// `pack_export` / `pack_import` pair).
-pub const SYSTEM_OPERATION_COUNT: usize = 22;
+/// `namespace_*` readers, the eight identity operations, the eight `snapshot_*`
+/// operations (S05, ADR-105/ADR-106) and the `pack_export` / `pack_import`
+/// pair).
+pub const SYSTEM_OPERATION_COUNT: usize = 30;
 /// Prefix shared by every MCP tool name.
 pub const TOOL_PREFIX: &str = "ukma_";
 

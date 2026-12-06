@@ -4301,6 +4301,211 @@
       ]
     },
     {
+      "name": "ukma_system_snapshot_commit_v1",
+      "description": "system.snapshot_commit (api v1)",
+      "operation_id": "system.snapshot_commit",
+      "operation_uri": "ukma.system.snapshot_commit.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_snapshot_commit_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.snapshot_commit.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.snapshot_commit.response.schema.json",
+      "required_scopes": [
+        "system:snapshot"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL"
+      ]
+    },
+    {
+      "name": "ukma_system_snapshot_diff_v1",
+      "description": "system.snapshot_diff (api v1)",
+      "operation_id": "system.snapshot_diff",
+      "operation_uri": "ukma.system.snapshot_diff.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_snapshot_diff_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.snapshot_diff.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.snapshot_diff.response.schema.json",
+      "required_scopes": [
+        "system:snapshot"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND"
+      ]
+    },
+    {
+      "name": "ukma_system_snapshot_restore_v1",
+      "description": "system.snapshot_restore (api v1)",
+      "operation_id": "system.snapshot_restore",
+      "operation_uri": "ukma.system.snapshot_restore.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_snapshot_restore_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.snapshot_restore.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.snapshot_restore.response.schema.json",
+      "required_scopes": [
+        "system:snapshot"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND",
+        "SNAPSHOT_RESTORE_INCOMPLETE"
+      ]
+    },
+    {
+      "name": "ukma_system_snapshot_ignore_rules_v1",
+      "description": "system.snapshot_ignore_rules (api v1)",
+      "operation_id": "system.snapshot_ignore_rules",
+      "operation_uri": "ukma.system.snapshot_ignore_rules.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_snapshot_ignore_rules_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.snapshot_ignore_rules.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.snapshot_ignore_rules.response.schema.json",
+      "required_scopes": [
+        "system:snapshot"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL"
+      ]
+    },
+    {
+      "name": "ukma_system_snapshot_log_v1",
+      "description": "system.snapshot_log (api v1)",
+      "operation_id": "system.snapshot_log",
+      "operation_uri": "ukma.system.snapshot_log.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_snapshot_log_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.snapshot_log.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.snapshot_log.response.schema.json",
+      "required_scopes": [
+        "system:snapshot"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL"
+      ]
+    },
+    {
+      "name": "ukma_system_snapshot_versions_v1",
+      "description": "system.snapshot_versions (api v1)",
+      "operation_id": "system.snapshot_versions",
+      "operation_uri": "ukma.system.snapshot_versions.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_snapshot_versions_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.snapshot_versions.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.snapshot_versions.response.schema.json",
+      "required_scopes": [
+        "system:snapshot"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL"
+      ]
+    },
+    {
+      "name": "ukma_system_snapshot_show_v1",
+      "description": "system.snapshot_show (api v1)",
+      "operation_id": "system.snapshot_show",
+      "operation_uri": "ukma.system.snapshot_show.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_snapshot_show_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.snapshot_show.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.snapshot_show.response.schema.json",
+      "required_scopes": [
+        "system:snapshot"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND"
+      ]
+    },
+    {
+      "name": "ukma_system_snapshot_diff_paths_v1",
+      "description": "system.snapshot_diff_paths (api v1)",
+      "operation_id": "system.snapshot_diff_paths",
+      "operation_uri": "ukma.system.snapshot_diff_paths.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_snapshot_diff_paths_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.snapshot_diff_paths.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.snapshot_diff_paths.response.schema.json",
+      "required_scopes": [
+        "system:snapshot"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND"
+      ]
+    },
+    {
       "name": "ukma_code_list_routes_v1",
       "description": "code.list_routes (api v1)",
       "operation_id": "code.list_routes",

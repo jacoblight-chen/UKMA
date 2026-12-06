@@ -6,9 +6,13 @@ use super::{
 };
 use crate::context::OpContext;
 use crate::defaults::now_seconds;
-use crate::error::GatewayError;
-use crate::gateway::{Gateway, GatewayOutcome};
+use crate::error::{from_domain, GatewayError};
+use crate::gateway::{typed, Gateway, GatewayOutcome};
 use crate::manifest;
+use memory_domain::domain::{
+    SnapshotCommit, SnapshotDiff, SnapshotDiffPaths, SnapshotIgnoreRules, SnapshotLog,
+    SnapshotRestore, SnapshotShow, SnapshotVersions,
+};
 use memory_domain::service::PackCompleted;
 use serde_json::Value;
 use std::sync::Arc;
@@ -711,6 +715,110 @@ pub(crate) fn register_system(
                 }
                 data.insert("revision".into(), Value::from(next.generation));
                 Ok(GatewayOutcome::data(Value::Object(data)))
+            }),
+        )?;
+    }
+    // Global snapshot ops (ADR-105 / ADR-106; OpenViking global-snapshot
+    // parity). The service methods take `&RequestContext`; `typed` decodes
+    // the operation input, rebuilds the context from the envelope and
+    // encodes the receipt, mapping the domain error to a gateway error.
+    {
+        let svc = Arc::clone(memory);
+        gateway.register(
+            "system.snapshot_commit",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                typed(ctx, input, |request_context, request: SnapshotCommit| {
+                    svc.snapshot_commit(request_context, &request)
+                        .map_err(from_domain)
+                })
+            }),
+        )?;
+    }
+    {
+        let svc = Arc::clone(memory);
+        gateway.register(
+            "system.snapshot_diff",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                typed(ctx, input, |request_context, request: SnapshotDiff| {
+                    svc.snapshot_diff(request_context, &request)
+                        .map_err(from_domain)
+                })
+            }),
+        )?;
+    }
+    {
+        let svc = Arc::clone(memory);
+        gateway.register(
+            "system.snapshot_restore",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                typed(ctx, input, |request_context, request: SnapshotRestore| {
+                    svc.snapshot_restore(request_context, &request)
+                        .map_err(from_domain)
+                })
+            }),
+        )?;
+    }
+    {
+        let svc = Arc::clone(memory);
+        gateway.register(
+            "system.snapshot_ignore_rules",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                typed(
+                    ctx,
+                    input,
+                    |request_context, request: SnapshotIgnoreRules| {
+                        svc.snapshot_ignore_rules(request_context, &request)
+                            .map_err(from_domain)
+                    },
+                )
+            }),
+        )?;
+    }
+    {
+        let svc = Arc::clone(memory);
+        gateway.register(
+            "system.snapshot_log",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                typed(ctx, input, |request_context, request: SnapshotLog| {
+                    svc.snapshot_log(request_context, &request)
+                        .map_err(from_domain)
+                })
+            }),
+        )?;
+    }
+    {
+        let svc = Arc::clone(memory);
+        gateway.register(
+            "system.snapshot_versions",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                typed(ctx, input, |request_context, request: SnapshotVersions| {
+                    svc.snapshot_versions(request_context, &request)
+                        .map_err(from_domain)
+                })
+            }),
+        )?;
+    }
+    {
+        let svc = Arc::clone(memory);
+        gateway.register(
+            "system.snapshot_show",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                typed(ctx, input, |request_context, request: SnapshotShow| {
+                    svc.snapshot_show(request_context, &request)
+                        .map_err(from_domain)
+                })
+            }),
+        )?;
+    }
+    {
+        let svc = Arc::clone(memory);
+        gateway.register(
+            "system.snapshot_diff_paths",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                typed(ctx, input, |request_context, request: SnapshotDiffPaths| {
+                    svc.snapshot_diff_paths(request_context, &request)
+                        .map_err(from_domain)
+                })
             }),
         )?;
     }

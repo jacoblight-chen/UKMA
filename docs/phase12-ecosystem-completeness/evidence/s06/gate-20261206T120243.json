@@ -1,0 +1,20 @@
+{
+  "gate_id": "G-206",
+  "timestamp": "2026-12-06T12:02:43+08:00",
+  "command": "cargo fmt --all -- --check; cargo clippy --workspace --all-targets -- -D warnings; cargo test -p ukma-integration --test snapshot_diff; cargo test -p ukma-integration --test snapshot_diff_paths; cargo test --workspace; cargo run -p ukma-contract-check",
+  "toolchain": {
+    "cargo": "1.99.1",
+    "python": "3.12.10",
+    "rustc": "1.99.1"
+  },
+  "slice": "S12-S06",
+  "summary": "S12-S06 (snapshot diff side, ADR-105): G-206 snapshot_diff 5/5, snapshot_diff_paths 5/5; the full 7-binary snapshot suite 38/0; G-200 regression 2,064/0, 190 suites (verified baseline 2,026 at S04; +38 = the 7-binary snapshot suite — S06 contributes diff 5 + diff_paths 5 = 10 of the 38, the rest ride in S05/S07 whose code is committed in the same change set); contract-check 15,600/0 (the diff ops' registry + MCP tool surface is counted; the pre-existing 15,562 is unchanged); clippy -D warnings exit 0; fmt --check exit 0. diff is a pure three-way content comparison over the content-addressed revision graph + deletion ledger; the ignore set (anchored globs, set = full replacement, clear = empty) increments ignore_rules_version on the next commit.",
+  "host_arch": "x86_64-pc-windows-gnu",
+  "exit_codes": {
+    "clippy": 0,
+    "fmt_check": 0,
+    "cargo_test_g206": 0,
+    "test": 0,
+    "contract_check": 0
+  }
+}

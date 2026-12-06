@@ -11,9 +11,9 @@ counts:
   peers: 4
   gateway: 18
   traceability: 13
-  system: 22
+  system: 30
   pro: 29
-  total: 201
+  total: 209
 field_contract: §41.1 — every operation MUST carry all 15 fields
 operations:
 - operation_id: code.analyze_repository
@@ -5092,6 +5092,229 @@ operations:
   operation_uri: ukma.system.pack_import.v1
   mcp_tool: ukma_system_pack_import_v1
   server_method: POST /api/v1/system/pack_import
+  declaration_section: '36.4'
+- operation_id: system.snapshot_commit
+  api_major: 1
+  domain: system
+  request_schema: https://schemas.ukma.dev/v1/system.snapshot_commit.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/system.snapshot_commit.response.schema.json
+  required_scopes:
+  - system:snapshot
+  preconditions:
+  - authorized_scope
+  state_machine: upsert_versioned
+  consistency_modes: *id001
+  idempotency: required
+  concurrency: not_applicable
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  events:
+  - system.snapshot.committed
+  storage_ports:
+  - MetadataStore
+  tests:
+  - SYS-23
+  operation_uri: ukma.system.snapshot_commit.v1
+  mcp_tool: ukma_system_snapshot_commit_v1
+  server_method: POST /api/v1/system/snapshot_commit
+  declaration_section: '36.4'
+- operation_id: system.snapshot_diff
+  api_major: 1
+  domain: system
+  request_schema: https://schemas.ukma.dev/v1/system.snapshot_diff.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/system.snapshot_diff.response.schema.json
+  required_scopes:
+  - system:snapshot
+  preconditions:
+  - authorized_scope
+  state_machine: read_only
+  consistency_modes: *id001
+  idempotency: not_required
+  concurrency: immutable_snapshot
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - NOT_FOUND
+  events: []
+  storage_ports:
+  - MetadataStore
+  tests:
+  - SYS-24
+  operation_uri: ukma.system.snapshot_diff.v1
+  mcp_tool: ukma_system_snapshot_diff_v1
+  server_method: POST /api/v1/system/snapshot_diff
+  declaration_section: '36.4'
+- operation_id: system.snapshot_restore
+  api_major: 1
+  domain: system
+  request_schema: https://schemas.ukma.dev/v1/system.snapshot_restore.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/system.snapshot_restore.response.schema.json
+  required_scopes:
+  - system:snapshot
+  preconditions:
+  - authorized_scope
+  state_machine: update
+  consistency_modes: *id001
+  idempotency: required
+  concurrency: not_applicable
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - NOT_FOUND
+  - SNAPSHOT_RESTORE_INCOMPLETE
+  events:
+  - system.snapshot.restored
+  storage_ports:
+  - MetadataStore
+  tests:
+  - SYS-25
+  operation_uri: ukma.system.snapshot_restore.v1
+  mcp_tool: ukma_system_snapshot_restore_v1
+  server_method: POST /api/v1/system/snapshot_restore
+  declaration_section: '36.4'
+- operation_id: system.snapshot_ignore_rules
+  api_major: 1
+  domain: system
+  request_schema: https://schemas.ukma.dev/v1/system.snapshot_ignore_rules.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/system.snapshot_ignore_rules.response.schema.json
+  required_scopes:
+  - system:snapshot
+  preconditions:
+  - authorized_scope
+  state_machine: update
+  consistency_modes: *id001
+  idempotency: required
+  concurrency: not_applicable
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  events: []
+  storage_ports:
+  - MetadataStore
+  tests:
+  - SYS-26
+  operation_uri: ukma.system.snapshot_ignore_rules.v1
+  mcp_tool: ukma_system_snapshot_ignore_rules_v1
+  server_method: POST /api/v1/system/snapshot_ignore_rules
+  declaration_section: '36.4'
+- operation_id: system.snapshot_log
+  api_major: 1
+  domain: system
+  request_schema: https://schemas.ukma.dev/v1/system.snapshot_log.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/system.snapshot_log.response.schema.json
+  required_scopes:
+  - system:snapshot
+  preconditions:
+  - authorized_scope
+  state_machine: read_only
+  consistency_modes: *id001
+  idempotency: not_required
+  concurrency: immutable_snapshot
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  events: []
+  storage_ports:
+  - MetadataStore
+  tests:
+  - SYS-27
+  operation_uri: ukma.system.snapshot_log.v1
+  mcp_tool: ukma_system_snapshot_log_v1
+  server_method: POST /api/v1/system/snapshot_log
+  declaration_section: '36.4'
+- operation_id: system.snapshot_versions
+  api_major: 1
+  domain: system
+  request_schema: https://schemas.ukma.dev/v1/system.snapshot_versions.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/system.snapshot_versions.response.schema.json
+  required_scopes:
+  - system:snapshot
+  preconditions:
+  - authorized_scope
+  state_machine: read_only
+  consistency_modes: *id001
+  idempotency: not_required
+  concurrency: immutable_snapshot
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  events: []
+  storage_ports:
+  - MetadataStore
+  tests:
+  - SYS-28
+  operation_uri: ukma.system.snapshot_versions.v1
+  mcp_tool: ukma_system_snapshot_versions_v1
+  server_method: POST /api/v1/system/snapshot_versions
+  declaration_section: '36.4'
+- operation_id: system.snapshot_show
+  api_major: 1
+  domain: system
+  request_schema: https://schemas.ukma.dev/v1/system.snapshot_show.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/system.snapshot_show.response.schema.json
+  required_scopes:
+  - system:snapshot
+  preconditions:
+  - authorized_scope
+  state_machine: read_only
+  consistency_modes: *id001
+  idempotency: not_required
+  concurrency: immutable_snapshot
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - NOT_FOUND
+  events: []
+  storage_ports:
+  - MetadataStore
+  tests:
+  - SYS-29
+  operation_uri: ukma.system.snapshot_show.v1
+  mcp_tool: ukma_system_snapshot_show_v1
+  server_method: POST /api/v1/system/snapshot_show
+  declaration_section: '36.4'
+- operation_id: system.snapshot_diff_paths
+  api_major: 1
+  domain: system
+  request_schema: https://schemas.ukma.dev/v1/system.snapshot_diff_paths.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/system.snapshot_diff_paths.response.schema.json
+  required_scopes:
+  - system:snapshot
+  preconditions:
+  - authorized_scope
+  state_machine: read_only
+  consistency_modes: *id001
+  idempotency: not_required
+  concurrency: immutable_snapshot
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - NOT_FOUND
+  events: []
+  storage_ports:
+  - MetadataStore
+  tests:
+  - SYS-30
+  operation_uri: ukma.system.snapshot_diff_paths.v1
+  mcp_tool: ukma_system_snapshot_diff_paths_v1
+  server_method: POST /api/v1/system/snapshot_diff_paths
   declaration_section: '36.4'
 - operation_id: code.list_routes
   api_major: 1
