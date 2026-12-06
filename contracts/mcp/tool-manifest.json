@@ -4437,6 +4437,113 @@
       ]
     },
     {
+      "name": "ukma_system_group_create_v1",
+      "description": "system.group_create (api v1)",
+      "operation_id": "system.group_create",
+      "operation_uri": "ukma.system.group_create.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_group_create_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.group_create.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.group_create.response.schema.json",
+      "required_scopes": [
+        "system:key_admin"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT",
+        "NOT_FOUND",
+        "LINK_STATE_CONFLICT"
+      ]
+    },
+    {
+      "name": "ukma_system_group_list_v1",
+      "description": "system.group_list (api v1)",
+      "operation_id": "system.group_list",
+      "operation_uri": "ukma.system.group_list.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_group_list_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.group_list.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.group_list.response.schema.json",
+      "required_scopes": [
+        "system:key_admin"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND"
+      ]
+    },
+    {
+      "name": "ukma_system_group_delete_v1",
+      "description": "system.group_delete (api v1)",
+      "operation_id": "system.group_delete",
+      "operation_uri": "ukma.system.group_delete.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_group_delete_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.group_delete.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.group_delete.response.schema.json",
+      "required_scopes": [
+        "system:key_admin"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND"
+      ]
+    },
+    {
+      "name": "ukma_system_group_members_v1",
+      "description": "system.group_members (api v1)",
+      "operation_id": "system.group_members",
+      "operation_uri": "ukma.system.group_members.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_group_members_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.group_members.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.group_members.response.schema.json",
+      "required_scopes": [
+        "system:key_admin"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT",
+        "NOT_FOUND"
+      ]
+    },
+    {
       "name": "ukma_system_key_issue_v1",
       "description": "system.key_issue (api v1)",
       "operation_id": "system.key_issue",

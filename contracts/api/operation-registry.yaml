@@ -11,9 +11,9 @@ counts:
   peers: 4
   gateway: 18
   traceability: 13
-  system: 31
+  system: 35
   pro: 29
-  total: 222
+  total: 226
 field_contract: §41.1 — every operation MUST carry all 15 fields
 operations:
 - operation_id: code.analyze_repository
@@ -5235,6 +5235,125 @@ operations:
   operation_uri: ukma.system.acl_revoke.v1
   mcp_tool: ukma_system_acl_revoke_v1
   server_method: POST /api/v1/system/acl_revoke
+  declaration_section: '36.4'
+- operation_id: system.group_create
+  api_major: 1
+  domain: system
+  request_schema: https://schemas.ukma.dev/v1/system.group_create.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/system.group_create.response.schema.json
+  required_scopes:
+  - system:key_admin
+  preconditions:
+  - authorized_scope
+  state_machine: create
+  consistency_modes: *id001
+  idempotency: required
+  concurrency: not_applicable
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - INVALID_ARGUMENT
+  - NOT_FOUND
+  - LINK_STATE_CONFLICT
+  events: []
+  storage_ports:
+  - MetadataStore
+  - OutboxPort
+  tests:
+  - SYS-31
+  operation_uri: ukma.system.group_create.v1
+  mcp_tool: ukma_system_group_create_v1
+  server_method: POST /api/v1/system/group_create
+  declaration_section: '36.4'
+- operation_id: system.group_list
+  api_major: 1
+  domain: system
+  request_schema: https://schemas.ukma.dev/v1/system.group_list.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/system.group_list.response.schema.json
+  required_scopes:
+  - system:key_admin
+  preconditions:
+  - authorized_scope
+  state_machine: read_only
+  consistency_modes: *id001
+  idempotency: not_required
+  concurrency: not_applicable
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - NOT_FOUND
+  events: []
+  storage_ports:
+  - MetadataStore
+  - OutboxPort
+  tests:
+  - SYS-32
+  operation_uri: ukma.system.group_list.v1
+  mcp_tool: ukma_system_group_list_v1
+  server_method: POST /api/v1/system/group_list
+  declaration_section: '36.4'
+- operation_id: system.group_delete
+  api_major: 1
+  domain: system
+  request_schema: https://schemas.ukma.dev/v1/system.group_delete.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/system.group_delete.response.schema.json
+  required_scopes:
+  - system:key_admin
+  preconditions:
+  - authorized_scope
+  state_machine: delete_tombstone
+  consistency_modes: *id001
+  idempotency: required
+  concurrency: not_applicable
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - NOT_FOUND
+  events: []
+  storage_ports:
+  - MetadataStore
+  - OutboxPort
+  tests:
+  - SYS-33
+  operation_uri: ukma.system.group_delete.v1
+  mcp_tool: ukma_system_group_delete_v1
+  server_method: POST /api/v1/system/group_delete
+  declaration_section: '36.4'
+- operation_id: system.group_members
+  api_major: 1
+  domain: system
+  request_schema: https://schemas.ukma.dev/v1/system.group_members.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/system.group_members.response.schema.json
+  required_scopes:
+  - system:key_admin
+  preconditions:
+  - authorized_scope
+  state_machine: update
+  consistency_modes: *id001
+  idempotency: required
+  concurrency: not_applicable
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - INVALID_ARGUMENT
+  - NOT_FOUND
+  events: []
+  storage_ports:
+  - MetadataStore
+  - OutboxPort
+  tests:
+  - SYS-34
+  operation_uri: ukma.system.group_members.v1
+  mcp_tool: ukma_system_group_members_v1
+  server_method: POST /api/v1/system/group_members
   declaration_section: '36.4'
 - operation_id: system.key_issue
   api_major: 1

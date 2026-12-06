@@ -1,0 +1,29 @@
+{
+  "gate_id": "G-213",
+  "timestamp": "2026-12-06T19:03:29+08:00",
+  "command": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test -p ukma-integration --test admin_groups && cargo test --workspace --no-fail-fast && cargo run -p ukma-contract-check --release",
+  "toolchain": {
+    "cargo": "1.99.1",
+    "python": "3.12.10",
+    "rustc": "1.99.1"
+  },
+  "slice": "S12-S13",
+  "summary": "admin groups (ADR-112): the four group operations (create / list / delete / members; system:key_admin; tenant-scoped; audited lifecycle; a non-empty delete FORBIDDEN naming the group + count; ids never reused) + the ADR-112 grant order (an active direct grant wins; a recorded direct revocation dominates the group grants; a fresh direct grant is a newer decision; a revoked group grant stops matching, casting no shadow) + the acl_grant `group` field + the gateway's user-level visibility through Directory::can; 8/0 G-213 suite (lifecycle + audit, the e2e inheritance/dominance chain, named refusals, scope, not-found, id-reuse, invalid action); 2,172/0 workspace (199 suites; baseline 2,157 at S12 + 6 security unit + 8 G-213); 16,789/0 contract-check (delta +247 vs S12's 16,542).",
+  "host_arch": "x86_64-pc-windows-gnu",
+  "exit_codes": {
+    "cargo fmt --all --check": 0,
+    "cargo clippy --workspace --all-targets -- -D warnings": 0,
+    "cargo test -p ukma-integration --test admin_groups": 0,
+    "cargo test --workspace --no-fail-fast": 0,
+    "cargo run -p ukma-contract-check --release": 0
+  },
+  "counts": {
+    "gate_suite_passed": 8,
+    "gate_suite_failed": 0,
+    "workspace_passed": 2172,
+    "workspace_failed": 0,
+    "workspace_suites": 199,
+    "contract_check_passed": 16789,
+    "contract_check_failed": 0
+  }
+}

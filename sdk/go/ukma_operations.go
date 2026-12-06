@@ -189,6 +189,10 @@ var OPERATIONS = []OperationSpec{
 	{ID: "system.user_list", URI: "ukma.system.user_list.v1", MCP: "ukma_system_user_list_v1", Scopes: []string{"system:key_admin"}, Idempotency: "not_required"},,
 	{ID: "system.acl_grant", URI: "ukma.system.acl_grant.v1", MCP: "ukma_system_acl_grant_v1", Scopes: []string{"system:key_admin"}, Idempotency: "required"},,
 	{ID: "system.acl_revoke", URI: "ukma.system.acl_revoke.v1", MCP: "ukma_system_acl_revoke_v1", Scopes: []string{"system:key_admin"}, Idempotency: "required"},,
+	{ID: "system.group_create", URI: "ukma.system.group_create.v1", MCP: "ukma_system_group_create_v1", Scopes: []string{"system:key_admin"}, Idempotency: "required"},,
+	{ID: "system.group_list", URI: "ukma.system.group_list.v1", MCP: "ukma_system_group_list_v1", Scopes: []string{"system:key_admin"}, Idempotency: "not_required"},,
+	{ID: "system.group_delete", URI: "ukma.system.group_delete.v1", MCP: "ukma_system_group_delete_v1", Scopes: []string{"system:key_admin"}, Idempotency: "required"},,
+	{ID: "system.group_members", URI: "ukma.system.group_members.v1", MCP: "ukma_system_group_members_v1", Scopes: []string{"system:key_admin"}, Idempotency: "required"},,
 	{ID: "system.key_issue", URI: "ukma.system.key_issue.v1", MCP: "ukma_system_key_issue_v1", Scopes: []string{"system:key_admin"}, Idempotency: "required"},,
 	{ID: "system.key_revoke", URI: "ukma.system.key_revoke.v1", MCP: "ukma_system_key_revoke_v1", Scopes: []string{"system:key_admin"}, Idempotency: "required"},,
 	{ID: "system.pack_export", URI: "ukma.system.pack_export.v1", MCP: "ukma_system_pack_export_v1", Scopes: []string{"system:manage"}, Idempotency: "required"},,
@@ -594,6 +598,14 @@ type SystemAclGrantRequest struct{ Payload json.RawMessage }
 type SystemAclGrantResponse struct{ Payload json.RawMessage }
 type SystemAclRevokeRequest struct{ Payload json.RawMessage }
 type SystemAclRevokeResponse struct{ Payload json.RawMessage }
+type SystemGroupCreateRequest struct{ Payload json.RawMessage }
+type SystemGroupCreateResponse struct{ Payload json.RawMessage }
+type SystemGroupListRequest struct{ Payload json.RawMessage }
+type SystemGroupListResponse struct{ Payload json.RawMessage }
+type SystemGroupDeleteRequest struct{ Payload json.RawMessage }
+type SystemGroupDeleteResponse struct{ Payload json.RawMessage }
+type SystemGroupMembersRequest struct{ Payload json.RawMessage }
+type SystemGroupMembersResponse struct{ Payload json.RawMessage }
 type SystemKeyIssueRequest struct{ Payload json.RawMessage }
 type SystemKeyIssueResponse struct{ Payload json.RawMessage }
 type SystemKeyRevokeRequest struct{ Payload json.RawMessage }

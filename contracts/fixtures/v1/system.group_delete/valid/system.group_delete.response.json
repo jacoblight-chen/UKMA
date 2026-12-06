@@ -1,0 +1,13 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "group_id": "team-1",
+    "deleted": true
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

@@ -19,6 +19,7 @@ ukma-contracts = { path = "../ukma-contracts" }
 ukma-composition = { path = "../ukma-composition" }
 ukma-mcp = { path = "../ukma-mcp" }
 ukma-pack = { path = "../ukma-pack" }
+ukma-security = { path = "../ukma-security" }
 code-intelligence = { path = "../code-intelligence" }
 document-intelligence = { path = "../document-intelligence" }
 memory-domain = { path = "../memory-domain" }

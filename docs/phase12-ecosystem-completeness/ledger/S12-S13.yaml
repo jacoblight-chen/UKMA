@@ -1,0 +1,57 @@
+slice: S12-S13
+operator: "copilot (Phase 12 implementation, user-delegated continuous execution)"
+timestamp: "2026-12-06T19:03:29+08:00"
+change:
+  from: ready
+  to: done
+decision: >-
+  G-213 passed. The four group operations implement ADR-112: an account's
+  groups hold grants whose members inherit them (advisory inheritance),
+  while a user's own direct decision always wins: a direct grant covers a
+  region, a direct revocation dominates the group grants while recorded
+  (a fresh direct grant on the same region is a newer decision), and a
+  revoked group grant simply stops matching (it casts no shadow). Groups
+  are tenant-scoped like users (a cross-tenant call is a named
+  FORBIDDEN, the list is NOT_FOUND rather than empty), the lifecycle is
+  audited (group.create / group.delete / group.member.add /
+  group.member.remove; a re-add is idempotent and not re-audited), a
+  non-empty delete is FORBIDDEN naming the group and its member count,
+  an empty delete removes the group's grants, and group ids are never
+  reused (LINK_STATE_CONFLICT). The acl_grant op gained the optional
+  `group` field, and the gateway's user-level visibility resolves
+  through `Directory::can` so group membership participates in
+  namespace visibility.
+changes:
+  - crates/ukma-security/src/lib.rs: AclGrant += group (None = direct, as before) + the Group struct + Directory += groups / revoked_grants + grant_to / revoke_grant_at (moves the grant into the audit trail) / revoked_grants / find_grant / create_group / group / groups / delete_group (GroupNotEmpty) / add_member / remove_member / user_groups / can (the ADR-112 order: active direct > direct revocation > group grants) + 6 unit tests (19 total)
+  - crates/ukma-mcp/src/handlers/system.rs: the four bindings (system.group_create / group_list / group_delete / group_members; all system:key_admin; cross-tenant FORBIDDEN naming the group; the list invisible cross-tenant; an unknown action INVALID_ARGUMENT naming it) + the acl_grant `group` field (the group must exist and belong to the account; the response carries the group)
+  - crates/ukma-mcp/src/gateway.rs: namespace_visible user-level resolution via Directory::can (the principal's group grants participate) + the adoption gate counts group grants
+  - crates/ukma-mcp/src/manifest.rs: SYSTEM_OPERATION_COUNT 31 -> 35 (DOMAIN_OPERATION_COUNT unchanged at 191)
+  - crates/ukma-contract-check/src/main.rs: expected_counts() ("system", 35)
+  - contracts/api/operation-registry.yaml: system 31 -> 35, total 222 -> 226; the four entries (SYS-31..34, 36.4, system:key_admin)
+  - contracts/schema/v1/: the four per-op request + response schemas + the acl_grant request / response `group` fields
+  - contracts/fixtures/v1/system.group_*/: 24 fixtures (6 per op)
+  - generated: operations.rs / tool-manifest.json / the composed MCP input schemas / sdk/typescript / sdk/go
+  - crates/ukma-integration/Cargo.toml: the ukma-security dev dependency (the suite asserts on Directory::can directly)
+  - crates/ukma-integration/tests/admin_groups.rs: the G-213 suite (8 tests)
+tests:
+  - cargo fmt --all --check: exit 0
+  - cargo clippy --workspace --all-targets -- -D warnings: exit 0
+  - G-213 (crates/ukma-integration/tests/admin_groups.rs): 8/0 (positive: the lifecycle create / list / add (idempotent) / delete with the audit trail (exactly one group.member.add for a re-add); the e2e chain walks the inheritance -> direct grant -> direct revocation dominance (the member loses the permission while the group still grants it) -> fresh direct grant wins -> group-only region after member removal; refusals: a non-empty delete FORBIDDEN naming the group + count, a cross-tenant call FORBIDDEN naming the group (the list NOT_FOUND), FORBIDDEN without system:key_admin, NOT_FOUND for an unknown group / user / account, a group id never reused LINK_STATE_CONFLICT, an unknown action INVALID_ARGUMENT, a group grant requiring an existing group in the right account)
+  - ukma-security unit tests: 19/0
+  - cargo test --workspace --no-fail-fast: exit 0, 2,172 / 0 (199 suites; baseline 2,157 at S12 + 6 security unit + 8 G-213)
+  - cargo run -p ukma-contract-check --release: 16,789 / 0 (delta +247 vs S12's 16,542; all sections PASS)
+license: none
+gate:
+  id: G-213
+  command: "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test -p ukma-integration --test admin_groups && cargo test --workspace --no-fail-fast && cargo run -p ukma-contract-check --release"
+  result: "PASS (2026-12-06T19:03:29+08:00; fmt exit 0, clippy exit 0, G-213 8/0, workspace 2,172/0, contract-check 16,789/0)"
+  evidence: ../evidence/s13/
+notes: >-
+  The ADR-112 order is the load-bearing semantics: the newest direct
+  decision wins over the advisory group inheritance, a recorded direct
+  revocation shadows the group grants (it is a negative decision, not an
+  absence), and a revoked group grant is simply a grant that no longer
+  matches — it does not veto the group's other grants. Group membership
+  is the only path into the grants, so revoking a user's membership
+  revokes exactly the inherited region and nothing else; the direct
+  grants are untouched.

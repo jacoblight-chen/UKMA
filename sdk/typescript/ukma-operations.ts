@@ -168,6 +168,10 @@ export type OperationId =
   | 'system.user_list' |
   | 'system.acl_grant' |
   | 'system.acl_revoke' |
+  | 'system.group_create' |
+  | 'system.group_list' |
+  | 'system.group_delete' |
+  | 'system.group_members' |
   | 'system.key_issue' |
   | 'system.key_revoke' |
   | 'system.pack_export' |
@@ -400,6 +404,10 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'system.user_list', uri: 'ukma.system.user_list.v1', mcp: 'ukma_system_user_list_v1', scopes: ['system:key_admin'], idempotency: 'not_required' },
   { id: 'system.acl_grant', uri: 'ukma.system.acl_grant.v1', mcp: 'ukma_system_acl_grant_v1', scopes: ['system:key_admin'], idempotency: 'required' },
   { id: 'system.acl_revoke', uri: 'ukma.system.acl_revoke.v1', mcp: 'ukma_system_acl_revoke_v1', scopes: ['system:key_admin'], idempotency: 'required' },
+  { id: 'system.group_create', uri: 'ukma.system.group_create.v1', mcp: 'ukma_system_group_create_v1', scopes: ['system:key_admin'], idempotency: 'required' },
+  { id: 'system.group_list', uri: 'ukma.system.group_list.v1', mcp: 'ukma_system_group_list_v1', scopes: ['system:key_admin'], idempotency: 'not_required' },
+  { id: 'system.group_delete', uri: 'ukma.system.group_delete.v1', mcp: 'ukma_system_group_delete_v1', scopes: ['system:key_admin'], idempotency: 'required' },
+  { id: 'system.group_members', uri: 'ukma.system.group_members.v1', mcp: 'ukma_system_group_members_v1', scopes: ['system:key_admin'], idempotency: 'required' },
   { id: 'system.key_issue', uri: 'ukma.system.key_issue.v1', mcp: 'ukma_system_key_issue_v1', scopes: ['system:key_admin'], idempotency: 'required' },
   { id: 'system.key_revoke', uri: 'ukma.system.key_revoke.v1', mcp: 'ukma_system_key_revoke_v1', scopes: ['system:key_admin'], idempotency: 'required' },
   { id: 'system.pack_export', uri: 'ukma.system.pack_export.v1', mcp: 'ukma_system_pack_export_v1', scopes: ['system:manage'], idempotency: 'required' },

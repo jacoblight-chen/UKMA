@@ -1,0 +1,19 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "groups": [
+      {
+        "group_id": "team-1",
+        "name": "Platform",
+        "member_count": 0,
+        "created_at": 0
+      }
+    ]
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

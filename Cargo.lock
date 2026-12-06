@@ -3525,6 +3525,7 @@ dependencies = [
  "ukma-hooks",
  "ukma-mcp",
  "ukma-pack",
+ "ukma-security",
  "ukma-worker",
 ]
 

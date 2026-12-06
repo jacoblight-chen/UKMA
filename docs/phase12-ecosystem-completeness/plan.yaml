@@ -337,7 +337,7 @@ slices:
     title: "Admin completion: groups"
     ws: WS-H
     priority: P2
-    status: ready
+    status: done
     gate: G-213
     estimate_pd: 6
     deps: [S12-S00]

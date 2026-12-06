@@ -17,7 +17,7 @@
 //! - root exists once, created from `UKMA_ROOT_API_KEY`, and cannot be created
 //!   by an ordinary admin call.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -182,12 +182,20 @@ impl ApiKey {
 }
 
 /// An ACL grant over a `ukma://` prefix.
+///
+/// A grant with `group: None` is a **direct** grant (the account level, as
+/// before); a grant with `group: Some(g)` belongs to that named group, so
+/// only its members inherit it (ADR-112: groups = named user sets with
+/// advisory ACL inheritance).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AclGrant {
     /// Grant id.
     pub grant_id: String,
     /// Account the grant applies to.
     pub account_id: String,
+    /// The owning group, when the grant is a group grant.
+    #[serde(default)]
+    pub group: Option<String>,
     /// Namespace prefix, e.g. `ukma://acme/repo/memory`.
     pub prefix: String,
     /// Allowed actions.
@@ -214,6 +222,26 @@ impl AclGrant {
         }
         uri.starts_with(&prefix)
     }
+}
+
+/// A named user set inside an account (ADR-112, S12-S13).
+///
+/// Membership is advisory: a member inherits the group's grants, but a
+/// **direct** decision (an active direct grant, or a direct revocation)
+/// dominates the group decision, and a direct revocation dominates the
+/// group grants.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Group {
+    /// Group id.
+    pub group_id: String,
+    /// Owning account.
+    pub account_id: String,
+    /// Display name.
+    pub name: String,
+    /// Member user ids.
+    pub members: BTreeSet<String>,
+    /// Creation instant (epoch seconds).
+    pub created_at: i64,
 }
 
 /// Why an authentication failed.
@@ -265,6 +293,13 @@ pub enum DirectoryError {
     NotFound(String),
     /// The root account already exists and cannot be created twice.
     RootExists,
+    /// The group still has members and cannot be deleted (ADR-112).
+    GroupNotEmpty {
+        /// Group id.
+        group_id: String,
+        /// Member count, so the refusal names what it refuses.
+        member_count: usize,
+    },
 }
 
 impl DirectoryError {
@@ -275,6 +310,7 @@ impl DirectoryError {
             DirectoryError::Conflict(_) => "LINK_STATE_CONFLICT",
             DirectoryError::NotFound(_) => "NOT_FOUND",
             DirectoryError::RootExists => "POLICY_DENIED",
+            DirectoryError::GroupNotEmpty { .. } => "FORBIDDEN",
         }
     }
 }
@@ -286,6 +322,13 @@ impl std::fmt::Display for DirectoryError {
             DirectoryError::Conflict(id) => write!(f, "{id} already exists"),
             DirectoryError::NotFound(id) => write!(f, "{id} not found"),
             DirectoryError::RootExists => write!(f, "the root account already exists"),
+            DirectoryError::GroupNotEmpty {
+                group_id,
+                member_count,
+            } => write!(
+                f,
+                "group {group_id} is not empty ({member_count} member(s)); remove them first"
+            ),
         }
     }
 }
@@ -322,6 +365,15 @@ pub struct Directory {
     users: BTreeMap<String, User>,
     keys: BTreeMap<String, ApiKey>,
     grants: BTreeMap<String, AclGrant>,
+    /// Named user sets (ADR-112, S12-S13).
+    #[serde(default)]
+    groups: BTreeMap<String, Group>,
+    /// Revoked grants, kept as negative decisions (ADR-112): a direct
+    /// revocation dominates the group grants while it is recorded; a
+    /// fresh direct grant on the same region is a newer decision and
+    /// wins.
+    #[serde(default)]
+    revoked_grants: BTreeMap<String, AclGrant>,
     /// Root account id, once bootstrapped.
     root_account: Option<String>,
     /// Append-only identity audit trail (M9-S07-T5).
@@ -586,6 +638,46 @@ impl Directory {
         let grant = AclGrant {
             grant_id: grant_id.to_string(),
             account_id: account_id.to_string(),
+            group: None,
+            prefix: prefix.trim_end_matches('/').to_string(),
+            actions,
+            created_at: now,
+        };
+        self.grants.insert(grant_id.to_string(), grant.clone());
+        self.record_audit("acl.grant", "directory", grant_id, now);
+        Ok(grant)
+    }
+
+    /// Grant ACL actions over a prefix **to a named group** (ADR-112): only
+    /// the group's members inherit it, and a direct decision dominates it.
+    pub fn grant_to(
+        &mut self,
+        group: &Group,
+        grant_id: &str,
+        prefix: &str,
+        actions: Vec<Action>,
+        now: i64,
+    ) -> Result<AclGrant, DirectoryError> {
+        if !self.groups.contains_key(&group.group_id) {
+            return Err(DirectoryError::NotFound(group.group_id.to_string()));
+        }
+        if !prefix.starts_with("ukma://") {
+            return Err(DirectoryError::Invalid(
+                "an ACL prefix must be a ukma:// URI".to_string(),
+            ));
+        }
+        if actions.is_empty() {
+            return Err(DirectoryError::Invalid(
+                "a grant must allow at least one action".to_string(),
+            ));
+        }
+        if self.grants.contains_key(grant_id) {
+            return Err(DirectoryError::Conflict(grant_id.to_string()));
+        }
+        let grant = AclGrant {
+            grant_id: grant_id.to_string(),
+            account_id: group.account_id.clone(),
+            group: Some(group.group_id.clone()),
             prefix: prefix.trim_end_matches('/').to_string(),
             actions,
             created_at: now,
@@ -601,6 +693,10 @@ impl Directory {
     }
 
     /// Revoke a grant by id, recording the audit instant (M9-S07-T5).
+    ///
+    /// The revoked grant is kept (ADR-112): for a **direct** grant the
+    /// negative decision dominates the group grants while it is recorded;
+    /// for a group grant it simply stops matching.
     pub fn revoke_grant_at(
         &mut self,
         grant_id: &str,
@@ -610,27 +706,44 @@ impl Directory {
             .grants
             .remove(grant_id)
             .ok_or_else(|| DirectoryError::NotFound(grant_id.to_string()))?;
+        self.revoked_grants
+            .insert(grant_id.to_string(), removed.clone());
         self.record_audit("acl.revoke", "directory", grant_id, now);
         Ok(removed)
     }
 
-    /// Grants of an account.
+    /// Direct (non-group) grants of an account.
     pub fn grants(&self, account_id: &str) -> Vec<AclGrant> {
         let mut rows: Vec<AclGrant> = self
             .grants
             .values()
-            .filter(|grant| grant.account_id == account_id)
+            .filter(|grant| grant.account_id == account_id && grant.group.is_none())
             .cloned()
             .collect();
         rows.sort_by(|left, right| left.grant_id.cmp(&right.grant_id));
         rows
     }
 
-    /// Whether `account` may perform `action` on `uri`.
+    /// Whether `account` may perform `action` on `uri` through a **direct**
+    /// grant (the group grants are not consulted here; see [`Directory::can`]).
     pub fn authorise(&self, account_id: &str, uri: &str, action: Action) -> bool {
         self.grants(account_id)
             .iter()
             .any(|grant| grant.allows(uri, action))
+    }
+
+    /// Revoked grants, all of them (the negative decisions, ADR-112).
+    pub fn revoked_grants(&self) -> Vec<AclGrant> {
+        let mut rows: Vec<AclGrant> = self.revoked_grants.values().cloned().collect();
+        rows.sort_by(|left, right| left.grant_id.cmp(&right.grant_id));
+        rows
+    }
+
+    /// A grant by id, active or revoked.
+    pub fn find_grant(&self, grant_id: &str) -> Option<&AclGrant> {
+        self.grants
+            .get(grant_id)
+            .or_else(|| self.revoked_grants.get(grant_id))
     }
 
     /// The account a resolved principal belongs to (M9-S17-T8).
@@ -644,12 +757,217 @@ impl Directory {
     ///
     /// A deployment that has not adopted sub-tenant ACLs must keep working, so
     /// "no grants at all" is distinguishable from "grants exist but none cover
-    /// this URI".
+    /// this URI". Counts direct and group grants, active and revoked.
     pub fn account_has_no_grants(&self, account_id: &str) -> bool {
         !self
             .grants
             .values()
+            .chain(self.revoked_grants.values())
             .any(|grant| grant.account_id == account_id)
+    }
+
+    // -- groups (ADR-112, S12-S13) -------------------------------------------
+
+    /// Create a named user set inside an account.
+    pub fn create_group(
+        &mut self,
+        account_id: &str,
+        group_id: &str,
+        name: &str,
+        now: i64,
+    ) -> Result<Group, DirectoryError> {
+        if !self.accounts.contains_key(account_id) {
+            return Err(DirectoryError::NotFound(account_id.to_string()));
+        }
+        if group_id.trim().is_empty() || name.trim().is_empty() {
+            return Err(DirectoryError::Invalid(
+                "group_id and name are required".to_string(),
+            ));
+        }
+        if self.groups.contains_key(group_id) {
+            return Err(DirectoryError::Conflict(group_id.to_string()));
+        }
+        let group = Group {
+            group_id: group_id.to_string(),
+            account_id: account_id.to_string(),
+            name: name.to_string(),
+            members: BTreeSet::new(),
+            created_at: now,
+        };
+        self.groups.insert(group_id.to_string(), group.clone());
+        self.record_audit("group.create", "directory", group_id, now);
+        Ok(group)
+    }
+
+    /// One group by id.
+    pub fn group(&self, group_id: &str) -> Option<&Group> {
+        self.groups.get(group_id)
+    }
+
+    /// The groups of an account, sorted.
+    pub fn groups(&self, account_id: &str) -> Vec<Group> {
+        let mut rows: Vec<Group> = self
+            .groups
+            .values()
+            .filter(|group| group.account_id == account_id)
+            .cloned()
+            .collect();
+        rows.sort_by(|left, right| left.group_id.cmp(&right.group_id));
+        rows
+    }
+
+    /// Delete a group. A non-empty group is refused (ADR-112), naming what it
+    /// refuses; deleting an empty group also removes its grants (a grant on a
+    /// deleted group is a dangling reference).
+    pub fn delete_group(&mut self, group_id: &str, now: i64) -> Result<Group, DirectoryError> {
+        let group = self
+            .groups
+            .get(group_id)
+            .cloned()
+            .ok_or_else(|| DirectoryError::NotFound(group_id.to_string()))?;
+        if !group.members.is_empty() {
+            return Err(DirectoryError::GroupNotEmpty {
+                group_id: group_id.to_string(),
+                member_count: group.members.len(),
+            });
+        }
+        self.groups.remove(group_id);
+        for grant_id in self
+            .grants
+            .values()
+            .filter(|grant| grant.group.as_deref() == Some(group_id))
+            .map(|grant| grant.grant_id.clone())
+            .collect::<Vec<_>>()
+        {
+            self.grants.remove(&grant_id);
+        }
+        for grant_id in self
+            .revoked_grants
+            .values()
+            .filter(|grant| grant.group.as_deref() == Some(group_id))
+            .map(|grant| grant.grant_id.clone())
+            .collect::<Vec<_>>()
+        {
+            self.revoked_grants.remove(&grant_id);
+        }
+        self.record_audit("group.delete", "directory", group_id, now);
+        Ok(group)
+    }
+
+    /// Add a member to a group. Idempotent: re-adding an existing member is a
+    /// no-op (the audit records the actual addition).
+    pub fn add_member(
+        &mut self,
+        group_id: &str,
+        user_id: &str,
+        now: i64,
+    ) -> Result<Group, DirectoryError> {
+        let user = self
+            .users
+            .get(user_id)
+            .cloned()
+            .ok_or_else(|| DirectoryError::NotFound(user_id.to_string()))?;
+        let added = {
+            let group = self
+                .groups
+                .get_mut(group_id)
+                .ok_or_else(|| DirectoryError::NotFound(group_id.to_string()))?;
+            if user.account_id != group.account_id {
+                return Err(DirectoryError::Invalid(format!(
+                    "user {user_id} belongs to {} and cannot join a group of {}",
+                    user.account_id, group.account_id
+                )));
+            }
+            group.members.insert(user_id.to_string())
+        };
+        if added {
+            self.record_audit("group.member.add", "directory", group_id, now);
+        }
+        Ok(self
+            .groups
+            .get(group_id)
+            .expect("the group was just inspected")
+            .clone())
+    }
+
+    /// Remove a member from a group. The membership is the refusal.
+    pub fn remove_member(
+        &mut self,
+        group_id: &str,
+        user_id: &str,
+        now: i64,
+    ) -> Result<Group, DirectoryError> {
+        let removed = {
+            let group = self
+                .groups
+                .get_mut(group_id)
+                .ok_or_else(|| DirectoryError::NotFound(group_id.to_string()))?;
+            group.members.remove(user_id)
+        };
+        if !removed {
+            return Err(DirectoryError::NotFound(format!(
+                "user {user_id} is not a member of group {group_id}"
+            )));
+        }
+        self.record_audit("group.member.remove", "directory", group_id, now);
+        Ok(self
+            .groups
+            .get(group_id)
+            .expect("the group was just inspected")
+            .clone())
+    }
+
+    /// The groups `user` is a member of, sorted.
+    pub fn user_groups(&self, user_id: &str) -> Vec<&Group> {
+        let mut rows: Vec<&Group> = self
+            .groups
+            .values()
+            .filter(|group| group.members.contains(user_id))
+            .collect();
+        rows.sort_by(|left, right| left.group_id.cmp(&right.group_id));
+        rows
+    }
+
+    /// Whether `user` may perform `action` on `uri` (ADR-112, user level).
+    ///
+    /// The decision, in order:
+    /// 1. an **active direct grant** of the account covers the region:
+    ///    allowed (the newest direct decision wins);
+    /// 2. otherwise a **direct revocation** of the account covers it:
+    ///    refused — it dominates the group grants while it is recorded;
+    /// 3. otherwise a grant of **one of the user's groups** covers it:
+    ///    allowed (the advisory inheritance);
+    /// 4. otherwise refused.
+    ///
+    /// A revoked *group* grant simply stops matching (it casts no shadow);
+    /// a sibling prefix is never covered, as for direct grants.
+    pub fn can(&self, user_id: &str, uri: &str, action: Action) -> bool {
+        let Some(user) = self.users.get(user_id) else {
+            return false;
+        };
+        let account_id = &user.account_id;
+        let direct_allows = self
+            .grants
+            .values()
+            .filter(|grant| grant.account_id == *account_id && grant.group.is_none())
+            .any(|grant| grant.allows(uri, action));
+        if direct_allows {
+            return true;
+        }
+        let direct_denies = self
+            .revoked_grants
+            .values()
+            .filter(|grant| grant.account_id == *account_id && grant.group.is_none())
+            .any(|grant| grant.allows(uri, action));
+        if direct_denies {
+            return false;
+        }
+        self.user_groups(user_id).iter().any(|group| {
+            self.grants
+                .values()
+                .filter(|grant| grant.group.as_deref() == Some(&group.group_id))
+                .any(|grant| grant.allows(uri, action))
+        })
     }
 
     /// Turn a presented key into a principal.
@@ -929,5 +1247,312 @@ mod tests {
         let trail = format!("{:?}", directory.audit_log());
         assert!(!trail.contains(&clear));
         assert!(!trail.contains(&digest_key(&clear)));
+    }
+
+    // -- groups (ADR-112, S12-S13) ------------------------------------------
+
+    /// A directory with an account, two users and one named group.
+    fn group_directory() -> Directory {
+        let mut directory = Directory::new();
+        directory
+            .create_account("account-1", "acme", "Acme", 10)
+            .expect("account");
+        directory
+            .create_user("account-1", "user-1", "Ada", Role::User, 20)
+            .expect("user");
+        directory
+            .create_user("account-1", "user-2", "Grace", Role::User, 30)
+            .expect("user");
+        directory
+            .create_group("account-1", "team-1", "Platform", 40)
+            .expect("group");
+        directory
+    }
+
+    #[test]
+    fn a_group_lifecycle_is_audited_and_refused_when_non_empty() {
+        let mut directory = group_directory();
+        // Add: the member joins; re-adding is a no-op (no second audit).
+        directory.add_member("team-1", "user-1", 50).expect("add");
+        directory
+            .add_member("team-1", "user-1", 60)
+            .expect("re-add");
+        directory.add_member("team-1", "user-2", 70).expect("add");
+        assert_eq!(directory.group("team-1").expect("group").members.len(), 2);
+        // Delete: a non-empty group is refused, naming what it refuses.
+        let refused = directory.delete_group("team-1", 80).expect_err("non-empty");
+        assert_eq!(refused.code(), "FORBIDDEN");
+        assert!(
+            refused.to_string().contains("team-1"),
+            "the refusal names the group: {refused}"
+        );
+        assert!(
+            refused.to_string().contains("2"),
+            "it names the members: {refused}"
+        );
+        // Remove, then the empty group deletes (its grants go with it).
+        directory
+            .remove_member("team-1", "user-1", 90)
+            .expect("remove");
+        directory
+            .remove_member("team-1", "user-2", 100)
+            .expect("remove");
+        directory.delete_group("team-1", 110).expect("delete");
+        let actions: Vec<&str> = directory
+            .audit_log()
+            .iter()
+            .map(|record| record.action.as_str())
+            .collect();
+        assert!(actions.contains(&"group.create"));
+        assert_eq!(
+            actions
+                .iter()
+                .filter(|token| **token == "group.member.add")
+                .count(),
+            2,
+            "the re-add is not audited: {actions:?}"
+        );
+        assert!(actions.contains(&"group.member.remove"));
+        assert!(actions.contains(&"group.delete"));
+    }
+
+    #[test]
+    fn the_group_lifecycle_refusals_are_named() {
+        let mut directory = group_directory();
+        assert_eq!(
+            directory
+                .create_group("account-1", "team-1", "again", 50)
+                .expect_err("conflict")
+                .code(),
+            "LINK_STATE_CONFLICT"
+        );
+        assert_eq!(
+            directory
+                .create_group("ghost", "team-9", "x", 50)
+                .expect_err("missing account")
+                .code(),
+            "NOT_FOUND"
+        );
+        assert_eq!(
+            directory
+                .add_member("team-1", "ghost", 50)
+                .expect_err("missing user")
+                .code(),
+            "NOT_FOUND"
+        );
+        // A user from another account cannot join (cross-account, ADR-112).
+        directory
+            .create_account("account-2", "acme", "Other", 60)
+            .expect("account");
+        directory
+            .create_user("account-2", "user-3", "Mara", Role::User, 70)
+            .expect("user");
+        let cross = directory
+            .add_member("team-1", "user-3", 80)
+            .expect_err("cross");
+        assert_eq!(cross.code(), "INVALID_ARGUMENT");
+        assert!(
+            cross.to_string().contains("user-3"),
+            "the refusal names the user: {cross}"
+        );
+        assert_eq!(
+            directory
+                .remove_member("team-1", "user-1", 90)
+                .expect_err("not a member")
+                .code(),
+            "NOT_FOUND"
+        );
+        assert_eq!(
+            directory
+                .delete_group("ghost", 100)
+                .expect_err("missing group")
+                .code(),
+            "NOT_FOUND"
+        );
+    }
+
+    #[test]
+    fn a_member_inherits_the_group_grant_and_only_the_member() {
+        let mut directory = group_directory();
+        directory.add_member("team-1", "user-1", 50).expect("add");
+        let group = directory.group("team-1").expect("group").clone();
+        directory
+            .grant_to(
+                &group,
+                "grant-1",
+                "ukma://acme/repo/memory",
+                vec![Action::Read],
+                60,
+            )
+            .expect("group grant");
+        // The member inherits; the non-member does not; a sibling never is.
+        assert!(directory.can("user-1", "ukma://acme/repo/memory", Action::Read));
+        assert!(directory.can("user-1", "ukma://acme/repo/memory/deep", Action::Read));
+        assert!(!directory.can("user-2", "ukma://acme/repo/memory", Action::Read));
+        assert!(!directory.can("user-1", "ukma://acme/repo/memoryx", Action::Read));
+        assert!(!directory.can("user-1", "ukma://acme/repo/memory", Action::Write));
+        // Removing the member removes the permission.
+        directory
+            .remove_member("team-1", "user-1", 70)
+            .expect("remove");
+        assert!(!directory.can("user-1", "ukma://acme/repo/memory", Action::Read));
+        // The account-level view never sees the group grant.
+        assert!(!directory.authorise("account-1", "ukma://acme/repo/memory", Action::Read));
+    }
+
+    #[test]
+    fn a_direct_revoke_dominates_the_group_grant_and_a_fresh_grant_wins() {
+        let mut directory = group_directory();
+        directory.add_member("team-1", "user-1", 50).expect("add");
+        let group = directory.group("team-1").expect("group").clone();
+        directory
+            .grant_to(
+                &group,
+                "grant-group",
+                "ukma://acme/repo/memory",
+                vec![Action::Read],
+                60,
+            )
+            .expect("group grant");
+        directory
+            .grant(
+                "account-1",
+                "grant-direct",
+                "ukma://acme/repo/memory",
+                vec![Action::Read],
+                70,
+            )
+            .expect("direct grant");
+        assert!(directory.can("user-1", "ukma://acme/repo/memory", Action::Read));
+        // The direct revocation dominates the group grant: the member loses
+        // the permission even though the group still grants it.
+        directory
+            .revoke_grant_at("grant-direct", 80)
+            .expect("revoke");
+        assert!(
+            !directory.can("user-1", "ukma://acme/repo/memory", Action::Read),
+            "the direct revocation dominates the group grant"
+        );
+        // A fresh direct grant is a newer decision and wins.
+        directory
+            .grant(
+                "account-1",
+                "grant-direct-2",
+                "ukma://acme/repo/memory",
+                vec![Action::Read],
+                90,
+            )
+            .expect("fresh grant");
+        assert!(directory.can("user-1", "ukma://acme/repo/memory", Action::Read));
+        // A revoked group grant simply stops matching (no shadow).
+        directory
+            .revoke_grant_at("grant-group", 100)
+            .expect("revoke group grant");
+        assert!(
+            directory.can("user-1", "ukma://acme/repo/memory", Action::Read),
+            "the fresh direct grant still holds"
+        );
+        directory
+            .revoke_grant_at("grant-direct-2", 110)
+            .expect("revoke fresh");
+        assert!(
+            !directory.can("user-1", "ukma://acme/repo/memory", Action::Read),
+            "the group grant was revoked and the direct one too"
+        );
+    }
+
+    #[test]
+    fn deleting_an_empty_group_removes_its_grants() {
+        let mut directory = group_directory();
+        directory.add_member("team-1", "user-1", 50).expect("add");
+        let group = directory.group("team-1").expect("group").clone();
+        directory
+            .grant_to(
+                &group,
+                "grant-1",
+                "ukma://acme/repo/memory",
+                vec![Action::Read],
+                60,
+            )
+            .expect("group grant");
+        directory
+            .remove_member("team-1", "user-1", 70)
+            .expect("remove");
+        directory.delete_group("team-1", 80).expect("delete");
+        assert!(
+            directory.find_grant("grant-1").is_none(),
+            "the grant is gone"
+        );
+        assert!(!directory.can("user-1", "ukma://acme/repo/memory", Action::Read));
+    }
+
+    #[test]
+    fn a_group_grant_requires_an_existing_group() {
+        let mut directory = group_directory();
+        let ghost = Group {
+            group_id: "ghost".to_string(),
+            account_id: "account-1".to_string(),
+            name: "Ghost".to_string(),
+            members: BTreeSet::new(),
+            created_at: 50,
+        };
+        assert_eq!(
+            directory
+                .grant_to(
+                    &ghost,
+                    "grant-1",
+                    "ukma://acme/repo/memory",
+                    vec![Action::Read],
+                    60
+                )
+                .expect_err("missing group")
+                .code(),
+            "NOT_FOUND"
+        );
+        // A non-ukma:// prefix and an empty action list are refused.
+        let group = directory.group("team-1").expect("group").clone();
+        assert_eq!(
+            directory
+                .grant_to(&group, "grant-2", "https://x", vec![Action::Read], 60)
+                .expect_err("prefix")
+                .code(),
+            "INVALID_ARGUMENT"
+        );
+        assert_eq!(
+            directory
+                .grant_to(&group, "grant-3", "ukma://acme/repo/memory", vec![], 60)
+                .expect_err("actions")
+                .code(),
+            "INVALID_ARGUMENT"
+        );
+    }
+
+    #[test]
+    fn a_revoked_grant_stays_findable_and_the_adoption_check_counts_groups() {
+        let mut directory = group_directory();
+        assert!(
+            directory.account_has_no_grants("account-1"),
+            "fresh: no grants"
+        );
+        let group = directory.group("team-1").expect("group").clone();
+        directory
+            .grant_to(
+                &group,
+                "grant-1",
+                "ukma://acme/repo/memory",
+                vec![Action::Read],
+                60,
+            )
+            .expect("group grant");
+        assert!(!directory.account_has_no_grants("account-1"));
+        directory.revoke_grant_at("grant-1", 70).expect("revoke");
+        // A revoked grant stays recorded (the negative decision) and the
+        // adoption check counts it; an account with nothing at all has none.
+        assert!(directory.find_grant("grant-1").is_some());
+        assert!(!directory.account_has_no_grants("account-1"));
+        directory
+            .create_account("account-2", "acme", "Bare", 80)
+            .expect("account");
+        assert!(directory.account_has_no_grants("account-2"));
     }
 }

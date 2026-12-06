@@ -84,6 +84,28 @@ deterministic arm stands alone, labeled `mode: hybrid|deterministic`), and
 complete provenance on every hit (rule id, compiled version, the matched
 conditions). The rule index is a derived projection, rebuilt on demand and
 on every `rule_compile`, never canonical data
+2026-12-06 19:03: S12-S13 done — 226 ops / 37 scopes / 53 errors / 64
+events; 2,172 tests / 0 failed (baseline 2,157 at S12; +6 = the
+`ukma-security` unit tests, +8 = the G-213 suite); contract-check 16,789
+/ 0 failed (delta +247 vs S12: the four ops' registry + MCP tool +
+per-op schemas + fixture surface). The four group operations delivered
+(ADR-112): `system.group_create` / `group_list` / `group_delete` /
+`group_members` (all `system:key_admin`), tenant-scoped like the users
+(a cross-tenant call is a named FORBIDDEN, the list NOT_FOUND rather
+than empty), with the audited lifecycle (`group.create` / `group.delete`
+/ `group.member.add` / `group.member.remove`; a re-add is idempotent and
+not re-audited; a non-empty delete is FORBIDDEN naming the group and its
+member count; an empty delete removes the group's grants; group ids are
+never reused). The ADR-112 grant order is the load-bearing semantics: an
+active direct grant wins, a recorded direct revocation dominates the
+group grants (it is a negative decision, not an absence), a fresh direct
+grant on the same region is a newer decision, and a revoked group grant
+simply stops matching — it casts no shadow. Group membership is the only
+path into the grants, so removing a member revokes exactly the inherited
+region and nothing else; the direct grants are untouched. The `acl_grant`
+op gained the optional `group` field, and the gateway's user-level
+visibility resolves through `Directory::can` so group membership
+participates in namespace visibility.
 
 ## Slice status
 
@@ -102,7 +124,7 @@ on every `rule_compile`, never canonical data
 | S12-S10 | FS completion: copy / mkdir / attrs (P2) | WS-E | done | G-210 | 8 | 2026-12-06 17:04: 4 ops implemented (copy / mkdir / set_attrs / get_attrs); the 3-part etag (content + attrs revision, opaque CAS — no compatibility break); copy two-phase vector-first + rollback (INV-12), trees independent (fresh revisions); mkdir structural (no vector sync — the ADR-080 MKCOL-via-write refinement), re-MKCOL a no-op and on a file a named 409; set_attrs the ADR-108 mirror (minted etag = the resource's etag, event only when changed); get_attrs never leaks existence; the 3 events emitted; WebDAV MKCOL→`namespace.mkdir`, PROPFIND exposes attrs, LINK_STATE_CONFLICT→409; 25/0 G-210 suite; 11/0 WebDAV (9+3); contract-check 16,257/0 |
 | S12-S11 | Skill completion: find / validate / audit (P2) | WS-F | done | G-211 | 6 | 2026-12-06 18:05: 3 ops (find / validate / audit); validate deterministic (no model call; a failing document is 200 + `violations[]`, never an error code); find two-arm with the honest `mode` label (semantic when the embedder is wired + corpus embedded; lexical otherwise, incl. on embed failure), one-batch embed, L0 by progressive disclosure; audit append-only (one entry per write, owner = last writer), persisted per record, the find index derived (never canonical); 16/0 G-211 suite; contract-check 16,471/0 |
 | S12-S12 | rule_search (P2) | WS-G | done | G-212 | 4 | 2026-12-06 18:39: 1 op implemented (`memory.rule_search`); the T1 evaluator total over 6 fields × 5 operators (60 pinned unit cases; a clause over an unsupplied field is undecidable — fail-closed, INV-06); the op + the provenance type (rule id, compiled version, the structured matched conditions); the hybrid arm (query.text + wired embedder; a full match outranks its own fuzzy arm; offline falls back to the deterministic arm, honestly labeled `mode: hybrid|deterministic` — usable without an LLM); the rule index is derived, never canonical; 11/0 G-212 suite; contract-check 16,542/0 |
-| S12-S13 | Admin completion: groups (P2) | WS-H | ready | G-213 | 6 | ADR-112 accepted; +4 `system.group_*` ops; advisory ACL inheritance (direct dominates) |
+| S12-S13 | Admin completion: groups (P2) | WS-H | done | G-213 | 6 | 2026-12-06 19:03: 4 ops delivered (`system.group_create` / `group_list` / `group_delete` / `group_members`, all `system:key_admin`); ADR-112 grant order implemented (an active direct grant wins; a recorded direct revocation dominates the group grants; a fresh direct grant is a newer decision; a revoked group grant stops matching, casting no shadow); the audited lifecycle (a non-empty delete FORBIDDEN naming the group + count; ids never reused); the `acl_grant` `group` field; the gateway's user-level visibility through `Directory::can`; 8/0 G-213 suite; 2,172/0 workspace; contract-check 16,789/0 |
 | S12-S14 | Admin completion: memory-templates + user freeze (P2) | WS-H | proposed | G-214 | 6 | awaiting ADR-112; +5 `system.*` ops; freeze = soft lock (USER_FROZEN rejects new writes) |
 | S12-S15 | Python SDK: codegen + core + the pytest gate (P1) | WS-I | proposed | G-215 | 12 | awaiting ADR-113; stdlib-only; pip `ukma-sdk`; CI `sdk: skipped` without Python (the ADR-099 pattern) |
 | S12-S16 | Full surface closure + e2e + the benchmark regression | WS-J | proposed | G-216 | 8 | the 48 new ops on every surface (CLI/HTTP/MCP/TS/Go/WebDAV); README + honest boundary; benchmark two-run diff empty |

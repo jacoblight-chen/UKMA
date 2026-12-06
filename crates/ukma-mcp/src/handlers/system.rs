@@ -418,19 +418,58 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
                     })?;
                     actions.push(action);
                 }
+                // An optional `group` targets a named user set (ADR-112):
+                // only the group's members inherit the grant, and a direct
+                // decision dominates it.
+                let group_token = input
+                    .get("group")
+                    .and_then(Value::as_str)
+                    .filter(|group| !group.trim().is_empty());
                 let mut directory = granting.lock().expect("directory lock");
-                let grant = directory
-                    .grant(
-                        text("account_id")?,
-                        text("grant_id")?,
-                        text("prefix")?,
-                        actions,
-                        now_seconds(),
-                    )
-                    .map_err(directory_error)?;
+                let grant = match group_token {
+                    Some(group) => {
+                        let group_row = directory.group(group).cloned().ok_or_else(|| {
+                            GatewayError::new(
+                                "NOT_FOUND",
+                                format!("group {group} not found"),
+                                false,
+                            )
+                        })?;
+                        if group_row.account_id != text("account_id")? {
+                            return Err(GatewayError::new(
+                                "INVALID_ARGUMENT",
+                                format!(
+                                    "group {group} belongs to {} and cannot be granted into {}",
+                                    group_row.account_id,
+                                    text("account_id")?
+                                ),
+                                false,
+                            ));
+                        }
+                        directory
+                            .grant_to(
+                                &group_row,
+                                text("grant_id")?,
+                                text("prefix")?,
+                                actions,
+                                now_seconds(),
+                            )
+                            .map_err(directory_error)?
+                    }
+                    None => directory
+                        .grant(
+                            text("account_id")?,
+                            text("grant_id")?,
+                            text("prefix")?,
+                            actions,
+                            now_seconds(),
+                        )
+                        .map_err(directory_error)?,
+                };
                 Ok(GatewayOutcome::data(serde_json::json!({
                     "grant_id": grant.grant_id,
                     "prefix": grant.prefix,
+                    "group": grant.group,
                     "actions": grant.actions.iter().map(|a| a.as_str()).collect::<Vec<_>>(),
                 })))
             }),
@@ -449,6 +488,184 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
                 Ok(GatewayOutcome::data(
                     serde_json::json!({ "grant_id": grant_id, "revoked": true }),
                 ))
+            }),
+        )?;
+        // -- groups (ADR-112, S12-S13) ----------------------------------------
+        // Named user sets with advisory ACL inheritance: a direct decision
+        // dominates the group grants, membership changes are audit-trailed,
+        // and deleting a non-empty group is FORBIDDEN, naming it.
+        let group_creating = Arc::clone(&directory);
+        gateway.register(
+            "system.group_create",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                require_key_admin(ctx)?;
+                let text = |name: &str| {
+                    input
+                        .get(name)
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| GatewayError::invalid_schema(format!("{name} is required")))
+                };
+                let account_id = text("account_id")?;
+                let tenant = ctx.scope.tenant_id.clone();
+                let mut directory = group_creating.lock().expect("directory lock");
+                let account = directory.account(account_id).cloned().ok_or_else(|| {
+                    GatewayError::new(
+                        "NOT_FOUND",
+                        format!("account {account_id} not found"),
+                        false,
+                    )
+                })?;
+                if account.tenant_id != tenant {
+                    return Err(GatewayError::new(
+                        "FORBIDDEN",
+                        format!("account {account_id} belongs to a different tenant"),
+                        false,
+                    ));
+                }
+                let group = directory
+                    .create_group(account_id, text("group_id")?, text("name")?, now_seconds())
+                    .map_err(directory_error)?;
+                Ok(GatewayOutcome::data(serde_json::json!({
+                    "group_id": group.group_id,
+                    "account_id": group.account_id,
+                    "name": group.name,
+                    "member_count": group.members.len(),
+                })))
+            }),
+        )?;
+        let group_listing = Arc::clone(&directory);
+        gateway.register(
+            "system.group_list",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                require_key_admin(ctx)?;
+                let account_id = input
+                    .get("account_id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| GatewayError::invalid_schema("account_id is required"))?;
+                let directory = group_listing.lock().expect("directory lock");
+                // An account outside the caller's tenant is invisible, not
+                // merely empty (as for the user list).
+                let visible = directory
+                    .account(account_id)
+                    .is_some_and(|account| account.tenant_id == ctx.scope.tenant_id);
+                if !visible {
+                    return Err(GatewayError::new("NOT_FOUND", "account not found", false));
+                }
+                let rows: Vec<Value> = directory
+                    .groups(account_id)
+                    .into_iter()
+                    .map(|group| {
+                        serde_json::json!({
+                            "group_id": group.group_id,
+                            "name": group.name,
+                            "member_count": group.members.len(),
+                            "created_at": group.created_at,
+                        })
+                    })
+                    .collect();
+                Ok(GatewayOutcome::data(serde_json::json!({ "groups": rows })))
+            }),
+        )?;
+        let group_deleting = Arc::clone(&directory);
+        gateway.register(
+            "system.group_delete",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                require_key_admin(ctx)?;
+                let group_id = input
+                    .get("group_id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| GatewayError::invalid_schema("group_id is required"))?;
+                let tenant = ctx.scope.tenant_id.clone();
+                let mut directory = group_deleting.lock().expect("directory lock");
+                let group = directory.group(group_id).cloned().ok_or_else(|| {
+                    GatewayError::new("NOT_FOUND", format!("group {group_id} not found"), false)
+                })?;
+                let account = directory
+                    .account(&group.account_id)
+                    .cloned()
+                    .expect("the group's account is stored with the group");
+                if account.tenant_id != tenant {
+                    return Err(GatewayError::new(
+                        "FORBIDDEN",
+                        format!("group {group_id} belongs to a different tenant"),
+                        false,
+                    ));
+                }
+                // Deleting an empty group also removes its grants (a grant on a
+                // deleted group is a dangling reference, ADR-112).
+                let removed = directory
+                    .delete_group(group_id, now_seconds())
+                    .map_err(directory_error)?;
+                Ok(GatewayOutcome::data(serde_json::json!({
+                    "group_id": removed.group_id,
+                    "deleted": true,
+                })))
+            }),
+        )?;
+        let group_membership = Arc::clone(&directory);
+        gateway.register(
+            "system.group_members",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                require_key_admin(ctx)?;
+                let text = |name: &str| {
+                    input
+                        .get(name)
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| GatewayError::invalid_schema(format!("{name} is required")))
+                };
+                let group_id = text("group_id")?;
+                let action = text("action")?;
+                let tenant = ctx.scope.tenant_id.clone();
+                let mut directory = group_membership.lock().expect("directory lock");
+                let group = directory.group(group_id).cloned().ok_or_else(|| {
+                    GatewayError::new("NOT_FOUND", format!("group {group_id} not found"), false)
+                })?;
+                let account = directory
+                    .account(&group.account_id)
+                    .cloned()
+                    .expect("the group's account is stored with the group");
+                if account.tenant_id != tenant {
+                    return Err(GatewayError::new(
+                        "FORBIDDEN",
+                        format!("group {group_id} belongs to a different tenant"),
+                        false,
+                    ));
+                }
+                match action {
+                    "list" => Ok(GatewayOutcome::data(serde_json::json!({
+                        "group_id": group.group_id,
+                        "members": group.members.iter().collect::<Vec<_>>(),
+                    }))),
+                    "add" => {
+                        let user_id = text("user_id")?;
+                        let updated = directory
+                            .add_member(group_id, user_id, now_seconds())
+                            .map_err(directory_error)?;
+                        Ok(GatewayOutcome::data(serde_json::json!({
+                            "group_id": updated.group_id,
+                            "user_id": user_id,
+                            "member_count": updated.members.len(),
+                            "members": updated.members.iter().collect::<Vec<_>>(),
+                        })))
+                    }
+                    "remove" => {
+                        let user_id = text("user_id")?;
+                        let updated = directory
+                            .remove_member(group_id, user_id, now_seconds())
+                            .map_err(directory_error)?;
+                        Ok(GatewayOutcome::data(serde_json::json!({
+                            "group_id": updated.group_id,
+                            "user_id": user_id,
+                            "member_count": updated.members.len(),
+                            "members": updated.members.iter().collect::<Vec<_>>(),
+                        })))
+                    }
+                    _ => Err(GatewayError::new(
+                        "INVALID_ARGUMENT",
+                        format!("unknown group_members action {action}"),
+                        false,
+                    )),
+                }
             }),
         )?;
         let issuing = Arc::clone(&directory);

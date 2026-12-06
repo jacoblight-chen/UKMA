@@ -510,10 +510,14 @@ fn major_of(api_version: &str) -> Option<u32> {
 /// Three cases, in order:
 /// - the directory does not know the principal (a transport-supplied identity):
 ///   the scope check alone decides, as before;
-/// - the account has no ACL grants at all: the deployment has not adopted
-///   sub-tenant ACLs, so the scope check alone decides;
-/// - otherwise the grant must allow `read` on the URI. A refusal is reported as
-///   `NOT_FOUND` by the caller so existence never leaks.
+/// - the account has no ACL grants at all (direct or group, ADR-112): the
+///   deployment has not adopted sub-tenant ACLs, so the scope check alone
+///   decides;
+/// - otherwise the ACL must allow `read` on the URI: at the user level
+///   (direct grants dominate, a direct revocation dominates the group grants,
+///   then the advisory group inheritance — [`ukma_security::Directory::can`]),
+///   or at the account level for a principal without a known user. A refusal
+///   is reported as `NOT_FOUND` by the caller so existence never leaks.
 fn namespace_visible(
     directory: &std::sync::Arc<std::sync::Mutex<ukma_security::Directory>>,
     principal_id: &str,
@@ -528,7 +532,11 @@ fn namespace_visible(
     if directory.account_has_no_grants(&account.account_id) {
         return true;
     }
-    directory.authorise(&account.account_id, uri, ukma_security::Action::Read)
+    if let Some(user_id) = principal_id.strip_prefix("user:") {
+        directory.can(user_id, uri, ukma_security::Action::Read)
+    } else {
+        directory.authorise(&account.account_id, uri, ukma_security::Action::Read)
+    }
 }
 
 fn parse_instant(text: &str) -> Option<i64> {
