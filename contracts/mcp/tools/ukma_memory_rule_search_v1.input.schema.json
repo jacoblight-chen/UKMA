@@ -1,0 +1,215 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/memory.rule_search.request.schema.json",
+  "title": "memory.rule_search Request (Phase 4 typed candidate)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version",
+    "operation",
+    "context",
+    "input"
+  ],
+  "properties": {
+    "api_version": {
+      "const": "1"
+    },
+    "operation": {
+      "const": "ukma.memory.rule_search.v1"
+    },
+    "context": {
+      "$ref": "#/$defs/shared.RequestContext"
+    },
+    "input": {
+      "$ref": "#/$defs/wire.RuleSearch"
+    }
+  },
+  "$defs": {
+    "wire.RuleSearch": {
+      "additionalProperties": false,
+      "description": "`memory.rule_search` request (Phase 12 S12, ADR-111).\n\nDeterministic condition evaluation over the recallable conditions produced by `rule_compile`: a rule is a hit when *every* clause holds for the query document. When `query.text` is supplied and an embedder is wired, the fuzzy arm also ranks rules by the similarity of the text to the rule's rendered conditions (`mode: hybrid`); usable without an LLM (the deterministic arm stands alone, labeled `mode: deterministic`). Every hit carries provenance: the rule id, the compiled version and the matched conditions.",
+      "properties": {
+        "max_results": {
+          "default": 10,
+          "description": "Maximum hits to return; bounded by [`RULE_SEARCH_MAX_RESULTS`].",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "query": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/wire.RuleSearchQuery"
+            }
+          ],
+          "description": "The document to evaluate the compiled rules against."
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "type": "object"
+    },
+    "wire.RuleSearchQuery": {
+      "additionalProperties": false,
+      "description": "The document `memory.rule_search` evaluates the compiled rules against (Phase 12 S12, ADR-111).\n\nA clause over a field the query does not supply is undecidable, and a hit requires *every* clause to hold: an undecidable clause therefore keeps its rule out of the hits (fail-closed, INV-06). `text` is the free-text arm — it engages the hybrid (semantic) arm only when an embedder is wired; offline it is unused and the result is labeled `mode: deterministic`.",
+      "properties": {
+        "content": {
+          "description": "Body text.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Record id.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "description": "Memory kind token.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "language": {
+          "description": "BCP-47 language.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "summary": {
+          "description": "Summary text.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "description": "Free text for the fuzzy arm (the hybrid arm runs only when an embedder is wired; offline it is unused and the mode says so).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trust": {
+          "description": "Ranking trust.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "shared.ID": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "shared.ISODate": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "shared.Consistency": {
+      "enum": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ]
+    },
+    "shared.ScopeRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tenant_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "project_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "repo_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "workspace_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "agent_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "session_id": {
+          "$ref": "#/$defs/shared.ID"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "project_id"
+      ]
+    },
+    "shared.RequestContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "request_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "trace_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "scope": {
+          "$ref": "#/$defs/shared.ScopeRef"
+        },
+        "principal_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "deadline_at": {
+          "$ref": "#/$defs/shared.ISODate"
+        },
+        "consistency": {
+          "$ref": "#/$defs/shared.Consistency"
+        },
+        "required_generation": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "snapshot_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "idempotency_key": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "expected_etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "delegation_token": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "request_id",
+        "trace_id",
+        "scope",
+        "principal_id",
+        "scopes",
+        "consistency"
+      ]
+    }
+  }
+}

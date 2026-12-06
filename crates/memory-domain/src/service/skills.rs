@@ -437,7 +437,10 @@ impl MemoryService {
         // Semantic arm: embed the query, rank by cosine.
         if state.skill_index.has_vectors() {
             if let Some(port) = self.embedder.as_deref() {
-                if let Ok(vectors) = port.embed(&self.embedding_profile, &[request.query.clone()]) {
+                if let Ok(vectors) = port.embed(
+                    &self.embedding_profile,
+                    std::slice::from_ref(&request.query),
+                ) {
                     if let Some(query_vector) = vectors.into_iter().next() {
                         let mut scored: Vec<(String, f64)> = Vec::new();
                         for name in state.skill_index.names() {
@@ -641,6 +644,8 @@ impl MemoryService {
         state.rules.insert(rule.rule_id.clone(), rule.clone());
         state.sequence += 1;
         state.generation += 1;
+        // The derived `rule_search` projection goes stale on every mutation.
+        state.rule_index_stale = true;
         Ok(RuleView {
             rule_id: rule.rule_id,
             name: rule.name,
@@ -651,6 +656,126 @@ impl MemoryService {
             skill_ref: rule.skill_ref,
             created,
         })
+    }
+
+    /// `memory.rule_search` — deterministic condition evaluation over the
+    /// recallable conditions produced by `rule_compile` (ADR-111).
+    ///
+    /// A rule is a hit when *every* clause holds for the query document;
+    /// a clause over an unsupplied field is undecidable and cannot hold
+    /// (fail-closed, INV-06). When `query.text` is supplied and an embedder
+    /// is wired, the fuzzy arm also ranks rules by the similarity of the
+    /// text to the rule's rendered conditions (`mode: hybrid`); offline
+    /// the deterministic arm stands alone and the mode says so
+    /// (`deterministic`). Every hit carries provenance: the rule id, the
+    /// compiled version and the matched conditions.
+    pub fn rule_search(
+        &self,
+        ctx: &RequestContext,
+        request: &RuleSearch,
+    ) -> Result<RuleSearchResult> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        if request.max_results == 0 {
+            return Err(MemoryError::InvalidArgument {
+                field: "max_results".to_string(),
+                reason: "must be at least 1".to_string(),
+            });
+        }
+        let max_results = request.max_results.clamp(1, RULE_SEARCH_MAX_RESULTS);
+        let mut state = self.lock();
+        // Rebuild the derived projection on first use or after a mutation.
+        if state.rule_index_stale || state.rule_index.is_empty() {
+            self.rebuild_rule_index(&mut state);
+        }
+        // Deterministic arm: every clause must hold for the query document.
+        let mut hits: Vec<RuleSearchHit> = state
+            .rules
+            .values()
+            .filter(|rule| crate::skill::rule_matches_query(rule, &request.query))
+            .map(|rule| self.rule_search_hit(rule, 1.0))
+            .collect();
+        // Fuzzy arm: the hybrid arm runs only when the query carries text
+        // and an embedder is wired; otherwise it does not run at all (and
+        // the mode label says so).
+        let text = request
+            .query
+            .text
+            .as_deref()
+            .map(str::trim)
+            .filter(|text| !text.is_empty());
+        let hybrid = if let Some(text) = text {
+            if state.rule_index.has_vectors() {
+                if let Some(port) = self.embedder.as_deref() {
+                    if let Ok(vectors) = port.embed(&self.embedding_profile, &[text.to_string()]) {
+                        if let Some(query_vector) = vectors.into_iter().next() {
+                            let determined: std::collections::BTreeSet<String> =
+                                hits.iter().map(|hit| hit.rule_id.clone()).collect();
+                            for rule_id in state.rule_index.rule_ids() {
+                                // A full match outranks its own fuzzy arm: the
+                                // rule appears once, at the full-match score.
+                                if determined.contains(&rule_id) {
+                                    continue;
+                                }
+                                let Some(entry) = state.rule_index.get(&rule_id) else {
+                                    continue;
+                                };
+                                let Some(vector) = entry.vector() else {
+                                    continue;
+                                };
+                                let score = crate::skill::cosine(&query_vector, vector);
+                                if score > 0.0 {
+                                    if let Some(rule) = state.rules.get(&rule_id) {
+                                        hits.push(self.rule_search_hit(rule, score));
+                                    }
+                                }
+                            }
+                            true
+                        } else {
+                            false
+                        }
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                }
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        hits.sort_by(|left, right| {
+            right
+                .score
+                .partial_cmp(&left.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| left.rule_id.cmp(&right.rule_id))
+        });
+        hits.truncate(max_results as usize);
+        Ok(RuleSearchResult {
+            mode: if hybrid { "hybrid" } else { "deterministic" }.to_string(),
+            hits,
+        })
+    }
+
+    /// Build one `rule_search` hit: the provenance (the rule id, the
+    /// compiled version and the matched conditions) plus the score.
+    fn rule_search_hit(&self, rule: &crate::skill::Rule, score: f64) -> RuleSearchHit {
+        RuleSearchHit {
+            rule_id: rule.rule_id.clone(),
+            version: rule.version,
+            score,
+            matched_conditions: rule
+                .clauses
+                .iter()
+                .map(|clause| RuleCondition {
+                    field: clause.field.as_str().to_string(),
+                    op: clause.op.as_str().to_string(),
+                    value: clause.value.clone(),
+                })
+                .collect(),
+        }
     }
 
     /// Rules whose clauses all hold for a record, with their action tokens.

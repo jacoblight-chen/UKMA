@@ -391,6 +391,8 @@ pub enum OperationId {
     MemorySkillAudit,
     /// `memory.rule_compile`
     MemoryRuleCompile,
+    /// `memory.rule_search`
+    MemoryRuleSearch,
     /// `system.namespace_ls`
     SystemNamespaceLs,
     /// `system.namespace_tree`
@@ -5390,6 +5392,36 @@ pub const OPERATIONS: &[OperationSpec] = &[
         server_method: "POST /api/v1/memory/rule_compile",
     },
     OperationSpec {
+        operation_id: "memory.rule_search",
+        api_major: 1,
+        operation_uri: "ukma.memory.rule_search.v1",
+        request_schema: "https://schemas.ukma.dev/v1/memory.rule_search.request.schema.json",
+        response_schema: "https://schemas.ukma.dev/v1/memory.rule_search.response.schema.json",
+        required_scopes: &["memory:read"],
+        preconditions: &["authorized_scope"],
+        state_machine: StateMachine::ReadOnly,
+        consistency_modes: &[
+            "eventual",
+            "read_your_writes",
+            "snapshot",
+            "strict_generation",
+        ],
+        idempotency: Idempotency::NotRequired,
+        concurrency: Concurrency::ImmutableSnapshot,
+        error_codes: &[
+            "INVALID_SCHEMA",
+            "UNAUTHENTICATED",
+            "FORBIDDEN",
+            "INTERNAL",
+            "INVALID_ARGUMENT",
+        ],
+        events: &[],
+        storage_ports: &["MetadataStore"],
+        tests: &["MAPI-49"],
+        mcp_tool: "ukma_memory_rule_search_v1",
+        server_method: "POST /api/v1/memory/rule_search",
+    },
+    OperationSpec {
         operation_id: "system.namespace_ls",
         api_major: 1,
         operation_uri: "ukma.system.namespace_ls.v1",
@@ -7609,6 +7641,7 @@ pub const OPERATION_ENUM: &[OperationId] = &[
     OperationId::MemorySkillValidate,
     OperationId::MemorySkillAudit,
     OperationId::MemoryRuleCompile,
+    OperationId::MemoryRuleSearch,
     OperationId::SystemNamespaceLs,
     OperationId::SystemNamespaceTree,
     OperationId::SystemNamespaceStat,

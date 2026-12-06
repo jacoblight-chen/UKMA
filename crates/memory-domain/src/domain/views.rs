@@ -249,6 +249,59 @@ pub struct SkillAuditResult {
     pub entries: Vec<SkillAuditEntry>,
 }
 
+/// One matched condition of a `memory.rule_search` hit (Phase 12 S12,
+/// ADR-111): the structured `field` / `op` / `value` triple of a compiled
+/// clause, so the caller can see *why* the rule matched.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleCondition {
+    /// The field the clause reads (wire token: `kind`, `language`,
+    /// `summary`, `content`, `id` or `trust`).
+    pub field: String,
+    /// The comparison (wire token: `==`, `!=`, `>=`, `<=` or `contains`).
+    pub op: String,
+    /// The literal the clause compares against.
+    pub value: String,
+}
+
+/// One hit of `memory.rule_search` (Phase 12 S12, ADR-111).
+///
+/// A hit carries provenance: the rule id, the compiled version and the
+/// matched conditions, so a ranking answer is auditable — a rule that hit
+/// on the deterministic arm scores `1.0`; a fuzzy-arm hit scores the
+/// similarity in `(0.0, 1.0]`.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RuleSearchHit {
+    /// The stable rule id (`rule:{name}`).
+    pub rule_id: String,
+    /// The compiled version the provenance refers to.
+    pub version: u64,
+    /// `1.0` for a full clause match (every clause held for the query);
+    /// the similarity score for a fuzzy-arm hit.
+    pub score: f64,
+    /// The matched conditions: the rule's clause triples (for a full
+    /// match: the clauses that held; for a fuzzy hit: the conditions the
+    /// similarity was computed against).
+    pub matched_conditions: Vec<RuleCondition>,
+}
+
+/// `memory.rule_search` response (Phase 12 S12, ADR-111).
+///
+/// `mode` is the honest label of which arm produced the ranking:
+/// `hybrid` when the fuzzy (semantic) arm ran (a `query.text` supplied
+/// with a wired embedder), `deterministic` otherwise (including offline,
+/// where the text is unused). No matching rule is not an error: it is a
+/// `200` with empty `hits`.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RuleSearchResult {
+    /// `hybrid` or `deterministic`.
+    pub mode: String,
+    /// The hits, best first.
+    pub hits: Vec<RuleSearchHit>,
+}
+
 /// A compiled rule, as the wire sees it.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -1,0 +1,16 @@
+﻿E: gate G-212 rule_search (S12-S12) capture
+E: cargo fmt --all --check
+X_EXIT=0
+E: cargo clippy --workspace --all-targets -- -D warnings
+X_EXIT=0
+E: cargo test -p ukma-integration --test rule_search_closure
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fi
+nished in 0.00s
+
+
+X_EXIT=0
+E: cargo test --workspace --no-fail-fast (tally 2157/0, 198 suites)
+X_EXIT=0
+E: cargo run -p ukma-contract-check --release (16542/0)
+X_EXIT=0

@@ -42,11 +42,12 @@ pub(crate) use crate::domain::{
     PageRequest, PagingReceipt, PagingStatus, PrivacyActivate, PrivacyDetectionView, PrivacyEntry,
     PrivacyEntryView, PrivacyGet, PrivacyScan, PrivacyScanResult, PrivacyStateView, PrivacyUpsert,
     ProcedureState, PutWorkingBlock, Ref, RefreshSummary, RegisterSkill, RemoveWorkingBlock,
-    Result, RetrieveMemory, ReviewExtraction, ReviewReceipt, RuleView, SearchMemory, SessionCommit,
-    SessionDeletionReceipt, SessionSummary, SessionView, SkillAudit, SkillAuditEntry,
-    SkillAuditResult, SkillFind, SkillFindHit, SkillFindResult, SkillSummary, SkillValidate,
-    SkillValidateResult, SkillView, StoreEpisode, StoreExtraction, SummaryRefreshReceipt,
-    SummaryView, Trust, TurnReceipt, TurnView, UpdateMemory, VerificationState, WorkingState,
+    Result, RetrieveMemory, ReviewExtraction, ReviewReceipt, RuleCondition, RuleSearch,
+    RuleSearchHit, RuleSearchResult, RuleView, SearchMemory, SessionCommit, SessionDeletionReceipt,
+    SessionSummary, SessionView, SkillAudit, SkillAuditEntry, SkillAuditResult, SkillFind,
+    SkillFindHit, SkillFindResult, SkillSummary, SkillValidate, SkillValidateResult, SkillView,
+    StoreEpisode, StoreExtraction, SummaryRefreshReceipt, SummaryView, Trust, TurnReceipt,
+    TurnView, UpdateMemory, VerificationState, WorkingState, RULE_SEARCH_MAX_RESULTS,
     SKILL_FIND_MAX_RESULTS,
 };
 pub(crate) use crate::episodic::{self, Episode, SweepAction, SweepDecision};
@@ -503,6 +504,12 @@ struct ServiceState {
     skill_index: crate::skill::SkillFindIndex,
     /// Set by every skill mutation; the next `skill_find` rebuilds once.
     skill_index_stale: bool,
+    /// The derived `memory.rule_search` projection (ADR-111): per live
+    /// rule, the rendered conditions text and (when the profile is
+    /// wired) its embedding. Rebuilt on demand; never canonical data.
+    rule_index: crate::skill::RuleSearchIndex,
+    /// Set by every rule mutation; the next `rule_search` rebuilds once.
+    rule_index_stale: bool,
 }
 
 /// One append-only entry of a skill's change history (Phase 12 S11, ADR-110).
@@ -1225,6 +1232,42 @@ impl MemoryService {
         state.skill_index_stale = false;
     }
 
+    /// Rebuild the `memory.rule_search` projection from canonical state
+    /// (Phase 12 S12, ADR-111).
+    ///
+    /// For each live rule it stores the rendered conditions text and —
+    /// when the embedding profile is wired — the text's embedding (the
+    /// fuzzy arm). The corpus is embedded in one batch, never per query.
+    /// A derived projection: rebuilt on demand, never persisted as
+    /// canonical data.
+    fn rebuild_rule_index(&self, state: &mut ServiceState) {
+        let rules: Vec<&crate::skill::Rule> = state.rules.values().collect();
+        let texts: Vec<String> = rules
+            .iter()
+            .map(|rule| crate::skill::describe_rule(rule))
+            .collect();
+        let embeddings: Option<Vec<Vec<f32>>> = match self.embedder.as_deref() {
+            Some(port) if !texts.is_empty() => port.embed(&self.embedding_profile, &texts).ok(),
+            _ => None,
+        };
+        let entries: Vec<(String, crate::skill::RuleSearchIndexEntry)> = rules
+            .iter()
+            .enumerate()
+            .map(|(position, rule)| {
+                let vector = embeddings
+                    .as_ref()
+                    .and_then(|vectors| vectors.get(position))
+                    .cloned();
+                (
+                    rule.rule_id.clone(),
+                    crate::skill::rule_search_index_entry(rule, vector),
+                )
+            })
+            .collect();
+        state.rule_index.replace_all(entries);
+        state.rule_index_stale = false;
+    }
+
     /// Persist the current service state through the attached backend.
     /// Returns the number of entries written, or an error if no backend is set.
     pub fn flush(&self) -> Result<usize> {
@@ -1382,6 +1425,9 @@ impl MemoryService {
         // Derived projection: rebuilt from canonical data on the next find.
         state.skill_index = crate::skill::SkillFindIndex::default();
         state.skill_index_stale = true;
+        // Derived projection: rebuilt from canonical data on the next search.
+        state.rule_index = crate::skill::RuleSearchIndex::default();
+        state.rule_index_stale = true;
     }
 
     /// Replace the authorizer.

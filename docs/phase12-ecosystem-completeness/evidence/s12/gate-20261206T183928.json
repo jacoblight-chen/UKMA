@@ -1,0 +1,29 @@
+{
+  "gate_id": "G-212",
+  "timestamp": "2026-12-06T18:39:28+08:00",
+  "command": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test -p ukma-integration --test rule_search_closure && cargo test --workspace --no-fail-fast && cargo run -p ukma-contract-check --release",
+  "toolchain": {
+    "cargo": "1.99.1",
+    "python": "3.12.10",
+    "rustc": "1.99.1"
+  },
+  "slice": "S12-S12",
+  "summary": "rule_search (ADR-111): the deterministic condition evaluator (a hit = every clause holds; a clause over an unsupplied field is undecidable, fail-closed); the op with provenance (rule id, compiled version, matched conditions); the hybrid arm (query.text + a wired embedder ranks the non-matching rules by similarity to the rule's rendered conditions; offline falls back to the deterministic arm, labeled mode: deterministic|hybrid); 11/0 G-212 suite (positive / validation / authorization / not-found / cross-scope + the rule_compile -> rule_search e2e over hit / miss / fuzzy fixtures); 2,157/0 workspace (baseline 2,144 at S11 + 11 + 2 domain unit tests); 16,542/0 contract-check (delta +71 vs S11's 16,471).",
+  "host_arch": "x86_64-pc-windows-gnu",
+  "exit_codes": {
+    "cargo fmt --all --check": 0,
+    "cargo clippy --workspace --all-targets -- -D warnings": 0,
+    "cargo test -p ukma-integration --test rule_search_closure": 0,
+    "cargo test --workspace --no-fail-fast": 0,
+    "cargo run -p ukma-contract-check --release": 0
+  },
+  "counts": {
+    "gate_suite_passed": 11,
+    "gate_suite_failed": 0,
+    "workspace_passed": 2157,
+    "workspace_failed": 0,
+    "workspace_suites": 198,
+    "contract_check_passed": 16542,
+    "contract_check_failed": 0
+  }
+}

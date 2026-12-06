@@ -18,7 +18,7 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::domain::{MemoryError, Result};
+use crate::domain::{MemoryError, Result, RuleSearchQuery};
 
 /// A registered skill.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -418,6 +418,138 @@ pub fn describe_rule(rule: &Rule) -> String {
         .join(" && ")
 }
 
+// -- rule_search (Phase 12 S12, ADR-111) -----------------------------------
+
+/// Whether one clause holds for a search query (Phase 12 S12, ADR-111).
+///
+/// Mirrors [`clause_holds`] over a *partial* document: a clause over a
+/// field the query does not supply is *undecidable* and cannot hold. A
+/// hit requires every clause to hold, so an undecidable clause keeps its
+/// rule out of the hits (fail-closed, INV-06). `contains` on `trust`
+/// cannot hold, mirroring [`clause_holds`].
+fn clause_holds_query(clause: &RuleClause, query: &RuleSearchQuery) -> bool {
+    match clause.field {
+        RuleField::Trust => match &query.trust {
+            Some(trust) => {
+                let bound = clause.value.parse::<f64>().unwrap_or(f64::NAN);
+                match clause.op {
+                    RuleOp::Eq => *trust == bound,
+                    RuleOp::Ne => *trust != bound,
+                    RuleOp::Gte => *trust >= bound,
+                    RuleOp::Lte => *trust <= bound,
+                    // A substring match on a number is meaningless; it cannot hold.
+                    RuleOp::Contains => false,
+                }
+            }
+            None => false,
+        },
+        field => {
+            let actual = match field {
+                RuleField::Kind => &query.kind,
+                RuleField::Language => &query.language,
+                RuleField::Summary => &query.summary,
+                RuleField::Content => &query.content,
+                RuleField::Id => &query.id,
+                RuleField::Trust => unreachable!("handled above"),
+            };
+            match actual {
+                Some(actual) => {
+                    let actual = actual.as_str();
+                    match clause.op {
+                        RuleOp::Eq => actual == clause.value,
+                        RuleOp::Ne => actual != clause.value,
+                        RuleOp::Gte => actual >= clause.value.as_str(),
+                        RuleOp::Lte => actual <= clause.value.as_str(),
+                        RuleOp::Contains => {
+                            actual.to_lowercase().contains(&clause.value.to_lowercase())
+                        }
+                    }
+                }
+                None => false,
+            }
+        }
+    }
+}
+
+/// Whether a compiled rule matches a search query (Phase 12 S12, ADR-111).
+/// Every clause must hold; a clause over an unsupplied field is
+/// undecidable and cannot hold.
+pub fn rule_matches_query(rule: &Rule, query: &RuleSearchQuery) -> bool {
+    rule.clauses
+        .iter()
+        .all(|clause| clause_holds_query(clause, query))
+}
+
+/// One indexed condition of `memory.rule_search` (Phase 12 S12, ADR-111).
+#[derive(Debug, Clone)]
+pub struct RuleSearchIndexEntry {
+    /// The rule's rendered conditions (what the fuzzy arm matches against).
+    text: String,
+    /// The embedding of the rendered conditions, when an embedder is
+    /// wired and the embedding succeeds.
+    vector: Option<Vec<f32>>,
+}
+
+impl RuleSearchIndexEntry {
+    /// The rendered conditions.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+    /// The embedding, when one exists.
+    pub fn vector(&self) -> Option<&[f32]> {
+        self.vector.as_deref()
+    }
+}
+
+/// The derived condition index of `memory.rule_search` (Phase 12 S12,
+/// ADR-111): rule id to the rendered conditions plus their embedding.
+/// Derived, never canonical — the canonical rules live in the service
+/// state, and the index is rebuilt when it goes stale (the same
+/// discipline as the skill find index).
+#[derive(Debug, Clone, Default)]
+pub struct RuleSearchIndex {
+    entries: std::collections::BTreeMap<String, RuleSearchIndexEntry>,
+}
+
+impl RuleSearchIndex {
+    /// An empty index.
+    pub fn new() -> Self {
+        Self::default()
+    }
+    /// Whether no rule is indexed.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+    /// Whether any indexed condition carries an embedding.
+    pub fn has_vectors(&self) -> bool {
+        self.entries.values().any(|entry| entry.vector.is_some())
+    }
+    /// The indexed rule ids, ascending.
+    pub fn rule_ids(&self) -> Vec<String> {
+        self.entries.keys().cloned().collect()
+    }
+    /// The entry for one rule id.
+    pub fn get(&self, rule_id: &str) -> Option<&RuleSearchIndexEntry> {
+        self.entries.get(rule_id)
+    }
+    /// Replace every entry (a derived index is always rebuilt wholesale).
+    pub fn replace_all(&mut self, entries: Vec<(String, RuleSearchIndexEntry)>) {
+        self.entries.clear();
+        for (rule_id, entry) in entries {
+            self.entries.insert(rule_id, entry);
+        }
+    }
+}
+
+/// Build one indexed entry for a rule (Phase 12 S12, ADR-111): the
+/// rendered conditions, plus their embedding when a vector was supplied.
+pub fn rule_search_index_entry(rule: &Rule, vector: Option<Vec<f32>>) -> RuleSearchIndexEntry {
+    RuleSearchIndexEntry {
+        text: describe_rule(rule),
+        vector,
+    }
+}
+
 // -- Skill completion (Phase 12 S11, ADR-110) -------------------------------
 
 /// The `SKILL.md` name format (ADR-110).
@@ -743,5 +875,400 @@ mod tests {
         assert_eq!(first, skill_digest("body"));
         assert_ne!(first, skill_digest("body "));
         assert_eq!(first.len(), 64);
+    }
+
+    // -- rule_search (Phase 12 S12, ADR-111, T1: the full enumeration) ----
+
+    fn search_query(
+        kind: Option<&str>,
+        language: Option<&str>,
+        summary: Option<&str>,
+        content: Option<&str>,
+        id: Option<&str>,
+        trust: Option<f64>,
+    ) -> RuleSearchQuery {
+        RuleSearchQuery {
+            kind: kind.map(str::to_string),
+            language: language.map(str::to_string),
+            summary: summary.map(str::to_string),
+            content: content.map(str::to_string),
+            id: id.map(str::to_string),
+            trust,
+            text: None,
+        }
+    }
+
+    #[test]
+    fn the_rule_search_evaluator_is_total_over_fields_and_operators() {
+        // The full enumeration (T1): every field × every operator, pinned
+        // on both the holding and the non-holding query. A single-clause
+        // rule per arm, so `rule_matches_query` reduces to the one
+        // clause under test.
+        let compile = |expression: &str| -> Rule {
+            compile_rule("eval", expression, "act", None, 1_000).expect("the clause compiles")
+        };
+        let cases: [(&str, &RuleSearchQuery, bool); 60] = [
+            // kind (string field): all five operators, holds and misses.
+            (
+                "kind == doc",
+                &search_query(Some("doc"), None, None, None, None, None),
+                true,
+            ),
+            (
+                "kind == doc",
+                &search_query(Some("x"), None, None, None, None, None),
+                false,
+            ),
+            (
+                "kind != doc",
+                &search_query(Some("x"), None, None, None, None, None),
+                true,
+            ),
+            (
+                "kind != doc",
+                &search_query(Some("doc"), None, None, None, None, None),
+                false,
+            ),
+            (
+                "kind >= 5",
+                &search_query(Some("doc"), None, None, None, None, None),
+                true,
+            ),
+            (
+                "kind >= 5",
+                &search_query(Some("1"), None, None, None, None, None),
+                false,
+            ),
+            (
+                "kind <= 5",
+                &search_query(Some("1"), None, None, None, None, None),
+                true,
+            ),
+            (
+                "kind <= 5",
+                &search_query(Some("doc"), None, None, None, None, None),
+                false,
+            ),
+            (
+                "kind contains oc",
+                &search_query(Some("XDOC"), None, None, None, None, None),
+                true,
+            ),
+            (
+                "kind contains oc",
+                &search_query(Some("xyz"), None, None, None, None, None),
+                false,
+            ),
+            // language.
+            (
+                "language == en",
+                &search_query(None, Some("en"), None, None, None, None),
+                true,
+            ),
+            (
+                "language == en",
+                &search_query(None, Some("zh"), None, None, None, None),
+                false,
+            ),
+            (
+                "language != en",
+                &search_query(None, Some("zh"), None, None, None, None),
+                true,
+            ),
+            (
+                "language != en",
+                &search_query(None, Some("en"), None, None, None, None),
+                false,
+            ),
+            (
+                "language >= 5",
+                &search_query(None, Some("zz"), None, None, None, None),
+                true,
+            ),
+            (
+                "language >= 5",
+                &search_query(None, Some("1"), None, None, None, None),
+                false,
+            ),
+            (
+                "language <= 5",
+                &search_query(None, Some("1"), None, None, None, None),
+                true,
+            ),
+            (
+                "language <= 5",
+                &search_query(None, Some("zz"), None, None, None, None),
+                false,
+            ),
+            (
+                "language contains n",
+                &search_query(None, Some("EN"), None, None, None, None),
+                true,
+            ),
+            (
+                "language contains n",
+                &search_query(None, Some("zh"), None, None, None, None),
+                false,
+            ),
+            // summary (same shape as kind).
+            (
+                "summary == hello",
+                &search_query(None, None, Some("hello"), None, None, None),
+                true,
+            ),
+            (
+                "summary == hello",
+                &search_query(None, None, Some("bye"), None, None, None),
+                false,
+            ),
+            (
+                "summary != hello",
+                &search_query(None, None, Some("bye"), None, None, None),
+                true,
+            ),
+            (
+                "summary != hello",
+                &search_query(None, None, Some("hello"), None, None, None),
+                false,
+            ),
+            (
+                "summary >= 5",
+                &search_query(None, None, Some("zz"), None, None, None),
+                true,
+            ),
+            (
+                "summary >= 5",
+                &search_query(None, None, Some("1"), None, None, None),
+                false,
+            ),
+            (
+                "summary <= 5",
+                &search_query(None, None, Some("1"), None, None, None),
+                true,
+            ),
+            (
+                "summary <= 5",
+                &search_query(None, None, Some("zz"), None, None, None),
+                false,
+            ),
+            (
+                "summary contains ll",
+                &search_query(None, None, Some("HHello"), None, None, None),
+                true,
+            ),
+            (
+                "summary contains ll",
+                &search_query(None, None, Some("bye"), None, None, None),
+                false,
+            ),
+            // content.
+            (
+                "content == body",
+                &search_query(None, None, None, Some("body"), None, None),
+                true,
+            ),
+            (
+                "content == body",
+                &search_query(None, None, None, Some("head"), None, None),
+                false,
+            ),
+            (
+                "content != body",
+                &search_query(None, None, None, Some("head"), None, None),
+                true,
+            ),
+            (
+                "content != body",
+                &search_query(None, None, None, Some("body"), None, None),
+                false,
+            ),
+            (
+                "content >= 5",
+                &search_query(None, None, None, Some("zz"), None, None),
+                true,
+            ),
+            (
+                "content >= 5",
+                &search_query(None, None, None, Some("1"), None, None),
+                false,
+            ),
+            (
+                "content <= 5",
+                &search_query(None, None, None, Some("1"), None, None),
+                true,
+            ),
+            (
+                "content <= 5",
+                &search_query(None, None, None, Some("zz"), None, None),
+                false,
+            ),
+            (
+                "content contains dy",
+                &search_query(None, None, None, Some("bODY"), None, None),
+                true,
+            ),
+            (
+                "content contains dy",
+                &search_query(None, None, None, Some("head"), None, None),
+                false,
+            ),
+            // id.
+            (
+                "id == rec-1",
+                &search_query(None, None, None, None, Some("rec-1"), None),
+                true,
+            ),
+            (
+                "id == rec-1",
+                &search_query(None, None, None, None, Some("rec-2"), None),
+                false,
+            ),
+            (
+                "id != rec-1",
+                &search_query(None, None, None, None, Some("rec-2"), None),
+                true,
+            ),
+            (
+                "id != rec-1",
+                &search_query(None, None, None, None, Some("rec-1"), None),
+                false,
+            ),
+            (
+                "id >= 9",
+                &search_query(None, None, None, None, Some("rec-1"), None),
+                true,
+            ),
+            (
+                "id >= 9",
+                &search_query(None, None, None, None, Some("0"), None),
+                false,
+            ),
+            (
+                "id <= 9",
+                &search_query(None, None, None, None, Some("0"), None),
+                true,
+            ),
+            (
+                "id <= 9",
+                &search_query(None, None, None, None, Some("rec-1"), None),
+                false,
+            ),
+            (
+                "id contains rec",
+                &search_query(None, None, None, None, Some("REC-1"), None),
+                true,
+            ),
+            (
+                "id contains rec",
+                &search_query(None, None, None, None, Some("xyz"), None),
+                false,
+            ),
+            // trust (numeric field): all five operators, holds and misses.
+            (
+                "trust == 0.5",
+                &search_query(None, None, None, None, None, Some(0.5)),
+                true,
+            ),
+            (
+                "trust == 0.5",
+                &search_query(None, None, None, None, None, Some(0.9)),
+                false,
+            ),
+            (
+                "trust != 0.5",
+                &search_query(None, None, None, None, None, Some(0.9)),
+                true,
+            ),
+            (
+                "trust != 0.5",
+                &search_query(None, None, None, None, None, Some(0.5)),
+                false,
+            ),
+            (
+                "trust >= 0.5",
+                &search_query(None, None, None, None, None, Some(0.75)),
+                true,
+            ),
+            (
+                "trust >= 0.5",
+                &search_query(None, None, None, None, None, Some(0.25)),
+                false,
+            ),
+            (
+                "trust <= 0.5",
+                &search_query(None, None, None, None, None, Some(0.25)),
+                true,
+            ),
+            (
+                "trust <= 0.5",
+                &search_query(None, None, None, None, None, Some(0.75)),
+                false,
+            ),
+            // `contains` on a number cannot hold, for any supplied value.
+            (
+                "trust contains 5",
+                &search_query(None, None, None, None, None, Some(0.5)),
+                false,
+            ),
+            (
+                "trust contains 5",
+                &search_query(None, None, None, None, None, Some(0.9)),
+                false,
+            ),
+        ];
+        for (expression, query, expected) in cases {
+            let rule = compile(expression);
+            assert_eq!(
+                rule_matches_query(&rule, query),
+                expected,
+                "the evaluator is off on `{expression}` against {query:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_undecidable_clause_keeps_its_rule_out_of_the_hits() {
+        // A clause over a field the query does not supply cannot hold, for
+        // every operator (the fail-closed half of the enumeration).
+        let rule = compile_rule(
+            "partial",
+            "kind == doc && language != zh && summary >= 1 && content >= 1 && id contains x && trust >= 0.1",
+            "act",
+            None,
+            1_000,
+        )
+        .expect("compiles");
+        let empty = search_query(None, None, None, None, None, None);
+        for clause in &rule.clauses {
+            assert!(
+                !clause_holds_query(clause, &empty),
+                "a clause over an unsupplied field cannot hold ({} {} {})",
+                clause.field.as_str(),
+                clause.op.as_str(),
+                clause.value
+            );
+        }
+        assert!(!rule_matches_query(&rule, &empty));
+
+        // A full match is a hit; one undecidable clause among holding ones
+        // is not (the `language` field is unsupplied in the query).
+        let hit = search_query(
+            Some("doc"),
+            Some("en"),
+            Some("c"),
+            Some("a"),
+            Some("xy"),
+            Some(0.75),
+        );
+        assert!(rule_matches_query(&rule, &hit));
+        let partial = search_query(
+            Some("doc"),
+            None,
+            Some("c"),
+            Some("a"),
+            Some("xy"),
+            Some(0.75),
+        );
+        assert!(!rule_matches_query(&rule, &partial));
     }
 }

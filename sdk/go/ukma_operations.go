@@ -178,6 +178,7 @@ var OPERATIONS = []OperationSpec{
 	{ID: "memory.skill_validate", URI: "ukma.memory.skill_validate.v1", MCP: "ukma_memory_skill_validate_v1", Scopes: []string{"memory:read"}, Idempotency: "not_required"},,
 	{ID: "memory.skill_audit", URI: "ukma.memory.skill_audit.v1", MCP: "ukma_memory_skill_audit_v1", Scopes: []string{"memory:read"}, Idempotency: "not_required"},,
 	{ID: "memory.rule_compile", URI: "ukma.memory.rule_compile.v1", MCP: "ukma_memory_rule_compile_v1", Scopes: []string{"memory:manage"}, Idempotency: "required"},,
+	{ID: "memory.rule_search", URI: "ukma.memory.rule_search.v1", MCP: "ukma_memory_rule_search_v1", Scopes: []string{"memory:read"}, Idempotency: "not_required"},,
 	{ID: "system.namespace_ls", URI: "ukma.system.namespace_ls.v1", MCP: "ukma_system_namespace_ls_v1", Scopes: []string{"system:read"}, Idempotency: "not_required"},,
 	{ID: "system.namespace_tree", URI: "ukma.system.namespace_tree.v1", MCP: "ukma_system_namespace_tree_v1", Scopes: []string{"system:read"}, Idempotency: "not_required"},,
 	{ID: "system.namespace_stat", URI: "ukma.system.namespace_stat.v1", MCP: "ukma_system_namespace_stat_v1", Scopes: []string{"system:read"}, Idempotency: "not_required"},,
@@ -571,6 +572,8 @@ type MemorySkillAuditRequest struct{ Payload json.RawMessage }
 type MemorySkillAuditResponse struct{ Payload json.RawMessage }
 type MemoryRuleCompileRequest struct{ Payload json.RawMessage }
 type MemoryRuleCompileResponse struct{ Payload json.RawMessage }
+type MemoryRuleSearchRequest struct{ Payload json.RawMessage }
+type MemoryRuleSearchResponse struct{ Payload json.RawMessage }
 type SystemNamespaceLsRequest struct{ Payload json.RawMessage }
 type SystemNamespaceLsResponse struct{ Payload json.RawMessage }
 type SystemNamespaceTreeRequest struct{ Payload json.RawMessage }

@@ -157,6 +157,7 @@ export type OperationId =
   | 'memory.skill_validate' |
   | 'memory.skill_audit' |
   | 'memory.rule_compile' |
+  | 'memory.rule_search' |
   | 'system.namespace_ls' |
   | 'system.namespace_tree' |
   | 'system.namespace_stat' |
@@ -388,6 +389,7 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'memory.skill_validate', uri: 'ukma.memory.skill_validate.v1', mcp: 'ukma_memory_skill_validate_v1', scopes: ['memory:read'], idempotency: 'not_required' },
   { id: 'memory.skill_audit', uri: 'ukma.memory.skill_audit.v1', mcp: 'ukma_memory_skill_audit_v1', scopes: ['memory:read'], idempotency: 'not_required' },
   { id: 'memory.rule_compile', uri: 'ukma.memory.rule_compile.v1', mcp: 'ukma_memory_rule_compile_v1', scopes: ['memory:manage'], idempotency: 'required' },
+  { id: 'memory.rule_search', uri: 'ukma.memory.rule_search.v1', mcp: 'ukma_memory_rule_search_v1', scopes: ['memory:read'], idempotency: 'not_required' },
   { id: 'system.namespace_ls', uri: 'ukma.system.namespace_ls.v1', mcp: 'ukma_system_namespace_ls_v1', scopes: ['system:read'], idempotency: 'not_required' },
   { id: 'system.namespace_tree', uri: 'ukma.system.namespace_tree.v1', mcp: 'ukma_system_namespace_tree_v1', scopes: ['system:read'], idempotency: 'not_required' },
   { id: 'system.namespace_stat', uri: 'ukma.system.namespace_stat.v1', mcp: 'ukma_system_namespace_stat_v1', scopes: ['system:read'], idempotency: 'not_required' },

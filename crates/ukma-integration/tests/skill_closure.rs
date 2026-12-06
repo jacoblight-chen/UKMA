@@ -249,10 +249,7 @@ fn find_offline_ranks_by_lexical_overlap() {
     assert!(hits[0]["score"].as_f64().unwrap() > 0.0);
     // Progressive disclosure: an L0 line is present, never the body.
     assert!(hits[0]["abstract_line"].as_str().is_some());
-    assert_eq!(
-        hits[0]["uri"].as_str().unwrap().starts_with("ukma://"),
-        true
-    );
+    assert!(hits[0]["uri"].as_str().unwrap().starts_with("ukma://"));
 }
 
 #[test]

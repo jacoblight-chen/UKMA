@@ -26,10 +26,10 @@ pub(crate) fn register_memory(
         PeerShare, PeerStatus, PrivacyActivate, PrivacyGet, PrivacyScan, PrivacyUpsert,
         ProfileDelete, ProfileGet, ProfileList, ProfileUpsert, ProposeFact, PutWorkingBlock,
         RecordProcedureOutcome, RefreshSummary, RegisterProcedure, RegisterSkill,
-        RemoveWorkingBlock, RetrieveMemory, ReviewExtraction, ReviewProcedure, SearchMemory,
-        SkillAudit, SkillFind, SkillValidate, StoreEpisode, StoreExtraction, UpdateMemory,
-        UpstreamCreate, UpstreamDelete, UpstreamGet, UpstreamImportVlm, UpstreamList, UpstreamTest,
-        UpstreamUpdate, VerifyFact,
+        RemoveWorkingBlock, RetrieveMemory, ReviewExtraction, ReviewProcedure, RuleSearch,
+        SearchMemory, SkillAudit, SkillFind, SkillValidate, StoreEpisode, StoreExtraction,
+        UpdateMemory, UpstreamCreate, UpstreamDelete, UpstreamGet, UpstreamImportVlm, UpstreamList,
+        UpstreamTest, UpstreamUpdate, VerifyFact,
     };
 
     bind!(
@@ -357,6 +357,13 @@ pub(crate) fn register_memory(
         service,
         rule_compile,
         CompileRule
+    );
+    bind!(
+        gateway,
+        "memory.rule_search",
+        service,
+        rule_search,
+        RuleSearch
     );
     bind!(
         gateway,

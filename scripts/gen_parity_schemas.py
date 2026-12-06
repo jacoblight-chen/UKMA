@@ -37,7 +37,9 @@ OPS = {
     # S12-S11 (G-211, ADR-110): skill completion.
     "memory.skill_find": ("SkillFind", "SkillFindResult"),
     "memory.skill_validate": ("SkillValidate", "SkillValidateResult"),
-    "memory.skill_audit": ("SkillAudit", "SkillAuditResult"),}
+    "memory.skill_audit": ("SkillAudit", "SkillAuditResult"),
+    # S12-S12 (G-212, ADR-111): rule search.
+    "memory.rule_search": ("RuleSearch", "RuleSearchResult"),}
 
 def request_schema(op: str, input_def: str) -> dict:
     return {

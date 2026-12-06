@@ -38,6 +38,8 @@ OPS = {
     "memory.skill_find": ("SkillFind", "SkillFindResult"),
     "memory.skill_validate": ("SkillValidate", "SkillValidateResult"),
     "memory.skill_audit": ("SkillAudit", "SkillAuditResult"),
+    # S12-S12 (G-212, ADR-111): rule search.
+    "memory.rule_search": ("RuleSearch", "RuleSearchResult"),
 }
 
 DEFS = {}

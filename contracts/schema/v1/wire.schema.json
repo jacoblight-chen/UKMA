@@ -11486,6 +11486,29 @@
       ],
       "type": "object"
     },
+    "RuleCondition": {
+      "description": "One matched condition of a `memory.rule_search` hit (Phase 12 S12, ADR-111): the structured `field` / `op` / `value` triple of a compiled clause, so the caller can see *why* the rule matched.",
+      "properties": {
+        "field": {
+          "description": "The field the clause reads (wire token: `kind`, `language`, `summary`, `content`, `id` or `trust`).",
+          "type": "string"
+        },
+        "op": {
+          "description": "The comparison (wire token: `==`, `!=`, `>=`, `<=` or `contains`).",
+          "type": "string"
+        },
+        "value": {
+          "description": "The literal the clause compares against.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "op",
+        "value"
+      ],
+      "type": "object"
+    },
     "RuleField": {
       "description": "A field a rule clause can read.",
       "oneOf": [
@@ -11572,6 +11595,143 @@
           "type": "string"
         }
       ]
+    },
+    "RuleSearch": {
+      "additionalProperties": false,
+      "description": "`memory.rule_search` request (Phase 12 S12, ADR-111).\n\nDeterministic condition evaluation over the recallable conditions produced by `rule_compile`: a rule is a hit when *every* clause holds for the query document. When `query.text` is supplied and an embedder is wired, the fuzzy arm also ranks rules by the similarity of the text to the rule's rendered conditions (`mode: hybrid`); usable without an LLM (the deterministic arm stands alone, labeled `mode: deterministic`). Every hit carries provenance: the rule id, the compiled version and the matched conditions.",
+      "properties": {
+        "max_results": {
+          "default": 10,
+          "description": "Maximum hits to return; bounded by [`RULE_SEARCH_MAX_RESULTS`].",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "query": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/RuleSearchQuery"
+            }
+          ],
+          "description": "The document to evaluate the compiled rules against."
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "type": "object"
+    },
+    "RuleSearchHit": {
+      "description": "One hit of `memory.rule_search` (Phase 12 S12, ADR-111).\n\nA hit carries provenance: the rule id, the compiled version and the matched conditions, so a ranking answer is auditable — a rule that hit on the deterministic arm scores `1.0`; a fuzzy-arm hit scores the similarity in `(0.0, 1.0]`.",
+      "properties": {
+        "matched_conditions": {
+          "description": "The matched conditions: the rule's clause triples (for a full match: the clauses that held; for a fuzzy hit: the conditions the similarity was computed against).",
+          "items": {
+            "$ref": "#/$defs/RuleCondition"
+          },
+          "type": "array"
+        },
+        "rule_id": {
+          "description": "The stable rule id (`rule:{name}`).",
+          "type": "string"
+        },
+        "score": {
+          "description": "`1.0` for a full clause match (every clause held for the query); the similarity score for a fuzzy-arm hit.",
+          "format": "double",
+          "type": "number"
+        },
+        "version": {
+          "description": "The compiled version the provenance refers to.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "matched_conditions",
+        "rule_id",
+        "score",
+        "version"
+      ],
+      "type": "object"
+    },
+    "RuleSearchQuery": {
+      "additionalProperties": false,
+      "description": "The document `memory.rule_search` evaluates the compiled rules against (Phase 12 S12, ADR-111).\n\nA clause over a field the query does not supply is undecidable, and a hit requires *every* clause to hold: an undecidable clause therefore keeps its rule out of the hits (fail-closed, INV-06). `text` is the free-text arm — it engages the hybrid (semantic) arm only when an embedder is wired; offline it is unused and the result is labeled `mode: deterministic`.",
+      "properties": {
+        "content": {
+          "description": "Body text.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Record id.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "description": "Memory kind token.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "language": {
+          "description": "BCP-47 language.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "summary": {
+          "description": "Summary text.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "description": "Free text for the fuzzy arm (the hybrid arm runs only when an embedder is wired; offline it is unused and the mode says so).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trust": {
+          "description": "Ranking trust.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "RuleSearchResult": {
+      "description": "`memory.rule_search` response (Phase 12 S12, ADR-111).\n\n`mode` is the honest label of which arm produced the ranking: `hybrid` when the fuzzy (semantic) arm ran (a `query.text` supplied with a wired embedder), `deterministic` otherwise (including offline, where the text is unused). No matching rule is not an error: it is a `200` with empty `hits`.",
+      "properties": {
+        "hits": {
+          "description": "The hits, best first.",
+          "items": {
+            "$ref": "#/$defs/RuleSearchHit"
+          },
+          "type": "array"
+        },
+        "mode": {
+          "description": "`hybrid` or `deterministic`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "hits",
+        "mode"
+      ],
+      "type": "object"
     },
     "RuleView": {
       "description": "A compiled rule, as the wire sees it.",
@@ -14831,6 +14991,10 @@
     "memory.rule_compile": {
       "request": "CompileRule",
       "response": "RuleView"
+    },
+    "memory.rule_search": {
+      "request": "RuleSearch",
+      "response": "RuleSearchResult"
     },
     "memory.search": {
       "request": "SearchMemory",

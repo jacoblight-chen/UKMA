@@ -322,7 +322,7 @@ slices:
     title: "rule_search"
     ws: WS-G
     priority: P2
-    status: ready
+    status: done
     gate: G-212
     estimate_pd: 4
     deps: [S12-S00]

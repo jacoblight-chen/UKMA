@@ -246,6 +246,9 @@ macro_rules! wire_table {
     ("memory.skill_validate", "response", mem::domain::SkillValidateResult),
     ("memory.skill_audit", "request", mem::domain::SkillAudit),
     ("memory.skill_audit", "response", mem::domain::SkillAuditResult),
+    // Phase 12 S12 (ADR-111): rule search.
+    ("memory.rule_search", "request", mem::domain::RuleSearch),
+    ("memory.rule_search", "response", mem::domain::RuleSearchResult),
     ("memory.compile_context", "request", mem::domain::CompileContext),
     ("memory.compile_context", "response", mem::domain::CompiledContextView),
     ("memory.stats", "request", mem::domain::GetMemoryStats),

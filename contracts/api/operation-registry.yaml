@@ -5,7 +5,7 @@ source_file: docs/UKMA_v1.2.3_Full_Spec.md
 counts:
   code: 35
   document: 25
-  memory: 49
+  memory: 50
   namespace: 7
   live: 10
   peers: 4
@@ -13,7 +13,7 @@ counts:
   traceability: 13
   system: 31
   pro: 29
-  total: 221
+  total: 222
 field_contract: §41.1 — every operation MUST carry all 15 fields
 operations:
 - operation_id: code.analyze_repository
@@ -4906,6 +4906,34 @@ operations:
   operation_uri: ukma.memory.rule_compile.v1
   mcp_tool: ukma_memory_rule_compile_v1
   server_method: POST /api/v1/memory/rule_compile
+  declaration_section: '34.2'
+- operation_id: memory.rule_search
+  api_major: 1
+  domain: memory
+  request_schema: https://schemas.ukma.dev/v1/memory.rule_search.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/memory.rule_search.response.schema.json
+  required_scopes:
+  - memory:read
+  preconditions:
+  - authorized_scope
+  state_machine: read_only
+  consistency_modes: *id001
+  idempotency: not_required
+  concurrency: immutable_snapshot
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - INVALID_ARGUMENT
+  events: []
+  storage_ports:
+  - MetadataStore
+  tests:
+  - MAPI-49
+  operation_uri: ukma.memory.rule_search.v1
+  mcp_tool: ukma_memory_rule_search_v1
+  server_method: POST /api/v1/memory/rule_search
   declaration_section: '34.2'
 - operation_id: system.namespace_ls
   api_major: 1

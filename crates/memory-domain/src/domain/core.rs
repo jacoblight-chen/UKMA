@@ -6,6 +6,8 @@ use super::*;
 /// (Phase 12 S11, ADR-110). A find is a bounded shortlist, not a corpus
 /// dump — a caller that wants every skill uses `memory.skill_list`.
 pub const SKILL_FIND_MAX_RESULTS: u32 = 50;
+/// The maximum hits of `memory.rule_search` (Phase 12 S12, ADR-111).
+pub const RULE_SEARCH_MAX_RESULTS: u32 = 50;
 
 /// `memory.refresh_summary` request (MAPI-37).
 ///
@@ -113,6 +115,68 @@ pub struct SkillValidate {
 pub struct SkillAudit {
     /// The skill name.
     pub name: String,
+}
+
+/// The document `memory.rule_search` evaluates the compiled rules against
+/// (Phase 12 S12, ADR-111).
+///
+/// A clause over a field the query does not supply is undecidable, and a
+/// hit requires *every* clause to hold: an undecidable clause therefore
+/// keeps its rule out of the hits (fail-closed, INV-06). `text` is the
+/// free-text arm — it engages the hybrid (semantic) arm only when an
+/// embedder is wired; offline it is unused and the result is labeled
+/// `mode: deterministic`.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RuleSearchQuery {
+    /// Memory kind token.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// BCP-47 language.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    /// Summary text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    /// Body text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
+    /// Record id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// Ranking trust.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trust: Option<f64>,
+    /// Free text for the fuzzy arm (the hybrid arm runs only when an
+    /// embedder is wired; offline it is unused and the mode says so).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// `memory.rule_search` request (Phase 12 S12, ADR-111).
+///
+/// Deterministic condition evaluation over the recallable conditions
+/// produced by `rule_compile`: a rule is a hit when *every* clause holds
+/// for the query document. When `query.text` is supplied and an embedder
+/// is wired, the fuzzy arm also ranks rules by the similarity of the text
+/// to the rule's rendered conditions (`mode: hybrid`); usable without an
+/// LLM (the deterministic arm stands alone, labeled `mode: deterministic`).
+/// Every hit carries provenance: the rule id, the compiled version and the
+/// matched conditions.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RuleSearch {
+    /// The document to evaluate the compiled rules against.
+    pub query: RuleSearchQuery,
+    /// Maximum hits to return; bounded by [`RULE_SEARCH_MAX_RESULTS`].
+    #[serde(default = "default_rule_search_max_results")]
+    pub max_results: u32,
+}
+
+fn default_rule_search_max_results() -> u32 {
+    10
 }
 
 /// `memory.rule_compile` request (MAPI-44).

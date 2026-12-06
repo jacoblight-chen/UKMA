@@ -4139,6 +4139,32 @@
       ]
     },
     {
+      "name": "ukma_memory_rule_search_v1",
+      "description": "memory.rule_search (api v1)",
+      "operation_id": "memory.rule_search",
+      "operation_uri": "ukma.memory.rule_search.v1",
+      "input_schema": "contracts/mcp/tools/ukma_memory_rule_search_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/memory.rule_search.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/memory.rule_search.response.schema.json",
+      "required_scopes": [
+        "memory:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT"
+      ]
+    },
+    {
       "name": "ukma_system_namespace_ls_v1",
       "description": "system.namespace_ls (api v1)",
       "operation_id": "system.namespace_ls",
