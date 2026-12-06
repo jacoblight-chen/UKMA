@@ -1,0 +1,56 @@
+slice: S12-S15
+operator: "copilot (Phase 12 implementation, user-delegated continuous execution)"
+timestamp: "2026-12-06T19:42:52+08:00"
+change:
+  from: proposed
+  to: done
+decision: >-
+  G-215 passed. The Python SDK is the 4th SDK surface (ADR-113),
+  stdlib-only and pip-distributed as `ukma-sdk` (independent of the
+  main SBOM). The single-source generator now emits Rust / MCP / TS /
+  Go / Python: one typed request / response dataclass pair + one
+  client method per operation, over the full 231-op set. UkmaClient
+  is the sync, HTTP-surface client with envelope semantics per the
+  ADR-076 pattern (an envelope client, not a second protocol):
+  authentication, envelope (de)serialization, error mapping to the
+  closed code set, and retries that apply only to idempotency-required
+  ops (a transient 5xx on any other op is mapped, not retried). An
+  unregistered operation is a named NOT_FOUND refusal. The pytest gate
+  runs one round-trip per op over a loopback fixture server (full
+  231-op coverage), asserts the error mapping and the idempotent-only
+  retry behaviour, and asserts the codegen regeneration is
+  byte-identical. The CI job marks `sdk: skipped (no parity claim)`
+  when Python is absent (the ADR-099 pattern).
+changes:
+  - scripts/gen_contracts.py: the Python backend (_snake / _py_type / _field_lines / _to_input_lines / _from_data_lines / _dataclass / _method + generate_python; the single generator now emits Rust / MCP / TS / Go / Python)
+  - sdk/python/ukma_operations.py (generated, 5,322 lines): the OPERATIONS table (231 ops: id / uri / mcp / scopes / idempotency) + spec_for / operation_count + 462 typed request / response dataclasses + the UkmaOperations class (one method per op, 231)
+  - sdk/python/ukma_client.py: UkmaError (code / message / retryable) + UkmaClient (sync, the HTTP surface; envelope semantics per the ADR-076 pattern; the Bearer + X-Ukma-Key auth; the per-call context (uuid request / trace ids, scope, consistency, optional idempotency key / expected etag); the transient-5xx retry gated on registry idempotency-required; the status-error envelope mapped to the closed code set (safe_message); the unregistered op -> a named NOT_FOUND; health / capabilities / get_operation helpers; __spec__ = "1.6.0")
+  - sdk/python/pyproject.toml: ukma-sdk 1.6.0, requires-python >=3.8, zero runtime dependencies (stdlib-only: urllib + json), optional test extra (pytest)
+  - sdk/python/README.md: the honest boundary (stdlib-only; codegen, not hand-written logic; a single envelope client, not a second protocol; not managed / SaaS; retries idempotent-only) + usage + layout + the G-215 gate
+  - sdk/python/tests/test_python_sdk.py: the G-215 suite (6 tests; a stdlib ThreadingHTTPServer loopback fixture with per-op attempt counters, error / flaky op injection, and dataclass-introspected request construction)
+  - .github/workflows/sdk-python.yml: the CI job (Python present => pip install pytest + codegen + the git-diff gate + pytest all green; absent => `sdk: skipped (no parity claim)` — the ADR-099 pattern)
+tests:
+  - cargo fmt --all --check: exit 0
+  - cargo clippy --workspace --all-targets -- -D warnings: exit 0
+  - G-215 (sdk/python/tests/test_python_sdk.py): 6/0 (operation count matches the registry (231); the all-ops round trip: every op via its typed method over the loopback fixture server, asserting the wire envelope's operation / input / tenant; error mapping (NOT_FOUND naming the op); the unregistered operation is a named refusal; the retry only for idempotency-required ops (user_freeze retried to 2 attempts, capabilities not retried at 1); the codegen regeneration is byte-identical (SHA256 before / after equal))
+  - cargo test --workspace --no-fail-fast: exit 0, 2,182 / 0 (200 suites; unchanged from S14 — the Python SDK adds no Rust tests)
+  - cargo run -p ukma-contract-check --release: 17,096 / 0 (delta 0 vs S14 — no new ops; all sections PASS)
+license: none
+gate:
+  id: G-215
+  command: "python scripts/gen_contracts.py && git diff --exit-code -- sdk/python/ukma_operations.py && python -m pytest sdk/python/tests -q (the CI job; `sdk: skipped` when Python is absent, ADR-099); the full Rust battery additionally run for regression"
+  result: "PASS (2026-12-06T19:42:52+08:00; codegen diff clean, pytest 6/6 (231-op round trip + codegen byte-identical + error mapping + idempotent-only retry); Rust battery: fmt exit 0, clippy exit 0, workspace 2,182/0, contract-check 17,096/0)"
+  evidence: ../evidence/s15/
+notes: >-
+  Stdlib-only (urllib + json): zero runtime dependencies, so the SDK
+  installs anywhere a Python >= 3.8 interpreter exists. The Python
+  artifacts are codegen from the registry, never hand-written — the
+  pytest gate asserts the codegen regeneration is byte-identical, and
+  the CI job's diff gate enforces the same for every change. The
+  retry is gated on the registry's idempotency marker: only an
+  idempotency-required op is retried on a transient 5xx, so a write
+  is never replayed without the registry saying it may be. The CI job
+  marks `sdk: skipped (no parity claim)` when Python is absent — it
+  never claims parity it did not measure (the ADR-099 pattern). The
+  pip distribution `ukma-sdk` is independent of the main SBOM, and
+  the spec version is pinned (`__spec__ = "1.6.0"`).

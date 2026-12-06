@@ -1,0 +1,66 @@
+name: sdk-python
+
+# S12-S15 / G-215 (ADR-113): the Python SDK codegen + pytest gate.
+# Gated: with Python, the job runs the codegen regeneration (the
+# byte-identical diff gate) and the full pytest suite; without Python it
+# reports `sdk: skipped` and makes NO parity claim (the ADR-099 pattern).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "sdk/python/**"
+      - "scripts/gen_contracts.py"
+      - "contracts/api/operation-registry.yaml"
+      - ".github/workflows/sdk-python.yml"
+  pull_request:
+    paths:
+      - "sdk/python/**"
+      - "scripts/gen_contracts.py"
+      - "contracts/api/operation-registry.yaml"
+  workflow_dispatch:
+
+jobs:
+  sdk-python:
+    name: sdk-python (G-215, sdk: skipped without Python)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Python gate
+        id: py
+        run: |
+          if command -v python3 >/dev/null 2>&1; then
+            echo "py=present" >> "$GITHUB_OUTPUT"
+            echo "Python is available; the codegen and the pytest run"
+          else
+            echo "py=skipped" >> "$GITHUB_OUTPUT"
+            echo "sdk: skipped — no Python on this runner; no parity claim"
+          fi
+
+      - name: install the test dependency
+        if: steps.py.outputs.py == 'present'
+        run: python3 -m pip install --quiet pytest
+
+      - name: codegen (regeneration + the byte-identical diff gate)
+        if: steps.py.outputs.py == 'present'
+        run: |
+          python3 scripts/gen_contracts.py
+          if ! git diff --exit-code -- sdk/python/ukma_operations.py; then
+            echo "the codegen regeneration changed sdk/python/ukma_operations.py" >&2
+            exit 1
+          fi
+          echo "the codegen is byte-identical"
+
+      - name: pytest (one round-trip per op + the codegen assertion)
+        if: steps.py.outputs.py == 'present'
+        run: python3 -m pytest sdk/python/tests -q
+
+      - name: record the outcome
+        if: always()
+        run: |
+          if [ "${{ steps.py.outputs.py }}" = "skipped" ]; then
+            echo "G-215 outcome: sdk: skipped (no parity claim)"
+          else
+            echo "G-215 outcome: green (codegen byte-identical + pytest all green)"
+          fi

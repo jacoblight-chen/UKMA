@@ -1,0 +1,31 @@
+{
+  "gate_id": "G-215",
+  "timestamp": "2026-12-06T19:42:52+08:00",
+  "command": "python scripts/gen_contracts.py && git diff --exit-code -- sdk/python/ukma_operations.py && python -m pytest sdk/python/tests -q (the CI job; `sdk: skipped` when Python is absent, ADR-099); the full Rust battery additionally run for regression",
+  "toolchain": {
+    "cargo": "1.99.1",
+    "python": "3.12.10",
+    "rustc": "1.99.1"
+  },
+  "slice": "S12-S15",
+  "summary": "Python SDK (ADR-113, stdlib-only, pip `ukma-sdk`): the 4th SDK surface over the full 231-op set - the single-source generator now emits Rust / MCP / TS / Go / Python; one typed request / response dataclass pair + one client method per op; UkmaClient (sync, the HTTP surface; envelope semantics per the ADR-076 pattern; error mapping to the closed code set; retries only for idempotency-required ops; unregistered op -> a named NOT_FOUND); 6/0 G-215 suite (231-op round trip over the loopback fixture + codegen byte-identical + error mapping + idempotent-only retry); 2,182/0 workspace (unchanged - no Rust touched); 17,096/0 contract-check (delta 0 vs S14 - no new ops).",
+  "host_arch": "x86_64-pc-windows-gnu",
+  "exit_codes": {
+    "python scripts/gen_contracts.py": 0,
+    "git diff --exit-code -- sdk/python/ukma_operations.py": 0,
+    "python -m pytest sdk/python/tests -q": 0,
+    "cargo fmt --all --check": 0,
+    "cargo clippy --workspace --all-targets -- -D warnings": 0,
+    "cargo test --workspace --no-fail-fast": 0,
+    "cargo run -p ukma-contract-check --release": 0
+  },
+  "counts": {
+    "gate_suite_passed": 6,
+    "gate_suite_failed": 0,
+    "workspace_passed": 2182,
+    "workspace_failed": 0,
+    "workspace_suites": 200,
+    "contract_check_passed": 17096,
+    "contract_check_failed": 0
+  }
+}

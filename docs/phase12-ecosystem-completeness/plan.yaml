@@ -367,7 +367,7 @@ slices:
     title: "Python SDK: codegen + core + the pytest gate"
     ws: WS-I
     priority: P1
-    status: proposed
+    status: done
     gate: G-215
     estimate_pd: 12
     deps: [S12-S01, S12-S02, S12-S03, S12-S04, S12-S05, S12-S06, S12-S07, S12-S08, S12-S09, S12-S10, S12-S11, S12-S12, S12-S13, S12-S14]

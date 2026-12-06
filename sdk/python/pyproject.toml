@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ukma-sdk"
+version = "1.6.0"
+description = "UKMA Python SDK: stdlib-only, codegen from the operation registry (ADR-113). Not a managed / SaaS client."
+readme = "README.md"
+requires-python = ">=3.8"
+license = { text = "Apache-2.0" }
+authors = [{ name = "UKMA" }]
+# Honest boundary: stdlib-only. No third-party runtime dependencies.
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.setuptools]
+py-modules = ["ukma_client", "ukma_operations"]

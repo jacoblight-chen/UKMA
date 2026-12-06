@@ -126,6 +126,25 @@ read is NOT_FOUND; a malformed template (trust above 100), an unknown
 kind / account / user, and a delete with no override are named refusals;
 an unknown action and a cross-account user are INVALID_ARGUMENT naming
 them.
+2026-12-06 19:42: S12-S15 done — 231 ops / 37 scopes / 53 errors / 64
+events; 2,182 tests / 0 failed (unchanged from S14 — the Python SDK
+adds no Rust tests); contract-check 17,096 / 0 failed (delta 0 vs
+S14 — no new ops). The 4th SDK surface delivered (ADR-113,
+stdlib-only, pip `ukma-sdk`): the single-source generator now emits
+Rust / MCP / TS / Go / Python — one typed request / response dataclass
+pair + one client method per operation (231 ops), never hand-written
+(the pytest gate and the CI diff gate both assert the codegen
+regeneration is byte-identical). UkmaClient is the sync, HTTP-surface
+client with envelope semantics per the ADR-076 pattern (an envelope
+client, not a second protocol): authentication, envelope
+(de)serialization, error mapping to the closed code set (`safe_message`),
+and retries that apply only to idempotency-required ops (a transient
+5xx on any other op is mapped, not retried); an unregistered operation
+is a named NOT_FOUND refusal. The pytest gate runs one round-trip per
+op over a loopback fixture server (full 231-op coverage) and pins the
+error mapping + the idempotent-only retry behaviour. The CI job marks
+`sdk: skipped (no parity claim)` when Python is absent (the ADR-099
+pattern).
 
 ## Slice status
 
@@ -146,7 +165,7 @@ them.
 | S12-S12 | rule_search (P2) | WS-G | done | G-212 | 4 | 2026-12-06 18:39: 1 op implemented (`memory.rule_search`); the T1 evaluator total over 6 fields × 5 operators (60 pinned unit cases; a clause over an unsupplied field is undecidable — fail-closed, INV-06); the op + the provenance type (rule id, compiled version, the structured matched conditions); the hybrid arm (query.text + wired embedder; a full match outranks its own fuzzy arm; offline falls back to the deterministic arm, honestly labeled `mode: hybrid|deterministic` — usable without an LLM); the rule index is derived, never canonical; 11/0 G-212 suite; contract-check 16,542/0 |
 | S12-S13 | Admin completion: groups (P2) | WS-H | done | G-213 | 6 | 2026-12-06 19:03: 4 ops delivered (`system.group_create` / `group_list` / `group_delete` / `group_members`, all `system:key_admin`); ADR-112 grant order implemented (an active direct grant wins; a recorded direct revocation dominates the group grants; a fresh direct grant is a newer decision; a revoked group grant stops matching, casting no shadow); the audited lifecycle (a non-empty delete FORBIDDEN naming the group + count; ids never reused); the `acl_grant` `group` field; the gateway's user-level visibility through `Directory::can`; 8/0 G-213 suite; 2,172/0 workspace; contract-check 16,789/0 |
 | S12-S14 | Admin completion: memory-templates + user freeze (P2) | WS-H | done | G-214 | 6 | 2026-12-06 19:28: 5 ops delivered (`system.template_list` / `template_get` / `template_publish` / `template_delete` the per-memory-type tri-state + `system.user_freeze` the soft-lock state machine, all `system:key_admin`); the effective value is source-labelled `override` / `default`; a frozen user's writes are USER_FROZEN (reads still pass, the data stays intact); the transition is audit-trailed, idempotent; 6/0 G-214 suite; 2,182/0 workspace; contract-check 17,096/0 |
-| S12-S15 | Python SDK: codegen + core + the pytest gate (P1) | WS-I | proposed | G-215 | 12 | awaiting ADR-113; stdlib-only; pip `ukma-sdk`; CI `sdk: skipped` without Python (the ADR-099 pattern) |
+| S12-S15 | Python SDK: codegen + core + the pytest gate (P1) | WS-I | done | G-215 | 12 | 2026-12-06 19:42: the 4th SDK surface (ADR-113, stdlib-only, pip `ukma-sdk`); the single-source generator now emits Rust / MCP / TS / Go / Python (one typed request / response dataclass pair + one client method per op, 231 ops, never hand-written — the pytest gate + the CI diff gate assert the codegen regeneration is byte-identical); UkmaClient (sync HTTP surface, envelope per the ADR-076 pattern, error mapping to the closed code set, retries only for idempotency-required ops, unregistered op -> a named NOT_FOUND); 6/0 G-215 suite (231-op round trip over the loopback fixture + codegen byte-identical + error mapping + idempotent-only retry); 2,182/0 workspace (unchanged); contract-check 17,096/0 (delta 0) |
 | S12-S16 | Full surface closure + e2e + the benchmark regression | WS-J | proposed | G-216 | 8 | the 48 new ops on every surface (CLI/HTTP/MCP/TS/Go/WebDAV); README + honest boundary; benchmark two-run diff empty |
 | S12-S17 | Contract closure + claim-level derivation | WS-ALL | proposed | G-217 / G-218 | 4 | ADR-100 adjudicated: final op/scope/error/event numbers (est. 231 / 37 / 53 / 64); spec 1.6.0 SCHEMA_CLOSED |
 

@@ -19,6 +19,7 @@ MCP_DIR = Path("contracts/mcp")
 GEN_DIR = Path("crates/ukma-contracts/src/generated")
 GO_DIR = Path("sdk/go")
 TS_DIR = Path("sdk/typescript")
+PY_DIR = Path("sdk/python")
 
 SHARED = json.loads((SCHEMA_DIR / "shared.schema.json").read_text(encoding="utf-8"))
 WIRE = json.loads((SCHEMA_DIR / "wire.schema.json").read_text(encoding="utf-8"))
@@ -367,6 +368,194 @@ def generate_go(ops):
     )
 
 
+# ---------------------------------------------------------------------------
+# Python backend (ADR-113): stdlib-only, codegen, one typed request /
+# response dataclass + one client method per operation.
+# ---------------------------------------------------------------------------
+
+def _snake(name: str) -> str:
+    out = []
+    for i, ch in enumerate(name):
+        if ch in "-. ":
+            out.append("_")
+        elif ch.isupper():
+            if i > 0:
+                out.append("_")
+            out.append(ch.lower())
+        else:
+            out.append(ch)
+    s = "".join(out)
+    while "__" in s:
+        s = s.replace("__", "_")
+    return s.strip("_") or "field"
+
+
+def _py_type(schema) -> str:
+    """Map a JSON-schema fragment to a Python type expression (ADR-113)."""
+    if not isinstance(schema, dict):
+        return "Any"
+    if "$ref" in schema:
+        return "Any"
+    types = schema.get("type")
+    if types is None:
+        return "Any"
+    if isinstance(types, list):
+        non_null = [t for t in types if t != "null"]
+        base = _py_type({**schema, "type": non_null[0] if non_null else "string"})
+        return f"Optional[{base}]"
+    return {
+        "string": "str",
+        "integer": "int",
+        "number": "float",
+        "boolean": "bool",
+        "array": "List[Any]",
+        "object": "Dict[str, Any]",
+        "null": "Any",
+    }.get(types, "Any")
+
+
+def _field_lines(props_schema: dict, all_optional: bool) -> str:
+    """Emit the dataclass field body for a properties schema.
+
+    `all_optional=True` (response): every field defaults to None (an absent
+    field is None). `all_optional=False` (request): the schema-required
+    fields are mandatory; the rest default to None.
+    """
+    props = props_schema.get("properties", {})
+    required = set(props_schema.get("required", []))
+    req_lines, opt_lines = [], []
+    for key, sch in props.items():
+        name = _snake(key)
+        base = _py_type(sch)
+        if not all_optional and key in required:
+            req_lines.append(f"    {name}: {base}")
+        else:
+            if base.startswith("Optional["):
+                opt_lines.append(f"    {name}: {base} = None")
+            else:
+                opt_lines.append(f"    {name}: Optional[{base}] = None")
+    if not req_lines and not opt_lines:
+        return "    payload: Dict[str, Any] = field(default_factory=dict)"
+    return "\n".join(req_lines + opt_lines)
+
+
+def _to_input_lines(props_schema: dict) -> str:
+    props = props_schema.get("properties", {})
+    if not props:
+        return "        return dict(self.payload)\n"
+    lines = ["        return {"]
+    for key, _sch in props.items():
+        name = _snake(key)
+        lines.append(f'            "{key}": self.{name},')
+    lines.append("        }")
+    return "\n".join(lines) + "\n"
+
+
+def _from_data_lines(props_schema: dict) -> str:
+    props = props_schema.get("properties", {})
+    if not props:
+        return '        return cls(payload=dict(data))\n'
+    lines = ["        return cls("]
+    for key, _sch in props.items():
+        name = _snake(key)
+        lines.append(f'            {name}=data.get("{key}"),')
+    lines.append("        )")
+    return "\n".join(lines) + "\n"
+
+
+def _schema_section(path: Path, section: str) -> dict:
+    """Read a per-op schema and return the `input` / `data` sub-schema."""
+    if not path.exists():
+        return {}
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    return doc.get("properties", {}).get(section, {}) or {}
+
+
+def _dataclass(op_id: str, kind: str, props_schema: dict, all_optional: bool) -> str:
+    name = f"{pascal(op_id)}{kind}"
+    fields = _field_lines(props_schema, all_optional)
+    if kind == "Request":
+        method = (
+            "    def to_input(self) -> Dict[str, Any]:\n"
+            + _to_input_lines(props_schema)
+        )
+    else:
+        method = (
+            f"    @classmethod\n"
+            f'    def from_data(cls, data: Dict[str, Any]) -> "{name}":\n'
+            + _from_data_lines(props_schema)
+        )
+    return f"@dataclass\nclass {name}:\n{fields}\n{method}"
+
+
+def _method(op: dict) -> str:
+    req = f"{pascal(op['operation_id'])}Request"
+    resp = f"{pascal(op['operation_id'])}Response"
+    fname = _snake(op["operation_id"])
+    return (
+        f"    def {fname}(self, request: {req}) -> {resp}:\n"
+        f'        data = self._call("{op["operation_id"]}", request.to_input())\n'
+        f"        return {resp}.from_data(data)\n"
+    )
+
+
+def generate_python(ops) -> str:
+    blocks = []
+    for op in ops:
+        op_id = op["operation_id"]
+        request_schema = _schema_section(
+            SCHEMA_DIR / f"{op_id}.request.schema.json", "input"
+        )
+        data_schema = _schema_section(
+            SCHEMA_DIR / f"{op_id}.response.schema.json", "data"
+        )
+        blocks.append(_dataclass(op_id, "Request", request_schema, False))
+        blocks.append(_dataclass(op_id, "Response", data_schema, True))
+    ops_table = ",\n".join(
+        '    {"id": "%s", "uri": "%s", "mcp": "%s", "scopes": [%s], "idempotency": "%s"}'
+        % (
+            op["operation_id"],
+            op["operation_uri"],
+            op["mcp_tool"],
+            ", ".join(f'"{s}"' for s in op["required_scopes"]),
+            op["idempotency"],
+        )
+        for op in ops
+    )
+    methods = "\n\n".join(_method(op) for op in ops)
+    return (
+        "# GENERATED FILE \u2014 do not edit by hand.\n"
+        "# Source: contracts/api/operation-registry.yaml (spec \u00a741.1).\n"
+        "# Regenerate: python scripts/gen_contracts.py\n"
+        "from __future__ import annotations\n"
+        "\n"
+        "from dataclasses import dataclass, field\n"
+        "from typing import Any, Dict, List, Optional\n"
+        "\n"
+        "OPERATIONS: List[Dict[str, Any]] = [\n" + ops_table + ",\n]\n"
+        "\n"
+        "\n"
+        "def spec_for(operation_id: str) -> Optional[Dict[str, Any]]:\n"
+        "    for spec in OPERATIONS:\n"
+        "        if spec[\"id\"] == operation_id:\n"
+        "            return spec\n"
+        "    return None\n"
+        "\n"
+        "\n"
+        "def operation_count() -> int:\n"
+        "    return len(OPERATIONS)\n"
+        "\n"
+        "\n"
+        + "\n\n".join(blocks)
+        + "\n\n"
+        "# One client method per operation (delegates to the client's generic\n"
+        "# `call`; the typed dataclasses are registry-derived carriers).\n"
+        "class UkmaOperations:\n"
+        + methods
+        + "\n"
+    )
+
+
 def main() -> None:
     ops = REG["operations"]
     # ADR-075: the registry's own count is the single source of truth; the
@@ -456,10 +645,15 @@ def main() -> None:
     GO_DIR.mkdir(parents=True, exist_ok=True)
     (GO_DIR / "ukma_operations.go").write_text(generate_go(ops), encoding="utf-8")
 
+    # ---- Python (ADR-113) ----
+    PY_DIR.mkdir(parents=True, exist_ok=True)
+    (PY_DIR / "ukma_operations.py").write_text(generate_python(ops), encoding="utf-8")
+
     print(f"rust operations: {len(ops)}")
     print(f"mcp tools: {len(manifest['tools'])} (+{len(manifest['tools'])} input schemas)")
     print(f"ts operation ids: {len(ops)}")
     print(f"go operations: {len(ops)}")
+    print(f"python operations: {len(ops)}")
 
 
 if __name__ == "__main__":
