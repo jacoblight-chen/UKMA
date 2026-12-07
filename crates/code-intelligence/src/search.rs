@@ -281,6 +281,78 @@ impl HybridIndex {
         results.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
         results
     }
+
+    /// Rank with optional time-decay fusion (C++ ABI3 engine parity).
+    ///
+    /// When `decay` is `Some`, each document's score is multiplied by a
+    /// time-decay factor: `time_score = exp(rate * max(0, |origin - updated|
+    /// - protection))` where `rate = ln(decay) / scale_ms`. Documents whose
+    /// timestamp is missing or non-finite are not decayed. The fused scores
+    /// are stable-sorted descending and truncated to `topk`.
+    ///
+    /// This mirrors `IndexManagerImpl::perform_vector_recall` in the C++
+    /// engine (`index_manager_impl.cpp`). The candidate amplification
+    /// (`recall_topk = min(topk * 3, 100000)`) is omitted here because the
+    /// Rust-native port does exact scan (no HNSW candidate pool), so every
+    /// document is already a candidate.
+    pub fn rank_with_time_decay(
+        &self,
+        query: &str,
+        policy: SearchPolicy,
+        timestamps: Option<&[Option<f64>]>,
+        decay: Option<&TimeDecayConfig>,
+        topk: usize,
+    ) -> Vec<(usize, f64)> {
+        let base = self.rank_with(query, policy);
+        let Some(decay) = decay else {
+            return base.into_iter().take(topk).collect();
+        };
+        // Validate (mirrors the C++ constraints).
+        if decay.offset_ms < 0.0 || decay.scale_ms <= 0.0 || decay.decay <= 0.0 || decay.decay >= 1.0 {
+            return base.into_iter().take(topk).collect();
+        }
+        let rate = (decay.decay).ln() / decay.scale_ms;
+        let mut fused: Vec<(usize, f64, f64)> = Vec::with_capacity(base.len());
+        for (idx, origin_score) in base {
+            let time_score = match timestamps {
+                Some(ts) => ts.get(idx).and_then(|t| *t).filter(|v| v.is_finite())
+                    .map(|updated| {
+                        let delta = (decay.origin_ms - updated).abs();
+                        let effective = delta - decay.offset_ms;
+                        if effective > 0.0 {
+                            (rate * effective).exp()
+                        } else {
+                            1.0
+                        }
+                    })
+                    .unwrap_or(1.0),
+                None => 1.0,
+            };
+            fused.push((idx, origin_score * time_score, time_score));
+        }
+        fused.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        fused.truncate(topk);
+        fused.into_iter().map(|(idx, score, _)| (idx, score)).collect()
+    }
+}
+
+/// Time-decay configuration (C++ ABI3 engine parity).
+///
+/// Mirrors the JSON parameters validated in
+/// `IndexManagerImpl::perform_vector_decay`: `origin_ms`, `offset_ms`
+/// (protection window), `scale_ms`, `decay` (half-life factor in (0, 1)).
+#[derive(Debug, Clone, Copy)]
+pub struct TimeDecayConfig {
+    /// Reference timestamp (ms).
+    pub origin_ms: f64,
+    /// Protection window (ms): documents updated within this window of
+    /// `origin_ms` are not decayed.
+    pub offset_ms: f64,
+    /// Time scale (ms): the rate divisor.
+    pub scale_ms: f64,
+    /// Decay factor in (0, 1): e.g. 0.5 means half the score after one
+    /// `scale_ms` beyond the protection window.
+    pub decay: f64,
 }
 
 #[cfg(test)]
@@ -376,5 +448,82 @@ mod tests {
         assert!(index.rank("anything").is_empty());
         let index = HybridIndex::build(&[tokenize("hello world")]);
         assert!(index.rank("   ").is_empty());
+    }
+
+    // --- time-decay fusion (C++ ABI3 engine parity) ---
+
+    #[test]
+    fn time_decay_no_config_returns_base_truncated() {
+        let corpus: Vec<Vec<String>> = (0..10).map(|i| vec![format!("doc{i}")]).collect();
+        let index = HybridIndex::build(&corpus);
+        let ts: Vec<Option<f64>> = (0..10).map(|_| Some(1000.0)).collect();
+        let results = index.rank_with_time_decay("doc5", SearchPolicy::default(), Some(&ts), None, 5);
+        assert_eq!(results.len(), 5);
+    }
+
+    #[test]
+    fn time_decay_recent_doc_not_decayed() {
+        // Doc 0 updated at origin (within protection window) -> time_score = 1.0
+        // Doc 1 updated far in the past -> decayed
+        let corpus: Vec<Vec<String>> = vec![vec!["recent".to_string()], vec!["old".to_string()]];
+        let index = HybridIndex::build(&corpus);
+        let ts = vec![Some(1000.0), Some(1.0)]; // doc0 recent, doc1 old
+        let decay = TimeDecayConfig {
+            origin_ms: 1000.0,
+            offset_ms: 500.0,  // protection window
+            scale_ms: 1000.0,
+            decay: 0.5,        // half-life
+        };
+        let results = index.rank_with_time_decay("recent", SearchPolicy::default(), Some(&ts), Some(&decay), 10);
+        // Doc 0 should be ranked first (not decayed), doc 1 decayed
+        assert_eq!(results.first().unwrap().0, 0);
+    }
+
+    #[test]
+    fn time_decay_missing_timestamp_not_decayed() {
+        let corpus: Vec<Vec<String>> = vec![vec!["a".to_string()], vec!["b".to_string()]];
+        let index = HybridIndex::build(&corpus);
+        let ts = vec![None, Some(1.0)]; // doc0 has no timestamp
+        let decay = TimeDecayConfig {
+            origin_ms: 1000.0,
+            offset_ms: 0.0,
+            scale_ms: 1000.0,
+            decay: 0.5,
+        };
+        let results = index.rank_with_time_decay("a", SearchPolicy::default(), Some(&ts), Some(&decay), 10);
+        // Doc 0 (no timestamp) should not be decayed; it should rank high for query "a"
+        assert!(results.iter().any(|(idx, _)| *idx == 0));
+    }
+
+    #[test]
+    fn time_decay_invalid_config_returns_base() {
+        let corpus: Vec<Vec<String>> = vec![vec!["a".to_string()]];
+        let index = HybridIndex::build(&corpus);
+        let ts = vec![Some(1.0)];
+        // Invalid: decay >= 1.0
+        let bad_decay = TimeDecayConfig {
+            origin_ms: 1000.0,
+            offset_ms: 0.0,
+            scale_ms: 1000.0,
+            decay: 1.0, // invalid
+        };
+        let results = index.rank_with_time_decay("a", SearchPolicy::default(), Some(&ts), Some(&bad_decay), 10);
+        // Should return base scores (truncated to topk)
+        assert_eq!(results.len(), 1);
+    }
+
+    #[test]
+    fn time_decay_topk_truncation() {
+        let corpus: Vec<Vec<String>> = (0..20).map(|i| vec![format!("doc{i}")]).collect();
+        let index = HybridIndex::build(&corpus);
+        let ts: Vec<Option<f64>> = (0..20).map(|_| Some(1000.0)).collect();
+        let decay = TimeDecayConfig {
+            origin_ms: 1000.0,
+            offset_ms: 0.0,
+            scale_ms: 1000.0,
+            decay: 0.5,
+        };
+        let results = index.rank_with_time_decay("doc5", SearchPolicy::default(), Some(&ts), Some(&decay), 7);
+        assert_eq!(results.len(), 7);
     }
 }

@@ -1,0 +1,20 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current",
+  "data": {
+    "memory_id": "mem-1",
+    "level": "abstract",
+    "abstract_line": "The order was shipped.",
+    "redacted": false,
+    "freshness": {
+      "total_entries": 3,
+      "sampled_entries": 3,
+      "pending_child_changes": 0
+    }
+  }
+}

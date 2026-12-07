@@ -20,14 +20,15 @@ pub(crate) fn register_memory(
         GetMemoryJob, GetMemoryStats, GetSession, HistoryImport, KeyCaptureReset, KeyIssue,
         KeyList, KeyRevoke, ListMemoryQuery, ListSessions, ListSkills, ListWorkingBlocks, LiveFind,
         LiveInvoke, LiveList, LiveMount, LiveMounts, LiveRegister, LiveStatus, LiveSync,
-        LiveUnmount, LiveUnregister, LogsRequest, MemoryContextQuery, NamespaceCopy,
-        NamespaceGetAttrs, NamespaceMkdir, NamespaceMove, NamespaceRemove, NamespaceSetAttrs,
+        LiveUnmount, LiveUnregister, LogsRequest, MemoryContextQuery, MemoryLayers,
+        NamespaceClassify, NamespaceCopy, NamespaceGetAttrs, NamespaceMkdir, NamespaceMove,
+        NamespaceRemove, NamespaceRelative, NamespaceResolve, NamespaceSetAttrs,
         NamespaceWrite, OpenAgentScope, OverviewRequest, PageIn, PageOut, PeerList, PeerRevoke,
         PeerShare, PeerStatus, PrivacyActivate, PrivacyGet, PrivacyScan, PrivacyUpsert,
         ProfileDelete, ProfileGet, ProfileList, ProfileUpsert, ProposeFact, PutWorkingBlock,
         RecordProcedureOutcome, RefreshSummary, RegisterProcedure, RegisterSkill,
         RemoveWorkingBlock, RetrieveMemory, ReviewExtraction, ReviewProcedure, RuleSearch,
-        SearchMemory, SkillAudit, SkillFind, SkillValidate, StoreEpisode, StoreExtraction,
+        SearchMemory, SkillAudit, SkillFind, SkillGet, SkillValidate, StoreEpisode, StoreExtraction,
         UpdateMemory, UpstreamCreate, UpstreamDelete, UpstreamGet, UpstreamImportVlm, UpstreamList,
         UpstreamTest, UpstreamUpdate, VerifyFact,
     };
@@ -252,6 +253,14 @@ pub(crate) fn register_memory(
         list_memory,
         ListMemoryQuery
     );
+    // tripstream C2: `memory.layers` (MAPI-52) — L0/L1/L2 layered read.
+    bind!(
+        gateway,
+        "memory.layers",
+        service,
+        memory_layers,
+        MemoryLayers
+    );
     bind!(
         gateway,
         "memory.session_append",
@@ -336,6 +345,7 @@ pub(crate) fn register_memory(
         skill_list,
         ListSkills
     );
+    bind!(gateway, "memory.skill_get", service, skill_get, SkillGet);
     bind!(gateway, "memory.skill_find", service, skill_find, SkillFind);
     bind!(
         gateway,
@@ -450,6 +460,29 @@ pub(crate) fn register_memory(
         service,
         namespace_get_attrs,
         NamespaceGetAttrs
+    );
+    // tripstream C2 (ADR-089): namespace resolution / classification / relative
+    // path (read-only, `namespace:read`-gated, pure projections).
+    bind!(
+        gateway,
+        "namespace.resolve",
+        service,
+        namespace_resolve,
+        NamespaceResolve
+    );
+    bind!(
+        gateway,
+        "namespace.classify",
+        service,
+        namespace_classify,
+        NamespaceClassify
+    );
+    bind!(
+        gateway,
+        "namespace.relative",
+        service,
+        namespace_relative,
+        NamespaceRelative
     );
     bind!(
         gateway,

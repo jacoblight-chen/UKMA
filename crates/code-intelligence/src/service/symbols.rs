@@ -147,7 +147,7 @@ impl CodeIntelligenceService {
         let result = crate::synthesis::run(
             &crate::synthesis::default_synthesizers(),
             &context,
-            std::time::Duration::from_millis(SYNTHESIS_BUDGET_MS),
+            std::time::Duration::from_millis(self.synthesis_budget_ms),
         );
         Ok(SynthesisView {
             edges: result.edges,

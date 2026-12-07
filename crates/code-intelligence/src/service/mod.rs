@@ -153,6 +153,8 @@ pub(crate) struct RevisionIndex {
     incoming: BTreeMap<String, Vec<usize>>,
     outgoing: BTreeMap<String, Vec<usize>>,
     sources: BTreeMap<String, String>,
+    /// Cached path-ordered symbol ids (rebuilt when symbols change).
+    sorted_symbol_ids: Vec<String>,
 }
 
 /// The synthesis view of one revision: the synthesized (non-literal) edges
@@ -164,8 +166,8 @@ pub struct SynthesisView {
     pub edges: Vec<SynthesizedEdge>,
 }
 
-/// Wall-clock budget for one synthesis pass over a revision.
-const SYNTHESIS_BUDGET_MS: u64 = 30_000;
+/// Default wall-clock budget for one synthesis pass over a revision.
+pub const DEFAULT_SYNTHESIS_BUDGET_MS: u64 = 30_000;
 
 impl RevisionIndex {
     fn rebuild_adjacency(&mut self) {
@@ -183,6 +185,20 @@ impl RevisionIndex {
                     .push(position);
             }
         }
+        self.rebuild_sorted_symbols();
+    }
+
+    fn rebuild_sorted_symbols(&mut self) {
+        self.sorted_symbol_ids = self.symbols.keys().cloned().collect();
+        self.sorted_symbol_ids.sort_by(|a, b| {
+            let sa = &self.symbols[a];
+            let sb = &self.symbols[b];
+            (path_of(&sa.definition), &sa.qualified_name, a).cmp(&(
+                path_of(&sb.definition),
+                &sb.qualified_name,
+                b,
+            ))
+        });
     }
 
     fn edge_at(&self, position: usize) -> &CodeEdge {
@@ -190,15 +206,10 @@ impl RevisionIndex {
     }
 
     fn symbols_in_path_order(&self) -> Vec<&Symbol> {
-        let mut symbols: Vec<&Symbol> = self.symbols.values().collect();
-        symbols.sort_by(|left, right| {
-            (path_of(&left.definition), &left.qualified_name, &left.id).cmp(&(
-                path_of(&right.definition),
-                &right.qualified_name,
-                &right.id,
-            ))
-        });
-        symbols
+        self.sorted_symbol_ids
+            .iter()
+            .filter_map(|id| self.symbols.get(id))
+            .collect()
     }
 }
 
@@ -256,6 +267,8 @@ pub struct CodeIntelligenceService {
     /// in-process-only shape: no restore, no persistence, and
     /// `code.graph_status` answers `CAPABILITY_UNAVAILABLE`.
     graph_store: Option<Arc<dyn CodeGraphStore>>,
+    /// Wall-clock budget for one synthesis pass (configurable per deployment).
+    synthesis_budget_ms: u64,
 }
 
 impl std::fmt::Debug for CodeIntelligenceService {
@@ -276,7 +289,14 @@ impl CodeIntelligenceService {
             embedder: None,
             backend_mode: BackendMode::WithModel,
             graph_store: None,
+            synthesis_budget_ms: DEFAULT_SYNTHESIS_BUDGET_MS,
         }
+    }
+
+    /// Override the wall-clock budget for one synthesis pass (milliseconds).
+    pub fn with_synthesis_budget(mut self, budget_ms: u64) -> Self {
+        self.synthesis_budget_ms = budget_ms;
+        self
     }
 
     /// Wire the shared persistent graph (S03, ADR-092). A revision then

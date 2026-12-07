@@ -685,6 +685,60 @@ pub struct GetDocument {
     pub page: PageRequest,
 }
 
+/// Context level (L0/L1/L2) for the layered context contract (tripstream
+/// C1, ADR-090; a clean-room design port of the upstream
+/// `ContextLevel` ABSTRACT=0 / OVERVIEW=1 / DETAIL=2, UKMA names per D4).
+///
+/// **Wire-identity invariant:** this type is defined identically in
+/// both `memory-domain` and `document-intelligence`; the wire
+/// generator's definition-dedup check fails the build when the two
+/// diverge.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContextLevel {
+    /// L0: a single line (an abstract, at most 200 chars).
+    Abstract,
+    /// L1: a bounded overview paragraph (at most 1000 chars).
+    Overview,
+    /// L2: the full content (detail).
+    Detail,
+}
+
+/// `document.layers` request (tripstream C1, ADR-090): the L0/L1/L2
+/// layers of one parsed document. `None` level returns all three.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocumentLayers {
+    /// Document id.
+    pub document_id: String,
+    /// The requested level (`None` = all three).
+    pub level: Option<ContextLevel>,
+}
+
+/// Result of `document.layers` (tripstream C1, ADR-090). L0 is the first
+/// heading joined with its first paragraph (bounded, 200 chars, word
+/// boundary); L1 is the first heading plus successive paragraphs (bounded,
+/// 1000 chars, word boundary); L2 is the full block text in document
+/// order. A `None` request level returns all three; a `Some(level)`
+/// request returns only that layer (the others are `None`).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocumentLayersResult {
+    /// Document id.
+    pub document_id: String,
+    /// The requested level (echoed; `None` = all three).
+    pub level: Option<ContextLevel>,
+    /// L0: a single line (at most 200 chars).
+    pub abstract_line: Option<String>,
+    /// L1: a bounded overview paragraph (at most 1000 chars).
+    pub overview: Option<String>,
+    /// L2: the full block text in document order.
+    pub content: Option<String>,
+    /// Blocks the layers were derived from.
+    pub block_count: u32,
+}
+
 /// Result of `document.get_document`.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

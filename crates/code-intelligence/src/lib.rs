@@ -11,14 +11,25 @@
 //! - the registry lists exactly the languages the locked upstream baseline has
 //!   parsers for (ADR-048 O-01).
 
+pub mod compile;
+pub mod copy_detection;
 pub mod domain;
+pub mod fts5;
+pub mod federation;
 pub mod frameworks;
+pub mod models;
 pub mod parsers;
 pub mod persistence;
 pub mod pro;
+pub mod resolution;
+pub mod resolution_specs;
+pub mod retrieval;
+pub mod sfc_extractor;
+pub mod liquid_extractor;
 pub mod search;
 pub mod service;
 pub mod synthesis;
+pub mod tristream;
 
 use serde::{Deserialize, Serialize};
 
@@ -621,6 +632,35 @@ pub const PORTED_LANGUAGES: &[&str] = &[
     "verilog",
     "yaml",
     "zig",
+];
+
+/// The 15 languages unique to the Track B upstream (`colbymchenry/codegraph`,
+/// pin `2571b3d1`) — the README 35-language table minus the ~20 shared with
+/// the first upstream (recorded verbatim in `s0-colbymchenry-baseline.md` §3).
+///
+/// These are the B1 work package. They are deliberately kept OUT of
+/// [`UPSTREAM_LANGUAGES`] (the 38-language Track A baseline, whose count the
+/// S2 gate `tests/s2_coverage.rs` hard-codes) and out of
+/// [`LanguageRegistry`]; their port state is tracked by the B2 gate via the
+/// tristream `TB2-*` slices instead. A `LanguageSpec` for one of these
+/// languages therefore "matches the language registry" by being a member of
+/// this list, cross-checked against `B2_SLICES` in `tests`/`tristream`.
+pub const TRACK_B_LANGUAGES: [&str; 15] = [
+    "javascript",
+    "vue",
+    "svelte",
+    "astro",
+    "arkts",
+    "razor-blazor",
+    "metal",
+    "cuda",
+    "liquid",
+    "pascal",
+    "luau",
+    "cfml",
+    "vbnet",
+    "nix",
+    "terraform",
 ];
 
 fn extensions_for(language: &str) -> Vec<String> {

@@ -1919,6 +1919,32 @@
         }
       ]
     },
+    "ContextLevel": {
+      "description": "Context level (L0/L1/L2) for the layered context contract (tripstream C1, ADR-090; a clean-room design port of the upstream `ContextLevel` ABSTRACT=0 / OVERVIEW=1 / DETAIL=2, UKMA names per D4).\n\n**Wire-identity invariant:** this type is defined identically in both `memory-domain` and `document-intelligence`; the wire generator's definition-dedup check fails the build when the two diverge.",
+      "oneOf": [
+        {
+          "description": "L0: a single line (an abstract, at most 200 chars).",
+          "enum": [
+            "abstract"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "L1: a bounded overview paragraph (at most 1000 chars).",
+          "enum": [
+            "overview"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "L2: the full content (detail).",
+          "enum": [
+            "detail"
+          ],
+          "type": "string"
+        }
+      ]
+    },
     "CoverageQuery": {
       "description": "`traceability.query_coverage` (TAPI-07, §35.1 `CoverageQuery`).",
       "properties": {
@@ -3047,6 +3073,82 @@
         "job_id",
         "kind",
         "stage"
+      ],
+      "type": "object"
+    },
+    "DocumentLayers": {
+      "description": "`document.layers` request (tripstream C1, ADR-090): the L0/L1/L2 layers of one parsed document. `None` level returns all three.",
+      "properties": {
+        "document_id": {
+          "description": "Document id.",
+          "type": "string"
+        },
+        "level": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContextLevel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The requested level (`None` = all three)."
+        }
+      },
+      "required": [
+        "document_id"
+      ],
+      "type": "object"
+    },
+    "DocumentLayersResult": {
+      "description": "Result of `document.layers` (tripstream C1, ADR-090). L0 is the first heading joined with its first paragraph (bounded, 200 chars, word boundary); L1 is the first heading plus successive paragraphs (bounded, 1000 chars, word boundary); L2 is the full block text in document order. A `None` request level returns all three; a `Some(level)` request returns only that layer (the others are `None`).",
+      "properties": {
+        "abstract_line": {
+          "description": "L0: a single line (at most 200 chars).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "block_count": {
+          "description": "Blocks the layers were derived from.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "content": {
+          "description": "L2: the full block text in document order.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "document_id": {
+          "description": "Document id.",
+          "type": "string"
+        },
+        "level": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContextLevel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The requested level (echoed; `None` = all three)."
+        },
+        "overview": {
+          "description": "L1: a bounded overview paragraph (at most 1000 chars).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "block_count",
+        "document_id"
       ],
       "type": "object"
     },
@@ -7030,6 +7132,95 @@
       ],
       "type": "object"
     },
+    "MemoryLayers": {
+      "description": "`memory.layers` request (tripstream C1, ADR-090): the L0/L1/L2 layers of one memory record. `None` level returns all three layers.",
+      "properties": {
+        "level": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContextLevel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The requested level (`None` = all three)."
+        },
+        "memory": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/MemoryRef"
+            }
+          ],
+          "description": "Record to read."
+        }
+      },
+      "required": [
+        "memory"
+      ],
+      "type": "object"
+    },
+    "MemoryLayersResult": {
+      "description": "`memory.layers` response (tripstream C1, ADR-090): the L0/L1/L2 layers of one memory record. L0/L1 are the deterministic sidecar derivation (ADR-067); L2 is the record body. A `None` request level returns all three; a `Some(level)` request returns only that layer (the others are `None`).",
+      "properties": {
+        "abstract_line": {
+          "description": "L0: one line (at most 200 chars).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "content": {
+          "description": "L2: the full record body.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "freshness": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Freshness"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How much of the record the L0/L1 sidecar saw."
+        },
+        "level": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContextLevel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The requested level (echoed; `None` = all three)."
+        },
+        "memory_id": {
+          "description": "The record read.",
+          "type": "string"
+        },
+        "overview": {
+          "description": "L1: a bounded overview paragraph (at most 1000 chars).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "redacted": {
+          "description": "Whether the body was withheld by policy.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "memory_id",
+        "redacted"
+      ],
+      "type": "object"
+    },
     "MemoryListItem": {
       "description": "One entry of the `memory.list` page.",
       "properties": {
@@ -7585,6 +7776,64 @@
       ],
       "type": "object"
     },
+    "NamespaceClassify": {
+      "description": "`namespace.classify` request (tripstream C2, ADR-089): classify a canonical `ukma://` URI structurally (no I/O).",
+      "properties": {
+        "uri": {
+          "description": "The URI to classify.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "uri"
+      ],
+      "type": "object"
+    },
+    "NamespaceClassifyResult": {
+      "description": "`namespace.classify` response (tripstream C2, ADR-089): the structural classification of a canonical `ukma://` URI (pure; no I/O).",
+      "properties": {
+        "content_index": {
+          "description": "The index of the first content-collection segment for the domain (`None` when the domain has no content collection at that depth).",
+          "format": "uint",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "context_kind": {
+          "description": "The content kind of the domain's collection (`memory` / `resource` / `skill`).",
+          "type": "string"
+        },
+        "domain": {
+          "description": "The domain segment.",
+          "type": "string"
+        },
+        "is_content_root": {
+          "description": "The address is a content-collection root (domain + collection only).",
+          "type": "boolean"
+        },
+        "is_domain_root": {
+          "description": "The address is the domain root (domain only).",
+          "type": "boolean"
+        },
+        "parts": {
+          "description": "The non-empty path segments (the domain is `parts[0]`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "context_kind",
+        "domain",
+        "is_content_root",
+        "is_domain_root",
+        "parts"
+      ],
+      "type": "object"
+    },
     "NamespaceCopy": {
       "description": "`namespace.copy` request (Phase 12, ADR-109): deep-copy the subtree under `source` to `target` (content + index + revision; the target gains a fresh revision root; a re-copy overwrites the target).",
       "properties": {
@@ -7872,6 +8121,37 @@
       ],
       "type": "object"
     },
+    "NamespaceRelative": {
+      "description": "`namespace.relative` request (tripstream C2, ADR-089): the path of `uri` under `root_uri` (empty when not nested).",
+      "properties": {
+        "root_uri": {
+          "description": "The root URI (the base of the relative path).",
+          "type": "string"
+        },
+        "uri": {
+          "description": "The URI to make relative to the root.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "root_uri",
+        "uri"
+      ],
+      "type": "object"
+    },
+    "NamespaceRelativeResult": {
+      "description": "`namespace.relative` response (tripstream C2, ADR-089): the slash-joined suffix of `uri` under `root_uri` (empty when not nested).",
+      "properties": {
+        "relative_path": {
+          "description": "The relative path (empty when `uri` is not nested under `root_uri`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "relative_path"
+      ],
+      "type": "object"
+    },
     "NamespaceRemove": {
       "description": "`namespace.remove` request (ADR-080).",
       "properties": {
@@ -7893,6 +8173,49 @@
       },
       "required": [
         "resource"
+      ],
+      "type": "object"
+    },
+    "NamespaceResolve": {
+      "description": "`namespace.resolve` request (tripstream C2, ADR-089): canonicalise a `ukma://` URI and resolve the `~` home alias at the request boundary.",
+      "properties": {
+        "principal": {
+          "description": "The calling principal (the agent id) — required when the URI uses the `~` alias (a `~` without a principal fails closed).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "uri": {
+          "description": "The URI to canonicalise (the `~` home alias is accepted only here; the canonical form never contains it).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "uri"
+      ],
+      "type": "object"
+    },
+    "NamespaceResolveResult": {
+      "description": "`namespace.resolve` response (tripstream C2, ADR-089): the canonical form of a `ukma://` URI. Aliases never appear in the canonical form.",
+      "properties": {
+        "canonical_uri": {
+          "description": "The canonical URI (`ukma://` + closed-domain segments; no `~`).",
+          "type": "string"
+        },
+        "domain": {
+          "description": "The domain segment (the first closed-domain segment).",
+          "type": "string"
+        },
+        "is_container": {
+          "description": "Whether the address is a container (domain or sub-directory root).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "canonical_uri",
+        "domain",
+        "is_container"
       ],
       "type": "object"
     },
@@ -12405,6 +12728,64 @@
       ],
       "type": "object"
     },
+    "SkillDetail": {
+      "description": "The full `SKILL.md` artifact of a registered skill (C5 tripstream, ADR-091). Unlike `SkillView` (the register receipt) and `SkillSummary` (a list row), this carries the **canonical body** — the text a caller reads and follows as a procedure.",
+      "properties": {
+        "body": {
+          "description": "The canonical `SKILL.md` body (artifact-backed when `body_ref` is set, else the inline body).",
+          "type": "string"
+        },
+        "created_at": {
+          "description": "First registration (RFC 3339).",
+          "type": "string"
+        },
+        "description": {
+          "description": "One-line description.",
+          "type": "string"
+        },
+        "digest": {
+          "description": "SHA-256 of the body.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Name.",
+          "type": "string"
+        },
+        "requires": {
+          "description": "Capability tokens.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "updated_at": {
+          "description": "Last content change (RFC 3339).",
+          "type": "string"
+        },
+        "uri": {
+          "description": "`ukma://` address of the artifact.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Version.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "body",
+        "created_at",
+        "description",
+        "digest",
+        "name",
+        "requires",
+        "updated_at",
+        "uri",
+        "version"
+      ],
+      "type": "object"
+    },
     "SkillFind": {
       "additionalProperties": false,
       "description": "`memory.skill_find` request (Phase 12 S11, ADR-110).\n\nA hybrid retrieval over the registered skills' **name + description**: semantic when an embedder is wired, lexical when offline. The chosen arm is reported honestly in the result (`mode: semantic | lexical`) — a caller can never mistake a lexical ranking for a semantic one.",
@@ -12480,6 +12861,20 @@
       "required": [
         "hits",
         "mode"
+      ],
+      "type": "object"
+    },
+    "SkillGet": {
+      "additionalProperties": false,
+      "description": "`memory.skill_get` request (C5 tripstream, ADR-091).\n\nThe describe capability: fetch the full `SKILL.md` text by name. It closes the \"fetch by the `uri`\" gap left by `SkillFindHit`'s progressive disclosure (a find returns the L0 line only).",
+      "properties": {
+        "name": {
+          "description": "The skill name to fetch.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
       ],
       "type": "object"
     },
@@ -14692,6 +15087,10 @@
       "request": "InvalidateDocumentRevision",
       "response": "DocumentChangeReceipt"
     },
+    "document.layers": {
+      "request": "DocumentLayers",
+      "response": "DocumentLayersResult"
+    },
     "document.list_doc_sources": {
       "request": "ListDocSources",
       "response": "Page_for_DocSourceSummary"
@@ -14916,6 +15315,10 @@
       "request": "HistoryImport",
       "response": "HistoryImportReceipt"
     },
+    "memory.layers": {
+      "request": "MemoryLayers",
+      "response": "MemoryLayersResult"
+    },
     "memory.list": {
       "request": "ListMemoryQuery",
       "response": "MemoryListPage"
@@ -15028,6 +15431,10 @@
       "request": "SkillFind",
       "response": "SkillFindResult"
     },
+    "memory.skill_get": {
+      "request": "SkillGet",
+      "response": "SkillDetail"
+    },
     "memory.skill_list": {
       "request": "ListSkills",
       "response": "Page_for_SkillSummary"
@@ -15056,6 +15463,10 @@
       "request": "VerifyFact",
       "response": "MemoryChangeReceipt"
     },
+    "namespace.classify": {
+      "request": "NamespaceClassify",
+      "response": "NamespaceClassifyResult"
+    },
     "namespace.copy": {
       "request": "NamespaceCopy",
       "response": "NamespaceCopyReceipt"
@@ -15072,9 +15483,17 @@
       "request": "NamespaceMove",
       "response": "NamespaceMoveReceipt"
     },
+    "namespace.relative": {
+      "request": "NamespaceRelative",
+      "response": "NamespaceRelativeResult"
+    },
     "namespace.remove": {
       "request": "NamespaceRemove",
       "response": "DeletionReceipt"
+    },
+    "namespace.resolve": {
+      "request": "NamespaceResolve",
+      "response": "NamespaceResolveResult"
     },
     "namespace.set_attrs": {
       "request": "NamespaceSetAttrs",

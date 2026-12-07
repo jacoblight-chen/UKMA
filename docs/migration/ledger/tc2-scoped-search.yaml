@@ -1,0 +1,68 @@
+﻿# TC2-scoped-search tripstream ledger slice (P0.5 scaffold; filled at C3).
+# Format mirrors s2-*.yaml. Status vocabulary (plan section 7):
+# identified -> ported -> parity-passed.
+slice_id: TC2-scoped-search
+work_package: C3
+upstream:
+  repository: https://github.com/volcengine/OpenViking
+  commit: 1ba89eaff71753cd426191c6e81bc3c2e20fd0b2
+  pin_date: 2026-12-05
+  paths:
+  - openviking/core/retrieval_targets.py
+  - openviking_cli/rust_cli.py
+  file_count: 2
+target:
+  repository: ukma
+  crate: code-intelligence
+  files:
+  - crates/code-intelligence/src/retrieval.rs
+license:
+  identified: true
+  notices_preserved: true
+  mode: design_port
+  code_copied: false
+  note: AGPL-3.0 upstream; D6 C-a clean-room design port, zero verbatim code (C6-d gate in P5)
+changes:
+  - "Added crates/code-intelligence/src/retrieval.rs: directory-scoped
+     resolution (resolve_retrieval_targets / default_target_directories /
+     uri_parts) modelling a scope as an ordered, de-duplicated list of
+     directory URIs; plus the retrieval planner (plan_retrieval / QueryPlan /
+     TypedQuery / IntentExpander / SessionInfo / FindResult)."
+  - "Declared `pub mod retrieval;` in crates/code-intelligence/src/lib.rs."
+  - "Registered TC2-scoped-search in the ported set (C2_PORTED_SLICES) and
+     marked the c2-parity-report row `passed` with golden fixture + test."
+behavior:
+  preserved:
+  - "A scope is an ordered list of directory URIs (no depth/budget field on
+     find; budget/tier live in context assembly); first_explicit_directory is
+     the first directory of an explicit scope."
+  - "Empty / '/' / 'viking://' URIs are skipped; order-preserving dedup; every
+     URI validated (scheme must be 'viking://'; no '.'/'..'/'\\' segments)."
+  - "An empty scope resolves to default_target_directories; an explicit scope
+     expands each URI in order (user root -> root targets; peer -> memories +
+     resources only; a deeper non-searchable peer path is rejected)."
+  - "default_target_directories by context type (memory / resource / skill)
+     with and without a peer; root/absent context yields an empty default."
+  - "data_access, when set, replaces the requested scope with effective targets."
+  - "The retrieval planner keeps a priority-1 baseline; a best-effort
+     IntentExpander that yields None/empty falls back to the baseline."
+  - "INVARIANT: the caller scope is authoritative even when the planner
+     ignores its prompt (every planned query's target_directories is reset to
+     the resolved scope); a single context_type is force-overwritten, and a
+     query whose context_type is not in the set is set to None."
+  - "bucket_results splits matches into FindResult { memories, resources,
+     skills } by context type."
+  intentional_breaking: []
+tests:
+  golden: "passing"
+  fixture: crates/code-intelligence/tests/golden/tc2-scoped-search/fixture.txt
+  contract: crates/code-intelligence/tests/c2_coverage.rs
+status:
+  ported: true
+  parity_report: passed
+  baseline_evidence: >-
+    G0-C executed (logs F:\memory\logs\g0c3-*.log; s0-openviking-baseline.md
+    section 6); C3 golden tests executed 2026-12-07
+    (logs F:\memory\logs\b2-c3-gates.log): retrieval 14/14, code-intelligence
+    lib 82/82, c2_coverage 4/4, s2_coverage 4/4, b2_coverage 4/4,
+    b2_languages 7/7, tristream 2/2.

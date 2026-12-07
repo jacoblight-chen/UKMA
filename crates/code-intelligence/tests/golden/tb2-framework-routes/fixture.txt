@@ -1,0 +1,41 @@
+# B3 golden fixtures — five added framework families (TB2-framework-routes).
+# Mirrors the inline constants in tests/routes_golden.rs (canonical form, one
+# block per family). Ported 2026-12-07 (pin 2571b3d11a82e945527ae2138d3f8ffa0cd89267).
+
+## sveltekit — file "src/routes/users/[id]/+page.server.ts", language typescript
+export function load() { return {}; }
+# expected: (sveltekit, *, /users/:id, RouteLiteral, resolved)
+
+## tanstack-router — file "route.ts", language typescript
+import { createFileRoute } from '@tanstack/react-router';
+const options = { component: PostPage };
+export const Route = createFileRoute('/posts/$postId')(options);
+# expected: (tanstack-router, *, /posts/$postId, RouteLiteral, resolved)
+
+## react-router — file "routes.tsx", language typescript
+import { createBrowserRouter } from 'react-router-dom';
+const router = createBrowserRouter([
+  { path: '/users/:id', element: <UserPage /> },
+  { path: buildPath(), element: <OtherPage /> },
+]);
+# expected: (react-router, *, /users/:id, RouteLiteral, resolved)
+#          (react-router, *, buildPath(), RouteInferred, unresolved)
+
+## vue-router — file "router.ts", language typescript, handler symbol "UserPage"
+import { createRouter, createWebHistory } from 'vue-router';
+const routes = [
+  { path: '/users/:id', component: UserPage },
+  { path: '/dashboard', component: () => import('./Dashboard.vue') },
+];
+const router = createRouter({ history: createWebHistory(), routes });
+# expected: (vue-router, *, /users/:id, RouteLiteral, resolved)
+#          (vue-router, *, /dashboard, RouteLiteral, resolved)
+
+## angular — file "app-routing.module.ts", language typescript, handler symbol "UserPage"
+import { Routes, RouterModule } from '@angular/router';
+export const appRoutes: Routes = [
+  { path: 'users/:id', component: UserPage },
+  { path: 'settings', loadChildren: () => import('./settings/settings.module').then(m => m.SettingsModule) },
+];
+# expected: (angular, *, users/:id, RouteLiteral, resolved)
+#          (angular, *, settings, RouteLiteral, resolved)

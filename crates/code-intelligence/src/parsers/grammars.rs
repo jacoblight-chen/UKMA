@@ -5,6 +5,36 @@
 //! no backend dependency, and a grammar pin that changes shape fails in a single,
 //! obvious place instead of somewhere unrelated.
 
+/// The three B1 languages whose grammar is a vendored-C build (nix, vbnet,
+/// cfml) — no crates.io crate carries the exact pinned tables, so build.rs
+/// compiles the kernel's vendored C (MIT, pin 2571b3d1) and these externs
+/// resolve to it. Kept in the library (not a downstream example) so the C
+/// static libs link into the rlib.
+#[cfg(feature = "parser-b2-batch2")]
+mod vendored {
+    pub use tree_sitter_language::LanguageFn;
+
+    extern "C" {
+        pub fn tree_sitter_nix() -> *const ();
+        pub fn tree_sitter_vbnet() -> *const ();
+        pub fn tree_sitter_cfscript() -> *const ();
+        pub fn tree_sitter_cfquery() -> *const ();
+    }
+
+    pub fn nix() -> tree_sitter::Language {
+        unsafe { tree_sitter::Language::new(LanguageFn::from_raw(tree_sitter_nix)) }
+    }
+    pub fn vbnet() -> tree_sitter::Language {
+        unsafe { tree_sitter::Language::new(LanguageFn::from_raw(tree_sitter_vbnet)) }
+    }
+    pub fn cfscript() -> tree_sitter::Language {
+        unsafe { tree_sitter::Language::new(LanguageFn::from_raw(tree_sitter_cfscript)) }
+    }
+    pub fn cfquery() -> tree_sitter::Language {
+        unsafe { tree_sitter::Language::new(LanguageFn::from_raw(tree_sitter_cfquery)) }
+    }
+}
+
 /// Grammar for a language this build compiled in.
 pub fn grammar_for(language: &str) -> Option<tree_sitter::Language> {
     #[allow(unreachable_patterns)]
@@ -88,6 +118,38 @@ pub fn grammar_for(language: &str) -> Option<tree_sitter::Language> {
         "tcl" => Some(tree_sitter_tcl::LANGUAGE.into()),
         #[cfg(feature = "parser-s2-batch4")]
         "zig" => Some(tree_sitter_zig::LANGUAGE.into()),
+        // B1 (Track B): the four languages with a crates.io grammar crate
+        // (pins match the upstream kernel Cargo.toml at 2571b3d1).
+        #[cfg(feature = "parser-b2-batch1")]
+        "javascript" => Some(tree_sitter_javascript::LANGUAGE.into()),
+        #[cfg(feature = "parser-b2-batch1")]
+        "arkts" => Some(tree_sitter_arkts::LANGUAGE.into()),
+        #[cfg(feature = "parser-b2-batch1")]
+        "pascal" => Some(tree_sitter_pascal::LANGUAGE.into()),
+        #[cfg(feature = "parser-b2-batch1")]
+        "luau" => Some(tree_sitter_luau::LANGUAGE.into()),
+        // B1 dialects that ride an already-ported grammar, mirroring the
+        // upstream `detectLanguage` map (`.metal`/`.cu` -> cpp; the terraform
+        // dialect -> hcl). `metal`/`cuda` need the cpp grammar (s2-batch1);
+        // `terraform` needs the hcl grammar (s2-batch2). The upstream
+        // pre-parse blanking passes (MSL attributes, CUDA tokens) are not
+        // ported (deviation, recorded in tb2-metal/tb2-cuda).
+        #[cfg(all(feature = "parser-b2-batch1", feature = "parser-s2-batch1"))]
+        "metal" => Some(tree_sitter_cpp::LANGUAGE.into()),
+        #[cfg(all(feature = "parser-b2-batch1", feature = "parser-s2-batch1"))]
+        "cuda" => Some(tree_sitter_cpp::LANGUAGE.into()),
+        #[cfg(all(feature = "parser-b2-batch1", feature = "parser-s2-batch2"))]
+        "terraform" => Some(tree_sitter_hcl::LANGUAGE.into()),
+        // B1 (Track B) batch 2: the three languages whose grammar is a
+        // vendored-C build (no crates.io crate carries the exact pinned
+        // tables). `cfml` maps to the primary cfscript grammar; the cfquery
+        // sub-grammar is also compiled (recorded in tb2-cfml.yaml).
+        #[cfg(feature = "parser-b2-batch2")]
+        "nix" => Some(vendored::nix()),
+        #[cfg(feature = "parser-b2-batch2")]
+        "vbnet" => Some(vendored::vbnet()),
+        #[cfg(feature = "parser-b2-batch2")]
+        "cfml" => Some(vendored::cfscript()),
         _ => None,
     }
 }

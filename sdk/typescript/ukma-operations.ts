@@ -153,6 +153,7 @@ export type OperationId =
   | 'memory.compile_context' |
   | 'memory.skill_register' |
   | 'memory.skill_list' |
+  | 'memory.skill_get' |
   | 'memory.skill_find' |
   | 'memory.skill_validate' |
   | 'memory.skill_audit' |
@@ -194,7 +195,9 @@ export type OperationId =
   | 'document.watch' |
   | 'document.unwatch' |
   | 'document.watch_list' |
+  | 'document.layers' |
   | 'memory.import_history' |
+  | 'memory.layers' |
   | 'namespace.write' |
   | 'namespace.move' |
   | 'namespace.remove' |
@@ -202,6 +205,9 @@ export type OperationId =
   | 'namespace.mkdir' |
   | 'namespace.set_attrs' |
   | 'namespace.get_attrs' |
+  | 'namespace.resolve' |
+  | 'namespace.classify' |
+  | 'namespace.relative' |
   | 'live.register' |
   | 'live.unregister' |
   | 'live.list' |
@@ -394,6 +400,7 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'memory.compile_context', uri: 'ukma.memory.compile_context.v1', mcp: 'ukma_memory_compile_context_v1', scopes: ['memory:read'], idempotency: 'not_required' },
   { id: 'memory.skill_register', uri: 'ukma.memory.skill_register.v1', mcp: 'ukma_memory_skill_register_v1', scopes: ['memory:procedure_write'], idempotency: 'required' },
   { id: 'memory.skill_list', uri: 'ukma.memory.skill_list.v1', mcp: 'ukma_memory_skill_list_v1', scopes: ['memory:read'], idempotency: 'not_required' },
+  { id: 'memory.skill_get', uri: 'ukma.memory.skill_get.v1', mcp: 'ukma_memory_skill_get_v1', scopes: ['memory:read'], idempotency: 'not_required' },
   { id: 'memory.skill_find', uri: 'ukma.memory.skill_find.v1', mcp: 'ukma_memory_skill_find_v1', scopes: ['memory:read'], idempotency: 'not_required' },
   { id: 'memory.skill_validate', uri: 'ukma.memory.skill_validate.v1', mcp: 'ukma_memory_skill_validate_v1', scopes: ['memory:read'], idempotency: 'not_required' },
   { id: 'memory.skill_audit', uri: 'ukma.memory.skill_audit.v1', mcp: 'ukma_memory_skill_audit_v1', scopes: ['memory:read'], idempotency: 'not_required' },
@@ -435,7 +442,9 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'document.watch', uri: 'ukma.document.watch.v1', mcp: 'ukma_document_watch_v1', scopes: ['document:index'], idempotency: 'required' },
   { id: 'document.unwatch', uri: 'ukma.document.unwatch.v1', mcp: 'ukma_document_unwatch_v1', scopes: ['document:index'], idempotency: 'required' },
   { id: 'document.watch_list', uri: 'ukma.document.watch_list.v1', mcp: 'ukma_document_watch_list_v1', scopes: ['document:read'], idempotency: 'not_required' },
+  { id: 'document.layers', uri: 'ukma.document.layers.v1', mcp: 'ukma_document_layers_v1', scopes: ['document:read'], idempotency: 'not_required' },
   { id: 'memory.import_history', uri: 'ukma.memory.import_history.v1', mcp: 'ukma_memory_import_history_v1', scopes: ['memory:write'], idempotency: 'required' },
+  { id: 'memory.layers', uri: 'ukma.memory.layers.v1', mcp: 'ukma_memory_layers_v1', scopes: ['memory:read'], idempotency: 'not_required' },
   { id: 'namespace.write', uri: 'ukma.namespace.write.v1', mcp: 'ukma_namespace_write_v1', scopes: ['namespace:write'], idempotency: 'required' },
   { id: 'namespace.move', uri: 'ukma.namespace.move.v1', mcp: 'ukma_namespace_move_v1', scopes: ['namespace:write'], idempotency: 'required' },
   { id: 'namespace.remove', uri: 'ukma.namespace.remove.v1', mcp: 'ukma_namespace_remove_v1', scopes: ['namespace:write'], idempotency: 'required' },
@@ -443,6 +452,9 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'namespace.mkdir', uri: 'ukma.namespace.mkdir.v1', mcp: 'ukma_namespace_mkdir_v1', scopes: ['namespace:write'], idempotency: 'required' },
   { id: 'namespace.set_attrs', uri: 'ukma.namespace.set_attrs.v1', mcp: 'ukma_namespace_set_attrs_v1', scopes: ['namespace:write'], idempotency: 'required' },
   { id: 'namespace.get_attrs', uri: 'ukma.namespace.get_attrs.v1', mcp: 'ukma_namespace_get_attrs_v1', scopes: ['memory:read'], idempotency: 'not_required' },
+  { id: 'namespace.resolve', uri: 'ukma.namespace.resolve.v1', mcp: 'ukma_namespace_resolve_v1', scopes: ['namespace:read'], idempotency: 'not_required' },
+  { id: 'namespace.classify', uri: 'ukma.namespace.classify.v1', mcp: 'ukma_namespace_classify_v1', scopes: ['namespace:read'], idempotency: 'not_required' },
+  { id: 'namespace.relative', uri: 'ukma.namespace.relative.v1', mcp: 'ukma_namespace_relative_v1', scopes: ['namespace:read'], idempotency: 'not_required' },
   { id: 'live.register', uri: 'ukma.live.register.v1', mcp: 'ukma_live_register_v1', scopes: ['live:invoke'], idempotency: 'required' },
   { id: 'live.unregister', uri: 'ukma.live.unregister.v1', mcp: 'ukma_live_unregister_v1', scopes: ['live:invoke'], idempotency: 'required' },
   { id: 'live.list', uri: 'ukma.live.list.v1', mcp: 'ukma_live_list_v1', scopes: ['live:read'], idempotency: 'not_required' },

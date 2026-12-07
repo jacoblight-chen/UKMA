@@ -1,7 +1,7 @@
 //! Phase 10 S10-S01 golden fixtures: framework-aware route extraction
 //! (ADR-079, INV-11) and `code.list_routes` (CAPI-34).
 //!
-//! Every one of the 17 framework families gets a canonical positive fixture
+//! Every one of the 22 framework families gets a canonical positive fixture
 //! plus a computed-destination negative (a computed path is left
 //! `route_inferred` + unresolved, never guessed). A navigation fixture covers
 //! `router.push` / template-literal destinations. The CAPI-34 block adds the
@@ -164,6 +164,41 @@ function Go() {
   router.push('/users');
   router.push(`/users/${id}`);
 }
+";
+
+const SVELTEKIT: &str = "\
+export function load() { return {}; }
+";
+
+const TANSTACK: &str = "\
+import { createFileRoute } from '@tanstack/react-router';
+const options = { component: PostPage };
+export const Route = createFileRoute('/posts/$postId')(options);
+";
+
+const REACT_ROUTER: &str = "\
+import { createBrowserRouter } from 'react-router-dom';
+const router = createBrowserRouter([
+  { path: '/users/:id', element: <UserPage /> },
+  { path: buildPath(), element: <OtherPage /> },
+]);
+";
+
+const VUE_ROUTER: &str = "\
+import { createRouter, createWebHistory } from 'vue-router';
+const routes = [
+  { path: '/users/:id', component: UserPage },
+  { path: '/dashboard', component: () => import('./Dashboard.vue') },
+];
+const router = createRouter({ history: createWebHistory(), routes });
+";
+
+const ANGULAR: &str = "\
+import { Routes, RouterModule } from '@angular/router';
+export const appRoutes: Routes = [
+  { path: 'users/:id', component: UserPage },
+  { path: 'settings', loadChildren: () => import('./settings/settings.module').then(m => m.SettingsModule) },
+];
 ";
 
 // ---------------------------------------------------------------------------
@@ -354,7 +389,8 @@ fn check(items: &[RouteBinding], expected: &[(&str, &str, &str, RouteLevel, bool
 }
 
 // ---------------------------------------------------------------------------
-// Per-framework golden fixtures (17 families).
+// Per-framework golden fixtures (22 families; 5 added by the B3 slice —
+// SvelteKit, TanStack Router, React Router, Vue Router, Angular).
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -658,6 +694,141 @@ fn golden_astro() {
     check(
         &items,
         &[("astro", "*", "/users/:id", RouteLevel::RouteLiteral, true)],
+    );
+}
+
+#[test]
+fn golden_sveltekit() {
+    // The `+page.server.ts` companion is the language-resolvable form of a
+    // SvelteKit file route (`.svelte` files route through the same
+    // `src/routes/` root once the svelte language is ported in B1).
+    let items = routes_for(
+        &["typescript"],
+        &[],
+        &[(
+            "src/routes/users/[id]/+page.server.ts",
+            SVELTEKIT,
+        )],
+    );
+    check(
+        &items,
+        &[
+            (
+                "sveltekit",
+                "*",
+                "/users/:id",
+                RouteLevel::RouteLiteral,
+                true,
+            )
+        ],
+    );
+}
+
+#[test]
+fn golden_tanstack() {
+    let items = routes_for(&["typescript"], &[], &[("route.ts", TANSTACK)]);
+    check(
+        &items,
+        &[
+            (
+                "tanstack-router",
+                "*",
+                "/posts/$postId",
+                RouteLevel::RouteLiteral,
+                true,
+            )
+        ],
+    );
+}
+
+#[test]
+fn golden_react_router() {
+    let items = routes_for(
+        &["typescript"],
+        &[],
+        &[("routes.tsx", REACT_ROUTER)],
+    );
+    check(
+        &items,
+        &[
+            // `element: <UserPage />` is JSX, not an identifier: the literal
+            // route is detected, the handler stays unread (never guessed).
+            (
+                "react-router",
+                "*",
+                "/users/:id",
+                RouteLevel::RouteLiteral,
+                true,
+            ),
+            // A computed `path` is left route_inferred + unresolved.
+            (
+                "react-router",
+                "*",
+                "buildPath()",
+                RouteLevel::RouteInferred,
+                false,
+            ),
+        ],
+    );
+}
+
+#[test]
+fn golden_vue_router() {
+    let items = routes_for(
+        &["typescript"],
+        &["UserPage"],
+        &[("router.ts", VUE_ROUTER)],
+    );
+    check(
+        &items,
+        &[
+            (
+                "vue-router",
+                "*",
+                "/users/:id",
+                RouteLevel::RouteLiteral,
+                true,
+            ),
+            // The lazy `() => import(...)` component is not an identifier:
+            // the literal route is detected, the handler stays unread.
+            (
+                "vue-router",
+                "*",
+                "/dashboard",
+                RouteLevel::RouteLiteral,
+                true,
+            ),
+        ],
+    );
+}
+
+#[test]
+fn golden_angular() {
+    let items = routes_for(
+        &["typescript"],
+        &["UserPage"],
+        &[("app-routing.module.ts", ANGULAR)],
+    );
+    check(
+        &items,
+        &[
+            (
+                "angular",
+                "*",
+                "users/:id",
+                RouteLevel::RouteLiteral,
+                true,
+            ),
+            // `loadChildren: () => import(...)` is not a handler key: the
+            // literal route is detected, the handler stays unread.
+            (
+                "angular",
+                "*",
+                "settings",
+                RouteLevel::RouteLiteral,
+                true,
+            ),
+        ],
     );
 }
 

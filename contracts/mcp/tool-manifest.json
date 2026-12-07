@@ -1,5 +1,5 @@
 {
-  "spec_version": "1.6.0",
+  "spec_version": "1.6.3",
   "api_major": 1,
   "generated_from": "contracts/api/operation-registry.yaml",
   "source": "docs/UKMA_v1.2.3_Full_Spec.md §36.4 (MCP operation mapping)",
@@ -4034,6 +4034,33 @@
       ]
     },
     {
+      "name": "ukma_memory_skill_get_v1",
+      "description": "memory.skill_get (api v1)",
+      "operation_id": "memory.skill_get",
+      "operation_uri": "ukma.memory.skill_get.v1",
+      "input_schema": "contracts/mcp/tools/ukma_memory_skill_get_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/memory.skill_get.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/memory.skill_get.response.schema.json",
+      "required_scopes": [
+        "memory:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT",
+        "NOT_FOUND"
+      ]
+    },
+    {
       "name": "ukma_memory_skill_find_v1",
       "description": "memory.skill_find (api v1)",
       "operation_id": "memory.skill_find",
@@ -5127,6 +5154,32 @@
       ]
     },
     {
+      "name": "ukma_document_layers_v1",
+      "description": "document.layers (api v1)",
+      "operation_id": "document.layers",
+      "operation_uri": "ukma.document.layers.v1",
+      "input_schema": "contracts/mcp/tools/ukma_document_layers_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/document.layers.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/document.layers.response.schema.json",
+      "required_scopes": [
+        "document:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND"
+      ]
+    },
+    {
       "name": "ukma_memory_import_history_v1",
       "description": "memory.import_history (api v1)",
       "operation_id": "memory.import_history",
@@ -5151,6 +5204,33 @@
         "INTERNAL",
         "IDEMPOTENCY_CONFLICT",
         "RESOURCE_LIMIT"
+      ]
+    },
+    {
+      "name": "ukma_memory_layers_v1",
+      "description": "memory.layers (api v1)",
+      "operation_id": "memory.layers",
+      "operation_uri": "ukma.memory.layers.v1",
+      "input_schema": "contracts/mcp/tools/ukma_memory_layers_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/memory.layers.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/memory.layers.response.schema.json",
+      "required_scopes": [
+        "memory:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "NOT_FOUND",
+        "CROSS_SCOPE_DENIED",
+        "INTERNAL"
       ]
     },
     {
@@ -5362,6 +5442,84 @@
         "FORBIDDEN",
         "INTERNAL",
         "NOT_FOUND"
+      ]
+    },
+    {
+      "name": "ukma_namespace_resolve_v1",
+      "description": "namespace.resolve (api v1)",
+      "operation_id": "namespace.resolve",
+      "operation_uri": "ukma.namespace.resolve.v1",
+      "input_schema": "contracts/mcp/tools/ukma_namespace_resolve_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/namespace.resolve.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/namespace.resolve.response.schema.json",
+      "required_scopes": [
+        "namespace:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "INVALID_ARGUMENT",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL"
+      ]
+    },
+    {
+      "name": "ukma_namespace_classify_v1",
+      "description": "namespace.classify (api v1)",
+      "operation_id": "namespace.classify",
+      "operation_uri": "ukma.namespace.classify.v1",
+      "input_schema": "contracts/mcp/tools/ukma_namespace_classify_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/namespace.classify.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/namespace.classify.response.schema.json",
+      "required_scopes": [
+        "namespace:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "INVALID_ARGUMENT",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL"
+      ]
+    },
+    {
+      "name": "ukma_namespace_relative_v1",
+      "description": "namespace.relative (api v1)",
+      "operation_id": "namespace.relative",
+      "operation_uri": "ukma.namespace.relative.v1",
+      "input_schema": "contracts/mcp/tools/ukma_namespace_relative_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/namespace.relative.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/namespace.relative.response.schema.json",
+      "required_scopes": [
+        "namespace:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "INVALID_ARGUMENT",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL"
       ]
     },
     {

@@ -283,6 +283,26 @@ impl DetailLevel {
     }
 }
 
+/// Context level (L0/L1/L2) for the layered context contract (tripstream
+/// C1, ADR-090; a clean-room design port of the upstream
+/// `ContextLevel` ABSTRACT=0 / OVERVIEW=1 / DETAIL=2, UKMA names per D4).
+///
+/// **Wire-identity invariant:** this type is defined identically in
+/// both `memory-domain` and `document-intelligence`; the wire
+/// generator's definition-dedup check fails the build when the two
+/// diverge.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContextLevel {
+    /// L0: a single line (an abstract, at most 200 chars).
+    Abstract,
+    /// L1: a bounded overview paragraph (at most 1000 chars).
+    Overview,
+    /// L2: the full content (detail).
+    Detail,
+}
+
 /// State of a reconsolidation window (§23.4, §34.1).
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

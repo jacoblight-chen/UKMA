@@ -153,6 +153,9 @@ macro_rules! wire_table {
         ("document.batch_set_tags", "response", di::domain::BatchSetDocTagsResult),
         ("document.set_attrs", "request", di::domain::SetDocAttrs),
         ("document.set_attrs", "response", di::domain::SetDocAttrsResult),
+        // ADR-090 (tripstream C1): layered context (L0/L1/L2).
+        ("document.layers", "request", di::domain::DocumentLayers),
+        ("document.layers", "response", di::domain::DocumentLayersResult),
         ("memory.begin_reconsolidation", "request", mem::domain::BeginReconsolidation),
         ("memory.begin_reconsolidation", "response", mem::domain::ReconsolidationWindow),
         ("memory.close_agent_scope", "request", mem::domain::CloseAgentScope),
@@ -239,6 +242,9 @@ macro_rules! wire_table {
     ("memory.skill_list", "response", mem::domain::Page<mem::domain::SkillSummary>),
     ("memory.skill_register", "request", mem::domain::RegisterSkill),
     ("memory.skill_register", "response", mem::domain::SkillView),
+    // C5 (tripstream P3, ADR-091): skill describe (fetch the full SKILL.md).
+    ("memory.skill_get", "request", mem::domain::SkillGet),
+    ("memory.skill_get", "response", mem::domain::SkillDetail),
     // Phase 12 S11 (ADR-110): skill find / validate / audit.
     ("memory.skill_find", "request", mem::domain::SkillFind),
     ("memory.skill_find", "response", mem::domain::SkillFindResult),
@@ -253,6 +259,9 @@ macro_rules! wire_table {
     ("memory.compile_context", "response", mem::domain::CompiledContextView),
     ("memory.stats", "request", mem::domain::GetMemoryStats),
         ("memory.stats", "response", mem::domain::MemoryStats),
+    // ADR-090 (tripstream C1): layered context (L0/L1/L2).
+    ("memory.layers", "request", mem::domain::MemoryLayers),
+    ("memory.layers", "response", mem::domain::MemoryLayersResult),
     // ADR-080 / ADR-081 / ADR-097 (S12): namespaces, live context, peers.
     ("namespace.write", "request", mem::domain::NamespaceWrite),
     ("namespace.write", "response", mem::domain::NamespaceWriteReceipt),
@@ -269,6 +278,13 @@ macro_rules! wire_table {
     ("namespace.set_attrs", "response", mem::domain::NamespaceSetAttrsResult),
     ("namespace.get_attrs", "request", mem::domain::NamespaceGetAttrs),
     ("namespace.get_attrs", "response", mem::domain::NamespaceGetAttrsResult),
+    // tripstream C2 (ADR-089): read-only virtual-FS semantics.
+    ("namespace.resolve", "request", mem::domain::NamespaceResolve),
+    ("namespace.resolve", "response", mem::domain::NamespaceResolveResult),
+    ("namespace.classify", "request", mem::domain::NamespaceClassify),
+    ("namespace.classify", "response", mem::domain::NamespaceClassifyResult),
+    ("namespace.relative", "request", mem::domain::NamespaceRelative),
+    ("namespace.relative", "response", mem::domain::NamespaceRelativeResult),
     ("live.register", "request", mem::domain::LiveRegister),
     ("live.register", "response", mem::domain::LiveNodeView),
     ("live.unregister", "request", mem::domain::LiveUnregister),

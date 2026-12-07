@@ -1,0 +1,20 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "name": "x",
+    "version": 1,
+    "description": "x",
+    "body": "x",
+    "uri": "ukma://x/x/skills/x/SKILL.md",
+    "digest": "x",
+    "requires": [],
+    "created_at": "1970-01-01T00:00:00Z",
+    "updated_at": "1970-01-01T00:00:00Z"
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

@@ -16,6 +16,10 @@ use std::time::{Duration, Instant};
 
 use crate::{CodeEdge, CodeEdgeKind, EdgeResolution, Symbol};
 
+/// B2 (P2): refined Track B bridge-edge synthesizers (Tauri command/event,
+/// Expo Router return). See `tb2` module docs for the design invariants.
+pub mod tb2;
+
 /// The honesty level of a synthesized edge (ADR-079).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -103,6 +107,34 @@ impl SynthesisContext<'_> {
             .find(|symbol| symbol.name == name)
             .map(|symbol| symbol.id.clone())
     }
+
+    /// All symbols whose simple name equals `name` (deterministic order by id).
+    /// Track B (B2) needs the *set* of matches: a bridge edge is emitted only
+    /// when the match is unique — a name shared by several symbols is a tie,
+    /// and a tie links nothing (an edge onto the wrong symbol is worse than
+    /// none).
+    pub fn find_symbols(&self, name: &str) -> Vec<String> {
+        let mut ids: Vec<String> = self
+            .symbols
+            .values()
+            .filter(|symbol| symbol.name == name)
+            .map(|symbol| symbol.id.clone())
+            .collect();
+        ids.sort();
+        ids
+    }
+
+    /// All symbols named `name` whose language is `language` (by id).
+    pub fn find_symbols_of_language(&self, name: &str, language: &str) -> Vec<String> {
+        let mut ids: Vec<String> = self
+            .symbols
+            .values()
+            .filter(|symbol| symbol.name == name && symbol.language == language)
+            .map(|symbol| symbol.id.clone())
+            .collect();
+        ids.sort();
+        ids
+    }
 }
 
 /// The result of running the synthesizer set within a time budget.
@@ -117,13 +149,22 @@ pub struct SynthesisResult {
     pub deferred: usize,
 }
 
-/// The default synthesizer set (all six, in deterministic order).
+/// The default synthesizer set (deterministic order).
+///
+/// B2 (P2): the refined Track B [`tb2::TauriSynthesizer`] supersedes the
+/// simpler Track A [`ExpoTauriSynthesizer`] for the shared `invoke` /
+/// `commands.` surface (it adds registration gating, camelCase -> snake_case
+/// keys, and the tie/fan-out invariants), and [`tb2::ExpoRouterReturnSynthesizer`]
+/// adds the Expo Router `navigates` hop. The Track A [`ExpoTauriSynthesizer`]
+/// remains exported for backward compatibility but is no longer in the default
+/// set (to avoid near-duplicate `invoke` edges).
 pub fn default_synthesizers() -> Vec<Box<dyn LanguageSynthesizer>> {
     vec![
         Box::new(CallbackSynthesizer),
         Box::new(EventEmitterSynthesizer),
         Box::new(IosRnBridgeSynthesizer),
-        Box::new(ExpoTauriSynthesizer),
+        Box::new(tb2::TauriSynthesizer),
+        Box::new(tb2::ExpoRouterReturnSynthesizer),
         Box::new(ReactReRenderSynthesizer),
         Box::new(InterfaceImplSynthesizer),
     ]

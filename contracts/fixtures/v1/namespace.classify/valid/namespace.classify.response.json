@@ -1,0 +1,20 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current",
+  "data": {
+    "parts": [
+      "memory",
+      "blocks"
+    ],
+    "domain": "memory",
+    "content_index": 1,
+    "context_kind": "memory",
+    "is_domain_root": false,
+    "is_content_root": true
+  }
+}

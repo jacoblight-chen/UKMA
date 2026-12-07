@@ -1,0 +1,51 @@
+# C2 (Track C) parity report — tripstream program.
+# Three-way agreement (enforced by crates/code-intelligence/tests/c2_coverage.rs):
+# registry Ported(C) <-> docs/migration/ledger/tc2-*.yaml <-> this file.
+# D6 (C-a): every slice is a clean-room design port; a row may only become
+# `passed` when its ledger slice records status.ported: true with a passing
+# golden test AND the P5 code-copy detection gate (C6-d) is clean.
+# P0.5 scaffold: nothing ported yet; every row is `not_run` and the gate
+# must be green on these empty sets.
+program: tripstream
+track: C
+upstream:
+  repository: https://github.com/volcengine/OpenViking
+  commit: 1ba89eaff71753cd426191c6e81bc3c2e20fd0b2
+  pin_date: 2026-12-05
+slices:
+- slice_id: TC2-layered-context
+  package: C1
+  ledger_slice: TC2-layered-context
+  parity: passed
+  golden_fixture: crates/memory-domain/tests/golden/tc2-layered-context/fixture.md
+  golden_test: crates/memory-domain/tests/layers_contract.rs
+- slice_id: TC2-virtual-fs
+  package: C2
+  ledger_slice: TC2-virtual-fs
+  parity: passed
+  golden_fixture: crates/memory-domain/tests/golden/tc2-virtual-fs/fixture.txt
+  golden_test: crates/memory-domain/src/service/namespaces.rs
+- slice_id: TC2-scoped-search
+  package: C3
+  ledger_slice: TC2-scoped-search
+  parity: passed
+  golden_fixture: crates/code-intelligence/tests/golden/tc2-scoped-search/fixture.txt
+  golden_test: crates/code-intelligence/src/retrieval.rs
+- slice_id: TC2-compilation
+  package: C4
+  ledger_slice: TC2-compilation
+  parity: passed
+  golden_fixture: crates/code-intelligence/tests/golden/tc2-compilation/fixture.txt
+  golden_test: crates/code-intelligence/src/compile.rs
+- slice_id: TC2-skills
+  package: C5
+  ledger_slice: TC2-skills
+  parity: not_run
+  golden_fixture: null
+  golden_test: null
+- slice_id: TC2-federation
+  package: C6
+  ledger_slice: TC2-federation
+  parity: not_run
+  golden_fixture: null
+  golden_test: null

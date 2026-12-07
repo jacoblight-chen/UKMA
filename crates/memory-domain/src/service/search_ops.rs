@@ -1260,6 +1260,41 @@ impl MemoryService {
         self.view(item, request.detail, request.max_tokens, false)
     }
 
+    /// `memory.layers` (tripstream C1, ADR-090): the L0/L1/L2 layers of one
+    /// record. L0/L1 are the deterministic sidecar derivation (ADR-067:
+    /// extractive, never model-generated, byte-identically recomputable);
+    /// L2 is the record body. A `None` level returns all three; a
+    /// `Some(level)` returns only that layer. Read-only, `memory:read`-gated.
+    pub fn memory_layers(
+        &self,
+        ctx: &RequestContext,
+        request: &MemoryLayers,
+    ) -> Result<MemoryLayersResult> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        let state = self.lock();
+        let item = self.item(&state, &request.memory.id)?;
+        self.require_item_scope(ctx, item)?;
+        let head = item.revisions.head();
+        // L0/L1 are derived, not looked up (ADR-067): the sidecar is
+        // deterministic, so a read never depends on a prior refresh.
+        let (abstract_line, overview, freshness) =
+            crate::summary::summarise(&head.summary, &head.key_facts, &head.content);
+        let level = request.level;
+        let includes_l0 = level.is_none_or(|level| level == ContextLevel::Abstract);
+        let includes_l2 = level.is_none_or(|level| level == ContextLevel::Detail);
+        let includes_l1 = level.is_none_or(|level| level == ContextLevel::Overview);
+        Ok(MemoryLayersResult {
+            memory_id: request.memory.id.clone(),
+            level,
+            abstract_line: includes_l0.then_some(abstract_line),
+            overview: includes_l1.then_some(overview),
+            content: includes_l2.then_some(head.content.clone()),
+            redacted: false,
+            // The freshness block describes the L0/L1 sidecar only.
+            freshness: (includes_l0 || includes_l1).then_some(freshness),
+        })
+    }
+
     // -- MAPI-09 -------------------------------------------------------------
 
     /// `memory.update_revision` — append an immutable revision.

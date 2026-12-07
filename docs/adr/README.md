@@ -64,6 +64,8 @@
 | [ADR-075](./ADR-075.md) | Registry expansion governance and v1.3.0 | ACCEPTED | SS3 / SS6 / SS10 / SS27 / SS31 / SS34 |
 | [ADR-076](./ADR-076.md) | Web Studio and VS Code review surface | ACCEPTED | SS3 / SS6 / SS10 / SS27 / SS31 / SS34 |
 | [ADR-077](./ADR-077.md) | Deterministic context compilation and retrieval-only memory evaluation | ACCEPTED | SS3 / SS6 / SS10 / SS27 / SS31 / SS34 |
+| [ADR-091](./ADR-091.md) | Skills registry home (D7 = existing `memory.skill_*` surface) + `memory.skill_get`, C5 tripstream | ACCEPTED | tripstream P3 / C5 (D6 C-a) |
+| [ADR-092](./ADR-092.md) | Federation mode (C6: C-a default, C-b separate-process bridge optional, C-c prohibited) + A-r3 model selection (static default, ONNX optional) | ACCEPTED | tripstream P4 / C6 / A-r3 (D6 C-a) |
 
 ## 編號衝突與對照（摘要）
 

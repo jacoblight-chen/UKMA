@@ -1,0 +1,39 @@
+# B2 (P2) bridging-edges golden fixture.
+#
+# Mirrors the upstream Track B bridge-edge test scenarios
+# (tauri-synthesizer / expo-router-synthesizer) at the behaviour level.
+# Each scenario is a (symbols, files) pair exercised by
+# crates/code-intelligence/src/synthesis/tb2.rs (mod tests).
+#
+# Invariants under test (verbatim behaviour preserved):
+#   1. A tie links nothing (a name shared by >1 candidate => no edge).
+#   2. Fan-out caps: MAX_VARIANTS=6 command variants; EVENT_FANOUT_CAP=16.
+#   3. A string is the evidence (computed keys are never guessed).
+#   4. The intermediate dispatcher is metadata, never a minted node.
+#
+# --- scenario 1: tauri-command (invoke literal -> registered handler) ---
+# rust:   #[tauri::command] fn save_file() {}  + generate_handler![save_file]
+# frontend: invoke('save_file')
+# expect: a resolved `calls` edge, client->server, to the rust handler.
+#
+# --- scenario 2: tauri-command camelCase key ---
+# rust:   generate_handler![save_file]
+# frontend: commands.saveFile()
+# expect: saveFile -> save_file (snake) bridges to the handler.
+#
+# --- scenario 3: unregistered key yields nothing ---
+# frontend: invoke('save_file') with no registration
+# expect: no edge (never guessed).
+#
+# --- scenario 4: tie links nothing ---
+# rust:   two distinct `save_file` symbols
+# frontend: invoke('save_file')
+# expect: no resolved edge.
+#
+# --- scenario 5: tauri-event emit -> listen pairing ---
+# frontend: window.emit('saved'); window.listen('saved')
+# expect: an emit->listen `calls` edge (event_synthesized).
+#
+# --- scenario 6: expo-router nav with a call argument ---
+# frontend: router.push(load())
+# expect: a `references` edge (navigates hop) to the `load` helper.

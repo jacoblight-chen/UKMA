@@ -359,6 +359,7 @@ impl CodeIntelligenceService {
             incoming: BTreeMap::new(),
             outgoing: BTreeMap::new(),
             sources,
+            sorted_symbol_ids: Vec::new(),
         };
         index.rebuild_adjacency();
         Ok((index, diagnostics))
@@ -433,6 +434,7 @@ impl CodeIntelligenceService {
             incoming: BTreeMap::new(),
             outgoing: BTreeMap::new(),
             sources,
+            sorted_symbol_ids: Vec::new(),
         };
         index.rebuild_adjacency();
         Ok(Some(index))
@@ -467,7 +469,7 @@ impl CodeIntelligenceService {
         let synthesis = crate::synthesis::run(
             &crate::synthesis::default_synthesizers(),
             &context,
-            std::time::Duration::from_millis(SYNTHESIS_BUDGET_MS),
+            std::time::Duration::from_millis(self.synthesis_budget_ms),
         );
         let payload = PersistedCodeRevision {
             schema: PERSISTED_REVISION_SCHEMA,

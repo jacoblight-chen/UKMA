@@ -1,19 +1,19 @@
-spec_version: 1.6.0
+spec_version: 1.6.3
 api_major: 1
 status: SCHEMA_CLOSED
 source_file: docs/UKMA_v1.2.3_Full_Spec.md
 counts:
   code: 35
-  document: 25
-  memory: 50
-  namespace: 7
+  document: 26
+  memory: 52
+  namespace: 10
   live: 10
   peers: 4
   gateway: 18
   traceability: 13
   system: 40
   pro: 29
-  total: 231
+  total: 237
 field_contract: §41.1 — every operation MUST carry all 15 fields
 operations:
 - operation_id: code.analyze_repository
@@ -4793,6 +4793,39 @@ operations:
   mcp_tool: ukma_memory_skill_list_v1
   server_method: POST /api/v1/memory/skill_list
   declaration_section: '34.2'
+# C5 (tripstream P3, ADR-091): skill describe (fetch the full SKILL.md text by
+# name). Read-only, additive; closes the "fetch by uri" gap left by
+# SkillFindHit's progressive disclosure. No new scope (memory:read).
+- operation_id: memory.skill_get
+  api_major: 1
+  domain: memory
+  request_schema: https://schemas.ukma.dev/v1/memory.skill_get.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/memory.skill_get.response.schema.json
+  required_scopes:
+  - memory:read
+  preconditions:
+  - authorized_scope
+  state_machine: read_only
+  consistency_modes: *id001
+  idempotency: not_required
+  concurrency: immutable_snapshot
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - INVALID_ARGUMENT
+  - NOT_FOUND
+  events: []
+  storage_ports:
+  - MetadataStore
+  - ArtifactStore
+  tests:
+  - MAPI-45
+  operation_uri: ukma.memory.skill_get.v1
+  mcp_tool: ukma_memory_skill_get_v1
+  server_method: POST /api/v1/memory/skill_get
+  declaration_section: '34.2'
 # Phase 12 S11 (ADR-110): skill find / validate / audit.
 - operation_id: memory.skill_find
   api_major: 1
@@ -6005,6 +6038,36 @@ operations:
   mcp_tool: ukma_document_watch_list_v1
   server_method: POST /api/v1/document/watch_list
   declaration_section: '33.2'
+- operation_id: document.layers
+  api_major: 1
+  domain: document
+  request_schema: https://schemas.ukma.dev/v1/document.layers.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/document.layers.response.schema.json
+  required_scopes:
+  - document:read
+  preconditions:
+  - authorized_scope
+  state_machine: read_only
+  consistency_modes: *id001
+  idempotency: not_required
+  concurrency: immutable_snapshot
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - NOT_FOUND
+  events: []
+  storage_ports:
+  - ArtifactStore
+  - MetadataStore
+  - GraphStore
+  tests:
+  - DAPI-19
+  operation_uri: ukma.document.layers.v1
+  mcp_tool: ukma_document_layers_v1
+  server_method: POST /api/v1/document/layers
+  declaration_section: '33.2'
 - operation_id: memory.import_history
   api_major: 1
   domain: memory
@@ -6035,6 +6098,37 @@ operations:
   operation_uri: ukma.memory.import_history.v1
   mcp_tool: ukma_memory_import_history_v1
   server_method: POST /api/v1/memory/import_history
+  declaration_section: '34.2'
+- operation_id: memory.layers
+  api_major: 1
+  domain: memory
+  request_schema: https://schemas.ukma.dev/v1/memory.layers.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/memory.layers.response.schema.json
+  required_scopes:
+  - memory:read
+  preconditions:
+  - authorized_scope
+  state_machine: read_only
+  consistency_modes: *id001
+  idempotency: not_required
+  concurrency: immutable_snapshot
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - NOT_FOUND
+  - CROSS_SCOPE_DENIED
+  - INTERNAL
+  events: []
+  storage_ports:
+  - MetadataStore
+  - ArtifactStore
+  - GraphStore
+  tests:
+  - MAPI-50
+  operation_uri: ukma.memory.layers.v1
+  mcp_tool: ukma_memory_layers_v1
+  server_method: POST /api/v1/memory/layers
   declaration_section: '34.2'
 - operation_id: namespace.write
   api_major: 1
@@ -6288,6 +6382,87 @@ operations:
   operation_uri: ukma.namespace.get_attrs.v1
   mcp_tool: ukma_namespace_get_attrs_v1
   server_method: POST /api/v1/namespace/get_attrs
+  declaration_section: '34.2'
+- operation_id: namespace.resolve
+  api_major: 1
+  domain: namespace
+  request_schema: https://schemas.ukma.dev/v1/namespace.resolve.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/namespace.resolve.response.schema.json
+  required_scopes:
+  - namespace:read
+  preconditions:
+  - authorized_scope
+  state_machine: read_only
+  consistency_modes: *id001
+  idempotency: not_required
+  concurrency: immutable_snapshot
+  error_codes:
+  - INVALID_SCHEMA
+  - INVALID_ARGUMENT
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  events: []
+  storage_ports: []
+  tests:
+  - CAPI-36
+  operation_uri: ukma.namespace.resolve.v1
+  mcp_tool: ukma_namespace_resolve_v1
+  server_method: POST /api/v1/namespace/resolve
+  declaration_section: '34.2'
+- operation_id: namespace.classify
+  api_major: 1
+  domain: namespace
+  request_schema: https://schemas.ukma.dev/v1/namespace.classify.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/namespace.classify.response.schema.json
+  required_scopes:
+  - namespace:read
+  preconditions:
+  - authorized_scope
+  state_machine: read_only
+  consistency_modes: *id001
+  idempotency: not_required
+  concurrency: immutable_snapshot
+  error_codes:
+  - INVALID_SCHEMA
+  - INVALID_ARGUMENT
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  events: []
+  storage_ports: []
+  tests:
+  - CAPI-37
+  operation_uri: ukma.namespace.classify.v1
+  mcp_tool: ukma_namespace_classify_v1
+  server_method: POST /api/v1/namespace/classify
+  declaration_section: '34.2'
+- operation_id: namespace.relative
+  api_major: 1
+  domain: namespace
+  request_schema: https://schemas.ukma.dev/v1/namespace.relative.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/namespace.relative.response.schema.json
+  required_scopes:
+  - namespace:read
+  preconditions:
+  - authorized_scope
+  state_machine: read_only
+  consistency_modes: *id001
+  idempotency: not_required
+  concurrency: immutable_snapshot
+  error_codes:
+  - INVALID_SCHEMA
+  - INVALID_ARGUMENT
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  events: []
+  storage_ports: []
+  tests:
+  - CAPI-38
+  operation_uri: ukma.namespace.relative.v1
+  mcp_tool: ukma_namespace_relative_v1
+  server_method: POST /api/v1/namespace/relative
   declaration_section: '34.2'
 - operation_id: live.register
   api_major: 1

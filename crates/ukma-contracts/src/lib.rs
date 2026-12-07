@@ -25,7 +25,7 @@ pub enum Domain {
     Traceability,
     Shared,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ScopeRef {
     pub tenant_id: String,
@@ -34,6 +34,18 @@ pub struct ScopeRef {
     pub workspace_id: Option<String>,
     pub agent_id: Option<String>,
     pub session_id: Option<String>,
+}
+
+impl ScopeRef {
+    /// Field-by-field equality (identical to the derived `PartialEq`).
+    pub fn eq(&self, other: &Self) -> bool {
+        self.tenant_id == other.tenant_id
+            && self.project_id == other.project_id
+            && self.repo_id == other.repo_id
+            && self.workspace_id == other.workspace_id
+            && self.agent_id == other.agent_id
+            && self.session_id == other.session_id
+    }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

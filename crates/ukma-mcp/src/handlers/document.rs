@@ -14,12 +14,13 @@ pub(crate) fn register_document(
     jobs: &JobIndex,
 ) -> Result<(), String> {
     use document_intelligence::domain::{
-        BatchSetDocTags, CancelJob, DescribeMedia, DocumentIngest, DocumentRevisionDiff,
-        DocumentUnwatch, DocumentUnwatchReceipt, DocumentWatch, DocumentWatchList,
-        DocumentWatchListResult, DocumentWatchView, ExtractRelations, ExtractRequirements,
-        GenerateArchitectureDoc, GetDocument, GetJob, GetSourceSpan, InvalidateDocumentRevision,
-        ListDocSources, ListRequirements, ParsePreview, ReindexDocument, RemoveDocSource,
-        ReviewRequirement, SearchDocument, SetDocAttrs, SetDocTags, VerifyConsistency,
+        BatchSetDocTags, CancelJob, DescribeMedia, DocumentIngest, DocumentLayers,
+        DocumentRevisionDiff, DocumentUnwatch, DocumentUnwatchReceipt, DocumentWatch,
+        DocumentWatchList, DocumentWatchListResult, DocumentWatchView, ExtractRelations,
+        ExtractRequirements, GenerateArchitectureDoc, GetDocument, GetJob, GetSourceSpan,
+        InvalidateDocumentRevision, ListDocSources, ListRequirements, ParsePreview,
+        ReindexDocument, RemoveDocSource, ReviewRequirement, SearchDocument, SetDocAttrs,
+        SetDocTags, VerifyConsistency,
     };
 
     {
@@ -68,6 +69,14 @@ pub(crate) fn register_document(
         ParsePreview
     );
     bind!(gateway, "document.search", service, search, SearchDocument);
+    // tripstream C1: `document.layers` (MAPI-53) — L0/L1/L2 progressive layers.
+    bind!(
+        gateway,
+        "document.layers",
+        service,
+        document_layers,
+        DocumentLayers
+    );
     bind!(
         gateway,
         "document.extract_requirements",

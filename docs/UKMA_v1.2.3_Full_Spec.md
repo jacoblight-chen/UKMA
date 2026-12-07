@@ -832,7 +832,7 @@ flowchart LR
 - BM25／cosine／RRF → 複用 `retrieval-engine`。
 - 領域知識**不受**記憶 TTL／折疊影響。
 
-**Surface**：46 個 memory 操作（MAPI-01..45 + G-110）＋ Namespace 3 ＋ Live 10 ＋ Peers 4。
+**Surface**：46 個 memory 操作（MAPI-01..45 + G-110）＋ Namespace 10（含 ADR-089 的 resolve/classify/relative 唯讀虛擬 FS 操作）＋ Live 10 ＋ Peers 4。
 
 ## 10.12 查詢規劃、檢索與 Consolidation 工作流程（說明性）
 
@@ -2116,9 +2116,9 @@ TraceLink 法定狀態遷移：`proposed→validated→accepted`；`proposed/val
 | Domain | Operations | Required test IDs | Coverage gate |
 |---|---:|---|---|
 | Code Intelligence | 35 | CAPI-01...CAPI-35 | 所有 35 項正向+拒絕情境 |
-| Document Intelligence | 21 | DAPI-01...DAPI-18（含 G-104） | 所有 21 項正向+partial/parse 情境 |
-| Fractal Memory | 46 | MAPI-01...MAPI-45（含 G-110） | 所有 46 項正向+policy 情境 |
-| Namespace | 3 | G-105 | 所有 3 項正向+拒絕情境 |
+| Document Intelligence | 26 | DAPI-01...DAPI-19（含 G-104；ADR-090 的 document.layers） | 所有 26 項正向+partial/parse 情境 |
+| Fractal Memory | 51 | MAPI-01...MAPI-50（含 G-110；ADR-090 的 memory.layers） | 所有 51 項正向+policy 情境 |
+| Namespace | 10 | G-105（FS：C-01..C-04）＋ resolve/classify/relative（CAPI-36..38） | 所有 10 項正向+拒絕情境 |
 | Live | 10 | G-106 | 所有 10 項正向+拒絕情境 |
 | Peers | 4 | G-107 | 所有 4 項正向+拒絕情境 |
 | Traceability | 13 | TAPI-01...TAPI-13 | 所有 13 項正向+state 情境 |

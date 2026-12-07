@@ -22,16 +22,17 @@ use ukma_contracts::{RequestContext, ScopeRef};
 
 use crate::domain::{
     ArchitectureDoc, BlockKind, CancelJob, ChangeReceipt, ConsistencyCategory, ConsistencyFinding,
-    ConsistencyReport, DescribeMedia, DocChange, DocChangeKind, DocCompleteness,
+    ConsistencyReport, ContextLevel, DescribeMedia, DocChange, DocChangeKind, DocCompleteness,
     DocDeletionReceipt, DocDiff, DocSourceSummary, DocumentBlock, DocumentError, DocumentIngest,
-    DocumentManifest, DocumentRevisionDiff, DocumentSource, DocumentView, ExtractRelations,
-    ExtractRequirements, ExtractedRelation, GenerateArchitectureDoc, GetDocument, GetJob,
-    GetSourceSpan, InvalidateDocumentRevision, JobHandle, JobView, ListDocSources,
-    ListRequirements, MediaDescription, MediaFormat, MediaProvenance, NormativeStrength, Page,
-    ParseDiagnostic, ParsePreview, ParseStatus, ReindexDocReport, ReindexDocument, ReindexMode,
-    ReindexReport, ReindexResult, ReindexSystem, RemoveDocSource, RequirementCandidate,
-    RequirementReviewResult, RequirementStatus, Result, ReviewDecision, ReviewRequirement,
-    SearchDocument, SearchHit, Severity, SourceSpanView, Span, ValidationState, VerifyConsistency,
+    DocumentLayers, DocumentLayersResult, DocumentManifest, DocumentRevisionDiff, DocumentSource,
+    DocumentView, ExtractRelations, ExtractRequirements, ExtractedRelation,
+    GenerateArchitectureDoc, GetDocument, GetJob, GetSourceSpan, InvalidateDocumentRevision,
+    JobHandle, JobView, ListDocSources, ListRequirements, MediaDescription, MediaFormat,
+    MediaProvenance, NormativeStrength, Page, ParseDiagnostic, ParsePreview, ParseStatus,
+    ReindexDocReport, ReindexDocument, ReindexMode, ReindexReport, ReindexResult, ReindexSystem,
+    RemoveDocSource, RequirementCandidate, RequirementReviewResult, RequirementStatus, Result,
+    ReviewDecision, ReviewRequirement, SearchDocument, SearchHit, Severity, SourceSpanView, Span,
+    ValidationState, VerifyConsistency,
 };
 use crate::media::{
     capability_unavailable, derived_artifact_ref, now_secs, require_accepted, rfc3339_utc,
@@ -132,6 +133,8 @@ pub(crate) struct DocIndex {
     /// Content metadata attributes (ADR-108, S09): no `ukma.*` keys, values
     /// <= 4 KiB.
     attrs: BTreeMap<String, String>,
+    /// Cached count of blocks whose parse_status != Complete (O(1) partial_ratio).
+    unparsed_count: u32,
     /// Metadata revision counter: a set that changes nothing still rewrites
     /// the same value, but one that changes the metadata advances the
     /// document's revision identity (etag), so a snapshot taken afterwards
@@ -163,12 +166,16 @@ impl DocIndex {
         if self.blocks.is_empty() {
             return 100;
         }
-        let unparsed = self
+        ((self.unparsed_count as usize * 100) / self.blocks.len()) as u8
+    }
+
+    /// Recompute the cached unparsed count (call after blocks are mutated).
+    pub(crate) fn recompute_unparsed_count(&mut self) {
+        self.unparsed_count = self
             .blocks
             .iter()
             .filter(|block| block.parse_status != ParseStatus::Complete)
-            .count();
-        ((unparsed * 100) / self.blocks.len()) as u8
+            .count() as u32;
     }
 }
 
@@ -219,30 +226,24 @@ impl ServiceState {
     }
 }
 
-/// `ScopeRef` has no `PartialEq`; compare field by field.
+/// Compare two scopes using the derived `PartialEq`.
+#[inline]
 pub(crate) fn scope_eq(left: &ScopeRef, right: &ScopeRef) -> bool {
-    left.tenant_id == right.tenant_id
-        && left.project_id == right.project_id
-        && left.repo_id == right.repo_id
-        && left.workspace_id == right.workspace_id
-        && left.agent_id == right.agent_id
-        && left.session_id == right.session_id
+    left == right
 }
 
-/// Guess a document media type from a watched url's extension, defaulting to
-/// markdown (the dominant remote-resource format in ADR-084's examples).
+/// Guess a document media type from a watched url's extension using
+/// `mime_guess`, defaulting to markdown (the dominant remote-resource format
+/// in ADR-084's examples).
 pub(crate) fn media_type_for_url(url: &str) -> String {
     let path = url.split('?').next().unwrap_or(url);
-    match path
-        .rsplit('.')
-        .next()
-        .map(|extension| extension.to_ascii_lowercase())
-        .as_deref()
-    {
-        Some("md") | Some("markdown") => "text/markdown".to_string(),
-        Some("pdf") => "application/pdf".to_string(),
-        Some("html") | Some("htm") => "text/html".to_string(),
-        _ => "text/markdown".to_string(),
+    let guessed = mime_guess::guess_mime_type(path);
+    let mime_str = guessed.to_string();
+    if mime_str == "text/plain" || mime_str == "application/octet-stream" {
+        // Fall back to markdown for unrecognised extensions.
+        "text/markdown".to_string()
+    } else {
+        mime_str
     }
 }
 

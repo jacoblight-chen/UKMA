@@ -1,0 +1,34 @@
+# tripstream C2 (ADR-089): read-only virtual-FS semantics — canonical fixtures
+# (clean-room design port; D6 C-a; D4: UKMA keeps its own names).
+#
+# Format: <input> => <expected>  (one line per fixture)
+# The unit tests are `service::namespaces::tests::*` in
+# `crates/memory-domain/src/service/namespaces.rs` (15 C2 tests).
+
+# ---- namespace.resolve (CAPI-36) ----
+ukma://memory/blocks//x/?tab=2 (principal=agent-1) => ukma://memory/blocks/x
+ukma://~/memory/blocks (principal=agent-1) => ukma://memory/blocks  # the alias is resolved at the boundary and never advertised
+ukma://~/memory (principal=<absent>) => INVALID_ARGUMENT            # fail closed: a `~` without a principal
+ukma://~/memory (principal="  ") => INVALID_ARGUMENT               # fail closed: a blank principal
+ukma://memories/x (principal=agent-1) => INVALID_ARGUMENT         # fail closed with a corrective hint (names the closed domain set)
+viking://memory/x (principal=agent-1) => INVALID_ARGUMENT         # foreign scheme refused (D4)
+ukma:// (principal=agent-1) => ukma://                            # the bare root is a container
+
+# ---- namespace.classify (CAPI-37) ----
+ukma://memory => domain=memory, content_index=<none>, kind=memory, domain_root, kind-default
+ukma://memory/blocks => domain=memory, content_index=1, kind=memory, content_root
+ukma://skill/skills => domain=skill, content_index=1, kind=skill, content_root
+ukma://document/documents => domain=document, content_index=1, kind=resource, content_root
+ukma://session/deep/paths => domain=session, content_index=<none>, kind=resource, not-a-root
+ukma://code => domain=code, content_index=<none>, kind=resource, domain_root  # read-only domain
+ukma://~/memory => INVALID_ARGUMENT                                   # the canonical parser fails closed on the alias
+
+# ---- namespace.relative (CAPI-38) ----
+ukma://memory/blocks / ukma://memory/blocks/agent-1/x => agent-1/x
+ukma://memory/blocks / ukma://document/documents/x => ""             # not nested
+ukma://memory/blocks / ukma://memory/blocks2/x => ""                # a sibling prefix is not nested
+ukma://memory / ukma://memory => ""                                 # equality is not nesting
+
+# Invariants (ADR-089): pure / no I/O; aliases resolved at the boundary only and
+# never advertised; the canonical parser fails closed on reserved-segment first
+# segments; read-only — no mutation.

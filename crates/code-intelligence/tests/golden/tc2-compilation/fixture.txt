@@ -1,0 +1,78 @@
+# C4 (P2) compilation golden fixture (session commit + wiki/KB/report).
+#
+# Mirrors the upstream Track C VikingBot `compile` deterministic layer
+# (service.py / renderer.py / sources.py / models.py) at the behaviour level.
+# Each scenario is exercised by crates/code-intelligence/src/compile.rs
+# (mod tests). "wiki"/"KB"/"report" are SKILL.md definitions driving one
+# engine; the deterministic layer (chunking, path + OKF validation, NFC+casefold
+# dedup, hash-conditional writes, the wiki page shape + conflict trailer, and
+# session-commit retention) is what this module ports. The LLM generation
+# (map/shuffle/reduce/finalize) is a best-effort extension point.
+#
+# Design invariants preserved:
+#   - Lossless boundary-aware source splitting: concatenating the range contents
+#     reproduces the input; a fenced code block is never split inside (an
+#     open fence extends the chunk to its close); cuts prefer, in order, a
+#     fence-block boundary, then a heading, then a blank line, then a line
+#     boundary; each range's context is capped at max_chars // 4.
+#   - Batch packing: first-fit under a combined input_chars budget, with inline
+#     media constraints (<= 4 images, <= 3_932_160 media bytes); the pipeline
+#     path caps the batch budget at 10_000 chars.
+#   - Output paths: no dot/empty/.. segments, no reserved sidecar names
+#     (.abstract.md/.overview.md/.relations.json/.source.json), no staging root;
+#     dedup key = NFC + casefold (casefold stand-in).
+#   - OKF frontmatter: a .md whose leading frontmatter declares a `type` must be
+#     terminated and carry a non-empty string type (else rejected).
+#   - Conditional writes: byte-identical => unchanged; create + if_absent vs a
+#     present target => conflict; replace + expected_sha256 vs a stale hash =>
+#     conflict.
+#   - Session commit: de-duplicate by stable id, keep the most recent N (0 = all),
+#     trim from the oldest end to fit a token budget.
+#
+# ============================================================
+# Golden artifact 1: a COMPILED WIKI PAGE (render_wiki_page)
+# ============================================================
+# (WikiPageKind::Concept, "Retrieval Planner", one tag, one source, no conflicts)
+---
+type: concept
+title: Retrieval Planner
+description: The planner that scopes retrieval.
+tags: [retrieval]
+---
+# Retrieval Planner
+Body text here.
+
+## Sources
+- [retrieval_targets](viking://resources/x/retrieval_targets.md)
+<!-- CONFLICTS_CONTENT
+-->
+
+# A wiki page WITH a conflict (one record in the trailer):
+# The trailer is exactly one trailing comment; comma-separated JSON objects,
+# no array wrapper, no trailing comma; 11 fields per record.
+<!-- CONFLICTS_CONTENT
+{"match_text":"The default limit is 10." ,"problem_description":"Conflicting limits." ,"reason":"Two sources disagree." ,"severity":"medium" ,"state":"unfixed" ,"begin_time":1700000000 ,"fix_plan":"" ,"fix_time":null ,"resolution_basis":"" ,"conflict_type":"fact" ,"resolved_by":""}
+-->
+
+# ============================================================
+# Golden artifact 2: a COMMITTED SESSION MEMORY (commit_session)
+# ============================================================
+# Input session (3 messages, keep_recent_count = 0 => all, no token budget):
+#   1. [user]      "How do I scope a search?"
+#   2. [assistant] "Pass a target_uri; the planner resolves it to an ordered
+#                   directory scope."
+#   3. [user]      "What about a peer?"
+#
+# Committed memory:
+#   retained (3, in order):
+#     1. [user]      How do I scope a search?
+#     2. [assistant] Pass a target_uri; the planner resolves it to an ordered
+#                    directory scope.
+#     3. [user]      What about a peer?
+#   archive_overview:
+#     Committed 3 message(s); roles: user,assistant; began: "How do I scope a
+#     search?"
+#   dropped_count: 0
+#
+# (A token budget would trim from the oldest end; a keep_recent_count > 0 keeps
+#  only the most recent N; duplicate stable ids are dropped.)

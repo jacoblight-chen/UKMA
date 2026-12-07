@@ -1,0 +1,45 @@
+# TB2-liquid — tripstream ledger slice (P0.5 scaffold).
+# Format mirrors s2-*.yaml. Status vocabulary (plan §7):
+# identified -> ported -> parity-passed.
+slice_id: TB2-liquid
+work_package: B1
+upstream:
+  repository: https://github.com/colbymchenry/codegraph
+  commit: 2571b3d11a82e945527ae2138d3f8ffa0cd89267
+  pin_date: 2026-12-05
+  paths:
+  - src/extraction/liquid-extractor.ts
+  file_count: 1
+target:
+  repository: ukma
+  crate: code-intelligence
+  files:
+  - crates/code-intelligence/src/liquid_extractor.rs
+  - crates/code-intelligence/src/parsers/engine.rs
+  - crates/code-intelligence/tests/b2_sfc_languages.rs
+  - crates/code-intelligence/tests/golden/b2-liquid/sample.liquid
+license:
+  identified: true
+  notices_preserved: true
+  mode: port
+  code_copied: false
+  note: MIT (colbymchenry/codegraph, pin 2571b3d1); clean-room bespoke regex extractor (D6 C-a; no grammar exists so a data-change LanguageSpec port is impossible; the extractor is written from scratch), copyright notice preserved in NOTICE
+changes:
+  - "Added the bespoke Liquid template extractor (liquid_extractor::extract): {{ var }} -> Variable symbols, known built-in filter usage -> call edges, {% include/render %} -> import edges"
+  - UnifiedParser::parse now routes liquid to the bespoke extractor (no grammar)
+  - Added the b2-sfc golden case + fixture for liquid
+behavior:
+  preserved:
+  - a variable (dotted path) is a Variable symbol; a known built-in filter usage is a call edge (an unknown filter is NOT an edge - a wrong edge is worse than a missing one)
+  - include/render are unresolved import edges with the captured specifier
+  - honest boundary: liquid is a template language, out of scope for cross-module call resolution (GC-D1/D2)
+  intentional_breaking: []
+tests:
+  golden: "cargo test -p code-intelligence --features parser-b2-batch1,parser-b2-batch2 --test b2_sfc_languages 2026-12-07: 3 passing / 0 failed (liquid case)"
+  fixture: crates/code-intelligence/tests/golden/b2-liquid/sample.liquid
+  contract: crates/code-intelligence/tests/b2_coverage.rs
+status:
+  ported: true
+  parity_report: passed
+  baseline_evidence: >-
+    G0-B executed 2026-12-07 (npm: 43 failed / 12425 passed, attributed; cargo kernel 97/97; logs F:\memory\logs\g0b-*.log; s0-colbymchenry-baseline.md section 6)

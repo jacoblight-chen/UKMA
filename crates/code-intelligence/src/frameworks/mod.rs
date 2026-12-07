@@ -41,10 +41,24 @@ pub enum RouteShape {
         file: &'static str,
     },
     /// The route is derived from the file path (file-based routing: Next.js,
-    /// Astro, Expo Router).
+    /// Astro, Expo Router, SvelteKit).
     FileBased {
         /// Directory prefix that hosts the routes (`app`, `pages`, ...).
         root: &'static str,
+    },
+    /// One route per object-literal entry in a route table:
+    /// `{ path: '/x', <handler key>: ... }` (React Router's
+    /// `createBrowserRouter`, Vue Router's `routes`, Angular's `Routes`).
+    /// Only a **literal** `path` value is `route_literal`; a computed `path`
+    /// is recorded best-effort and left `route_inferred` (never guessed).
+    /// The handler is read only when it is a plain identifier (a lazy
+    /// `() => import(...)` or `element: <X/>` stays unresolved — never
+    /// guessed).
+    RouteTable {
+        /// The key naming the URL pattern in an entry.
+        path_key: &'static str,
+        /// The keys naming the handler (component / element).
+        handler_keys: &'static [&'static str],
     },
 }
 
@@ -64,7 +78,7 @@ pub struct FrameworkRouteSpec {
 }
 
 // ---------------------------------------------------------------------------
-// The 17 framework specs (data, not logic)
+// The 24 framework specs (data, not logic)
 // ---------------------------------------------------------------------------
 
 /// Express (Node.js). `app.get('/users/:id', getUser)`.
@@ -406,6 +420,68 @@ pub static EXPO: FrameworkRouteSpec = FrameworkRouteSpec {
     shape: RouteShape::FileBased { root: "app" },
 };
 
+/// SvelteKit (Svelte). File-based: `src/routes/<segments>/+page.svelte`
+/// (`[slug]` -> `:slug`); the `+page.server.ts` companion is the
+/// language-resolvable form.
+pub static SVELTEKIT: FrameworkRouteSpec = FrameworkRouteSpec {
+    id: "sveltekit",
+    languages: &["svelte", "typescript", "javascript"],
+    detect: &["sveltekit", "$app/", "+page.server"],
+    path_marker: Some("src/routes/"),
+    shape: RouteShape::FileBased { root: "routes" },
+};
+
+/// TanStack Router (TypeScript). `createFileRoute('/posts/$postId')(options)`
+/// — the route pattern is the helper's first argument.
+pub static TANSTACK: FrameworkRouteSpec = FrameworkRouteSpec {
+    id: "tanstack-router",
+    languages: &["typescript", "javascript"],
+    detect: &["@tanstack/react-router", "createFileRoute"],
+    path_marker: None,
+    shape: RouteShape::HelperCall {
+        helpers: &[("createFileRoute", "*")],
+    },
+};
+
+/// React Router (TypeScript/JavaScript). Route tables:
+/// `createBrowserRouter([{ path, element }])` / `{ path, component }`.
+pub static REACT_ROUTER: FrameworkRouteSpec = FrameworkRouteSpec {
+    id: "react-router",
+    languages: &["typescript", "javascript"],
+    detect: &["react-router-dom", "react-router", "createBrowserRouter"],
+    path_marker: None,
+    shape: RouteShape::RouteTable {
+        path_key: "path",
+        handler_keys: &["element", "component"],
+    },
+};
+
+/// Vue Router / Nuxt (TypeScript/JavaScript). Route tables given to
+/// `createRouter({ routes })` or declared as `export const <name> = [...]`.
+pub static VUE_ROUTER: FrameworkRouteSpec = FrameworkRouteSpec {
+    id: "vue-router",
+    languages: &["typescript", "javascript"],
+    detect: &["vue-router", "createRouter", "createWebHistory", "from 'nuxt'"],
+    path_marker: None,
+    shape: RouteShape::RouteTable {
+        path_key: "path",
+        handler_keys: &["component", "components"],
+    },
+};
+
+/// Angular (TypeScript). `Routes` arrays (`RouterModule.forRoot` /
+/// `forChild` / `provideRouter`), `{ path, component }` / `loadComponent`.
+pub static ANGULAR: FrameworkRouteSpec = FrameworkRouteSpec {
+    id: "angular",
+    languages: &["typescript"],
+    detect: &["@angular/router", "RouterModule", "provideRouter", "Routes ="],
+    path_marker: Some("routing"),
+    shape: RouteShape::RouteTable {
+        path_key: "path",
+        handler_keys: &["component", "loadComponent"],
+    },
+};
+
 /// All framework specs, in detection priority order.
 pub static ALL: &[FrameworkRouteSpec] = &[
     EXPRESS,
@@ -427,6 +503,13 @@ pub static ALL: &[FrameworkRouteSpec] = &[
     NEXT,
     ASTRO,
     EXPO,
+    SVELTEKIT,
+    // TanStack before React Router: `@tanstack/react-router` contains the
+    // `react-router` marker, so the more specific import wins.
+    TANSTACK,
+    REACT_ROUTER,
+    VUE_ROUTER,
+    ANGULAR,
 ];
 
 /// The single framework lookup (mirrors `grammar_for`): the first spec whose
@@ -487,7 +570,10 @@ pub fn extract_route_drafts(
         RouteShape::HelperCall { helpers } => extract_helper_call(path, source, helpers),
         RouteShape::Decorator { decorators } => extract_decorator(path, source, decorators),
         RouteShape::RoutesFile { .. } => extract_routes_file(path, source),
-        RouteShape::FileBased { .. } => extract_file_based(path, language),
+        RouteShape::FileBased { root } => extract_file_based(path, language, root),
+        RouteShape::RouteTable { path_key, handler_keys } => {
+            extract_route_table(path, source, path_key, handler_keys)
+        }
     };
     // Stamp the detected framework id onto every draft (navigation drafts carry
     // their own "navigation" id and are produced separately).
@@ -686,9 +772,11 @@ fn extract_routes_file(path: &str, source: &str) -> Vec<RouteDraft> {
 }
 
 /// File-based routing: the route is derived from the file path.
-fn extract_file_based(path: &str, _language: &str) -> Vec<RouteDraft> {
+fn extract_file_based(path: &str, _language: &str, root: &str) -> Vec<RouteDraft> {
     // Strip the router root directory and the extension, then map
-    // `[slug]` -> `:slug` and drop well-known file names.
+    // `[slug]` -> `:slug` and drop well-known file names (SvelteKit's
+    // `+page.svelte` / `+layout.svelte` ... files are `+`-prefixed and are
+    // the directory's route, not a path segment).
     let normalized = path.replace('\\', "/");
     let segments: Vec<&str> = normalized
         .split('/')
@@ -698,13 +786,13 @@ fn extract_file_based(path: &str, _language: &str) -> Vec<RouteDraft> {
                 && segment != "app"
                 && segment != "pages"
                 && segment != "src"
-                && segment != "+not-found"
+                && segment != root
         })
         .collect();
     let mut parts: Vec<String> = Vec::new();
     for segment in segments {
         let (stem, _) = segment.split_once('.').unwrap_or((segment, ""));
-        if stem.is_empty() {
+        if stem.is_empty() || stem.starts_with('+') {
             continue;
         }
         let converted = stem
@@ -746,6 +834,114 @@ fn extract_file_based(path: &str, _language: &str) -> Vec<RouteDraft> {
         file: path.to_string(),
         line: 1,
     }]
+}
+
+/// `{ path: '/x', <handler key>: ... }` — one route per object-literal entry
+/// in a route table (React Router / Vue Router / Angular). The `path` value
+/// is `route_literal` only when it is a string literal; a computed `path`
+/// (identifier, call, template) is recorded best-effort and left
+/// `route_inferred` (never guessed). The handler is the value of one of
+/// `handler_keys` on the same line, read only when it is a plain identifier
+/// (a lazy `() => import(...)` or `element: <X/>` is not an identifier and
+/// stays `None`).
+fn extract_route_table(
+    path: &str,
+    source: &str,
+    path_key: &'static str,
+    handler_keys: &[&'static str],
+) -> Vec<RouteDraft> {
+    let mut out = Vec::new();
+    let needle = format!("{path_key}:");
+    for (index, line) in source.lines().enumerate() {
+        let line_no = (index + 1) as u32;
+        let mut search_from = 0usize;
+        while let Some(pos) = line[search_from..].find(&needle).map(|p| p + search_from) {
+            // The char before `path_key` must be a boundary (so `my_path:`
+            // does not match `path:`).
+            let prefix_ok = match line[..pos].chars().last() {
+                Some(c) => !c.is_alphanumeric() && c != '_',
+                None => true,
+            };
+            if prefix_ok {
+                let value = line[pos + needle.len()..].trim_start();
+                let (url_pattern, level) =
+                    if value.starts_with('"') || value.starts_with('\'') {
+                        (read_quoted(value), RouteLevel::RouteLiteral)
+                    } else {
+                        // Computed: best-effort text up to the first
+                        // top-level separator (a `)` that closes a `(`
+                        // inside the token is part of the token), left
+                        // unresolved.
+                        let mut depth = 0usize;
+                        let mut cut = value.len();
+                        for (i, ch) in value.char_indices() {
+                            match ch {
+                                '(' | '[' | '{' => depth += 1,
+                                ')' | ']' | '}' => {
+                                    if depth == 0 {
+                                        cut = i;
+                                        break;
+                                    }
+                                    depth -= 1;
+                                }
+                                ',' if depth == 0 => {
+                                    cut = i;
+                                    break;
+                                }
+                                _ => {}
+                            }
+                        }
+                        (value[..cut].trim().to_string(), RouteLevel::RouteInferred)
+                    };
+                let handler_name = table_handler(line, handler_keys);
+                out.push(RouteDraft {
+                    framework: String::new(),
+                    method: "*".to_string(),
+                    url_pattern,
+                    handler_name,
+                    level,
+                    file: path.to_string(),
+                    line: line_no,
+                });
+            }
+            search_from = pos + 1;
+        }
+    }
+    out
+}
+
+/// A quoted string literal, read up to its closing quote.
+fn read_quoted(text: &str) -> String {
+    let quote = text.chars().next().expect("checked quote");
+    match text[1..].find(quote) {
+        Some(end) => text[1..end + 1].to_string(),
+        None => text[1..].to_string(),
+    }
+}
+
+/// The handler value of one of `handler_keys` on the line, when it is a
+/// plain identifier (never guessed: `() => import(...)` / `<X/>` stay `None`).
+fn table_handler(line: &str, handler_keys: &[&'static str]) -> Option<String> {
+    for key in handler_keys {
+        let needle = format!("{key}:");
+        let Some(pos) = line.find(&needle) else {
+            continue;
+        };
+        // The char before the key must be a boundary.
+        if let Some(c) = line[..pos].chars().last() {
+            if c.is_alphanumeric() || c == '_' {
+                continue;
+            }
+        }
+        let candidate = take_token(&line[pos + needle.len()..]);
+        if candidate
+            .as_deref()
+            .is_some_and(|token| is_identifier_like(token) && !token.ends_with(':'))
+        {
+            return candidate;
+        }
+    }
+    None
 }
 
 /// Split the argument list of a call into (path, level, handler name). The

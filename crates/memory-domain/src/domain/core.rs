@@ -90,6 +90,19 @@ fn default_skill_find_max_results() -> u32 {
     10
 }
 
+/// `memory.skill_get` request (C5 tripstream, ADR-091).
+///
+/// The describe capability: fetch the full `SKILL.md` text by name. It
+/// closes the "fetch by the `uri`" gap left by `SkillFindHit`'s
+/// progressive disclosure (a find returns the L0 line only).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SkillGet {
+    /// The skill name to fetch.
+    pub name: String,
+}
+
 /// `memory.skill_validate` request (Phase 12 S11, ADR-110).
 ///
 /// A deterministic schema validation of a `SKILL.md` document (frontmatter
@@ -518,6 +531,17 @@ pub struct UpdateMemory {
     pub expected_etag: String,
 }
 
+/// `memory.layers` request (tripstream C1, ADR-090): the L0/L1/L2 layers of
+/// one memory record. `None` level returns all three layers.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryLayers {
+    /// Record to read.
+    pub memory: Ref,
+    /// The requested level (`None` = all three).
+    pub level: Option<ContextLevel>,
+}
+
 /// `memory.fold` (MAPI-13).
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -880,6 +904,39 @@ pub struct NamespaceSetAttrs {
 pub struct NamespaceGetAttrs {
     /// The resource to read.
     pub resource: NamespaceRef,
+}
+
+/// `namespace.resolve` request (tripstream C2, ADR-089): canonicalise a
+/// `ukma://` URI and resolve the `~` home alias at the request boundary.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamespaceResolve {
+    /// The URI to canonicalise (the `~` home alias is accepted only here;
+    /// the canonical form never contains it).
+    pub uri: String,
+    /// The calling principal (the agent id) — required when the URI uses
+    /// the `~` alias (a `~` without a principal fails closed).
+    pub principal: Option<String>,
+}
+
+/// `namespace.classify` request (tripstream C2, ADR-089): classify a
+/// canonical `ukma://` URI structurally (no I/O).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamespaceClassify {
+    /// The URI to classify.
+    pub uri: String,
+}
+
+/// `namespace.relative` request (tripstream C2, ADR-089): the path of
+/// `uri` under `root_uri` (empty when not nested).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamespaceRelative {
+    /// The root URI (the base of the relative path).
+    pub root_uri: String,
+    /// The URI to make relative to the root.
+    pub uri: String,
 }
 
 // ---------------------------------------------------------------------------

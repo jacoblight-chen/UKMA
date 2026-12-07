@@ -129,7 +129,7 @@ fn the_namespace_surface_is_served_and_readable() {
     );
     let body = body(&response);
     assert_eq!(
-        body["data"]["domains"]["namespace"], 7,
-        "the namespace domain (write / move / remove / copy / mkdir / set_attrs / get_attrs, Phase 12 S10) is served to an authenticated caller: {body}"
+        body["data"]["domains"]["namespace"], 10,
+        "the namespace domain (write / move / remove / copy / mkdir / set_attrs / get_attrs / resolve / classify / relative, Phase 12 S10 + tripstream C2 ADR-089) is served to an authenticated caller: {body}"
     );
 }

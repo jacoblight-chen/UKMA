@@ -25,3 +25,30 @@ crates/ukma-integration/tests/release_evidence.rs).
 No GPL, AGPL, SSPL, BUSL, Elastic or Commons-Clause dependency is used. The one
 file-level copyleft licence (MPL-2.0) offered as an option by some crates is not
 elected where a permissive alternative exists.
+
+--------------------------------------------------------------------------
+Tripstream port licence audit (Phase 5, D6)
+--------------------------------------------------------------------------
+
+Three upstreams are ported into UKMA under the tripstream plan, under three
+distinct licence postures:
+
+- Track A (codegraph-ai, Apache-2.0): referenced and never modified. The
+  attribution above (Andrey Vasilevsky, commit
+  590c2ca7dd7b37bd1d41caf45fac535b6522f969) is preserved unchanged.
+
+- Track B (colbymchenry/codegraph, MIT): a regular source port. The CodeGraph
+  source is locked at commit 2571b3d1 (recorded in
+  docs/migration/upstream-lock.yaml). Its MIT licence is preserved for the
+  ported code.
+
+- Track C (volcengine/OpenViking, AGPL): a clean-room design port only (D6
+  decision C-a). No OpenViking source code is copied, vendored, or linked; the
+  upstream process is not spawned and no AGPL library is linked. The port
+  re-implements the design in UKMA's own code. The Phase 5 code-copy gate
+  (crates/code-intelligence/tests/copy_detection_gate.rs; decision ADR-092)
+  checks the clean-room port modules against the upstream source and records
+  zero verbatim code copies, which is the D6 "zero AGPL code" evidence.
+
+Accordingly, no AGPL (or GPL / SSPL / BUSL / Elastic / Commons-Clause) code is
+copied, vendored, or linked anywhere in this product.

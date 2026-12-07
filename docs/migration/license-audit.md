@@ -155,3 +155,34 @@ not read each package's `LICENSE` files. A package that declares a licence but s
 different terms would not be caught here. This is recorded as a limitation, not a
 pass.
 
+---
+
+## 5. Tripstream port licence audit (Phase 5, D6)
+
+This section closes the tripstream plan's `license_audit` work package. The three
+upstreams are ported under three distinct licence postures; the posture is what the
+decision rests on, not the crate inventory above (which covers build dependencies).
+
+| Track | Upstream | Licence | Posture | Evidence |
+|---|---|---|---|---|
+| A | codegraph-ai | Apache-2.0 | referenced, never modified | attribution + pinned commit `590c2ca7dd7b37bd1d41caf45fac535b6522f969` preserved in `NOTICE` and `upstream-lock.yaml` |
+| B | colbymchenry/codegraph | MIT | regular source port | source locked at commit `2571b3d1` (`upstream-lock.yaml`); MIT licence preserved for the ported code |
+| C | volcengine/OpenViking | AGPL | clean-room design port only (D6 decision C-a) | C6-d code-copy gate (below); ADR-092 |
+
+**Track C (the AGPL upstream) is the load-bearing case.** D6 decision C-a mandates a
+clean-room design port: no OpenViking source code is copied, vendored, or linked; the
+upstream process is not spawned and no AGPL library is linked. The port re-implements
+the design in UKMA's own code.
+
+The decision is enforced, not asserted, by the **Phase 5 code-copy gate**
+(`crates/code-intelligence/tests/copy_detection_gate.rs`): it normalises the clean-room
+port modules (skipping string-literal data such as SQL DDL, which is design parity, not
+code) and checks them against the upstream source tree. A run of `>= 24` consecutive
+identical normalised tokens is a violation. The executed run checked 6 clean-room port
+files against a bounded corpus of upstream source files and recorded **zero verbatim
+code copies** — this is the D6 "zero AGPL code" evidence.
+
+**Conclusion:** no AGPL (or GPL / SSPL / BUSL / Elastic / Commons-Clause) code is
+copied, vendored, or linked anywhere in this product; Track A's Apache-2.0 attribution
+is preserved and Track B's MIT licence is preserved for its regular port.
+

@@ -23,6 +23,9 @@ ukma-contracts = { path = "../ukma-contracts" }
 # always compiled, while the grammars below stay optional. Making the substrate
 # optional meant the crate only built when at least one grammar feature was on.
 tree-sitter = { version = "=0.25.10" }
+# `LanguageFn::from_raw` for the vendored-grammar-C languages (B1 batch 2: nix,
+# vbnet, cfml). Same version tree-sitter 0.25.10 links against.
+tree-sitter-language = "=0.1.7"
 tree-sitter-rust = { version = "=0.24.2", optional = true }
 # S2 batch 1: versions taken from the locked baseline Cargo.lock
 tree-sitter-python = { version = "=0.25.0", optional = true }
@@ -58,6 +61,14 @@ tree-sitter-toml-ng = { version = "=0.7.0", optional = true }
 tree-sitter-typescript = { version = "=0.23.2", optional = true }
 tree-sitter-verilog = { version = "=1.0.3", optional = true }
 tree-sitter-yaml = { version = "=0.7.2", optional = true }
+# B1 (Track B): the 15 languages unique to colbymchenry/codegraph (pin
+# 2571b3d1). These four have crates.io grammar crates; the pins match the
+# upstream kernel's Cargo.toml exactly (s0-colbymchenry-baseline.md; the
+# per-slice provenance is recorded in tb2-*.yaml, ADR-049 O-08).
+tree-sitter-javascript = { version = "=0.25.0", optional = true }
+tree-sitter-arkts = { version = "=0.2.0", optional = true }
+tree-sitter-pascal = { version = "=0.10.2", optional = true }
+tree-sitter-luau = { version = "=1.2.0", optional = true }
 
 # S2 batch 4: the 7 languages with no grammar in the locked baseline.
 # Pinned exactly; every one is a deviation recorded in its ledger slice
@@ -74,6 +85,11 @@ ts-parser-perl = { version = "=2.0.0", optional = true }
 # build stays network-free; only the OSV query path uses it.
 ureq = { version = "2", optional = true }
 
+[build-dependencies]
+# Compiles the vendored-grammar-C (B1 batch 2: nix, vbnet, cfml) — the same
+# mechanism the upstream kernel's build.rs uses (MIT, pin 2571b3d1).
+cc = "1"
+
 [features]
 # Real OSV lookups (network). Off by default; the offline manifest is the
 # fallback when off or when the network is unavailable.
@@ -86,6 +102,8 @@ default = [
     "parser-s2-batch1",
     "parser-s2-batch2",
     "parser-s2-batch4",
+    "parser-b2-batch1",
+    "parser-b2-batch2",
 ]
 parser-s2-batch1 = [
     "dep:tree-sitter-python",
@@ -133,6 +151,25 @@ parser-s2-batch4 = [
     "dep:tree-sitter-r",
     "dep:tree-sitter-zig",
 ]
+
+# B1 (Track B): the four B1 languages whose grammar is a crates.io crate
+# (javascript, arkts, pascal, luau). The remaining B1 languages either reuse
+# an already-ported grammar (metal/cuda -> cpp, terraform -> hcl,
+# vue/svelte/astro -> typescript, razor-blazor -> c-sharp) or need a vendored
+# grammar (cfml, vbnet, nix) / a template extractor (liquid); those are
+# recorded per slice in their tb2-*.yaml ledgers (ADR-049 O-08).
+parser-b2-batch1 = [
+    "dep:tree-sitter-javascript",
+    "dep:tree-sitter-arkts",
+    "dep:tree-sitter-pascal",
+    "dep:tree-sitter-luau",
+]
+
+# B1 (Track B) batch 2: the three B1 languages whose grammar is a vendored-C
+# build (nix, vbnet, cfml) — no crates.io crate carries the exact pinned
+# tables, so build.rs compiles the kernel's vendored C (MIT, pin 2571b3d1).
+# No optional deps; the C is compiled by build.rs when this feature is on.
+parser-b2-batch2 = []
 
 [dev-dependencies]
 serde_json = "1"

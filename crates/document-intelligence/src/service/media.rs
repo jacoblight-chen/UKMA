@@ -147,6 +147,12 @@ impl DocumentService {
                 media: Some(provenance),
                 tags: BTreeSet::new(),
                 attrs: BTreeMap::new(),
+                unparsed_count: parsed
+                    .document
+                    .blocks
+                    .iter()
+                    .filter(|b| b.parse_status != ParseStatus::Complete)
+                    .count() as u32,
                 metadata_revision: 0,
             },
         );

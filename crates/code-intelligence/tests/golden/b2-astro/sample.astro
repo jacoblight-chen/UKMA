@@ -1,0 +1,11 @@
+---
+title: Sample
+---
+<script>
+import { createClient } from 'astro';
+const client = createClient();
+function greet() {
+  return 'hi';
+}
+</script>
+<h1>{greet()}</h1>

@@ -157,6 +157,7 @@ OPERATIONS: List[Dict[str, Any]] = [
     {"id": "memory.compile_context", "uri": "ukma.memory.compile_context.v1", "mcp": "ukma_memory_compile_context_v1", "scopes": ["memory:read"], "idempotency": "not_required"},
     {"id": "memory.skill_register", "uri": "ukma.memory.skill_register.v1", "mcp": "ukma_memory_skill_register_v1", "scopes": ["memory:procedure_write"], "idempotency": "required"},
     {"id": "memory.skill_list", "uri": "ukma.memory.skill_list.v1", "mcp": "ukma_memory_skill_list_v1", "scopes": ["memory:read"], "idempotency": "not_required"},
+    {"id": "memory.skill_get", "uri": "ukma.memory.skill_get.v1", "mcp": "ukma_memory_skill_get_v1", "scopes": ["memory:read"], "idempotency": "not_required"},
     {"id": "memory.skill_find", "uri": "ukma.memory.skill_find.v1", "mcp": "ukma_memory_skill_find_v1", "scopes": ["memory:read"], "idempotency": "not_required"},
     {"id": "memory.skill_validate", "uri": "ukma.memory.skill_validate.v1", "mcp": "ukma_memory_skill_validate_v1", "scopes": ["memory:read"], "idempotency": "not_required"},
     {"id": "memory.skill_audit", "uri": "ukma.memory.skill_audit.v1", "mcp": "ukma_memory_skill_audit_v1", "scopes": ["memory:read"], "idempotency": "not_required"},
@@ -198,7 +199,9 @@ OPERATIONS: List[Dict[str, Any]] = [
     {"id": "document.watch", "uri": "ukma.document.watch.v1", "mcp": "ukma_document_watch_v1", "scopes": ["document:index"], "idempotency": "required"},
     {"id": "document.unwatch", "uri": "ukma.document.unwatch.v1", "mcp": "ukma_document_unwatch_v1", "scopes": ["document:index"], "idempotency": "required"},
     {"id": "document.watch_list", "uri": "ukma.document.watch_list.v1", "mcp": "ukma_document_watch_list_v1", "scopes": ["document:read"], "idempotency": "not_required"},
+    {"id": "document.layers", "uri": "ukma.document.layers.v1", "mcp": "ukma_document_layers_v1", "scopes": ["document:read"], "idempotency": "not_required"},
     {"id": "memory.import_history", "uri": "ukma.memory.import_history.v1", "mcp": "ukma_memory_import_history_v1", "scopes": ["memory:write"], "idempotency": "required"},
+    {"id": "memory.layers", "uri": "ukma.memory.layers.v1", "mcp": "ukma_memory_layers_v1", "scopes": ["memory:read"], "idempotency": "not_required"},
     {"id": "namespace.write", "uri": "ukma.namespace.write.v1", "mcp": "ukma_namespace_write_v1", "scopes": ["namespace:write"], "idempotency": "required"},
     {"id": "namespace.move", "uri": "ukma.namespace.move.v1", "mcp": "ukma_namespace_move_v1", "scopes": ["namespace:write"], "idempotency": "required"},
     {"id": "namespace.remove", "uri": "ukma.namespace.remove.v1", "mcp": "ukma_namespace_remove_v1", "scopes": ["namespace:write"], "idempotency": "required"},
@@ -206,6 +209,9 @@ OPERATIONS: List[Dict[str, Any]] = [
     {"id": "namespace.mkdir", "uri": "ukma.namespace.mkdir.v1", "mcp": "ukma_namespace_mkdir_v1", "scopes": ["namespace:write"], "idempotency": "required"},
     {"id": "namespace.set_attrs", "uri": "ukma.namespace.set_attrs.v1", "mcp": "ukma_namespace_set_attrs_v1", "scopes": ["namespace:write"], "idempotency": "required"},
     {"id": "namespace.get_attrs", "uri": "ukma.namespace.get_attrs.v1", "mcp": "ukma_namespace_get_attrs_v1", "scopes": ["memory:read"], "idempotency": "not_required"},
+    {"id": "namespace.resolve", "uri": "ukma.namespace.resolve.v1", "mcp": "ukma_namespace_resolve_v1", "scopes": ["namespace:read"], "idempotency": "not_required"},
+    {"id": "namespace.classify", "uri": "ukma.namespace.classify.v1", "mcp": "ukma_namespace_classify_v1", "scopes": ["namespace:read"], "idempotency": "not_required"},
+    {"id": "namespace.relative", "uri": "ukma.namespace.relative.v1", "mcp": "ukma_namespace_relative_v1", "scopes": ["namespace:read"], "idempotency": "not_required"},
     {"id": "live.register", "uri": "ukma.live.register.v1", "mcp": "ukma_live_register_v1", "scopes": ["live:invoke"], "idempotency": "required"},
     {"id": "live.unregister", "uri": "ukma.live.unregister.v1", "mcp": "ukma_live_unregister_v1", "scopes": ["live:invoke"], "idempotency": "required"},
     {"id": "live.list", "uri": "ukma.live.list.v1", "mcp": "ukma_live_list_v1", "scopes": ["live:read"], "idempotency": "not_required"},
@@ -2603,6 +2609,21 @@ class MemorySkillListResponse:
 
 
 @dataclass
+class MemorySkillGetRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class MemorySkillGetResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "MemorySkillGetResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
 class MemorySkillFindRequest:
     payload: Dict[str, Any] = field(default_factory=dict)
     def to_input(self) -> Dict[str, Any]:
@@ -3564,6 +3585,21 @@ class DocumentWatchListResponse:
 
 
 @dataclass
+class DocumentLayersRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class DocumentLayersResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "DocumentLayersResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
 class MemoryImportHistoryRequest:
     payload: Dict[str, Any] = field(default_factory=dict)
     def to_input(self) -> Dict[str, Any]:
@@ -3575,6 +3611,21 @@ class MemoryImportHistoryResponse:
     payload: Dict[str, Any] = field(default_factory=dict)
     @classmethod
     def from_data(cls, data: Dict[str, Any]) -> "MemoryImportHistoryResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class MemoryLayersRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class MemoryLayersResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "MemoryLayersResponse":
         return cls(payload=dict(data))
 
 
@@ -3680,6 +3731,51 @@ class NamespaceGetAttrsResponse:
     payload: Dict[str, Any] = field(default_factory=dict)
     @classmethod
     def from_data(cls, data: Dict[str, Any]) -> "NamespaceGetAttrsResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class NamespaceResolveRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class NamespaceResolveResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "NamespaceResolveResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class NamespaceClassifyRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class NamespaceClassifyResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "NamespaceClassifyResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class NamespaceRelativeRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class NamespaceRelativeResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "NamespaceRelativeResponse":
         return cls(payload=dict(data))
 
 
@@ -4916,6 +5012,11 @@ class UkmaOperations:
         return MemorySkillListResponse.from_data(data)
 
 
+    def memory_skill_get(self, request: MemorySkillGetRequest) -> MemorySkillGetResponse:
+        data = self._call("memory.skill_get", request.to_input())
+        return MemorySkillGetResponse.from_data(data)
+
+
     def memory_skill_find(self, request: MemorySkillFindRequest) -> MemorySkillFindResponse:
         data = self._call("memory.skill_find", request.to_input())
         return MemorySkillFindResponse.from_data(data)
@@ -5121,9 +5222,19 @@ class UkmaOperations:
         return DocumentWatchListResponse.from_data(data)
 
 
+    def document_layers(self, request: DocumentLayersRequest) -> DocumentLayersResponse:
+        data = self._call("document.layers", request.to_input())
+        return DocumentLayersResponse.from_data(data)
+
+
     def memory_import_history(self, request: MemoryImportHistoryRequest) -> MemoryImportHistoryResponse:
         data = self._call("memory.import_history", request.to_input())
         return MemoryImportHistoryResponse.from_data(data)
+
+
+    def memory_layers(self, request: MemoryLayersRequest) -> MemoryLayersResponse:
+        data = self._call("memory.layers", request.to_input())
+        return MemoryLayersResponse.from_data(data)
 
 
     def namespace_write(self, request: NamespaceWriteRequest) -> NamespaceWriteResponse:
@@ -5159,6 +5270,21 @@ class UkmaOperations:
     def namespace_get_attrs(self, request: NamespaceGetAttrsRequest) -> NamespaceGetAttrsResponse:
         data = self._call("namespace.get_attrs", request.to_input())
         return NamespaceGetAttrsResponse.from_data(data)
+
+
+    def namespace_resolve(self, request: NamespaceResolveRequest) -> NamespaceResolveResponse:
+        data = self._call("namespace.resolve", request.to_input())
+        return NamespaceResolveResponse.from_data(data)
+
+
+    def namespace_classify(self, request: NamespaceClassifyRequest) -> NamespaceClassifyResponse:
+        data = self._call("namespace.classify", request.to_input())
+        return NamespaceClassifyResponse.from_data(data)
+
+
+    def namespace_relative(self, request: NamespaceRelativeRequest) -> NamespaceRelativeResponse:
+        data = self._call("namespace.relative", request.to_input())
+        return NamespaceRelativeResponse.from_data(data)
 
 
     def live_register(self, request: LiveRegisterRequest) -> LiveRegisterResponse:

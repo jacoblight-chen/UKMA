@@ -1,14 +1,10 @@
 {
-  "bytes": 191898,
-  "components": 430,
+  "bytes": 198074,
+  "components": 444,
   "format": "CycloneDX 1.5",
   "note": "a SHA-256 digest is an integrity check, not a cryptographic signature; signing needs an Ed25519 key the build does not hold — use `cargo run -p ukma-release-evidence -- sign --key <file>`",
-  "public_key": "606a7754fd0b88dec86b084faaaf23f61e8b0190fc3ea977038b18e27bdaab6e",
   "refresh": "run `cargo run -p ukma-release-evidence`; crates/ukma-integration/tests/release_evidence.rs fails until the digest and component set match",
   "sbom": "contracts/testing/sbom.cyclonedx.json",
-  "sha256": "3303d3ce88805fdb791a5a247f7c69c14ad56cbab1a238c829329d9b3e07bb46",
-  "signature": "contracts/testing/sbom.signature.json",
-  "signature_algorithm": "ed25519",
-  "signature_bytes": "0ca5c6e0670a644f5d666396a28e8675985e567118bdaa2b948e558b12b5a2d323fb611db675ee4706c9ab93de05180553e75e2a5d8109e096c030d803d50900",
-  "signature_note": "the private key is held outside the repository; verify with `cargo run -p ukma-release-evidence -- verify`"
+  "sha256": "a70c2e72950f4598e79dc7c68e5779292f0d4d03c9ea5c0a12a40ffed2695042",
+  "signature": null
 }

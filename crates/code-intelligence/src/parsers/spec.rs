@@ -1081,6 +1081,269 @@ pub static ZIG: LanguageSpec = LanguageSpec {
     declarator_names: false,
 };
 
+// ---------------------------------------------------------------------------
+// B1 (Track B): the 15 languages unique to colbymchenry/codegraph.
+// ---------------------------------------------------------------------------
+// Each is a data change: a spec plus (for the four crates.io-grammar
+// languages) a pinned grammar crate. The dialects that ride an already-ported
+// grammar (metal/cuda -> cpp, terraform -> hcl) reuse that grammar in
+// `grammar_for`, mirroring the upstream `detectLanguage` map. Provenance is
+// recorded per slice in `docs/migration/ledger/tb2-*.yaml` (ADR-049 O-08).
+
+/// JavaScript (B1, TB2-javascript).
+#[cfg(feature = "parser-b2-batch1")]
+pub static JAVASCRIPT: LanguageSpec = LanguageSpec {
+    language: "javascript",
+    profile: "tree-sitter-javascript-0.25.0/ts-0.25.10",
+    declarations: &[
+        ("function_declaration", SymbolKind::Function),
+        ("class_declaration", SymbolKind::Class),
+        ("method_definition", SymbolKind::Method),
+        ("lexical_declaration", SymbolKind::Variable),
+        ("variable_declaration", SymbolKind::Variable),
+    ],
+    name_field: "name",
+    call_kinds: &["call_expression"],
+    call_fields: &["function"],
+    import_kinds: &["import_statement"],
+    type_impl_kinds: &[],
+    body_fields: &["body"],
+    form_heads: &[],
+    declaration_child_kinds: &[],
+    declaration_parent_exclude: &[],
+    name_skip: &[],
+    name_from_descendant: true,
+    declarator_names: false,
+};
+
+/// ArkTS (B1, TB2-arkts) — a TypeScript superset with a declarative UI.
+#[cfg(feature = "parser-b2-batch1")]
+pub static ARKTS: LanguageSpec = LanguageSpec {
+    language: "arkts",
+    profile: "tree-sitter-arkts-0.2.0/ts-0.25.10",
+    declarations: &[
+        ("class_declaration", SymbolKind::Class),
+        ("struct_declaration", SymbolKind::Struct),
+        ("function_declaration", SymbolKind::Function),
+        ("method_definition", SymbolKind::Method),
+        ("interface_declaration", SymbolKind::Interface),
+        ("enum_declaration", SymbolKind::Enum),
+    ],
+    name_field: "name",
+    call_kinds: &["call_expression"],
+    call_fields: &["function"],
+    import_kinds: &["import_statement"],
+    type_impl_kinds: &[],
+    body_fields: &["body"],
+    form_heads: &[],
+    declaration_child_kinds: &[],
+    declaration_parent_exclude: &[],
+    name_skip: &[],
+    name_from_descendant: true,
+    declarator_names: false,
+};
+
+/// Pascal / Delphi (B1, TB2-pascal). The grammar models a unit's routines as
+/// `defProc` (both `procedure` and `function`) and calls as `exprCall`; the
+/// name is an `identifier` descendant (there is no `name` field).
+#[cfg(feature = "parser-b2-batch1")]
+pub static PASCAL: LanguageSpec = LanguageSpec {
+    language: "pascal",
+    profile: "tree-sitter-pascal-0.10.2/ts-0.25.10",
+    declarations: &[
+        ("kProgram", SymbolKind::Module),
+        ("defProc", SymbolKind::Function),
+    ],
+    name_field: "",
+    call_kinds: &["exprCall"],
+    call_fields: &[],
+    import_kinds: &[],
+    type_impl_kinds: &[],
+    body_fields: &[],
+    form_heads: &[],
+    declaration_child_kinds: &[],
+    declaration_parent_exclude: &[],
+    name_skip: &[],
+    name_from_descendant: true,
+    declarator_names: false,
+};
+
+/// LuaU (B1, TB2-luau) — a superset of Lua (mirrors the S2 `lua` spec).
+#[cfg(feature = "parser-b2-batch1")]
+pub static LUAU: LanguageSpec = LanguageSpec {
+    language: "luau",
+    profile: "tree-sitter-luau-1.2.0/ts-0.25.10",
+    declarations: &[
+        ("function_declaration", SymbolKind::Function),
+        ("function_definition", SymbolKind::Function),
+        ("local_function", SymbolKind::Function),
+    ],
+    name_field: "name",
+    call_kinds: &["function_call", "call_suffix"],
+    call_fields: &["name"],
+    import_kinds: &[],
+    type_impl_kinds: &[],
+    body_fields: &["body"],
+    form_heads: &[],
+    declaration_child_kinds: &[],
+    declaration_parent_exclude: &[],
+    name_skip: &[],
+    name_from_descendant: true,
+    declarator_names: false,
+};
+
+/// Metal Shading Language (B1, TB2-metal) — rides the already-ported C++
+/// grammar (upstream `detectLanguage` maps `.metal` -> cpp).
+#[cfg(all(feature = "parser-b2-batch1", feature = "parser-s2-batch1"))]
+pub static METAL: LanguageSpec = LanguageSpec {
+    language: "metal",
+    profile: "tree-sitter-cpp-0.23.4/ts-0.25.10 (metal dialect)",
+    declarations: &[
+        ("function_definition", SymbolKind::Function),
+        ("struct_specifier", SymbolKind::Struct),
+    ],
+    name_field: "name",
+    call_kinds: &["call_expression"],
+    call_fields: &["function"],
+    import_kinds: &["preproc_include"],
+    type_impl_kinds: &[],
+    body_fields: &["body"],
+    form_heads: &[],
+    declaration_child_kinds: &[],
+    declaration_parent_exclude: &[],
+    name_skip: &[],
+    name_from_descendant: true,
+    declarator_names: true,
+};
+
+/// CUDA (B1, TB2-cuda) — rides the already-ported C++ grammar (upstream maps
+/// `.cu`/`.cuh` -> cpp).
+#[cfg(all(feature = "parser-b2-batch1", feature = "parser-s2-batch1"))]
+pub static CUDA: LanguageSpec = LanguageSpec {
+    language: "cuda",
+    profile: "tree-sitter-cpp-0.23.4/ts-0.25.10 (cuda dialect)",
+    declarations: &[
+        ("function_definition", SymbolKind::Function),
+        ("class_specifier", SymbolKind::Class),
+        ("struct_specifier", SymbolKind::Struct),
+    ],
+    name_field: "name",
+    call_kinds: &["call_expression"],
+    call_fields: &["function"],
+    import_kinds: &["preproc_include"],
+    type_impl_kinds: &[],
+    body_fields: &["body"],
+    form_heads: &[],
+    declaration_child_kinds: &[],
+    declaration_parent_exclude: &[],
+    name_skip: &[],
+    name_from_descendant: true,
+    declarator_names: true,
+};
+
+/// Terraform (B1, TB2-terraform) — the HCL terraform dialect, riding the
+/// already-ported HCL grammar (deviation: the upstream pins the HCL 1.2.0
+/// terraform dialect; UKMA's `tree-sitter-hcl` is 1.1.0 and HCL-only).
+#[cfg(all(feature = "parser-b2-batch1", feature = "parser-s2-batch2"))]
+pub static TERRAFORM: LanguageSpec = LanguageSpec {
+    language: "terraform",
+    profile: "tree-sitter-hcl-1.1.0/ts-0.25.10 (terraform dialect)",
+    declarations: &[
+        ("block", SymbolKind::Other),
+        ("attribute", SymbolKind::Field),
+    ],
+    name_field: "",
+    call_kinds: &[],
+    call_fields: &[],
+    import_kinds: &[],
+    type_impl_kinds: &[],
+    body_fields: &[],
+    form_heads: &[],
+    declaration_child_kinds: &[],
+    declaration_parent_exclude: &[],
+    name_skip: &[],
+    name_from_descendant: true,
+    declarator_names: false,
+};
+
+/// Nix (B1, TB2-nix) — the vendored-C grammar (no crates.io crate carries the
+/// exact pinned tables; the kernel compiles `grammars/nix`, ABI 15). Each
+/// `foo = ...` is a `binding`; the name is the leading `identifier` descendant.
+/// (Deviation: the upstream nix.ts extractor is a bespoke walker with load-
+/// bearing quirks (attrpath text as name, isExported ancestry); the generic
+/// extractor ports the flat binding model, recorded in tb2-nix.yaml.)
+#[cfg(feature = "parser-b2-batch2")]
+pub static NIX: LanguageSpec = LanguageSpec {
+    language: "nix",
+    profile: "tree-sitter-nix-0.0.3/ts-0.25.10 (vendored C, ABI 15)",
+    declarations: &[("binding", SymbolKind::Variable)],
+    name_field: "",
+    call_kinds: &["apply_expression"],
+    call_fields: &[],
+    import_kinds: &[],
+    type_impl_kinds: &[],
+    body_fields: &[],
+    form_heads: &[],
+    declaration_child_kinds: &[],
+    declaration_parent_exclude: &[],
+    name_skip: &[],
+    name_from_descendant: true,
+    declarator_names: false,
+};
+
+/// VB.NET (B1, TB2-vbnet) — the vendored-C grammar (no crates.io crate; the
+/// kernel compiles `grammars/vbnet`, 41 MB parser.c). `Module` is a
+/// `module_declaration`; `Sub`/`Function` are `method_declaration`.
+#[cfg(feature = "parser-b2-batch2")]
+pub static VBNET: LanguageSpec = LanguageSpec {
+    language: "vbnet",
+    profile: "tree-sitter-vbnet-0.0.1/ts-0.25.10 (vendored C)",
+    declarations: &[
+        ("module_declaration", SymbolKind::Module),
+        ("method_declaration", SymbolKind::Function),
+    ],
+    name_field: "",
+    call_kinds: &["member_access_expression"],
+    call_fields: &[],
+    import_kinds: &[],
+    type_impl_kinds: &[],
+    body_fields: &["body"],
+    form_heads: &[],
+    declaration_child_kinds: &[],
+    declaration_parent_exclude: &[],
+    name_skip: &[],
+    name_from_descendant: true,
+    declarator_names: false,
+};
+
+/// CFML (B1, TB2-cfml) — the vendored-C cfscript grammar (cfmleditor v0.26.29
+/// + the kernel's scanner patch; no crates.io crate carries the patched
+/// scanner). CF `function`/`function_expression` are Functions; `var`
+/// declarations are Variables. The cfquery sub-grammar is also compiled
+/// (recorded in tb2-cfml.yaml).
+#[cfg(feature = "parser-b2-batch2")]
+pub static CFML: LanguageSpec = LanguageSpec {
+    language: "cfml",
+    profile: "tree-sitter-cfscript-0.26.29/ts-0.25.10 (vendored C)",
+    declarations: &[
+        ("function", SymbolKind::Function),
+        ("function_expression", SymbolKind::Function),
+        ("variable_declarator", SymbolKind::Variable),
+    ],
+    name_field: "",
+    call_kinds: &["call_expression", "member_expression"],
+    call_fields: &[],
+    import_kinds: &[],
+    type_impl_kinds: &[],
+    body_fields: &[],
+    form_heads: &[],
+    declaration_child_kinds: &[],
+    declaration_parent_exclude: &[],
+    name_skip: &[],
+    name_from_descendant: true,
+    declarator_names: false,
+};
+
 pub use super::grammars::grammar_for;
 
 /// Every spec compiled into this build.
@@ -1137,6 +1400,28 @@ pub fn specs() -> Vec<&'static LanguageSpec> {
         list.push(&R);
         list.push(&TCL);
         list.push(&ZIG);
+    }
+    #[cfg(feature = "parser-b2-batch1")]
+    {
+        list.push(&JAVASCRIPT);
+        list.push(&ARKTS);
+        list.push(&PASCAL);
+        list.push(&LUAU);
+    }
+    #[cfg(all(feature = "parser-b2-batch1", feature = "parser-s2-batch1"))]
+    {
+        list.push(&METAL);
+        list.push(&CUDA);
+    }
+    #[cfg(all(feature = "parser-b2-batch1", feature = "parser-s2-batch2"))]
+    {
+        list.push(&TERRAFORM);
+    }
+    #[cfg(feature = "parser-b2-batch2")]
+    {
+        list.push(&NIX);
+        list.push(&VBNET);
+        list.push(&CFML);
     }
     list
 }

@@ -85,6 +85,9 @@ scopes:
 - scope: namespace:write
   domain: namespace
   grants: Write, move, and remove namespace nodes in writable domains.
+- scope: namespace:read
+  domain: namespace
+  grants: Read-only virtual-FS namespace semantics — canonicalise (`namespace.resolve`), classify (`namespace.classify`), and relative paths (`namespace.relative`); never mutates namespace state (ADR-089).
 - scope: live:read
   domain: live
   grants: Read the live catalog, node status, and mounted tools.

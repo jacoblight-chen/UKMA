@@ -463,3 +463,73 @@ fn mc_skill_t5_a_body_ref_that_does_not_match_its_content_is_refused() {
         .skill_register(&context(ALL), &ok)
         .expect("registered");
 }
+
+#[test]
+fn c5_skill_registry_is_complete_and_describe_fetches_the_full_text() {
+    // C5 tripstream (ADR-091; D7 = the skills registry lives under the
+    // existing `memory.skill_*` surface, no new domain): register ->
+    // describe (get) -> list -> resolve-by-intent (find). A skill is a
+    // procedure the agent reads and follows, so `invoke` needs no op;
+    // `get` is the describe capability that closes `SkillFindHit`'s
+    // "fetch by the `uri`" gap.
+    use memory_domain::domain::{SkillFind, SkillGet};
+
+    let service = MemoryService::new();
+    let body = "# Release notes\n\nDraft, then publish.\n";
+    service
+        .skill_register(&context(ALL), &skill("release-notes", "Draft notes", body))
+        .expect("registered");
+
+    // describe (skill_get): the full text plus the identity, gated by the
+    // existing closed-set `memory:read` scope (no new scope).
+    let detail = service
+        .skill_get(
+            &context(&["memory:read"]),
+            &SkillGet {
+                name: "release-notes".into(),
+            },
+        )
+        .expect("described");
+    assert_eq!(detail.name, "release-notes");
+    assert_eq!(detail.version, 1);
+    assert_eq!(detail.description, "Draft notes");
+    assert_eq!(detail.body, body);
+    assert_eq!(
+        detail.uri,
+        "ukma://tenant-skill/project-skill/skills/release-notes/SKILL.md"
+    );
+    assert_eq!(
+        detail.digest,
+        memory_domain::skill::skill_digest(body)
+    );
+
+    // A missing skill is NOT_FOUND, never an empty body a caller could
+    // mistake for content.
+    let err = service
+        .skill_get(&context(ALL), &SkillGet { name: "nope".into() })
+        .expect_err("refused");
+    assert_eq!(err.code(), "NOT_FOUND");
+
+    // list: the registered skill is present.
+    let page = service
+        .skill_list(
+            &context(ALL),
+            &ListSkills {
+                page: PageRequest { cursor: None, limit: 10 },
+            },
+        )
+        .expect("listed");
+    assert!(page.items.iter().any(|item| item.name == "release-notes"));
+
+    // resolve-by-intent (skill_find): the skill is discoverable by its text.
+    let found = service
+        .skill_find(
+            &context(ALL),
+            &SkillFind {
+                query: "Draft notes".into(),
+                max_results: 5,
+            },
+        )
+        .expect("found");
+    assert!(found.hits.iter().any(|hit| hit.name == "release-notes"));
+}

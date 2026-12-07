@@ -38,6 +38,7 @@ members = [
     "crates/ukma-worker",
     "crates/ukma-hooks",
     "crates/ukma-types",
+    "crates/ukma-napi",
 ]
 resolver = "2"
 

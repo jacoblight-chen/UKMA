@@ -17,15 +17,181 @@
 
 use super::*;
 use crate::domain::{
-    NamespaceCopy, NamespaceCopyReceipt, NamespaceGetAttrs, NamespaceGetAttrsResult,
-    NamespaceMkdir, NamespaceMkdirReceipt, NamespaceMove, NamespaceMoveReceipt, NamespaceRef,
-    NamespaceRemove, NamespaceSetAttrs, NamespaceSetAttrsResult, NamespaceWrite,
-    NamespaceWriteReceipt,
+    NamespaceClassify, NamespaceClassifyResult, NamespaceCopy, NamespaceCopyReceipt,
+    NamespaceGetAttrs, NamespaceGetAttrsResult, NamespaceMkdir, NamespaceMkdirReceipt,
+    NamespaceMove, NamespaceMoveReceipt, NamespaceRef, NamespaceRelative, NamespaceRelativeResult,
+    NamespaceRemove, NamespaceResolve, NamespaceResolveResult, NamespaceSetAttrs,
+    NamespaceSetAttrsResult, NamespaceWrite, NamespaceWriteReceipt,
 };
 
 /// Writable domain segments (ADR-080 §1). `code` is read-only and never appears
 /// here — it is refused with `NAMESPACE_PATH_RO`.
 const WRITABLE_DOMAINS: &[&str] = &["memory", "session", "skill", "rule", "document", "live"];
+
+/// The closed domain set (the whole address space; tripstream C2, ADR-089).
+/// `code` is read-only.
+const ALL_DOMAINS: &[&str] = &["memory", "session", "skill", "rule", "document", "live", "code"];
+
+/// The `ukma://` scheme (D4: UKMA keeps its own names).
+const SCHEME: &str = "ukma://";
+
+/// The `~` home alias (accepted only at the request boundary; ADR-089).
+const HOME_ALIAS: &str = "~";
+
+/// The per-domain content-collection map (a clean-room design port of the
+/// upstream per-scope content map; UKMA names per D4 — the domain is the
+/// scope, the first sub-segment is the content collection). The kind of a
+/// collection: `memory` / `resource` / `skill`.
+fn content_map(domain: &str) -> &'static [(&'static str, &'static str)] {
+    match domain {
+        "memory" => &[("blocks", "memory"), ("episodes", "memory"), ("facts", "memory")],
+        "document" => &[("documents", "resource")],
+        "skill" => &[("skills", "skill")],
+        "session" => &[("messages", "resource")],
+        "rule" => &[("rules", "resource")],
+        "live" => &[("nodes", "resource")],
+        // `code` is read-only: no content collections of its own.
+        _ => &[],
+    }
+}
+
+/// The default content kind of a domain (when no collection segment names a
+/// kind): `memory`→memory, `skill`→skill, the rest→resource.
+fn default_kind(domain: &str) -> &'static str {
+    match domain {
+        "memory" => "memory",
+        "skill" => "skill",
+        _ => "resource",
+    }
+}
+
+/// Canonicalise a `ukma://` URI (tripstream C2, ADR-089): strip the query,
+/// drop the trailing slash and empty segments, and **fail closed** on a
+/// non-domain first segment (a reserved-segment first segment is refused with
+/// a corrective hint; `~` is handled by the caller at the boundary — the
+/// canonical parser never materialises it).
+fn canonicalize(uri: &str) -> Result<Vec<String>> {
+    let no_query = uri.split('?').next().unwrap_or(uri);
+    let body = no_query
+        .strip_prefix(SCHEME)
+        .ok_or_else(|| MemoryError::InvalidArgument {
+            field: "uri".to_string(),
+            reason: format!("must start with the `{SCHEME}` scheme"),
+        })?;
+    let segments: Vec<String> = body
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .map(str::to_string)
+        .collect();
+    if let Some(first) = segments.first() {
+        if !ALL_DOMAINS.contains(&first.as_str()) {
+            return Err(MemoryError::InvalidArgument {
+                field: "uri".to_string(),
+                reason: format!(
+                    "`{first}` is not a domain; the closed domain set is {}",
+                    ALL_DOMAINS.join(", ")
+                ),
+            });
+        }
+    }
+    Ok(segments)
+}
+
+/// `namespace.resolve` semantics (tripstream C2, ADR-089): the `~` home
+/// alias is resolved **only at the request boundary** against the calling
+/// principal (a `~` without a principal fails closed — never a literal `~`
+/// namespace); the canonical form never advertises the alias.
+fn resolve_segments(uri: &str, principal: Option<&str>) -> Result<Vec<String>> {
+    let no_query = uri.split('?').next().unwrap_or(uri);
+    let body = no_query
+        .strip_prefix(SCHEME)
+        .ok_or_else(|| MemoryError::InvalidArgument {
+            field: "uri".to_string(),
+            reason: format!("must start with the `{SCHEME}` scheme"),
+        })?;
+    let segments: Vec<String> = body
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .map(str::to_string)
+        .collect();
+    let mut out = Vec::with_capacity(segments.len());
+    if let Some(first) = segments.first() {
+        if first == HOME_ALIAS {
+            // Fail closed: a `~` needs a non-blank principal (ADR-089 INV).
+            // The expansion is the principal's own namespace root — the alias
+            // segment is dropped (ownership is the ACL's concern, ADR-089).
+            if !principal.is_some_and(|owner| !owner.trim().is_empty()) {
+                return Err(MemoryError::InvalidArgument {
+                    field: "uri".to_string(),
+                    reason: "the home alias requires a principal (fail closed)".to_string(),
+                });
+            }
+            out.extend(segments.iter().skip(1).cloned());
+        } else {
+            if !ALL_DOMAINS.contains(&first.as_str()) {
+                return Err(MemoryError::InvalidArgument {
+                    field: "uri".to_string(),
+                    reason: format!(
+                        "`{first}` is not a domain; the closed domain set is {}",
+                        ALL_DOMAINS.join(", ")
+                    ),
+                });
+            }
+            out.extend(segments);
+        }
+    }
+    Ok(out)
+}
+
+/// `namespace.classify` semantics (tripstream C2, ADR-089): the structural
+/// classification of a canonical URI (pure; no I/O).
+fn classify_segments(segments: &[String]) -> Result<NamespaceClassifyResult> {
+    let domain = segments.first().ok_or_else(|| MemoryError::InvalidArgument {
+        field: "uri".to_string(),
+        reason: "a classification needs at least a domain segment".to_string(),
+    })?;
+    if !ALL_DOMAINS.contains(&domain.as_str()) {
+        return Err(MemoryError::InvalidArgument {
+            field: "uri".to_string(),
+            reason: format!(
+                "`{domain}` is not a domain; the closed domain set is {}",
+                ALL_DOMAINS.join(", ")
+            ),
+        });
+    }
+    let (content_index, context_kind) = match segments.get(1) {
+        Some(collection) => {
+            let entry = content_map(domain)
+                .iter()
+                .find(|(name, _)| *name == collection.as_str());
+            match entry {
+                Some((_, kind)) => (Some(1), *kind),
+                None => (None, default_kind(domain)),
+            }
+        }
+        None => (None, default_kind(domain)),
+    };
+    let is_domain_root = segments.len() == 1;
+    let is_content_root = content_index == Some(1) && segments.len() == 2;
+    Ok(NamespaceClassifyResult {
+        parts: segments.to_vec(),
+        domain: domain.clone(),
+        content_index,
+        context_kind: context_kind.to_string(),
+        is_domain_root,
+        is_content_root,
+    })
+}
+
+/// `namespace.relative` semantics (tripstream C2, ADR-089): the slash-joined
+/// suffix of `uri` under `root_uri` (empty when not nested).
+fn relative_segments(root: &[String], uri: &[String]) -> String {
+    if uri.len() > root.len() && uri[..root.len()] == root[..] {
+        uri[root.len()..].join("/")
+    } else {
+        String::new()
+    }
+}
 
 /// A copy-plan node (source path, copied ref, content, owner, attrs).
 type CopyNode = (
@@ -1282,6 +1448,78 @@ impl MemoryService {
         })
     }
 
+    /// `namespace.resolve` (tripstream C2, ADR-089): canonicalise a
+    /// `ukma://` URI and resolve the `~` home alias at the request boundary
+    /// (a read projection, `namespace:read`-gated; pure — no state access,
+    /// the scope check is the only I/O). A `~` without a principal fails
+    /// closed; a non-domain first segment is refused with a corrective hint;
+    /// the canonical form never contains `~` (aliases are never advertised).
+    pub fn namespace_resolve(
+        &self,
+        ctx: &RequestContext,
+        request: &NamespaceResolve,
+    ) -> Result<NamespaceResolveResult> {
+        self.authorizer.require_scope(ctx, SCOPE_NAMESPACE_READ)?;
+        let segments = resolve_segments(&request.uri, request.principal.as_deref())?;
+        let canonical_uri = format!("{SCHEME}{}", segments.join("/"));
+        Ok(NamespaceResolveResult {
+            canonical_uri,
+            domain: segments.first().cloned().unwrap_or_default(),
+            // A container is the bare root or a domain root (ADR-089).
+            is_container: segments.len() <= 1,
+        })
+    }
+
+    /// `namespace.classify` (tripstream C2, ADR-089): classify a canonical
+    /// `ukma://` URI structurally (a read projection, `namespace:read`-gated;
+    /// pure — no I/O: classification is path structure). `~` fails closed in
+    /// the canonical parser (classify takes canonical input only).
+    pub fn namespace_classify(
+        &self,
+        ctx: &RequestContext,
+        request: &NamespaceClassify,
+    ) -> Result<NamespaceClassifyResult> {
+        self.authorizer.require_scope(ctx, SCOPE_NAMESPACE_READ)?;
+        let no_query = request.uri.split('?').next().unwrap_or(&request.uri);
+        let body = no_query
+            .strip_prefix(SCHEME)
+            .ok_or_else(|| MemoryError::InvalidArgument {
+                field: "uri".to_string(),
+                reason: format!("must start with the `{SCHEME}` scheme"),
+            })?;
+        let segments: Vec<String> = body
+            .split('/')
+            .filter(|segment| !segment.is_empty())
+            .map(str::to_string)
+            .collect();
+        if let Some(first) = segments.first() {
+            if first == HOME_ALIAS {
+                return Err(MemoryError::InvalidArgument {
+                    field: "uri".to_string(),
+                    reason: "the home alias is a boundary form; pass the canonical URI (fail closed)"
+                        .to_string(),
+                });
+            }
+        }
+        classify_segments(&segments)
+    }
+
+    /// `namespace.relative` (tripstream C2, ADR-089): the path of `uri` under
+    /// `root_uri` (a read projection, `namespace:read`-gated; pure — no I/O).
+    /// Empty when `uri` is not nested under `root_uri`.
+    pub fn namespace_relative(
+        &self,
+        ctx: &RequestContext,
+        request: &NamespaceRelative,
+    ) -> Result<NamespaceRelativeResult> {
+        self.authorizer.require_scope(ctx, SCOPE_NAMESPACE_READ)?;
+        let root = canonicalize(&request.root_uri)?;
+        let uri = canonicalize(&request.uri)?;
+        Ok(NamespaceRelativeResult {
+            relative_path: relative_segments(&root, &uri),
+        })
+    }
+
     /// Read the namespace resource at `path` for `ctx` (a read projection, for
     /// the WebDAV surface — ADR-083). Returns `None` when the resource is not
     /// in this tenant's namespace: the map is keyed by tenant, so a foreign
@@ -1364,5 +1602,160 @@ mod tests {
         assert_ne!(a1, b, "different content must yield a different vector");
         let wide = derived_vector("content-a", 16);
         assert_eq!(wide.len(), 16, "wider dimension must be honoured");
+    }
+
+    // ---- tripstream C2 (ADR-089): read-only virtual-FS semantics ----
+
+    #[test]
+    fn resolve_normalizes_query_trailing_slash_and_empty_segments() {
+        let segments = resolve_segments("ukma://memory/blocks//x/?tab=2", Some("agent-1"))
+            .expect("a canonical uri must resolve");
+        assert_eq!(segments, vec!["memory", "blocks", "x"]);
+    }
+
+    #[test]
+    fn resolve_expands_the_home_alias_and_never_advertises_it() {
+        let segments = resolve_segments("ukma://~/memory/blocks", Some("agent-1"))
+            .expect("a home-alias uri with a principal must resolve");
+        assert_eq!(segments, vec!["memory", "blocks"]);
+        let canonical = format!("{SCHEME}{}", segments.join("/"));
+        assert!(!canonical.contains(HOME_ALIAS), "the canonical form must not advertise the alias");
+    }
+
+    #[test]
+    fn resolve_fails_closed_on_a_home_alias_without_principal() {
+        let error = resolve_segments("ukma://~/memory", None).unwrap_err();
+        assert!(
+            matches!(error, MemoryError::InvalidArgument { .. }),
+            "a `~` without a principal must fail closed, got {error:?}"
+        );
+        let error = resolve_segments("ukma://~/memory", Some("  "))
+            .unwrap_err();
+        assert!(
+            matches!(error, MemoryError::InvalidArgument { .. }),
+            "a blank principal must fail closed, got {error:?}"
+        );
+    }
+
+    #[test]
+    fn resolve_fails_closed_on_a_non_domain_first_segment_with_a_hint() {
+        let error = resolve_segments("ukma://memories/x", Some("agent-1")).unwrap_err();
+        let MemoryError::InvalidArgument { reason, .. } = error else {
+            panic!("expected InvalidArgument, got {error:?}")
+        };
+        assert!(
+            reason.contains("memory"),
+            "the hint must name the closed domain set, got `{reason}`"
+        );
+    }
+
+    #[test]
+    fn resolve_rejects_a_foreign_scheme() {
+        let error = resolve_segments("viking://memory/x", Some("agent-1")).unwrap_err();
+        assert!(
+            matches!(error, MemoryError::InvalidArgument { .. }),
+            "a foreign scheme must be refused (D4), got {error:?}"
+        );
+    }
+
+    #[test]
+    fn resolve_the_bare_root_is_a_container() {
+        let segments = resolve_segments("ukma://", Some("agent-1"))
+            .expect("the bare root must resolve");
+        assert!(segments.is_empty());
+    }
+
+    #[test]
+    fn classify_the_domain_root() {
+        let segments = canonicalize("ukma://memory").expect("canonical");
+        let result = classify_segments(&segments).expect("classify");
+        assert!(result.is_domain_root, "a domain-only address is the domain root");
+        assert!(!result.is_content_root, "a domain-only address is not a content root");
+        assert_eq!(result.domain, "memory");
+        assert_eq!(result.context_kind, "memory", "the memory domain defaults to the memory kind");
+        assert_eq!(result.content_index, None);
+    }
+
+    #[test]
+    fn classify_a_memory_content_root() {
+        let segments = canonicalize("ukma://memory/blocks").expect("canonical");
+        let result = classify_segments(&segments).expect("classify");
+        assert_eq!(result.content_index, Some(1), "the collection segment is the content index");
+        assert_eq!(result.context_kind, "memory");
+        assert!(result.is_content_root, "domain + collection is the content root");
+        assert!(!result.is_domain_root);
+    }
+
+    #[test]
+    fn classify_a_skill_and_a_document_collection() {
+        let skill = classify_segments(
+            &canonicalize("ukma://skill/skills").expect("canonical"),
+        )
+        .expect("classify");
+        assert_eq!(skill.context_kind, "skill");
+        assert_eq!(skill.content_index, Some(1));
+
+        let document = classify_segments(
+            &canonicalize("ukma://document/documents").expect("canonical"),
+        )
+        .expect("classify");
+        assert_eq!(document.context_kind, "resource", "documents are resources");
+    }
+
+    #[test]
+    fn classify_an_unknown_collection_falls_back_to_the_domain_kind() {
+        let result = classify_segments(
+            &canonicalize("ukma://session/deep/paths").expect("canonical"),
+        )
+        .expect("classify");
+        assert_eq!(result.content_index, None, "an unknown collection is not a content root");
+        assert_eq!(result.context_kind, "resource", "the session domain defaults to resource");
+        assert!(!result.is_content_root);
+    }
+
+    #[test]
+    fn classify_the_read_only_code_domain() {
+        let result = classify_segments(
+            &canonicalize("ukma://code").expect("canonical"),
+        )
+        .expect("classify");
+        assert_eq!(result.context_kind, "resource", "code is read-only: the resource kind");
+        assert!(result.is_domain_root);
+    }
+
+    #[test]
+    fn classify_fails_closed_on_the_home_alias() {
+        let no_query = "ukma://~/memory";
+        let body = no_query.strip_prefix(SCHEME).expect("scheme");
+        let segments: Vec<String> = body.split('/').filter(|s| !s.is_empty()).map(str::to_string).collect();
+        assert_eq!(segments.first().map(String::as_str), Some(HOME_ALIAS));
+        // The classifier's contract: a `~` first segment is non-canonical input.
+        let error = classify_segments(&segments).unwrap_err();
+        assert!(
+            matches!(error, MemoryError::InvalidArgument { .. }),
+            "a `~` must fail closed in the classifier, got {error:?}"
+        );
+    }
+
+    #[test]
+    fn relative_a_nested_uri() {
+        let root = canonicalize("ukma://memory/blocks").expect("canonical");
+        let uri = canonicalize("ukma://memory/blocks/agent-1/x").expect("canonical");
+        assert_eq!(relative_segments(&root, &uri), "agent-1/x");
+    }
+
+    #[test]
+    fn relative_not_nested_is_empty() {
+        let root = canonicalize("ukma://memory/blocks").expect("canonical");
+        let uri = canonicalize("ukma://document/documents/x").expect("canonical");
+        assert_eq!(relative_segments(&root, &uri), "", "not nested ⇒ empty");
+        let sibling = canonicalize("ukma://memory/blocks2/x").expect("canonical");
+        assert_eq!(relative_segments(&root, &sibling), "", "a sibling prefix is not nested");
+    }
+
+    #[test]
+    fn relative_the_root_is_not_nested_under_itself() {
+        let root = canonicalize("ukma://memory").expect("canonical");
+        assert_eq!(relative_segments(&root, &root), "", "equality is not nesting");
     }
 }

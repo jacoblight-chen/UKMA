@@ -231,8 +231,10 @@ impl DocumentService {
             media: None,
             tags: BTreeSet::new(),
             attrs: BTreeMap::new(),
+            unparsed_count: 0,
             metadata_revision: 0,
         };
+        index.recompute_unparsed_count();
         // requirement extraction runs as part of the pipeline (EXTRACTING)
         index.requirements = self.extract_candidates(&index, EXTRACTOR_PROFILE)?;
         let _ = format;

@@ -17,6 +17,7 @@
 
 use tree_sitter::{Node, Parser};
 
+use crate::sfc_extractor;
 use super::spec::{self, is_container, LanguageSpec};
 use crate::{
     CodeAnalysisManifest, CodeDiagnostic, CodeEdge, CodeEdgeKind, CodeError, CodeLocation,
@@ -915,9 +916,70 @@ impl ParserPort for UnifiedParser {
     }
 
     fn parse(&self, path: &str, language: &str, source: &str) -> CodeResult<ParsedSource> {
+        // P1 (gap closure): Liquid has no grammar; use the bespoke extractor.
+        if language == "liquid" {
+            return crate::liquid_extractor::extract(path, source);
+        }
+        // P1 (gap closure): the template languages (vue/svelte/astro/razor-
+        // blazor) are mixed documents. Extract the embedded code block first,
+        // parse it with the downstream grammar (JS/TS or C#), then shift the
+        // 1-based spans back onto the original file lines so a symbol's span
+        // points at its real location in the SFC. A wrong block is worse than
+        // a missing one: if no block is found, fall through to the whole-file
+        // parse (which yields diagnostics, never a silent empty document).
+        if let Some((block_language, block_source, line_offset)) = sfc_prepass(language, source) {
+            let spec = spec::spec(block_language).ok_or_else(|| CodeError::CapabilityUnavailable {
+                language: block_language.to_string(),
+            })?;
+            let mut parsed = TreeSitterParser::new(spec).parse(path, &block_language, &block_source)?;
+            shift_lines(&mut parsed, line_offset);
+            // The language recorded (on the document and its symbols) reflects
+            // the SFC language the caller asked for; the block was an
+            // implementation detail.
+            parsed.language = language.to_string();
+            for symbol in parsed.symbols.iter_mut() {
+                symbol.language = language.to_string();
+            }
+            return Ok(parsed);
+        }
         let spec = spec::spec(language).ok_or_else(|| CodeError::CapabilityUnavailable {
             language: language.to_string(),
         })?;
         TreeSitterParser::new(spec).parse(path, language, source)
+    }
+}
+
+/// The SFC pre-pass: for a template language, extract the embedded code block
+/// and return (downstream_language, block_source, 1-based line offset of the
+/// block's first content line). Returns None when the language is not a
+/// template language or no block is present.
+fn sfc_prepass(
+    language: &str,
+    source: &str,
+) -> Option<( &'static str, String, usize)> {
+    let (downstream, block) = match language {
+        "vue" => ("typescript", sfc_extractor::vue_adapter(source)?),
+        "svelte" => ("javascript", sfc_extractor::svelte_adapter(source)?),
+        "astro" => ("javascript", sfc_extractor::astro_adapter(source)?),
+        "razor-blazor" => ("csharp", sfc_extractor::razor_adapter(source)?),
+        _ => return None,
+    };
+    if block.content.is_empty() {
+        return None;
+    }
+    Some((downstream, block.content, block.line_offset))
+}
+
+/// Shift every 1-based line number in `parsed` up by `offset - 1` so spans
+/// map from the extracted block back onto the original file. (Edges carry no
+/// span of their own; only symbols do.)
+fn shift_lines(parsed: &mut ParsedSource, offset: usize) {
+    let delta = offset as u32 - 1;
+    if delta == 0 {
+        return;
+    }
+    for symbol in parsed.symbols.iter_mut() {
+        symbol.definition.line_start += delta;
+        symbol.definition.line_end += delta;
     }
 }

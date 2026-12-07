@@ -27,6 +27,8 @@ storage-ports = { path = "../storage-ports" }
 lopdf = "0.36"
 quick-xml = "0.37"
 zip = "2"
+# MIME type detection for watched URL sources.
+mime_guess = "2"
 # Optional media adapters (M9-S15-T5/T6).
 ureq = { version = "2", features = ["json"], optional = true }
 base64 = { version = "0.22", optional = true }

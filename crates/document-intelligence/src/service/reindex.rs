@@ -247,8 +247,10 @@ impl DocumentService {
             // from the parsed blocks (ADR-108) — a reparse must not drop it.
             tags: metadata.tags,
             attrs: metadata.attrs,
+            unparsed_count: 0,
             metadata_revision: metadata.metadata_revision,
         };
+        index.recompute_unparsed_count();
         if index.metadata_revision > 0 {
             // The re-indexed document still carries content metadata, so its
             // revision identity keeps the metadata revision.

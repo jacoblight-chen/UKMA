@@ -1,0 +1,15 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current",
+  "data": {
+    "document_id": "doc-1",
+    "level": "overview",
+    "abstract_line": "Overview The system MUST keep evidence for every claim.",
+    "block_count": 12
+  }
+}

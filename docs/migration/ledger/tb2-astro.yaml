@@ -1,0 +1,46 @@
+# TB2-astro — tripstream ledger slice (P0.5 scaffold).
+# Format mirrors s2-*.yaml. Status vocabulary (plan §7):
+# identified -> ported -> parity-passed.
+slice_id: TB2-astro
+work_package: B1
+upstream:
+  repository: https://github.com/colbymchenry/codegraph
+  commit: 2571b3d11a82e945527ae2138d3f8ffa0cd89267
+  pin_date: 2026-12-05
+  paths:
+  - src/extraction/astro-extractor.ts
+  file_count: 1
+target:
+  repository: ukma
+  crate: code-intelligence
+  files:
+  - crates/code-intelligence/src/sfc_extractor.rs
+  - crates/code-intelligence/src/parsers/engine.rs
+  - crates/code-intelligence/tests/b2_sfc_languages.rs
+  - crates/code-intelligence/tests/golden/b2-astro/sample.astro
+license:
+  identified: true
+  notices_preserved: true
+  mode: port
+  code_copied: false
+  note: MIT (colbymchenry/codegraph, pin 2571b3d1); clean-room design port of the script-block extraction pre-pass (D6 C-a), copyright notice preserved in NOTICE
+changes:
+  - Added the SFC extraction pre-pass (sfc_extractor::astro_adapter) that extracts the <script> block (or YAML frontmatter when no script) and feeds it to the already-ported JavaScript grammar
+  - UnifiedParser::parse now routes astro through the pre-pass and shifts 1-based spans back onto the original .astro file lines
+  - Added the b2-sfc golden case + fixture for astro
+behavior:
+  preserved:
+  - the extracted script block's symbols/spans map back onto the original .astro file lines
+  - a call edge is static_possible only for a same-file match, never static_exact
+  - imports are unresolved by definition
+  - unbalanced / missing script block falls through to diagnostics (a wrong block is worse than a missing one)
+  intentional_breaking: []
+tests:
+  golden: "cargo test -p code-intelligence --features parser-b2-batch1,parser-b2-batch2 --test b2_sfc_languages 2026-12-07: 3 passing / 0 failed (astro case)"
+  fixture: crates/code-intelligence/tests/golden/b2-astro/sample.astro
+  contract: crates/code-intelligence/tests/b2_coverage.rs
+status:
+  ported: true
+  parity_report: passed
+  baseline_evidence: >-
+    G0-B executed 2026-12-07 (npm: 43 failed / 12425 passed, attributed; cargo kernel 97/97; logs F:\memory\logs\g0b-*.log; s0-colbymchenry-baseline.md section 6)

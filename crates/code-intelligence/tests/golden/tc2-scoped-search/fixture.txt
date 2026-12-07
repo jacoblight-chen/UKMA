@@ -1,0 +1,65 @@
+# C3 (P2) scoped-search golden fixture (directory-scoped retrieval + planner).
+#
+# Mirrors the upstream Track C design (retrieval_targets.py scope resolution;
+# VikingFS.find / VikingFS.search retrieval planning) at the behaviour level.
+# Each scenario is exercised by crates/code-intelligence/src/retrieval.rs
+# (mod tests).
+#
+# Scope semantics (D8: a "scope" is an ordered list of directory URIs handed to
+# the vector engine for prefix-directory filtering; no depth/budget fields on
+# find; budget/tier live in context assembly, not here):
+#
+#   URI syntax:
+#     a scope URI MUST start with "viking://" (else BadScheme); the query is
+#     stripped at "?"; a trailing "/" is trimmed; segments are split on "/" and
+#     empty ones dropped ("viking://user/u1/memories" -> [user, u1, memories];
+#     "viking://" -> []). Unsafe traversal segments ("." / ".." / "\") are
+#     rejected (UnsafeTraversal). Root-level equality trims a trailing "/".
+#
+#   resolve_retrieval_targets(target_uri, ctx):
+#     empty / "/" / "viking://" URIs are skipped; the remainder is
+#     order-preserving-deduped and validated. An empty scope resolves to
+#     default_target_directories(ctx, None); an explicit scope expands each URI
+#     in order (ordered merge + dedup) and sets first_explicit_directory to the
+#     first directory.
+#       - "viking://user/u1" (the user root) -> [viking://user/u1] (no peer) or
+#         the memories/resources/skills + peer memories/resources roots (peer).
+#       - "viking://user/u1/peers/p1" -> [peers/p1/memories, peers/p1/resources].
+#       - "viking://user/u1/peers/p1/{memories|resources}" -> [that URI].
+#       - "viking://user/u1/peers/p1/<other>" -> InvalidArgument ("Only peer
+#         memories and resources are searchable.").
+#       - a default content root (user/u1/{memories|resources|skills}) -> itself.
+#       - any other URI -> itself.
+#
+#   default_target_directories(ctx, context_type):
+#     root/absent ctx -> []. user_root = "viking://user/{id}".
+#       MEMORY:  no peer -> [user_root]; peer -> [user_root/memories,
+#                user_root/peers/{p}/memories].
+#       RESOURCE: no peer -> ["viking://resources", user_root]; peer ->
+#                ["viking://resources", user_root/resources,
+#                user_root/peers/{p}/resources].
+#       SKILL:   -> [user_root/skills, "viking://agent/skills"].
+#       None:    no peer -> [user_root, "viking://resources"]; peer ->
+#                ["viking://resources", *default_user_root_targets].
+#
+#   data_access: when ctx.data_access is set, the post-authorisation effective
+#     targets replace the requested scope (VikingFS.find step 5).
+#
+# Retrieval planner (the VikingFS.search planning flow; find is the QUICK,
+# pure-vector, no-LLM channel; search adds best-effort intent planning):
+#
+#   TypedQuery { query, context_type, intent, priority, target_directories };
+#   QueryPlan { queries, session_context, reasoning }.
+#     1. baseline = { query, context_type=single-or-none, priority=1,
+#        target_directories=<resolved scope> }.
+#     2. best-effort IntentExpander (LLM/VLM): a None/empty expansion falls
+#        back to the baseline query (planning never blocks retrieval).
+#     3. INVARIANT: the caller scope is authoritative even when the planner
+#        ignores its prompt — every planned query's target_directories is reset
+#        to the resolved scope.
+#     4. a single context_type is force-overwritten on every query; with several,
+#        a query whose context_type is not in the set is set to None.
+#     5. the baseline is always present (a planner never removes it).
+#     6. the baseline is the single query when there is no expander/session.
+#
+#   bucket_results -> FindResult { memories, resources, skills } (by context_type).

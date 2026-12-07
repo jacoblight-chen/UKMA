@@ -1,0 +1,48 @@
+# B4 (P2) FTS5-retrieval golden fixture (Profile C = SQLite parity).
+#
+# Mirrors the upstream Track B FTS5 design (query-parser.ts, schema.sql,
+# queries.ts, index.ts) at the behaviour level. Each scenario is exercised by
+# crates/code-intelligence/src/fts5.rs (mod tests).
+#
+# Profile C (SQLite) parity — the golden tests assert the FTS5 backend design
+# is verbatim-in-parity with upstream:
+#
+#   FTS5 DDL:
+#     nodes_fts = external-content fts5(id, name, qualified_name, docstring,
+#     signature, content='nodes', content_rowid='rowid') with the DEFAULT
+#     unicode61 tokenizer (NO tokenize directive; no porter, no camelCase split).
+#     object_members_fts = fts5(names, content='object_members',
+#     content_rowid='id', detail=none, columnsize=0).
+#     sync via nodes_ai/ad/au + object_members_ai/ad triggers; bulk load =
+#     drop triggers + load + INSERT INTO nodes_fts(nodes_fts) VALUES('rebuild')
+#     + recreate triggers (IF NOT EXISTS, idempotent).
+#
+#   MATCH construction (free text):
+#     `::` and the FTS5 syntax chars ['"*():^] become word boundaries; terms
+#     split on whitespace; AND/OR/NOT/NEAR stripped (user can never express
+#     boolean/phrase/near); each term -> quoted PREFIX `"term"*`; joined OR.
+#
+#   Ranking:
+#     bm25(nodes_fts, 0, 20, 5, 1, 2) over (id, name, qualified_name,
+#     docstring, signature); name=20 dominant; score = abs(bm25) +
+#     kindBonus + pathRelevance + nameMatchBonus (exact=30, prefix=20);
+#     5x over-fetch ftsLimit = max(limit*5, 100).
+#
+#   Fallback chain (FTS -> LIKE -> fuzzy -> exact-name):
+#     LIKE: name=? ->1.0, name LIKE 'q%' ->0.9, name LIKE '%q%' ->0.8,
+#     qualified_name LIKE '%q%' ->0.7, else 0.5; ORDER BY score DESC,
+#     length(name) ASC.
+#     fuzzy: bounded Levenshtein (maxDist=1 if len<=4 else 2; skip when
+#     length-diff > maxDist); score = 1/(1+dist).
+#
+#   FTS5 availability: probe `SELECT * FROM nodes_fts LIMIT 0` once; a failure
+#     sets fts5Available=false and every nodes_fts query is skipped for the
+#     life of the connection (no retry, no prepare of any nodes_fts statement).
+#
+# Invariants under test (verbatim behaviour preserved):
+#   - a synthesized/FTS edge is never exact (INV-11 analogue for search:
+#     the FTS channel is a ranking channel, not an exactness claim).
+#   - the intermediate tokenizer is unicode61 (camelCase kept whole) — hence
+#     prefix matching, never exact-word.
+#   - a string is the evidence: computed/boolean query terms are never
+#     interpreted as FTS operators (stripped).

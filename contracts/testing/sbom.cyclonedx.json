@@ -1157,6 +1157,27 @@
       "version": "0.1.0"
     },
     {
+      "bom-ref": "convert_case@0.6.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "convert_case",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/convert_case@0.6.0",
+      "scope": "required",
+      "type": "library",
+      "version": "0.6.0"
+    },
+    {
       "bom-ref": "core-foundation-sys@0.8.7",
       "licenses": [
         {
@@ -1428,6 +1449,27 @@
       "scope": "required",
       "type": "library",
       "version": "0.2.2"
+    },
+    {
+      "bom-ref": "ctor@0.2.9",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0 OR MIT"
+          }
+        }
+      ],
+      "name": "ctor",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/ctor@0.2.9",
+      "scope": "required",
+      "type": "library",
+      "version": "0.2.9"
     },
     {
       "bom-ref": "ctutils@0.4.5",
@@ -3320,6 +3362,27 @@
       "version": "0.2.191"
     },
     {
+      "bom-ref": "libloading@0.8.9",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "name": "libloading",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/libloading@0.8.9",
+      "scope": "required",
+      "type": "library",
+      "version": "0.8.9"
+    },
+    {
       "bom-ref": "libloading@0.9.0",
       "licenses": [
         {
@@ -3717,6 +3780,90 @@
       "scope": "required",
       "type": "library",
       "version": "1.0.0"
+    },
+    {
+      "bom-ref": "napi@2.16.17",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "napi",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/napi@2.16.17",
+      "scope": "required",
+      "type": "library",
+      "version": "2.16.17"
+    },
+    {
+      "bom-ref": "napi-derive@2.16.13",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "napi-derive",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/napi-derive@2.16.13",
+      "scope": "required",
+      "type": "library",
+      "version": "2.16.13"
+    },
+    {
+      "bom-ref": "napi-derive-backend@1.0.75",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "napi-derive-backend",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/napi-derive-backend@1.0.75",
+      "scope": "required",
+      "type": "library",
+      "version": "1.0.75"
+    },
+    {
+      "bom-ref": "napi-sys@2.4.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "napi-sys",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/napi-sys@2.4.0",
+      "scope": "required",
+      "type": "library",
+      "version": "2.4.0"
     },
     {
       "bom-ref": "ndarray@0.17.2",
@@ -6071,6 +6218,27 @@
       "version": "1.54.1"
     },
     {
+      "bom-ref": "tokio-macros@2.7.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "tokio-macros",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/tokio-macros@2.7.2",
+      "scope": "required",
+      "type": "library",
+      "version": "2.7.2"
+    },
+    {
       "bom-ref": "tokio-postgres@0.7.18",
       "licenses": [
         {
@@ -6279,6 +6447,27 @@
       "scope": "required",
       "type": "library",
       "version": "0.25.10"
+    },
+    {
+      "bom-ref": "tree-sitter-arkts@0.2.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "tree-sitter-arkts",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/tree-sitter-arkts@0.2.0",
+      "scope": "required",
+      "type": "library",
+      "version": "0.2.0"
     },
     {
       "bom-ref": "tree-sitter-bash@0.25.1",
@@ -6638,6 +6827,27 @@
       "version": "0.23.5"
     },
     {
+      "bom-ref": "tree-sitter-javascript@0.25.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "tree-sitter-javascript",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/tree-sitter-javascript@0.25.0",
+      "scope": "required",
+      "type": "library",
+      "version": "0.25.0"
+    },
+    {
       "bom-ref": "tree-sitter-julia@0.23.1",
       "licenses": [
         {
@@ -6680,7 +6890,7 @@
       "version": "1.1.0"
     },
     {
-      "bom-ref": "tree-sitter-language@0.1.9",
+      "bom-ref": "tree-sitter-language@0.1.7",
       "licenses": [
         {
           "license": {
@@ -6695,10 +6905,10 @@
           "value": "false"
         }
       ],
-      "purl": "pkg:cargo/tree-sitter-language@0.1.9",
+      "purl": "pkg:cargo/tree-sitter-language@0.1.7",
       "scope": "required",
       "type": "library",
-      "version": "0.1.9"
+      "version": "0.1.7"
     },
     {
       "bom-ref": "tree-sitter-lua@0.5.0",
@@ -6720,6 +6930,27 @@
       "scope": "required",
       "type": "library",
       "version": "0.5.0"
+    },
+    {
+      "bom-ref": "tree-sitter-luau@1.2.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "tree-sitter-luau",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/tree-sitter-luau@1.2.0",
+      "scope": "required",
+      "type": "library",
+      "version": "1.2.0"
     },
     {
       "bom-ref": "tree-sitter-objc@3.0.2",
@@ -6762,6 +6993,27 @@
       "scope": "required",
       "type": "library",
       "version": "0.24.2"
+    },
+    {
+      "bom-ref": "tree-sitter-pascal@0.10.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "tree-sitter-pascal",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/tree-sitter-pascal@0.10.2",
+      "scope": "required",
+      "type": "library",
+      "version": "0.10.2"
     },
     {
       "bom-ref": "tree-sitter-php@0.24.2",
@@ -7457,6 +7709,27 @@
       "version": "0.1.0"
     },
     {
+      "bom-ref": "ukma-napi@0.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "ukma-napi",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:cargo/ukma-napi@0.1.0",
+      "scope": "required",
+      "type": "library",
+      "version": "0.1.0"
+    },
+    {
       "bom-ref": "ukma-pack@0.1.0",
       "licenses": [
         {
@@ -7707,6 +7980,27 @@
       "scope": "required",
       "type": "library",
       "version": "0.1.4"
+    },
+    {
+      "bom-ref": "unicode-segmentation@1.13.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "name": "unicode-segmentation",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/unicode-segmentation@1.13.3",
+      "scope": "required",
+      "type": "library",
+      "version": "1.13.3"
     },
     {
       "bom-ref": "universal-hash@0.5.1",

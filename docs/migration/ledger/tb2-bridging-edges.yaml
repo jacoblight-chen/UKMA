@@ -1,0 +1,50 @@
+﻿# TB2-bridging-edges -- tripstream ledger slice (P0.5 scaffold, now ported).
+# Format mirrors s2-*.yaml. Status vocabulary (plan 7):
+# identified -> ported -> parity-passed.
+slice_id: TB2-bridging-edges
+work_package: B2
+upstream:
+  repository: https://github.com/colbymchenry/codegraph
+  commit: 2571b3d11a82e945527ae2138d3f8ffa0cd89267
+  pin_date: 2026-12-05
+  paths:
+  - src/graph/synthesized-hop.ts
+  - src/resolution/tauri-synthesizer.ts
+  - src/resolution/expo-router-synthesizer.ts
+  file_count: 3
+target:
+  repository: ukma
+  crate: code-intelligence
+  files:
+  - crates/code-intelligence/src/synthesis/mod.rs
+  - crates/code-intelligence/src/synthesis/tb2.rs
+  - crates/code-intelligence/tests/golden/tb2-bridging-edges/fixture.txt
+license:
+  identified: true
+  notices_preserved: true
+  mode: port
+  code_copied: false
+  note: "MIT (colbymchenry/codegraph, pin 2571b3d1); clean-room design port (no code copied), copyright notice preserved in NOTICE"
+changes:
+  - "Added a refined Track B TauriSynthesizer (synthesis/tb2.rs) that supersedes the Track A marker version: tauri-command (frontend invoke('x') / commands.<Camel>() -> registered Rust handler, with registration gating via #[tauri::command]/#[command] + generate_handler!/collect_commands! lists and camelCase->snake_case keys) and tauri-event (emit -> listen pairing on a literal event key)."
+  - "Added an ExpoRouterReturnSynthesizer for the expo-router navigates hop: a navigation call whose argument is a call (router.push(helper())) bridges to the helper symbol (a references edge; the graph edge-kind set has no dedicated navigates)."
+  - "Added SynthesisContext.find_symbols / find_symbols_of_language so a synthesizer can see the full set of name matches (needed for the tie-links-nothing invariant)."
+  - "Registered TauriSynthesizer + ExpoRouterReturnSynthesizer in default_synthesizers(), replacing the Track A ExpoTauriSynthesizer in the default set (the Track A struct remains exported for backward compatibility)."
+behavior:
+  preserved:
+  - "a synthesized edge is never static_exact (INV-11): resolved destination is static_possible, an unresolved one is unresolved"
+  - "a tie links nothing: a command/helper name shared by more than one candidate symbol yields no edge"
+  - "fan-out caps: MAX_VARIANTS=6 command variants per key; EVENT_FANOUT_CAP=16 emitters-or-listeners per event (a too-generic event pairs nothing)"
+  - "a string is the evidence: pairing happens on resolvable literal keys only; a computed key is never guessed"
+  - "the intermediate dispatcher is metadata (the command/event string key + registeredAt), never a minted node"
+  intentional_breaking:
+  - "the Track A ExpoTauriSynthesizer is removed from the default set (superseded by the refined TauriSynthesizer) to avoid near-duplicate invoke edges"
+tests:
+  golden: "cargo test -p code-intelligence --lib synthesis::tb2 2026-12-07: 6 passing / 0 failed (tb2 bridging-edges tests); full lib 55 passing / 0 failed; log b2-b2-gates.log"
+  fixture: crates/code-intelligence/tests/golden/tb2-bridging-edges/fixture.txt
+  contract: crates/code-intelligence/tests/b2_coverage.rs
+status:
+  ported: true
+  parity_report: passed
+  baseline_evidence: >-
+    G0-B executed 2026-12-07 (npm: 43 failed / 12425 passed, attributed; cargo kernel 97/97; logs F:\memory\logs\g0b-*.log; s0-colbymchenry-baseline.md section 6)

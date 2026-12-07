@@ -174,6 +174,7 @@ var OPERATIONS = []OperationSpec{
 	{ID: "memory.compile_context", URI: "ukma.memory.compile_context.v1", MCP: "ukma_memory_compile_context_v1", Scopes: []string{"memory:read"}, Idempotency: "not_required"},,
 	{ID: "memory.skill_register", URI: "ukma.memory.skill_register.v1", MCP: "ukma_memory_skill_register_v1", Scopes: []string{"memory:procedure_write"}, Idempotency: "required"},,
 	{ID: "memory.skill_list", URI: "ukma.memory.skill_list.v1", MCP: "ukma_memory_skill_list_v1", Scopes: []string{"memory:read"}, Idempotency: "not_required"},,
+	{ID: "memory.skill_get", URI: "ukma.memory.skill_get.v1", MCP: "ukma_memory_skill_get_v1", Scopes: []string{"memory:read"}, Idempotency: "not_required"},,
 	{ID: "memory.skill_find", URI: "ukma.memory.skill_find.v1", MCP: "ukma_memory_skill_find_v1", Scopes: []string{"memory:read"}, Idempotency: "not_required"},,
 	{ID: "memory.skill_validate", URI: "ukma.memory.skill_validate.v1", MCP: "ukma_memory_skill_validate_v1", Scopes: []string{"memory:read"}, Idempotency: "not_required"},,
 	{ID: "memory.skill_audit", URI: "ukma.memory.skill_audit.v1", MCP: "ukma_memory_skill_audit_v1", Scopes: []string{"memory:read"}, Idempotency: "not_required"},,
@@ -215,7 +216,9 @@ var OPERATIONS = []OperationSpec{
 	{ID: "document.watch", URI: "ukma.document.watch.v1", MCP: "ukma_document_watch_v1", Scopes: []string{"document:index"}, Idempotency: "required"},,
 	{ID: "document.unwatch", URI: "ukma.document.unwatch.v1", MCP: "ukma_document_unwatch_v1", Scopes: []string{"document:index"}, Idempotency: "required"},,
 	{ID: "document.watch_list", URI: "ukma.document.watch_list.v1", MCP: "ukma_document_watch_list_v1", Scopes: []string{"document:read"}, Idempotency: "not_required"},,
+	{ID: "document.layers", URI: "ukma.document.layers.v1", MCP: "ukma_document_layers_v1", Scopes: []string{"document:read"}, Idempotency: "not_required"},,
 	{ID: "memory.import_history", URI: "ukma.memory.import_history.v1", MCP: "ukma_memory_import_history_v1", Scopes: []string{"memory:write"}, Idempotency: "required"},,
+	{ID: "memory.layers", URI: "ukma.memory.layers.v1", MCP: "ukma_memory_layers_v1", Scopes: []string{"memory:read"}, Idempotency: "not_required"},,
 	{ID: "namespace.write", URI: "ukma.namespace.write.v1", MCP: "ukma_namespace_write_v1", Scopes: []string{"namespace:write"}, Idempotency: "required"},,
 	{ID: "namespace.move", URI: "ukma.namespace.move.v1", MCP: "ukma_namespace_move_v1", Scopes: []string{"namespace:write"}, Idempotency: "required"},,
 	{ID: "namespace.remove", URI: "ukma.namespace.remove.v1", MCP: "ukma_namespace_remove_v1", Scopes: []string{"namespace:write"}, Idempotency: "required"},,
@@ -223,6 +226,9 @@ var OPERATIONS = []OperationSpec{
 	{ID: "namespace.mkdir", URI: "ukma.namespace.mkdir.v1", MCP: "ukma_namespace_mkdir_v1", Scopes: []string{"namespace:write"}, Idempotency: "required"},,
 	{ID: "namespace.set_attrs", URI: "ukma.namespace.set_attrs.v1", MCP: "ukma_namespace_set_attrs_v1", Scopes: []string{"namespace:write"}, Idempotency: "required"},,
 	{ID: "namespace.get_attrs", URI: "ukma.namespace.get_attrs.v1", MCP: "ukma_namespace_get_attrs_v1", Scopes: []string{"memory:read"}, Idempotency: "not_required"},,
+	{ID: "namespace.resolve", URI: "ukma.namespace.resolve.v1", MCP: "ukma_namespace_resolve_v1", Scopes: []string{"namespace:read"}, Idempotency: "not_required"},,
+	{ID: "namespace.classify", URI: "ukma.namespace.classify.v1", MCP: "ukma_namespace_classify_v1", Scopes: []string{"namespace:read"}, Idempotency: "not_required"},,
+	{ID: "namespace.relative", URI: "ukma.namespace.relative.v1", MCP: "ukma_namespace_relative_v1", Scopes: []string{"namespace:read"}, Idempotency: "not_required"},,
 	{ID: "live.register", URI: "ukma.live.register.v1", MCP: "ukma_live_register_v1", Scopes: []string{"live:invoke"}, Idempotency: "required"},,
 	{ID: "live.unregister", URI: "ukma.live.unregister.v1", MCP: "ukma_live_unregister_v1", Scopes: []string{"live:invoke"}, Idempotency: "required"},,
 	{ID: "live.list", URI: "ukma.live.list.v1", MCP: "ukma_live_list_v1", Scopes: []string{"live:read"}, Idempotency: "not_required"},,
@@ -573,6 +579,8 @@ type MemorySkillRegisterRequest struct{ Payload json.RawMessage }
 type MemorySkillRegisterResponse struct{ Payload json.RawMessage }
 type MemorySkillListRequest struct{ Payload json.RawMessage }
 type MemorySkillListResponse struct{ Payload json.RawMessage }
+type MemorySkillGetRequest struct{ Payload json.RawMessage }
+type MemorySkillGetResponse struct{ Payload json.RawMessage }
 type MemorySkillFindRequest struct{ Payload json.RawMessage }
 type MemorySkillFindResponse struct{ Payload json.RawMessage }
 type MemorySkillValidateRequest struct{ Payload json.RawMessage }
@@ -655,8 +663,12 @@ type DocumentUnwatchRequest struct{ Payload json.RawMessage }
 type DocumentUnwatchResponse struct{ Payload json.RawMessage }
 type DocumentWatchListRequest struct{ Payload json.RawMessage }
 type DocumentWatchListResponse struct{ Payload json.RawMessage }
+type DocumentLayersRequest struct{ Payload json.RawMessage }
+type DocumentLayersResponse struct{ Payload json.RawMessage }
 type MemoryImportHistoryRequest struct{ Payload json.RawMessage }
 type MemoryImportHistoryResponse struct{ Payload json.RawMessage }
+type MemoryLayersRequest struct{ Payload json.RawMessage }
+type MemoryLayersResponse struct{ Payload json.RawMessage }
 type NamespaceWriteRequest struct{ Payload json.RawMessage }
 type NamespaceWriteResponse struct{ Payload json.RawMessage }
 type NamespaceMoveRequest struct{ Payload json.RawMessage }
@@ -671,6 +683,12 @@ type NamespaceSetAttrsRequest struct{ Payload json.RawMessage }
 type NamespaceSetAttrsResponse struct{ Payload json.RawMessage }
 type NamespaceGetAttrsRequest struct{ Payload json.RawMessage }
 type NamespaceGetAttrsResponse struct{ Payload json.RawMessage }
+type NamespaceResolveRequest struct{ Payload json.RawMessage }
+type NamespaceResolveResponse struct{ Payload json.RawMessage }
+type NamespaceClassifyRequest struct{ Payload json.RawMessage }
+type NamespaceClassifyResponse struct{ Payload json.RawMessage }
+type NamespaceRelativeRequest struct{ Payload json.RawMessage }
+type NamespaceRelativeResponse struct{ Payload json.RawMessage }
 type LiveRegisterRequest struct{ Payload json.RawMessage }
 type LiveRegisterResponse struct{ Payload json.RawMessage }
 type LiveUnregisterRequest struct{ Payload json.RawMessage }

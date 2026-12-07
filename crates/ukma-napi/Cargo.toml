@@ -1,0 +1,19 @@
+[package]
+name = "ukma-napi"
+version = "0.1.0"
+edition = "2021"
+description = "N-API FFI bridge for calling UKMA from Node.js/TypeScript (in-process, no server required)"
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+napi = { version = "2", features = ["napi8", "async"] }
+napi-derive = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+ukma-types = { path = "../ukma-types" }
+graph-engine = { path = "../graph-engine" }
+code-intelligence = { path = "../code-intelligence" }

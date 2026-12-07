@@ -386,6 +386,61 @@ impl MemoryService {
         })
     }
 
+    /// `memory.skill_get` — describe: fetch the full `SKILL.md` text by name
+    /// (C5 tripstream, ADR-091). Read-only. Returns the identity plus the
+    /// **canonical body** (artifact-backed when `body_ref` is set, else the
+    /// inline body, resolved under the same lock as the metadata read). A
+    /// missing (or tombstoned) skill is `NOT_FOUND`; a missing artifact is
+    /// `SOURCE_UNAVAILABLE`, never an empty body a caller could mistake for
+    /// content.
+    pub fn skill_get(
+        &self,
+        ctx: &RequestContext,
+        request: &SkillGet,
+    ) -> Result<SkillDetail> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        let requested = ItemScope::from_context(ctx);
+        let state = self.lock();
+        let skill = state
+            .skills
+            .get(&request.name)
+            .filter(|skill| !skill.deleted)
+            .ok_or_else(|| MemoryError::NotFound {
+                resource: format!("skill {}", request.name),
+            })?;
+        let body = match skill.body_ref.as_deref() {
+            Some(reference) => {
+                let artifacts =
+                    self.artifacts
+                        .as_ref()
+                        .ok_or_else(|| MemoryError::CapabilityUnavailable {
+                            capability: "artifact_store".to_string(),
+                        })?;
+                let bytes =
+                    artifacts
+                        .get(&ctx.scope, reference)
+                        .map_err(|_| MemoryError::SourceUnavailable {
+                            reference: reference.to_string(),
+                        })?;
+                String::from_utf8(bytes).map_err(|_| MemoryError::SourceUnavailable {
+                    reference: reference.to_string(),
+                })?
+            }
+            None => skill.body.clone(),
+        };
+        Ok(SkillDetail {
+            name: skill.name.clone(),
+            version: skill.version,
+            description: skill.description.clone(),
+            body,
+            uri: skill.uri(&requested.tenant_id, &requested.project_id),
+            digest: skill.digest.clone(),
+            requires: skill.requires.clone(),
+            created_at: crate::time::format_rfc3339(skill.created_at),
+            updated_at: crate::time::format_rfc3339(skill.updated_at),
+        })
+    }
+
     /// `memory.skill_list` — every skill in the scope, name-ordered.
     pub fn skill_list(
         &self,

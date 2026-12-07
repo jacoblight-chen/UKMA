@@ -72,6 +72,30 @@ pub struct SummaryRefreshReceipt {
     pub skipped: u32,
 }
 
+/// `memory.layers` response (tripstream C1, ADR-090): the L0/L1/L2 layers of
+/// one memory record. L0/L1 are the deterministic sidecar derivation
+/// (ADR-067); L2 is the record body. A `None` request level returns all
+/// three; a `Some(level)` request returns only that layer (the others are
+/// `None`).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MemoryLayersResult {
+    /// The record read.
+    pub memory_id: String,
+    /// The requested level (echoed; `None` = all three).
+    pub level: Option<ContextLevel>,
+    /// L0: one line (at most 200 chars).
+    pub abstract_line: Option<String>,
+    /// L1: a bounded overview paragraph (at most 1000 chars).
+    pub overview: Option<String>,
+    /// L2: the full record body.
+    pub content: Option<String>,
+    /// Whether the body was withheld by policy.
+    pub redacted: bool,
+    /// How much of the record the L0/L1 sidecar saw.
+    pub freshness: Option<Freshness>,
+}
+
 /// One section of a compiled context.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -142,6 +166,34 @@ pub struct SkillView {
     pub updated_at: String,
     /// Whether this call created a new version.
     pub created: bool,
+}
+
+/// The full `SKILL.md` artifact of a registered skill (C5 tripstream,
+/// ADR-091). Unlike `SkillView` (the register receipt) and `SkillSummary`
+/// (a list row), this carries the **canonical body** — the text a caller
+/// reads and follows as a procedure.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SkillDetail {
+    /// Name.
+    pub name: String,
+    /// Version.
+    pub version: u64,
+    /// One-line description.
+    pub description: String,
+    /// The canonical `SKILL.md` body (artifact-backed when `body_ref` is
+    /// set, else the inline body).
+    pub body: String,
+    /// `ukma://` address of the artifact.
+    pub uri: String,
+    /// SHA-256 of the body.
+    pub digest: String,
+    /// Capability tokens.
+    pub requires: Vec<String>,
+    /// First registration (RFC 3339).
+    pub created_at: String,
+    /// Last content change (RFC 3339).
+    pub updated_at: String,
 }
 
 /// One row of a skill listing.
@@ -856,6 +908,49 @@ pub struct NamespaceGetAttrsResult {
     pub attr_count: u32,
     /// The resource's etag.
     pub etag: String,
+}
+
+/// `namespace.resolve` response (tripstream C2, ADR-089): the canonical form
+/// of a `ukma://` URI. Aliases never appear in the canonical form.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamespaceResolveResult {
+    /// The canonical URI (`ukma://` + closed-domain segments; no `~`).
+    pub canonical_uri: String,
+    /// The domain segment (the first closed-domain segment).
+    pub domain: String,
+    /// Whether the address is a container (domain or sub-directory root).
+    pub is_container: bool,
+}
+
+/// `namespace.classify` response (tripstream C2, ADR-089): the structural
+/// classification of a canonical `ukma://` URI (pure; no I/O).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamespaceClassifyResult {
+    /// The non-empty path segments (the domain is `parts[0]`).
+    pub parts: Vec<String>,
+    /// The domain segment.
+    pub domain: String,
+    /// The index of the first content-collection segment for the domain
+    /// (`None` when the domain has no content collection at that depth).
+    pub content_index: Option<usize>,
+    /// The content kind of the domain's collection (`memory` / `resource` /
+    /// `skill`).
+    pub context_kind: String,
+    /// The address is the domain root (domain only).
+    pub is_domain_root: bool,
+    /// The address is a content-collection root (domain + collection only).
+    pub is_content_root: bool,
+}
+
+/// `namespace.relative` response (tripstream C2, ADR-089): the slash-joined
+/// suffix of `uri` under `root_uri` (empty when not nested).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamespaceRelativeResult {
+    /// The relative path (empty when `uri` is not nested under `root_uri`).
+    pub relative_path: String,
 }
 
 /// A registered live context node.

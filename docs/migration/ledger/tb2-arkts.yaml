@@ -1,0 +1,48 @@
+﻿# TB2-arkts ??tripstream ledger slice (P0.5 scaffold).
+# Format mirrors s2-*.yaml. Status vocabulary (plan 禮7):
+# identified -> ported -> parity-passed.
+slice_id: TB2-arkts
+work_package: B1
+upstream:
+  repository: https://github.com/colbymchenry/codegraph
+  commit: 2571b3d11a82e945527ae2138d3f8ffa0cd89267
+  pin_date: 2026-12-05
+  paths:
+  - codegraph-kernel/src/langs.rs
+  - codegraph-kernel/src/lib.rs
+  file_count: 2
+target:
+  repository: ukma
+  crate: code-intelligence
+  files:
+  - crates/code-intelligence/src/parsers/spec.rs
+  - crates/code-intelligence/src/parsers/grammars.rs
+  - crates/code-intelligence/Cargo.toml
+  - crates/code-intelligence/tests/b2_languages.rs
+  - crates/code-intelligence/tests/golden/b2-arkts/sample.ets
+license:
+  identified: true
+  notices_preserved: true
+  mode: port
+  code_copied: false
+  note: MIT (colbymchenry/codegraph, pin 2571b3d1); design port, copyright notice preserved in NOTICE
+changes:
+  - Added an ARKTS LanguageSpec (class/struct/function/method/interface/enum; a TypeScript superset) to spec.rs
+  - Pinned tree-sitter-arkts =0.2.0 in Cargo.toml (feature parser-b2-batch1)
+  - Added the arkts grammar_for entry
+behavior:
+  preserved:
+  - class/function/method declarations extract as static_exact symbols
+  - a call edge is static_possible only for a same-file match, never static_exact
+  - imports are unresolved by definition
+  intentional_breaking: []
+tests:
+  golden: "cargo test -p code-intelligence --test b2_languages 2026-12-07: 7 passing / 0 failed (arkts case); log b1-golden.log"
+  fixture: crates/code-intelligence/tests/golden/b2-arkts/sample.ets
+  contract: crates/code-intelligence/tests/b2_coverage.rs
+status:
+  ported: true
+  parity_report: passed
+  baseline_evidence: >-
+    G0-B executed 2026-12-07 (npm: 43 failed / 12425 passed, attributed; cargo kernel 97/97; logs F:\memory\logs\g0b-*.log; s0-colbymchenry-baseline.md 禮6)
+
