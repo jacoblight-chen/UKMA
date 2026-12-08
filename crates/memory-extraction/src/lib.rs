@@ -10,8 +10,11 @@
 //!   `intelligence-core` ports (for `LlmProvider`);
 //! - a failed extraction must leave existing memory byte-identical.
 
+pub mod agent_hook;
 pub mod batch_merger;
+pub mod chat_agent;
 pub mod compile_author;
+pub mod map_reduce_author;
 pub mod consolidation_bridge;
 pub mod consolidation_port;
 pub mod extraction_service;
@@ -24,7 +27,10 @@ pub mod react_extractor;
 pub mod reader_model;
 pub mod session_hook;
 
+pub use agent_hook::{hook_context, UkmaAgentHook};
+pub use chat_agent::{ChatAgent, ChatAgentError, ChatTurnResult};
 pub use compile_author::LlmCompileAuthor;
+pub use map_reduce_author::MapReduceCompileAuthor;
 pub use consolidation_port::{ConsolidationDecision, LlmConsolidationPort};
 pub use extraction_service::{
     ConfigSource, ExtractionFailure, ExtractionOutcome, ExtractionService, ExtractorConfig,

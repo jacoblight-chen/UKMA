@@ -328,6 +328,8 @@ fn is_setup_command(parsed: &ukma_cli::Parsed) -> bool {
                     | "daemon"
                     | "status"
                     | "sync"
+                    | "add-resource"
+                    | "model"
             )
         )
 }

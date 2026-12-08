@@ -16,6 +16,7 @@ pub mod config;
 pub mod daemon;
 pub mod git_state;
 pub mod install;
+pub mod model;
 pub mod project;
 pub mod snapshot;
 pub mod upgrade;

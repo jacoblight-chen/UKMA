@@ -388,3 +388,45 @@ pub(crate) fn setup_upgrade(parsed: &Parsed) -> Result<String, CliError> {
         .map(|report| report.text())
         .map_err(setup_error)
 }
+
+/// `ukma model [install <name> | list | status <name>]` — provision a model
+/// from the manifest (see `setup::model`). The subcommand is the second
+/// positional; `install` / `status` take the model name as the third.
+pub(crate) fn setup_model(parsed: &Parsed) -> Result<String, CliError> {
+    let ctx = setup_context(parsed)?;
+    let request = setup::model::ModelRequest {
+        name: None,
+        from: parsed.from.clone().map(std::path::PathBuf::from),
+        sha256: parsed.sha256.clone(),
+        manifest: parsed.manifest.clone(),
+        install_dir: parsed.install_dir.clone().map(std::path::PathBuf::from),
+        dry_run: parsed.dry_run,
+    };
+    let subcommand = parsed
+        .positional
+        .get(1)
+        .map(String::as_str)
+        .unwrap_or("list");
+    match subcommand {
+        "install" | "status" => {
+            let name = parsed
+                .positional
+                .get(2)
+                .cloned()
+                .ok_or_else(|| {
+                    CliError::Usage(format!("`ukma model {subcommand}` needs a model name"))
+                })?;
+            let mut request = request;
+            request.name = Some(name);
+            if subcommand == "install" {
+                setup::model::install(&ctx, &request).map_err(setup_error)
+            } else {
+                setup::model::status(&ctx, &request).map_err(setup_error)
+            }
+        }
+        "list" => setup::model::list(&ctx, &request).map_err(setup_error),
+        other => Err(CliError::Usage(format!(
+            "unknown `ukma model` subcommand `{other}` (expected install, list or status)"
+        ))),
+    }
+}

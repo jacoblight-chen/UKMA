@@ -21,10 +21,10 @@ use code_intelligence::copy_detection;
 /// The landed clean-room port files (relative to the crate `src/`).
 const CLEAN_ROOM_FILES: &[&str] = &[
     "resolution.rs", // B5
-    "retrieval.rs", // C3
-    "compile.rs", // C4
-    "fts5.rs", // B4
-    "models.rs", // A-r3
+    "retrieval.rs",  // C3
+    "compile.rs",    // C4
+    "fts5.rs",       // B4
+    "models.rs",     // A-r3
     "federation.rs", // C6
 ];
 

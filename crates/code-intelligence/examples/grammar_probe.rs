@@ -29,8 +29,12 @@ fn tree_summary(label: &str, lang: &tree_sitter::Language, src: &str) {
     let tree = parser.parse(src, None).expect("parse");
     let mut out = Vec::new();
     walk(tree.root_node(), 0, &mut out);
-    let unique: std::collections::BTreeSet<String> = out.iter().map(|s| s.trim().to_string()).collect();
-    println!("===== {label} node kinds ({} lines) =====", src.lines().count());
+    let unique: std::collections::BTreeSet<String> =
+        out.iter().map(|s| s.trim().to_string()).collect();
+    println!(
+        "===== {label} node kinds ({} lines) =====",
+        src.lines().count()
+    );
     for k in unique {
         println!("  {k}");
     }
@@ -54,7 +58,10 @@ fn main() {
     // Vendored-C grammars through the production path.
     for lang in ["nix", "vbnet", "cfml"] {
         match grammar_for(lang) {
-            Some(g) => println!("grammar_for({lang}) = OK (node_kind_count = {})", g.node_kind_count()),
+            Some(g) => println!(
+                "grammar_for({lang}) = OK (node_kind_count = {})",
+                g.node_kind_count()
+            ),
             None => println!("grammar_for({lang}) = NONE (feature off?)"),
         }
     }

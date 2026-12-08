@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-server
+  labels:
+    app: {{ .Release.Name }}
+    app.kubernetes.io/name: ukma
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}
+        app.kubernetes.io/name: ukma
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      containers:
+        - name: ukma-server
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - serve
+            - --addr
+            - 0.0.0.0:{{ .Values.service.port }}
+          ports:
+            - containerPort: {{ .Values.service.port }}
+          env:
+            - name: UKMA_ROOT_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secrets
+                  key: UKMA_ROOT_API_KEY
+            - name: UKMA_TENANT_ID
+              value: {{ .Values.tenantId | quote }}
+            - name: UKMA_PROJECT_ID
+              value: {{ .Values.projectId | quote }}
+            - name: UKMA_PROFILE
+              value: {{ .Values.profile | quote }}
+            {{- if .Values.pgUrl }}
+            - name: UKMA_PG_URL
+              value: {{ .Values.pgUrl | quote }}
+            {{- end }}
+            {{- if .Values.qdrantUrl }}
+            - name: UKMA_QDRANT_URL
+              value: {{ .Values.qdrantUrl | quote }}
+            {{- end }}
+            - name: UKMA_NEO4J_URL
+              value: {{ .Values.neo4jUrl | quote }}
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.healthProbe.path }}
+              port: {{ .Values.healthProbe.port }}
+            initialDelaySeconds: {{ .Values.healthProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.healthProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.healthProbe.timeoutSeconds }}
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.healthProbe.path }}
+              port: {{ .Values.healthProbe.port }}
+            initialDelaySeconds: {{ .Values.healthProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.healthProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.healthProbe.timeoutSeconds }}
+          resources:
+{{ toYaml .Values.resources | indent 12 }}
+{{- with .Values.nodeSelector }}
+      nodeSelector:
+{{ toYaml . | indent 8 }}
+{{- end }}
+{{- with .Values.tolerations }}
+      tolerations:
+{{ toYaml . | indent 8 }}
+{{- end }}

@@ -690,7 +690,7 @@ mod tests {
         };
         let selected =
             select(&ctx, &["all".to_string(), "cursor".to_string()]).expect("all is always valid");
-        assert_eq!(selected.len(), agents::AGENTS.len() - 1);
+        assert_eq!(selected.len(), agents::AGENTS.len());
         assert_eq!(
             selected.iter().filter(|agent| agent.id == "cursor").count(),
             1,

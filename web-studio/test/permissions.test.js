@@ -36,6 +36,12 @@ test('exporting a pack needs system:manage, not memory:manage', () => {
   assert.equal(capabilities(['system:manage']).canExport, true);
 });
 
+test('gateway key management is a gateway:write capability (Track C)', () => {
+  assert.equal(capabilities([]).canGatewayWrite, false);
+  assert.equal(capabilities(['gateway:read']).canGatewayWrite, false, 'read does not issue or revoke');
+  assert.equal(capabilities(['gateway:write']).canGatewayWrite, true);
+});
+
 test('without memory:read the result list is empty even if the server sent rows', () => {
   const page = { items: [{ reference: { id: 'a' } }, { reference: { id: 'b' } }] };
   assert.deepEqual(visibleItems([], page), []);

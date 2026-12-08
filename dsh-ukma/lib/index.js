@@ -25,10 +25,11 @@
 //
 // Tool surface (config `surface`, default 'core'):
 //   always  — status/init/sync/uninit (setup) + capabilities + describe +
-//            the `ukma_call` escape hatch (any of the 125 operations)
+//            the `ukma_call` escape hatch (any of the 237 operations)
 //   core    — + search/symbol/explore/search_pattern (code) +
 //            memory_search/memory_store (memory)
-//   full    — + structural pass-throughs (callers/callees/impact/...)
+//   full    — + structural pass-throughs (callers/callees/impact/...) +
+//            traceability pass-throughs (propose/validate/accept/revoke/...)
 // `ukma_describe` wraps system.get_operation so the model can self-serve the
 // exact request shape for any operation before `ukma_call`.
 //
@@ -118,6 +119,21 @@ const CORE_TOOLS = new Set([
   'ukma_search_pattern',
   'ukma_memory_search',
   'ukma_memory_store'
+])
+
+// Traceability pass-throughs, registered only under surface: 'full'.
+const TRACE_TOOLS = new Set([
+  'ukma_trace_propose_link',
+  'ukma_trace_validate_link',
+  'ukma_trace_accept_link',
+  'ukma_trace_revoke_link',
+  'ukma_trace_get_link',
+  'ukma_trace_list_links',
+  'ukma_trace_coverage',
+  'ukma_trace_change_impact',
+  'ukma_trace_design_gaps',
+  'ukma_trace_compare_revisions',
+  'ukma_trace_explain_evidence'
 ])
 
 // Structural / relational pass-throughs, registered only under surface: 'full'.
@@ -666,7 +682,7 @@ export function apply(ctx, config = {}) {
     { callDescription: 'Describe one operation (schema self-serve)' }
   )
 
-  // ---- the escape hatch: any of the 125 operations ------------------------
+  // ---- the escape hatch: any of the 237 operations -----------------------
 
   registerTool(
     'ukma_call',
@@ -943,6 +959,50 @@ export function apply(ctx, config = {}) {
   passthrough('ukma_get_edit_context', 'code.get_edit_context', 'Assemble edit-oriented context for a change (structural). Use ukma_describe for the exact request shape.', 'Assemble edit context')
   passthrough('ukma_get_curated_context', 'code.get_curated_context', 'Assemble curated context for a target (structural). Use ukma_describe for the exact request shape.', 'Assemble curated context')
   passthrough('ukma_index_files', 'code.index_files', 'Index (or re-index) a set of files into the current revision (structural). Use ukma_describe for the exact request shape.', 'Index files')
+
+  // ---- full surface: traceability pass-throughs --------------------------
+  // Forward a free-form `args` object to the operation. The model learns the
+  // exact shape via ukma_describe. No code index is needed (trace.* does not
+  // start with 'code.'), so no auto-index on first use.
+
+  const tracePassthrough = (toolName, operationId, description, callDescription) => {
+    registerTool(
+      toolName,
+      description,
+      {
+        ...PATH_PARAM,
+        args: {
+          type: 'object',
+          description:
+            'The request input for ' +
+            operationId +
+            '. Use ukma_describe to see the exact shape.'
+        }
+      },
+      (args, exec) => {
+        const project = projectOf(args, exec)
+        const input = args.args && typeof args.args === 'object' ? { ...args.args } : {}
+        const heavy = /analyze|revalidate/.test(operationId)
+        return callOperation(project, operationId, input, exec, heavy ? 300000 : 120000)
+      },
+      {
+        callDescription,
+        callTitle: () => `ukma ${operationId}`
+      }
+    )
+  }
+
+  tracePassthrough('ukma_trace_propose_link', 'traceability.propose_link', 'Propose a trace link between a requirement and an implementation artifact (requirement → component → symbol → test case chain). Use ukma_describe for the exact request shape.', 'Propose a trace link')
+  tracePassthrough('ukma_trace_validate_link', 'traceability.validate_link', 'Validate a proposed trace link against the registered endpoints and evidence. Use ukma_describe for the exact request shape.', 'Validate a trace link')
+  tracePassthrough('ukma_trace_accept_link', 'traceability.accept_link', 'Accept a validated trace link (makes the evidence immutable; a new revision is required to change it). Use ukma_describe for the exact request shape.', 'Accept a trace link')
+  tracePassthrough('ukma_trace_revoke_link', 'traceability.revoke_link', 'Revoke an accepted or validated trace link (terminal; a new link id is required to re-establish). Use ukma_describe for the exact request shape.', 'Revoke a trace link')
+  tracePassthrough('ukma_trace_get_link', 'traceability.get_link', 'Get one trace link by its id (state, evidence, revisions). Use ukma_describe for the exact request shape.', 'Get a trace link')
+  tracePassthrough('ukma_trace_list_links', 'traceability.list_links', 'List trace links filtered by state, endpoint, or scope. Use ukma_describe for the exact request shape.', 'List trace links')
+  tracePassthrough('ukma_trace_coverage', 'traceability.query_coverage', 'Query requirement coverage: the honest denominator is the authorized in-scope requirements (never a fake 100%). Use ukma_describe for the exact request shape.', 'Query requirement coverage')
+  tracePassthrough('ukma_trace_change_impact', 'traceability.analyze_change_impact', 'Analyze which trace links are affected by a code change (change impact across the requirement → implementation chain). Use ukma_describe for the exact request shape.', 'Analyze trace change impact')
+  tracePassthrough('ukma_trace_design_gaps', 'traceability.find_design_gaps', 'Find design gaps: requirements that have no accepted trace link to an implementation artifact. Use ukma_describe for the exact request shape.', 'Find design gaps')
+  tracePassthrough('ukma_trace_compare_revisions', 'traceability.compare_revisions', 'Compare two revisions of a trace link (what changed in the evidence or state). Use ukma_describe for the exact request shape.', 'Compare trace link revisions')
+  tracePassthrough('ukma_trace_explain_evidence', 'traceability.explain_with_evidence', 'Explain a trace link with its supporting evidence (the why behind the link). Use ukma_describe for the exact request shape.', 'Explain a trace link with evidence')
 
   // ---- prompt front-load (off by default) --------------------------------
   // The dsh-codegraph prompt-hook equivalent: listen for user prompts entering

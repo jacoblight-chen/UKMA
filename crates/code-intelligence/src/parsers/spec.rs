@@ -1318,9 +1318,11 @@ pub static VBNET: LanguageSpec = LanguageSpec {
 
 /// CFML (B1, TB2-cfml) — the vendored-C cfscript grammar (cfmleditor v0.26.29
 /// + the kernel's scanner patch; no crates.io crate carries the patched
-/// scanner). CF `function`/`function_expression` are Functions; `var`
-/// declarations are Variables. The cfquery sub-grammar is also compiled
-/// (recorded in tb2-cfml.yaml).
+/// scanner).
+///
+/// CF function and function_expression nodes map to the Function symbol
+/// kind; var declarations map to Variable. The cfquery sub-grammar is also
+/// compiled (recorded in tb2-cfml.yaml).
 #[cfg(feature = "parser-b2-batch2")]
 pub static CFML: LanguageSpec = LanguageSpec {
     language: "cfml",

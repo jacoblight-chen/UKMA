@@ -32,8 +32,8 @@ pub use onnx_runtime::{
 mod static_model;
 #[cfg(feature = "onnx")]
 pub use static_model::{
-    resolve_static_model_dir, Model2VecEmbedder, StaticConfig, StaticModel,
-    DEFAULT_STATIC_MODEL_NAME,
+    resolve_onnx_model_dir, resolve_onnx_models_root, resolve_static_model_dir,
+    Model2VecEmbedder, StaticConfig, StaticModel, DEFAULT_STATIC_MODEL_NAME,
 };
 #[cfg(feature = "openai")]
 mod openai_provider;
@@ -406,6 +406,21 @@ impl EmbeddingModel {
             "qwen3-embedding-0.6b-int8" => Some(EmbeddingModel::Qwen3Embedding06bInt8),
             "bge-m3-int8" => Some(EmbeddingModel::BgeM3Int8),
             _ => None,
+        }
+    }
+
+    /// The canonical `--embedding-model` name for this model (e.g.
+    /// `bge-m3-int8`). The provisioning ledger directory is keyed by this
+    /// name (see `resolve_onnx_model_dir`), so `ukma model install <name>`
+    /// and the runtime auto-resolve agree on the same key.
+    pub fn name(self) -> &'static str {
+        match self {
+            EmbeddingModel::BgeSmall => "bge-small",
+            EmbeddingModel::JinaCodeV2 => "jina-code-v2",
+            EmbeddingModel::Granite97m => "granite-97m",
+            EmbeddingModel::Static => "static",
+            EmbeddingModel::Qwen3Embedding06bInt8 => "qwen3-embedding-0.6b-int8",
+            EmbeddingModel::BgeM3Int8 => "bge-m3-int8",
         }
     }
 

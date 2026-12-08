@@ -13,6 +13,12 @@ export const SCOPES = {
   forget: 'memory:forget',
   manage: 'memory:manage',
   systemManage: 'system:manage',
+  systemRead: 'system:read',
+  keyAdmin: 'system:key_admin',
+  documentRead: 'document:read',
+  documentIndex: 'document:index',
+  gatewayRead: 'gateway:read',
+  gatewayWrite: 'gateway:write',
 };
 
 /**
@@ -23,6 +29,12 @@ export const SCOPES = {
  * @property {boolean} canDelete
  * @property {boolean} canExport
  * @property {boolean} canSeeGraph
+ * @property {boolean} canBrowseDocuments
+ * @property {boolean} canReadSystem
+ * @property {boolean} canKeyAdmin
+ * @property {boolean} canManageWatches
+ * @property {boolean} canSeeLogs
+ * @property {boolean} canGatewayWrite
  */
 
 /**
@@ -40,6 +52,12 @@ export function capabilities(scopes) {
     canDelete: has(SCOPES.forget) && has(SCOPES.read),
     canExport: has(SCOPES.systemManage),
     canSeeGraph: has(SCOPES.read),
+    canBrowseDocuments: has(SCOPES.documentRead),
+    canReadSystem: has(SCOPES.systemRead),
+    canKeyAdmin: has(SCOPES.keyAdmin),
+    canManageWatches: has(SCOPES.documentIndex),
+    canSeeLogs: has(SCOPES.gatewayRead),
+    canGatewayWrite: has(SCOPES.gatewayWrite),
   };
 }
 

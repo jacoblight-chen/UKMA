@@ -17,8 +17,8 @@
 
 use tree_sitter::{Node, Parser};
 
-use crate::sfc_extractor;
 use super::spec::{self, is_container, LanguageSpec};
+use crate::sfc_extractor;
 use crate::{
     CodeAnalysisManifest, CodeDiagnostic, CodeEdge, CodeEdgeKind, CodeError, CodeLocation,
     CodeResult, DiagnosticSeverity, EdgeResolution, ParsedSource, ParserPort, Resolution,
@@ -928,10 +928,12 @@ impl ParserPort for UnifiedParser {
         // a missing one: if no block is found, fall through to the whole-file
         // parse (which yields diagnostics, never a silent empty document).
         if let Some((block_language, block_source, line_offset)) = sfc_prepass(language, source) {
-            let spec = spec::spec(block_language).ok_or_else(|| CodeError::CapabilityUnavailable {
-                language: block_language.to_string(),
-            })?;
-            let mut parsed = TreeSitterParser::new(spec).parse(path, &block_language, &block_source)?;
+            let spec =
+                spec::spec(block_language).ok_or_else(|| CodeError::CapabilityUnavailable {
+                    language: block_language.to_string(),
+                })?;
+            let mut parsed =
+                TreeSitterParser::new(spec).parse(path, block_language, &block_source)?;
             shift_lines(&mut parsed, line_offset);
             // The language recorded (on the document and its symbols) reflects
             // the SFC language the caller asked for; the block was an
@@ -953,10 +955,7 @@ impl ParserPort for UnifiedParser {
 /// and return (downstream_language, block_source, 1-based line offset of the
 /// block's first content line). Returns None when the language is not a
 /// template language or no block is present.
-fn sfc_prepass(
-    language: &str,
-    source: &str,
-) -> Option<( &'static str, String, usize)> {
+fn sfc_prepass(language: &str, source: &str) -> Option<(&'static str, String, usize)> {
     let (downstream, block) = match language {
         "vue" => ("typescript", sfc_extractor::vue_adapter(source)?),
         "svelte" => ("javascript", sfc_extractor::svelte_adapter(source)?),

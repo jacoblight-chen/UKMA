@@ -393,11 +393,7 @@ impl MemoryService {
     /// missing (or tombstoned) skill is `NOT_FOUND`; a missing artifact is
     /// `SOURCE_UNAVAILABLE`, never an empty body a caller could mistake for
     /// content.
-    pub fn skill_get(
-        &self,
-        ctx: &RequestContext,
-        request: &SkillGet,
-    ) -> Result<SkillDetail> {
+    pub fn skill_get(&self, ctx: &RequestContext, request: &SkillGet) -> Result<SkillDetail> {
         self.authorizer.require_scope(ctx, SCOPE_READ)?;
         let requested = ItemScope::from_context(ctx);
         let state = self.lock();
@@ -416,12 +412,11 @@ impl MemoryService {
                         .ok_or_else(|| MemoryError::CapabilityUnavailable {
                             capability: "artifact_store".to_string(),
                         })?;
-                let bytes =
-                    artifacts
-                        .get(&ctx.scope, reference)
-                        .map_err(|_| MemoryError::SourceUnavailable {
-                            reference: reference.to_string(),
-                        })?;
+                let bytes = artifacts.get(&ctx.scope, reference).map_err(|_| {
+                    MemoryError::SourceUnavailable {
+                        reference: reference.to_string(),
+                    }
+                })?;
                 String::from_utf8(bytes).map_err(|_| MemoryError::SourceUnavailable {
                     reference: reference.to_string(),
                 })?

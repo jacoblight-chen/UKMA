@@ -257,3 +257,144 @@ pub fn install_llm_runtime(runtime: LlmRuntime) -> &'static LlmRuntime {
     let _ = LLM_RUNTIME.set(runtime);
     llm_runtime()
 }
+
+// ---------------------------------------------------------------------------
+// VLM (vision-language model) runtime — multimodal memory.
+//
+// Mirrors `LlmRuntime` for the vision path. Kept on separate variables
+// (`UKMA_VLM_*`) because a deployment often routes vision to a different
+// model / endpoint than the text model. An unconfigured process stays on
+// the fail-closed path (`available() == false`); the API key never appears
+// in any report, note, or error message.
+// ---------------------------------------------------------------------------
+
+#[cfg(feature = "openai")]
+use intelligence_core::vlm_provider::OpenAiVlm;
+use intelligence_core::vlm_provider::VlmProvider;
+
+/// Environment variable naming the VLM base URL.
+pub const ENV_VLM_BASE_URL: &str = "UKMA_VLM_BASE_URL";
+/// Environment variable naming the VLM API key.
+pub const ENV_VLM_API_KEY: &str = "UKMA_VLM_API_KEY";
+/// Environment variable naming the VLM model.
+pub const ENV_VLM_MODEL: &str = "UKMA_VLM_MODEL";
+
+/// One process-wide VLM runtime.
+#[derive(Default)]
+pub struct VlmRuntime {
+    provider: Option<Arc<dyn VlmProvider>>,
+}
+
+impl VlmRuntime {
+    /// Build from the environment. Never fails: a missing configuration is an
+    /// honest "unwired".
+    pub fn from_env() -> Self {
+        let read = |name: &str| {
+            std::env::var(name)
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+        };
+        let base_url = read(ENV_VLM_BASE_URL);
+        let api_key = read(ENV_VLM_API_KEY);
+        let model = read(ENV_VLM_MODEL);
+        if base_url.is_none() || model.is_none() {
+            return Self { provider: None };
+        }
+        #[cfg(feature = "openai")]
+        {
+            let timeout_secs = std::env::var(ENV_TIMEOUT_SECS)
+                .ok()
+                .and_then(|value| value.trim().parse::<u64>().ok())
+                .filter(|secs| *secs >= 1)
+                .unwrap_or(DEFAULT_TIMEOUT_SECS);
+            Self {
+                provider: Some(Arc::new(OpenAiVlm::with_timeout(
+                    base_url.as_ref().unwrap(),
+                    api_key.as_ref().unwrap_or(&String::new()),
+                    model.as_ref().unwrap(),
+                    Duration::from_secs(timeout_secs),
+                ))),
+            }
+        }
+        #[cfg(not(feature = "openai"))]
+        {
+            let _ = (base_url, api_key, model);
+            Self { provider: None }
+        }
+    }
+
+    /// Build around an already-configured provider (tests, embedders).
+    pub fn with_provider(provider: Arc<dyn VlmProvider>) -> Self {
+        Self {
+            provider: Some(provider),
+        }
+    }
+
+    /// The shared provider, when configured.
+    pub fn provider(&self) -> Option<Arc<dyn VlmProvider>> {
+        self.provider.clone()
+    }
+
+    /// Whether the runtime serves a provider.
+    pub fn is_wired(&self) -> bool {
+        self.provider.is_some()
+    }
+
+    /// The provider's stable id, when configured.
+    pub fn provider_id(&self) -> Option<String> {
+        self.provider
+            .as_ref()
+            .map(|provider| provider.id().to_string())
+    }
+
+    /// An honest note for the unwired state: which variables are missing.
+    /// Never includes their values.
+    pub fn missing_vars(&self) -> Option<Vec<&'static str>> {
+        let missing: Vec<&'static str> =
+            [ENV_VLM_BASE_URL, ENV_VLM_MODEL]
+                .into_iter()
+                .filter(|name| {
+                    std::env::var(name)
+                        .ok()
+                        .filter(|value| !value.trim().is_empty())
+                        .is_none()
+                })
+                .collect();
+        if self.is_wired() || missing.is_empty() {
+            None
+        } else {
+            Some(missing)
+        }
+    }
+
+    /// The wire block for `system.capabilities`.
+    pub fn capabilities(&self) -> serde_json::Value {
+        if let Some(provider) = self.provider.as_ref() {
+            serde_json::json!({
+                "status": "wired",
+                "provider": provider.id(),
+            })
+        } else {
+            let mut block = serde_json::json!({
+                "status": "unwired",
+            });
+            if let Some(missing) = self.missing_vars() {
+                block["note"] = serde_json::json!(format!("missing {}", missing.join(", ")));
+            }
+            block
+        }
+    }
+}
+
+static VLM_RUNTIME: OnceLock<VlmRuntime> = OnceLock::new();
+
+/// The process-wide VLM runtime (built once, from the environment).
+pub fn vlm_runtime() -> &'static VlmRuntime {
+    VLM_RUNTIME.get_or_init(VlmRuntime::from_env)
+}
+
+/// Install a scripted VLM runtime (tests). A second installation is a no-op.
+pub fn install_vlm_runtime(runtime: VlmRuntime) -> &'static VlmRuntime {
+    let _ = VLM_RUNTIME.set(runtime);
+    vlm_runtime()
+}

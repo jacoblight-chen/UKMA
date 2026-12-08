@@ -3719,6 +3719,48 @@
       "version": "0.1.0"
     },
     {
+      "bom-ref": "mime@0.3.18",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "name": "mime",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/mime@0.3.18",
+      "scope": "required",
+      "type": "library",
+      "version": "0.3.18"
+    },
+    {
+      "bom-ref": "mime_guess@2.0.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "mime_guess",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/mime_guess@2.0.5",
+      "scope": "required",
+      "type": "library",
+      "version": "2.0.5"
+    },
+    {
       "bom-ref": "miniz_oxide@0.9.1",
       "licenses": [
         {
@@ -7896,6 +7938,27 @@
       "scope": "required",
       "type": "library",
       "version": "0.1.0"
+    },
+    {
+      "bom-ref": "unicase@2.10.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "name": "unicase",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/unicase@2.10.0",
+      "scope": "required",
+      "type": "library",
+      "version": "2.10.0"
     },
     {
       "bom-ref": "unicode-bidi@0.3.18",

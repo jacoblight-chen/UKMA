@@ -13,8 +13,10 @@ use std::fmt;
 
 use crate::time::TimeError;
 
+pub mod chat;
 pub mod core;
 pub mod gateway;
+pub mod oauth;
 pub mod sessions;
 pub mod snapshot;
 pub mod types;
@@ -27,8 +29,10 @@ pub use crate::domain_privacy::{
     PrivacyGet, PrivacyRuleView, PrivacyScan, PrivacyScanResult, PrivacyStateView, PrivacyUpsert,
 };
 
+pub use self::chat::*;
 pub use self::core::*;
 pub use self::gateway::*;
+pub use self::oauth::*;
 pub use self::sessions::*;
 pub use self::snapshot::*;
 pub use self::types::*;

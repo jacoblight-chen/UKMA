@@ -93,14 +93,21 @@ fn layers(memory_id: &str) -> MemoryLayers {
 fn layers_none_level_returns_all_three() {
     let (service, _clock) = service();
     let ctx = write_ctx();
-    let id = store(&service, &ctx, "The order was shipped on Monday after the carrier picked it up.");
+    let id = store(
+        &service,
+        &ctx,
+        "The order was shipped on Monday after the carrier picked it up.",
+    );
     let result = service
         .memory_layers(&ctx, &layers(&id))
         .expect("layers must be readable");
     assert!(result.abstract_line.is_some(), "L0 must be present");
     assert!(result.overview.is_some(), "L1 must be present");
     assert!(result.content.is_some(), "L2 must be present");
-    assert!(result.freshness.is_some(), "the sidecar freshness block must be present");
+    assert!(
+        result.freshness.is_some(),
+        "the sidecar freshness block must be present"
+    );
 }
 
 #[test]
@@ -112,8 +119,14 @@ fn layers_abstract_returns_only_l0() {
     request.level = Some(ContextLevel::Abstract);
     let result = service.memory_layers(&ctx, &request).expect("L0 read");
     assert!(result.abstract_line.is_some(), "L0 must be present");
-    assert!(result.overview.is_none(), "L1 must be withheld for an L0 request");
-    assert!(result.content.is_none(), "L2 must be withheld for an L0 request");
+    assert!(
+        result.overview.is_none(),
+        "L1 must be withheld for an L0 request"
+    );
+    assert!(
+        result.content.is_none(),
+        "L2 must be withheld for an L0 request"
+    );
 }
 
 #[test]
@@ -124,10 +137,19 @@ fn layers_detail_returns_only_l2() {
     let mut request = layers(&id);
     request.level = Some(ContextLevel::Detail);
     let result = service.memory_layers(&ctx, &request).expect("L2 read");
-    assert!(result.abstract_line.is_none(), "L0 must be withheld for an L2 request");
-    assert!(result.overview.is_none(), "L1 must be withheld for an L2 request");
+    assert!(
+        result.abstract_line.is_none(),
+        "L0 must be withheld for an L2 request"
+    );
+    assert!(
+        result.overview.is_none(),
+        "L1 must be withheld for an L2 request"
+    );
     assert!(result.content.is_some(), "L2 must be present");
-    assert!(result.freshness.is_none(), "no sidecar ??no freshness block");
+    assert!(
+        result.freshness.is_none(),
+        "no sidecar ??no freshness block"
+    );
 }
 
 #[test]
@@ -138,7 +160,11 @@ fn layers_l0_is_one_line_and_bounded() {
     let id = store(&service, &ctx, &long);
     let result = service.memory_layers(&ctx, &layers(&id)).expect("layers");
     let l0 = result.abstract_line.expect("L0 present");
-    assert!(l0.chars().count() <= 201, "L0 is bounded to 200 chars (+1 marker), got {} chars", l0.chars().count());
+    assert!(
+        l0.chars().count() <= 201,
+        "L0 is bounded to 200 chars (+1 marker), got {} chars",
+        l0.chars().count()
+    );
     assert!(!l0.contains('\n'), "L0 is one line");
     assert!(!l0.ends_with(' '), "L0 has no trailing space");
 }
@@ -151,7 +177,11 @@ fn layers_l1_is_bounded() {
     let id = store(&service, &ctx, &long);
     let result = service.memory_layers(&ctx, &layers(&id)).expect("layers");
     let l1 = result.overview.expect("L1 present");
-    assert!(l1.chars().count() <= 1_001, "L1 is bounded to 1000 chars (+1 marker), got {} chars", l1.chars().count());
+    assert!(
+        l1.chars().count() <= 1_001,
+        "L1 is bounded to 1000 chars (+1 marker), got {} chars",
+        l1.chars().count()
+    );
 }
 
 #[test]

@@ -84,7 +84,13 @@ fn ctx(scopes: &[&str]) -> RequestContext {
 
 fn hash(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
-    format!("sha256:{}", Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect::<String>())
+    format!(
+        "sha256:{}",
+        Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    )
 }
 
 fn ingest(svc: &DocumentService, ctx: &RequestContext, store: &InMemoryDocuments) -> String {
@@ -119,10 +125,15 @@ fn ingest(svc: &DocumentService, ctx: &RequestContext, store: &InMemoryDocuments
             },
         )
         .expect("ingest");
-    svc.get_ingest_job(ctx, &GetJob { job_id: handle.job_id.clone() })
-        .expect("job")
-        .result_ref
-        .expect("the committed job exposes the document")
+    svc.get_ingest_job(
+        ctx,
+        &GetJob {
+            job_id: handle.job_id.clone(),
+        },
+    )
+    .expect("job")
+    .result_ref
+    .expect("the committed job exposes the document")
 }
 
 fn layers(document_id: &str) -> DocumentLayers {
@@ -137,11 +148,16 @@ fn layers_none_level_returns_all_three() {
     let (svc, store) = service();
     let ctx = ctx(&[SCOPE_READ, SCOPE_INDEX]);
     let document_id = ingest(&svc, &ctx, &store);
-    let result = svc.document_layers(&ctx, &layers(&document_id)).expect("layers");
+    let result = svc
+        .document_layers(&ctx, &layers(&document_id))
+        .expect("layers");
     assert!(result.abstract_line.is_some(), "L0 must be present");
     assert!(result.overview.is_some(), "L1 must be present");
     assert!(result.content.is_some(), "L2 must be present");
-    assert!(result.block_count > 0, "the layer must name its block count");
+    assert!(
+        result.block_count > 0,
+        "the layer must name its block count"
+    );
 }
 
 #[test]
@@ -149,11 +165,20 @@ fn layers_l0_is_one_line_bounded_and_leads_with_the_heading() {
     let (svc, store) = service();
     let ctx = ctx(&[SCOPE_READ, SCOPE_INDEX]);
     let document_id = ingest(&svc, &ctx, &store);
-    let result = svc.document_layers(&ctx, &layers(&document_id)).expect("layers");
+    let result = svc
+        .document_layers(&ctx, &layers(&document_id))
+        .expect("layers");
     let l0 = result.abstract_line.expect("L0 present");
-    assert!(l0.len() <= 200, "L0 is bounded to 200 chars, got {} chars", l0.len());
+    assert!(
+        l0.len() <= 200,
+        "L0 is bounded to 200 chars, got {} chars",
+        l0.len()
+    );
     assert!(!l0.contains('\n'), "L0 is one line");
-    assert!(l0.starts_with("Overview"), "the heading leads L0, got `{l0}`");
+    assert!(
+        l0.starts_with("Overview"),
+        "the heading leads L0, got `{l0}`"
+    );
 }
 
 #[test]
@@ -161,10 +186,19 @@ fn layers_l1_is_bounded_at_one_thousand_chars() {
     let (svc, store) = service();
     let ctx = ctx(&[SCOPE_READ, SCOPE_INDEX]);
     let document_id = ingest(&svc, &ctx, &store);
-    let result = svc.document_layers(&ctx, &layers(&document_id)).expect("layers");
+    let result = svc
+        .document_layers(&ctx, &layers(&document_id))
+        .expect("layers");
     let l1 = result.overview.expect("L1 present");
-    assert!(l1.len() <= 1_000, "L1 is bounded to 1000 chars, got {} chars", l1.len());
-    assert!(l1.starts_with("Overview"), "the heading leads L1, got `{l1}`");
+    assert!(
+        l1.len() <= 1_000,
+        "L1 is bounded to 1000 chars, got {} chars",
+        l1.len()
+    );
+    assert!(
+        l1.starts_with("Overview"),
+        "the heading leads L1, got `{l1}`"
+    );
     assert!(!l1.ends_with(' '), "L1 has no trailing space");
 }
 
@@ -173,9 +207,15 @@ fn layers_l2_is_the_full_block_text() {
     let (svc, store) = service();
     let ctx = ctx(&[SCOPE_READ, SCOPE_INDEX]);
     let document_id = ingest(&svc, &ctx, &store);
-    let result = svc.document_layers(&ctx, &layers(&document_id)).expect("layers");
+    let result = svc
+        .document_layers(&ctx, &layers(&document_id))
+        .expect("layers");
     let l2 = result.content.expect("L2 present");
-    assert!(l2.len() > 1_000, "L2 carries the full text, got {} chars", l2.len());
+    assert!(
+        l2.len() > 1_000,
+        "L2 carries the full text, got {} chars",
+        l2.len()
+    );
     let view = svc
         .get_document(
             &ctx,
@@ -186,8 +226,17 @@ fn layers_l2_is_the_full_block_text() {
             },
         )
         .expect("document view");
-    let block_text: Vec<&str> = view.blocks.items.iter().filter_map(|block| block.text.as_deref()).collect();
-    assert_eq!(l2, block_text.join("\n\n"), "L2 is the block text in document order");
+    let block_text: Vec<&str> = view
+        .blocks
+        .items
+        .iter()
+        .filter_map(|block| block.text.as_deref())
+        .collect();
+    assert_eq!(
+        l2,
+        block_text.join("\n\n"),
+        "L2 is the block text in document order"
+    );
 }
 
 #[test]
@@ -199,8 +248,14 @@ fn layers_a_single_level_returns_only_that_layer() {
     request.level = Some(ContextLevel::Overview);
     let result = svc.document_layers(&ctx, &request).expect("L1 read");
     assert!(result.overview.is_some(), "L1 must be present");
-    assert!(result.abstract_line.is_none(), "L0 must be withheld for an L1 request");
-    assert!(result.content.is_none(), "L2 must be withheld for an L1 request");
+    assert!(
+        result.abstract_line.is_none(),
+        "L0 must be withheld for an L1 request"
+    );
+    assert!(
+        result.content.is_none(),
+        "L2 must be withheld for an L1 request"
+    );
 }
 
 #[test]

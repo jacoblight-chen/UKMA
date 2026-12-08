@@ -44,6 +44,28 @@ pub fn resolve_static_model_dir() -> Option<PathBuf> {
     )
 }
 
+/// Root directory for provisioned ONNX models: `UKMA_ONNX_MODELS_DIR` if set
+/// and non-empty, else the CodeGraph-compatible default
+/// `~/.codegraph/onnx_models` (`HOME`, falling back to `USERPROFILE`).
+/// `ukma model install <name>` writes into `<root>/<name>/`; the runtime
+/// auto-resolves the same directory (see the CLI `embedding_backend`).
+pub fn resolve_onnx_models_root() -> Option<PathBuf> {
+    if let Ok(dir) = std::env::var("UKMA_ONNX_MODELS_DIR") {
+        if !dir.trim().is_empty() {
+            return Some(PathBuf::from(dir));
+        }
+    }
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
+    Some(PathBuf::from(home).join(".codegraph").join("onnx_models"))
+}
+
+/// The provisioned ONNX model directory for `model_name`:
+/// `<root>/<model_name>`, where `<root>` is [`resolve_onnx_models_root`].
+/// The directory may not exist; callers check before loading.
+pub fn resolve_onnx_model_dir(model_name: &str) -> Option<PathBuf> {
+    resolve_onnx_models_root().map(|root| root.join(model_name))
+}
+
 /// Parsed `config.json` for a static model.
 #[derive(Clone, Debug)]
 pub struct StaticConfig {

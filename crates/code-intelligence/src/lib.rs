@@ -14,9 +14,10 @@
 pub mod compile;
 pub mod copy_detection;
 pub mod domain;
-pub mod fts5;
 pub mod federation;
 pub mod frameworks;
+pub mod fts5;
+pub mod liquid_extractor;
 pub mod models;
 pub mod parsers;
 pub mod persistence;
@@ -24,10 +25,9 @@ pub mod pro;
 pub mod resolution;
 pub mod resolution_specs;
 pub mod retrieval;
-pub mod sfc_extractor;
-pub mod liquid_extractor;
 pub mod search;
 pub mod service;
+pub mod sfc_extractor;
 pub mod synthesis;
 pub mod tristream;
 

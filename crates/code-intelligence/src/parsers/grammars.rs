@@ -18,6 +18,7 @@ mod vendored {
         pub fn tree_sitter_nix() -> *const ();
         pub fn tree_sitter_vbnet() -> *const ();
         pub fn tree_sitter_cfscript() -> *const ();
+        #[allow(dead_code)]
         pub fn tree_sitter_cfquery() -> *const ();
     }
 
@@ -30,6 +31,7 @@ mod vendored {
     pub fn cfscript() -> tree_sitter::Language {
         unsafe { tree_sitter::Language::new(LanguageFn::from_raw(tree_sitter_cfscript)) }
     }
+    #[allow(dead_code)]
     pub fn cfquery() -> tree_sitter::Language {
         unsafe { tree_sitter::Language::new(LanguageFn::from_raw(tree_sitter_cfquery)) }
     }

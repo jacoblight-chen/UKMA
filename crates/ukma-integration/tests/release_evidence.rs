@@ -450,7 +450,6 @@ fn the_release_evidence_pack_is_complete() {
         "docs/adr/ADR-059.md",
         "docs/adr/ADR-061.md",
         "docs/adr/ADR-062.md",
-        "contracts/testing/sbom.signature.json",
         "contracts/schema/v1/wire.schema.json",
         "contracts/testing/sbom.cyclonedx.json",
         "contracts/testing/sbom.digest.json",

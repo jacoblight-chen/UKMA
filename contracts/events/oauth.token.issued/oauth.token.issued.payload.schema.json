@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/events/oauth.token.issued.payload.schema.json",
+  "title": "oauth.token.issued payload",
+  "description": "Emitted by oauth.token when an access token is issued (ADR-094); the token itself is never recorded, only its opaque id and binding.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["operation_id", "token_id", "client_id", "principal_id"],
+  "properties": {
+    "operation_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "token_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "client_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "principal_id": { "type": "string", "minLength": 1, "maxLength": 256 }
+  }
+}

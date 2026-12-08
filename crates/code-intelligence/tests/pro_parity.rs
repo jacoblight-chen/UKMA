@@ -80,8 +80,7 @@ const TIER3_OPTIONAL_GAP: &[&str] = &[
 
 /// The 2 extra UKMA `pro` operations that are Track-A pro tools (harness
 /// `profiles.rs:241/243`) but not in the README 27.
-const UKMA_EXTRA_PRO_OPS: &[&str] =
-    &["security_orchestrated_scan", "security_codeql_warmup"];
+const UKMA_EXTRA_PRO_OPS: &[&str] = &["security_orchestrated_scan", "security_codeql_warmup"];
 
 /// The registered `pro.*` operation ids.
 fn pro_operation_ids() -> Vec<String> {

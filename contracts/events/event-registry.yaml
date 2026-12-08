@@ -1060,3 +1060,72 @@ events:
   produced_by:
   - namespace.set_attrs
   family: namespace.*
+- event_type: memory.chat.turn
+  event_version: '1'
+  aggregate_kind: session
+  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.chat.turn.payload.schema.json
+  payload_schema_path: contracts/events/memory.chat.turn/memory.chat.turn.payload.schema.json
+  required_scopes:
+  - memory:read
+  producer: MemoryService
+  consumers:
+  - telemetry
+  - memory_projections
+  ordering_key: session_id
+  dedup_key: turn_id
+  privacy_class: internal
+  retention_policy: P2Y
+  produced_by:
+  - memory.chat
+  family: memory.chat.*
+- event_type: oauth.client.registered
+  event_version: '1'
+  aggregate_kind: oauth_client
+  payload_schema_id: https://schemas.ukma.dev/v1/events/oauth.client.registered.payload.schema.json
+  payload_schema_path: contracts/events/oauth.client.registered/oauth.client.registered.payload.schema.json
+  required_scopes:
+  - system:manage
+  producer: OAuthBroker
+  consumers:
+  - telemetry
+  ordering_key: client_id
+  dedup_key: client_id
+  privacy_class: internal
+  retention_policy: P2Y
+  produced_by:
+  - oauth.client_register
+  family: oauth.client.*
+- event_type: oauth.code.issued
+  event_version: '1'
+  aggregate_kind: oauth_code
+  payload_schema_id: https://schemas.ukma.dev/v1/events/oauth.code.issued.payload.schema.json
+  payload_schema_path: contracts/events/oauth.code.issued/oauth.code.issued.payload.schema.json
+  required_scopes:
+  - memory:read
+  producer: OAuthBroker
+  consumers:
+  - telemetry
+  ordering_key: client_id
+  dedup_key: code_id
+  privacy_class: internal
+  retention_policy: P2Y
+  produced_by:
+  - oauth.authorize
+  family: oauth.code.*
+- event_type: oauth.token.issued
+  event_version: '1'
+  aggregate_kind: oauth_token
+  payload_schema_id: https://schemas.ukma.dev/v1/events/oauth.token.issued.payload.schema.json
+  payload_schema_path: contracts/events/oauth.token.issued/oauth.token.issued.payload.schema.json
+  required_scopes:
+  - system:read
+  producer: OAuthBroker
+  consumers:
+  - telemetry
+  ordering_key: client_id
+  dedup_key: token_id
+  privacy_class: internal
+  retention_policy: P2Y
+  produced_by:
+  - oauth.token
+  family: oauth.token.*

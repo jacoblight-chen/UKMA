@@ -208,7 +208,10 @@ mod tests {
         let text = "alpha beta gamma delta epsilon";
         let cut = bounded_cut(text, 13);
         assert!(cut.len() <= 13);
-        assert!(cut.ends_with('a') || cut.is_empty(), "cut at a word boundary, got `{cut}`");
+        assert!(
+            cut.ends_with('a') || cut.is_empty(),
+            "cut at a word boundary, got `{cut}`"
+        );
         assert!(!cut.ends_with(' '), "no trailing space, got `{cut}`");
     }
 
@@ -221,6 +224,9 @@ mod tests {
     fn layers_bounded_join_cuts_the_join() {
         let joined = bounded_join("alpha beta", "gamma delta", 13);
         assert!(joined.len() <= 13, "got `{joined}`");
-        assert!(joined.starts_with("alpha"), "the heading leads, got `{joined}`");
+        assert!(
+            joined.starts_with("alpha"),
+            "the heading leads, got `{joined}`"
+        );
     }
 }

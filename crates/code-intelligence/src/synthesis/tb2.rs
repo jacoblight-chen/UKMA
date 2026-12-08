@@ -25,8 +25,8 @@
 
 use std::collections::BTreeSet;
 
-use super::{LanguageSynthesizer, SynthesisContext, SynthesizedEdge};
 use super::SynthesisLevel;
+use super::{LanguageSynthesizer, SynthesisContext, SynthesizedEdge};
 use crate::CodeEdgeKind;
 
 /// Per-key command variants (platform variants behind `#[cfg]`) a command may
@@ -81,7 +81,9 @@ fn collect_registered_commands(ctx: &SynthesisContext<'_>) -> BTreeSet<String> {
             if pending_command_attr {
                 let trimmed = line.trim_start();
                 if let Some(rest) = trimmed.strip_prefix("fn ") {
-                    if let Some(name) = rest.split(|c: char| !c.is_alphanumeric() && c != '_').next()
+                    if let Some(name) = rest
+                        .split(|c: char| !c.is_alphanumeric() && c != '_')
+                        .next()
                     {
                         if !name.is_empty() && !name.chars().next().unwrap().is_ascii_digit() {
                             registered.insert(name.to_string());
@@ -93,8 +95,7 @@ fn collect_registered_commands(ctx: &SynthesisContext<'_>) -> BTreeSet<String> {
                 // A blank / comment line does not cancel the pending attribute,
                 // but any other statement does (the attribute is only for the
                 // immediately following fn).
-                if !trimmed.is_empty() && !trimmed.starts_with("//") && !trimmed.starts_with("#[")
-                {
+                if !trimmed.is_empty() && !trimmed.starts_with("//") && !trimmed.starts_with("#[") {
                     pending_command_attr = false;
                 }
             }
@@ -105,8 +106,7 @@ fn collect_registered_commands(ctx: &SynthesisContext<'_>) -> BTreeSet<String> {
                     // The list may open with `[`, `{`, or `(`.
                     let open = after
                         .find(['[', '{', '('])
-                        .map(|i| i)
-                        .or_else(|| after.find('[').map(|i| i))
+                        .or_else(|| after.find('['))
                         .unwrap_or(after.len().saturating_sub(1));
                     let open = open.min(after.len().saturating_sub(1));
                     let rest = after.get(open..).unwrap_or("");
@@ -129,9 +129,7 @@ fn collect_registered_commands(ctx: &SynthesisContext<'_>) -> BTreeSet<String> {
                         }
                         // A `::`-path reduces to its last segment.
                         let name = entry.split("::").last().unwrap_or(entry).trim();
-                        if name
-                            .chars()
-                            .all(|c: char| c.is_alphanumeric() || c == '_')
+                        if name.chars().all(|c: char| c.is_alphanumeric() || c == '_')
                             && !name.is_empty()
                         {
                             registered.insert(name.to_string());
@@ -147,7 +145,10 @@ fn collect_registered_commands(ctx: &SynthesisContext<'_>) -> BTreeSet<String> {
 
 /// `tauri-command` edges: a frontend `invoke('<command>')` /
 /// `commands.<Camel>()` call bridges to the registered Rust handler.
-fn tauri_command_edges(ctx: &SynthesisContext<'_>, registered: &BTreeSet<String>) -> Vec<SynthesizedEdge> {
+fn tauri_command_edges(
+    ctx: &SynthesisContext<'_>,
+    registered: &BTreeSet<String>,
+) -> Vec<SynthesizedEdge> {
     let mut edges = Vec::new();
     for (path, _language, content) in ctx.files {
         for (line_no, line) in content.lines().enumerate() {
@@ -167,7 +168,9 @@ fn tauri_command_edges(ctx: &SynthesisContext<'_>, registered: &BTreeSet<String>
             // `commands.<Camel>()` — camelCase key -> snake_case.
             if let Some(pos) = line.find("commands.") {
                 let after = &line[pos + "commands.".len()..];
-                if let Some(name) = after.split(|c: char| !c.is_alphanumeric() && c != '_').next()
+                if let Some(name) = after
+                    .split(|c: char| !c.is_alphanumeric() && c != '_')
+                    .next()
                 {
                     if !name.is_empty() {
                         let key = to_snake_case(name);
@@ -227,7 +230,13 @@ fn tauri_event_edges(ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
     for (path, _language, content) in ctx.files {
         for (line_no, line) in content.lines().enumerate() {
             // emit forms.
-            for marker in [".emit(", "emit(", "emitter.emit(", "Emitter.emit(", "emit_to("] {
+            for marker in [
+                ".emit(",
+                "emit(",
+                "emitter.emit(",
+                "Emitter.emit(",
+                "emit_to(",
+            ] {
                 if let Some(pos) = line.find(marker) {
                     let after = &line[pos + marker.len()..];
                     // `emit_to` carries the event as its 2nd argument; the other
@@ -246,7 +255,13 @@ fn tauri_event_edges(ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
                 }
             }
             // listen forms.
-            for marker in [".listen(", ".once(", "listen_any(", "once_any(", "::listen("] {
+            for marker in [
+                ".listen(",
+                ".once(",
+                "listen_any(",
+                "once_any(",
+                "::listen(",
+            ] {
                 if let Some(pos) = line.find(marker) {
                     let after = &line[pos + marker.len()..];
                     if let Some(key) = super::quoted_key(after) {
@@ -334,12 +349,7 @@ impl LanguageSynthesizer for ExpoRouterReturnSynthesizer {
         let mut edges = Vec::new();
         for (path, _language, content) in ctx.files {
             for (line_no, line) in content.lines().enumerate() {
-                for marker in [
-                    ".push(",
-                    ".replace(",
-                    ".navigate(",
-                    ".dismissTo(",
-                ] {
+                for marker in [".push(", ".replace(", ".navigate(", ".dismissTo("] {
                     if let Some(pos) = line.find(marker) {
                         let after = &line[pos + marker.len()..].trim_start();
                         // The argument must be a call: an identifier followed by
@@ -351,9 +361,7 @@ impl LanguageSynthesizer for ExpoRouterReturnSynthesizer {
                         if let Some(paren) = arg.find('(') {
                             let name = &arg[..paren];
                             let name = name.rsplit(['.', ' ', '\t']).next().unwrap_or("");
-                            if name
-                                .chars()
-                                .all(|c: char| c.is_alphanumeric() || c == '_')
+                            if name.chars().all(|c: char| c.is_alphanumeric() || c == '_')
                                 && !name.is_empty()
                             {
                                 // A tie (several helpers share the name) links
@@ -427,14 +435,14 @@ mod tests {
         }
     }
 
-    fn ctx(symbols: Vec<Symbol>, files: Vec<(&str, &str, &str)>) -> (
-        BTreeMap<String, Symbol>,
-        Vec<(String, String, String)>,
-    ) {
-        let map: BTreeMap<String, Symbol> = symbols
-            .into_iter()
-            .map(|s| (s.id.clone(), s))
-            .collect();
+    type CtxFiles = Vec<(String, String, String)>;
+
+    fn ctx(
+        symbols: Vec<Symbol>,
+        files: Vec<(&str, &str, &str)>,
+    ) -> (BTreeMap<String, Symbol>, CtxFiles) {
+        let map: BTreeMap<String, Symbol> =
+            symbols.into_iter().map(|s| (s.id.clone(), s)).collect();
         let files: Vec<(String, String, String)> = files
             .into_iter()
             .map(|(a, b, c)| (a.to_string(), b.to_string(), c.to_string()))
@@ -455,7 +463,10 @@ mod tests {
                 ("src/a.ts", "typescript", "invoke('save_file')"),
             ],
         );
-        let c = SynthesisContext { symbols: &map, files: &files };
+        let c = SynthesisContext {
+            symbols: &map,
+            files: &files,
+        };
         let edges = TauriSynthesizer.synthesize(&c);
         assert!(
             edges.iter().any(|e| {
@@ -480,10 +491,15 @@ mod tests {
                 ("src/a.ts", "typescript", "commands.saveFile()"),
             ],
         );
-        let c = SynthesisContext { symbols: &map, files: &files };
+        let c = SynthesisContext {
+            symbols: &map,
+            files: &files,
+        };
         let edges = TauriSynthesizer.synthesize(&c);
         assert!(
-            edges.iter().any(|e| e.target.as_deref() == Some("rust::save_file")),
+            edges
+                .iter()
+                .any(|e| e.target.as_deref() == Some("rust::save_file")),
             "camelCase commands.saveFile() should bridge to save_file: {edges:?}"
         );
     }
@@ -494,9 +510,15 @@ mod tests {
             vec![],
             vec![("src/a.ts", "typescript", "invoke('save_file')")],
         );
-        let c = SynthesisContext { symbols: &map, files: &files };
+        let c = SynthesisContext {
+            symbols: &map,
+            files: &files,
+        };
         let edges = TauriSynthesizer.synthesize(&c);
-        assert!(edges.is_empty(), "unregistered command must not be guessed: {edges:?}");
+        assert!(
+            edges.is_empty(),
+            "unregistered command must not be guessed: {edges:?}"
+        );
     }
 
     #[test]
@@ -515,10 +537,15 @@ mod tests {
                 ("src/a.ts", "typescript", "invoke('save_file')"),
             ],
         );
-        let c = SynthesisContext { symbols: &map, files: &files };
+        let c = SynthesisContext {
+            symbols: &map,
+            files: &files,
+        };
         let edges = TauriSynthesizer.synthesize(&c);
         assert!(
-            edges.iter().all(|e| e.target.is_none() || e.target.as_deref() != Some("rust1::save_file")),
+            edges
+                .iter()
+                .all(|e| e.target.is_none() || e.target.as_deref() != Some("rust1::save_file")),
             "a tie must link nothing: {edges:?}"
         );
     }
@@ -527,14 +554,21 @@ mod tests {
     fn tauri_event_pairs_emit_to_listen() {
         let (map, files) = ctx(
             vec![],
-            vec![
-                ("src/a.ts", "typescript", "window.emit('saved'); window.listen('saved')"),
-            ],
+            vec![(
+                "src/a.ts",
+                "typescript",
+                "window.emit('saved'); window.listen('saved')",
+            )],
         );
-        let c = SynthesisContext { symbols: &map, files: &files };
+        let c = SynthesisContext {
+            symbols: &map,
+            files: &files,
+        };
         let edges = TauriSynthesizer.synthesize(&c);
         assert!(
-            edges.iter().any(|e| e.kind == CodeEdgeKind::Calls && e.source.contains("emit:saved")),
+            edges
+                .iter()
+                .any(|e| e.kind == CodeEdgeKind::Calls && e.source.contains("emit:saved")),
             "expected an emit->listen tauri-event edge: {edges:?}"
         );
     }
@@ -545,10 +579,15 @@ mod tests {
             vec![symbol("ts::load", "load", "typescript")],
             vec![("src/a.ts", "typescript", "router.push(load())")],
         );
-        let c = SynthesisContext { symbols: &map, files: &files };
+        let c = SynthesisContext {
+            symbols: &map,
+            files: &files,
+        };
         let edges = ExpoRouterReturnSynthesizer.synthesize(&c);
         assert!(
-            edges.iter().any(|e| e.target.as_deref() == Some("ts::load")),
+            edges
+                .iter()
+                .any(|e| e.target.as_deref() == Some("ts::load")),
             "nav with a call arg should bridge to the helper: {edges:?}"
         );
     }

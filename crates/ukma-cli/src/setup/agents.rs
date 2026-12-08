@@ -339,9 +339,6 @@ pub fn antigravity_config_paths(ctx: &SetupContext) -> (PathBuf, PathBuf) {
 }
 
 /// Every agent UKMA knows about.
-///
-/// `jetbrains` is in the table so detection can explain why it is skipped: it is
-/// a REST client, not an MCP client.
 pub const AGENTS: &[Agent] = &[
     Agent {
         id: "claude-code",
@@ -634,15 +631,15 @@ pub const AGENTS: &[Agent] = &[
     Agent {
         id: "jetbrains",
         name: "JetBrains IDEs",
-        entry_extra: &[],
-        detect: &[],
-        config: ConfigPath::Unsupported,
-        format: ConfigFormat::JsonMcpServers,
+        entry_extra: &[("type", "stdio")],
+        detect: &[ConfigPath::CopilotJetBrains],
+        config: ConfigPath::CopilotJetBrains,
+        format: ConfigFormat::JsonVsCodeServers,
         rules: None,
         rules_prefix: "",
         rules_body: COMMON_RULES,
-        capture: CaptureMode::Manual,
-        note: "the JetBrains plugin is a REST client, not an MCP client; point it at `ukma-server`",
+        capture: CaptureMode::McpFallback,
+        note: "",
     },
 ];
 
@@ -895,11 +892,10 @@ mod tests {
     }
 
     #[test]
-    fn the_unsupported_agent_has_no_config_path() {
+    fn jetbrains_is_now_a_supported_mcp_target() {
         let agent = find("jetbrains").expect("jetbrains is in the table");
-        assert!(!agent.is_supported());
-        assert_eq!(agent.config_path(&context()), None);
-        assert!(!agent.is_detected(&context()));
+        assert!(agent.is_supported());
+        assert!(agent.config_path(&context()).is_some());
     }
 
     #[test]

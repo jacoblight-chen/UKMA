@@ -81,6 +81,7 @@ var OPERATIONS = []OperationSpec{
 	{ID: "memory.forget", URI: "ukma.memory.forget.v1", MCP: "ukma_memory_forget_v1", Scopes: []string{"memory:forget"}, Idempotency: "required"},,
 	{ID: "memory.evaluate_eviction", URI: "ukma.memory.evaluate_eviction.v1", MCP: "ukma_memory_evaluate_eviction_v1", Scopes: []string{"memory:manage"}, Idempotency: "not_required"},,
 	{ID: "memory.get_budget", URI: "ukma.memory.get_budget.v1", MCP: "ukma_memory_get_budget_v1", Scopes: []string{"memory:read"}, Idempotency: "not_required"},,
+	{ID: "memory.chat", URI: "ukma.memory.chat.v1", MCP: "ukma_memory_chat_v1", Scopes: []string{"memory:read"}, Idempotency: "required"},,
 	{ID: "traceability.propose_link", URI: "ukma.traceability.propose_link.v1", MCP: "ukma_traceability_propose_link_v1", Scopes: []string{"trace:write"}, Idempotency: "required"},,
 	{ID: "traceability.validate_link", URI: "ukma.traceability.validate_link.v1", MCP: "ukma_traceability_validate_link_v1", Scopes: []string{"trace:verify"}, Idempotency: "required"},,
 	{ID: "traceability.accept_link", URI: "ukma.traceability.accept_link.v1", MCP: "ukma_traceability_accept_link_v1", Scopes: []string{"trace:approve"}, Idempotency: "required"},,
@@ -260,7 +261,12 @@ var OPERATIONS = []OperationSpec{
 	{ID: "gateway.key_revoke", URI: "ukma.gateway.key_revoke.v1", MCP: "ukma_gateway_key_revoke_v1", Scopes: []string{"gateway:write"}, Idempotency: "required"},,
 	{ID: "gateway.key_capture_reset", URI: "ukma.gateway.key_capture_reset.v1", MCP: "ukma_gateway_key_capture_reset_v1", Scopes: []string{"gateway:admin"}, Idempotency: "required"},,
 	{ID: "gateway.logs", URI: "ukma.gateway.logs.v1", MCP: "ukma_gateway_logs_v1", Scopes: []string{"gateway:read"}, Idempotency: "not_required"},,
-	{ID: "gateway.data_purge", URI: "ukma.gateway.data_purge.v1", MCP: "ukma_gateway_data_purge_v1", Scopes: []string{"gateway:admin"}, Idempotency: "required"},
+	{ID: "gateway.data_purge", URI: "ukma.gateway.data_purge.v1", MCP: "ukma_gateway_data_purge_v1", Scopes: []string{"gateway:admin"}, Idempotency: "required"},,
+	{ID: "oauth.client_register", URI: "ukma.oauth.client_register.v1", MCP: "ukma_oauth_client_register_v1", Scopes: []string{"system:manage"}, Idempotency: "required"},,
+	{ID: "oauth.client_list", URI: "ukma.oauth.client_list.v1", MCP: "ukma_oauth_client_list_v1", Scopes: []string{"system:read"}, Idempotency: "not_required"},,
+	{ID: "oauth.authorize", URI: "ukma.oauth.authorize.v1", MCP: "ukma_oauth_authorize_v1", Scopes: []string{"memory:read"}, Idempotency: "required"},,
+	{ID: "oauth.token", URI: "ukma.oauth.token.v1", MCP: "ukma_oauth_token_v1", Scopes: []string{"system:read"}, Idempotency: "required"},,
+	{ID: "oauth.verify", URI: "ukma.oauth.verify.v1", MCP: "ukma_oauth_verify_v1", Scopes: []string{"gateway:read"}, Idempotency: "not_required"},
 }
 
 // SpecFor looks up the spec of an operation id (nil when the id is not registered).
@@ -393,6 +399,8 @@ type MemoryEvaluateEvictionRequest struct{ Payload json.RawMessage }
 type MemoryEvaluateEvictionResponse struct{ Payload json.RawMessage }
 type MemoryGetBudgetRequest struct{ Payload json.RawMessage }
 type MemoryGetBudgetResponse struct{ Payload json.RawMessage }
+type MemoryChatRequest struct{ Payload json.RawMessage }
+type MemoryChatResponse struct{ Payload json.RawMessage }
 type TraceabilityProposeLinkRequest struct{ Payload json.RawMessage }
 type TraceabilityProposeLinkResponse struct{ Payload json.RawMessage }
 type TraceabilityValidateLinkRequest struct{ Payload json.RawMessage }
@@ -753,3 +761,13 @@ type GatewayLogsRequest struct{ Payload json.RawMessage }
 type GatewayLogsResponse struct{ Payload json.RawMessage }
 type GatewayDataPurgeRequest struct{ Payload json.RawMessage }
 type GatewayDataPurgeResponse struct{ Payload json.RawMessage }
+type OauthClientRegisterRequest struct{ Payload json.RawMessage }
+type OauthClientRegisterResponse struct{ Payload json.RawMessage }
+type OauthClientListRequest struct{ Payload json.RawMessage }
+type OauthClientListResponse struct{ Payload json.RawMessage }
+type OauthAuthorizeRequest struct{ Payload json.RawMessage }
+type OauthAuthorizeResponse struct{ Payload json.RawMessage }
+type OauthTokenRequest struct{ Payload json.RawMessage }
+type OauthTokenResponse struct{ Payload json.RawMessage }
+type OauthVerifyRequest struct{ Payload json.RawMessage }
+type OauthVerifyResponse struct{ Payload json.RawMessage }

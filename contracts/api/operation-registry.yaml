@@ -5,7 +5,7 @@ source_file: docs/UKMA_v1.2.3_Full_Spec.md
 counts:
   code: 35
   document: 26
-  memory: 52
+  memory: 53
   namespace: 10
   live: 10
   peers: 4
@@ -13,7 +13,8 @@ counts:
   traceability: 13
   system: 40
   pro: 29
-  total: 237
+  oauth: 5
+  total: 243
 field_contract: §41.1 — every operation MUST carry all 15 fields
 operations:
 - operation_id: code.analyze_repository
@@ -1832,6 +1833,41 @@ operations:
   operation_uri: ukma.memory.get_budget.v1
   mcp_tool: ukma_memory_get_budget_v1
   server_method: POST /api/v1/memory/get_budget
+  declaration_section: '34.2'
+- operation_id: memory.chat
+  api_major: 1
+  domain: memory
+  request_schema: https://schemas.ukma.dev/v1/memory.chat.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/memory.chat.response.schema.json
+  required_scopes:
+  - memory:read
+  preconditions:
+  - scope_owner
+  state_machine: job_submit
+  consistency_modes: *id001
+  idempotency: required
+  concurrency: not_applicable
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - CONTEXT_BUDGET_EXCEEDED
+  - CAPABILITY_UNAVAILABLE
+  - RESOURCE_LIMIT
+  - MODEL_UNAVAILABLE
+  - TIMEOUT
+  events:
+  - memory.chat.turn
+  storage_ports:
+  - MetadataStore
+  - ArtifactStore
+  - GraphStore
+  tests:
+  - MAPI-53
+  operation_uri: ukma.memory.chat.v1
+  mcp_tool: ukma_memory_chat_v1
+  server_method: POST /api/v1/memory/chat
   declaration_section: '34.2'
 - operation_id: traceability.propose_link
   api_major: 1
@@ -7439,4 +7475,153 @@ operations:
   operation_uri: ukma.gateway.data_purge.v1
   mcp_tool: ukma_gateway_data_purge_v1
   server_method: POST /api/v1/gateway/data_purge
+  declaration_section: '34.2'
+- operation_id: oauth.client_register
+  api_major: 1
+  domain: oauth
+  request_schema: https://schemas.ukma.dev/v1/oauth.client_register.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/oauth.client_register.response.schema.json
+  required_scopes:
+  - system:manage
+  preconditions:
+  - scope_owner
+  state_machine: job_submit
+  consistency_modes: *id001
+  idempotency: required
+  concurrency: not_applicable
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - RESOURCE_LIMIT
+  events:
+  - oauth.client.registered
+  storage_ports:
+  - MetadataStore
+  - OutboxPort
+  tests:
+  - OAUTH-01
+  operation_uri: ukma.oauth.client_register.v1
+  mcp_tool: ukma_oauth_client_register_v1
+  server_method: POST /api/v1/oauth/client_register
+  declaration_section: '34.2'
+- operation_id: oauth.client_list
+  api_major: 1
+  domain: oauth
+  request_schema: https://schemas.ukma.dev/v1/oauth.client_list.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/oauth.client_list.response.schema.json
+  required_scopes:
+  - system:read
+  preconditions:
+  - scope_owner
+  state_machine: read_only
+  consistency_modes: *id001
+  idempotency: not_required
+  concurrency: immutable_snapshot
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  events: []
+  storage_ports:
+  - MetadataStore
+  tests:
+  - OAUTH-02
+  operation_uri: ukma.oauth.client_list.v1
+  mcp_tool: ukma_oauth_client_list_v1
+  server_method: POST /api/v1/oauth/client_list
+  declaration_section: '34.2'
+- operation_id: oauth.authorize
+  api_major: 1
+  domain: oauth
+  request_schema: https://schemas.ukma.dev/v1/oauth.authorize.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/oauth.authorize.response.schema.json
+  required_scopes:
+  - memory:read
+  preconditions:
+  - scope_owner
+  state_machine: job_submit
+  consistency_modes: *id001
+  idempotency: required
+  concurrency: not_applicable
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - NOT_FOUND
+  - INVALID_ARGUMENT
+  events:
+  - oauth.code.issued
+  storage_ports:
+  - MetadataStore
+  - OutboxPort
+  tests:
+  - OAUTH-03
+  operation_uri: ukma.oauth.authorize.v1
+  mcp_tool: ukma_oauth_authorize_v1
+  server_method: POST /api/v1/oauth/authorize
+  declaration_section: '34.2'
+- operation_id: oauth.token
+  api_major: 1
+  domain: oauth
+  request_schema: https://schemas.ukma.dev/v1/oauth.token.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/oauth.token.response.schema.json
+  required_scopes:
+  - system:read
+  preconditions:
+  - scope_owner
+  state_machine: job_submit
+  consistency_modes: *id001
+  idempotency: required
+  concurrency: not_applicable
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - NOT_FOUND
+  - INVALID_ARGUMENT
+  - TIMEOUT
+  - RESOURCE_LIMIT
+  events:
+  - oauth.token.issued
+  storage_ports:
+  - MetadataStore
+  - OutboxPort
+  tests:
+  - OAUTH-04
+  operation_uri: ukma.oauth.token.v1
+  mcp_tool: ukma_oauth_token_v1
+  server_method: POST /api/v1/oauth/token
+  declaration_section: '34.2'
+- operation_id: oauth.verify
+  api_major: 1
+  domain: oauth
+  request_schema: https://schemas.ukma.dev/v1/oauth.verify.request.schema.json
+  response_schema: https://schemas.ukma.dev/v1/oauth.verify.response.schema.json
+  required_scopes:
+  - gateway:read
+  preconditions:
+  - scope_owner
+  state_machine: read_only
+  consistency_modes: *id001
+  idempotency: not_required
+  concurrency: immutable_snapshot
+  error_codes:
+  - INVALID_SCHEMA
+  - UNAUTHENTICATED
+  - FORBIDDEN
+  - INTERNAL
+  - NOT_FOUND
+  events: []
+  storage_ports:
+  - MetadataStore
+  tests:
+  - OAUTH-05
+  operation_uri: ukma.oauth.verify.v1
+  mcp_tool: ukma_oauth_verify_v1
+  server_method: POST /api/v1/oauth/verify
   declaration_section: '34.2'

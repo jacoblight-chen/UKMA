@@ -459,6 +459,59 @@
       },
       "type": "array"
     },
+    "Authorize": {
+      "description": "`oauth.authorize` request (ADR-094). The caller is the authenticated principal consenting to the client.",
+      "properties": {
+        "client_id": {
+          "description": "The client the principal consents to.",
+          "type": "string"
+        },
+        "code_challenge": {
+          "description": "The PKCE challenge (S256: BASE64URL(SHA256(verifier))).",
+          "type": "string"
+        },
+        "code_challenge_method": {
+          "description": "The challenge method; only `S256` is accepted.",
+          "type": "string"
+        },
+        "redirect_uri": {
+          "description": "The registered redirect URI the code is bound to.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "code_challenge",
+        "code_challenge_method",
+        "redirect_uri"
+      ],
+      "type": "object"
+    },
+    "AuthorizeReceipt": {
+      "description": "`oauth.authorize` response (ADR-094). The `code` is rendered exactly once and is single-use.",
+      "properties": {
+        "code": {
+          "description": "The single-use authorization code.",
+          "type": "string"
+        },
+        "expires_in_secs": {
+          "description": "The code's time-to-live in seconds (default 60).",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "redirect_uri": {
+          "description": "The redirect URI the code is bound to.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "expires_in_secs",
+        "redirect_uri"
+      ],
+      "type": "object"
+    },
     "BatchSetDocTags": {
       "description": "`document.batch_set_tags` (DAPI-BATCH-META-01): set tags for 1..=50 documents in one call. A per-document failure is contained: it is recorded in the per-URI report and the batch continues — partial success is never silent.",
       "properties": {
@@ -717,6 +770,71 @@
         }
       ]
     },
+    "ChatTurn": {
+      "description": "`memory.chat` request (ADR-093).",
+      "properties": {
+        "images": {
+          "description": "Image URLs to describe with the VLM when one is wired; an absent or empty list means a text-only turn.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "message": {
+          "description": "The user message (non-empty).",
+          "type": "string"
+        },
+        "session_id": {
+          "description": "The session the turn belongs to; absent when the caller has no session of its own (the turn runs on a transient session).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "type": "object"
+    },
+    "ChatTurnView": {
+      "description": "`memory.chat` response (ADR-093).",
+      "properties": {
+        "injected_memories": {
+          "description": "The number of memories injected into the prompt for this turn.",
+          "format": "uint",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "response": {
+          "description": "The final assistant text.",
+          "type": "string"
+        },
+        "tool_calls": {
+          "description": "The number of `search_memory` tool calls across the bounded loop.",
+          "format": "uint",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "warnings": {
+          "description": "Honest, non-fatal notes (e.g. \"VLM unavailable; image not described\", or a failed model call that degraded the answer).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "injected_memories",
+        "response",
+        "tool_calls",
+        "warnings"
+      ],
+      "type": "object"
+    },
     "CircularDependency": {
       "description": "One detected cycle, at module (file) granularity.",
       "properties": {
@@ -773,6 +891,102 @@
         "page",
         "repository_id",
         "revision"
+      ],
+      "type": "object"
+    },
+    "ClientList": {
+      "description": "`oauth.client_list` request (ADR-094).",
+      "type": "object"
+    },
+    "ClientListResult": {
+      "description": "`oauth.client_list` response (ADR-094).",
+      "properties": {
+        "clients": {
+          "description": "The registered clients, sorted by identifier (the secret never renders).",
+          "items": {
+            "$ref": "#/$defs/ClientView"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "clients"
+      ],
+      "type": "object"
+    },
+    "ClientRegister": {
+      "description": "`oauth.client_register` request (ADR-094).",
+      "properties": {
+        "name": {
+          "description": "The human-facing client name (non-empty, at most 256 characters).",
+          "type": "string"
+        },
+        "redirect_uri": {
+          "description": "The single registered redirect URI the code is bound to (non-empty).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "redirect_uri"
+      ],
+      "type": "object"
+    },
+    "ClientRegisterReceipt": {
+      "description": "`oauth.client_register` response (ADR-094). The `client_secret` is rendered exactly once, at issue; a replay never renders it.",
+      "properties": {
+        "client_id": {
+          "description": "The server-assigned client identifier.",
+          "type": "string"
+        },
+        "client_secret": {
+          "description": "The secret; rendered exactly once at issue (None on a replay).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created_at": {
+          "description": "When the client was registered (RFC 3339).",
+          "type": "string"
+        },
+        "redirect_uri": {
+          "description": "The registered redirect URI.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "created_at",
+        "redirect_uri"
+      ],
+      "type": "object"
+    },
+    "ClientView": {
+      "description": "The wire view of a registered client (ADR-094): the secret never renders.",
+      "properties": {
+        "client_id": {
+          "description": "The server-assigned client identifier.",
+          "type": "string"
+        },
+        "created_at": {
+          "description": "When the client was registered (RFC 3339).",
+          "type": "string"
+        },
+        "name": {
+          "description": "The human-facing client name.",
+          "type": "string"
+        },
+        "redirect_uri": {
+          "description": "The registered redirect URI.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "created_at",
+        "name",
+        "redirect_uri"
       ],
       "type": "object"
     },
@@ -13368,6 +13582,106 @@
       ],
       "type": "object"
     },
+    "TokenExchange": {
+      "description": "`oauth.token` request (ADR-094). The code + PKCE verifier are the real boundary; the envelope principal is a gateway formality.",
+      "properties": {
+        "client_id": {
+          "description": "The client the code was issued to.",
+          "type": "string"
+        },
+        "code": {
+          "description": "The single-use authorization code.",
+          "type": "string"
+        },
+        "code_verifier": {
+          "description": "The PKCE verifier; `BASE64URL(SHA256(verifier))` must equal the registered challenge.",
+          "type": "string"
+        },
+        "redirect_uri": {
+          "description": "The redirect URI the code was bound to (must match).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "code",
+        "code_verifier",
+        "redirect_uri"
+      ],
+      "type": "object"
+    },
+    "TokenReceipt": {
+      "description": "`oauth.token` response (ADR-094). The `access_token` is rendered exactly once, at issue.",
+      "properties": {
+        "access_token": {
+          "description": "The access token; rendered exactly once at issue.",
+          "type": "string"
+        },
+        "expires_in_secs": {
+          "description": "The token's time-to-live in seconds (default 3600).",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "principal_id": {
+          "description": "The principal the token stands for.",
+          "type": "string"
+        },
+        "scopes": {
+          "description": "The scopes the token carries.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "access_token",
+        "expires_in_secs",
+        "principal_id",
+        "scopes"
+      ],
+      "type": "object"
+    },
+    "TokenVerify": {
+      "description": "`oauth.verify` request (ADR-094).",
+      "properties": {
+        "token": {
+          "description": "The access token to introspect.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "type": "object"
+    },
+    "TokenVerifyResult": {
+      "description": "`oauth.verify` response (ADR-094): the token's principal, scopes, and the absolute expiry (an expired or unknown token is a `NOT_FOUND` error, not a false here).",
+      "properties": {
+        "expires_at": {
+          "description": "When the token expires (RFC 3339).",
+          "type": "string"
+        },
+        "principal_id": {
+          "description": "The principal the token stands for.",
+          "type": "string"
+        },
+        "scopes": {
+          "description": "The scopes the token carries.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "expires_at",
+        "principal_id",
+        "scopes"
+      ],
+      "type": "object"
+    },
     "TraceImpact": {
       "description": "Impact analysis result (§35.1).",
       "properties": {
@@ -15259,6 +15573,10 @@
       "request": "BeginReconsolidation",
       "response": "ReconsolidationWindow"
     },
+    "memory.chat": {
+      "request": "ChatTurn",
+      "response": "ChatTurnView"
+    },
     "memory.close_agent_scope": {
       "request": "CloseAgentScope",
       "response": "CloseScopeResult"
@@ -15502,6 +15820,26 @@
     "namespace.write": {
       "request": "NamespaceWrite",
       "response": "NamespaceWriteReceipt"
+    },
+    "oauth.authorize": {
+      "request": "Authorize",
+      "response": "AuthorizeReceipt"
+    },
+    "oauth.client_list": {
+      "request": "ClientList",
+      "response": "ClientListResult"
+    },
+    "oauth.client_register": {
+      "request": "ClientRegister",
+      "response": "ClientRegisterReceipt"
+    },
+    "oauth.token": {
+      "request": "TokenExchange",
+      "response": "TokenReceipt"
+    },
+    "oauth.verify": {
+      "request": "TokenVerify",
+      "response": "TokenVerifyResult"
     },
     "peers.list": {
       "request": "PeerList",

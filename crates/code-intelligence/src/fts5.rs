@@ -145,10 +145,7 @@ fn push_text(out: &mut ParsedQuery, token: &str) {
 pub fn build_match_expression(text: &str) -> String {
     let cleaned = text
         .replace("::", " ")
-        .replace(
-            ['\'', '*', '"', '(', ')', ':', '^'],
-            " ",
-        );
+        .replace(['\'', '*', '"', '(', ')', ':', '^'], " ");
     let terms: Vec<&str> = cleaned
         .split_whitespace()
         .filter(|term| !term.is_empty())
@@ -174,13 +171,7 @@ pub fn build_match_expression(text: &str) -> String {
 pub const BM25_WEIGHTS: [i64; 5] = [0, 20, 5, 1, 2];
 
 /// The column order the weight vector applies to.
-pub const BM25_COLUMNS: [&str; 5] = [
-    "id",
-    "name",
-    "qualified_name",
-    "docstring",
-    "signature",
-];
+pub const BM25_COLUMNS: [&str; 5] = ["id", "name", "qualified_name", "docstring", "signature"];
 
 /// 5x over-fetch for the FTS channel: `ftsLimit = max(limit * 5, 100)`, leaving
 /// headroom for the post re-score before truncation to `limit`.
@@ -254,9 +245,7 @@ pub fn bounded_edit_distance(a: &str, b: &str, max_dist: usize) -> Option<usize>
         let mut row_min = i64::MAX;
         for j in 1..=m {
             let cost = if a[i - 1] == b[j - 1] { 0 } else { 1 };
-            cur[j] = (prev[j] + 1)
-                .min(cur[j - 1] + 1)
-                .min(prev[j - 1] + cost);
+            cur[j] = (prev[j] + 1).min(cur[j - 1] + 1).min(prev[j - 1] + cost);
             row_min = row_min.min(cur[j]);
         }
         if row_min > max_dist as i64 {
@@ -319,8 +308,7 @@ END;";
 /// loading rows, one `rebuild` reconstructs the index from the `nodes` content
 /// table (far cheaper than per-row triggers), then the triggers are recreated
 /// (all `IF NOT EXISTS`, idempotent).
-pub const BULK_REBUILD_STATEMENT: &str =
-    "INSERT INTO nodes_fts(nodes_fts) VALUES('rebuild');";
+pub const BULK_REBUILD_STATEMENT: &str = "INSERT INTO nodes_fts(nodes_fts) VALUES('rebuild');";
 
 /// The FTS5 availability probe: executed once at `QueryBuilder` construction and
 /// once at `DatabaseConnection.open`; a failure sets `fts5Available = false`
@@ -422,7 +410,10 @@ mod tests {
     #[test]
     fn bm25_weights_are_the_registered_vector() {
         assert_eq!(BM25_WEIGHTS, [0, 20, 5, 1, 2]);
-        assert_eq!(BM25_COLUMNS, ["id", "name", "qualified_name", "docstring", "signature"]);
+        assert_eq!(
+            BM25_COLUMNS,
+            ["id", "name", "qualified_name", "docstring", "signature"]
+        );
     }
 
     #[test]

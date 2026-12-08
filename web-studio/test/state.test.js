@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  applyGatewayKeys,
+  applyOauthClients,
   applySave,
   applySearch,
   applySessions,
@@ -11,12 +13,19 @@ import {
   createState,
   editDraft,
   editInput,
+  forgetGatewayKeySecret,
+  forgetOauthSecret,
   isDirty,
+  markChatBusy,
+  recordChatTurn,
+  rememberGatewayKeySecret,
+  rememberOauthSecret,
   resetTree,
   resolveConflictByKeepingDraft,
   resolveConflictByReload,
   selectMemory,
   selectSession,
+  setPendingCode,
 } from '../src/state.js';
 
 const SCOPES = ['memory:read', 'memory:write'];
@@ -218,4 +227,56 @@ test('resetting the tree clears accumulated rows (M9-S12-T6)', () => {
   state = resetTree(state);
   assert.equal(state.treeItems.length, 0);
   assert.equal(state.treeCursor, null);
+});
+
+// ---- Track C: the connection / chat / oauth consoles ----
+
+test('gateway keys apply and a malformed page is empty', () => {
+  let state = createState({ scopes: ['gateway:read'] });
+  state = applyGatewayKeys(state, { keys: [{ key_id: 'gk-1' }, { key_id: 'gk-2' }] });
+  assert.equal(state.connection.keys.length, 2);
+  state = applyGatewayKeys(state, { keys: 'nope' });
+  assert.equal(state.connection.keys.length, 0);
+  state = applyGatewayKeys(state, null);
+  assert.equal(state.connection.keys.length, 0);
+});
+
+test('a one-time gateway secret renders once and can be forgotten', () => {
+  let state = rememberGatewayKeySecret(createState({ scopes: SCOPES }), { key_id: 'gk-1', secret: 'sk-live-1' });
+  assert.equal(state.connection.issuedSecret.secret, 'sk-live-1');
+  state = forgetGatewayKeySecret(state);
+  assert.equal(state.connection.issuedSecret, null);
+});
+
+test('a chat turn records its result, error, and busy flag', () => {
+  let state = markChatBusy(createState({ scopes: SCOPES }));
+  assert.equal(state.chat.busy, true);
+  state = recordChatTurn(state, { response: 'hi', tool_calls: [], injected_memories: ['mem-1'], warnings: [] }, null);
+  assert.equal(state.chat.busy, false);
+  assert.equal(state.chat.lastTurn.response, 'hi');
+  state = recordChatTurn(state, null, { code: 'MODEL_UNAVAILABLE', message: 'no model wired' });
+  assert.equal(state.chat.lastTurn, null, 'a failed turn keeps no result');
+  assert.equal(state.chat.lastError.code, 'MODEL_UNAVAILABLE');
+});
+
+test('oauth clients apply and a malformed page is empty', () => {
+  let state = createState({ scopes: ['system:read'] });
+  state = applyOauthClients(state, { clients: [{ client_id: 'oc-1', name: 'studio' }] });
+  assert.equal(state.oauth.clients.length, 1);
+  state = applyOauthClients(state, {});
+  assert.equal(state.oauth.clients.length, 0);
+});
+
+test('a one-time oauth secret is kinded and forgettable', () => {
+  let state = rememberOauthSecret(createState({ scopes: SCOPES }), { kind: 'client', id: 'oc-1', secret: 'cs-1' });
+  assert.equal(state.oauth.issuedSecret.kind, 'client');
+  state = forgetOauthSecret(state);
+  assert.equal(state.oauth.issuedSecret, null);
+});
+
+test('the pending code binds the verifier until the exchange or reset', () => {
+  let state = setPendingCode(createState({ scopes: SCOPES }), { clientId: 'oc-1', challenge: 'c', verifier: 'v', code: 'code-1' });
+  assert.equal(state.oauth.pendingCode.verifier, 'v');
+  state = setPendingCode(state, null);
+  assert.equal(state.oauth.pendingCode, null);
 });

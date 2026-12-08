@@ -30,7 +30,7 @@ ukma-contracts = { path = "../../crates/ukma-contracts" }
 ukma-security = { path = "../../crates/ukma-security" }
 ukma-composition = { path = "../../crates/ukma-composition" }
 ukma-worker = { path = "../../crates/ukma-worker" }
-ukma-mcp = { path = "../../crates/ukma-mcp", features = ["profiles"] }
+ukma-mcp = { path = "../../crates/ukma-mcp", features = ["profiles", "chat"] }
 # The WebDAV surface reads through the memory domain's read projection (ADR-083).
 memory-domain = { path = "../../crates/memory-domain" }
 rustls = { version = "0.23", optional = true, default-features = false, features = ["std", "ring"] }

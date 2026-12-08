@@ -72,7 +72,7 @@ fn expected_counts() -> BTreeMap<&'static str, usize> {
     BTreeMap::from([
         ("code", 35),
         ("document", 26),
-        ("memory", 52),
+        ("memory", 53), // ADR-093: + memory.chat
         ("namespace", 10),
         ("live", 10),
         ("peers", 4),
@@ -80,6 +80,7 @@ fn expected_counts() -> BTreeMap<&'static str, usize> {
         ("traceability", 13),
         ("system", 40),
         ("pro", 29),
+        ("oauth", 5), // ADR-094
     ])
 }
 

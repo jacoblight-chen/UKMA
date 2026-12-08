@@ -1,8 +1,0 @@
-{
-  "algorithm": "ed25519",
-  "note": "the private key is never stored in the repository; verify with `cargo run -p ukma-release-evidence -- verify`",
-  "public_key": "c22683c18034315c508e37dfc4d5c59d95c897e63095edb4f2b031dc4da602d6",
-  "sha256": "b1873ccb734a6246230fa4f8aeb31d36e96ecc0aa37dc4d0a4ba551f6e3a0589",
-  "signature": "3b14de30a94a565450a0d1a3fe357b78591da75028cce679a16de56a8c350c179703a6d7b2e83d90bb9620ca7509fd2cae97776e2f0025fa13a0a2be69ba2106",
-  "signed_file": "contracts/testing/sbom.cyclonedx.json"
-}

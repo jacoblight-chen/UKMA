@@ -1,0 +1,44 @@
+# UKMA Helm values — self-hosted deployment (ADR-088).
+#
+# The operator runs this on their own infrastructure. No hosted-SaaS operating
+# claim is made: no managed service is operated on the operator's behalf.
+
+replicaCount: 1
+
+image:
+  # Built by the workspace Dockerfile (`docker build -t <tag> .`).
+  repository: ukma-server
+  tag: local
+  pullPolicy: IfNotPresent
+
+# The server bootstraps its root identity from this key on first start
+# (runbook, "Authentication"). Set a known key.
+rootApiKey: "ukma_sk_replace_me"
+
+# The default tenant / project the server bootstraps under.
+tenantId: default
+projectId: default
+
+# Storage profile: "memory" (in-memory, default) or a backend profile. For the
+# three-backend profile (Profile C) set `profile` to "postgres" and configure
+# the backends below; the chart deploys them as sibling workloads.
+profile: memory
+pgUrl: ""
+qdrantUrl: ""
+neo4jUrl: ""
+
+service:
+  type: ClusterIP
+  port: 8080
+
+# The health probe hits the server's own GET /api/v1/health.
+healthProbe:
+  path: /api/v1/health
+  port: 8080
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  timeoutSeconds: 3
+
+resources: {}
+nodeSelector: {}
+tolerations: []

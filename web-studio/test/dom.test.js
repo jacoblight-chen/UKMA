@@ -101,7 +101,15 @@ test('mc_ui_t8_the_studio_boots_headlessly_and_paints', async () => {
     fetch: bootFetch(calls),
   };
   const studio = await start(doc, { win, fetchImpl: win.fetch });
-  assert.deepEqual(calls.sort(), ['memory.list', 'memory.session_list', 'system.metrics']);
+  // The boot issues the memory reads (health, sessions, tree) plus the skill
+  // index, which a `memory:read` principal may back; the document, job and
+  // identity consoles stay silent without their scopes.
+  assert.deepEqual(calls.sort(), [
+    'memory.list',
+    'memory.session_list',
+    'memory.skill_list',
+    'system.metrics',
+  ]);
   assert.ok(doc.root.innerHTML.includes('deploy key rotates on fridays'));
   assert.ok(doc.root.innerHTML.includes('Sessions'));
   assert.equal(studio.state.sessions.length, 1);

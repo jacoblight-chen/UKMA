@@ -22,15 +22,15 @@ pub(crate) fn register_memory(
         LiveInvoke, LiveList, LiveMount, LiveMounts, LiveRegister, LiveStatus, LiveSync,
         LiveUnmount, LiveUnregister, LogsRequest, MemoryContextQuery, MemoryLayers,
         NamespaceClassify, NamespaceCopy, NamespaceGetAttrs, NamespaceMkdir, NamespaceMove,
-        NamespaceRemove, NamespaceRelative, NamespaceResolve, NamespaceSetAttrs,
-        NamespaceWrite, OpenAgentScope, OverviewRequest, PageIn, PageOut, PeerList, PeerRevoke,
-        PeerShare, PeerStatus, PrivacyActivate, PrivacyGet, PrivacyScan, PrivacyUpsert,
-        ProfileDelete, ProfileGet, ProfileList, ProfileUpsert, ProposeFact, PutWorkingBlock,
+        NamespaceRelative, NamespaceRemove, NamespaceResolve, NamespaceSetAttrs, NamespaceWrite,
+        OpenAgentScope, OverviewRequest, PageIn, PageOut, PeerList, PeerRevoke, PeerShare,
+        PeerStatus, PrivacyActivate, PrivacyGet, PrivacyScan, PrivacyUpsert, ProfileDelete,
+        ProfileGet, ProfileList, ProfileUpsert, ProposeFact, PutWorkingBlock,
         RecordProcedureOutcome, RefreshSummary, RegisterProcedure, RegisterSkill,
         RemoveWorkingBlock, RetrieveMemory, ReviewExtraction, ReviewProcedure, RuleSearch,
-        SearchMemory, SkillAudit, SkillFind, SkillGet, SkillValidate, StoreEpisode, StoreExtraction,
-        UpdateMemory, UpstreamCreate, UpstreamDelete, UpstreamGet, UpstreamImportVlm, UpstreamList,
-        UpstreamTest, UpstreamUpdate, VerifyFact,
+        SearchMemory, SkillAudit, SkillFind, SkillGet, SkillValidate, StoreEpisode,
+        StoreExtraction, UpdateMemory, UpstreamCreate, UpstreamDelete, UpstreamGet,
+        UpstreamImportVlm, UpstreamList, UpstreamTest, UpstreamUpdate, VerifyFact,
     };
 
     bind!(
@@ -626,4 +626,89 @@ pub(crate) fn register_memory(
         DataPurge
     );
     Ok(())
+}
+
+
+/// Bind the chat surface (ADR-093). The turn is composed exclusively of the
+/// existing [`ChatAgent`] (recall + bounded model loop + turn capture) over
+/// the process-wide LLM/VLM runtimes (ADR-090): no new model wiring. When
+/// no provider is configured the operation answers `MODEL_UNAVAILABLE`
+/// rather than pretending a model exists.
+#[cfg(feature = "chat")]
+pub(crate) fn register_chat(
+    gateway: &mut Gateway,
+    service: &Arc<MemoryService>,
+) -> Result<(), String> {
+    use intelligence_core::vlm_provider::VlmImage;
+    use memory_domain::domain::{ChatTurn, ChatTurnView};
+    use memory_extraction::ChatAgent;
+
+    let service = Arc::clone(service);
+    gateway.register(
+        "memory.chat",
+        Arc::new(move |ctx: &OpContext, input: &Value| {
+            typed(ctx, input, |request_context, request: ChatTurn| {
+                // Honest availability: an unconfigured process says so plainly.
+                let Some(llm) = ukma_composition::llm::llm_runtime().provider() else {
+                    return Err(GatewayError::new(
+                        "MODEL_UNAVAILABLE",
+                        "no LLM provider is configured (UKMA_LLM_BASE_URL / UKMA_LLM_API_KEY / UKMA_LLM_MODEL)",
+                        false,
+                    ));
+                };
+                let vlm = ukma_composition::llm::vlm_runtime().provider();
+                let mut search_context = request_context.clone();
+                if let Some(session) = &request.session_id {
+                    search_context.scope.session_id = Some(session.clone());
+                }
+                let images: Vec<VlmImage> = request
+                    .images
+                    .clone()
+                    .unwrap_or_default()
+                    .iter()
+                    .map(VlmImage::url)
+                    .collect();
+                let mut agent = ChatAgent::new(
+                    Arc::clone(&service),
+                    search_context,
+                    llm,
+                    vlm,
+                );
+                let result = agent.turn(&request.message, &images)?;
+                Ok(ChatTurnView {
+                    response: result.response,
+                    tool_calls: result.tool_calls,
+                    injected_memories: result.injected_memories,
+                    warnings: result.warnings,
+                })
+            })
+        }),
+    )?;
+    Ok(())
+}
+
+/// Map a chat-agent failure to the gateway's declared error set.
+#[cfg(feature = "chat")]
+impl From<memory_extraction::ChatAgentError> for crate::error::GatewayError {
+    fn from(error: memory_extraction::ChatAgentError) -> Self {
+        use memory_extraction::ChatAgentError as E;
+        match error {
+            E::ModelUnavailable => Self::new(
+                "MODEL_UNAVAILABLE",
+                "the model is not available (unwired runtime)",
+                false,
+            ),
+            E::Llm(_) => Self::new(
+                "MODEL_UNAVAILABLE",
+                "the model could not be reached or produced nothing",
+                true,
+            ),
+            E::UnknownTool(tool) => Self::new(
+                "INTERNAL",
+                format!("the model referenced an unknown tool `{tool}`"),
+                false,
+            ),
+            E::Session(error) => from_domain(error),
+        }
+    }
 }

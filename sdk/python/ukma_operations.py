@@ -64,6 +64,7 @@ OPERATIONS: List[Dict[str, Any]] = [
     {"id": "memory.forget", "uri": "ukma.memory.forget.v1", "mcp": "ukma_memory_forget_v1", "scopes": ["memory:forget"], "idempotency": "required"},
     {"id": "memory.evaluate_eviction", "uri": "ukma.memory.evaluate_eviction.v1", "mcp": "ukma_memory_evaluate_eviction_v1", "scopes": ["memory:manage"], "idempotency": "not_required"},
     {"id": "memory.get_budget", "uri": "ukma.memory.get_budget.v1", "mcp": "ukma_memory_get_budget_v1", "scopes": ["memory:read"], "idempotency": "not_required"},
+    {"id": "memory.chat", "uri": "ukma.memory.chat.v1", "mcp": "ukma_memory_chat_v1", "scopes": ["memory:read"], "idempotency": "required"},
     {"id": "traceability.propose_link", "uri": "ukma.traceability.propose_link.v1", "mcp": "ukma_traceability_propose_link_v1", "scopes": ["trace:write"], "idempotency": "required"},
     {"id": "traceability.validate_link", "uri": "ukma.traceability.validate_link.v1", "mcp": "ukma_traceability_validate_link_v1", "scopes": ["trace:verify"], "idempotency": "required"},
     {"id": "traceability.accept_link", "uri": "ukma.traceability.accept_link.v1", "mcp": "ukma_traceability_accept_link_v1", "scopes": ["trace:approve"], "idempotency": "required"},
@@ -244,6 +245,11 @@ OPERATIONS: List[Dict[str, Any]] = [
     {"id": "gateway.key_capture_reset", "uri": "ukma.gateway.key_capture_reset.v1", "mcp": "ukma_gateway_key_capture_reset_v1", "scopes": ["gateway:admin"], "idempotency": "required"},
     {"id": "gateway.logs", "uri": "ukma.gateway.logs.v1", "mcp": "ukma_gateway_logs_v1", "scopes": ["gateway:read"], "idempotency": "not_required"},
     {"id": "gateway.data_purge", "uri": "ukma.gateway.data_purge.v1", "mcp": "ukma_gateway_data_purge_v1", "scopes": ["gateway:admin"], "idempotency": "required"},
+    {"id": "oauth.client_register", "uri": "ukma.oauth.client_register.v1", "mcp": "ukma_oauth_client_register_v1", "scopes": ["system:manage"], "idempotency": "required"},
+    {"id": "oauth.client_list", "uri": "ukma.oauth.client_list.v1", "mcp": "ukma_oauth_client_list_v1", "scopes": ["system:read"], "idempotency": "not_required"},
+    {"id": "oauth.authorize", "uri": "ukma.oauth.authorize.v1", "mcp": "ukma_oauth_authorize_v1", "scopes": ["memory:read"], "idempotency": "required"},
+    {"id": "oauth.token", "uri": "ukma.oauth.token.v1", "mcp": "ukma_oauth_token_v1", "scopes": ["system:read"], "idempotency": "required"},
+    {"id": "oauth.verify", "uri": "ukma.oauth.verify.v1", "mcp": "ukma_oauth_verify_v1", "scopes": ["gateway:read"], "idempotency": "not_required"},
 ]
 
 
@@ -1118,6 +1124,21 @@ class MemoryGetBudgetResponse:
     payload: Dict[str, Any] = field(default_factory=dict)
     @classmethod
     def from_data(cls, data: Dict[str, Any]) -> "MemoryGetBudgetResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class MemoryChatRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class MemoryChatResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "MemoryChatResponse":
         return cls(payload=dict(data))
 
 
@@ -4259,6 +4280,81 @@ class GatewayDataPurgeResponse:
         return cls(payload=dict(data))
 
 
+@dataclass
+class OauthClientRegisterRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class OauthClientRegisterResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "OauthClientRegisterResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class OauthClientListRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class OauthClientListResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "OauthClientListResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class OauthAuthorizeRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class OauthAuthorizeResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "OauthAuthorizeResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class OauthTokenRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class OauthTokenResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "OauthTokenResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class OauthVerifyRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class OauthVerifyResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "OauthVerifyResponse":
+        return cls(payload=dict(data))
+
+
 # One client method per operation (delegates to the client's generic
 # `call`; the typed dataclasses are registry-derived carriers).
 class UkmaOperations:
@@ -4545,6 +4641,11 @@ class UkmaOperations:
     def memory_get_budget(self, request: MemoryGetBudgetRequest) -> MemoryGetBudgetResponse:
         data = self._call("memory.get_budget", request.to_input())
         return MemoryGetBudgetResponse.from_data(data)
+
+
+    def memory_chat(self, request: MemoryChatRequest) -> MemoryChatResponse:
+        data = self._call("memory.chat", request.to_input())
+        return MemoryChatResponse.from_data(data)
 
 
     def traceability_propose_link(self, request: TraceabilityProposeLinkRequest) -> TraceabilityProposeLinkResponse:
@@ -5445,4 +5546,29 @@ class UkmaOperations:
     def gateway_data_purge(self, request: GatewayDataPurgeRequest) -> GatewayDataPurgeResponse:
         data = self._call("gateway.data_purge", request.to_input())
         return GatewayDataPurgeResponse.from_data(data)
+
+
+    def oauth_client_register(self, request: OauthClientRegisterRequest) -> OauthClientRegisterResponse:
+        data = self._call("oauth.client_register", request.to_input())
+        return OauthClientRegisterResponse.from_data(data)
+
+
+    def oauth_client_list(self, request: OauthClientListRequest) -> OauthClientListResponse:
+        data = self._call("oauth.client_list", request.to_input())
+        return OauthClientListResponse.from_data(data)
+
+
+    def oauth_authorize(self, request: OauthAuthorizeRequest) -> OauthAuthorizeResponse:
+        data = self._call("oauth.authorize", request.to_input())
+        return OauthAuthorizeResponse.from_data(data)
+
+
+    def oauth_token(self, request: OauthTokenRequest) -> OauthTokenResponse:
+        data = self._call("oauth.token", request.to_input())
+        return OauthTokenResponse.from_data(data)
+
+
+    def oauth_verify(self, request: OauthVerifyRequest) -> OauthVerifyResponse:
+        data = self._call("oauth.verify", request.to_input())
+        return OauthVerifyResponse.from_data(data)
 

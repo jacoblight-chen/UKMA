@@ -236,10 +236,9 @@ fn target_directories_for_uri(
     }
     // 3. A default content root (memories / resources / skills under the user
     //    root) is itself a scope.
-    if same_path(
-        target,
-        &format!("{root}/memories"),
-    ) || same_path(target, &format!("{root}/resources")) || same_path(target, &format!("{root}/skills"))
+    if same_path(target, &format!("{root}/memories"))
+        || same_path(target, &format!("{root}/resources"))
+        || same_path(target, &format!("{root}/skills"))
     {
         return Ok(vec![target.to_string()]);
     }
@@ -377,12 +376,13 @@ pub fn plan_retrieval(
             format!(
                 "Session summary: {} | Current message: {}",
                 truncate(&s.latest_archive_overview, 100),
-                &truncate(current, 100)
+                truncate(current, 100)
             )
         })
         .unwrap_or_default();
 
-    let mut queries: Vec<TypedQuery> = if let (Some(expander), Some(session)) = (expander, session) {
+    let mut queries: Vec<TypedQuery> = if let (Some(expander), Some(session)) = (expander, session)
+    {
         match expander(query, session, sole_or_none(context_types), target_abstract) {
             Some(mut planned) if !planned.is_empty() => {
                 // Invariant 1: the caller scope is authoritative.
@@ -399,7 +399,10 @@ pub fn plan_retrieval(
     };
 
     // Ensure the baseline is always present (a planner never removes it).
-    if !queries.iter().any(|q| q.query == base_query && q.priority == base_priority) {
+    if !queries
+        .iter()
+        .any(|q| q.query == base_query && q.priority == base_priority)
+    {
         queries.push(baseline.clone());
     }
 
@@ -465,11 +468,7 @@ fn truncate(s: &str, max: usize) -> &str {
         s
     } else {
         // Byte-safe: find the byte index of the `max`-th char boundary.
-        let byte_len = chars
-            .iter()
-            .take(max)
-            .map(|c| c.len_utf8())
-            .sum();
+        let byte_len = chars.iter().take(max).map(|c| c.len_utf8()).sum();
         &s[..byte_len]
     }
 }
@@ -502,7 +501,10 @@ mod tests {
 
     #[test]
     fn uri_parts_rejects_bad_scheme_and_traversal() {
-        assert_eq!(uri_parts("http://x"), Err(RetrievalError::BadScheme("http://x".into())));
+        assert_eq!(
+            uri_parts("http://x"),
+            Err(RetrievalError::BadScheme("http://x".into()))
+        );
         assert!(matches!(
             uri_parts("viking://user/u1/../x"),
             Err(RetrievalError::UnsafeTraversal(_))
@@ -512,7 +514,10 @@ mod tests {
     #[test]
     fn empty_scope_resolves_to_default_targets() {
         let r = resolve_retrieval_targets(&[], &ctx()).unwrap();
-        assert_eq!(r.target_directories, vec!["viking://user/u1", "viking://resources"]);
+        assert_eq!(
+            r.target_directories,
+            vec!["viking://user/u1", "viking://resources"]
+        );
         assert_eq!(r.first_explicit_directory, "");
     }
 
@@ -531,11 +536,7 @@ mod tests {
 
     #[test]
     fn peer_scope_is_memories_and_resources_only() {
-        let r = resolve_retrieval_targets(
-            &["viking://user/u1/peers/p1"],
-            &ctx(),
-        )
-        .unwrap();
+        let r = resolve_retrieval_targets(&["viking://user/u1/peers/p1"], &ctx()).unwrap();
         assert_eq!(
             r.target_directories,
             vec![
@@ -558,7 +559,7 @@ mod tests {
         let mut c = ctx();
         c.data_access = Some(vec!["viking://user/u1/memories".to_string()]);
         let _ = &c; // data_access override is applied by the caller (VikingFS.find step 5);
-        // here we assert the field is carried.
+                    // here we assert the field is carried.
         assert_eq!(
             c.data_access.as_ref().unwrap(),
             &vec!["viking://user/u1/memories".to_string()]
@@ -603,9 +604,10 @@ mod tests {
             Some(expander.as_ref()),
         );
         // The caller scope is authoritative even when the planner ignores it.
-        assert!(plan.queries.iter().all(|q| {
-            q.target_directories == vec!["viking://user/u1/memories"]
-        }));
+        assert!(plan
+            .queries
+            .iter()
+            .all(|q| { q.target_directories == vec!["viking://user/u1/memories"] }));
         assert!(plan.queries.iter().any(|q| q.query == "planned"));
     }
 
@@ -614,7 +616,14 @@ mod tests {
         let targets = resolve_retrieval_targets(&["viking://user/u1/memories"], &ctx()).unwrap();
         let expander: Box<IntentExpander> = Box::new(|_q, _s, _ct, _a| None);
         let session = SessionInfo::default();
-        let plan = plan_retrieval("q", &targets, Some(&session), &[], "", Some(expander.as_ref()));
+        let plan = plan_retrieval(
+            "q",
+            &targets,
+            Some(&session),
+            &[],
+            "",
+            Some(expander.as_ref()),
+        );
         assert_eq!(plan.queries.len(), 1);
         assert_eq!(plan.queries[0].query, "q");
     }
@@ -640,7 +649,10 @@ mod tests {
             "",
             Some(expander.as_ref()),
         );
-        assert!(plan.queries.iter().all(|q| q.context_type == Some(ContextType::Memory)));
+        assert!(plan
+            .queries
+            .iter()
+            .all(|q| q.context_type == Some(ContextType::Memory)));
     }
 
     #[test]
@@ -666,7 +678,10 @@ mod tests {
         cp.peer_id = Some("p1".to_string());
         assert_eq!(
             default_target_directories(&cp, Some(ContextType::Memory)),
-            vec!["viking://user/u1/memories", "viking://user/u1/peers/p1/memories"]
+            vec![
+                "viking://user/u1/memories",
+                "viking://user/u1/peers/p1/memories"
+            ]
         );
         let root = RequestContext {
             is_root: true,
@@ -674,6 +689,9 @@ mod tests {
             peer_id: None,
             data_access: None,
         };
-        assert_eq!(default_target_directories(&root, None), Vec::<String>::new());
+        assert_eq!(
+            default_target_directories(&root, None),
+            Vec::<String>::new()
+        );
     }
 }

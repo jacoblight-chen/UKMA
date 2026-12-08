@@ -2117,16 +2117,17 @@ TraceLink 法定狀態遷移：`proposed→validated→accepted`；`proposed/val
 |---|---:|---|---|
 | Code Intelligence | 35 | CAPI-01...CAPI-35 | 所有 35 項正向+拒絕情境 |
 | Document Intelligence | 26 | DAPI-01...DAPI-19（含 G-104；ADR-090 的 document.layers） | 所有 26 項正向+partial/parse 情境 |
-| Fractal Memory | 51 | MAPI-01...MAPI-50（含 G-110；ADR-090 的 memory.layers） | 所有 51 項正向+policy 情境 |
+| Fractal Memory | 52 | MAPI-01...MAPI-51（含 G-110；ADR-090 的 memory.layers） | 所有 52 項正向+policy 情境 |
 | Namespace | 10 | G-105（FS：C-01..C-04）＋ resolve/classify/relative（CAPI-36..38） | 所有 10 項正向+拒絕情境 |
 | Live | 10 | G-106 | 所有 10 項正向+拒絕情境 |
 | Peers | 4 | G-107 | 所有 4 項正向+拒絕情境 |
+| Gateway | 18 | GW-01...GW-18 | 所有 18 項正向+拒絕情境 |
 | Traceability | 13 | TAPI-01...TAPI-13 | 所有 13 項正向+state 情境 |
-| System | 22 | SYS-01...SYS-22 | 所有 22 項正向+拒絕情境 |
+| System | 40 | SYS-01...SYS-40 | 所有 40 項正向+拒絕情境 |
 | CodeGraph Pro（相容） | 29 | PRO-01...PRO-29 | 所有 29 項正向+拒絕情境 |
-| **Total** | **183** | 183 unique operation tests | **100% operation mapping** |
+| **Total** | **237** | 237 unique operation tests | **100% operation mapping** |
 
-> 本表之 counts 與 `operation-registry.yaml` 之 measured `counts` block 一致（唯一事實來源，ADR-075）：161 domain + 22 system = 183。Code/Document/Fractal Memory 含 CodeGraph parity 操作；Namespace/Live/Peers 為 Phase 10/11 新增域；Pro 為相容、非移植（見 §36.5）。Schema 狀態為 `SCHEMA_CLOSED`；65/65 parity 收斂**未**宣稱（65-operation registry 為歷史標籤）。
+> 本表之 counts 與 `operation-registry.yaml` 之 measured `counts` block 一致（唯一事實來源，ADR-075）：197 domain + 40 system = 237。Code/Document/Fractal Memory 含 CodeGraph parity 操作；Namespace/Live/Peers/Gateway 為 Phase 10/11/12 新增域；Pro 為相容、非移植（見 §36.5）。Schema 狀態為 `SCHEMA_CLOSED`；65/65 parity 收斂**未**宣稱（65-operation registry 為歷史標籤）。
 
 每個 ID 的測試最少包含：`valid_case`, `invalid_schema`, `unauthorized_cross_scope`, `revision_conflict_if_mutation`, `idempotent_retry_if_mutation`, `backend_capability_missing`, `generation_staleness_if_indexed`, `pagination_boundary_if_paged`；不適用的子案例需有 `not_applicable_reason` 及 CI 審查，不能無聲省略。
 

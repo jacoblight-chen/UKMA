@@ -1747,6 +1747,7 @@ dependencies = [
  "memory-domain",
  "serde",
  "serde_json",
+ "ukma-contracts",
 ]
 
 [[package]]
@@ -3692,7 +3693,9 @@ dependencies = [
  "code-intelligence",
  "document-intelligence",
  "embedding-engine",
+ "intelligence-core",
  "memory-domain",
+ "memory-extraction",
  "serde",
  "serde_json",
  "sha2 0.10.9",

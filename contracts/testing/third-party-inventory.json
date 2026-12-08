@@ -3,7 +3,7 @@
   "command": "cargo metadata --locked --all-features --format-version 1",
   "counts": {
     "blocked": 0,
-    "external": 405,
+    "external": 408,
     "unlicensed": 0,
     "workspace": 39
   },
@@ -1423,6 +1423,22 @@
       "reason": "permissive",
       "version": "0.1.0",
       "workspace_member": true
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
+      "name": "mime",
+      "reason": "permissive",
+      "version": "0.3.18",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT",
+      "name": "mime_guess",
+      "reason": "permissive",
+      "version": "2.0.5",
+      "workspace_member": false
     },
     {
       "decision": "allowed",
@@ -3015,6 +3031,14 @@
       "reason": "permissive",
       "version": "0.1.0",
       "workspace_member": true
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
+      "name": "unicase",
+      "reason": "permissive",
+      "version": "2.10.0",
+      "workspace_member": false
     },
     {
       "decision": "allowed",

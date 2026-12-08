@@ -2,15 +2,15 @@
 
 A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (dsh)
 plugin that connects a running DSH session to a
-[UKMA](../README.md) knowledge base — the 65-operation, 7-domain,
+[UKMA](../README.md) knowledge base — the 237-operation, 9-domain,
 content-addressed code + Fractal-Memory platform — as a set of native dsh
 tools, without any change to the UKMA core.
 
 Modelled on
 [`dsh-codegraph`](https://github.com/jiangzhenguo/dsh-codegraph), it exposes
 UKMA's operations (symbol search, structural code intelligence, persistent
-memory, and an escape hatch to all 65 operations) as dsh tools, plus an
-optional system-prompt section and an optional prompt front-load hook.
+memory, traceability, and an escape hatch to all 237 operations) as dsh tools,
+plus an optional system-prompt section and an optional prompt front-load hook.
 
 > **Status.** UKMA is a pre-1.0 platform and dsh is a developer preview that
 > changes quickly. This plugin targets the dsh plugin API as of dsh `0.1.x`–
@@ -83,7 +83,7 @@ The plugin reads its config from the dsh bundle config object.
 | key | type | default | meaning |
 | --- | --- | --- | --- |
 | `bin` | `string` | `""` (→ `ukma` on `PATH`) | Absolute path to the `ukma` executable. |
-| `surface` | `'core' \| 'full'` | `'core'` | `core` registers the curated 13 tools; `full` adds the 17 structural pass-throughs (30 total). |
+| `surface` | `'core' \| 'full'` | `'core'` | `core` registers the curated 13 tools; `full` adds the 17 structural + 11 traceability pass-throughs (41 total). |
 | `guideSearch` | `boolean` | `true` | Register the `tool:ukma` system-prompt section (order 98, below the built-in 100–104 block). Set `false` to disable. |
 | `frontload` | `boolean` | `false` | Listen for user prompts entering an agent's inbox, gate by a confidence keyword, pre-run `ukma_search`, and steer the result into the turn as `<ukma_context>`. Off by default (it injects a visible steer message); enable deliberately. |
 
@@ -104,7 +104,7 @@ registered. `surface: 'core'` (default) adds the curated memory + code tools;
 | `ukma_status` | `system.capabilities`-style | Report the current revision + manifest state. |
 | `ukma_capabilities` | `system.capabilities` | Domain + operation counts (the "what can I do" entry point). |
 | `ukma_describe` | `system.get_operation` | Self-serve the exact request schema of any operation (by `operation_id`). |
-| `ukma_call` | any of the 65 | Escape hatch: dispatch any operation with a free-form `args` object. |
+| `ukma_call` | any of the 237 | Escape hatch: dispatch any operation with a free-form `args` object. |
 | `ukma_search` | `code.find_symbols` | Search symbols by name (auto-indexes on first use). |
 | `ukma_symbol` | `code.find_symbols` | Look up a specific symbol by name + kind. |
 | `ukma_explore` | `code.get_ai_context` | Assemble AI context around a set of target refs. |
@@ -118,9 +118,14 @@ registered. `surface: 'core'` (default) adds the curated memory + code tools;
 `ukma_hot_paths`, `ukma_dead_imports`, `ukma_entry_points`,
 `ukma_related_tests`, `ukma_complexity`, `ukma_find_by_signature`,
 `ukma_search_error`, `ukma_get_edit_context`, `ukma_get_curated_context`,
-`ukma_index_files`). Each takes a free-form `args` object; for `code.*`
-operations the plugin auto-fills `repository_id` / `revision` (the `@cwd`
-alias). Use `ukma_describe` for the exact request shape of any of them.
+`ukma_index_files`) and 11 traceability pass-throughs (`ukma_trace_propose_link`,
+`ukma_trace_validate_link`, `ukma_trace_accept_link`, `ukma_trace_revoke_link`,
+`ukma_trace_get_link`, `ukma_trace_list_links`, `ukma_trace_coverage`,
+`ukma_trace_change_impact`, `ukma_trace_design_gaps`,
+`ukma_trace_compare_revisions`, `ukma_trace_explain_evidence`). Each takes a
+free-form `args` object; for `code.*` operations the plugin auto-fills
+`repository_id` / `revision` (the `@cwd` alias). Use `ukma_describe` for the
+exact request shape of any of them.
 
 ---
 
@@ -158,13 +163,13 @@ way, so it works in a DSH profile, in CI, or standalone. The 12 sections
 - **Section 0** — environment + install gate: the `ukma` binary is resolvable
   (or `UKMA_BIN` is set) and the plugin loads.
 - **Section 1** — mount + tool surface: `core` registers exactly the 13
-  expected tools; `full` registers 30; `guideSearch=false` omits the guidance;
+  expected tools; `full` registers 41; `guideSearch=false` omits the guidance;
   the `tool:ukma` section is registered at order 98; the guidance text uses
   imperative wording and enumerates anti-patterns.
 - **Section 2** — every tool is a well-formed `ToolDefinition`
   (`name` / `description` / `parameters` / `output.render` / `execute` /
   `presentCall`, with `presentCall` returning a tagged `card` view) across all
-  30 tools, including `presentCall` on an empty `{}` and `undefined` args.
+  41 tools, including `presentCall` on an empty `{}` and `undefined` args.
 - **Section 3** — setup + lifecycle: `ukma_init` (fresh + idempotent),
   `ukma_status` (revision), `ukma_sync`, `ukma_uninit` → re-`init`, and a tool
   with no `cwd` and no `path` throws a clear error.
@@ -192,10 +197,10 @@ way, so it works in a DSH profile, in CI, or standalone. The 12 sections
   non-user messages.
 - **Section 10** — the front-load inbox listener is registered only when
   `frontload: true` (off vs on, on two independent mounts).
-- **Section 11** — the 25 op ids the plugin uses are all present in the 125-op
+- **Section 11** — the 36 op ids the plugin uses are all present in the 237-op
   `operation-registry.yaml` (skipped in a standalone checkout without the repo).
 
-**Verified green (58/58)** against a release `ukma` build.
+**Verified green (60/60)** against a release `ukma` build.
 
 **Memory visibility boundary.** `ukma_memory_store` commits an episode under
 the session's **sandbox scope** (session/agent identity). Memory visibility

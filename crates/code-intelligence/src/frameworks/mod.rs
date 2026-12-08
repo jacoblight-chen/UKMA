@@ -461,7 +461,12 @@ pub static REACT_ROUTER: FrameworkRouteSpec = FrameworkRouteSpec {
 pub static VUE_ROUTER: FrameworkRouteSpec = FrameworkRouteSpec {
     id: "vue-router",
     languages: &["typescript", "javascript"],
-    detect: &["vue-router", "createRouter", "createWebHistory", "from 'nuxt'"],
+    detect: &[
+        "vue-router",
+        "createRouter",
+        "createWebHistory",
+        "from 'nuxt'",
+    ],
     path_marker: None,
     shape: RouteShape::RouteTable {
         path_key: "path",
@@ -474,7 +479,12 @@ pub static VUE_ROUTER: FrameworkRouteSpec = FrameworkRouteSpec {
 pub static ANGULAR: FrameworkRouteSpec = FrameworkRouteSpec {
     id: "angular",
     languages: &["typescript"],
-    detect: &["@angular/router", "RouterModule", "provideRouter", "Routes ="],
+    detect: &[
+        "@angular/router",
+        "RouterModule",
+        "provideRouter",
+        "Routes =",
+    ],
     path_marker: Some("routing"),
     shape: RouteShape::RouteTable {
         path_key: "path",
@@ -571,9 +581,10 @@ pub fn extract_route_drafts(
         RouteShape::Decorator { decorators } => extract_decorator(path, source, decorators),
         RouteShape::RoutesFile { .. } => extract_routes_file(path, source),
         RouteShape::FileBased { root } => extract_file_based(path, language, root),
-        RouteShape::RouteTable { path_key, handler_keys } => {
-            extract_route_table(path, source, path_key, handler_keys)
-        }
+        RouteShape::RouteTable {
+            path_key,
+            handler_keys,
+        } => extract_route_table(path, source, path_key, handler_keys),
     };
     // Stamp the detected framework id onto every draft (navigation drafts carry
     // their own "navigation" id and are produced separately).
@@ -864,35 +875,34 @@ fn extract_route_table(
             };
             if prefix_ok {
                 let value = line[pos + needle.len()..].trim_start();
-                let (url_pattern, level) =
-                    if value.starts_with('"') || value.starts_with('\'') {
-                        (read_quoted(value), RouteLevel::RouteLiteral)
-                    } else {
-                        // Computed: best-effort text up to the first
-                        // top-level separator (a `)` that closes a `(`
-                        // inside the token is part of the token), left
-                        // unresolved.
-                        let mut depth = 0usize;
-                        let mut cut = value.len();
-                        for (i, ch) in value.char_indices() {
-                            match ch {
-                                '(' | '[' | '{' => depth += 1,
-                                ')' | ']' | '}' => {
-                                    if depth == 0 {
-                                        cut = i;
-                                        break;
-                                    }
-                                    depth -= 1;
-                                }
-                                ',' if depth == 0 => {
+                let (url_pattern, level) = if value.starts_with('"') || value.starts_with('\'') {
+                    (read_quoted(value), RouteLevel::RouteLiteral)
+                } else {
+                    // Computed: best-effort text up to the first
+                    // top-level separator (a `)` that closes a `(`
+                    // inside the token is part of the token), left
+                    // unresolved.
+                    let mut depth = 0usize;
+                    let mut cut = value.len();
+                    for (i, ch) in value.char_indices() {
+                        match ch {
+                            '(' | '[' | '{' => depth += 1,
+                            ')' | ']' | '}' => {
+                                if depth == 0 {
                                     cut = i;
                                     break;
                                 }
-                                _ => {}
+                                depth -= 1;
                             }
+                            ',' if depth == 0 => {
+                                cut = i;
+                                break;
+                            }
+                            _ => {}
                         }
-                        (value[..cut].trim().to_string(), RouteLevel::RouteInferred)
-                    };
+                    }
+                    (value[..cut].trim().to_string(), RouteLevel::RouteInferred)
+                };
                 let handler_name = table_handler(line, handler_keys);
                 out.push(RouteDraft {
                     framework: String::new(),

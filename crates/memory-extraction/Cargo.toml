@@ -9,5 +9,6 @@ description = "LLM-driven memory extraction, merge and review layered above memo
 [dependencies]
 intelligence-core = { path = "../intelligence-core" }
 memory-domain = { path = "../memory-domain" }
+ukma-contracts = { path = "../ukma-contracts" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -89,7 +89,10 @@ mod tests {
         assert!(!is_no_onnx_channel(EmbeddingModel::JinaCodeV2));
         assert!(!is_no_onnx_channel(EmbeddingModel::Granite97m));
         // The static channel is always available (no gate) even with 0 bytes.
-        assert_eq!(backend_mode(EmbeddingModel::Static, 0), BackendMode::WithModel);
+        assert_eq!(
+            backend_mode(EmbeddingModel::Static, 0),
+            BackendMode::WithModel
+        );
     }
 
     #[test]

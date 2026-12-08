@@ -38,7 +38,7 @@ pub struct ScopeRef {
 
 impl ScopeRef {
     /// Field-by-field equality (identical to the derived `PartialEq`).
-    pub fn eq(&self, other: &Self) -> bool {
+    pub fn field_eq(&self, other: &Self) -> bool {
         self.tenant_id == other.tenant_id
             && self.project_id == other.project_id
             && self.repo_id == other.repo_id

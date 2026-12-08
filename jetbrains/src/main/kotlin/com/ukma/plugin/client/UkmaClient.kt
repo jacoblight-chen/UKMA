@@ -31,6 +31,28 @@ class UkmaClient(private val baseUrl: String = "http://127.0.0.1:8080") {
         return parseToolNames(body)
     }
 
+    /**
+     * Group the registered tool names by domain. A tool is named
+     * `ukma_<domain>_<...>_<version>`; the domain is the first segment after
+     * `ukma_` (e.g. `code`, `system`, `memory`). Tools that do not follow
+     * the convention fall into `other`.
+     */
+    fun toolDomains(): Map<String, List<String>> {
+        val byDomain = linkedMapOf<String, MutableList<String>>()
+        for (name in toolNames()) {
+            val domain = name.removePrefix("ukma_").substringBefore('_').ifEmpty { "other" }
+            byDomain.getOrPut(domain) { mutableListOf() }.add(name)
+        }
+        return byDomain
+    }
+
+    /**
+     * The pretty-printed form of a JSON body, or the raw text when it is not
+     * valid JSON. Used to render call results in the tool window pane.
+     */
+    fun pretty(body: String): String =
+        runCatching { JSONObject(body).toString(2) }.getOrDefault(body)
+
     /** Call one operation with a JSON argument object; the response body. */
     fun call(operation: String, args: JSONObject): String? {
         val payload = JSONObject().put("operation", operation).put("args", args).toString()

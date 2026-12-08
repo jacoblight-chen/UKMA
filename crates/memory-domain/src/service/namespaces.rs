@@ -30,7 +30,9 @@ const WRITABLE_DOMAINS: &[&str] = &["memory", "session", "skill", "rule", "docum
 
 /// The closed domain set (the whole address space; tripstream C2, ADR-089).
 /// `code` is read-only.
-const ALL_DOMAINS: &[&str] = &["memory", "session", "skill", "rule", "document", "live", "code"];
+const ALL_DOMAINS: &[&str] = &[
+    "memory", "session", "skill", "rule", "document", "live", "code",
+];
 
 /// The `ukma://` scheme (D4: UKMA keeps its own names).
 const SCHEME: &str = "ukma://";
@@ -44,7 +46,11 @@ const HOME_ALIAS: &str = "~";
 /// collection: `memory` / `resource` / `skill`.
 fn content_map(domain: &str) -> &'static [(&'static str, &'static str)] {
     match domain {
-        "memory" => &[("blocks", "memory"), ("episodes", "memory"), ("facts", "memory")],
+        "memory" => &[
+            ("blocks", "memory"),
+            ("episodes", "memory"),
+            ("facts", "memory"),
+        ],
         "document" => &[("documents", "resource")],
         "skill" => &[("skills", "skill")],
         "session" => &[("messages", "resource")],
@@ -146,10 +152,12 @@ fn resolve_segments(uri: &str, principal: Option<&str>) -> Result<Vec<String>> {
 /// `namespace.classify` semantics (tripstream C2, ADR-089): the structural
 /// classification of a canonical URI (pure; no I/O).
 fn classify_segments(segments: &[String]) -> Result<NamespaceClassifyResult> {
-    let domain = segments.first().ok_or_else(|| MemoryError::InvalidArgument {
-        field: "uri".to_string(),
-        reason: "a classification needs at least a domain segment".to_string(),
-    })?;
+    let domain = segments
+        .first()
+        .ok_or_else(|| MemoryError::InvalidArgument {
+            field: "uri".to_string(),
+            reason: "a classification needs at least a domain segment".to_string(),
+        })?;
     if !ALL_DOMAINS.contains(&domain.as_str()) {
         return Err(MemoryError::InvalidArgument {
             field: "uri".to_string(),
@@ -1496,8 +1504,9 @@ impl MemoryService {
             if first == HOME_ALIAS {
                 return Err(MemoryError::InvalidArgument {
                     field: "uri".to_string(),
-                    reason: "the home alias is a boundary form; pass the canonical URI (fail closed)"
-                        .to_string(),
+                    reason:
+                        "the home alias is a boundary form; pass the canonical URI (fail closed)"
+                            .to_string(),
                 });
             }
         }
@@ -1619,7 +1628,10 @@ mod tests {
             .expect("a home-alias uri with a principal must resolve");
         assert_eq!(segments, vec!["memory", "blocks"]);
         let canonical = format!("{SCHEME}{}", segments.join("/"));
-        assert!(!canonical.contains(HOME_ALIAS), "the canonical form must not advertise the alias");
+        assert!(
+            !canonical.contains(HOME_ALIAS),
+            "the canonical form must not advertise the alias"
+        );
     }
 
     #[test]
@@ -1629,8 +1641,7 @@ mod tests {
             matches!(error, MemoryError::InvalidArgument { .. }),
             "a `~` without a principal must fail closed, got {error:?}"
         );
-        let error = resolve_segments("ukma://~/memory", Some("  "))
-            .unwrap_err();
+        let error = resolve_segments("ukma://~/memory", Some("  ")).unwrap_err();
         assert!(
             matches!(error, MemoryError::InvalidArgument { .. }),
             "a blank principal must fail closed, got {error:?}"
@@ -1660,8 +1671,8 @@ mod tests {
 
     #[test]
     fn resolve_the_bare_root_is_a_container() {
-        let segments = resolve_segments("ukma://", Some("agent-1"))
-            .expect("the bare root must resolve");
+        let segments =
+            resolve_segments("ukma://", Some("agent-1")).expect("the bare root must resolve");
         assert!(segments.is_empty());
     }
 
@@ -1669,10 +1680,19 @@ mod tests {
     fn classify_the_domain_root() {
         let segments = canonicalize("ukma://memory").expect("canonical");
         let result = classify_segments(&segments).expect("classify");
-        assert!(result.is_domain_root, "a domain-only address is the domain root");
-        assert!(!result.is_content_root, "a domain-only address is not a content root");
+        assert!(
+            result.is_domain_root,
+            "a domain-only address is the domain root"
+        );
+        assert!(
+            !result.is_content_root,
+            "a domain-only address is not a content root"
+        );
         assert_eq!(result.domain, "memory");
-        assert_eq!(result.context_kind, "memory", "the memory domain defaults to the memory kind");
+        assert_eq!(
+            result.context_kind, "memory",
+            "the memory domain defaults to the memory kind"
+        );
         assert_eq!(result.content_index, None);
     }
 
@@ -1680,46 +1700,56 @@ mod tests {
     fn classify_a_memory_content_root() {
         let segments = canonicalize("ukma://memory/blocks").expect("canonical");
         let result = classify_segments(&segments).expect("classify");
-        assert_eq!(result.content_index, Some(1), "the collection segment is the content index");
+        assert_eq!(
+            result.content_index,
+            Some(1),
+            "the collection segment is the content index"
+        );
         assert_eq!(result.context_kind, "memory");
-        assert!(result.is_content_root, "domain + collection is the content root");
+        assert!(
+            result.is_content_root,
+            "domain + collection is the content root"
+        );
         assert!(!result.is_domain_root);
     }
 
     #[test]
     fn classify_a_skill_and_a_document_collection() {
-        let skill = classify_segments(
-            &canonicalize("ukma://skill/skills").expect("canonical"),
-        )
-        .expect("classify");
+        let skill = classify_segments(&canonicalize("ukma://skill/skills").expect("canonical"))
+            .expect("classify");
         assert_eq!(skill.context_kind, "skill");
         assert_eq!(skill.content_index, Some(1));
 
-        let document = classify_segments(
-            &canonicalize("ukma://document/documents").expect("canonical"),
-        )
-        .expect("classify");
+        let document =
+            classify_segments(&canonicalize("ukma://document/documents").expect("canonical"))
+                .expect("classify");
         assert_eq!(document.context_kind, "resource", "documents are resources");
     }
 
     #[test]
     fn classify_an_unknown_collection_falls_back_to_the_domain_kind() {
-        let result = classify_segments(
-            &canonicalize("ukma://session/deep/paths").expect("canonical"),
-        )
-        .expect("classify");
-        assert_eq!(result.content_index, None, "an unknown collection is not a content root");
-        assert_eq!(result.context_kind, "resource", "the session domain defaults to resource");
+        let result =
+            classify_segments(&canonicalize("ukma://session/deep/paths").expect("canonical"))
+                .expect("classify");
+        assert_eq!(
+            result.content_index, None,
+            "an unknown collection is not a content root"
+        );
+        assert_eq!(
+            result.context_kind, "resource",
+            "the session domain defaults to resource"
+        );
         assert!(!result.is_content_root);
     }
 
     #[test]
     fn classify_the_read_only_code_domain() {
-        let result = classify_segments(
-            &canonicalize("ukma://code").expect("canonical"),
-        )
-        .expect("classify");
-        assert_eq!(result.context_kind, "resource", "code is read-only: the resource kind");
+        let result =
+            classify_segments(&canonicalize("ukma://code").expect("canonical")).expect("classify");
+        assert_eq!(
+            result.context_kind, "resource",
+            "code is read-only: the resource kind"
+        );
         assert!(result.is_domain_root);
     }
 
@@ -1727,7 +1757,11 @@ mod tests {
     fn classify_fails_closed_on_the_home_alias() {
         let no_query = "ukma://~/memory";
         let body = no_query.strip_prefix(SCHEME).expect("scheme");
-        let segments: Vec<String> = body.split('/').filter(|s| !s.is_empty()).map(str::to_string).collect();
+        let segments: Vec<String> = body
+            .split('/')
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect();
         assert_eq!(segments.first().map(String::as_str), Some(HOME_ALIAS));
         // The classifier's contract: a `~` first segment is non-canonical input.
         let error = classify_segments(&segments).unwrap_err();
@@ -1750,12 +1784,20 @@ mod tests {
         let uri = canonicalize("ukma://document/documents/x").expect("canonical");
         assert_eq!(relative_segments(&root, &uri), "", "not nested ⇒ empty");
         let sibling = canonicalize("ukma://memory/blocks2/x").expect("canonical");
-        assert_eq!(relative_segments(&root, &sibling), "", "a sibling prefix is not nested");
+        assert_eq!(
+            relative_segments(&root, &sibling),
+            "",
+            "a sibling prefix is not nested"
+        );
     }
 
     #[test]
     fn relative_the_root_is_not_nested_under_itself() {
         let root = canonicalize("ukma://memory").expect("canonical");
-        assert_eq!(relative_segments(&root, &root), "", "equality is not nesting");
+        assert_eq!(
+            relative_segments(&root, &root),
+            "",
+            "equality is not nesting"
+        );
     }
 }

@@ -308,14 +308,21 @@ impl HybridIndex {
             return base.into_iter().take(topk).collect();
         };
         // Validate (mirrors the C++ constraints).
-        if decay.offset_ms < 0.0 || decay.scale_ms <= 0.0 || decay.decay <= 0.0 || decay.decay >= 1.0 {
+        if decay.offset_ms < 0.0
+            || decay.scale_ms <= 0.0
+            || decay.decay <= 0.0
+            || decay.decay >= 1.0
+        {
             return base.into_iter().take(topk).collect();
         }
         let rate = (decay.decay).ln() / decay.scale_ms;
         let mut fused: Vec<(usize, f64, f64)> = Vec::with_capacity(base.len());
         for (idx, origin_score) in base {
             let time_score = match timestamps {
-                Some(ts) => ts.get(idx).and_then(|t| *t).filter(|v| v.is_finite())
+                Some(ts) => ts
+                    .get(idx)
+                    .and_then(|t| *t)
+                    .filter(|v| v.is_finite())
                     .map(|updated| {
                         let delta = (decay.origin_ms - updated).abs();
                         let effective = delta - decay.offset_ms;
@@ -332,7 +339,10 @@ impl HybridIndex {
         }
         fused.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
         fused.truncate(topk);
-        fused.into_iter().map(|(idx, score, _)| (idx, score)).collect()
+        fused
+            .into_iter()
+            .map(|(idx, score, _)| (idx, score))
+            .collect()
     }
 }
 
@@ -457,7 +467,8 @@ mod tests {
         let corpus: Vec<Vec<String>> = (0..10).map(|i| vec![format!("doc{i}")]).collect();
         let index = HybridIndex::build(&corpus);
         let ts: Vec<Option<f64>> = (0..10).map(|_| Some(1000.0)).collect();
-        let results = index.rank_with_time_decay("doc5", SearchPolicy::default(), Some(&ts), None, 5);
+        let results =
+            index.rank_with_time_decay("doc5", SearchPolicy::default(), Some(&ts), None, 5);
         assert_eq!(results.len(), 5);
     }
 
@@ -470,11 +481,17 @@ mod tests {
         let ts = vec![Some(1000.0), Some(1.0)]; // doc0 recent, doc1 old
         let decay = TimeDecayConfig {
             origin_ms: 1000.0,
-            offset_ms: 500.0,  // protection window
+            offset_ms: 500.0, // protection window
             scale_ms: 1000.0,
-            decay: 0.5,        // half-life
+            decay: 0.5, // half-life
         };
-        let results = index.rank_with_time_decay("recent", SearchPolicy::default(), Some(&ts), Some(&decay), 10);
+        let results = index.rank_with_time_decay(
+            "recent",
+            SearchPolicy::default(),
+            Some(&ts),
+            Some(&decay),
+            10,
+        );
         // Doc 0 should be ranked first (not decayed), doc 1 decayed
         assert_eq!(results.first().unwrap().0, 0);
     }
@@ -490,7 +507,8 @@ mod tests {
             scale_ms: 1000.0,
             decay: 0.5,
         };
-        let results = index.rank_with_time_decay("a", SearchPolicy::default(), Some(&ts), Some(&decay), 10);
+        let results =
+            index.rank_with_time_decay("a", SearchPolicy::default(), Some(&ts), Some(&decay), 10);
         // Doc 0 (no timestamp) should not be decayed; it should rank high for query "a"
         assert!(results.iter().any(|(idx, _)| *idx == 0));
     }
@@ -507,7 +525,13 @@ mod tests {
             scale_ms: 1000.0,
             decay: 1.0, // invalid
         };
-        let results = index.rank_with_time_decay("a", SearchPolicy::default(), Some(&ts), Some(&bad_decay), 10);
+        let results = index.rank_with_time_decay(
+            "a",
+            SearchPolicy::default(),
+            Some(&ts),
+            Some(&bad_decay),
+            10,
+        );
         // Should return base scores (truncated to topk)
         assert_eq!(results.len(), 1);
     }
@@ -523,7 +547,8 @@ mod tests {
             scale_ms: 1000.0,
             decay: 0.5,
         };
-        let results = index.rank_with_time_decay("doc5", SearchPolicy::default(), Some(&ts), Some(&decay), 7);
+        let results =
+            index.rank_with_time_decay("doc5", SearchPolicy::default(), Some(&ts), Some(&decay), 7);
         assert_eq!(results.len(), 7);
     }
 }

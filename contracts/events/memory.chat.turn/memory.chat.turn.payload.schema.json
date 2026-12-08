@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/events/memory.chat.turn.payload.schema.json",
+  "title": "memory.chat.turn payload",
+  "description": "Emitted by memory.chat when one agent turn completes (ADR-093); the payload carries the turn stats only, never the conversation text.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["operation_id", "turn_id", "tool_calls", "injected_memories"],
+  "properties": {
+    "operation_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "turn_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "session_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "tool_calls": { "type": "integer", "minimum": 0 },
+    "injected_memories": { "type": "integer", "minimum": 0 }
+  }
+}

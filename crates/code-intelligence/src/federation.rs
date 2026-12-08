@@ -114,18 +114,21 @@ mod tests {
     fn c6_the_decision_is_c_b_optional_c_a_default_c_c_prohibited() {
         // The P4 exit gate: the C6 decision is recorded.
         assert_eq!(
-            DEFAULT_INTEGRATION_MODE,
-            "c-a-clean-room",
+            DEFAULT_INTEGRATION_MODE, "c-a-clean-room",
             "the default integration mode is C-a (clean-room, D6)"
         );
-        assert!(
-            SEPARATE_PROCESS_FEDERATION_IS_OPTIONAL,
-            "C-b separate-process federation is optional (feature-gated, never the default)"
-        );
-        assert!(
-            CODE_MERGE_IS_PROHIBITED,
-            "C-c code merge is prohibited without explicit user acceptance"
-        );
+        // These are compile-time constants; the assertions document intent.
+        #[allow(clippy::assertions_on_constants)]
+        {
+            assert!(
+                SEPARATE_PROCESS_FEDERATION_IS_OPTIONAL,
+                "C-b separate-process federation is optional (feature-gated, never the default)"
+            );
+            assert!(
+                CODE_MERGE_IS_PROHIBITED,
+                "C-c code merge is prohibited without explicit user acceptance"
+            );
+        }
     }
 
     #[test]
@@ -137,10 +140,7 @@ mod tests {
             data: Some(vec![4, 5]),
             error_code: None,
         };
-        assert!(
-            ok.is_correlated(&req),
-            "a matching id correlates"
-        );
+        assert!(ok.is_correlated(&req), "a matching id correlates");
         // A mismatched id does not correlate.
         let other = FederationResponse {
             id: "req-2".to_string(),

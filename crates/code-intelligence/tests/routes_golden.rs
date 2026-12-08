@@ -705,22 +705,17 @@ fn golden_sveltekit() {
     let items = routes_for(
         &["typescript"],
         &[],
-        &[(
-            "src/routes/users/[id]/+page.server.ts",
-            SVELTEKIT,
-        )],
+        &[("src/routes/users/[id]/+page.server.ts", SVELTEKIT)],
     );
     check(
         &items,
-        &[
-            (
-                "sveltekit",
-                "*",
-                "/users/:id",
-                RouteLevel::RouteLiteral,
-                true,
-            )
-        ],
+        &[(
+            "sveltekit",
+            "*",
+            "/users/:id",
+            RouteLevel::RouteLiteral,
+            true,
+        )],
     );
 }
 
@@ -729,25 +724,19 @@ fn golden_tanstack() {
     let items = routes_for(&["typescript"], &[], &[("route.ts", TANSTACK)]);
     check(
         &items,
-        &[
-            (
-                "tanstack-router",
-                "*",
-                "/posts/$postId",
-                RouteLevel::RouteLiteral,
-                true,
-            )
-        ],
+        &[(
+            "tanstack-router",
+            "*",
+            "/posts/$postId",
+            RouteLevel::RouteLiteral,
+            true,
+        )],
     );
 }
 
 #[test]
 fn golden_react_router() {
-    let items = routes_for(
-        &["typescript"],
-        &[],
-        &[("routes.tsx", REACT_ROUTER)],
-    );
+    let items = routes_for(&["typescript"], &[], &[("routes.tsx", REACT_ROUTER)]);
     check(
         &items,
         &[
@@ -774,11 +763,7 @@ fn golden_react_router() {
 
 #[test]
 fn golden_vue_router() {
-    let items = routes_for(
-        &["typescript"],
-        &["UserPage"],
-        &[("router.ts", VUE_ROUTER)],
-    );
+    let items = routes_for(&["typescript"], &["UserPage"], &[("router.ts", VUE_ROUTER)]);
     check(
         &items,
         &[
@@ -812,22 +797,10 @@ fn golden_angular() {
     check(
         &items,
         &[
-            (
-                "angular",
-                "*",
-                "users/:id",
-                RouteLevel::RouteLiteral,
-                true,
-            ),
+            ("angular", "*", "users/:id", RouteLevel::RouteLiteral, true),
             // `loadChildren: () => import(...)` is not a handler key: the
             // literal route is detected, the handler stays unread.
-            (
-                "angular",
-                "*",
-                "settings",
-                RouteLevel::RouteLiteral,
-                true,
-            ),
+            ("angular", "*", "settings", RouteLevel::RouteLiteral, true),
         ],
     );
 }

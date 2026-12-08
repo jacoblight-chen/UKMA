@@ -15,3 +15,4 @@
 pub mod agent_hook;
 pub mod llm_provider;
 pub mod structured_log;
+pub mod vlm_provider;

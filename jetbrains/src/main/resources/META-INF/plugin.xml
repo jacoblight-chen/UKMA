@@ -12,6 +12,9 @@
 
     <depends>com.intellij.modules.platform</depends>
 
+    <!-- Target platform: 2024.1 (build 241), matching build.gradle.kts. -->
+    <idea-version since-build="241"/>
+
     <extensions defaultExtensionNs="com.intellij">
         <!-- Startup: open the shared server handle once per project. -->
         <postStartupActivity implementation="com.ukma.plugin.UkmaPlugin"/>

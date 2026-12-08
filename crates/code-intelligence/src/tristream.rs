@@ -73,25 +73,120 @@ impl PortSlice {
 /// B2–B5: the bridging, framework-route, FTS5-retrieval and
 /// resolution-engine packages.
 pub const B2_SLICES: &[PortSlice] = &[
-    PortSlice { slice_id: "TB2-javascript", track: PortTrack::TrackB, package: "B1", upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267" },
-    PortSlice { slice_id: "TB2-vue", track: PortTrack::TrackB, package: "B1", upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267" },
-    PortSlice { slice_id: "TB2-svelte", track: PortTrack::TrackB, package: "B1", upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267" },
-    PortSlice { slice_id: "TB2-astro", track: PortTrack::TrackB, package: "B1", upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267" },
-    PortSlice { slice_id: "TB2-arkts", track: PortTrack::TrackB, package: "B1", upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267" },
-    PortSlice { slice_id: "TB2-razor-blazor", track: PortTrack::TrackB, package: "B1", upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267" },
-    PortSlice { slice_id: "TB2-metal", track: PortTrack::TrackB, package: "B1", upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267" },
-    PortSlice { slice_id: "TB2-cuda", track: PortTrack::TrackB, package: "B1", upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267" },
-    PortSlice { slice_id: "TB2-liquid", track: PortTrack::TrackB, package: "B1", upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267" },
-    PortSlice { slice_id: "TB2-pascal", track: PortTrack::TrackB, package: "B1", upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267" },
-    PortSlice { slice_id: "TB2-luau", track: PortTrack::TrackB, package: "B1", upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267" },
-    PortSlice { slice_id: "TB2-cfml", track: PortTrack::TrackB, package: "B1", upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267" },
-    PortSlice { slice_id: "TB2-vbnet", track: PortTrack::TrackB, package: "B1", upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267" },
-    PortSlice { slice_id: "TB2-nix", track: PortTrack::TrackB, package: "B1", upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267" },
-    PortSlice { slice_id: "TB2-terraform", track: PortTrack::TrackB, package: "B1", upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267" },
-    PortSlice { slice_id: "TB2-bridging-edges", track: PortTrack::TrackB, package: "B2", upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267" },
-    PortSlice { slice_id: "TB2-framework-routes", track: PortTrack::TrackB, package: "B3", upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267" },
-    PortSlice { slice_id: "TB2-fts5-retrieval", track: PortTrack::TrackB, package: "B4", upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267" },
-    PortSlice { slice_id: "TB2-resolution-engine", track: PortTrack::TrackB, package: "B5", upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267" },
+    PortSlice {
+        slice_id: "TB2-javascript",
+        track: PortTrack::TrackB,
+        package: "B1",
+        upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267",
+    },
+    PortSlice {
+        slice_id: "TB2-vue",
+        track: PortTrack::TrackB,
+        package: "B1",
+        upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267",
+    },
+    PortSlice {
+        slice_id: "TB2-svelte",
+        track: PortTrack::TrackB,
+        package: "B1",
+        upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267",
+    },
+    PortSlice {
+        slice_id: "TB2-astro",
+        track: PortTrack::TrackB,
+        package: "B1",
+        upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267",
+    },
+    PortSlice {
+        slice_id: "TB2-arkts",
+        track: PortTrack::TrackB,
+        package: "B1",
+        upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267",
+    },
+    PortSlice {
+        slice_id: "TB2-razor-blazor",
+        track: PortTrack::TrackB,
+        package: "B1",
+        upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267",
+    },
+    PortSlice {
+        slice_id: "TB2-metal",
+        track: PortTrack::TrackB,
+        package: "B1",
+        upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267",
+    },
+    PortSlice {
+        slice_id: "TB2-cuda",
+        track: PortTrack::TrackB,
+        package: "B1",
+        upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267",
+    },
+    PortSlice {
+        slice_id: "TB2-liquid",
+        track: PortTrack::TrackB,
+        package: "B1",
+        upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267",
+    },
+    PortSlice {
+        slice_id: "TB2-pascal",
+        track: PortTrack::TrackB,
+        package: "B1",
+        upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267",
+    },
+    PortSlice {
+        slice_id: "TB2-luau",
+        track: PortTrack::TrackB,
+        package: "B1",
+        upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267",
+    },
+    PortSlice {
+        slice_id: "TB2-cfml",
+        track: PortTrack::TrackB,
+        package: "B1",
+        upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267",
+    },
+    PortSlice {
+        slice_id: "TB2-vbnet",
+        track: PortTrack::TrackB,
+        package: "B1",
+        upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267",
+    },
+    PortSlice {
+        slice_id: "TB2-nix",
+        track: PortTrack::TrackB,
+        package: "B1",
+        upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267",
+    },
+    PortSlice {
+        slice_id: "TB2-terraform",
+        track: PortTrack::TrackB,
+        package: "B1",
+        upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267",
+    },
+    PortSlice {
+        slice_id: "TB2-bridging-edges",
+        track: PortTrack::TrackB,
+        package: "B2",
+        upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267",
+    },
+    PortSlice {
+        slice_id: "TB2-framework-routes",
+        track: PortTrack::TrackB,
+        package: "B3",
+        upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267",
+    },
+    PortSlice {
+        slice_id: "TB2-fts5-retrieval",
+        track: PortTrack::TrackB,
+        package: "B4",
+        upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267",
+    },
+    PortSlice {
+        slice_id: "TB2-resolution-engine",
+        track: PortTrack::TrackB,
+        package: "B5",
+        upstream_commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267",
+    },
 ];
 
 /// The 6 work packages of Track C (pin `1ba89eaff`, 2026-12-05).
@@ -100,12 +195,42 @@ pub const B2_SLICES: &[PortSlice] = &[
 /// default): every slice records the upstream semantics it ports, never
 /// verbatim code.
 pub const C2_SLICES: &[PortSlice] = &[
-    PortSlice { slice_id: "TC2-layered-context", track: PortTrack::TrackC, package: "C1", upstream_commit: "1ba89eaff71753cd426191c6e81bc3c2e20fd0b2" },
-    PortSlice { slice_id: "TC2-virtual-fs", track: PortTrack::TrackC, package: "C2", upstream_commit: "1ba89eaff71753cd426191c6e81bc3c2e20fd0b2" },
-    PortSlice { slice_id: "TC2-scoped-search", track: PortTrack::TrackC, package: "C3", upstream_commit: "1ba89eaff71753cd426191c6e81bc3c2e20fd0b2" },
-    PortSlice { slice_id: "TC2-compilation", track: PortTrack::TrackC, package: "C4", upstream_commit: "1ba89eaff71753cd426191c6e81bc3c2e20fd0b2" },
-    PortSlice { slice_id: "TC2-skills", track: PortTrack::TrackC, package: "C5", upstream_commit: "1ba89eaff71753cd426191c6e81bc3c2e20fd0b2" },
-    PortSlice { slice_id: "TC2-federation", track: PortTrack::TrackC, package: "C6", upstream_commit: "1ba89eaff71753cd426191c6e81bc3c2e20fd0b2" },
+    PortSlice {
+        slice_id: "TC2-layered-context",
+        track: PortTrack::TrackC,
+        package: "C1",
+        upstream_commit: "1ba89eaff71753cd426191c6e81bc3c2e20fd0b2",
+    },
+    PortSlice {
+        slice_id: "TC2-virtual-fs",
+        track: PortTrack::TrackC,
+        package: "C2",
+        upstream_commit: "1ba89eaff71753cd426191c6e81bc3c2e20fd0b2",
+    },
+    PortSlice {
+        slice_id: "TC2-scoped-search",
+        track: PortTrack::TrackC,
+        package: "C3",
+        upstream_commit: "1ba89eaff71753cd426191c6e81bc3c2e20fd0b2",
+    },
+    PortSlice {
+        slice_id: "TC2-compilation",
+        track: PortTrack::TrackC,
+        package: "C4",
+        upstream_commit: "1ba89eaff71753cd426191c6e81bc3c2e20fd0b2",
+    },
+    PortSlice {
+        slice_id: "TC2-skills",
+        track: PortTrack::TrackC,
+        package: "C5",
+        upstream_commit: "1ba89eaff71753cd426191c6e81bc3c2e20fd0b2",
+    },
+    PortSlice {
+        slice_id: "TC2-federation",
+        track: PortTrack::TrackC,
+        package: "C6",
+        upstream_commit: "1ba89eaff71753cd426191c6e81bc3c2e20fd0b2",
+    },
 ];
 
 /// Track B slices whose design is actually ported in this build.
@@ -177,11 +302,7 @@ impl PortRegistry {
     /// Registry of all B2 + C2 slices with the port level this build can
     /// actually back with a golden parity test.
     pub fn new() -> Self {
-        let entries = B2_SLICES
-            .iter()
-            .chain(C2_SLICES.iter())
-            .cloned()
-            .collect();
+        let entries = B2_SLICES.iter().chain(C2_SLICES.iter()).cloned().collect();
         Self { entries }
     }
 
@@ -205,10 +326,7 @@ impl PortRegistry {
 
     /// The port level of one slice in this build.
     pub fn level(&self, slice_id: &str) -> Option<PortLevel> {
-        match self.get(slice_id) {
-            Some(entry) => Some(self.level_of(entry)),
-            None => None,
-        }
+        self.get(slice_id).map(|entry| self.level_of(entry))
     }
 
     /// Whether the slice is claimed as ported (and must therefore have

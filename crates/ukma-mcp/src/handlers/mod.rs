@@ -1,4 +1,4 @@
-//! Handlers for the 120 domain operations and the 6 system operations.
+//! Handlers for the 197 domain operations and the 40 system operations.
 //!
 //! Each handler is a thin adapter: decode the input into the canonical request
 //! type, call the domain service with the trusted context, encode the response.
@@ -278,6 +278,10 @@ pub struct Services {
     /// Identity directory behind the account/user/key/ACL operations and the
     /// HTTP admission check (M9-S07, M9-S17-T7).
     pub directory: Arc<std::sync::Mutex<ukma_security::Directory>>,
+    /// The in-process OAuth broker (ADR-094): clients, single-use codes,
+    /// and TTL-bound tokens. The state does not survive a restart — that is
+    /// the development profile, stated plainly.
+    pub oauth: Arc<std::sync::Mutex<crate::oauth::OAuthBroker>>,
 }
 
 /// Memory service used by the default wiring.
@@ -331,6 +335,7 @@ impl Services {
             llm: serde_json::json!({"status": "unwired"}),
             packs: Arc::new(ukma_pack::PackStore::in_memory()),
             directory: default_directory(),
+            oauth: Arc::new(std::sync::Mutex::new(crate::oauth::OAuthBroker::new())),
         }
     }
 
@@ -685,6 +690,13 @@ pub fn build(services: &Services) -> Result<Gateway, String> {
     register_code(&mut gateway, &services.code, &services.jobs)?;
     register_document(&mut gateway, &services.document, &services.jobs)?;
     register_memory(&mut gateway, &services.memory, &services.jobs)?;
+    // ADR-093: the chat surface (feature-gated; without the feature the
+    // operation is absent and the registry's error set covers the rest).
+    #[cfg(feature = "chat")]
+    register_chat(&mut gateway, &services.memory)?;
+    // ADR-094: the OAuth broker (in-process; the state does not survive a
+    // restart — the development profile, stated plainly).
+    register_oauth(&mut gateway, &services.oauth)?;
     register_trace(&mut gateway, &services.trace, &services.jobs)?;
     register_system(
         &mut gateway,
@@ -768,13 +780,17 @@ macro_rules! bind_pro {
 mod code;
 mod document;
 mod memory;
+mod oauth;
 mod pro;
 mod system;
 mod trace;
 
 use code::register_code;
 use document::register_document;
+#[cfg(feature = "chat")]
+use memory::register_chat;
 use memory::register_memory;
+use oauth::register_oauth;
 use pro::register_pro;
 use system::register_system;
 use trace::register_trace;

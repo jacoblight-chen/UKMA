@@ -23,7 +23,7 @@
 
 pub mod registry;
 
-use crate::resolution::{ImportBinding, ResolvedBy, ResolutionContext, UnresolvedRef};
+use crate::resolution::{ImportBinding, ResolutionContext, ResolvedBy, UnresolvedRef};
 
 /// How a language's cross-module references are written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,7 +112,9 @@ pub fn resolve_cross_module(
         .symbols
         .iter()
         .filter(|n| {
-            n.name == name && !n.is_method && spec.is_visible_export(n)
+            n.name == name
+                && !n.is_method
+                && spec.is_visible_export(n)
                 && n.package_dir == binding.package_dir
         })
         .collect();
@@ -210,10 +212,18 @@ mod tests {
     #[derive(Default)]
     struct StubDotSpec;
     impl LanguageSpec for StubDotSpec {
-        fn lang(&self) -> &'static str { "stub-dot" }
-        fn shape(&self) -> RefShape { RefShape::DotQualified }
-        fn is_static(&self) -> bool { true }
-        fn split_ref<'a>(&self, s: &'a str) -> Option<(&'a str, &'a str)> { s.split_once('.') }
+        fn lang(&self) -> &'static str {
+            "stub-dot"
+        }
+        fn shape(&self) -> RefShape {
+            RefShape::DotQualified
+        }
+        fn is_static(&self) -> bool {
+            true
+        }
+        fn split_ref<'a>(&self, s: &'a str) -> Option<(&'a str, &'a str)> {
+            s.split_once('.')
+        }
         fn package_dir(&self, p: &str, root: &ModuleRoot) -> Option<String> {
             if p == root.module_path {
                 Some(root.module_dir.clone())
@@ -225,8 +235,12 @@ mod tests {
         fn base_name(&self, p: &str) -> String {
             p.rsplit('/').next().unwrap_or(p).to_string()
         }
-        fn is_visible_export(&self, n: &SymbolNode) -> bool { n.is_exported }
-        fn cross_module_label(&self) -> ResolvedBy { ResolvedBy::Import }
+        fn is_visible_export(&self, n: &SymbolNode) -> bool {
+            n.is_exported
+        }
+        fn cross_module_label(&self) -> ResolvedBy {
+            ResolvedBy::Import
+        }
     }
 
     fn sym(id: &str, name: &str, exported: bool, pkg: &str) -> SymbolNode {
@@ -258,7 +272,8 @@ mod tests {
             from_node_id: "c".into(),
             reference_name: "pkga.FuncX".into(),
             reference_kind: ReferenceKind::Calls,
-            line: 1, column: 1,
+            line: 1,
+            column: 1,
             file_path: "caller.x".into(),
             package_dir: "caller".into(),
             language: "stub-dot".into(),
@@ -275,24 +290,35 @@ mod tests {
         let ctx = ResolutionContext {
             symbols: vec![sym("h", "FuncX", false, "other")],
             imports: vec![ImportBinding {
-                local_name: "pkga".into(), package_name: "pkga".into(),
-                source_path: "m/pkga".into(), package_dir: "other".into(),
+                local_name: "pkga".into(),
+                package_name: "pkga".into(),
+                source_path: "m/pkga".into(),
+                package_dir: "other".into(),
             }],
             local_bindings: Vec::new(),
         };
         let ref_ = UnresolvedRef {
-            from_node_id: "c".into(), reference_name: "pkga.FuncX".into(),
-            reference_kind: ReferenceKind::Calls, line: 1, column: 1,
-            file_path: "caller.x".into(), package_dir: "caller".into(),
+            from_node_id: "c".into(),
+            reference_name: "pkga.FuncX".into(),
+            reference_kind: ReferenceKind::Calls,
+            line: 1,
+            column: 1,
+            file_path: "caller.x".into(),
+            package_dir: "caller".into(),
             language: "stub-dot".into(),
         };
         assert!(resolve_static(&spec, &ref_, &ctx).is_none());
         // Ambiguity -> parked.
         let ctx = ResolutionContext {
-            symbols: vec![sym("a", "FuncX", true, "other"), sym("b", "FuncX", true, "other")],
+            symbols: vec![
+                sym("a", "FuncX", true, "other"),
+                sym("b", "FuncX", true, "other"),
+            ],
             imports: vec![ImportBinding {
-                local_name: "pkga".into(), package_name: "pkga".into(),
-                source_path: "m/pkga".into(), package_dir: "other".into(),
+                local_name: "pkga".into(),
+                package_name: "pkga".into(),
+                source_path: "m/pkga".into(),
+                package_dir: "other".into(),
             }],
             local_bindings: Vec::new(),
         };
@@ -301,7 +327,10 @@ mod tests {
 
     #[test]
     fn module_root_join_works() {
-        let root = ModuleRoot { module_path: "m".into(), module_dir: "root".into() };
+        let root = ModuleRoot {
+            module_path: "m".into(),
+            module_dir: "root".into(),
+        };
         assert_eq!(root.join(""), "root");
         assert_eq!(root.join("a/b"), "root/a/b");
     }

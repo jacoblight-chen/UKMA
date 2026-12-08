@@ -50,7 +50,8 @@ fn every_track_c_slice_has_a_ledger_slice() {
             .unwrap_or_else(|| panic!("{} missing from the registry", slice.slice_id));
         assert_eq!(
             entry.upstream_commit, slice.upstream_commit,
-            "{}: registry pin must match the slice pin", slice.slice_id
+            "{}: registry pin must match the slice pin",
+            slice.slice_id
         );
         let path = ledger_path(&root, slice.slice_id);
         assert!(
@@ -66,7 +67,8 @@ fn every_track_c_slice_has_a_ledger_slice() {
             .unwrap_or("");
         assert_eq!(
             slice_id, slice.slice_id,
-            "{}: ledger slice_id mismatch", slice.slice_id
+            "{}: ledger slice_id mismatch",
+            slice.slice_id
         );
         let commit = ledger
             .get("upstream")
@@ -75,7 +77,8 @@ fn every_track_c_slice_has_a_ledger_slice() {
             .unwrap_or("");
         assert_eq!(
             commit, slice.upstream_commit,
-            "{}: ledger upstream commit must be the full pinned SHA", slice.slice_id
+            "{}: ledger upstream commit must be the full pinned SHA",
+            slice.slice_id
         );
         let paths = ledger
             .get("upstream")
@@ -85,7 +88,8 @@ fn every_track_c_slice_has_a_ledger_slice() {
             .unwrap_or(0);
         assert!(
             paths > 0,
-            "{}: ledger must list real upstream source paths", slice.slice_id
+            "{}: ledger must list real upstream source paths",
+            slice.slice_id
         );
         let identified = ledger
             .get("license")
@@ -134,22 +138,21 @@ fn parity_report_covers_every_slice() {
         .get("slices")
         .and_then(serde_yaml::Value::as_sequence)
         .expect("parity report needs a `slices` list");
-    assert_eq!(
-        rows.len(),
-        C2_SLICES.len(),
-        "one row per Track C slice"
-    );
+    assert_eq!(rows.len(), C2_SLICES.len(), "one row per Track C slice");
     let registry = PortRegistry::new();
     for slice in C2_SLICES {
         let row = rows
             .iter()
-            .find(|row| row.get("slice_id").and_then(serde_yaml::Value::as_str) == Some(slice.slice_id))
+            .find(|row| {
+                row.get("slice_id").and_then(serde_yaml::Value::as_str) == Some(slice.slice_id)
+            })
             .unwrap_or_else(|| panic!("{} has no parity row", slice.slice_id));
         let expected_slice = slice.slice_id;
         assert_eq!(
             row.get("ledger_slice").and_then(serde_yaml::Value::as_str),
             Some(expected_slice),
-            "{}: parity row must point at its ledger slice", slice.slice_id
+            "{}: parity row must point at its ledger slice",
+            slice.slice_id
         );
         let parity = row
             .get("parity")
@@ -206,10 +209,7 @@ fn nothing_is_claimed_as_ported_without_evidence() {
         ported, expected,
         "the registry must match the slices with executed golden evidence"
     );
-    assert_eq!(
-        registry.by_track(PortTrack::TrackC).len(),
-        C2_SLICES.len()
-    );
+    assert_eq!(registry.by_track(PortTrack::TrackC).len(), C2_SLICES.len());
 }
 
 #[test]

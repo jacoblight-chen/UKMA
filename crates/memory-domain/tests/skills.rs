@@ -498,15 +498,17 @@ fn c5_skill_registry_is_complete_and_describe_fetches_the_full_text() {
         detail.uri,
         "ukma://tenant-skill/project-skill/skills/release-notes/SKILL.md"
     );
-    assert_eq!(
-        detail.digest,
-        memory_domain::skill::skill_digest(body)
-    );
+    assert_eq!(detail.digest, memory_domain::skill::skill_digest(body));
 
     // A missing skill is NOT_FOUND, never an empty body a caller could
     // mistake for content.
     let err = service
-        .skill_get(&context(ALL), &SkillGet { name: "nope".into() })
+        .skill_get(
+            &context(ALL),
+            &SkillGet {
+                name: "nope".into(),
+            },
+        )
         .expect_err("refused");
     assert_eq!(err.code(), "NOT_FOUND");
 
@@ -515,7 +517,10 @@ fn c5_skill_registry_is_complete_and_describe_fetches_the_full_text() {
         .skill_list(
             &context(ALL),
             &ListSkills {
-                page: PageRequest { cursor: None, limit: 10 },
+                page: PageRequest {
+                    cursor: None,
+                    limit: 10,
+                },
             },
         )
         .expect("listed");

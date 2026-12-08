@@ -54,7 +54,10 @@ const CASES: &[Case] = &[
         language: "razor-blazor",
         file: "b2-razor-blazor/sample.razor",
         // From the @code block (parsed as C#): the SampleComponent class + Greet method.
-        expected_symbols: &[("SampleComponent", SymbolKind::Class), ("Greet", SymbolKind::Method)],
+        expected_symbols: &[
+            ("SampleComponent", SymbolKind::Class),
+            ("Greet", SymbolKind::Method),
+        ],
         imports: 0,
     },
     Case {
@@ -82,7 +85,11 @@ fn fixture(case: &Case) -> ParsedSource {
 fn every_unblocked_language_extracts_the_expected_symbols() {
     for case in CASES {
         let parsed = fixture(case);
-        assert_eq!(parsed.language, case.language, "{}: language tag", case.language);
+        assert_eq!(
+            parsed.language, case.language,
+            "{}: language tag",
+            case.language
+        );
         for (suffix, kind) in case.expected_symbols {
             assert!(
                 parsed
@@ -91,7 +98,11 @@ fn every_unblocked_language_extracts_the_expected_symbols() {
                     .any(|s| s.name == *suffix && s.kind == *kind),
                 "{}: expected symbol `{suffix}` ({kind:?}) not found in {:?}",
                 case.language,
-                parsed.symbols.iter().map(|s| (&s.name, &s.kind)).collect::<Vec<_>>()
+                parsed
+                    .symbols
+                    .iter()
+                    .map(|s| (&s.name, &s.kind))
+                    .collect::<Vec<_>>()
             );
         }
         // Every symbol's span validates (1-based, end >= start).
@@ -133,16 +144,13 @@ fn import_and_call_edges_follow_the_shared_rules() {
             .count();
         assert_eq!(imports, case.imports, "{}: import edges", case.language);
         for edge in &parsed.edges {
-            match edge.kind {
-                CodeEdgeKind::Imports => {
-                    assert_eq!(
-                        edge.resolution,
-                        EdgeResolution::Unresolved,
-                        "{}: imports are never resolved",
-                        case.language
-                    );
-                }
-                _ => {}
+            if edge.kind == CodeEdgeKind::Imports {
+                assert_eq!(
+                    edge.resolution,
+                    EdgeResolution::Unresolved,
+                    "{}: imports are never resolved",
+                    case.language
+                );
             }
         }
     }

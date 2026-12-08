@@ -123,13 +123,10 @@ pub fn svelte_adapter(source: &str) -> Option<SfcBlock> {
 /// Prefer the last non-empty block (the component logic); fall back to the
 /// first block when all are empty.
 fn pick_last_non_empty(blocks: Vec<SfcBlock>) -> Option<SfcBlock> {
-    let has_non_empty = blocks.iter().any(|b| !b.content.is_empty());
-    if has_non_empty {
-        return blocks
-            .iter()
-            .filter(|b| !b.content.is_empty())
-            .last()
-            .cloned();
+    for b in blocks.iter().rev() {
+        if !b.content.is_empty() {
+            return Some(b.clone());
+        }
     }
     blocks.into_iter().next()
 }
@@ -140,8 +137,7 @@ fn pick_last_non_empty(blocks: Vec<SfcBlock>) -> Option<SfcBlock> {
 pub fn astro_adapter(source: &str) -> Option<SfcBlock> {
     let script = extract_blocks(source, "script")
         .into_iter()
-        .filter(|b| !b.content.is_empty())
-        .next();
+        .find(|b| !b.content.is_empty());
     if script.is_some() {
         return script;
     }

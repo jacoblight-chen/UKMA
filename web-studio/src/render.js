@@ -9,6 +9,7 @@ import { attributeValue, escapeHtml, namespaceSegment } from './escape.js';
 import { diffStats } from './diff.js';
 import { describeProposal, isDecidable } from './review.js';
 import { isDirty, stateCapabilities } from './state.js';
+import { COMPILE_KINDS, LOG_OUTCOMES, logPageBounds } from './workbench.js';
 
 /**
  * @param {unknown} value
@@ -389,6 +390,880 @@ export function renderSessions(state, who) {
   }
   <ul class="rows">${rows || '<li class="muted">No sessions.</li>'}</ul>
   ${detail}
+  ${
+    state.selectedSession
+      ? `<button data-action="share-session" data-id="${attributeValue(
+          state.selectedSession.session_id,
+        )}">Copy session link</button>`
+      : ''
+  }
+</section>`;
+}
+
+/**
+ * The connection console (Track C): the signed-in identity, the gateway's API
+ * keys, and the OAuth client registrations. Reads need `gateway:read`;
+ * issuing and revoking keys need `gateway:write`; registering OAuth clients
+ * needs `system:manage`.
+ *
+ * @param {object} state
+ * @param {{tenantId: string, projectId: string, principalId: string, baseUrl: string}} who
+ * @returns {string}
+ */
+export function renderConnection(state, who) {
+  const caps = stateCapabilities(state);
+  const rows = [
+    ['Tenant', who.tenantId],
+    ['Project', who.projectId],
+    ['Principal', who.principalId],
+    ['Gateway', who.baseUrl],
+  ]
+    .map(
+      ([label, value]) =>
+        `<tr><th scope="row">${text(label)}</th><td>${text(value || '—')}</td></tr>`,
+    )
+    .join('');
+  const keys = (state.connection?.keys ?? [])
+    .map((key) => {
+      const id = attributeValue(key.key_id);
+      return `
+<li class="row">
+  <span class="row__main">
+    <span class="row__kind">key</span>
+    <span class="row__summary">${text(key.label || key.key_id)}</span>
+    <span class="row__meta"><code>${text(key.key_id)}</code>${key.status ? ` 繚 ${text(key.status)}` : ''}</span>
+  </span>
+  ${caps.canGatewayWrite ? `<button data-action="revoke-gateway-key" data-id="${id}">revoke</button>` : ''}
+</li>`;
+    })
+    .join('');
+  const issued = state.connection?.issuedSecret
+    ? `
+<div class="notice">
+  <p>The key was issued. It is shown <strong>once</strong> — save it now:</p>
+  <pre class="body">${text(state.connection.issuedSecret.key_id)}  ${text(state.connection.issuedSecret.secret)}</pre>
+  <button data-action="forget-gateway-key">I have saved it</button>
+</div>`
+    : '';
+  const clients = (state.oauth?.clients ?? [])
+    .map((client) => `
+<li class="row">
+  <span class="row__main">
+    <span class="row__kind">oauth client</span>
+    <span class="row__summary">${text(client.name)}</span>
+    <span class="row__meta"><code>${text(client.client_id)}</code> 繚 ${text(client.redirect_uri)}</span>
+  </span>
+</li>`)
+    .join('');
+  return `
+<section class="card">
+  <h2>Connection</h2>
+  <table class="kv">${rows}</table>
+  <h3>Gateway keys</h3>
+  <ul class="rows">${keys || '<li class="muted">No gateway keys.</li>'}</ul>
+  ${issued}
+  ${
+    caps.canGatewayWrite
+      ? `
+<form class="search" data-form="gateway-key-issue">
+  <label for="gw-key-label">Label</label>
+  <input id="gw-key-label" name="label" placeholder="who/what uses this key" autocomplete="off" />
+  <button type="submit">Issue key</button>
+</form>`
+      : '<p class="badge badge--warn">Issuing or revoking keys needs <code>gateway:write</code>.</p>'
+  }
+  <h3>OAuth clients</h3>
+  <ul class="rows">${clients || '<li class="muted">No OAuth clients.</li>'}</ul>
+  ${
+    caps.canExport
+      ? `
+<form class="search" data-form="oauth-client-register">
+  <label for="oauth-name">Client name</label>
+  <input id="oauth-name" name="name" autocomplete="off" />
+  <label for="oauth-redirect">Redirect URI (https://)</label>
+  <input id="oauth-redirect" name="redirect_uri" autocomplete="off" />
+  <button type="submit">Register client</button>
+</form>`
+      : '<p class="badge badge--warn">Registering clients needs <code>system:manage</code>.</p>'
+  }
+</section>`;
+}
+
+/**
+ * The chat console (ADR-093): one turn against the scope's memory. The turn
+ * is read-only with respect to the corpus (a chat is an additive port); the
+ * honest failure mode is a missing model, which is shown as such.
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+export function renderChat(state) {
+  const caps = stateCapabilities(state);
+  if (!caps.canBrowse) {
+    return `
+<section class="card">
+  <h2>Chat</h2>
+  <p class="badge badge--warn">Chat needs <code>memory:read</code>.</p>
+</section>`;
+  }
+  const sessions = (state.sessions ?? [])
+    .map((session) => {
+      const id = attributeValue(session.session_id);
+      const selected = state.selectedSessionId === session.session_id ? ' selected' : '';
+      return `<option value="${id}"${selected}>${text(session.session_id)}</option>`;
+    })
+    .join('');
+  const turn = state.chat?.lastTurn;
+  const error = state.chat?.lastError;
+  const result = turn
+    ? `
+<div class="notice">
+  <pre class="body">${text(turn.response)}</pre>
+  ${
+    (turn.tool_calls ?? []).length
+      ? `<p class="muted">tools: ${(turn.tool_calls ?? [])
+          .map((call) => `<code>${text(call.name ?? call.tool)}</code>`)
+          .join(' ')}</p>`
+      : ''
+  }
+  ${
+    (turn.injected_memories ?? []).length
+      ? `<p class="muted">injected: ${(turn.injected_memories ?? [])
+          .map((id) => `<code>${text(id)}</code>`)
+          .join(' ')}</p>`
+      : ''
+  }
+  ${
+    (turn.warnings ?? []).length
+      ? `<p class="muted">${(turn.warnings ?? []).map((w) => `<span class="badge badge--warn">${text(w)}</span>`).join(' ')}</p>`
+      : ''
+  }
+</div>`
+    : '';
+  const failure = error
+    ? `<p class="badge badge--warn">${text(error.code)}: ${text(error.message)}${
+        error.code === 'MODEL_UNAVAILABLE' ? ' — no model is wired; configure an LLM to enable chat.' : ''
+      }</p>`
+    : '';
+  return `
+<section class="card">
+  <h2>Chat</h2>
+  <p class="muted">A chat turn reads the scope's memory and appends to the session; it never edits a record.</p>
+  <form class="search" data-form="chat-turn" ${state.chat?.busy ? 'data-busy="1"' : ''}>
+    <label for="chat-session">Session</label>
+    <select id="chat-session" name="session_id">${sessions || '<option value="">(no sessions)</option>'}</select>
+    <label for="chat-message">Message</label>
+    <textarea id="chat-message" name="message" rows="2" ${state.chat?.busy ? 'disabled' : ''}></textarea>
+    <button type="submit" ${state.chat?.busy ? 'disabled' : ''}>${state.chat?.busy ? 'Thinking…' : 'Send'}</button>
+  </form>
+  ${result}
+  ${failure}
+</section>`;
+}
+
+/**
+ * The OAuth console (ADR-094): the consent page, the token exchange, and the
+ * token check — the three registered ops, with the console acting as the
+ * resource owner (it holds the PKCE verifier between the two forms).
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+export function renderOauth(state) {
+  const caps = stateCapabilities(state);
+  const issued = state.oauth?.issuedSecret
+    ? `
+<div class="notice">
+  <p>The ${text(state.oauth.issuedSecret.kind === 'token' ? 'access token' : 'client secret')} was issued. It is shown <strong>once</strong> — save it now:</p>
+  <pre class="body">${text(state.oauth.issuedSecret.id)}  ${text(state.oauth.issuedSecret.secret)}</pre>
+  <button data-action="forget-oauth-secret">I have saved it</button>
+</div>`
+    : '';
+  const pending = state.oauth?.pendingCode;
+  return `
+<section class="card">
+  <h2>OAuth</h2>
+  <p class="muted">Authorization code + PKCE (S256). Codes live 60s and are single-use; tokens live 3600s. State is in-process and lost on restart.</p>
+  ${issued}
+  <h3>Consent</h3>
+  ${
+    caps.canBrowse
+      ? `
+<form class="search" data-form="oauth-consent">
+  <label for="consent-client">Client id</label>
+  <input id="consent-client" name="client_id" autocomplete="off" />
+  <label for="consent-redirect">Redirect URI</label>
+  <input id="consent-redirect" name="redirect_uri" autocomplete="off" />
+  <button type="submit">Approve (issue code)</button>
+</form>
+<p class="muted">Approving grants the scope <code>memory:read</code> to the client for one exchange.</p>
+${
+  pending
+    ? `<div class="notice">
+      <p>Code issued for <code>${text(pending.clientId)}</code>:</p>
+      <pre class="body">${text(pending.code)}</pre>
+      <p class="muted">The console holds the matching verifier; it is filled into the exchange below.</p>
+    </div>`
+    : ''
+}`
+      : '<p class="badge badge--warn">Consent needs <code>memory:read</code>.</p>'
+  }
+  <h3>Token exchange</h3>
+  ${
+    caps.canReadSystem
+      ? `
+<form class="search" data-form="oauth-token">
+  <label for="token-client">Client id</label>
+  <input id="token-client" name="client_id" autocomplete="off" />
+  <label for="token-code">Code</label>
+  <input id="token-code" name="code" autocomplete="off" />
+  <label for="token-verifier">Code verifier</label>
+  <input id="token-verifier" name="verifier" autocomplete="off" value="" />
+  <label for="token-redirect">Redirect URI</label>
+  <input id="token-redirect" name="redirect_uri" autocomplete="off" />
+  <button type="submit">Exchange</button>
+</form>`
+      : '<p class="badge badge--warn">The exchange needs <code>system:read</code>.</p>'
+  }
+  <h3>Verify token</h3>
+  ${
+    caps.canSeeLogs
+      ? `
+<form class="search" data-form="oauth-verify">
+  <label for="verify-token">Access token</label>
+  <input id="verify-token" name="token" autocomplete="off" />
+  <button type="submit">Verify</button>
+</form>`
+      : '<p class="badge badge--warn">Verifying needs <code>gateway:read</code>.</p>'
+  }
+</section>`;
+}
+
+/**
+ * The ingested document sources (S12-A).
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+export function renderDocuments(state) {
+  const caps = stateCapabilities(state);
+  const rows = (state.documents ?? [])
+    .map((doc) => {
+      const id = attributeValue(doc.document_id);
+      return `
+<li class="row">
+  <button class="row__main" data-action="select-document" data-id="${id}">
+    <span class="row__kind">${text(doc.media_type ?? 'document')}</span>
+    <span class="row__summary">${text(doc.source_uri)}</span>
+    <span class="row__meta">${text(doc.block_count)} blocks · rev ${text(
+      doc.revision,
+    )}${doc.stale ? ' · stale' : ''}</span>
+  </button>
+</li>`;
+    })
+    .join('');
+  const detail = state.selectedDocument
+    ? (() => {
+        const doc = state.selectedDocument;
+        const blocks = (doc.blocks?.items ?? []).slice(0, 50);
+        const list = blocks
+          .map((block) => {
+            const body = block.text ?? '';
+            return `<li class="block"><span class="badge badge--warn">${text(
+              block.kind,
+            )}</span>${body ? `<pre class="body">${text(body)}</pre>` : ''}</li>`;
+          })
+          .join('');
+        return `
+<h3>${text(doc.document_id)}</h3>
+<p class="muted">completeness ${text(doc.completeness)} · etag <code>${text(
+          doc.etag,
+        )}</code></p>
+<ul class="blocks">${list || '<li class="muted">No blocks.</li>'}</ul>`;
+      })()
+    : '<p class="muted">Select a document to see its blocks.</p>';
+  return `
+<section class="card">
+  <h2>Documents</h2>
+  ${
+    caps.canBrowseDocuments
+      ? `<p class="muted">${text((state.documents ?? []).length)} source(s)</p>`
+      : '<p class="badge badge--warn">You do not have <code>document:read</code>, so nothing is shown.</p>'
+  }
+  <ul class="rows">${rows || '<li class="muted">No documents.</li>'}</ul>
+  ${detail}
+</section>`;
+}
+
+/**
+ * The registered skills and one skill's SKILL.md (S12-A).
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+export function renderSkills(state) {
+  const caps = stateCapabilities(state);
+  const rows = (state.skills ?? [])
+    .map((skill) => {
+      const name = attributeValue(skill.name);
+      return `
+<li class="row">
+  <button class="row__main" data-action="select-skill" data-name="${name}">
+    <span class="row__kind">skill</span>
+    <span class="row__summary">${text(skill.description ?? skill.name)}</span>
+    <span class="row__meta">v${text(skill.version)}</span>
+  </button>
+  <code class="row__uri">${text(skill.uri)}</code>
+</li>`;
+    })
+    .join('');
+  const detail = state.selectedSkill
+    ? `
+<h3>${text(state.selectedSkill.name)}</h3>
+<p class="muted">v${text(state.selectedSkill.version)} · digest <code>${text(
+      state.selectedSkill.digest,
+    )}</code></p>
+${
+  Array.isArray(state.selectedSkill.requires) && state.selectedSkill.requires.length
+    ? `<p>Requires: ${state.selectedSkill.requires
+        .map((token) => `<span class="badge">${text(token)}</span>`)
+        .join(' ')}</p>`
+    : ''
+}
+<pre class="body">${text(state.selectedSkill.body ?? '')}</pre>`
+    : '<p class="muted">Select a skill to read its SKILL.md.</p>';
+  return `
+<section class="card">
+  <h2>Skills</h2>
+  ${
+    caps.canBrowse
+      ? `<p class="muted">${text((state.skills ?? []).length)} skill(s)</p>`
+      : '<p class="badge badge--warn">You do not have <code>memory:read</code>, so nothing is shown.</p>'
+  }
+  <ul class="rows">${rows || '<li class="muted">No skills.</li>'}</ul>
+  ${detail}
+</section>`;
+}
+
+/**
+ * The job index (S12-A).
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+export function renderJobs(state) {
+  const caps = stateCapabilities(state);
+  const rows = (state.jobs ?? [])
+    .map((job) => {
+      const id = attributeValue(job.job_id);
+      const selected = state.selectedJob === job ? ' is-selected' : '';
+      return `
+<li class="row${selected}">
+  <button class="row__main" data-action="select-job" data-id="${id}">
+    <span class="row__kind">${text(job.kind)}</span>
+    <span class="row__summary">${text(job.stage)}</span>
+    <span class="row__meta">${text(job.canonical_committed ? 'committed' : 'not committed')}</span>
+  </button>
+</li>`;
+    })
+    .join('');
+  const detail = state.selectedJob
+    ? `
+<h3>${text(state.selectedJob.job_id)}</h3>
+<p class="muted">${text(state.selectedJob.kind)} · ${text(state.selectedJob.stage)}</p>
+${
+  Array.isArray(state.selectedJob.diagnostics)
+    ? `<ul class="facts">${state.selectedJob.diagnostics
+        .map((line) => `<li>${text(line)}</li>`)
+        .join('')}</ul>`
+    : ''
+}`
+    : '';
+  return `
+<section class="card">
+  <h2>Jobs</h2>
+  ${
+    caps.canReadSystem
+      ? `<p class="muted">${text((state.jobs ?? []).length)} job(s)</p>`
+      : '<p class="badge badge--warn">You do not have <code>system:read</code>, so nothing is shown.</p>'
+  }
+  <ul class="rows">${rows || '<li class="muted">No jobs.</li>'}</ul>
+  ${detail}
+</section>`;
+}
+
+/**
+ * The `ukma://` namespace console (S12-A): ls, tree and grep over the
+ * caller's own scope.
+ *
+ * @param {object} state
+ * @param {{tenantId: string, projectId: string}} who
+ * @returns {string}
+ */
+export function renderNamespace(state, who) {
+  const caps = stateCapabilities(state);
+  const ns = state.namespace ?? {};
+  const defaultUri = `ukma://${who.tenantId}/${who.projectId}`;
+  const childRows = (ns.children ?? [])
+    .map((child) => `<li><code>${text(child.uri)}</code> <span class="badge">${text(child.kind)}</span></li>`)
+    .join('');
+  const treeRows = (ns.treeEntries ?? [])
+    .map(
+      (entry) =>
+        `<li>${'&nbsp;'.repeat(entry.depth ?? 0)}<code>${text(entry.uri)}</code></li>`,
+    )
+    .join('');
+  const matchRows = (ns.matches ?? [])
+    .map(
+      (match) =>
+        `<li><code>${text(match.uri ?? match.path)}</code>${
+          match.text ? `<pre class="body">${text(match.text)}</pre>` : ''
+        }</li>`,
+    )
+    .join('');
+  return `
+<section class="card">
+  <h2>Namespace</h2>
+  ${
+    caps.canReadSystem
+      ? `
+<form class="search" data-form="namespace-ns">
+  <label for="ns-uri">URI</label>
+  <input id="ns-uri" name="uri" value="${attributeValue(defaultUri)}" autocomplete="off" />
+  <label for="ns-depth">Depth</label>
+  <input id="ns-depth" name="depth" value="2" style="width:4em" />
+  <button type="submit" data-action="ns-ls">ls</button>
+  <button type="button" data-action="ns-tree">tree</button>
+</form>
+<form class="search" data-form="namespace-grep">
+  <label for="ns-pattern">Grep</label>
+  <input id="ns-pattern" name="pattern" placeholder="a pattern" autocomplete="off" />
+  <button type="submit" data-action="ns-grep">grep</button>
+</form>
+<p class="muted">${text(ns.lastOp ?? 'no operation yet')}</p>
+<ul class="ns-results">${childRows}${treeRows}${matchRows}</ul>`
+      : '<p class="badge badge--warn">You do not have <code>system:read</code>, so nothing is shown.</p>'
+  }
+</section>`;
+}
+
+/**
+ * The monitoring console: the storage profile and the metrics snapshot
+ * (S12-A). Offered to a `system:read` principal.
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+export function renderMonitoring(state) {
+  const caps = stateCapabilities(state);
+  if (!caps.canReadSystem) {
+    return `
+<section class="card">
+  <h2>Monitoring</h2>
+  <p class="badge badge--warn">You do not have <code>system:read</code>, so nothing is shown.</p>
+</section>`;
+  }
+  const storage = state.storage;
+  const metrics = state.metrics;
+  const classRows = (metrics?.classes ?? [])
+    .map(
+      (row) =>
+        `<tr><th scope="row">${text(row.class)}</th><td>${text(row.success)}</td><td>${text(row.failure)}</td></tr>`,
+    )
+    .join('');
+  return `
+<section class="card">
+  <h2>Monitoring</h2>
+  ${
+    storage
+      ? `
+<table class="kv">
+  <tr><th scope="row">Profile</th><td>${text(storage.profile)}</td></tr>
+  <tr><th scope="row">Durable</th><td>${text(storage.durable ? 'yes' : 'no')}</td></tr>
+  <tr><th scope="row">Encryption</th><td>${text(storage.encryption)}</td></tr>
+  <tr><th scope="row">Adapters</th><td>${storage.adapters.map((a) => `<code>${text(a)}</code>`).join(' ') || '—'}</td></tr>
+</table>
+${
+  storage.warnings.length
+    ? `<ul class="facts">${storage.warnings.map((w) => `<li>${text(w)}</li>`).join('')}</ul>`
+    : ''
+}`
+      : '<p class="muted">No storage status yet.</p>'
+  }
+  ${
+    metrics
+      ? `
+<p class="muted">${text(metrics.totalSuccess)} success · ${text(metrics.totalFailure)} failure</p>
+${classRows ? `<table class="kv">${classRows}</table>` : ''}`
+      : ''
+  }
+</section>`;
+}
+
+/**
+ * The gateway request-log console (S12-A). Offered to a `gateway:read`
+ * principal; the body is the privacy-redacted text the gateway stored.
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+export function renderLogs(state) {
+  const caps = stateCapabilities(state);
+  if (!caps.canSeeLogs) {
+    return `
+<section class="card">
+  <h2>Request logs</h2>
+  <p class="badge badge--warn">You do not have <code>gateway:read</code>, so nothing is shown.</p>
+</section>`;
+  }
+  const logs = state.logs ?? {};
+  const bounds = logPageBounds(logs);
+  const rows = (logs.rows ?? [])
+    .map((log) => {
+      const latency =
+        typeof log.latency_ms === 'number' ? `${text(log.latency_ms)}ms` : '—';
+      return `
+<tr>
+  <td>${text(log.at)}</td>
+  <td><code>${text(log.key_id)}</code></td>
+  <td><span class="badge">${text(log.outcome)}</span></td>
+  <td>${text(log.model ?? '—')}</td>
+  <td>${text(latency)}</td>
+</tr>`;
+    })
+    .join('');
+  return `
+<section class="card">
+  <h2>Request logs</h2>
+  <form class="search" data-form="logs">
+    <label for="log-key">Key</label>
+    <input id="log-key" name="key_id" autocomplete="off" />
+    <label for="log-outcome">Outcome</label>
+    <select id="log-outcome" name="outcome">
+      <option value="">any</option>
+      ${LOG_OUTCOMES.map((outcome) => `<option value="${text(outcome)}">${text(outcome)}</option>`).join('')}
+    </select>
+    <label for="log-from">From</label>
+    <input id="log-from" name="from" autocomplete="off" />
+    <label for="log-to">To</label>
+    <input id="log-to" name="to" autocomplete="off" />
+    <button type="submit">Filter</button>
+    <button type="button" data-action="logs-prev" ${bounds.prev === null ? 'disabled' : ''}>prev</button>
+    <button type="button" data-action="logs-next" ${bounds.next === null ? 'disabled' : ''}>next</button>
+  </form>
+  <p class="muted">${text(logs.rows.length)} of ${text(logs.total)} record(s)</p>
+  <table class="kv">
+    <thead><tr><th>At</th><th>Key</th><th>Outcome</th><th>Model</th><th>Latency</th></tr></thead>
+    ${rows || '<tr><td colspan="5" class="muted">No records.</td></tr>'}
+  </table>
+</section>`;
+}
+
+/**
+ * The resource-watch console (S12-A): registered watches, and a
+ * registration form offered only to a `document:index` principal.
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+export function renderWatches(state) {
+  const caps = stateCapabilities(state);
+  const canManage = caps.canManageWatches;
+  const rows = (state.watches ?? [])
+    .map((watch) => {
+      const id = attributeValue(watch.watch_id);
+      return `
+<li class="row">
+  <span class="row__main">
+    <span class="row__kind">watch</span>
+    <span class="row__summary">${text(watch.url)}</span>
+    <span class="row__meta">every ${text(watch.schedule_seconds)}s${watch.stale ? ' · stale' : ''}</span>
+  </span>
+  ${canManage ? `<button data-action="unwatch" data-id="${id}">unwatch</button>` : ''}
+</li>`;
+    })
+    .join('');
+  return `
+<section class="card">
+  <h2>Watches</h2>
+  <p class="muted">${text((state.watches ?? []).length)} registered</p>
+  <ul class="rows">${rows || '<li class="muted">No watches.</li>'}</ul>
+  ${
+    canManage
+      ? `
+<form class="search" data-form="watch">
+  <label for="watch-url">URL</label>
+  <input id="watch-url" name="url" autocomplete="off" />
+  <label for="watch-ref">Source ref</label>
+  <input id="watch-ref" name="source_ref" autocomplete="off" />
+  <label for="watch-schedule">Schedule (s, &ge;300)</label>
+  <input id="watch-schedule" name="schedule" value="3600" style="width:6em" />
+  <button type="submit">Watch</button>
+</form>`
+      : '<p class="badge badge--warn">Registration needs <code>document:index</code>.</p>'
+  }
+</section>`;
+}
+
+/**
+ * The context-compilation console (S12-A): compile the scope's memory into
+ * a `wiki`, `knowledge_graph` or `daily_report` artifact and show it.
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+export function renderCompile(state) {
+  const caps = stateCapabilities(state);
+  if (!caps.canBrowse) {
+    return `
+<section class="card">
+  <h2>Compile</h2>
+  <p class="badge badge--warn">You do not have <code>memory:read</code>, so nothing is shown.</p>
+</section>`;
+  }
+  const compiled = state.compile;
+  return `
+<section class="card">
+  <h2>Compile</h2>
+  <form class="search" data-form="compile">
+    <label for="compile-kind">Kind</label>
+    <select id="compile-kind" name="kind">
+      ${COMPILE_KINDS.map((kind) => `<option value="${text(kind)}">${text(kind)}</option>`).join('')}
+    </select>
+    <label for="compile-since">Since</label>
+    <input id="compile-since" name="since" autocomplete="off" placeholder="RFC3339, optional" />
+    <button type="submit">Compile</button>
+  </form>
+  ${
+    compiled
+      ? `
+<p class="muted">${text(compiled.kind)} · <code>${text(compiled.uri)}</code></p>
+<p><strong>${text(compiled.title)}</strong></p>
+<pre class="body">${text(compiled.markdown)}</pre>`
+      : '<p class="muted">Nothing compiled yet.</p>'
+  }
+</section>`;
+}
+
+/**
+ * The ACL console (S12-A): groups, memberships and grants. Offered only to
+ * a `system:key_admin` principal. The server has no grant-list operation,
+ * so the grant table shows what this console issued, labelled as such.
+ *
+ * @param {object} state
+ * @param {{tenantId: string}} who
+ * @returns {string}
+ */
+export function renderAcl(state, who) {
+  const caps = stateCapabilities(state);
+  if (!caps.canKeyAdmin) {
+    return `
+<section class="card">
+  <h2>ACL</h2>
+  <p class="badge badge--warn">You do not have <code>system:key_admin</code>, so the ACL console is not offered.</p>
+</section>`;
+  }
+  const acl = state.acl ?? {};
+  const groupRows = (acl.groups ?? [])
+    .map((group) => {
+      const id = attributeValue(group.group_id);
+      const selected = group.group_id === acl.selectedGroupId ? ' is-selected' : '';
+      return `
+<li class="row${selected}">
+  <button class="row__main" data-action="select-group" data-id="${id}">
+    <span class="row__kind">group</span>
+    <span class="row__summary">${text(group.name)}</span>
+    <span class="row__meta">${text(group.member_count)} member(s)</span>
+  </button>
+  <button data-action="delete-group" data-id="${id}">delete</button>
+</li>`;
+    })
+    .join('');
+  const memberRows = (acl.members ?? [])
+    .map(
+      (member) => `
+<li class="row">
+  <span class="row__summary">${text(member)}</span>
+  <button data-action="remove-member" data-id="${attributeValue(member)}">remove</button>
+</li>`,
+    )
+    .join('');
+  const grantRows = (acl.grants ?? [])
+    .map((grant) => {
+      const id = attributeValue(grant.grantId);
+      return `
+<li class="row${grant.revoked ? ' is-muted' : ''}">
+  <span class="row__main">
+    <span class="row__kind">${grant.revoked ? 'revoked' : 'active'}</span>
+    <span class="row__summary"><code>${text(grant.prefix)}</code></span>
+    <span class="row__meta">${(grant.actions ?? []).map(text).join(' · ')}${grant.group ? ` · group ${text(grant.group)}` : ''}</span>
+  </span>
+  ${grant.revoked ? '' : `<button data-action="revoke-grant" data-id="${id}">revoke</button>`}
+</li>`;
+    })
+    .join('');
+  return `
+<section class="card">
+  <h2>ACL</h2>
+  <form class="search" data-form="acl-select">
+    <label for="acl-account">Account</label>
+    <input id="acl-account" name="account_id" autocomplete="off" />
+    <button type="submit">List groups</button>
+  </form>
+  <form class="search" data-form="acl-group">
+    <label for="acl-group-id">Group id</label>
+    <input id="acl-group-id" name="group_id" autocomplete="off" />
+    <label for="acl-group-name">Name</label>
+    <input id="acl-group-name" name="name" autocomplete="off" />
+    <button type="submit">Create group</button>
+  </form>
+  <ul class="rows">${groupRows || '<li class="muted">No groups yet.</li>'}</ul>
+  ${
+    acl.selectedGroupId
+      ? `
+<h3>Members of ${text(acl.selectedGroupId)}</h3>
+<ul class="rows">${memberRows || '<li class="muted">No members.</li>'}</ul>
+<form class="search" data-form="acl-member">
+  <label for="acl-member-action">Action</label>
+  <select id="acl-member-action" name="action">
+    <option value="add">add</option>
+    <option value="remove">remove</option>
+  </select>
+  <label for="acl-member-user">User id</label>
+  <input id="acl-member-user" name="user_id" autocomplete="off" />
+  <button type="submit">Apply</button>
+</form>`
+      : ''
+  }
+  <form class="search" data-form="acl-grant">
+    <label for="acl-grant-account">Account</label>
+    <input id="acl-grant-account" name="account_id" autocomplete="off" />
+    <label for="acl-grant-id">Grant id</label>
+    <input id="acl-grant-id" name="grant_id" autocomplete="off" />
+    <label for="acl-grant-prefix">Prefix</label>
+    <input id="acl-grant-prefix" name="prefix" value="ukma://${attributeValue(who.tenantId)}/" autocomplete="off" />
+    <label class="inline"><input type="checkbox" name="actions" value="read" checked /> read</label>
+    <label class="inline"><input type="checkbox" name="actions" value="write" /> write</label>
+    <label class="inline"><input type="checkbox" name="actions" value="admin" /> admin</label>
+    <label for="acl-grant-group">Group (optional)</label>
+    <input id="acl-grant-group" name="group" autocomplete="off" />
+    <button type="submit">Grant</button>
+  </form>
+  <p class="muted">Grants issued from this console (the server has no grant-list operation):</p>
+  <ul class="rows">${grantRows || '<li class="muted">No grants issued yet.</li>'}</ul>
+</section>`;
+}
+
+/**
+ * The identity console: accounts, the users of the selected account and the
+ * directory mutations (S12-A). Offered only to a principal with
+ * `system:key_admin`.
+ *
+ * @param {object} state
+ * @param {{tenantId: string}} who
+ * @returns {string}
+ */
+export function renderAdmin(state, who) {
+  const caps = stateCapabilities(state);
+  if (!caps.canKeyAdmin) {
+    return `
+<section class="card">
+  <h2>Identity</h2>
+  <p class="badge badge--warn">You do not have <code>system:key_admin</code>, so the identity console is not offered.</p>
+</section>`;
+  }
+  const accounts = (state.admin?.accounts ?? [])
+    .map((account) => {
+      const id = attributeValue(account.account_id);
+      const selected = account.account_id === state.admin?.selectedAccountId ? ' is-selected' : '';
+      return `
+<li class="row${selected}">
+  <button class="row__main" data-action="select-account" data-id="${id}">
+    <span class="row__kind">${text(account.tenant_id)}</span>
+    <span class="row__summary">${text(account.name)}</span>
+    <span class="row__meta">${text(account.created_at)}</span>
+  </button>
+</li>`;
+    })
+    .join('');
+  const users = (state.admin?.users ?? [])
+    .map((user) => {
+      const id = attributeValue(user.user_id);
+      const account = attributeValue(state.admin?.selectedAccountId ?? user.account_id);
+      return `
+<li class="row">
+  <button class="row__main" disabled>
+    <span class="row__kind">${text(user.role)}</span>
+    <span class="row__summary">${text(user.name)}</span>
+    <span class="row__meta">${text(id)}</span>
+  </button>
+  <button data-action="freeze-user" data-account="${account}" data-user="${id}">freeze</button>
+  <button data-action="unfreeze-user" data-account="${account}" data-user="${id}">unfreeze</button>
+</li>`;
+    })
+    .join('');
+  const action = state.lastAction;
+  return `
+<section class="card">
+  <h2>Identity</h2>
+  <p class="muted">${text((state.admin?.accounts ?? []).length)} account(s)</p>
+  <ul class="rows">${accounts || '<li class="muted">No accounts.</li>'}</ul>
+  <form class="search" data-form="account-create">
+    <label for="acct-id">Account id</label>
+    <input id="acct-id" name="account_id" autocomplete="off" />
+    <label for="acct-tenant">Tenant</label>
+    <input id="acct-tenant" name="tenant_id" value="${attributeValue(who.tenantId)}" autocomplete="off" />
+    <label for="acct-name">Name</label>
+    <input id="acct-name" name="name" autocomplete="off" />
+    <button type="submit">Create account</button>
+  </form>
+  ${
+    state.admin?.selectedAccountId
+      ? `
+<h3>Users of ${text(state.admin.selectedAccountId)}</h3>
+<ul class="rows">${users || '<li class="muted">No users.</li>'}</ul>
+<form class="search" data-form="user-create">
+  <label for="usr-id">User id</label>
+  <input id="usr-id" name="user_id" autocomplete="off" />
+  <label for="usr-name">Name</label>
+  <input id="usr-name" name="name" autocomplete="off" />
+  <label for="usr-role">Role</label>
+  <select id="usr-role" name="role">
+    <option value="user">user</option>
+    <option value="admin">admin</option>
+  </select>
+  <button type="submit">Create user</button>
+</form>`
+      : '<p class="muted">Select an account to manage its users.</p>'
+  }
+  <form class="search" data-form="key-issue">
+    <label for="key-user">User id</label>
+    <input id="key-user" name="user_id" autocomplete="off" />
+    <label for="key-id">Key id</label>
+    <input id="key-id" name="key_id" autocomplete="off" />
+    <label for="key-scopes">Scopes (comma-separated)</label>
+    <input id="key-scopes" name="scopes" value="memory:read" autocomplete="off" />
+    <button type="submit">Issue key</button>
+  </form>
+  ${
+    state.issuedKey
+      ? `
+<p class="badge badge--warn">Shown once — copy it now; it is never stored.</p>
+<code class="issued-key">${text(state.issuedKey.api_key)}</code>
+<p class="muted">${text(state.issuedKey.key_id)}</p>
+<button data-action="forget-key">forget</button>`
+      : ''
+  }
+  <form class="search" data-form="key-revoke">
+    <label for="revoke-key">Key id</label>
+    <input id="revoke-key" name="key_id" autocomplete="off" />
+    <button type="submit">Revoke</button>
+  </form>
+  ${
+    action
+      ? `<p class="muted">Last action: <code>${text(action.op)}</code> — ${text(action.message)}</p>`
+      : ''
+  }
 </section>`;
 }
 
@@ -406,6 +1281,19 @@ export function renderStudio(state, options) {
     renderBrowser(state, who),
     renderTree(state, who),
     renderSessions(state, who),
+    renderDocuments(state),
+    renderSkills(state),
+    renderJobs(state),
+    renderNamespace(state, who),
+    renderMonitoring(state),
+    renderLogs(state),
+    renderWatches(state),
+    renderCompile(state),
+    renderAcl(state, who),
+    renderAdmin(state, who),
+    renderConnection(state, who),
+    renderChat(state),
+    renderOauth(state),
     renderEditor(state, who),
   ];
   if (diff) parts.push(renderDiff(diff.sections, diff.labels));

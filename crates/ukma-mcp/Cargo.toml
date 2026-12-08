@@ -15,6 +15,11 @@ osv = ["code-intelligence/osv"]
 # Profile-driven persistence (M9-S01). Adds the composition root + adapters to
 # the binary; without it the gateway is in-memory only.
 profiles = ["dep:ukma-composition"]
+# The chat surface (ADR-093): binds `memory.chat` to the existing ChatAgent
+# and the process-wide LLM/VLM runtimes. Off by default: a non-profile build
+# has no model, so the operation answers `MODEL_UNAVAILABLE` rather than
+# pretending one exists.
+chat = ["dep:memory-extraction", "dep:intelligence-core", "dep:ukma-composition"]
 # Concrete media adapters (M9-S15-T5/T6). Off by default: a deployment opts in
 # to a local Tesseract binary and/or an HTTP media service.
 media = [
@@ -40,4 +45,12 @@ traceability-engine = { path = "../traceability-engine" }
 
 [dependencies.ukma-composition]
 path = "../ukma-composition"
+optional = true
+
+[dependencies.memory-extraction]
+path = "../memory-extraction"
+optional = true
+
+[dependencies.intelligence-core]
+path = "../intelligence-core"
 optional = true

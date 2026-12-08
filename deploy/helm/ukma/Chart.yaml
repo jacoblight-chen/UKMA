@@ -1,0 +1,16 @@
+apiVersion: v2
+name: ukma
+description: >-
+  UKMA — a self-hosted, single-binary agent memory server (the ukma-server
+  binary built by the workspace Dockerfile).
+  Self-hosted only (ADR-088): the operator runs this on their own
+  infrastructure; no hosted-SaaS operating claim is made.
+type: application
+version: 0.1.0
+appVersion: "1.2.3"
+keywords:
+  - memory
+  - agent
+  - self-hosted
+maintainers:
+  - name: UKMA

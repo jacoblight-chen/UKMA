@@ -147,7 +147,7 @@ fn strip_block_comments(text: &str) -> String {
             if chars.peek() == Some(&'/') {
                 // A line comment: drop to end of line.
                 chars.next();
-                while let Some(n) = chars.next() {
+                for n in chars.by_ref() {
                     if n == '\n' {
                         out.push('\n');
                         break;
@@ -235,7 +235,9 @@ mod tests {
     #[test]
     fn c6_d_a_verbatim_block_above_threshold_is_detected() {
         let landed = format!("fn other() {{}}\n{SHARED_BLOCK}\nfn end() {{}}");
-        let upstream = vec![format!("fn upstream_other() {{}}\n{SHARED_BLOCK}\nfn upstream_end() {{}}")];
+        let upstream = [format!(
+            "fn upstream_other() {{}}\n{SHARED_BLOCK}\nfn upstream_end() {{}}"
+        )];
         let upstream_refs: Vec<&str> = upstream.iter().map(|s| s.as_str()).collect();
         assert!(
             has_verbatim_copy(&landed, &upstream_refs, COPY_THRESHOLD),
@@ -287,8 +289,7 @@ mod tests {
         // Different casing + comments must not create a false positive: the
         // token sequences differ (fewer than threshold shared tokens).
         let landed = "// a note\nfn Foo() { let a = 1; let b = 2; }";
-        let upstream: Vec<&str> =
-            vec!["/* another note */ fn bar() { let p = 9; let q = 8; }"];
+        let upstream: Vec<&str> = vec!["/* another note */ fn bar() { let p = 9; let q = 8; }"];
         assert!(is_clean(landed, &upstream));
     }
 }

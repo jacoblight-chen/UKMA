@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/events/oauth.client.registered.payload.schema.json",
+  "title": "oauth.client.registered payload",
+  "description": "Emitted by oauth.client_register when a client is registered (ADR-094); only the non-secret client id is recorded, never the secret.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["operation_id", "client_id", "name"],
+  "properties": {
+    "operation_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "client_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "name": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "principal_id": { "type": "string", "minLength": 1, "maxLength": 256 }
+  }
+}

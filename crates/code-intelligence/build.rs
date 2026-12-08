@@ -26,9 +26,12 @@ fn c_build() -> cc::Build {
 }
 
 fn feature_on(name: &str) -> bool {
-    std::env::var(format!("CARGO_FEATURE_{}", name.to_uppercase().replace('-', "_")))
-        .map(|v| v == "1")
-        .unwrap_or(false)
+    std::env::var(format!(
+        "CARGO_FEATURE_{}",
+        name.to_uppercase().replace('-', "_")
+    ))
+    .map(|v| v == "1")
+    .unwrap_or(false)
 }
 
 fn main() {

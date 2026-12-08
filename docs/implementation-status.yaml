@@ -1,9 +1,9 @@
 meta:
   plan_version: plan-1.0
-  spec_version: 1.6.0
+  spec_version: 1.6.3
   spec_file: docs/UKMA_v1.2.3_Full_Spec.md
   api_major: 1
-  last_updated: '2026-12-06'
+  last_updated: '2026-12-08'
 claim_level:
   catalog_defined: true
   schema_closed: true

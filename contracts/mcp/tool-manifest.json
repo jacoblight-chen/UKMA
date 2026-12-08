@@ -1523,6 +1523,36 @@
       ]
     },
     {
+      "name": "ukma_memory_chat_v1",
+      "description": "memory.chat (api v1)",
+      "operation_id": "memory.chat",
+      "operation_uri": "ukma.memory.chat.v1",
+      "input_schema": "contracts/mcp/tools/ukma_memory_chat_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/memory.chat.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/memory.chat.response.schema.json",
+      "required_scopes": [
+        "memory:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "CONTEXT_BUDGET_EXCEEDED",
+        "CAPABILITY_UNAVAILABLE",
+        "RESOURCE_LIMIT",
+        "MODEL_UNAVAILABLE",
+        "TIMEOUT"
+      ]
+    },
+    {
       "name": "ukma_traceability_propose_link_v1",
       "description": "traceability.propose_link (api v1)",
       "operation_id": "traceability.propose_link",
@@ -6390,6 +6420,139 @@
         "IDEMPOTENCY_CONFLICT",
         "NOT_FOUND",
         "INTERNAL"
+      ]
+    },
+    {
+      "name": "ukma_oauth_client_register_v1",
+      "description": "oauth.client_register (api v1)",
+      "operation_id": "oauth.client_register",
+      "operation_uri": "ukma.oauth.client_register.v1",
+      "input_schema": "contracts/mcp/tools/ukma_oauth_client_register_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/oauth.client_register.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/oauth.client_register.response.schema.json",
+      "required_scopes": [
+        "system:manage"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "RESOURCE_LIMIT"
+      ]
+    },
+    {
+      "name": "ukma_oauth_client_list_v1",
+      "description": "oauth.client_list (api v1)",
+      "operation_id": "oauth.client_list",
+      "operation_uri": "ukma.oauth.client_list.v1",
+      "input_schema": "contracts/mcp/tools/ukma_oauth_client_list_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/oauth.client_list.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/oauth.client_list.response.schema.json",
+      "required_scopes": [
+        "system:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL"
+      ]
+    },
+    {
+      "name": "ukma_oauth_authorize_v1",
+      "description": "oauth.authorize (api v1)",
+      "operation_id": "oauth.authorize",
+      "operation_uri": "ukma.oauth.authorize.v1",
+      "input_schema": "contracts/mcp/tools/ukma_oauth_authorize_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/oauth.authorize.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/oauth.authorize.response.schema.json",
+      "required_scopes": [
+        "memory:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND",
+        "INVALID_ARGUMENT"
+      ]
+    },
+    {
+      "name": "ukma_oauth_token_v1",
+      "description": "oauth.token (api v1)",
+      "operation_id": "oauth.token",
+      "operation_uri": "ukma.oauth.token.v1",
+      "input_schema": "contracts/mcp/tools/ukma_oauth_token_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/oauth.token.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/oauth.token.response.schema.json",
+      "required_scopes": [
+        "system:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND",
+        "INVALID_ARGUMENT",
+        "TIMEOUT",
+        "RESOURCE_LIMIT"
+      ]
+    },
+    {
+      "name": "ukma_oauth_verify_v1",
+      "description": "oauth.verify (api v1)",
+      "operation_id": "oauth.verify",
+      "operation_uri": "ukma.oauth.verify.v1",
+      "input_schema": "contracts/mcp/tools/ukma_oauth_verify_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/oauth.verify.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/oauth.verify.response.schema.json",
+      "required_scopes": [
+        "gateway:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND"
       ]
     }
   ]

@@ -158,6 +158,9 @@ macro_rules! wire_table {
         ("document.layers", "response", di::domain::DocumentLayersResult),
         ("memory.begin_reconsolidation", "request", mem::domain::BeginReconsolidation),
         ("memory.begin_reconsolidation", "response", mem::domain::ReconsolidationWindow),
+        // ADR-093 (Track C parity): the chat surface, one turn per call.
+        ("memory.chat", "request", mem::domain::ChatTurn),
+        ("memory.chat", "response", mem::domain::ChatTurnView),
         ("memory.close_agent_scope", "request", mem::domain::CloseAgentScope),
         ("memory.close_agent_scope", "response", mem::domain::CloseScopeResult),
         ("memory.commit_reconsolidation", "request", mem::domain::CommitReconsolidation),
@@ -440,6 +443,17 @@ macro_rules! wire_table {
         ("pro.security_orchestrated_scan", "response", ci::pro::ProReport),
         ("pro.security_codeql_warmup", "request", ci::pro::ProRevisionRequest),
         ("pro.security_codeql_warmup", "response", ci::pro::ProReport),
+        // ADR-094 (Track C parity): authorization code + PKCE (S256).
+        ("oauth.client_register", "request", mem::domain::ClientRegister),
+        ("oauth.client_register", "response", mem::domain::ClientRegisterReceipt),
+        ("oauth.client_list", "request", mem::domain::ClientList),
+        ("oauth.client_list", "response", mem::domain::ClientListResult),
+        ("oauth.authorize", "request", mem::domain::Authorize),
+        ("oauth.authorize", "response", mem::domain::AuthorizeReceipt),
+        ("oauth.token", "request", mem::domain::TokenExchange),
+        ("oauth.token", "response", mem::domain::TokenReceipt),
+        ("oauth.verify", "request", mem::domain::TokenVerify),
+        ("oauth.verify", "response", mem::domain::TokenVerifyResult),
         }
     };
 }

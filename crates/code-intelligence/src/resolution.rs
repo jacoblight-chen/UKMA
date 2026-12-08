@@ -16,6 +16,7 @@
 //! - `confidence >= 0.9` is the commitment (`resolvedBy` is the evidence label:
 //!   `import` / `qualified-name` / `exact-match` / `file-path` / `function-ref` /
 //!   typed `instance-method`).
+//!
 //! Guesses are capped at 0.5 (`fuzzy`) / 0.4 (tied) = `static_possible`; a miss
 //! parks as `unresolved` ("a wrong edge is worse than a missing one").
 //!
@@ -251,10 +252,7 @@ pub fn go_package_base_name(import_path: &str) -> String {
 /// binding **not locally shadowed**, and the target must be an exported,
 /// non-method declaration in the **exact** package directory, **unique** ->
 /// `confidence 0.9, resolvedBy 'import'` (static_exact).
-fn resolve_go_cross_package(
-    ref_: &UnresolvedRef,
-    ctx: &ResolutionContext,
-) -> Option<ResolvedRef> {
+fn resolve_go_cross_package(ref_: &UnresolvedRef, ctx: &ResolutionContext) -> Option<ResolvedRef> {
     let (qualifier, name) = ref_.reference_name.split_once('.')?;
     if qualifier.is_empty() || name.is_empty() {
         return None;
@@ -266,10 +264,7 @@ fn resolve_go_cross_package(
         .symbols
         .iter()
         .filter(|n| {
-            n.name == name
-                && n.is_exported
-                && !n.is_method
-                && n.package_dir == binding.package_dir
+            n.name == name && n.is_exported && !n.is_method && n.package_dir == binding.package_dir
         })
         .collect();
     // Uniqueness: exactly one (a wrong edge is worse than a missing one).
@@ -366,12 +361,7 @@ fn resolve_rust_qualified(
     let candidates: Vec<&SymbolNode> = ctx
         .symbols
         .iter()
-        .filter(|n| {
-            n.name == name
-                && n.is_exported
-                && !n.is_method
-                && n.package_dir == module_dir
-        })
+        .filter(|n| n.name == name && n.is_exported && !n.is_method && n.package_dir == module_dir)
         .collect();
     // Uniqueness: exactly one (a wrong edge is worse than a missing one).
     let [target] = candidates.as_slice() else {
@@ -457,15 +447,53 @@ pub fn static_exact_coverage() -> Vec<(&'static str, bool)> {
     // per-language spec classification can never disagree (P0 gap closure).
     use crate::resolution_specs::registry::{spec_for, LangClass};
     let registry: &[&str] = &[
-        "bash", "c", "clojure", "cobol", "cpp", "csharp", "css", "dart",
-        "dockerfile", "elixir", "elm", "erlang", "fortran", "go", "groovy",
-        "haskell", "hcl", "java", "julia", "kotlin", "lua", "objc", "ocaml",
-        "perl", "php", "python", "r", "ruby", "rust", "scala", "solidity",
-        "swift", "tcl", "toml", "typescript", "verilog", "yaml", "zig",
+        "bash",
+        "c",
+        "clojure",
+        "cobol",
+        "cpp",
+        "csharp",
+        "css",
+        "dart",
+        "dockerfile",
+        "elixir",
+        "elm",
+        "erlang",
+        "fortran",
+        "go",
+        "groovy",
+        "haskell",
+        "hcl",
+        "java",
+        "julia",
+        "kotlin",
+        "lua",
+        "objc",
+        "ocaml",
+        "perl",
+        "php",
+        "python",
+        "r",
+        "ruby",
+        "rust",
+        "scala",
+        "solidity",
+        "swift",
+        "tcl",
+        "toml",
+        "typescript",
+        "verilog",
+        "yaml",
+        "zig",
     ];
     registry
         .iter()
-        .map(|lang| (*lang, matches!(spec_for(lang), Some((LangClass::Static, _)))))
+        .map(|lang| {
+            (
+                *lang,
+                matches!(spec_for(lang), Some((LangClass::Static, _))),
+            )
+        })
         .collect()
 }
 
@@ -530,13 +558,7 @@ pub fn resolve_ref(ref_: &UnresolvedRef, ctx: &ResolutionContext) -> Option<Reso
 mod tests {
     use super::*;
 
-    fn sym(
-        id: &str,
-        name: &str,
-        exported: bool,
-        is_method: bool,
-        pkg_dir: &str,
-    ) -> SymbolNode {
+    fn sym(id: &str, name: &str, exported: bool, is_method: bool, pkg_dir: &str) -> SymbolNode {
         SymbolNode {
             id: id.to_string(),
             name: name.to_string(),
@@ -588,10 +610,7 @@ mod tests {
             module_path: "example.com/svc".to_string(),
             module_dir: "svc".to_string(),
         };
-        assert_eq!(
-            m.package_dir("example.com/svc").as_deref(),
-            Some("svc")
-        );
+        assert_eq!(m.package_dir("example.com/svc").as_deref(), Some("svc"));
         assert_eq!(
             m.package_dir("example.com/svc/pkg").as_deref(),
             Some("svc/pkg")
@@ -786,8 +805,8 @@ mod tests {
         assert_eq!(cross.resolved_by, ResolvedBy::Import);
         assert_eq!(cross.target_node_id, "greet");
         // Same-package bare call -> static_exact via exact-match.
-        let bare = resolve_ref(&go_ref("Local", "svc/caller"), &ctx)
-            .expect("same-package static_exact");
+        let bare =
+            resolve_ref(&go_ref("Local", "svc/caller"), &ctx).expect("same-package static_exact");
         assert_eq!(bare.status(), ResolutionStatus::StaticExact);
         assert_eq!(bare.target_node_id, "local");
     }
@@ -820,7 +839,10 @@ mod tests {
     fn rust_crate_module_dir_resolves_paths() {
         let crate_ = rust_crate();
         assert_eq!(crate_.module_dir("a::b"), Some("crate/a/b".to_string()));
-        assert_eq!(crate_.module_dir("crate::a::b"), Some("crate/a/b".to_string()));
+        assert_eq!(
+            crate_.module_dir("crate::a::b"),
+            Some("crate/a/b".to_string())
+        );
         assert_eq!(crate_.module_dir("crate::"), Some("crate".to_string()));
     }
 
@@ -848,9 +870,7 @@ mod tests {
             imports: Vec::new(),
             local_bindings: Vec::new(),
         };
-        assert!(
-            resolve_rust(&rust_ref("a::b::FuncX", "crate/caller"), &ctx, &crate_).is_none()
-        );
+        assert!(resolve_rust(&rust_ref("a::b::FuncX", "crate/caller"), &ctx, &crate_).is_none());
         // Ambiguity -> parked (a wrong edge is worse than a missing one).
         let ctx = ResolutionContext {
             symbols: vec![
@@ -860,9 +880,7 @@ mod tests {
             imports: Vec::new(),
             local_bindings: Vec::new(),
         };
-        assert!(
-            resolve_rust(&rust_ref("a::b::FuncX", "crate/caller"), &ctx, &crate_).is_none()
-        );
+        assert!(resolve_rust(&rust_ref("a::b::FuncX", "crate/caller"), &ctx, &crate_).is_none());
     }
 
     #[test]
@@ -932,22 +950,14 @@ mod tests {
         assert_eq!(b.target_node_id, "helper");
     }
 
-    fn has(
-        table: &Vec<(&'static str, bool)>,
-        lang: &str,
-        expect: bool,
-    ) -> bool {
+    fn has(table: &Vec<(&'static str, bool)>, lang: &str, expect: bool) -> bool {
         table.iter().any(|(l, s)| *l == lang && *s == expect)
     }
 
     #[test]
     fn a_r1_static_exact_coverage_table_is_honest() {
         let table = static_exact_coverage();
-        assert_eq!(
-            table.len(),
-            38,
-            "all 38 registry languages are covered"
-        );
+        assert_eq!(table.len(), 38, "all 38 registry languages are covered");
         // go + rust (the original dedicated engine matchers) reach static_exact.
         assert!(has(&table, "go", true), "go is ported");
         assert!(has(&table, "rust", true), "rust is ported");
@@ -966,11 +976,7 @@ mod tests {
         assert!(has(&table, "css", false), "css is out of scope");
         assert!(has(&table, "yaml", false), "yaml is out of scope");
         // P0 exit metric: at least 25 languages commit to static_exact.
-        let ported: Vec<&'static str> = table
-            .iter()
-            .filter(|(_, s)| *s)
-            .map(|(l, _)| *l)
-            .collect();
+        let ported: Vec<&'static str> = table.iter().filter(|(_, s)| *s).map(|(l, _)| *l).collect();
         assert!(
             ported.len() >= 25,
             "P0 target met: {} >= 25 static languages",

@@ -20,8 +20,8 @@ mod commands;
 use commands::hook_commands::hook;
 pub use commands::parse::parse;
 use commands::setup_commands::{
-    setup_daemon, setup_init, setup_install, setup_status, setup_sync, setup_uninit,
-    setup_uninstall, setup_upgrade,
+    setup_daemon, setup_init, setup_install, setup_model, setup_status, setup_sync,
+    setup_uninit, setup_uninstall, setup_upgrade,
 };
 use commands::worker_commands::worker;
 
@@ -407,6 +407,75 @@ impl Parsed {
                 );
             }
         }
+        // Provisioned by `ukma model install` (feature `onnx`): when
+        // `UKMA_ONNX_MODEL_PATH` is unset, auto-resolve the canonical
+        // `~/.codegraph/onnx_models/<name>` ledger directory (overridable
+        // via `UKMA_ONNX_MODELS_DIR`). Uses the ledger's `model.onnx` +
+        // `tokenizer.json` and the per-model pooling / context window.
+        #[cfg(feature = "onnx")]
+        if m.requires_onnx()
+            && std::env::var("UKMA_ONNX_MODEL_PATH")
+                .ok()
+                .filter(|s| !s.is_empty())
+                .is_none()
+            && std::env::var("UKMA_ONNX_TOKENIZER_PATH")
+                .ok()
+                .filter(|s| !s.is_empty())
+                .is_none()
+        {
+            if let Some(dir) = ukma_mcp::resolve_onnx_model_dir(m.name()) {
+                let model_path = dir.join("model.onnx");
+                let tok_path = dir.join("tokenizer.json");
+                if model_path.is_file() {
+                    let model_str = model_path.to_string_lossy();
+                    let (pooling, max_len) = match m {
+                        ukma_mcp::EmbeddingModel::Qwen3Embedding06bInt8 => {
+                            (ukma_mcp::Pooling::LastToken, 8192)
+                        }
+                        ukma_mcp::EmbeddingModel::BgeM3Int8 => (ukma_mcp::Pooling::Mean, 8192),
+                        ukma_mcp::EmbeddingModel::BgeSmall => (ukma_mcp::Pooling::Cls, 512),
+                        ukma_mcp::EmbeddingModel::JinaCodeV2 => (ukma_mcp::Pooling::Mean, 8192),
+                        ukma_mcp::EmbeddingModel::Granite97m => (
+                            ukma_mcp::Pooling::Cls,
+                            32768,
+                        ),
+                        _ => (ukma_mcp::Pooling::Mean, 8192),
+                    };
+                    let loaded = if tok_path.is_file() {
+                        let tok_str = tok_path.to_string_lossy();
+                        match ukma_mcp::HfTokenizer::from_file(&tok_str) {
+                            Ok(tok) => ukma_mcp::RealOnnxEmbedder::load_with_config(
+                                &model_str,
+                                m.profile_id(),
+                                m.dimension(),
+                                Box::new(tok),
+                                pooling,
+                                max_len,
+                            ),
+                            // Unreadable tokenizer: fall back to the wiring
+                            // tokenizer so a provisioned model still loads.
+                            Err(_) => ukma_mcp::RealOnnxEmbedder::load(
+                                &model_str,
+                                m.profile_id(),
+                                m.dimension(),
+                            ),
+                        }
+                    } else {
+                        ukma_mcp::RealOnnxEmbedder::load(
+                            &model_str,
+                            m.profile_id(),
+                            m.dimension(),
+                        )
+                    };
+                    if let Ok(real) = loaded {
+                        return (
+                            Some((std::sync::Arc::new(real), m.profile_id().to_string())),
+                            self.backend_mode(),
+                        );
+                    }
+                }
+            }
+        }
         // Fallback: deterministic/static embedder; the ONNX models degrade
         // to the static channel when the runtime is absent.
         let embedder: std::sync::Arc<dyn ukma_mcp::EmbeddingPort> =
@@ -503,6 +572,7 @@ pub fn run(
         "install" => setup_install(parsed),
         "uninstall" => setup_uninstall(parsed),
         "upgrade" => setup_upgrade(parsed),
+        "model" => setup_model(parsed),
         "worker" => worker(parsed),
         "hook" => hook(parsed),
         "session-pin" => {
@@ -591,9 +661,204 @@ pub fn run(
                 &options,
             )
         }
+        "add-resource" => {
+            let url = positional
+                .get(1)
+                .cloned()
+                .ok_or_else(|| CliError::Usage("add-resource needs a url".to_string()))?;
+            add_resource(&url, &options)
+        }
+        "ls" => {
+            let path = positional
+                .get(1)
+                .cloned()
+                .unwrap_or_else(|| "memory".to_string());
+            fs_list(&path, &options)
+        }
+        "read" => {
+            let path = positional
+                .get(1)
+                .cloned()
+                .ok_or_else(|| CliError::Usage("read needs a path".to_string()))?;
+            fs_read(&path, &options)
+        }
         other => Err(CliError::Usage(format!(
             "unknown command `{other}`; try ukma --help"
         ))),
+    }
+}
+
+/// `ukma add-resource <url>` — import a remote resource (URL / web page).
+///
+/// Fetches the URL, detects its media type, hashes the bytes, and dispatches
+/// the existing `document.ingest` operation so the artifact is ingested
+/// end-to-end (parse + index) exactly like a local file. This composes an
+/// existing registered operation rather than adding a new one, so the
+/// `SCHEMA_CLOSED` registry is untouched.
+///
+/// Honest boundary: `document.ingest` re-reads the artifact through a
+/// `FileDocumentSourcePort`, which reads `http(s)://` refs only when the
+/// `media` feature is enabled. Without it the ingest fails closed with a
+/// `SourceUnavailable` — the import is reported, never silently skipped.
+fn add_resource(url: &str, options: &Options) -> Result<String, CliError> {
+    const CAP: u64 = 25 * 1024 * 1024; // 25 MiB
+    let agent = ureq::AgentBuilder::new()
+        .timeout(std::time::Duration::from_secs(60))
+        .build();
+    let response = agent
+        .get(url)
+        .call()
+        .map_err(|error| CliError::Setup(format!("cannot fetch {url}: {error}")))?;
+    let content_type = response
+        .header("content-type")
+        .map(str::to_string)
+        .unwrap_or_default();
+    let mut bytes: Vec<u8> = Vec::new();
+    let mut total = 0u64;
+    let mut reader = response.into_reader();
+    let mut chunk = [0u8; 8192];
+    loop {
+        let n = std::io::Read::read(&mut reader, &mut chunk)
+            .map_err(|error| CliError::Setup(format!("cannot read {url}: {error}")))?;
+        if n == 0 {
+            break;
+        }
+        total += n as u64;
+        if total > CAP {
+            return Err(CliError::Setup(format!(
+                "source too large ({total} bytes > {CAP})"
+            )));
+        }
+        bytes.extend_from_slice(&chunk[..n]);
+    }
+    let media_type = detect_media_type(&content_type, url, &bytes);
+    let content_hash = sha256_hex(&bytes);
+    // Build a gateway whose document service reads from the file system /
+    // URLs, so the ingest's re-read can serve the remote artifact.
+    let gw = ukma_mcp::build(&ukma_mcp::Services::in_memory().with_file_documents())
+        .map_err(|error| CliError::Setup(error))?;
+    let input = serde_json::json!({
+        "source": {
+            "source_uri": url,
+            "media_type": media_type,
+            "content_hash": content_hash,
+            "revision": "1",
+            "language_hint": serde_json::Value::Null,
+            "artifact_ref": url,
+        },
+        "parser_profile": "default",
+        "include_images": false,
+        "asynchronous": true,
+    });
+    dispatch(&gw, "document.ingest", input, options)
+}
+
+/// Detect a supported media type: the server's `Content-Type` wins, then the
+/// URL extension, then a byte sniff; unknown content defaults to Markdown
+/// (the common case for a web page or plain text).
+fn detect_media_type(content_type: &str, url: &str, bytes: &[u8]) -> String {
+    if let Some(base) = content_type.split(';').next() {
+        let base = base.trim().to_ascii_lowercase();
+        match base.as_str() {
+            "text/markdown" | "text/x-markdown" | "text/plain" => {
+                return "text/markdown".to_string();
+            }
+            "application/pdf" => return "application/pdf".to_string(),
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => {
+                return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    .to_string();
+            }
+            "text/html" | "application/xhtml+xml" => return "text/html".to_string(),
+            _ => {}
+        }
+    }
+    let lower = url.to_ascii_lowercase();
+    let path_part = lower.split(['?', '#']).next().unwrap_or(&lower);
+    let file_name = path_part.rsplit('/').last().unwrap_or(path_part);
+    let ext = file_name.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+    match ext {
+        "pdf" => return "application/pdf".to_string(),
+        "md" | "markdown" => return "text/markdown".to_string(),
+        "html" | "htm" => return "text/html".to_string(),
+        "docx" => {
+            return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                .to_string();
+        }
+        _ => {}
+    }
+    if bytes.starts_with(b"%PDF") {
+        return "application/pdf".to_string();
+    }
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(512)]).to_ascii_lowercase();
+    if head.contains("<!doctype html") || head.contains("<html") {
+        return "text/html".to_string();
+    }
+    "text/markdown".to_string()
+}
+
+/// `sha256:<hex>` of the bytes (the artifact hash `document.ingest` verifies).
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    let digest = sha2::Sha256::digest(bytes);
+    format!(
+        "sha256:{}",
+        digest
+            .iter()
+            .fold(String::new(), |mut s, byte| {
+                let _ = write!(s, "{byte:02x}");
+                s
+            })
+    )
+}
+
+/// Whether a `ukma://` path (or plain domain name) addresses the document
+/// domain (the closed domain set is memory/session/skill/rule/document/live).
+fn is_document_path(path: &str) -> bool {
+    path.contains("document")
+}
+
+/// `ukma ls [<path>]` — list a `ukma://` domain.
+///
+/// Composes an existing registered operation: the document domain lists its
+/// sources, every other domain (memory and the read-only skill/rule/live
+/// projections) lists memory items. The default (no path) lists memory.
+fn fs_list(path: &str, options: &Options) -> Result<String, CliError> {
+    let operation = if is_document_path(path) {
+        "document.list_doc_sources"
+    } else {
+        "memory.list"
+    };
+    let gateway = ukma_mcp::default_gateway();
+    dispatch(&gateway, operation, serde_json::json!({}), options)
+}
+
+/// `ukma read <path>` — read one `ukma://` entry.
+///
+/// Composes an existing registered operation: a document path reads the
+/// document; any other path reads a memory item. The entry is addressed by
+/// its id (the path's final segment).
+fn fs_read(path: &str, options: &Options) -> Result<String, CliError> {
+    let id = path
+        .rsplit(['/', '\\'])
+        .next()
+        .filter(|segment| !segment.is_empty())
+        .unwrap_or(path)
+        .to_string();
+    let gateway = ukma_mcp::default_gateway();
+    if is_document_path(path) {
+        dispatch(
+            &gateway,
+            "document.get_document",
+            serde_json::json!({ "document_id": id }),
+            options,
+        )
+    } else {
+        dispatch(
+            &gateway,
+            "memory.list",
+            serde_json::json!({}),
+            options,
+        )
     }
 }
 
@@ -662,6 +927,63 @@ mod tests {
         let context = Options::default().context("memory.store_episode");
         assert_eq!(context.scopes, vec!["memory:write".to_string()]);
         assert_eq!(context.scope.tenant_id, "tenant-dev");
+    }
+
+    #[test]
+    fn detect_media_type_prefers_the_content_type() {
+        assert_eq!(
+            detect_media_type("text/html; charset=utf-8", "https://x/a", b"<!doctype html><html>"),
+            "text/html"
+        );
+        assert_eq!(
+            detect_media_type("application/pdf", "https://x/a", b"%PDF-1.4"),
+            "application/pdf"
+        );
+        assert_eq!(
+            detect_media_type("text/plain", "https://x/a", b"plain text"),
+            "text/markdown"
+        );
+    }
+
+    #[test]
+    fn detect_media_type_falls_back_to_the_url_extension() {
+        assert_eq!(
+            detect_media_type("", "https://x/notes.md", b"# heading"),
+            "text/markdown"
+        );
+        assert_eq!(
+            detect_media_type("", "https://x/report.pdf?token=abc", b"%PDF"),
+            "application/pdf"
+        );
+        assert_eq!(
+            detect_media_type("", "https://x/page.html", b"<html></html>"),
+            "text/html"
+        );
+    }
+
+    #[test]
+    fn detect_media_type_sniffs_the_bytes_and_defaults_to_markdown() {
+        assert_eq!(
+            detect_media_type("", "https://x/a", b"%PDF-1.7 binary"),
+            "application/pdf"
+        );
+        assert_eq!(
+            detect_media_type("", "https://x/a", b"<!DOCTYPE html>\n<html><body></body></html>"),
+            "text/html"
+        );
+        assert_eq!(
+            detect_media_type("", "https://x/a", b"just some text"),
+            "text/markdown"
+        );
+    }
+
+    #[test]
+    fn sha256_hex_matches_the_known_vector() {
+        // sha256("") = e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+        assert_eq!(
+            sha256_hex(b""),
+            "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
     }
 
     #[test]

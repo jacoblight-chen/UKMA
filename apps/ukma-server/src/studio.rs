@@ -26,6 +26,10 @@ const PERMISSIONS: &str = include_str!("../../../web-studio/src/permissions.js")
 const RENDER: &str = include_str!("../../../web-studio/src/render.js");
 const REVIEW: &str = include_str!("../../../web-studio/src/review.js");
 const STATE: &str = include_str!("../../../web-studio/src/state.js");
+const DOMAINS: &str = include_str!("../../../web-studio/src/domains.js");
+const ADMIN: &str = include_str!("../../../web-studio/src/admin.js");
+const WORKBENCH: &str = include_str!("../../../web-studio/src/workbench.js");
+const CONSENT: &str = include_str!("../../../web-studio/src/consent.js");
 
 /// Path prefix the studio is served under.
 pub const STUDIO_PREFIX: &str = "/studio";
@@ -49,13 +53,17 @@ pub fn asset(path: &str) -> Option<Asset> {
         "src/render.js" => ("text/javascript; charset=utf-8", RENDER),
         "src/review.js" => ("text/javascript; charset=utf-8", REVIEW),
         "src/state.js" => ("text/javascript; charset=utf-8", STATE),
+        "src/domains.js" => ("text/javascript; charset=utf-8", DOMAINS),
+        "src/admin.js" => ("text/javascript; charset=utf-8", ADMIN),
+        "src/workbench.js" => ("text/javascript; charset=utf-8", WORKBENCH),
+        "src/consent.js" => ("text/javascript; charset=utf-8", CONSENT),
         _ => return None,
     };
     Some(Asset { content_type, body })
 }
 
 /// Every asset path the studio serves, for the route table and for tests.
-pub const ASSET_PATHS: [&str; 10] = [
+pub const ASSET_PATHS: [&str; 14] = [
     "/studio",
     "/studio/index.html",
     "/studio/styles.css",
@@ -66,6 +74,10 @@ pub const ASSET_PATHS: [&str; 10] = [
     "/studio/src/permissions.js",
     "/studio/src/render.js",
     "/studio/src/state.js",
+    "/studio/src/domains.js",
+    "/studio/src/admin.js",
+    "/studio/src/workbench.js",
+    "/studio/src/consent.js",
 ];
 
 #[cfg(test)]

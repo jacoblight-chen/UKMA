@@ -9,6 +9,49 @@ import { capabilities } from './permissions.js';
 import { diffRevisions } from './diff.js';
 import { applyDecision, reviewInput, reviewModel } from './review.js';
 import {
+  applyAccounts,
+  applyUsers,
+  canUseAdmin,
+  keyIssueInput,
+  selectAdminAccount,
+  validateAccountCreate,
+  validateKeyRevoke,
+  validateUserCreate,
+  validateUserFreeze,
+} from './admin.js';
+import {
+  applyDocuments,
+  applyJobs,
+  applyNamespaceGrep,
+  applyNamespaceLs,
+  applyNamespaceTree,
+  applySkills,
+  selectDocument,
+  selectJob,
+  selectSkill,
+  validateGrepPattern,
+  validateNamespaceUri,
+} from './domains.js';
+import {
+  applyAclGroups,
+  applyAclMembers,
+  applyCompile,
+  applyLogs,
+  applyMetrics,
+  applyStorage,
+  applyWatches,
+  compileInput,
+  logPageBounds,
+  logsInput,
+  markAclGrantRevoked,
+  recordAclGrant,
+  selectAclGroup,
+  validateAclGrant,
+  watchInput,
+} from './workbench.js';
+import {
+  applyGatewayKeys,
+  applyOauthClients,
   applySave,
   applySearch,
   applySessions,
@@ -16,13 +59,28 @@ import {
   createState,
   editDraft,
   editInput,
+  forgetGatewayKeySecret,
+  forgetOauthSecret,
   isDirty,
+  markChatBusy,
+  recordChatTurn,
+  rememberGatewayKeySecret,
+  rememberOauthSecret,
   resetTree,
   resolveConflictByKeepingDraft,
   resolveConflictByReload,
   selectMemory,
   selectSession,
+  setPendingCode,
 } from './state.js';
+import {
+  pkceChallenge,
+  pkceVerifier,
+  validateChatMessage,
+  validateOauthClient,
+  validateTokenExchange,
+  validateVerifyToken,
+} from './consent.js';
 import { renderStudio } from './render.js';
 
 /**
@@ -35,13 +93,18 @@ import { renderStudio } from './render.js';
  */
 export function readConfig(win = globalThis) {
   const injected = win.UKMA_STUDIO ?? {};
-  const params = new win.URLSearchParams?.(win.location?.search ?? '') ?? new URLSearchParams();
+  // `win.URLSearchParams` is the window's own class; fall back to the
+  // global for a hand-opened page where the window object is partial.
+  const paramsCtor = win.URLSearchParams ?? URLSearchParams;
+  const params = new paramsCtor(win.location?.search ?? '');
   return {
     tenantId: injected.tenantId ?? params.get('tenant') ?? 'default',
     projectId: injected.projectId ?? params.get('project') ?? 'default',
     principalId: injected.principalId ?? params.get('principal') ?? 'anonymous',
     scopes: injected.scopes ?? (params.get('scopes') ?? '').split(',').filter(Boolean),
     baseUrl: injected.baseUrl ?? '',
+    /** The deep-linked session (Track C item 3): opened at boot. */
+    session: injected.session ?? params.get('session') ?? '',
   };
 }
 
@@ -108,6 +171,7 @@ export async function start(doc, options = {}) {
     tenantId: config.tenantId,
     projectId: config.projectId,
     principalId: config.principalId,
+    baseUrl: config.baseUrl,
   };
   const client =
     options.client ??
@@ -147,7 +211,10 @@ export async function start(doc, options = {}) {
 
   const loadHealth = async () => {
     const result = await client.call('system.metrics', {});
-    if (result.ok) health = result.data?.memory_health ?? null;
+    if (result.ok) {
+      health = result.data?.memory_health ?? null;
+      state = applyMetrics(state, result.data ?? {});
+    }
   };
 
   const loadSessions = async () => {
@@ -287,6 +354,725 @@ export async function start(doc, options = {}) {
     paint();
   };
 
+  // S12-A domain loaders. Each is offered only to a principal whose scope can
+  // back it; the gateway is the authority either way.
+  const caps = capabilities(state.scopes);
+
+  const loadDocuments = async () => {
+    if (!caps.canBrowseDocuments) return;
+    const result = await client.call('document.list_doc_sources', {
+      page: { cursor: null, limit: 50 },
+    });
+    if (!result.ok) return;
+    state = applyDocuments(state, result.data ?? {});
+  };
+
+  const openDocument = async (documentId) => {
+    const result = await client.call('document.get_document', {
+      document_id: documentId,
+      include_blocks: true,
+      page: { cursor: null, limit: 50 },
+    });
+    if (!result.ok) {
+      flash(result.error.code, result.error.message);
+      return;
+    }
+    state = selectDocument(state, result.data);
+    paint();
+  };
+
+  const loadSkills = async () => {
+    if (!caps.canBrowse) return;
+    const result = await client.call('memory.skill_list', {
+      page: { cursor: null, limit: 50 },
+    });
+    if (!result.ok) return;
+    state = applySkills(state, result.data ?? {});
+  };
+
+  const openSkill = async (name) => {
+    const result = await client.call('memory.skill_get', { name });
+    if (!result.ok) {
+      flash(result.error.code, result.error.message);
+      return;
+    }
+    state = selectSkill(state, result.data);
+    paint();
+  };
+
+  const loadJobs = async () => {
+    if (!caps.canReadSystem) return;
+    const result = await client.call('system.list_jobs', { limit: 50 });
+    if (!result.ok) return;
+    state = applyJobs(state, result.data ?? {});
+  };
+
+  const nsForm = () => root.querySelector('[data-form="namespace-ns"]');
+
+  const namespaceLs = async (form) => {
+    const uri = form?.querySelector('[name="uri"]')?.value ?? '';
+    const invalid = validateNamespaceUri(uri);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const result = await client.call('system.namespace_ls', {
+      uri,
+      limit: 50,
+    });
+    if (!result.ok) {
+      flash(result.error.code, result.error.message);
+      return;
+    }
+    state = applyNamespaceLs(state, result.data ?? {});
+    paint();
+  };
+
+  const namespaceTree = async () => {
+    const form = nsForm();
+    const uri = form?.querySelector('[name="uri"]')?.value ?? '';
+    const invalid = validateNamespaceUri(uri);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const depth = Number(form?.querySelector('[name="depth"]')?.value ?? 2);
+    const result = await client.call('system.namespace_tree', {
+      uri,
+      depth: Number.isFinite(depth) ? Math.max(1, Math.min(4, Math.trunc(depth))) : 2,
+    });
+    if (!result.ok) {
+      flash(result.error.code, result.error.message);
+      return;
+    }
+    state = applyNamespaceTree(state, result.data ?? {});
+    paint();
+  };
+
+  const namespaceGrep = async (form) => {
+    const uri = nsForm()?.querySelector('[name="uri"]')?.value ?? '';
+    const pattern = form?.querySelector('[name="pattern"]')?.value ?? '';
+    const invalid = validateNamespaceUri(uri) ?? validateGrepPattern(pattern);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const result = await client.call('system.namespace_grep', {
+      uri,
+      pattern,
+      limit: 50,
+    });
+    if (!result.ok) {
+      flash(result.error.code, result.error.message);
+      return;
+    }
+    state = applyNamespaceGrep(state, result.data ?? {});
+    paint();
+  };
+
+  const loadAccounts = async () => {
+    if (!canUseAdmin(state.scopes)) return;
+    const result = await client.call('system.account_list', {});
+    if (!result.ok) return;
+    state = applyAccounts(state, result.data ?? {});
+  };
+
+  const openAccount = async (accountId) => {
+    state = selectAdminAccount(state, accountId);
+    const result = await client.call('system.user_list', { account_id: accountId });
+    if (!result.ok) {
+      flash(result.error.code, result.error.message);
+      return;
+    }
+    state = applyUsers(state, result.data ?? {});
+    paint();
+  };
+
+  // S12-A workbench loaders: monitoring, request logs and resource watches.
+  const loadStorage = async () => {
+    if (!caps.canReadSystem) return;
+    const result = await client.call('system.storage_status', { target: 'all' });
+    if (!result.ok) return;
+    state = applyStorage(state, result.data ?? {});
+  };
+
+  const loadLogs = async (fields = {}, offset = 0) => {
+    if (!caps.canSeeLogs) return;
+    const prepared = logsInput({ ...fields, offset });
+    if (prepared.error) {
+      flash('INVALID_ARGUMENT', prepared.error);
+      return;
+    }
+    const result = await client.call('gateway.logs', prepared.input);
+    if (!result.ok) {
+      flash(result.error.code, result.error.message);
+      return;
+    }
+    state = applyLogs(state, result.data ?? {}, fields);
+  };
+
+  const loadWatches = async () => {
+    if (!caps.canBrowseDocuments) return;
+    const result = await client.call('document.watch_list', {});
+    if (!result.ok) return;
+    state = applyWatches(state, result.data ?? {});
+  };
+
+  // A console audit line: every mutation reports its outcome here, so the
+  // operator can see what the last button did.
+  const note = (op, result, okMessage) => {
+    state = {
+      ...state,
+      lastAction: {
+        op,
+        message: result.ok ? okMessage : `${result.error?.code ?? 'error'}: ${result.error?.message ?? 'failed'}`,
+      },
+    };
+  };
+
+  const requireKeyAdmin = (op) => {
+    if (!caps.canKeyAdmin) {
+      flash('FORBIDDEN', `${op} needs system:key_admin`);
+      return false;
+    }
+    return true;
+  };
+
+  const registerWatch = async (form) => {
+    if (!caps.canManageWatches) {
+      flash('FORBIDDEN', 'watching needs document:index');
+      return;
+    }
+    const data = new win.FormData(form);
+    const prepared = watchInput(
+      String(data.get('url') ?? ''),
+      String(data.get('source_ref') ?? ''),
+      Number(data.get('schedule') ?? 3600),
+    );
+    if (prepared.error) {
+      flash('INVALID_ARGUMENT', prepared.error);
+      return;
+    }
+    const result = await client.call('document.watch', prepared.input);
+    note('document.watch', result, 'watch registered');
+    if (!result.ok) {
+      paint();
+      return;
+    }
+    await loadWatches();
+    paint();
+  };
+
+  const unwatch = async (watchId) => {
+    if (!caps.canManageWatches) {
+      flash('FORBIDDEN', 'unwatching needs document:index');
+      return;
+    }
+    const result = await client.call('document.unwatch', { watch_id: watchId });
+    note('document.unwatch', result, `watch ${watchId} removed`);
+    if (result.ok) await loadWatches();
+    paint();
+  };
+
+  const compile = async (form) => {
+    const data = new win.FormData(form);
+    const prepared = compileInput(
+      String(data.get('kind') ?? 'wiki'),
+      String(data.get('since') ?? ''),
+    );
+    if (prepared.error) {
+      flash('INVALID_ARGUMENT', prepared.error);
+      return;
+    }
+    const result = await client.call('memory.compile_context', prepared.input);
+    if (!result.ok) {
+      flash(result.error.code, result.error.message);
+      return;
+    }
+    state = applyCompile(state, result.data ?? {});
+    paint();
+  };
+
+  const loadAclGroups = async (accountId) => {
+    const result = await client.call('system.group_list', { account_id: accountId });
+    if (!result.ok) {
+      flash(result.error.code, result.error.message);
+      return;
+    }
+    state = { ...applyAclGroups(state, result.data ?? {}), acl: { ...state.acl, selectedGroupId: null } };
+  };
+
+  const aclListGroups = async (form) => {
+    if (!requireKeyAdmin('listing groups')) return;
+    const data = new win.FormData(form);
+    const accountId = String(data.get('account_id') ?? '').trim();
+    if (!accountId) {
+      flash('INVALID_ARGUMENT', 'an account id is required');
+      return;
+    }
+    await loadAclGroups(accountId);
+    paint();
+  };
+
+  const aclCreateGroup = async (form) => {
+    if (!requireKeyAdmin('creating a group')) return;
+    const data = new win.FormData(form);
+    const accountId = String(data.get('account_id') ?? '').trim();
+    const groupId = String(data.get('group_id') ?? '').trim();
+    const name = String(data.get('name') ?? '').trim();
+    if (!accountId || !groupId || !name) {
+      flash('INVALID_ARGUMENT', 'account, group and name are required');
+      return;
+    }
+    const result = await client.call('system.group_create', {
+      account_id: accountId,
+      group_id: groupId,
+      name,
+    }, { idempotencyKey: `studio-acl-group-${groupId}` });
+    note('system.group_create', result, `group ${groupId} created`);
+    if (result.ok) await loadAclGroups(accountId);
+    paint();
+  };
+
+  const aclSelectGroup = async (groupId) => {
+    state = selectAclGroup(state, groupId);
+    const result = await client.call('system.group_members', {
+      group_id: groupId,
+      action: 'list',
+    });
+    if (!result.ok) {
+      flash(result.error.code, result.error.message);
+      return;
+    }
+    state = applyAclMembers(state, result.data ?? {});
+    paint();
+  };
+
+  const aclMemberAction = async (form, action) => {
+    if (!requireKeyAdmin('changing group membership')) return;
+    if (!state.acl.selectedGroupId) {
+      flash('INVALID_ARGUMENT', 'select a group first');
+      return;
+    }
+    const data = new win.FormData(form);
+    const userId = String(data.get('user_id') ?? '').trim();
+    if (!userId) {
+      flash('INVALID_ARGUMENT', 'a user id is required');
+      return;
+    }
+    const result = await client.call('system.group_members', {
+      group_id: state.acl.selectedGroupId,
+      action,
+      user_id: userId,
+    });
+    note(`system.group_members (${action})`, result, `membership ${action}ed`);
+    if (result.ok) {
+      state = applyAclMembers(state, result.data ?? {});
+    }
+    paint();
+  };
+
+  const aclRemoveMember = async (userId) => {
+    if (!requireKeyAdmin('changing group membership')) return;
+    if (!state.acl.selectedGroupId) {
+      flash('INVALID_ARGUMENT', 'select a group first');
+      return;
+    }
+    const result = await client.call('system.group_members', {
+      group_id: state.acl.selectedGroupId,
+      action: 'remove',
+      user_id: userId,
+    });
+    note('system.group_members (remove)', result, `member ${userId} removed`);
+    if (result.ok) {
+      state = applyAclMembers(state, result.data ?? {});
+    }
+    paint();
+  };
+
+  const aclDeleteGroup = async (groupId) => {
+    if (!requireKeyAdmin('deleting a group')) return;
+    const result = await client.call('system.group_delete', { group_id: groupId });
+    note('system.group_delete', result, `group ${groupId} deleted`);
+    if (result.ok) {
+      state = { ...state, acl: { ...state.acl, selectedGroupId: null, members: null } };
+      const form = root.querySelector('[data-form="acl-select"]');
+      if (form) await aclListGroups(form);
+    }
+    paint();
+  };
+
+  const aclGrant = async (form) => {
+    if (!requireKeyAdmin('granting an ACL')) return;
+    const data = new win.FormData(form);
+    const actions = [...data.getAll('actions')].map(String);
+    const prepared = {
+      accountId: String(data.get('account_id') ?? '').trim(),
+      grantId: String(data.get('grant_id') ?? '').trim(),
+      prefix: String(data.get('prefix') ?? '').trim(),
+      actions,
+      group: String(data.get('group') ?? '').trim() || undefined,
+    };
+    const invalid = validateAclGrant(prepared);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const input = {
+      account_id: prepared.accountId,
+      grant_id: prepared.grantId,
+      prefix: prepared.prefix,
+      actions,
+    };
+    if (prepared.group) input.group = prepared.group;
+    const result = await client.call('system.acl_grant', input, {
+      idempotencyKey: `studio-acl-grant-${prepared.grantId}`,
+    });
+    note('system.acl_grant', result, `grant ${prepared.grantId} issued`);
+    if (result.ok) state = recordAclGrant(state, result.data ?? {});
+    paint();
+  };
+
+  const aclRevoke = async (grantId) => {
+    if (!requireKeyAdmin('revoking a grant')) return;
+    const result = await client.call('system.acl_revoke', { grant_id: grantId });
+    note('system.acl_revoke', result, `grant ${grantId} revoked`);
+    if (result.ok) state = markAclGrantRevoked(state, grantId);
+    paint();
+  };
+
+  const createAccount = async (form) => {
+    if (!requireKeyAdmin('creating an account')) return;
+    const data = new win.FormData(form);
+    const fields = {
+      accountId: String(data.get('account_id') ?? '').trim(),
+      tenantId: String(data.get('tenant_id') ?? '').trim(),
+      name: String(data.get('name') ?? '').trim(),
+    };
+    const invalid = validateAccountCreate(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const result = await client.call('system.account_create', {
+      account_id: fields.accountId,
+      tenant_id: fields.tenantId,
+      name: fields.name,
+    }, { idempotencyKey: `studio-account-${fields.accountId}` });
+    note('system.account_create', result, `account ${fields.accountId} created`);
+    if (result.ok) await loadAccounts();
+    paint();
+  };
+
+  const createUser = async (form) => {
+    if (!requireKeyAdmin('creating a user')) return;
+    if (!state.admin?.selectedAccountId) {
+      flash('INVALID_ARGUMENT', 'select an account first');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      accountId: state.admin.selectedAccountId,
+      userId: String(data.get('user_id') ?? '').trim(),
+      name: String(data.get('name') ?? '').trim(),
+      role: String(data.get('role') ?? '').trim(),
+    };
+    const invalid = validateUserCreate(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const result = await client.call('system.user_create', {
+      account_id: fields.accountId,
+      user_id: fields.userId,
+      name: fields.name,
+      role: fields.role,
+    }, { idempotencyKey: `studio-user-${fields.userId}` });
+    note('system.user_create', result, `user ${fields.userId} created`);
+    if (result.ok) await openAccount(fields.accountId);
+    paint();
+  };
+
+  const freezeUser = async (accountId, userId, action) => {
+    if (!requireKeyAdmin(`freezing a user`)) return;
+    const invalid = validateUserFreeze({ accountId, userId, action });
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const result = await client.call('system.user_freeze', {
+      account_id: accountId,
+      user_id: userId,
+      action,
+    });
+    note('system.user_freeze', result, `user ${userId} ${action}d`);
+    paint();
+  };
+
+  const issueKey = async (form) => {
+    if (!requireKeyAdmin('issuing a key')) return;
+    const data = new win.FormData(form);
+    const prepared = keyIssueInput({
+      userId: String(data.get('user_id') ?? '').trim(),
+      keyId: String(data.get('key_id') ?? '').trim(),
+      scopes: String(data.get('scopes') ?? ''),
+    });
+    if (prepared.error) {
+      flash('INVALID_ARGUMENT', prepared.error);
+      return;
+    }
+    const result = await client.call('system.key_issue', prepared.input, {
+      idempotencyKey: `studio-key-${prepared.input.key_id}`,
+    });
+    note('system.key_issue', result, `key ${prepared.input.key_id} issued`);
+    // The clear text is returned exactly once: show it, never persist it.
+    if (result.ok) {
+      state = {
+        ...state,
+        issuedKey: { key_id: result.data?.key_id ?? '', api_key: result.data?.api_key ?? '' },
+      };
+    }
+    paint();
+  };
+
+  const revokeKey = async (form) => {
+    if (!requireKeyAdmin('revoking a key')) return;
+    const data = new win.FormData(form);
+    const keyId = String(data.get('key_id') ?? '').trim();
+    const invalid = validateKeyRevoke(keyId);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const result = await client.call('system.key_revoke', { key_id: keyId });
+    note('system.key_revoke', result, `key ${keyId} revoked`);
+    paint();
+  };
+
+  const forgetKey = () => {
+    state = { ...state, issuedKey: null };
+    paint();
+  };
+
+  // ---- Track C: the connection console (gateway keys + OAuth clients) ----
+
+  const loadGatewayKeys = async () => {
+    if (!caps.canSeeLogs) return;
+    const result = await client.call('gateway.key_list', {});
+    if (!result.ok) return;
+    state = applyGatewayKeys(state, result.data ?? {});
+  };
+
+  const issueGatewayKey = async (form) => {
+    if (!caps.canGatewayWrite) {
+      flash('FORBIDDEN', 'issuing a gateway key needs gateway:write');
+      return;
+    }
+    const data = new win.FormData(form);
+    const label = String(data.get('label') ?? '').trim();
+    const result = await client.call('gateway.key_issue', {
+      label: label || undefined,
+      capture_enabled: false,
+    });
+    note('gateway.key_issue', result, 'gateway key issued');
+    if (result.ok) {
+      state = rememberGatewayKeySecret(state, {
+        key_id: result.data?.key_id ?? '',
+        secret: result.data?.secret ?? '',
+      });
+      await loadGatewayKeys();
+    }
+    paint();
+  };
+
+  const revokeGatewayKey = async (keyId) => {
+    if (!caps.canGatewayWrite) {
+      flash('FORBIDDEN', 'revoking a gateway key needs gateway:write');
+      return;
+    }
+    const result = await client.call('gateway.key_revoke', { key_id: keyId });
+    note('gateway.key_revoke', result, `gateway key ${keyId} revoked`);
+    if (result.ok) await loadGatewayKeys();
+    paint();
+  };
+
+  const forgetGatewayKey = () => {
+    state = forgetGatewayKeySecret(state);
+    paint();
+  };
+
+  const loadOauthClients = async () => {
+    if (!caps.canReadSystem) return;
+    const result = await client.call('oauth.client_list', {});
+    if (!result.ok) return;
+    state = applyOauthClients(state, result.data ?? {});
+  };
+
+  const registerOauthClient = async (form) => {
+    if (!caps.canExport) {
+      flash('FORBIDDEN', 'registering a client needs system:manage');
+      return;
+    }
+    const data = new win.FormData(form);
+    const name = String(data.get('name') ?? '').trim();
+    const redirectUri = String(data.get('redirect_uri') ?? '').trim();
+    const invalid = validateOauthClient(name, redirectUri);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const result = await client.call('oauth.client_register', { name, redirect_uri: redirectUri });
+    note('oauth.client_register', result, `client ${name} registered`);
+    if (result.ok) {
+      state = rememberOauthSecret(state, {
+        kind: 'client',
+        id: result.data?.client_id ?? '',
+        secret: result.data?.client_secret ?? '',
+      });
+      await loadOauthClients();
+    }
+    paint();
+  };
+
+  // The consent page: the console is the resource owner, so it generates the
+  // PKCE pair and keeps the verifier for the exchange (ADR-094).
+  const oauthConsent = async (form) => {
+    if (!caps.canBrowse) {
+      flash('FORBIDDEN', 'consent needs memory:read');
+      return;
+    }
+    const data = new win.FormData(form);
+    const clientId = String(data.get('client_id') ?? '').trim();
+    const redirectUri = String(data.get('redirect_uri') ?? '').trim();
+    if (!clientId) {
+      flash('INVALID_ARGUMENT', 'the client id is required');
+      return;
+    }
+    const verifier = pkceVerifier();
+    const result = await client.call('oauth.authorize', {
+      client_id: clientId,
+      code_challenge: pkceChallenge(verifier),
+      code_challenge_method: 'S256',
+      redirect_uri: redirectUri,
+    });
+    note('oauth.authorize', result, `code issued for ${clientId}`);
+    if (result.ok) {
+      state = setPendingCode(state, {
+        clientId,
+        challenge: pkceChallenge(verifier),
+        verifier,
+        code: result.data?.code ?? '',
+      });
+    }
+    paint();
+  };
+
+  const oauthToken = async (form) => {
+    if (!caps.canReadSystem) {
+      flash('FORBIDDEN', 'the exchange needs system:read');
+      return;
+    }
+    const data = new win.FormData(form);
+    const clientId = String(data.get('client_id') ?? '').trim();
+    const code = String(data.get('code') ?? '').trim();
+    const verifier =
+      String(data.get('verifier') ?? '').trim() ||
+      String(state.oauth?.pendingCode?.verifier ?? '');
+    const redirectUri = String(data.get('redirect_uri') ?? '').trim();
+    const invalid = validateTokenExchange(clientId, code, verifier, redirectUri);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const result = await client.call('oauth.token', {
+      client_id: clientId,
+      code,
+      code_verifier: verifier,
+      redirect_uri: redirectUri,
+    });
+    note('oauth.token', result, 'token issued');
+    if (result.ok) {
+      state = rememberOauthSecret(state, {
+        kind: 'token',
+        id: result.data?.principal_id ?? '',
+        secret: result.data?.access_token ?? '',
+      });
+      state = setPendingCode(state, null);
+    }
+    paint();
+  };
+
+  const oauthVerify = async (form) => {
+    if (!caps.canSeeLogs) {
+      flash('FORBIDDEN', 'verifying needs gateway:read');
+      return;
+    }
+    const data = new win.FormData(form);
+    const token = String(data.get('token') ?? '').trim();
+    const invalid = validateVerifyToken(token);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const result = await client.call('oauth.verify', { token });
+    if (result.ok) {
+      note(
+        'oauth.verify',
+        result,
+        `token of ${result.data?.principal_id ?? '?'} (${(result.data?.scopes ?? []).join(', ')})`,
+      );
+    } else {
+      // A token check is a read; an unknown or expired token is the answer,
+      // not a fault. Show it as a result, not as an error.
+      state = { ...state, phase: 'idle' };
+      note('oauth.verify', result, `${result.error?.code ?? 'error'}: ${result.error?.message ?? 'unknown token'}`);
+    }
+    paint();
+  };
+
+  const forgetOauthSecret = () => {
+    state = forgetOauthSecret(state);
+    paint();
+  };
+
+  // ---- Track C: the chat console (ADR-093) ----
+
+  const chatTurn = async (form) => {
+    if (!caps.canBrowse) {
+      flash('FORBIDDEN', 'chat needs memory:read');
+      return;
+    }
+    const data = new win.FormData(form);
+    const message = String(data.get('message') ?? '');
+    const sessionId = String(data.get('session_id') ?? '') || state.selectedSessionId || null;
+    const invalid = validateChatMessage(message);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    state = markChatBusy(state);
+    paint();
+    const result = await client.call('memory.chat', {
+      session_id: sessionId,
+      message,
+    });
+    note('memory.chat', result, result.ok ? 'turn complete' : 'turn failed');
+    state = recordChatTurn(state, result.ok ? result.data : null, result.ok ? null : result.error);
+    if (result.ok && sessionId) await openSession(sessionId);
+    paint();
+  };
+
+  // ---- Track C: the session deep link (item 3) ----
+
+  const shareSession = (sessionId) => {
+    const url = new URL(win.location?.href ?? 'http://localhost/studio/');
+    url.searchParams.set('session', sessionId);
+    const target = url.toString();
+    win.navigator?.clipboard?.writeText?.(target)?.catch?.(() => {});
+    note('session link', { ok: true }, target);
+    paint();
+  };
+
   const onInput = (event) => {
     const target = event.target;
     if (!target || !target.name) return;
@@ -374,6 +1160,50 @@ export async function start(doc, options = {}) {
       await loadTreePage(target.dataset.cursor);
     } else if (action === 'reset-tree') {
       await resetAndLoadTree();
+    } else if (action === 'select-document') {
+      await openDocument(target.dataset.id);
+    } else if (action === 'select-skill') {
+      await openSkill(target.dataset.name);
+    } else if (action === 'select-job') {
+      const job = (state.jobs ?? []).find((entry) => entry.job_id === target.dataset.id);
+      state = selectJob(state, job ?? null);
+      paint();
+    } else if (action === 'ns-tree') {
+      await namespaceTree();
+    } else if (action === 'select-account') {
+      await openAccount(target.dataset.id);
+    } else if (action === 'logs-next' || action === 'logs-prev') {
+      const bounds = logPageBounds(state.logs);
+      const offset = action === 'logs-next' ? bounds.next : bounds.prev;
+      if (offset === null || offset === undefined) return;
+      await loadLogs(state.logs.lastQuery ?? {}, offset);
+      paint();
+    } else if (action === 'unwatch') {
+      await unwatch(target.dataset.id);
+    } else if (action === 'forget-key') {
+      forgetKey();
+    } else if (action === 'revoke-gateway-key') {
+      await revokeGatewayKey(target.dataset.id);
+    } else if (action === 'forget-gateway-key') {
+      forgetGatewayKey();
+    } else if (action === 'forget-oauth-secret') {
+      forgetOauthSecret();
+    } else if (action === 'share-session') {
+      shareSession(target.dataset.id);
+    } else if (action === 'select-group') {
+      await aclSelectGroup(target.dataset.id);
+    } else if (action === 'delete-group') {
+      await aclDeleteGroup(target.dataset.id);
+    } else if (action === 'remove-member') {
+      await aclRemoveMember(target.dataset.id);
+    } else if (action === 'revoke-grant') {
+      await aclRevoke(target.dataset.id);
+    } else if (action === 'freeze-user' || action === 'unfreeze-user') {
+      await freezeUser(
+        target.dataset.account,
+        target.dataset.user,
+        action === 'freeze-user' ? 'freeze' : 'unfreeze',
+      );
     }
   };
 
@@ -383,6 +1213,112 @@ export async function start(doc, options = {}) {
     if (form.dataset.form === 'tree-write') {
       event.preventDefault();
       await writeFromTree(form);
+      return;
+    }
+    if (form.dataset.form === 'namespace-ns') {
+      event.preventDefault();
+      await namespaceLs(form);
+      return;
+    }
+    if (form.dataset.form === 'namespace-grep') {
+      event.preventDefault();
+      await namespaceGrep(form);
+      return;
+    }
+    if (form.dataset.form === 'logs') {
+      event.preventDefault();
+      const data = new win.FormData(form);
+      await loadLogs(
+        {
+          keyId: String(data.get('key_id') ?? ''),
+          outcome: String(data.get('outcome') ?? ''),
+          from: String(data.get('from') ?? ''),
+          to: String(data.get('to') ?? ''),
+        },
+        0,
+      );
+      paint();
+      return;
+    }
+    if (form.dataset.form === 'watch') {
+      event.preventDefault();
+      await registerWatch(form);
+      return;
+    }
+    if (form.dataset.form === 'compile') {
+      event.preventDefault();
+      await compile(form);
+      return;
+    }
+    if (form.dataset.form === 'acl-select') {
+      event.preventDefault();
+      await aclListGroups(form);
+      return;
+    }
+    if (form.dataset.form === 'acl-group') {
+      event.preventDefault();
+      await aclCreateGroup(form);
+      return;
+    }
+    if (form.dataset.form === 'acl-member') {
+      event.preventDefault();
+      const data = new win.FormData(form);
+      await aclMemberAction(form, String(data.get('action') ?? 'add'));
+      return;
+    }
+    if (form.dataset.form === 'acl-grant') {
+      event.preventDefault();
+      await aclGrant(form);
+      return;
+    }
+    if (form.dataset.form === 'account-create') {
+      event.preventDefault();
+      await createAccount(form);
+      return;
+    }
+    if (form.dataset.form === 'user-create') {
+      event.preventDefault();
+      await createUser(form);
+      return;
+    }
+    if (form.dataset.form === 'key-issue') {
+      event.preventDefault();
+      await issueKey(form);
+      return;
+    }
+    if (form.dataset.form === 'key-revoke') {
+      event.preventDefault();
+      await revokeKey(form);
+      return;
+    }
+    if (form.dataset.form === 'gateway-key-issue') {
+      event.preventDefault();
+      await issueGatewayKey(form);
+      return;
+    }
+    if (form.dataset.form === 'oauth-client-register') {
+      event.preventDefault();
+      await registerOauthClient(form);
+      return;
+    }
+    if (form.dataset.form === 'oauth-consent') {
+      event.preventDefault();
+      await oauthConsent(form);
+      return;
+    }
+    if (form.dataset.form === 'oauth-token') {
+      event.preventDefault();
+      await oauthToken(form);
+      return;
+    }
+    if (form.dataset.form === 'oauth-verify') {
+      event.preventDefault();
+      await oauthVerify(form);
+      return;
+    }
+    if (form.dataset.form === 'chat-turn') {
+      event.preventDefault();
+      await chatTurn(form);
       return;
     }
     if (form.dataset.form !== 'search') return;
@@ -406,7 +1342,20 @@ export async function start(doc, options = {}) {
 
   await loadHealth();
   await loadSessions();
+  // Track C: the connection console, guarded by its own scopes.
+  await loadGatewayKeys();
+  await loadOauthClients();
+  // Track C item 3: a deep-linked session opens at boot.
+  if (config.session && caps.canBrowse) await openSession(config.session);
   await resetAndLoadTree();
+  // S12-A: the domain consoles, each guarded by its own scope.
+  await loadDocuments();
+  await loadSkills();
+  await loadJobs();
+  await loadAccounts();
+  await loadStorage();
+  await loadWatches();
+  await loadLogs();
   paint();
 
   return {

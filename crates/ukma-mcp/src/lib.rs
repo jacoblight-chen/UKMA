@@ -22,6 +22,7 @@ pub mod handlers;
 pub mod index;
 pub mod instant;
 pub mod lsp;
+pub mod oauth;
 pub mod manifest;
 pub mod namespace;
 pub mod parse_cache;
@@ -47,11 +48,13 @@ pub use embedding_engine::{
 };
 #[cfg(feature = "onnx")]
 pub use embedding_engine::{
-    resolve_static_model_dir, HfTokenizer, Model2VecEmbedder, Pooling, RealOnnxEmbedder,
+    resolve_onnx_model_dir, resolve_onnx_models_root, resolve_static_model_dir, HfTokenizer,
+    Model2VecEmbedder, Pooling, RealOnnxEmbedder,
 };
 pub use error::{DomainFailure, GatewayError};
 pub use gateway::{Gateway, GatewayOutcome, Handler};
 pub use handlers::{build, default_gateway, JobIndex, JobRecord, Services};
+pub use oauth::OAuthBroker;
 pub use index::{
     glob_match, index_directory, index_multi, is_skipped_dir, is_skipped_file, resolve_cwd_alias,
     revision_of, tree_signature, CwdIndex, IndexOptions, IndexedSources,

@@ -1,0 +1,19 @@
+{
+  "api_version": "1",
+  "operation": "ukma.memory.chat.v1",
+  "context": {
+    "request_id": "req-1",
+    "trace_id": "trace-1",
+    "scope": {
+      "tenant_id": "tenant-a",
+      "project_id": "project-1",
+      "session_id": "session-1"
+    },
+    "principal_id": "principal-a",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "message": "what do you remember about the on-call rotation?"
+  }
+}

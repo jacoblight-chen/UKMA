@@ -26,7 +26,7 @@
 //   9  prompt front-load behaviour (steer on verified symbol, dedup, gates)
 //   10 front-load listener registration (on/off)
 //   11 registry cross-check (every op id the plugin uses exists in the
-//      125-op operation registry; skipped when the monorepo is not present)
+//      237-op operation registry; skipped when the monorepo is not present)
 //
 // Run:
 //   node test/run-plugin-test.mjs
@@ -308,9 +308,11 @@ ok('Config default bin is empty (PATH)', configDefault.bin === '')
 {
   const ctx = makeCtx()
   apply(ctx, { bin: ukmaBin, surface: 'full' })
-  ok('full registers 30 tools (13 core + 17 structural)', ctx.registered.length === 30, `got ${ctx.registered.length}`)
+  ok('full registers 41 tools (13 core + 17 structural + 11 traceability)', ctx.registered.length === 41, `got ${ctx.registered.length}`)
   const hasPassthrough = ctx.registered.some((t) => t.name === 'ukma_callers') && ctx.registered.some((t) => t.name === 'ukma_index_files')
   ok('full surface includes the structural pass-throughs', hasPassthrough)
+  const hasTrace = ctx.registered.some((t) => t.name === 'ukma_trace_propose_link') && ctx.registered.some((t) => t.name === 'ukma_trace_coverage')
+  ok('full surface includes the traceability pass-throughs', hasTrace)
 }
 
 // guideSearch=false registers tools without the guidance.
@@ -635,7 +637,7 @@ section('6. Config validation + explicit overrides')
   apply(ctx, cfg)
   ok(
     'applied override: full surface + no guidance + frontload listener',
-    ctx.registered.length === 30 && ctx.sections.length === 0 && !!ctx.listeners['agent/inbox/inserted']
+    ctx.registered.length === 41 && ctx.sections.length === 0 && !!ctx.listeners['agent/inbox/inserted']
   )
 }
 
@@ -894,7 +896,12 @@ section('11. registry cross-check')
     'code.find_references', 'code.get_module_summary', 'code.find_circular_deps', 'code.find_hot_paths',
     'code.find_dead_imports', 'code.find_entry_points', 'code.find_related_tests', 'code.analyze_complexity',
     'code.find_by_signature', 'code.search_by_error', 'code.get_edit_context', 'code.get_curated_context',
-    'code.index_files'
+    'code.index_files',
+    // traceability pass-throughs (must mirror the tracePassthrough() calls in lib/index.js)
+    'traceability.propose_link', 'traceability.validate_link', 'traceability.accept_link',
+    'traceability.revoke_link', 'traceability.get_link', 'traceability.list_links',
+    'traceability.query_coverage', 'traceability.analyze_change_impact', 'traceability.find_design_gaps',
+    'traceability.compare_revisions', 'traceability.explain_with_evidence'
   ]
   if (existsSync(registryPath)) {
     const yaml = readFileSync(registryPath, 'utf8')

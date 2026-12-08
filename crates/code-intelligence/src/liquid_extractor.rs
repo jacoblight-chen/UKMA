@@ -18,13 +18,14 @@
 //! of scope for cross-module call resolution).
 
 use crate::{
-    CodeDiagnostic, CodeEdge, CodeEdgeKind, CodeError, CodeLocation, CodeResult,
-    DiagnosticSeverity, EdgeResolution, ParsedSource, Resolution, Symbol, SymbolKind,
+    CodeEdge, CodeEdgeKind, CodeError, CodeLocation, CodeResult, EdgeResolution, ParsedSource,
+    Resolution, Symbol, SymbolKind,
 };
 
 /// Extract the Liquid template surface from `source`.
+#[allow(clippy::useless_conversion)]
 pub fn extract(path: &str, source: &str) -> CodeResult<ParsedSource> {
-    if path.trim().is_empty() {
+    if path.is_empty() {
         return Err(CodeError::InvalidArgument {
             field: "path".into(),
             reason: "must be non-empty".into(),
@@ -61,11 +62,38 @@ pub fn extract(path: &str, source: &str) -> CodeResult<ParsedSource> {
     // call edge ONLY when the filter name is in this set (a wrong edge is
     // worse than a missing one).
     const FILTERS: &[&str] = &[
-        "abs", "append", "capitalize", "ceil", "compact", "date", "default",
-        "divided_by", "downcase", "first", "floor", "join", "last", "lstrip",
-        "minus", "modulo", "newline_to_br", "plus", "remove", "replace",
-        "reverse", "round", "rstrip", "size", "slice", "sort", "split",
-        "strip", "strip_newlines", "times", "uniq", "upcase",
+        "abs",
+        "append",
+        "capitalize",
+        "ceil",
+        "compact",
+        "date",
+        "default",
+        "divided_by",
+        "downcase",
+        "first",
+        "floor",
+        "join",
+        "last",
+        "lstrip",
+        "minus",
+        "modulo",
+        "newline_to_br",
+        "plus",
+        "remove",
+        "replace",
+        "reverse",
+        "round",
+        "rstrip",
+        "size",
+        "slice",
+        "sort",
+        "split",
+        "strip",
+        "strip_newlines",
+        "times",
+        "uniq",
+        "upcase",
     ];
 
     let mut symbol_seq = 0usize;
@@ -112,7 +140,7 @@ pub fn extract(path: &str, source: &str) -> CodeResult<ParsedSource> {
                 });
             }
             // Filter usage -> call edge (only for known built-ins).
-            if let Some(filter) = parts.get(1).map(|s| s.trim().split_whitespace().next().unwrap_or("")) {
+            if let Some(filter) = parts.get(1).and_then(|s| s.split_whitespace().next()) {
                 if FILTERS.contains(&filter) {
                     edges.push(CodeEdge {
                         source: id,
@@ -282,10 +310,7 @@ mod tests {
     fn liquid_empty_template_is_valid() {
         let parsed = extract("src/empty.liquid", "<p>hello</p>\n").expect("ok");
         assert!(
-            parsed
-                .symbols
-                .iter()
-                .any(|s| s.kind == SymbolKind::Module),
+            parsed.symbols.iter().any(|s| s.kind == SymbolKind::Module),
             "the file module is always present"
         );
         assert!(parsed.edges.is_empty());
