@@ -405,7 +405,7 @@
       "license": "Apache-2.0",
       "name": "code-intelligence",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -445,7 +445,7 @@
       "license": "Apache-2.0",
       "name": "context-engine",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -685,7 +685,7 @@
       "license": "Apache-2.0",
       "name": "document-intelligence",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -733,7 +733,7 @@
       "license": "Apache-2.0",
       "name": "embedding-engine",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -933,7 +933,7 @@
       "license": "Apache-2.0",
       "name": "graph-engine",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -1149,7 +1149,7 @@
       "license": "Apache-2.0",
       "name": "indexing-engine",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -1173,7 +1173,7 @@
       "license": "Apache-2.0",
       "name": "intelligence-core",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -1413,7 +1413,7 @@
       "license": "Apache-2.0",
       "name": "memory-domain",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -1421,7 +1421,7 @@
       "license": "Apache-2.0",
       "name": "memory-extraction",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -1957,7 +1957,7 @@
       "license": "Apache-2.0",
       "name": "retrieval-engine",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -2245,7 +2245,7 @@
       "license": "Apache-2.0",
       "name": "storage-ports",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -2253,7 +2253,7 @@
       "license": "Apache-2.0",
       "name": "storage-router",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -2453,7 +2453,7 @@
       "license": "Apache-2.0",
       "name": "traceability-engine",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -2829,7 +2829,7 @@
       "license": "Apache-2.0",
       "name": "ukma-adapter-embedded",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -2837,7 +2837,7 @@
       "license": "Apache-2.0",
       "name": "ukma-adapter-filesystem",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -2845,7 +2845,7 @@
       "license": "Apache-2.0",
       "name": "ukma-adapter-neo4j",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -2853,7 +2853,7 @@
       "license": "Apache-2.0",
       "name": "ukma-adapter-postgres",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -2861,7 +2861,7 @@
       "license": "Apache-2.0",
       "name": "ukma-adapter-qdrant",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -2869,7 +2869,7 @@
       "license": "Apache-2.0",
       "name": "ukma-adapter-sqlite",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -2877,7 +2877,7 @@
       "license": "Apache-2.0",
       "name": "ukma-bench",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -2885,7 +2885,7 @@
       "license": "Apache-2.0",
       "name": "ukma-cli",
       "reason": "permissive",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -2893,7 +2893,7 @@
       "license": "Apache-2.0",
       "name": "ukma-code-runtime",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -2901,7 +2901,7 @@
       "license": "Apache-2.0",
       "name": "ukma-composition",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -2909,7 +2909,7 @@
       "license": "Apache-2.0",
       "name": "ukma-contract-check",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -2917,7 +2917,7 @@
       "license": "Apache-2.0",
       "name": "ukma-contracts",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -2925,7 +2925,7 @@
       "license": "Apache-2.0",
       "name": "ukma-crypto",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -2933,7 +2933,7 @@
       "license": "Apache-2.0",
       "name": "ukma-hooks",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -2941,7 +2941,7 @@
       "license": "Apache-2.0",
       "name": "ukma-integration",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -2949,7 +2949,7 @@
       "license": "Apache-2.0",
       "name": "ukma-mcp",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -2957,7 +2957,7 @@
       "license": "Apache-2.0",
       "name": "ukma-memory-eval",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -2965,7 +2965,7 @@
       "license": "Apache-2.0",
       "name": "ukma-napi",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -2973,7 +2973,7 @@
       "license": "Apache-2.0",
       "name": "ukma-pack",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -2981,7 +2981,7 @@
       "license": "Apache-2.0",
       "name": "ukma-privacy",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -2989,7 +2989,7 @@
       "license": "Apache-2.0",
       "name": "ukma-release-evidence",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -2997,7 +2997,7 @@
       "license": "Apache-2.0",
       "name": "ukma-security",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -3005,7 +3005,7 @@
       "license": "Apache-2.0",
       "name": "ukma-server",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -3013,7 +3013,7 @@
       "license": "Apache-2.0",
       "name": "ukma-types",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -3021,7 +3021,7 @@
       "license": "Apache-2.0",
       "name": "ukma-wire-schema",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
@@ -3029,7 +3029,7 @@
       "license": "Apache-2.0",
       "name": "ukma-worker",
       "reason": "permissive",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "workspace_member": true
     },
     {
