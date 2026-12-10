@@ -721,10 +721,10 @@ cargo run -p ukma-cli -- tools          # 列出 243 個操作
 
 ```shell
 cargo run -p ukma-code-runtime --example quickstart   # JsonFileAdapter 最小閉環
-cargo run -p code-intelligence --example parsed       # 解析範例（另有 cst / nodes）
+cargo run -p code-intelligence --example parsed -- rust <file.rs>   # 解析範例（另有 cst / nodes）
 cargo run -p ukma-bench -- --episodes 2000 --queries 500 --out bench.json
 cargo run -p ukma-wire-schema -- --check             # wire.schema.json 與 Rust 類型對齊
-cargo run -p ukma-release-evidence -- --check        # SBOM/inventory 派生文件對齊
+cargo run -p ukma-release-evidence -- check          # SBOM/inventory 派生文件對齊（drift 時先跑 `cargo run -p ukma-release-evidence` 重新生成）
 ```
 
 `ukma-bench` 是可重現的效能 harness（FM-010）：走公開 API 存 episodes、做查詢，報告明寫量測了什麼、**沒有**量測什麼（RSS/VRAM、第二個後端、embedding 模型）。
