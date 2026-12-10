@@ -5,7 +5,7 @@
 //! (§26.3), multilingual gates (§25), maintenance jobs (§27.3), entropy
 //! summarisation (§23.3), deletion (§34) and the 25 memory operations.
 //!
-//! Normative source: `docs/UKMA_v1.2.3_Full_Spec.md`.
+//! Normative source: `docs/UKMA_v0.2.0_Full_Spec.md`.
 //!
 //! Constraints that apply to this crate from day one:
 //! - MUST NOT depend on any database SDK or vendor backend crate (ADR-021).

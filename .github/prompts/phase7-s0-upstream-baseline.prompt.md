@@ -1,6 +1,6 @@
 # UKMA Phase 7 — S0 Upstream Baseline
 
-Read `docs/UKMA_v1.2.3_Full_Spec.md`, `docs/PHASE7_CODEGRAPH_MIGRATION_PLAN.md` and `.github/copilot-instructions.md` before taking action.
+Read `docs/UKMA_v0.2.0_Full_Spec.md`, `docs/PHASE7_CODEGRAPH_MIGRATION_PLAN.md` and `.github/copilot-instructions.md` before taking action.
 
 First run actual Phase 6R Rust Cargo checks. If they do not pass, repair and document the failure before any migration merge.
 

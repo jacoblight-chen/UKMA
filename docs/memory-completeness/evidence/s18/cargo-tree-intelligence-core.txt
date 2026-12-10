@@ -1,3 +1,0 @@
-﻿intelligence-core v0.1.0 (F:\memory\UKMA\crates\intelligence-core)
-├── serde v1.0.229
-└── serde_json v1.0.154

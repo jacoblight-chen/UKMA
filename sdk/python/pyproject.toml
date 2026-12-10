@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ukma-sdk"
-version = "1.6.0"
+version = "0.2.0"
 description = "UKMA Python SDK: stdlib-only, codegen from the operation registry (ADR-113). Not a managed / SaaS client."
 readme = "README.md"
 requires-python = ">=3.8"

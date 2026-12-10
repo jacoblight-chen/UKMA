@@ -14,8 +14,8 @@ use crate::rest;
 /// Registered domain operations (code 35 + document 26 + memory 52 (S11: skill
 /// find / validate / audit, ADR-110; S12: rule search, ADR-111; C5 tripstream
 /// `skill_get`, ADR-091) + traceability 13 + pro 29 + live 10 + namespace 10
-/// (S10: FS completion, ADR-109) + peers 4 + gateway 18).
-pub const DOMAIN_OPERATION_COUNT: usize = 197;
+/// (S10: FS completion, ADR-109) + peers 4 + gateway 18 + oauth 5 (ADR-094)).
+pub const DOMAIN_OPERATION_COUNT: usize = 203;
 /// Registered system operations (`capabilities`, `get_operation`, `get_job`,
 /// `cancel_job`, `metrics`, `storage_status`, `list_jobs`, `run_job`, the four
 /// `namespace_*` readers, the eight identity operations, the four group

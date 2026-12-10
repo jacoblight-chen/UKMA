@@ -1,6 +1,6 @@
 //! intelligence-core — Shared core orchestration across Graph/Retrieval/Indexing/Embedding/Context ports.
 //!
-//! Normative source: `docs/UKMA_v1.2.3_Full_Spec.md` §3, §7.
+//! Normative source: `docs/UKMA_v0.2.0_Full_Spec.md` §3, §7.
 //!
 //! Constraints that apply to this crate from day one:
 //! - MUST NOT depend on any database SDK or vendor backend crate (ADR-021).

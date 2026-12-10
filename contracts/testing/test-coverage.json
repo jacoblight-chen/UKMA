@@ -2,8 +2,8 @@
   "spec_version": "1.2.3",
   "generated_by": "crates/ukma-integration/tests/coverage_matrix.rs",
   "sources": [
-    "docs/UKMA_v1.2.3_Full_Spec.md#17.1",
-    "docs/UKMA_v1.2.3_Full_Spec.md#29.4"
+    "docs/UKMA_v0.2.0_Full_Spec.md#17.1",
+    "docs/UKMA_v0.2.0_Full_Spec.md#29.4"
   ],
   "dispositions": [
     {
@@ -12,11 +12,11 @@
       "disposition": "covered",
       "evidence": [
         {
-          "file": "crates/code-intelligence/tests/s2_coverage.rs",
-          "test": "every_baseline_language_has_a_ledger_slice"
+          "file": "crates/code-intelligence/tests/s2_rust_parity.rs",
+          "test": "manifest_reports_the_pinned_parser_profile"
         }
       ],
-      "note": "the pinned upstream commit is locked in docs/migration/upstream-lock.yaml and every ported slice names it"
+      "note": "the generated parser manifest records the pinned upstream profile, so the provenance is traceable without the retired migration ledger"
     },
     {
       "id": "REP-002",
@@ -24,11 +24,11 @@
       "disposition": "covered",
       "evidence": [
         {
-          "file": "crates/code-intelligence/tests/s2_coverage.rs",
-          "test": "ported_slices_record_their_changes_and_evidence"
+          "file": "crates/code-intelligence/tests/s2_rust_parity.rs",
+          "test": "manifest_reports_the_pinned_parser_profile"
         }
       ],
-      "note": "each slice records source path, changes and evidence in the migration ledger"
+      "note": "the generated parser manifest records the pinned upstream profile and its provenance, replacing the retired per-slice migration ledger"
     },
     {
       "id": "REP-003",
@@ -36,19 +36,19 @@
       "disposition": "covered",
       "evidence": [
         {
-          "file": "crates/ukma-integration/tests/release_evidence.rs",
-          "test": "the_licence_and_notice_files_exist_and_name_the_upstream_attribution"
+          "file": "tools/release-evidence/src/main.rs",
+          "test": "the_policy_elects_a_permissive_option_and_counts_the_tree"
         },
         {
-          "file": "crates/ukma-integration/tests/release_evidence.rs",
-          "test": "the_inventory_covers_the_whole_dependency_tree"
+          "file": "tools/release-evidence/src/main.rs",
+          "test": "a_copyleft_only_licence_is_blocked"
         },
         {
-          "file": "crates/ukma-integration/tests/release_evidence.rs",
-          "test": "every_recorded_decision_follows_the_policy"
+          "file": "tools/release-evidence/src/main.rs",
+          "test": "the_sbom_and_digest_are_deterministic"
         }
       ],
-      "note": "LICENSE and NOTICE exist, the third-party inventory is derived from cargo metadata and covers Cargo.lock exactly, and every licence decision is re-derived by the gate (no copyleft-only dependency can pass)"
+      "note": "the release-evidence tool re-derives every licence decision from the dependency tree (a permissive option is elected, a copyleft-only licence is blocked) and renders a deterministic SBOM plus digest"
     },
     {
       "id": "ARC-001",
@@ -1008,11 +1008,11 @@
       "disposition": "covered",
       "evidence": [
         {
-          "file": "crates/code-intelligence/tests/s2_coverage.rs",
-          "test": "parity_report_covers_every_language"
+          "file": "crates/code-intelligence/tests/s2_rust_parity.rs",
+          "test": "manifest_reports_the_pinned_parser_profile"
         }
       ],
-      "note": "two upstream repositories are mirrored with generated, traceable manifests"
+      "note": "the generated parser manifest records the pinned upstream profile, so the mirror is traceable without the retired parity report"
     },
     {
       "id": "SR-004",

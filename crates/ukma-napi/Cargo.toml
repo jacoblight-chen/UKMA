@@ -1,6 +1,6 @@
 [package]
 name = "ukma-napi"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "N-API FFI bridge for calling UKMA from Node.js/TypeScript (in-process, no server required)"
 license = "Apache-2.0"

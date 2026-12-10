@@ -726,10 +726,18 @@ fn prop_10_every_artefact_is_projected_from_one_registry() {
             spec.operation_uri
         );
     }
-    // And the gateway serves exactly those operations.
+    // And the gateway serves every operation it can: `memory.chat` (ADR-093) is
+    // feature-gated, so without the `chat` feature the gateway legitimately
+    // serves one fewer operation than the registry declares.
+    let expected = if cfg!(feature = "chat") {
+        OPERATIONS.len()
+    } else {
+        OPERATIONS.len() - 1
+    };
     assert_eq!(
         env.gateway.registered().len(),
-        OPERATIONS.len(),
-        "registered handler count differs from the registry"
+        expected,
+        "registered handler count differs from the registry (chat feature: {})",
+        cfg!(feature = "chat")
     );
 }

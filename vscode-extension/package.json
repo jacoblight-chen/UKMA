@@ -2,7 +2,7 @@
   "name": "ukma",
   "displayName": "UKMA Code Intelligence",
   "description": "Exposes UKMA code-intelligence and memory surfaces to Copilot in VS Code: an MCP stdio server, a memory tree, a context preview and an extraction review panel.",
-  "version": "1.3.0",
+  "version": "0.2.0",
   "publisher": "ukma",
   "license": "Apache-2.0",
   "engines": {

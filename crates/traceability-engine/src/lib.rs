@@ -2,7 +2,7 @@
 //! machine and three-dimensional validity (§35.2, §40.3), coverage/impact/gap/
 //! evidence analysis, and the 13 operations (TAPI-01..13).
 //!
-//! Normative source: `docs/UKMA_v1.2.3_Full_Spec.md`.
+//! Normative source: `docs/UKMA_v0.2.0_Full_Spec.md`.
 //!
 //! Constraints that apply to this crate from day one:
 //! - MUST NOT depend on any database SDK or vendor backend crate (ADR-021).

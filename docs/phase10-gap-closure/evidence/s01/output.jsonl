@@ -1,7 +1,0 @@
-{"gate":"G-101","slice":"S10-S01","step":"routes_golden","command":"cargo test -p code-intelligence --test routes_golden","exit":0,"result":"pass","tests_passed":24,"tests_failed":0,"note":"17 framework golden fixtures + computed-destination negative + navigation + CAPI-34 five-class"}
-{"gate":"G-101","slice":"S10-S01","step":"routes_e2e","command":"cargo test -p ukma-integration --test routes_e2e","exit":0,"result":"pass","tests_passed":4,"tests_failed":0,"note":"end-to-end on the real gateway (UnifiedParser): express literal+computed+navigation, prefix filter, FORBIDDEN without code:read, NOT_FOUND unanalyzed revision"}
-{"gate":"G-101","slice":"S10-S01","step":"regression_fmt","command":"cargo fmt --all -- --check","result":"pass"}
-{"gate":"G-101","slice":"S10-S01","step":"regression_clippy","command":"cargo clippy --workspace --all-targets -- -D warnings","result":"pass","warnings":0}
-{"gate":"G-101","slice":"S10-S01","step":"regression_test","command":"cargo test --workspace --all-targets --no-fail-fast","result":"pass","targets_failed":0}
-{"gate":"G-101","slice":"S10-S01","step":"regression_contract_check","command":"cargo run -p ukma-contract-check","result":"pass","checks_passed":13238,"checks_failed":0,"summary":"All contract-closure checks passed"}
-{"gate":"G-101","slice":"S10-S01","step":"registry_snapshot","registered_operations":177,"scopes":29,"errors":47,"events":51,"note":"additive-only: code.list_routes already registered in S00; no closed-set delta in S01"}

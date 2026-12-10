@@ -3615,6 +3615,6 @@
     "note": "a disjunction (OR, AND, or the legacy slash form) is allowed when at least one option is allowed; the elected option is recorded in reason"
   },
   "refresh": "run `cargo run -p ukma-release-evidence`; crates/ukma-integration/tests/release_evidence.rs fails until this file matches Cargo.lock exactly",
-  "spec_ref": "docs/UKMA_v1.2.3_Full_Spec.md 17.1 REP-003",
+  "spec_ref": "docs/UKMA_v0.2.0_Full_Spec.md 17.1 REP-003",
   "spec_version": "1.2.3"
 }

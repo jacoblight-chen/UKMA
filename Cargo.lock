@@ -437,7 +437,7 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
 name = "code-intelligence"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "arborium-cobol",
  "bca-tree-sitter-tcl",
@@ -524,7 +524,7 @@ checksum = "7c74b8349d32d297c9134b8c88677813a227df8f779daa29bfc29c183fe3dca6"
 
 [[package]]
 name = "context-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "sha2 0.10.9",
@@ -801,7 +801,7 @@ dependencies = [
 
 [[package]]
 name = "document-intelligence"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "indexing-engine",
@@ -866,7 +866,7 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
 name = "embedding-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ort",
  "regex",
@@ -1090,7 +1090,7 @@ dependencies = [
 
 [[package]]
 name = "graph-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1388,7 +1388,7 @@ dependencies = [
 
 [[package]]
 name = "indexing-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
 ]
@@ -1415,7 +1415,7 @@ dependencies = [
 
 [[package]]
 name = "intelligence-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1722,7 +1722,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "memory-domain"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "context-engine",
  "embedding-engine",
@@ -1741,7 +1741,7 @@ dependencies = [
 
 [[package]]
 name = "memory-extraction"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "intelligence-core",
  "memory-domain",
@@ -2394,7 +2394,7 @@ dependencies = [
 
 [[package]]
 name = "retrieval-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "storage-ports",
  "ukma-contracts",
@@ -2738,7 +2738,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "storage-ports"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "graph-engine",
  "serde",
@@ -2749,7 +2749,7 @@ dependencies = [
 
 [[package]]
 name = "storage-router"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "graph-engine",
  "serde_json",
@@ -3021,7 +3021,7 @@ checksum = "8df9b6e13f2d32c91b9bd719c00d1958837bc7dec474d94952798cc8e69eeec3"
 
 [[package]]
 name = "traceability-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "schemars",
  "serde",
@@ -3484,7 +3484,7 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
 name = "ukma-adapter-embedded"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3495,7 +3495,7 @@ dependencies = [
 
 [[package]]
 name = "ukma-adapter-filesystem"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3506,7 +3506,7 @@ dependencies = [
 
 [[package]]
 name = "ukma-adapter-neo4j"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "graph-engine",
  "serde",
@@ -3517,7 +3517,7 @@ dependencies = [
 
 [[package]]
 name = "ukma-adapter-postgres"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "code-intelligence",
  "postgres",
@@ -3530,7 +3530,7 @@ dependencies = [
 
 [[package]]
 name = "ukma-adapter-qdrant"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde_json",
  "sha2 0.10.9",
@@ -3541,7 +3541,7 @@ dependencies = [
 
 [[package]]
 name = "ukma-adapter-sqlite"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "code-intelligence",
  "rusqlite",
@@ -3554,7 +3554,7 @@ dependencies = [
 
 [[package]]
 name = "ukma-bench"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde_json",
  "storage-ports",
@@ -3565,7 +3565,7 @@ dependencies = [
 
 [[package]]
 name = "ukma-cli"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "code-intelligence",
  "memory-domain",
@@ -3586,7 +3586,7 @@ dependencies = [
 
 [[package]]
 name = "ukma-code-runtime"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3595,7 +3595,7 @@ dependencies = [
 
 [[package]]
 name = "ukma-composition"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "graph-engine",
  "intelligence-core",
@@ -3613,7 +3613,7 @@ dependencies = [
 
 [[package]]
 name = "ukma-contract-check"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "jsonschema",
  "serde",
@@ -3624,7 +3624,7 @@ dependencies = [
 
 [[package]]
 name = "ukma-contracts"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3632,7 +3632,7 @@ dependencies = [
 
 [[package]]
 name = "ukma-crypto"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chacha20poly1305",
  "rand_core 0.6.4",
@@ -3643,7 +3643,7 @@ dependencies = [
 
 [[package]]
 name = "ukma-hooks"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "memory-domain",
  "memory-extraction",
@@ -3654,7 +3654,7 @@ dependencies = [
 
 [[package]]
 name = "ukma-integration"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "code-intelligence",
  "document-intelligence",
@@ -3688,7 +3688,7 @@ dependencies = [
 
 [[package]]
 name = "ukma-mcp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "code-intelligence",
  "document-intelligence",
@@ -3711,7 +3711,7 @@ dependencies = [
 
 [[package]]
 name = "ukma-memory-eval"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "intelligence-core",
  "memory-domain",
@@ -3724,7 +3724,7 @@ dependencies = [
 
 [[package]]
 name = "ukma-napi"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "code-intelligence",
  "graph-engine",
@@ -3738,7 +3738,7 @@ dependencies = [
 
 [[package]]
 name = "ukma-pack"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "memory-domain",
  "serde",
@@ -3751,7 +3751,7 @@ dependencies = [
 
 [[package]]
 name = "ukma-privacy"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "regex",
  "serde",
@@ -3761,7 +3761,7 @@ dependencies = [
 
 [[package]]
 name = "ukma-release-evidence"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ed25519-dalek",
  "rand_core 0.6.4",
@@ -3772,7 +3772,7 @@ dependencies = [
 
 [[package]]
 name = "ukma-security"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3781,7 +3781,7 @@ dependencies = [
 
 [[package]]
 name = "ukma-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "code-intelligence",
  "document-intelligence",
@@ -3800,11 +3800,11 @@ dependencies = [
 
 [[package]]
 name = "ukma-types"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "ukma-wire-schema"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "code-intelligence",
  "document-intelligence",
@@ -3818,7 +3818,7 @@ dependencies = [
 
 [[package]]
 name = "ukma-worker"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "memory-domain",
  "serde",

@@ -196,7 +196,7 @@ fn inventory(metadata: &Metadata) -> Value {
         "spec_version": SPEC_VERSION,
         "audit": "P10-WP5 third-party licence inventory (REP-003)",
         "command": "cargo metadata --locked --all-features --format-version 1",
-        "spec_ref": "docs/UKMA_v1.2.3_Full_Spec.md 17.1 REP-003",
+        "spec_ref": "docs/UKMA_v0.2.0_Full_Spec.md 17.1 REP-003",
         "policy": {
             "allowed": ALLOWED,
             "blocked_families": BLOCKED,

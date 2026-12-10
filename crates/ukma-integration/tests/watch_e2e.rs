@@ -160,6 +160,7 @@ fn build_with(
         llm: serde_json::json!({"status": "unwired"}),
         packs: Arc::new(ukma_pack::PackStore::in_memory()),
         directory: ukma_mcp::default_directory(),
+        oauth: Arc::new(std::sync::Mutex::new(ukma_mcp::oauth::OAuthBroker::new())),
     };
     let gateway = build(&services).expect("the gateway builds");
     gateway.with_scope_resolver(Arc::new(StaticScopes::new().grant(PRINCIPAL, scopes)))

@@ -1,8 +1,0 @@
-﻿cargo :     Checking ukma-server v0.1.0 (F:\memory\UKMA\apps\ukma-server)
-位於 線路:2 字元:366
-+ ... -tests.txt; cargo clippy -p ukma-server --all-targets --features tls  ...
-+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : NotSpecified: (    Checking uk...ps\ukma-server):String) [], RemoteException
-    + FullyQualifiedErrorId : NativeCommandError
- 
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 14.48s

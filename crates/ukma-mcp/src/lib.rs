@@ -1,7 +1,7 @@
 //! UKMA gateway: registry-driven MCP tool + REST dispatch for the 120 domain
 //! operations and the 5 system operations.
 //!
-//! Normative source: `docs/UKMA_v1.2.3_Full_Spec.md` §31.
+//! Normative source: `docs/UKMA_v0.2.0_Full_Spec.md` §31.
 //!
 //! Properties this crate enforces:
 //! - the operation registry is the only source of tools, routes and error sets;

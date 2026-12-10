@@ -585,7 +585,7 @@ def main() -> None:
         "spec_version": str(REG["spec_version"]),
         "api_major": int(REG["api_major"]),
         "generated_from": "contracts/api/operation-registry.yaml",
-        "source": "docs/UKMA_v1.2.3_Full_Spec.md §36.4 (MCP operation mapping)",
+        "source": "docs/UKMA_v0.2.0_Full_Spec.md §36.4 (MCP operation mapping)",
         "rule": "Tool names are registry-derived; a tool absent from the registry MUST be rejected.",
         "tools": [],
     }

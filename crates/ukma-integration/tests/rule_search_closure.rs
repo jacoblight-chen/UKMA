@@ -106,6 +106,7 @@ fn gateway_on(scopes: &[&str], memory: Arc<MemoryService>) -> ukma_mcp::Gateway 
         llm: serde_json::json!({"status": "unwired"}),
         packs: Arc::new(ukma_pack::PackStore::in_memory()),
         directory: ukma_mcp::default_directory(),
+        oauth: Arc::new(std::sync::Mutex::new(ukma_mcp::oauth::OAuthBroker::new())),
     };
     let gateway = build(&services).expect("the gateway builds");
     gateway.with_scope_resolver(Arc::new(StaticScopes::new().grant(PRINCIPAL, scopes)))

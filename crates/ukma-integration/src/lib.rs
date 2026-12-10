@@ -89,6 +89,7 @@ fn services_with(code: CodeIntelligenceService, document: DocumentService) -> Se
         llm: serde_json::json!({"status": "unwired"}),
         packs: Arc::new(ukma_pack::PackStore::in_memory()),
         directory: ukma_mcp::default_directory(),
+        oauth: Arc::new(std::sync::Mutex::new(ukma_mcp::oauth::OAuthBroker::new())),
     }
 }
 
@@ -140,6 +141,7 @@ pub fn env_with_code_service(code: Arc<CodeIntelligenceService>) -> Env {
         llm: serde_json::json!({"status": "unwired"}),
         packs: Arc::new(ukma_pack::PackStore::in_memory()),
         directory: ukma_mcp::default_directory(),
+        oauth: Arc::new(std::sync::Mutex::new(ukma_mcp::oauth::OAuthBroker::new())),
     };
     env_of(services)
 }
@@ -185,6 +187,7 @@ pub fn env_with_clock_and_sources(
         llm: serde_json::json!({"status": "unwired"}),
         packs: Arc::new(ukma_pack::PackStore::in_memory()),
         directory: ukma_mcp::default_directory(),
+        oauth: Arc::new(std::sync::Mutex::new(ukma_mcp::oauth::OAuthBroker::new())),
     };
     (env_of(services), hashes)
 }

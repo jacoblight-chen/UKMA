@@ -82,6 +82,7 @@ fn gateway(scopes: &[&str]) -> (Arc<Mutex<Directory>>, ukma_mcp::Gateway) {
         llm: serde_json::json!({"status": "unwired"}),
         packs: Arc::new(ukma_pack::PackStore::in_memory()),
         directory: Arc::clone(&directory),
+        oauth: Arc::new(std::sync::Mutex::new(ukma_mcp::oauth::OAuthBroker::new())),
     };
     let gateway = build(&services)
         .expect("the gateway builds")

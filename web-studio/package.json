@@ -1,6 +1,6 @@
 {
   "name": "ukma-web-studio",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Browser surfaces over the UKMA gateway: browse, edit with etag, diff revisions, review extraction (Phase 9 M9-S12).",

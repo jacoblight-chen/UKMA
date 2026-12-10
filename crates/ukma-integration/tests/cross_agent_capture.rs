@@ -97,7 +97,7 @@ fn the_hook_matrix_covers_every_known_runtime() {
             .iter()
             .filter(|probe| probe.capture_mode == CaptureMode::McpFallback)
             .count(),
-        20,
+        21,
         "every other installable runtime is an mcp fallback"
     );
     assert_eq!(
@@ -105,8 +105,8 @@ fn the_hook_matrix_covers_every_known_runtime() {
             .iter()
             .filter(|probe| probe.capture_mode == CaptureMode::Manual)
             .count(),
-        1,
-        "exactly one runtime is manual"
+        0,
+        "no runtime is manual anymore"
     );
     let native = matrix
         .iter()
@@ -114,11 +114,12 @@ fn the_hook_matrix_covers_every_known_runtime() {
         .expect("a native row");
     assert_eq!(native.id, "claude-code");
     assert!(native.hooks_supported);
-    let manual = matrix
+    // JetBrains moved from Manual to an MCP fallback, so it is now installable.
+    let jetbrains = matrix
         .iter()
-        .find(|probe| probe.capture_mode == CaptureMode::Manual)
-        .expect("a manual row");
-    assert_eq!(manual.id, "jetbrains");
+        .find(|probe| probe.id == "jetbrains")
+        .expect("a jetbrains row");
+    assert_eq!(jetbrains.capture_mode, CaptureMode::McpFallback);
     // The four e2e fallback runtimes are installable fallback rows.
     for id in ["copilot-cli", "codex", "gemini-cli", "opencode"] {
         let probe = matrix
@@ -131,13 +132,13 @@ fn the_hook_matrix_covers_every_known_runtime() {
             "{id} is an mcp fallback"
         );
     }
-    // 21 installable targets, 1 manual.
+    // All 22 targets are installable; none are manual.
     assert_eq!(
         agents::AGENTS
             .iter()
             .filter(|agent| agent.is_supported())
             .count(),
-        21
+        22
     );
 }
 

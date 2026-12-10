@@ -4,7 +4,7 @@
 //! evidence are tracked in `docs/implementation-status.yaml`; the plan is
 //! `docs/UKMA_v1.2.3_IMPLEMENTATION_PLAN.md`.
 //!
-//! Normative source: `docs/UKMA_v1.2.3_Full_Spec.md` §5, §31.3.
+//! Normative source: `docs/UKMA_v0.2.0_Full_Spec.md` §5, §31.3.
 //!
 //! Constraints that apply to this crate from day one:
 //! - MUST NOT depend on any database SDK or vendor backend crate (ADR-021).

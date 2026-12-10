@@ -1,7 +1,0 @@
-﻿test a_scan_reports_offsets_without_values ... ok
-test an_unknown_category_is_rejected_as_a_config_error ... ok
-test a_masked_write_catalogues_the_value_it_redacted ... ok
-test activating_masking_is_reported_by_the_state_read ... ok
-test masking_off_still_records_an_explicit_catalog_entry ... ok
-test the_catalog_returns_the_value_only_when_asked ... ok
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s

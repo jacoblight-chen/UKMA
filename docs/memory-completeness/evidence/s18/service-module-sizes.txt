@@ -1,8 +1,0 @@
-﻿governance.rs: 560
-knowledge.rs: 1028
-lifecycle.rs: 830
-maintenance.rs: 188
-mod.rs: 1390
-search_ops.rs: 1139
-sessions.rs: 260
-skills.rs: 309

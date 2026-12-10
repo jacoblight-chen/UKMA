@@ -5,7 +5,7 @@
 //! uses. It never re-declares an operation, a scope or an error code, and it never
 //! talks to a database directly (ADR-021).
 //!
-//! Normative source: `docs/UKMA_v1.2.3_Full_Spec.md` §13, §39.2.
+//! Normative source: `docs/UKMA_v0.2.0_Full_Spec.md` §13, §39.2.
 
 mod session_pin;
 pub mod setup;

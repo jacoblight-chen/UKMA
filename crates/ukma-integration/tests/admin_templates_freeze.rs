@@ -84,6 +84,7 @@ fn gateway(grants: &[(&str, &[&str])]) -> (Arc<Mutex<Directory>>, ukma_mcp::Gate
         llm: serde_json::json!({"status": "unwired"}),
         packs: Arc::new(ukma_pack::PackStore::in_memory()),
         directory: Arc::clone(&directory),
+        oauth: Arc::new(std::sync::Mutex::new(ukma_mcp::oauth::OAuthBroker::new())),
     };
     let mut resolver = StaticScopes::new();
     for (principal, scopes) in grants {
