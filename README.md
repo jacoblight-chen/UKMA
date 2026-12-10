@@ -399,7 +399,7 @@ stateDiagram-v2
 
 #### E2E-A：代碼變更 → 影響分析 → 測試候選
 
-`mermaid
+```mermaid
 sequenceDiagram
     participant Dev as 開發者 / Agent
     participant GW as Gateway
@@ -425,7 +425,7 @@ sequenceDiagram
     CI-->>GW: ImpactReport（impacted + paths + test_candidates + uncertainty）
     GW->>TR: 受影響 TraceLink 回傳 stale（絕不虛構最新）
     GW-->>Dev: ImpactReport + stale trace links
-`
+```
 
 **關鍵保證**：
 - 解析不完整 → completeness=partial＋diagnostics，**絕非空結果**。
@@ -435,7 +435,7 @@ sequenceDiagram
 
 #### E2E-B：文件 Ingest → 需求抽取 → 一致性驗證
 
-`mermaid
+```mermaid
 sequenceDiagram
     participant Dev as 開發者 / Agent
     participant GW as Gateway
@@ -462,7 +462,7 @@ sequenceDiagram
     RE-->>DIE: hits + provenance
     DIE-->>GW: ConsistencyReport（findings + completeness）
     GW-->>Dev: ConsistencyReport（保留版本＋規範力＋完整衝突證據）
-`
+```
 
 **關鍵保證**：
 - PDF 影像區 = unparsed block＋diagnostic；缺 media 能力 = CAPABILITY_UNAVAILABLE，**絕非空文件**。
@@ -471,7 +471,7 @@ sequenceDiagram
 
 #### E2E-C：Agent 記憶生命週期 → Consolidation → 跨語言檢索
 
-`mermaid
+```mermaid
 sequenceDiagram
     participant P as Parent Agent
     participant C as Child Agent (depth 1)
@@ -504,7 +504,7 @@ sequenceDiagram
     GW->>MEM: scope 授權（memory:delegate of parent）
     MEM-->>GW: FoldedResult + EvidenceRefs + status
     GW-->>P: sanitized FoldedResult only（無子代理私有 WM/EM）
-`
+```
 
 **關鍵保證**：
 - 父代理**只接收** FoldedResult＋EvidenceRefs，**絕不取得**子代理私有 WM/EM/未摺疊工具呼叫。
@@ -514,7 +514,7 @@ sequenceDiagram
 
 #### E2E-D：TraceLink 生命週期 → Coverage → Revalidation
 
-`mermaid
+```mermaid
 sequenceDiagram
     participant Dev as 開發者 / Agent
     participant GW as Gateway
@@ -545,7 +545,7 @@ sequenceDiagram
     DIE-->>TR: 新 revision 狀態
     TR-->>GW: JobView(Completed) + revalidated links
     GW-->>Dev: 重驗結果（期間查詢回傳 stale，絕不虛構最新）
-`
+```
 
 **關鍵保證**：
 - 三維 validity 獨立：historical_validity（revoke 不改寫歷史）／current_applicability（endpoint heads 判定）／index_freshness（索引新鮮度）。
