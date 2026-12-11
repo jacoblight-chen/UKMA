@@ -3,7 +3,7 @@ package com.ukma.plugin
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
-import com.intellij.openapi.util.Disposable
+import com.intellij.openapi.Disposable
 import com.ukma.plugin.client.UkmaClient
 import java.io.BufferedReader
 import java.io.InputStreamReader

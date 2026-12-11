@@ -25,14 +25,14 @@ import javax.swing.border.EmptyBorder
  * The plugin is a *client*: it carries no analysis / indexing / model logic;
  * this window only lists tools, invokes them, and renders the response.
  */
-class UkmaToolWindowFactory : com.intellij.ui.toolWindow.ToolWindowFactory {
+class UkmaToolWindowFactory : com.intellij.openapi.wm.ToolWindowFactory {
     override fun createToolWindowContent(
         project: Project,
-        toolWindow: com.intellij.ui.toolWindow.ToolWindow,
+        toolWindow: com.intellij.openapi.wm.ToolWindow,
     ) {
         val client = project.service<UkmaPluginService>().client
         val status = JBLabel("UKMA: connecting…")
-        val toolCombo = JComboBox<Array<String>>()
+        val toolCombo = JComboBox<String>()
         val runButton = JButton("Run")
         val argsArea = JBTextArea(5, 40).apply { text = "{}" }
         val resultArea = JBTextArea(12, 40).apply { isEditable = false }
@@ -79,7 +79,8 @@ class UkmaToolWindowFactory : com.intellij.ui.toolWindow.ToolWindowFactory {
                 status.text =
                     if (reachable) "UKMA gateway reachable — ${domains.values.sumOf { it.size }} tools"
                     else "UKMA gateway unreachable at ${client.baseUrl}"
-                toolCombo.items = labels.toTypedArray()
+                toolCombo.removeAll()
+                labels.forEach { toolCombo.addItem(it) }
             }
         }.start()
 
@@ -99,8 +100,7 @@ class UkmaToolWindowFactory : com.intellij.ui.toolWindow.ToolWindowFactory {
                     onSuccess = { it },
                     onFailure = { "invalid arguments: ${it.message}" },
                 )
-                val rendered =
-                    runCatching { JSONObject(outcome) }.getOrNull()?.let(client::pretty) ?: outcome
+                val rendered = client.pretty(outcome)
                 SwingUtilities.invokeLater { resultArea.text = rendered }
             }.start()
         }

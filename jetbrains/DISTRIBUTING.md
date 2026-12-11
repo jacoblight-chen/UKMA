@@ -36,17 +36,28 @@ The script reports the pinned IntelliJ Platform version (`build.gradle.kts`:
 `version.set("2024.1")`, `type.set("IC")`), builds the zip, and runs `smoke.sh`
 (plugin load / REST-client loopback / tool-window check).
 
+**Build record (local, 2026-12-11).** The build was executed on this machine
+with the provisioned toolchain (JDK 17.0.21.1, Gradle 8.10.2, `ideaIC-2024.1`)
+and succeeded: `gradle buildPlugin` produced
+`build/distributions/ukma-jetbrains-0.2.0.zip` (1.64 MB) and `smoke.sh` reported
+**OK** (descriptor + all plugin classes present in the packaged jar). The
+`smoke.sh` REST-client loopback is optional (skipped when `UKMA_SERVER_URL` is
+unset — this run was *build parity only*), and tool-window **rendering** is
+verified by `gradle runPlugin` in an interactive sandbox (outside the
+non-interactive smoke). This is a green *local* run; the ADR-099 CI boundary
+(the `.zip` claim holds only while a green *CI* runner exists) is unchanged.
+
 ### Publish to a GitHub Release
 
 ```
 cd jetbrains/build/distributions
-zip=ukma-jetbrains-0.1.0.zip        # the produced archive
+zip=ukma-jetbrains-0.2.0.zip        # the produced archive (version from gradle.properties)
 sha256sum "$zip" > "$zip.sha256"    # `sha256  <file>`
 
 # Attach both files to the release (the `gh` CLI, or the GitHub web UI):
-gh release create v0.1.0-jetbrains \
+gh release create v0.2.0-jetbrains \
     "$zip" "$zip.sha256" \
-    --title "UKMA JetBrains plugin v0.1.0" \
+    --title "UKMA JetBrains plugin v0.2.0" \
     --notes "Install via Settings -> Plugins -> Install from disk."
 ```
 

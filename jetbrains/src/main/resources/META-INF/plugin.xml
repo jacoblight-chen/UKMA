@@ -2,6 +2,7 @@
     <id>com.ukma.plugin</id>
     <name>UKMA Code Intelligence</name>
     <description>
+        <![CDATA[
         Thin IDE shell over the UKMA gateway (CodeGraph-style). On startup
         the plugin spawns `ukma --mcp --index-cwd <project root>` (Tier 2
         auto-index) and targets the gateway the child embeds on a
@@ -10,17 +11,15 @@
         one-shot `ukma manifest`) and calls them over the registry's REST
         surface (POST /api/v1/{domain}/{operation}), rendering results. No
         analysis, indexing, or model logic lives in the plugin.
+    ]]>
     </description>
     <version>0.2.0</version>
     <vendor>UKMA</vendor>
-
     <depends>com.intellij.modules.platform</depends>
-
     <!-- Target platform: 2024.1 (build 241), matching build.gradle.kts. -->
     <idea-version since-build="241"/>
-
     <extensions defaultExtensionNs="com.intellij">
-        <!-- Project-scoped service: owns the spawned `ukma --mcp` child
+        <!-- Project-scoped service: owns the spawned ukma-mcp child
              and the REST client for its embedded gateway. -->
         <projectService serviceImplementation="com.ukma.plugin.UkmaPluginService"/>
         <!-- Startup: start the gateway and report reachability. -->
@@ -29,7 +28,6 @@
         <toolWindow id="UKMA" anchor="right" factoryClass="com.ukma.plugin.UkmaToolWindowFactory"/>
         <notificationGroup id="UKMA" displayType="BALLOON"/>
     </extensions>
-
     <actions>
         <action id="Ukma.ShowTools" class="com.ukma.plugin.action.UkmaToolsAction"
                 text="UKMA: Show Tools" description="List and call UKMA tools from the IDE">

@@ -19,7 +19,9 @@ repositories {
 // carries no analysis / indexing / model logic.
 dependencies {
     implementation("org.jetbrains.kotlin:kotlin-stdlib:1.9.24")
-    implementation("org.json:json:20240302")
+    // `20240302` is 404 on Maven Central (never published / retracted);
+    // pin to the latest resolvable release (per the central metadata).
+    implementation("org.json:json:20260814")
 }
 
 intellij {

@@ -19,7 +19,7 @@ import java.util.concurrent.TimeUnit
 class UkmaPlugin : StartupActivity {
     private val log = Logger.getInstance(javaClass)
 
-    override fun executeActivity(project: Project) {
+    override fun runActivity(project: Project) {
         val service = project.service<UkmaPluginService>()
         if (!service.startGateway()) return
         Thread {

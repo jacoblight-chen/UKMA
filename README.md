@@ -140,13 +140,13 @@ flowchart TB
 
 ```mermaid
 sequenceDiagram
-    participant S as Surface (MCP/LSP/CLI/HTTP; hosts: VS Code/JetBrains/GitHub Action/dsh/N-API)
-    participant GW as Gateway (routing + authorization)
-    participant J as Job (Queued)
+    participant S as "Surface: MCP/LSP/CLI/HTTP, hosts: VS Code/JetBrains/GitHub Action/dsh/N-API"
+    participant GW as "Gateway (routing + authorization)"
+    participant J as "Job (Queued)"
     participant D as Domain Service
     participant SC as Shared Core
     participant SP as Storage Ports + Router
-    participant W as Single Writer Owner (fencing)
+    participant W as "Single Writer Owner (fencing)"
     participant OB as Outbox
     S->>GW: 請求封包 api_version + operation + context + input
     GW->>GW: registry 派生 route/scope；Authorizer require_same_scope
@@ -500,7 +500,7 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant P as Parent Agent
-    participant C as Child Agent (depth 1)
+    participant C as "Child Agent (depth 1)"
     participant GW as Gateway
     participant MEM as memory-domain
     participant CE as context-engine

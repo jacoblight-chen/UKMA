@@ -198,13 +198,13 @@ etrieval-engine | ~2,300 | **完整** | RRF fusion、PPR ranking、HNSW ANN、�
 
 ```mermaid
 sequenceDiagram
-    participant S as Surface (MCP/LSP/CLI/HTTP; hosts: VS Code/JetBrains/GitHub Action/dsh/N-API)
-    participant GW as Gateway (routing + authorization)
-    participant J as Job (Queued)
+    participant S as "Surface: MCP/LSP/CLI/HTTP, hosts: VS Code/JetBrains/GitHub Action/dsh/N-API"
+    participant GW as "Gateway (routing + authorization)"
+    participant J as "Job (Queued)"
     participant D as Domain Service
-    participant SC as Shared Core (Graph/Retrieval/Indexing/Embedding/Context)
+    participant SC as "Shared Core (Graph/Retrieval/Indexing/Embedding/Context)"
     participant SP as Storage Ports + Router
-    participant W as Single Writer Owner (fencing lease)
+    participant W as "Single Writer Owner (fencing lease)"
     participant OB as Outbox
     S->>GW: 請求封包 api_version + operation + context + input
     GW->>GW: registry 派生 route/scope；Authorizer require_same_scope

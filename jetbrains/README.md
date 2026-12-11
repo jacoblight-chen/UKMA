@@ -1,14 +1,15 @@
 # UKMA JetBrains Plugin
 
-**Status: complete, buildable structure with per-tool result rendering; CI-gated
-(ADR-099).** This is a Kotlin/Gradle project that mirrors CodeGraph's
-JetBrains integration so UKMA exposes the same IDE surface. The sources form a
-coherent, buildable plugin (project service that spawns the embedded
-`ukma --mcp` gateway, startup activity, tool window with per-tool result
-rendering, action, and a thin REST client are all present and registered in
-`plugin.xml`). `build-plugin.ps1` / `build-plugin.sh` produce the distributable
-`.zip` (SDK-gated), and `DISTRIBUTING.md` + `marketplace/` stage the
-self-distribution and Marketplace materials.
+**Status: complete and locally built (`ukma-jetbrains-0.2.0.zip` produced,
+`smoke.sh` OK); CI-gated (ADR-099).** This is a Kotlin/Gradle project that
+mirrors CodeGraph's JetBrains integration so UKMA exposes the same IDE
+surface. The sources form a coherent, buildable plugin (project service that
+spawns the embedded `ukma --mcp` gateway, startup activity, tool window with
+per-tool result rendering, action, and a thin REST client are all present and
+registered in `plugin.xml`). `build-plugin.ps1` / `build-plugin.sh` produce
+the distributable `.zip` (SDK-gated), and `DISTRIBUTING.md` + `marketplace/`
+stage the self-distribution and Marketplace materials. See the "Build
+record" under *Building* for the executed local build result.
 
 The build runs in CI (`jetbrains-ci.yml`, gate G-111) **only when the
 IntelliJ Platform SDK is available on the runner** (the SDK download is
@@ -105,3 +106,25 @@ only on a runner with the SDK (gate `UKMA_JETBRAINS_SDK`, ADR-099) —
 otherwise the job reports `sdk: skipped` with no parity claim. See
 `DISTRIBUTING.md` for publishing the `.zip` (GitHub Releases) and the
 Marketplace materials.
+
+### Build record (local, 2026-12-11)
+
+The build was **executed on this machine** (not just scaffolded) with the
+provisioned toolchain — JDK 17.0.21.1, Gradle 8.10.2, `ideaIC-2024.1`
+SDK — and succeeded:
+
+- `gradle buildPlugin` → **BUILD SUCCESSFUL**; produced
+  `build/distributions/ukma-jetbrains-0.2.0.zip` (**1.64 MB**).
+- `smoke.sh` → **OK**: the descriptor (`META-INF/plugin.xml`) and all
+  plugin classes (`UkmaPlugin`, `UkmaPluginService`,
+  `UkmaToolWindowFactory`, `UkmaClient`, `UkmaToolsAction`) are present in
+  the packaged `lib/instrumented-ukma-jetbrains-0.2.0.jar`, with
+  dependencies (`kotlin-stdlib`, `json`) alongside.
+- The REST-client loopback check in `smoke.sh` is **optional** (skipped when
+  `UKMA_SERVER_URL` is unset) — this run reported *build parity only*.
+- Tool-window **rendering** is verified by `gradle runPlugin` in an
+  interactive sandbox, which is **not** part of the non-interactive smoke;
+  the smoke confirms only that the factory class is packaged.
+
+This is a green local run; the ADR-099 CI boundary (the `.zip` claim holds
+only while a green *CI* runner exists) is unchanged.

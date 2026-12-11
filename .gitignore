@@ -21,5 +21,7 @@ build-shim/
 check_err.txt
 # Gradle build cache (JetBrains plugin); never committed.
 jetbrains/.gradle/
+# Gradle build output (the produced .zip lives here); never committed.
+jetbrains/build/
 # Compiled N-API native module (built during the E2E); never committed.
 tests/napi-e2e/ukma.node
