@@ -2,14 +2,14 @@
 
 A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (dsh)
 plugin that connects a running DSH session to a
-[UKMA](../README.md) knowledge base — the 243-operation, 11-domain,
+[UKMA](../README.md) knowledge base — the 244-operation, 11-domain,
 content-addressed code + Fractal-Memory platform — as a set of native dsh
 tools, without any change to the UKMA core.
 
 Modelled on
 [`dsh-codegraph`](https://github.com/jiangzhenguo/dsh-codegraph), it exposes
 UKMA's operations (symbol search, structural code intelligence, persistent
-memory, traceability, and an escape hatch to all 243 operations) as dsh tools,
+memory, traceability, and an escape hatch to all 244 operations) as dsh tools,
 plus an optional system-prompt section and an optional prompt front-load hook.
 
 > **Status.** UKMA is a pre-1.0 platform and dsh is a developer preview that
@@ -107,7 +107,7 @@ registered. `surface: 'core'` (default) adds the curated memory + code tools;
 | `ukma_status` | — (one-shot `ukma status`) | Report the current revision + manifest state. |
 | `ukma_capabilities` | `system.capabilities` | Domain + operation counts (the "what can I do" entry point). |
 | `ukma_describe` | `system.get_operation` | Self-serve the exact request schema of any operation (by `operation_id`). |
-| `ukma_call` | any of the 243 | Escape hatch: dispatch any operation with a free-form `args` object. |
+| `ukma_call` | any of the 244 | Escape hatch: dispatch any operation with a free-form `args` object. |
 | `ukma_search` | `code.find_symbols` | Search symbols by name (auto-indexes on first use). |
 | `ukma_symbol` | `code.find_symbols` | Look up a specific symbol by name + kind. |
 | `ukma_explore` | `code.get_ai_context` | Assemble AI context around a set of target refs. |
@@ -161,7 +161,7 @@ When the dsh peer packages are not resolvable (a standalone checkout), the
 harness self-stubs them into the plugin's `node_modules` for the duration of
 the run and removes them on exit — the full execute path is verified either
 way, so it works in a DSH profile, in CI, or standalone. The 12 sections
-(58 checks):
+(59 checks):
 
 - **Section 0** — environment + install gate: the `ukma` binary is resolvable
   (or `UKMA_BIN` is set) and the plugin loads.
@@ -200,10 +200,10 @@ way, so it works in a DSH profile, in CI, or standalone. The 12 sections
   non-user messages.
 - **Section 10** — the front-load inbox listener is registered only when
   `frontload: true` (off vs on, on two independent mounts).
-- **Section 11** — the 36 op ids the plugin uses are all present in the 243-op
+- **Section 11** — the 36 op ids the plugin uses are all present in the 244-op
   `operation-registry.yaml` (skipped in a standalone checkout without the repo).
 
-**Verified green (60/60)** against a release `ukma` build.
+**Verified green (59/59)** against a release `ukma` build.
 
 **Memory visibility boundary.** `ukma_memory_store` commits an episode under
 the session's **sandbox scope** (session/agent identity). Memory visibility
