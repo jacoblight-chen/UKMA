@@ -82,7 +82,7 @@ impl DocumentService {
         // L1: first heading + successive text blocks, 1000 chars, word
         // boundary (the upstream `.overview.md` layer, clean-room port).
         let mut joined = String::new();
-        let mut push = |text: &str, joined: &mut String| {
+        let push = |text: &str, joined: &mut String| {
             let combined = if joined.is_empty() {
                 text.to_string()
             } else {

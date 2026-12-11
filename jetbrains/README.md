@@ -3,7 +3,8 @@
 **Status: complete, buildable structure with per-tool result rendering; CI-gated
 (ADR-099).** This is a Kotlin/Gradle project that mirrors CodeGraph's
 JetBrains integration so UKMA exposes the same IDE surface. The sources form a
-coherent, buildable plugin (startup activity, tool window with per-tool result
+coherent, buildable plugin (project service that spawns the embedded
+`ukma --mcp` gateway, startup activity, tool window with per-tool result
 rendering, action, and a thin REST client are all present and registered in
 `plugin.xml`). `build-plugin.ps1` / `build-plugin.sh` produce the distributable
 `.zip` (SDK-gated), and `DISTRIBUTING.md` + `marketplace/` stage the
@@ -20,24 +21,33 @@ distributable `.zip` on a machine with the SDK (see "Building" below).
 
 - A Gradle project layout for the IntelliJ Platform Gradle Plugin
   (`build.gradle.kts`, `settings.gradle.kts`, `gradle.properties`).
-- `plugin.xml` (the plugin descriptor: id, name, version, the `postStartupActivity`,
-  the `toolWindow`, the `notificationGroup`, and the action).
-- A plugin startup activity (`UkmaPlugin`) that opens a shared server handle
-  once per project.
-- A **tool window** (`UkmaToolWindowFactory`) that shows server reachability,
+- `plugin.xml` (the plugin descriptor: id, name, version, the `projectService`,
+  the `postStartupActivity`, the `toolWindow`, the `notificationGroup`, and the
+  action).
+- A project-scoped service (`UkmaPluginService`) that spawns
+  `ukma --mcp --index-cwd <project root>` (Tier 2 auto-index) once per
+  project — the child embeds the gateway on a workspace-derived port
+  (`port_for_workspace`), so **no separately-running server process is
+  required**; `UKMA_BASE_URL` overrides the target (e.g. a long-lived
+  `ukma daemon`).
+- A plugin startup activity (`UkmaPlugin`) that starts the service and reports
+  the gateway's reachability.
+- A **tool window** (`UkmaToolWindowFactory`) that shows gateway reachability,
   the registered `ukma_*` tools grouped by domain, and **per-tool result
   rendering** (a tool selector, a JSON argument editor, a **Run** action, and a
   pretty-printed result pane for each `ukma_*` operation).
-- A lightweight **REST client** (`UkmaClient`) that talks to the UKMA server
-  (`/health`, `/tools`, `/call`), so the plugin is a *client* — no business
-  logic lives in the plugin (parity with the CodeGraph plugin, which is a thin
-  IDE shell over the CodeGraph server).
+- A lightweight **REST client** (`UkmaClient`) that talks to the embedded
+  `ukma --mcp` gateway (`GET /api/v1/health`, `POST /api/v1/{domain}/{operation}`;
+  the tool list comes from a one-shot `ukma manifest`), so the plugin is a
+  *client* — no business logic lives in the plugin (parity with the CodeGraph
+  plugin, which is a thin IDE shell over the CodeGraph server).
 - An IDE action (`UkmaToolsAction`) as an alternate entry point (Tools menu).
 
 ## Honest boundary
 
-- The client sends requests over HTTP to the UKMA server; it does **not**
-  embed any analysis, indexing, or model logic.
+- The client sends requests over HTTP to the embedded `ukma --mcp` gateway
+  (or a `UKMA_BASE_URL` target); it does **not** embed any analysis,
+  indexing, or model logic.
 - The tool surface is wired to the server's `system.capabilities` / `ukma_*`
   tools. The tool window shows reachability and the tool list, and renders
   per-tool results (an argument editor and a result pane for each `ukma_*`
@@ -71,9 +81,10 @@ jetbrains/
 └── src/main/
     ├── kotlin/com/ukma/plugin/
     │   ├── UkmaPlugin.kt                # startup activity (postStartupActivity)
+    │   ├── UkmaPluginService.kt         # project service (spawns `ukma --mcp`)
     │   ├── UkmaToolWindowFactory.kt     # tool window (per-tool result rendering)
     │   ├── action/UkmaToolsAction.kt    # IDE action entry point (Tools menu)
-    │   └── client/UkmaClient.kt         # thin REST client over the UKMA server
+    │   └── client/UkmaClient.kt         # thin REST client over the embedded gateway
     └── resources/META-INF/plugin.xml   # plugin descriptor (id, since-build 241)
 ```
 

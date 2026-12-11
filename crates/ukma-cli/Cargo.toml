@@ -34,4 +34,10 @@ ukma-hooks = { path = "../ukma-hooks" }
 ukma-pack = { path = "../ukma-pack" }
 ukma-crypto = { path = "../ukma-crypto" }
 ukma-mcp = { path = "../ukma-mcp" }
+# Plan A: `ukma --mcp` embeds the HTTP surface (all registered operations)
+# on a background thread, so clients no longer need a separate `ukma-server`.
+# The thread uses raw TCP + the synchronous `Server::handle`, so no tokio
+# runtime is pulled in at runtime; depending on the lib also unifies
+# `ukma-mcp` to `profiles + chat` in this build.
+ukma-server = { path = "../../apps/ukma-server" }
 ureq = { version = "2", features = ["json"] }

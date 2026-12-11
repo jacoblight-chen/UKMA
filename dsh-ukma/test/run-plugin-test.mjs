@@ -26,7 +26,7 @@
 //   9  prompt front-load behaviour (steer on verified symbol, dedup, gates)
 //   10 front-load listener registration (on/off)
 //   11 registry cross-check (every op id the plugin uses exists in the
-//      237-op operation registry; skipped when the monorepo is not present)
+//      243-op operation registry; skipped when the monorepo is not present)
 //
 // Run:
 //   node test/run-plugin-test.mjs

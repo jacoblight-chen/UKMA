@@ -289,16 +289,42 @@ fn install_reports_nothing_detected_and_rejects_unknown_targets() {
     .expect_err("an unknown target is an error");
     assert!(matches!(error, SetupError::UnknownTarget(_)));
 
-    let unsupported = install::install(
+    // Since the S18-S20 change, jetbrains is a supported MCP target (the
+    // copilot `intellij` config); an explicit request in a scratch home
+    // creates the file.
+    let jetbrains = install::install(
         &ctx,
         &InstallRequest {
             targets: targets(&["jetbrains"]),
             ..InstallRequest::default()
         },
     )
-    .expect("an unsupported agent is reported, not fatal");
-    assert_eq!(unsupported.count(Action::Skipped), 1);
-    assert!(unsupported.actions[0].detail.contains("REST client"));
+    .expect("jetbrains is a supported target");
+    assert_eq!(
+        jetbrains.count(Action::Configured),
+        1,
+        "{}",
+        jetbrains.text()
+    );
+    let mcp = if cfg!(windows) {
+        ctx.home
+            .join("AppData")
+            .join("Local")
+            .join("github-copilot")
+            .join("intellij")
+            .join("mcp.json")
+    } else {
+        ctx.home
+            .join(".config")
+            .join("github-copilot")
+            .join("intellij")
+            .join("mcp.json")
+    };
+    let document = scratch.json(&mcp);
+    assert_eq!(
+        document["servers"]["ukma"]["command"],
+        json!(ctx.binary.display().to_string())
+    );
 }
 
 #[test]

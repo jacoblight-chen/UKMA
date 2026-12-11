@@ -24,9 +24,7 @@
 use std::sync::{Arc, Mutex};
 
 use intelligence_core::agent_hook::{AgentHook, TurnContext, TurnResult, UkmaHookConfig};
-use memory_domain::domain::{
-    AppendTurn, CommitSession, DetailLevel, MemoryQuery, SearchMemory,
-};
+use memory_domain::domain::{AppendTurn, CommitSession, DetailLevel, MemoryQuery, SearchMemory};
 use memory_domain::service::MemoryService;
 use ukma_contracts::{Consistency, RequestContext, ScopeRef};
 
@@ -240,9 +238,7 @@ pub fn hook_context(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use memory_domain::domain::{
-        EpisodeInput, EpisodeOutcome, EpisodeType, StoreEpisode,
-    };
+    use memory_domain::domain::{EpisodeInput, EpisodeOutcome, EpisodeType, StoreEpisode};
 
     const TENANT: &str = "tenant-hook";
     const PROJECT: &str = "project-hook";
@@ -254,11 +250,8 @@ mod tests {
     }
 
     fn hook(service: Arc<MemoryService>) -> UkmaAgentHook {
-        UkmaAgentHook::new(
-            service,
-            hook_context(TENANT, PROJECT, AGENT, SESSION),
-        )
-        .with_session(SESSION.to_string())
+        UkmaAgentHook::new(service, hook_context(TENANT, PROJECT, AGENT, SESSION))
+            .with_session(SESSION.to_string())
     }
 
     /// Seed one episodic record so a recall has something to find.
@@ -298,10 +291,13 @@ mod tests {
         assert!(result.warnings.is_empty(), "no warnings: {:#?}", result);
         let context = hook_context(TENANT, PROJECT, AGENT, SESSION);
         let view = service
-            .session_get(&context, &memory_domain::domain::GetSession {
-                session_id: SESSION.into(),
-                include_turns: true,
-            })
+            .session_get(
+                &context,
+                &memory_domain::domain::GetSession {
+                    session_id: SESSION.into(),
+                    include_turns: true,
+                },
+            )
             .expect("session readable");
         // Both turns were captured (the bodies are redacted by default under
         // the retention policy, so the capture signal is the turn count and
@@ -320,10 +316,7 @@ mod tests {
 
     #[test]
     fn a_turn_with_no_session_degrades_to_none() {
-        let hook = UkmaAgentHook::new(
-            service(),
-            hook_context(TENANT, PROJECT, AGENT, "unset"),
-        );
+        let hook = UkmaAgentHook::new(service(), hook_context(TENANT, PROJECT, AGENT, "unset"));
         assert!(hook.on_turn_end("hello", "world").is_none());
     }
 
@@ -344,18 +337,20 @@ mod tests {
         let service = service();
         seed(&service, "idem-recall", "the deploy command is `ukma sync`");
         let hook = hook(service);
-        let context = hook.on_turn_start("what is the deploy command?").expect("a recall");
+        let context = hook
+            .on_turn_start("what is the deploy command?")
+            .expect("a recall");
         assert!(!context.memories.is_empty(), "memories injected");
         let joined = context.memories.join("\n");
-        assert!(joined.contains("ukma sync"), "the seeded fact is in: {joined}");
+        assert!(
+            joined.contains("ukma sync"),
+            "the seeded fact is in: {joined}"
+        );
     }
 
     #[test]
     fn session_start_binds_the_session_for_capture() {
-        let hook = UkmaAgentHook::new(
-            service(),
-            hook_context(TENANT, PROJECT, AGENT, "before"),
-        );
+        let hook = UkmaAgentHook::new(service(), hook_context(TENANT, PROJECT, AGENT, "before"));
         hook.on_session_start(SESSION);
         assert_eq!(hook.session_id().as_deref(), Some(SESSION));
         let result = hook.on_turn_end("bound", "ok").expect("captured");

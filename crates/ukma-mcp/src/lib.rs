@@ -1,5 +1,5 @@
-//! UKMA gateway: registry-driven MCP tool + REST dispatch for the 120 domain
-//! operations and the 5 system operations.
+//! UKMA gateway: registry-driven MCP tool + REST dispatch for all 243
+//! registered operations (203 domain + 40 system).
 //!
 //! Normative source: `docs/UKMA_v0.2.0_Full_Spec.md` §31.
 //!
@@ -22,9 +22,9 @@ pub mod handlers;
 pub mod index;
 pub mod instant;
 pub mod lsp;
-pub mod oauth;
 pub mod manifest;
 pub mod namespace;
+pub mod oauth;
 pub mod parse_cache;
 pub mod pending;
 pub mod reader_model;
@@ -54,13 +54,13 @@ pub use embedding_engine::{
 pub use error::{DomainFailure, GatewayError};
 pub use gateway::{Gateway, GatewayOutcome, Handler};
 pub use handlers::{build, default_gateway, JobIndex, JobRecord, Services};
-pub use oauth::OAuthBroker;
 pub use index::{
     glob_match, index_directory, index_multi, is_skipped_dir, is_skipped_file, resolve_cwd_alias,
     revision_of, tree_signature, CwdIndex, IndexOptions, IndexedSources,
 };
 pub use lsp::{run_lsp, LspSession};
 pub use manifest::{drift, manifest_json, tool_by_name, tools, Tool, ToolProfile};
+pub use oauth::OAuthBroker;
 pub use parse_cache::{CachingParser, PARSE_CACHE_VERSION};
 pub use pending::{banner, PendingFile, PendingProbe, SnapshotProbe, SnapshotStat};
 pub use rest::{resolve, Route};
@@ -69,6 +69,33 @@ pub use stdio::{
     run_stdio, run_stdio_profile, run_stdio_profile_with_probe, run_stdio_with, DaemonCall,
     SessionOptions, StdioSession,
 };
+
+/// The single-surface HTTP port for a workspace.
+///
+/// Both the `ukma --mcp` process (which spawns the embedded HTTP thread) and
+/// the IDE clients derive the same port from the workspace root, so the
+/// client needs no separate port configuration or a second process. The
+/// derivation is a 32-bit FNV-1a of the raw path bytes, mapped onto
+/// `20000..=29999` (above the well-known/ephemeral-adjacent range). It is
+/// pure and stable across restarts; two distinct roots collide only when
+/// their hashes mod 10000 match (≈1/10000), and a busy port simply leaves the
+/// HTTP surface off for that run (the stdio MCP surface is unaffected).
+///
+/// **Mirror in the clients** (VS Code / JetBrains) must byte-for-byte
+/// reproduce this: FNV-1a over the UTF-8 bytes of the same path string, with
+/// `offset=2166136261`, `prime=16777619`, `port = 20000 + (hash % 10000)`.
+pub fn port_for_workspace(path: &str) -> u16 {
+    const FNV_OFFSET: u32 = 2166136261;
+    const FNV_PRIME: u32 = 16777619;
+    let mut hash = FNV_OFFSET;
+    for byte in path.as_bytes() {
+        hash ^= u32::from(*byte);
+        hash = hash.wrapping_mul(FNV_PRIME);
+    }
+    // `hash % 10_000` is always < 10_000, so the sum stays in 20_000..=29_999
+    // and always fits a `u16`.
+    20_000u16 + (hash % 10_000) as u16
+}
 
 /// Build a gateway whose code domain is bound to an indexed working
 /// directory (CodeGraph-style `auto-index cwd`). Returns the gateway and the
@@ -491,5 +518,54 @@ mod hot_swap_tests {
         assert!(swappable
             .snapshot(&RepoRevision::git("repo", unregistered))
             .is_err());
+    }
+}
+
+#[cfg(test)]
+mod port_tests {
+    use super::*;
+
+    /// Positive: the hash leg is a faithful FNV-1a 32 (verified against the
+    /// standard test vector for "a"), so a client that mirrors the same
+    /// algorithm derives the identical port; the mapping stays in-range.
+    #[test]
+    fn positive_the_hash_matches_the_standard_fnv1a_vector() {
+        // FNV-1a 32("a") = 0xe40c292c (independently verified, e.g. Python).
+        assert_eq!(
+            port_for_workspace("a") as u32,
+            20_000 + (0xe40c292cu32 % 10_000)
+        );
+        // FNV-1a 32("") = the offset basis 0x811c9dc5.
+        assert_eq!(
+            port_for_workspace("") as u32,
+            20_000 + (0x811c9dc5u32 % 10_000)
+        );
+    }
+
+    /// Positive / negative: every port lands in 20000..=29999 and the
+    /// derivation is deterministic for a range of realistic roots.
+    #[test]
+    fn positive_and_negative_range_and_determinism() {
+        for path in [
+            "",
+            ".",
+            "/",
+            "e:\\memory\\UKMA",
+            "/home/user/proj",
+            "a",
+            "ab",
+            "E:\\memory\\UKMA\\crates",
+        ] {
+            let port = port_for_workspace(path);
+            assert!(
+                (20_000..=29_999).contains(&port),
+                "{path} -> {port} out of range"
+            );
+            assert_eq!(
+                port_for_workspace(path),
+                port,
+                "{path} is not deterministic"
+            );
+        }
     }
 }

@@ -20,8 +20,8 @@ mod commands;
 use commands::hook_commands::hook;
 pub use commands::parse::parse;
 use commands::setup_commands::{
-    setup_daemon, setup_init, setup_install, setup_model, setup_status, setup_sync,
-    setup_uninit, setup_uninstall, setup_upgrade,
+    setup_daemon, setup_init, setup_install, setup_model, setup_status, setup_sync, setup_uninit,
+    setup_uninstall, setup_upgrade,
 };
 use commands::worker_commands::worker;
 
@@ -435,10 +435,7 @@ impl Parsed {
                         ukma_mcp::EmbeddingModel::BgeM3Int8 => (ukma_mcp::Pooling::Mean, 8192),
                         ukma_mcp::EmbeddingModel::BgeSmall => (ukma_mcp::Pooling::Cls, 512),
                         ukma_mcp::EmbeddingModel::JinaCodeV2 => (ukma_mcp::Pooling::Mean, 8192),
-                        ukma_mcp::EmbeddingModel::Granite97m => (
-                            ukma_mcp::Pooling::Cls,
-                            32768,
-                        ),
+                        ukma_mcp::EmbeddingModel::Granite97m => (ukma_mcp::Pooling::Cls, 32768),
                         _ => (ukma_mcp::Pooling::Mean, 8192),
                     };
                     let loaded = if tok_path.is_file() {
@@ -461,11 +458,7 @@ impl Parsed {
                             ),
                         }
                     } else {
-                        ukma_mcp::RealOnnxEmbedder::load(
-                            &model_str,
-                            m.profile_id(),
-                            m.dimension(),
-                        )
+                        ukma_mcp::RealOnnxEmbedder::load(&model_str, m.profile_id(), m.dimension())
                     };
                     if let Ok(real) = loaded {
                         return (
@@ -736,7 +729,7 @@ fn add_resource(url: &str, options: &Options) -> Result<String, CliError> {
     // Build a gateway whose document service reads from the file system /
     // URLs, so the ingest's re-read can serve the remote artifact.
     let gw = ukma_mcp::build(&ukma_mcp::Services::in_memory().with_file_documents())
-        .map_err(|error| CliError::Setup(error))?;
+        .map_err(CliError::Setup)?;
     let input = serde_json::json!({
         "source": {
             "source_uri": url,
@@ -774,7 +767,7 @@ fn detect_media_type(content_type: &str, url: &str, bytes: &[u8]) -> String {
     }
     let lower = url.to_ascii_lowercase();
     let path_part = lower.split(['?', '#']).next().unwrap_or(&lower);
-    let file_name = path_part.rsplit('/').last().unwrap_or(path_part);
+    let file_name = path_part.rsplit('/').next_back().unwrap_or(path_part);
     let ext = file_name.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
     match ext {
         "pdf" => return "application/pdf".to_string(),
@@ -802,12 +795,10 @@ fn sha256_hex(bytes: &[u8]) -> String {
     let digest = sha2::Sha256::digest(bytes);
     format!(
         "sha256:{}",
-        digest
-            .iter()
-            .fold(String::new(), |mut s, byte| {
-                let _ = write!(s, "{byte:02x}");
-                s
-            })
+        digest.iter().fold(String::new(), |mut s, byte| {
+            let _ = write!(s, "{byte:02x}");
+            s
+        })
     )
 }
 
@@ -853,12 +844,7 @@ fn fs_read(path: &str, options: &Options) -> Result<String, CliError> {
             options,
         )
     } else {
-        dispatch(
-            &gateway,
-            "memory.list",
-            serde_json::json!({}),
-            options,
-        )
+        dispatch(&gateway, "memory.list", serde_json::json!({}), options)
     }
 }
 
@@ -932,7 +918,11 @@ mod tests {
     #[test]
     fn detect_media_type_prefers_the_content_type() {
         assert_eq!(
-            detect_media_type("text/html; charset=utf-8", "https://x/a", b"<!doctype html><html>"),
+            detect_media_type(
+                "text/html; charset=utf-8",
+                "https://x/a",
+                b"<!doctype html><html>"
+            ),
             "text/html"
         );
         assert_eq!(
@@ -968,7 +958,11 @@ mod tests {
             "application/pdf"
         );
         assert_eq!(
-            detect_media_type("", "https://x/a", b"<!DOCTYPE html>\n<html><body></body></html>"),
+            detect_media_type(
+                "",
+                "https://x/a",
+                b"<!DOCTYPE html>\n<html><body></body></html>"
+            ),
             "text/html"
         );
         assert_eq!(

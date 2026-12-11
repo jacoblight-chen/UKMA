@@ -237,7 +237,7 @@ pub(crate) fn scope_eq(left: &ScopeRef, right: &ScopeRef) -> bool {
 /// in ADR-084's examples).
 pub(crate) fn media_type_for_url(url: &str) -> String {
     let path = url.split('?').next().unwrap_or(url);
-    let guessed = mime_guess::guess_mime_type(path);
+    let guessed = mime_guess::from_path(path).first_or_octet_stream();
     let mime_str = guessed.to_string();
     if mime_str == "text/plain" || mime_str == "application/octet-stream" {
         // Fall back to markdown for unrecognised extensions.

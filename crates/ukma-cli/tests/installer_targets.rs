@@ -533,13 +533,14 @@ fn copilot_jetbrains_wires_the_user_level_plugin_file() {
 
     // The plugin's root resolves from `LOCALAPPDATA` (Windows) or
     // `XDG_CONFIG_HOME` (elsewhere); point it at the scratch tree for the
-    // duration of this test only.
+    // duration of this test only. On Windows the value must belong to the
+    // requested home (the guard that keeps a foreign user's config out).
     let (key, previous) = if cfg!(windows) {
         ("LOCALAPPDATA", std::env::var_os("LOCALAPPDATA"))
     } else {
         ("XDG_CONFIG_HOME", std::env::var_os("XDG_CONFIG_HOME"))
     };
-    let base = scratch.root.join("appdata");
+    let base = scratch.home().join("AppData").join("Local");
     fs::create_dir_all(base.join("github-copilot").join("intellij")).expect("probe");
     std::env::set_var(key, &base);
     struct Restore(&'static str, Option<std::ffi::OsString>);

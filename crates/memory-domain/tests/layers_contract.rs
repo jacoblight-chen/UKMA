@@ -10,10 +10,7 @@ use memory_domain::domain::{
     ContextLevel, EpisodeInput, EpisodeOutcome, EpisodeType, Evidence, MemoryLayers, Ref,
     StoreEpisode,
 };
-use memory_domain::service::{
-    FixedClock, MemoryService, SCOPE_FOLD, SCOPE_FORGET, SCOPE_MANAGE, SCOPE_PROCEDURE_REVIEW,
-    SCOPE_PROCEDURE_WRITE, SCOPE_READ, SCOPE_REVIEW, SCOPE_WRITE,
-};
+use memory_domain::service::{FixedClock, MemoryService, SCOPE_READ, SCOPE_WRITE};
 use ukma_contracts::{Consistency, RequestContext, ScopeRef};
 
 fn context(tenant: &str, scopes: &[&str]) -> RequestContext {

@@ -350,16 +350,15 @@ impl VlmRuntime {
     /// An honest note for the unwired state: which variables are missing.
     /// Never includes their values.
     pub fn missing_vars(&self) -> Option<Vec<&'static str>> {
-        let missing: Vec<&'static str> =
-            [ENV_VLM_BASE_URL, ENV_VLM_MODEL]
-                .into_iter()
-                .filter(|name| {
-                    std::env::var(name)
-                        .ok()
-                        .filter(|value| !value.trim().is_empty())
-                        .is_none()
-                })
-                .collect();
+        let missing: Vec<&'static str> = [ENV_VLM_BASE_URL, ENV_VLM_MODEL]
+            .into_iter()
+            .filter(|name| {
+                std::env::var(name)
+                    .ok()
+                    .filter(|value| !value.trim().is_empty())
+                    .is_none()
+            })
+            .collect();
         if self.is_wired() || missing.is_empty() {
             None
         } else {

@@ -69,19 +69,30 @@ cargo build -p ukma-cli --release   # -> <workspace>\target\release\ukma
 
 ## Memory surfaces (Phase 9 M9-S12)
 
-The tree, the preview and the review panel talk to the HTTP gateway
-(`ukma.baseUrl`, default `http://127.0.0.1:8080`) rather than to MCP, because
-they need typed results instead of tool calls. Configuration:
+The tree, the preview and the review panel talk to the HTTP gateway rather
+than to MCP, because they need typed results instead of tool calls.
+
+**No separate `ukma-server` is required.** The same `ukma --mcp --index-cwd
+<workspace root>` process the editor spawns also serves the full HTTP surface
+on a background thread. Its port is derived **deterministically from the
+workspace root** (FNV-1a 32 over the path string → `20000 + hash % 10000`), so
+the extension computes the identical port without reading the process's
+stderr. `ukma.baseUrl` defaults to that derived port; an explicit value still
+overrides (e.g. `http://127.0.0.1:8080` to target a standalone `ukma-server`).
 
 ```jsonc
 {
-  "ukma.baseUrl": "http://127.0.0.1:8080",
+  "ukma.baseUrl": "",               // empty -> derived port (embedded surface)
   "ukma.tenantId": "acme",
   "ukma.projectId": "prod",
   "ukma.scopes": ["memory:read"],   // read-only by default
   "ukma.searchLimit": 25
 }
 ```
+
+If the embedded surface cannot bind (port already taken), the CLI degrades to
+stdio-only and logs the reason to stderr; the memory surfaces then need an
+explicit `ukma.baseUrl` pointing at a running `ukma-server`.
 
 Deliberate properties:
 

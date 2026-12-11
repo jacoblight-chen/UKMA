@@ -114,11 +114,7 @@ impl ChatAgent {
         llm: Arc<dyn LlmProvider>,
         vlm: Option<Arc<dyn VlmProvider>>,
     ) -> Self {
-        let session_id = search_context
-            .scope
-            .session_id
-            .clone()
-            .unwrap_or_default();
+        let session_id = search_context.scope.session_id.clone().unwrap_or_default();
         let hook = UkmaAgentHook::new(service.clone(), search_context.clone())
             .with_session(session_id.clone());
         let mut search_context = search_context;
@@ -183,10 +179,9 @@ impl ChatAgent {
             match &self.vlm {
                 Some(vlm) if vlm.available() => {
                     for (i, image) in images.iter().enumerate() {
-                        match vlm.describe(
-                            image,
-                            "Describe this image concisely for an AI assistant.",
-                        ) {
+                        match vlm
+                            .describe(image, "Describe this image concisely for an AI assistant.")
+                        {
                             Ok(desc) if !desc.is_empty() => {
                                 image_block.push_str(&format!("[image {i}: {desc}]\n"))
                             }
@@ -195,8 +190,9 @@ impl ChatAgent {
                         }
                     }
                 }
-                _ => warnings
-                    .push("VLM unavailable; attached images were not described".to_string()),
+                _ => {
+                    warnings.push("VLM unavailable; attached images were not described".to_string())
+                }
             }
         }
 
@@ -239,9 +235,7 @@ impl ChatAgent {
             let mut tool_notes = String::new();
             for tc in &resp.tool_calls {
                 match self.execute_tool(tc) {
-                    Ok(out) => {
-                        tool_notes.push_str(&format!("Tool {} returned: {out}\n", tc.name))
-                    }
+                    Ok(out) => tool_notes.push_str(&format!("Tool {} returned: {out}\n", tc.name)),
                     Err(e) => tool_notes.push_str(&format!("Tool {} failed: {e}\n", tc.name)),
                 }
             }
@@ -254,8 +248,8 @@ impl ChatAgent {
                 "tool loop hit the {}-round cap; using a degraded note",
                 self.max_tool_rounds
             ));
-            final_text = "I reached the tool-call limit before finishing; please retry."
-                .to_string();
+            final_text =
+                "I reached the tool-call limit before finishing; please retry.".to_string();
         }
 
         // 5. Capture (user + assistant) and grow the in-process history.
@@ -327,9 +321,7 @@ impl ChatAgent {
                         plan: true,
                     },
                 };
-                let page = self
-                    .service
-                    .search(&self.search_context, &request)?;
+                let page = self.service.search(&self.search_context, &request)?;
                 let lines: Vec<String> = page
                     .items
                     .iter()
@@ -485,16 +477,17 @@ mod tests {
             Arc::new(intelligence_core::llm_provider::NullLlm::new("ok")),
             None,
         );
-        let res = agent
-            .turn("What migration tool do we use?", &[])
-            .unwrap();
+        let res = agent.turn("What migration tool do we use?", &[]).unwrap();
         assert_eq!(res.injected_memories, 1, "recalled the seeded episode");
         assert_eq!(res.response, "ok", "NullLlm content");
         let view = service
-            .session_get(&context, &GetSession {
-                session_id: SESSION.into(),
-                include_turns: true,
-            })
+            .session_get(
+                &context,
+                &GetSession {
+                    session_id: SESSION.into(),
+                    include_turns: true,
+                },
+            )
             .unwrap();
         assert_eq!(view.turn_count, 2, "both turns captured");
         assert!(view.turns.iter().any(|t| t.role == "user"));
@@ -506,12 +499,7 @@ mod tests {
         let service = service();
         seed(&service, "idem-tool", "The migration tool is Flyway.");
         let context = hook_context(TENANT, PROJECT, AGENT, SESSION);
-        let mut agent = ChatAgent::new(
-            service.clone(),
-            context,
-            Arc::new(TwoStepLlm::new()),
-            None,
-        );
+        let mut agent = ChatAgent::new(service.clone(), context, Arc::new(TwoStepLlm::new()), None);
         let res = agent.turn("search the migration", &[]).unwrap();
         assert_eq!(res.tool_calls, 1, "one tool call made");
         assert_eq!(

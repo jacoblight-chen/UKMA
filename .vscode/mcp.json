@@ -1,0 +1,13 @@
+{
+  "servers": {
+    "ukma": {
+      "args": [
+        "--mcp",
+        "--index-cwd",
+        "."
+      ],
+      "command": "C:\\Users\\jacoblight\\AppData\\Local\\UKMA\\bin\\ukma.exe",
+      "type": "stdio"
+    }
+  }
+}

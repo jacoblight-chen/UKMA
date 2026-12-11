@@ -88,7 +88,7 @@ impl MapReduceCompileAuthor {
             )
             .map(|response| response.content.trim().to_string())
             .and_then(|text| ensure_nontrivial(text, "map"))
-            .map_err(|error| to_memory_error(error))
+            .map_err(to_memory_error)
     }
 
     fn reduce(&self, partials: &[String]) -> Result<String> {
@@ -100,14 +100,17 @@ impl MapReduceCompileAuthor {
             .join("\n\n");
         self.llm
             .chat(
-                &[ChatMessage::system(REDUCE_PROMPT), ChatMessage::user(merged)],
+                &[
+                    ChatMessage::system(REDUCE_PROMPT),
+                    ChatMessage::user(merged),
+                ],
                 &[],
                 None,
                 Some(0.2),
             )
             .map(|response| response.content.trim().to_string())
             .and_then(|text| ensure_nontrivial(text, "reduce"))
-            .map_err(|error| to_memory_error(error))
+            .map_err(to_memory_error)
     }
 }
 
@@ -127,10 +130,10 @@ impl CompileAuthorPort for MapReduceCompileAuthor {
         // Fast path: one batch is a single authoring call (same contract as the
         // single-shot author, so a small compilation is byte-stable in shape).
         if sources.len() <= self.batch_size {
-            return self.map_chunk(sources).map(|text| text);
+            return self.map_chunk(sources);
         }
         // Map.
-        let batches = (sources.len() + self.batch_size - 1) / self.batch_size;
+        let batches = sources.len().div_ceil(self.batch_size);
         let mut partials: Vec<String> = Vec::with_capacity(batches);
         for chunk in sources.chunks(self.batch_size) {
             partials.push(self.map_chunk(chunk)?);
@@ -192,8 +195,8 @@ fn to_memory_error(error: LlmError) -> MemoryError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
     use intelligence_core::llm_provider::LlmResult;
+    use std::sync::Mutex;
 
     /// A scripted provider that records the calls it receives. Each call
     /// returns a nontrivial markdown body, so map and reduce both succeed.
@@ -225,7 +228,8 @@ mod tests {
             self.calls.lock().unwrap().push(user);
             Ok(intelligence_core::llm_provider::ChatResponse {
                 content: "The migration uses Flyway; the API base URL is configurable \
-                        and the retry budget is 3. (m1)".to_string(),
+                        and the retry budget is 3. (m1)"
+                    .to_string(),
                 tool_calls: Vec::new(),
                 prompt_tokens: Some(0),
                 completion_tokens: Some(0),
@@ -280,7 +284,11 @@ mod tests {
         let author = MapReduceCompileAuthor::new(llm.clone());
         let out = author.author(&sources(3)).unwrap();
         assert!(out.chars().count() >= MIN_NARRATIVE_CHARS);
-        assert_eq!(llm.calls.lock().unwrap().len(), 1, "one map call, no reduce");
+        assert_eq!(
+            llm.calls.lock().unwrap().len(),
+            1,
+            "one map call, no reduce"
+        );
     }
 
     #[test]
@@ -290,22 +298,16 @@ mod tests {
         // 5 sources / batch 2 => 3 map calls + 1 reduce = 4 calls.
         let out = author.author(&sources(5)).unwrap();
         assert!(out.chars().count() >= MIN_NARRATIVE_CHARS);
-        assert_eq!(
-            llm.calls.lock().unwrap().len(),
-            4,
-            "3 map calls + 1 reduce"
-        );
+        assert_eq!(llm.calls.lock().unwrap().len(), 4, "3 map calls + 1 reduce");
     }
 
     #[test]
     fn an_unavailable_provider_fails_closed() {
         let author = MapReduceCompileAuthor::new(Arc::new(UnavailableLlm));
-        assert!(
-            matches!(
-                author.author(&sources(2)),
-                Err(MemoryError::ModelUnavailable { .. })
-            )
-        );
+        assert!(matches!(
+            author.author(&sources(2)),
+            Err(MemoryError::ModelUnavailable { .. })
+        ));
     }
 
     #[test]

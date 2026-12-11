@@ -10,10 +10,10 @@ use serde_json::Value;
 use crate::context::OpContext;
 use crate::error::GatewayError;
 use crate::gateway::{typed, Gateway};
-use crate::oauth::{OauthFailure, OAuthBroker};
+use crate::oauth::{OAuthBroker, OauthFailure};
 use memory_domain::domain::{
-    Authorize, AuthorizeReceipt, ClientList, ClientListResult, ClientRegister,
-    TokenExchange, TokenReceipt, TokenVerify, TokenVerifyResult,
+    Authorize, AuthorizeReceipt, ClientList, ClientListResult, ClientRegister, TokenExchange,
+    TokenReceipt, TokenVerify, TokenVerifyResult,
 };
 
 /// Map a broker failure to the registered error set (fail-closed and
@@ -21,11 +21,9 @@ use memory_domain::domain::{
 fn from_oauth(error: OauthFailure) -> GatewayError {
     match error {
         OauthFailure::NotFound => GatewayError::new("NOT_FOUND", "not found", false),
-        OauthFailure::InvalidArgument(message) => GatewayError::new(
-            "INVALID_ARGUMENT",
-            message,
-            false,
-        ),
+        OauthFailure::InvalidArgument(message) => {
+            GatewayError::new("INVALID_ARGUMENT", message, false)
+        }
     }
 }
 
@@ -44,14 +42,13 @@ pub(crate) fn register_oauth(
                         .lock()
                         .expect("the oauth broker lock is poisoned")
                         .register_client(&request, OAuthBroker::now());
-                    serde_json::to_value(receipt)
-                        .map_err(|error| {
-                            GatewayError::new(
-                                "INTERNAL",
-                                format!("response encoding failed: {error}"),
-                                false,
-                            )
-                        })
+                    serde_json::to_value(receipt).map_err(|error| {
+                        GatewayError::new(
+                            "INTERNAL",
+                            format!("response encoding failed: {error}"),
+                            false,
+                        )
+                    })
                 })
             }),
         )?;
@@ -66,14 +63,13 @@ pub(crate) fn register_oauth(
                         .lock()
                         .expect("the oauth broker lock is poisoned")
                         .list_clients();
-                    serde_json::to_value(result)
-                        .map_err(|error| {
-                            GatewayError::new(
-                                "INTERNAL",
-                                format!("response encoding failed: {error}"),
-                                false,
-                            )
-                        })
+                    serde_json::to_value(result).map_err(|error| {
+                        GatewayError::new(
+                            "INTERNAL",
+                            format!("response encoding failed: {error}"),
+                            false,
+                        )
+                    })
                 })
             }),
         )?;
@@ -91,14 +87,13 @@ pub(crate) fn register_oauth(
                         .expect("the oauth broker lock is poisoned")
                         .authorize(&request, &principal_id, scopes, OAuthBroker::now())
                         .map_err(from_oauth)?;
-                    serde_json::to_value(receipt)
-                        .map_err(|error| {
-                            GatewayError::new(
-                                "INTERNAL",
-                                format!("response encoding failed: {error}"),
-                                false,
-                            )
-                        })
+                    serde_json::to_value(receipt).map_err(|error| {
+                        GatewayError::new(
+                            "INTERNAL",
+                            format!("response encoding failed: {error}"),
+                            false,
+                        )
+                    })
                 })
             }),
         )?;
@@ -114,14 +109,13 @@ pub(crate) fn register_oauth(
                         .expect("the oauth broker lock is poisoned")
                         .exchange_token(&request, OAuthBroker::now())
                         .map_err(from_oauth)?;
-                    serde_json::to_value(receipt)
-                        .map_err(|error| {
-                            GatewayError::new(
-                                "INTERNAL",
-                                format!("response encoding failed: {error}"),
-                                false,
-                            )
-                        })
+                    serde_json::to_value(receipt).map_err(|error| {
+                        GatewayError::new(
+                            "INTERNAL",
+                            format!("response encoding failed: {error}"),
+                            false,
+                        )
+                    })
                 })
             }),
         )?;
@@ -137,14 +131,13 @@ pub(crate) fn register_oauth(
                         .expect("the oauth broker lock is poisoned")
                         .verify_token(&request.token, OAuthBroker::now())
                         .map_err(from_oauth)?;
-                    serde_json::to_value(result)
-                        .map_err(|error| {
-                            GatewayError::new(
-                                "INTERNAL",
-                                format!("response encoding failed: {error}"),
-                                false,
-                            )
-                        })
+                    serde_json::to_value(result).map_err(|error| {
+                        GatewayError::new(
+                            "INTERNAL",
+                            format!("response encoding failed: {error}"),
+                            false,
+                        )
+                    })
                 })
             }),
         )?;

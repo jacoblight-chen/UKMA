@@ -22,11 +22,48 @@ import { panelHtml } from "./reviewPanel";
 
 const PREVIEW_SCHEME = "ukma-memory-preview";
 
+/**
+ * Deterministic port for this workspace's embedded `ukma --mcp` HTTP surface.
+ *
+ * Byte-for-byte mirror of `ukma_mcp::port_for_workspace`: FNV-1a 32 over the
+ * UTF-8 bytes of the same path string the CLI receives as `--index-cwd`
+ * (offset 2166136261, prime 16777619), then `20000 + hash % 10000`.
+ * `Math.imul` wraps the multiply mod 2^32 (signed) and `>>> 0` makes it
+ * unsigned — bitwise-identical to Rust's `u32` `wrapping_mul`. Verified
+ * against the Rust test vectors ("", "a") in Node and Python.
+ */
+function portForWorkspace(path: string): number {
+    let hash = 2166136261;
+    for (const byte of new TextEncoder().encode(path)) {
+        hash = Math.imul(hash ^ byte, 16777619) >>> 0;
+    }
+    return 20000 + (hash % 10000);
+}
+
+/**
+ * The workspace-root string the spawned CLI will hash for its port. It must
+ * match the `--index-cwd` argument in `provideMcpServerDefinitions` exactly;
+ * the CLI falls back to `"."` when `--index-cwd` is absent, so we do the same
+ * when the window has no folder.
+ */
+function workspaceRootForPort(): string {
+    return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? ".";
+}
+
 /** The gateway configuration this window acts with. */
 function clientConfig(): ClientConfig {
     const configuration = vscode.workspace.getConfiguration("ukma");
+    // Plan A: default to the embedded HTTP surface of the spawned
+    // `ukma --mcp` process (port derived from the workspace root), so no
+    // separate `ukma-server` is required. An explicit non-empty `ukma.baseUrl`
+    // still overrides (e.g. to reach a standalone `ukma-server` on :8080).
+    const explicit = configuration.get<string>("baseUrl") ?? "";
+    const baseUrl =
+        explicit.length > 0
+            ? explicit
+            : `http://127.0.0.1:${portForWorkspace(workspaceRootForPort())}`;
     return {
-        baseUrl: configuration.get<string>("baseUrl") ?? "http://127.0.0.1:8080",
+        baseUrl,
         tenantId: configuration.get<string>("tenantId") ?? "default",
         projectId: configuration.get<string>("projectId") ?? "default",
         principalId: process.env.UKMA_PRINCIPAL_ID ?? "vscode",

@@ -129,9 +129,13 @@ export function createClient(
     return {
         async call<T>(operation: string, input: unknown, extra: CallOptions = {}) {
             const envelope = buildEnvelope(operation, input, config, extra);
+            // The registry's REST route is `POST /api/v1/{domain}/{operation}`:
+            // the dot-form operation id becomes the two-segment path, while
+            // the envelope keeps the dot form (the server matches both).
+            const path = `/api/v1/${operation.replace(/\./g, "/")}`;
             let response: Response;
             try {
-                response = await fetchImpl(`${config.baseUrl}/api/v1/${operation}`, {
+                response = await fetchImpl(`${config.baseUrl}${path}`, {
                     method: "POST",
                     headers: { "content-type": "application/json" },
                     body: JSON.stringify(envelope),

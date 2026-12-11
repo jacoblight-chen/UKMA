@@ -1,35 +1,76 @@
 package com.ukma.plugin.client
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
+import java.util.concurrent.TimeUnit
 
 /**
- * Thin REST client over the UKMA server (scaffold).
+ * A thin REST client over the UKMA gateway.
  *
- * The plugin is a *client*: it carries no business logic. It lists tools and
- * calls them against the UKMA server's REST surface (`/tools`, `/call`), and
- * the finished plugin renders the results in the tool window.
+ * By default it targets the gateway *embedded* in the `ukma --mcp` child
+ * process the plugin spawns (see `UkmaPluginService`): the child derives
+ * its HTTP port from the workspace path via `ukma_mcp::port_for_workspace`
+ * (FNV-1a 32-bit, `20000 + hash % 10000`), so no separate `ukma-server`
+ * process is required. An explicit `baseUrl` — or the `UKMA_BASE_URL`
+ * environment variable — takes precedence, e.g. to point at a long-lived
+ * `ukma daemon` instead.
+ *
+ * The tool list comes from a one-shot `ukma manifest` process (the same
+ * registry source the server uses), `ping()` talks to
+ * `GET /api/v1/health`, and `call()` POSTs the standard `RequestEnvelope`
+ * to the registry's REST route `POST /api/v1/{domain}/{operation}`. In
+ * dev mode (no API key) the envelope's context is the identity.
  */
-class UkmaClient(private val baseUrl: String = "http://127.0.0.1:8080") {
+class UkmaClient(val baseUrl: String) {
     private val http = HttpClient.newBuilder()
-        .connectTimeout(java.time.Duration.ofSeconds(5))
+        .connectTimeout(Duration.ofSeconds(5))
         .build()
 
-    /** Whether the server is reachable (GET /health). */
+    /** The envelope context (the dev-mode identity). */
+    private val tenantId = System.getenv("UKMA_TENANT_ID") ?: "default"
+    private val projectId = System.getenv("UKMA_PROJECT_ID") ?: "default"
+    private val principalId = System.getenv("UKMA_PRINCIPAL_ID") ?: "intellij"
+    private val scopes: List<String> =
+        (System.getenv("UKMA_SCOPES")
+            ?: "memory:read,code:read,code:index,document:read,system:read,traceability:read")
+            .split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+
+    /** Whether the gateway is reachable (GET /api/v1/health). */
     fun ping(): Boolean {
-        val (status, _) = request("GET", "/health", null) ?: return false
+        val (status, _) = request("GET", "/api/v1/health", null) ?: return false
         return status in 200..299
     }
 
-    /** The registered tool names (system surface). */
-    fun toolNames(): List<String> {
-        val (_, body) = request("GET", "/tools", null) ?: return emptyList()
-        return parseToolNames(body)
+    /**
+     * The `name -> operation id` pairs for every registered tool, from a
+     * one-shot `ukma manifest` process — the same registry source as the
+     * server, so the list does not depend on the HTTP process being up.
+     * The tool name (`ukma_code_find_symbols_v1`) is what `ukma --mcp`
+     * exposes over stdio; the operation id (`code.find_symbols`) is what
+     * the REST route and the envelope name.
+     */
+    fun toolOperationIds(): Map<String, String> {
+        val output = runManifest() ?: return emptyMap()
+        return runCatching {
+            val tools = JSONObject(output).optJSONArray("tools") ?: return emptyMap()
+            (0 until tools.length()).mapNotNull { i ->
+                val tool = tools.getJSONObject(i)
+                val name = tool.optString("name")
+                val operationId = tool.optString("operation_id")
+                if (name.isNotEmpty() && operationId.isNotEmpty()) name to operationId else null
+            }.toMap()
+        }.getOrDefault(emptyMap())
     }
+
+    /** The registered tool names, in manifest order. */
+    fun toolNames(): List<String> = toolOperationIds().keys.toList()
 
     /**
      * Group the registered tool names by domain. A tool is named
@@ -53,25 +94,50 @@ class UkmaClient(private val baseUrl: String = "http://127.0.0.1:8080") {
     fun pretty(body: String): String =
         runCatching { JSONObject(body).toString(2) }.getOrDefault(body)
 
-    /** Call one operation with a JSON argument object; the response body. */
+    /**
+     * Call one registered operation (by operation id, e.g.
+     * `code.find_symbols`) with a JSON argument object; the raw response
+     * body (a `ResponseEnvelope`, including its `error` payload when one
+     * is present).
+     */
     fun call(operation: String, args: JSONObject): String? {
-        val payload = JSONObject().put("operation", operation).put("args", args).toString()
-        val (status, body) = request("POST", "/call", payload) ?: return null
-        return if (status in 200..299) body else null
+        val id = "intellij-" + System.nanoTime()
+        val envelope = JSONObject()
+            .put("api_version", "1")
+            .put("operation", operation)
+            .put(
+                "context",
+                JSONObject()
+                    .put("request_id", id)
+                    .put("trace_id", id)
+                    .put("scope", JSONObject().put("tenant_id", tenantId).put("project_id", projectId))
+                    .put("principal_id", principalId)
+                    .put("scopes", JSONArray().put(scopes))
+                    .put("consistency", "read_your_writes"),
+            )
+            .put("input", args)
+        // The registry's REST route is `POST /api/v1/{domain}/{operation}`:
+        // the dot-form operation id becomes the two-segment path, while the
+        // envelope keeps the dot form (the server matches both).
+        val path = "/api/v1/" + operation.replace(".", "/")
+        val (_, body) = request("POST", path, envelope.toString()) ?: return null
+        return body
     }
 
-    private fun parseToolNames(body: String): List<String> =
+    /** Spawn a one-shot `ukma manifest` and return its JSON output. */
+    private fun runManifest(): String? =
         runCatching {
-            val root = JSONObject(body)
-            val arr = root.optJSONArray("tools")
-            (0 until (arr?.length() ?: 0)).map { arr!!.get(it).toString() }
-        }.getOrDefault(emptyList())
+            val process = ProcessBuilder(binary(), "manifest").start()
+            val output = process.inputStream.readBytes().decodeToString()
+            process.waitFor(20, TimeUnit.SECONDS)
+            if (process.exitValue() == 0) output else null
+        }.getOrNull()
 
     /** Send a request; returns (status, body) or null on transport failure. */
     private fun request(method: String, path: String, body: String?): Pair<Int, String>? =
         runCatching {
             val builder = HttpRequest.newBuilder(URI.create(baseUrl + path))
-                .timeout(Duration.ofSeconds(10))
+                .timeout(Duration.ofSeconds(15))
                 .header("Content-Type", "application/json")
                 .method(
                     method,
@@ -81,4 +147,33 @@ class UkmaClient(private val baseUrl: String = "http://127.0.0.1:8080") {
             val response = http.send(builder.build(), HttpResponse.BodyHandlers.ofString())
             response.statusCode() to response.body()
         }.getOrNull()
+
+    companion object {
+        /**
+         * The default client for a workspace: the embedded gateway at
+         * `http://127.0.0.1:<port>`, where the port is
+         * `ukma_mcp::port_for_workspace` over the workspace root.
+         */
+        fun forWorkspace(root: String?): UkmaClient {
+            val path = root ?: "."
+            val explicit = System.getenv("UKMA_BASE_URL")
+            return UkmaClient(explicit ?: "http://127.0.0.1:${portForWorkspace(path)}")
+        }
+
+        /**
+         * The Kotlin mirror of `ukma_mcp::port_for_workspace` (FNV-1a 32-bit):
+         * `port = 20000 + hash % 10000` — the same derivation as the VS Code
+         * extension and the `ukma --mcp` child process.
+         */
+        fun portForWorkspace(path: String): Int {
+            var hash = 2166136261u
+            for (byte in path.encodeToByteArray()) {
+                hash = (hash xor ((byte.toLong() and 0xFF).toUInt())) * 16777619u
+            }
+            return 20000 + (hash % 10000u).toInt()
+        }
+
+        /** The `ukma` binary: the `UKMA_BIN` environment variable, or `ukma` on PATH. */
+        fun binary(): String = System.getenv("UKMA_BIN") ?: "ukma"
+    }
 }

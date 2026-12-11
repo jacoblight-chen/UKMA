@@ -409,13 +409,9 @@ pub(crate) fn setup_model(parsed: &Parsed) -> Result<String, CliError> {
         .unwrap_or("list");
     match subcommand {
         "install" | "status" => {
-            let name = parsed
-                .positional
-                .get(2)
-                .cloned()
-                .ok_or_else(|| {
-                    CliError::Usage(format!("`ukma model {subcommand}` needs a model name"))
-                })?;
+            let name = parsed.positional.get(2).cloned().ok_or_else(|| {
+                CliError::Usage(format!("`ukma model {subcommand}` needs a model name"))
+            })?;
             let mut request = request;
             request.name = Some(name);
             if subcommand == "install" {

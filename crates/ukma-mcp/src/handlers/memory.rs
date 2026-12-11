@@ -628,7 +628,6 @@ pub(crate) fn register_memory(
     Ok(())
 }
 
-
 /// Bind the chat surface (ADR-093). The turn is composed exclusively of the
 /// existing [`ChatAgent`] (recall + bounded model loop + turn capture) over
 /// the process-wide LLM/VLM runtimes (ADR-090): no new model wiring. When

@@ -85,8 +85,8 @@
         },
         "ukma.baseUrl": {
           "type": "string",
-          "default": "http://127.0.0.1:8080",
-          "description": "Gateway base URL used by the memory tree, the context preview and the review panel."
+          "default": "",
+          "description": "Gateway base URL used by the memory tree, the context preview and the review panel. Leave empty to use the embedded HTTP surface of the spawned `ukma --mcp` process (port derived deterministically from the workspace root, so no separate `ukma-server` is needed). Set it to e.g. `http://127.0.0.1:8080` to target a standalone `ukma-server` instead."
         },
         "ukma.tenantId": {
           "type": "string",

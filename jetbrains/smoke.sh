@@ -42,7 +42,7 @@ echo "smoke: plugin descriptor + startup activity class present (plugin loads)"
 
 # REST client loopback parity: only when a gateway URL is provided.
 if [ -n "${UKMA_SERVER_URL:-}" ]; then
-    for path in "/health" "/tools"; do
+    for path in "/api/v1/health"; do
         code=$(curl -s -o /dev/null -w "%{http_code}" "$UKMA_SERVER_URL$path" || echo "000")
         if [ "$code" = "200" ]; then
             echo "smoke: REST client reaches loopback gateway ($path -> 200)"

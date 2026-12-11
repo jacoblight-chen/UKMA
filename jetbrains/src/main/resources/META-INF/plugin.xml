@@ -2,12 +2,16 @@
     <id>com.ukma.plugin</id>
     <name>UKMA Code Intelligence</name>
     <description>
-        Thin IDE shell over the UKMA server (CodeGraph-style). The plugin is a
-        client: it calls the UKMA server over REST (system.capabilities, the
-        ukma_* tools) and renders results. No analysis, indexing, or model
-        logic lives in the plugin.
+        Thin IDE shell over the UKMA gateway (CodeGraph-style). On startup
+        the plugin spawns `ukma --mcp --index-cwd <project root>` (Tier 2
+        auto-index) and targets the gateway the child embeds on a
+        workspace-derived port, so no separately-running server is required.
+        The plugin is a client: it lists the registered ukma_* tools (via a
+        one-shot `ukma manifest`) and calls them over the registry's REST
+        surface (POST /api/v1/{domain}/{operation}), rendering results. No
+        analysis, indexing, or model logic lives in the plugin.
     </description>
-    <version>0.1.0</version>
+    <version>0.2.0</version>
     <vendor>UKMA</vendor>
 
     <depends>com.intellij.modules.platform</depends>
@@ -16,7 +20,10 @@
     <idea-version since-build="241"/>
 
     <extensions defaultExtensionNs="com.intellij">
-        <!-- Startup: open the shared server handle once per project. -->
+        <!-- Project-scoped service: owns the spawned `ukma --mcp` child
+             and the REST client for its embedded gateway. -->
+        <projectService serviceImplementation="com.ukma.plugin.UkmaPluginService"/>
+        <!-- Startup: start the gateway and report reachability. -->
         <postStartupActivity implementation="com.ukma.plugin.UkmaPlugin"/>
         <!-- Entry point action (Tool menu). -->
         <toolWindow id="UKMA" anchor="right" factoryClass="com.ukma.plugin.UkmaToolWindowFactory"/>

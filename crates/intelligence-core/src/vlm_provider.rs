@@ -39,7 +39,9 @@ impl VlmImage {
 /// A bare base64 image is normalised to a PNG data URI.
 #[cfg_attr(not(feature = "openai"), allow(dead_code))]
 fn normalise_data_url(data_url: &str) -> String {
-    if data_url.starts_with("data:") || data_url.starts_with("http://") || data_url.starts_with("https://")
+    if data_url.starts_with("data:")
+        || data_url.starts_with("http://")
+        || data_url.starts_with("https://")
     {
         data_url.to_string()
     } else {
@@ -182,8 +184,7 @@ impl OpenAiVlm {
             reason: "UKMA_VLM_BASE_URL not set".into(),
         })?;
         let api_key = std::env::var("UKMA_VLM_API_KEY").unwrap_or_default();
-        let model = std::env::var("UKMA_VLM_MODEL")
-            .unwrap_or_else(|_| "gpt-4o-mini".to_string());
+        let model = std::env::var("UKMA_VLM_MODEL").unwrap_or_else(|_| "gpt-4o-mini".to_string());
         Ok(Self::new(&base_url, &api_key, &model))
     }
 }
@@ -198,9 +199,8 @@ impl VlmProvider for OpenAiVlm {
             });
         }
         let url = normalise_data_url(&image.data_url);
-        let mut content: Vec<serde_json::Value> = vec![
-            serde_json::json!({ "type": "text", "text": prompt }),
-        ];
+        let mut content: Vec<serde_json::Value> =
+            vec![serde_json::json!({ "type": "text", "text": prompt })];
         let mut image_part = serde_json::json!({
             "type": "image_url",
             "image_url": { "url": url },
@@ -284,10 +284,7 @@ mod tests {
 
     #[test]
     fn a_bare_base64_is_normalised_to_a_png_data_uri() {
-        assert_eq!(
-            normalise_data_url("abc123"),
-            "data:image/png;base64,abc123"
-        );
+        assert_eq!(normalise_data_url("abc123"), "data:image/png;base64,abc123");
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //!
 //! Runs [`code_intelligence::copy_detection`] over the landed clean-room
 //! port files (B1–B5, C1–C5, A-r1/A-r3/C6) and the pinned upstream
-//! checkouts (B: `F:\memory\codegraph`, C: `F:\memory\OpenViking`). A
+//! checkouts (B: `codegraph`, C: `OpenViking`, base resolved via `UKMA_UPSTREAM_BASE` or the known candidate locations). A
 //! landed file is *clean* when it contains no verbatim block
 //! (`>= COPY_THRESHOLD` consecutive identical normalized tokens) that also
 //! appears in any upstream source file.
@@ -28,17 +28,43 @@ const CLEAN_ROOM_FILES: &[&str] = &[
     "federation.rs", // C6
 ];
 
-/// The upstream source roots to sample (B + C pinned checkouts).
+/// The upstream source roots to sample (B + C pinned checkouts),
+/// relative to the resolved base directory.
 const UPSTREAM_ROOTS: &[&str] = &[
-    r"F:\memory\codegraph\src",
-    r"F:\memory\codegraph\codegraph-kernel\src",
-    r"F:\memory\codegraph\ui",
-    r"F:\memory\OpenViking\openviking",
-    r"F:\memory\OpenViking\openviking_gateway",
-    r"F:\memory\OpenViking\openviking_cli",
-    r"F:\memory\OpenViking\bot",
-    r"F:\memory\OpenViking\crates",
+    r"codegraph\src",
+    r"codegraph\codegraph-kernel\src",
+    r"codegraph\ui",
+    r"OpenViking\openviking",
+    r"OpenViking\openviking_gateway",
+    r"OpenViking\openviking_cli",
+    r"OpenViking\bot",
+    r"OpenViking\crates",
 ];
+
+/// The pinned-checkout base directories, in resolution order.
+///
+/// `F:\memory` is the original location; `E:\memory` is the relocated
+/// working set (the checkouts moved with the workspace).
+const UPSTREAM_BASE_CANDIDATES: &[&str] = &[r"F:\memory", r"E:\memory"];
+
+/// Resolve the base directory holding the pinned checkouts:
+/// `UKMA_UPSTREAM_BASE` if set and present, else the first candidate
+/// that actually contains a checkout.
+fn resolve_upstream_base() -> Option<PathBuf> {
+    if let Ok(base) = std::env::var("UKMA_UPSTREAM_BASE") {
+        let path = PathBuf::from(base);
+        if path.join("codegraph").exists() || path.join("OpenViking").exists() {
+            return Some(path);
+        }
+    }
+    for candidate in UPSTREAM_BASE_CANDIDATES {
+        let path = Path::new(candidate);
+        if path.join("codegraph").exists() || path.join("OpenViking").exists() {
+            return Some(path.to_path_buf());
+        }
+    }
+    None
+}
 
 /// The corpus cap (bounded for a fast, deterministic run).
 const MAX_CORPUS_FILES: usize = 30;
@@ -84,16 +110,23 @@ fn collect_source_files(root: &Path, cap: usize, out: &mut Vec<PathBuf>) {
 
 #[test]
 fn c6_d_no_landed_clean_room_port_contains_a_verbatim_copy_of_upstream() {
-    // Build the bounded upstream corpus.
+    // Build the bounded upstream corpus (base resolved from the
+    // `UKMA_UPSTREAM_BASE` override or the known candidate locations).
     let mut corpus: Vec<String> = Vec::new();
     let mut paths: Vec<PathBuf> = Vec::new();
-    for root in UPSTREAM_ROOTS {
-        let root_path = Path::new(root);
-        if !root_path.exists() {
-            eprintln!("note: upstream root {root} not present; skipped");
-            continue;
+    let mut roots_sampled = 0usize;
+    if let Some(base) = resolve_upstream_base() {
+        for root in UPSTREAM_ROOTS {
+            let root_path = base.join(root);
+            if !root_path.exists() {
+                eprintln!("note: upstream root {root} not present; skipped");
+                continue;
+            }
+            roots_sampled += 1;
+            collect_source_files(&root_path, MAX_CORPUS_FILES, &mut paths);
         }
-        collect_source_files(root_path, MAX_CORPUS_FILES, &mut paths);
+    } else {
+        eprintln!("note: no upstream base directory found; no roots sampled");
     }
     assert!(
         !paths.is_empty(),
@@ -134,8 +167,8 @@ fn c6_d_no_landed_clean_room_port_contains_a_verbatim_copy_of_upstream() {
     assert_eq!(checked, CLEAN_ROOM_FILES.len());
     eprintln!(
         "C6-d gate: {checked} clean-room port files checked against a corpus of \
-         {} upstream source files ({} roots); zero verbatim copies (D6 C-a holds)",
+         {} upstream source files ({} roots sampled); zero verbatim copies (D6 C-a holds)",
         corpus.len(),
-        UPSTREAM_ROOTS.len()
+        roots_sampled
     );
 }

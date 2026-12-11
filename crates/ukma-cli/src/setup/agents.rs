@@ -272,17 +272,23 @@ pub fn copilot_jetbrains_mcp_path() -> PathBuf {
     copilot_jetbrains_mcp_path_from(None)
 }
 
-/// The path with an explicit home override (the test harness sets `HOME`
-/// to a scratch directory and expects the non-Windows resolution to follow
-/// it).
+/// The path with an explicit home override (a test harness points the
+/// `SetupContext` at a scratch directory and expects the resolution to
+/// follow it on both platforms).
 fn copilot_jetbrains_mcp_path_from(home_override: Option<&std::path::Path>) -> PathBuf {
     let base = if cfg!(windows) {
-        // A test harness that sets `LOCALAPPDATA` (or the scratch home)
-        // wins over the default path.
-        std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .or_else(|| home_override.map(|p| p.to_path_buf()))
-            .unwrap_or_else(|| PathBuf::from("C:\\Users\\default\\AppData\\Local"))
+        // The ambient `LOCALAPPDATA` applies only when it belongs to the
+        // requested home; an override (e.g. a test scratch directory) wins
+        // otherwise so an install never touches a foreign user's config.
+        match (
+            std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
+            home_override.map(PathBuf::from),
+        ) {
+            (Some(env), Some(home)) if env.starts_with(&home) => env,
+            (Some(env), None) => env,
+            (_, Some(home)) => home.join("AppData").join("Local"),
+            (None, None) => PathBuf::from("C:\\Users\\default\\AppData\\Local"),
+        }
     } else {
         let home = home_override
             .map(|p| p.to_path_buf())

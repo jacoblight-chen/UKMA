@@ -37,14 +37,28 @@ there is no second deployment and no second origin to configure.
 ## Running it
 
 ```sh
-# Serve the API (and the studio) with a durable profile:
-UKMA_PROFILE=sqlite UKMA_DB_PATH=./ukma.db cargo run -p ukma-server -- serve
+# Serverless: the MCP process embeds the whole server — API + studio.
+# The port is derived from the workspace path (FNV-1a); it is printed
+# on the stderr line:  ukma: http=127.0.0.1:<port> (… operations, workspace …)
+ukma --mcp --index-cwd .
 
+# Then open http://127.0.0.1:<port>/studio
+```
+
+No separately-running `ukma-server` is required: the studio's API calls go
+to the same origin that serves the page. A long-lived standalone server
+remains a valid alternative for a durable profile:
+
+```sh
+UKMA_PROFILE=sqlite UKMA_DB_PATH=./ukma.db cargo run -p ukma-server -- serve
 # Then open http://127.0.0.1:8080/studio
 ```
 
-The page reads its identity from `window.UKMA_STUDIO` when the server injects it,
-or from query parameters (`?tenant=…&project=…&scopes=memory:read,memory:write`).
+The page reads its identity from `GET /studio/config.json` (the already-
+authenticated identity of the process that serves the page); query parameters
+(`?tenant=…&project=…&scopes=memory:read,memory:write`) are the fallback for a
+hand-opened page, and `window.UKMA_STUDIO` is a supported injection override
+(for tests and embeds).
 
 ## Tests
 

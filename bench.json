@@ -1,0 +1,63 @@
+{
+  "audit": "P10-WP3 reproducible workload baseline (FM-010)",
+  "command": "cargo run --release -p ukma-bench -- --episodes 2000 --queries 500",
+  "hardware": {
+    "arch": "x86_64",
+    "cpu_count": 20,
+    "note": "single process, single thread workload; RAM/VRAM are not measured by this harness",
+    "os": "windows"
+  },
+  "index": {
+    "in_memory_records": 2000,
+    "note": "the in-memory profile has no on-disk index; the SQL backend size is measured with the same workload",
+    "on_disk_backend": "sqlite (same workload written through the SQL adapter and checkpointed)",
+    "on_disk_bytes": 462848,
+    "records": 2000
+  },
+  "memory": {
+    "process_rss_bytes": 23154688,
+    "process_rss_mib": 22.08203125,
+    "vram_bytes": null,
+    "vram_note": "no GPU backend is used by this profile (no embedding model), so VRAM is not applicable rather than unmeasured"
+  },
+  "not_measured": [
+    "process RSS / VRAM",
+    "a second backend (profiles B and C are declared unavailable)",
+    "1M episode scale (this harness is parameterised, see docs/performance/baseline.md)"
+  ],
+  "profile": "debug",
+  "results": {
+    "canonical_records": 2000,
+    "failure_codes": {},
+    "failure_rate": 0.0,
+    "search": {
+      "count": 500,
+      "max_ms": 39.9421,
+      "mean_ms": 0.7259966000000002,
+      "p50_ms": 0.6237,
+      "p95_ms": 0.7746,
+      "p99_ms": 0.969
+    },
+    "search_throughput_ops_per_sec": 1333.0130547300503,
+    "store": {
+      "count": 2000,
+      "max_ms": 0.49839999999999995,
+      "mean_ms": 0.059297599999999895,
+      "p50_ms": 0.055099999999999996,
+      "p95_ms": 0.0809,
+      "p99_ms": 0.1272
+    },
+    "store_throughput_ops_per_sec": 15249.504772332517
+  },
+  "spec_version": "1.6.0",
+  "workload": {
+    "analyzer": "none (BM25 lexical search)",
+    "backend": "embedded profile A (in memory), no embedding model",
+    "embedding_version": null,
+    "episodes": 2000,
+    "language": "en",
+    "queries": 500,
+    "query": "topic137",
+    "query_selectivity": "about 1/200 of the corpus"
+  }
+}

@@ -251,7 +251,12 @@ pub const NDJSON_CONTENT_TYPE: &str = "application/x-ndjson";
 
 /// The gateway plus its HTTP projection.
 pub struct Server {
-    gateway: Gateway,
+    /// Shared with the process's other surfaces (e.g. the embedded stdio
+    /// MCP loop in `ukma --mcp` single-surface mode). One gateway, many
+    /// transports: every operation the HTTP surface dispatches is the same
+    /// registry-backed operation an stdio tool call dispatches, so state
+    /// written through one surface is visible through the other.
+    gateway: std::sync::Arc<Gateway>,
     /// Per-principal request budget. `None` means unlimited (tests, and a
     /// deployment behind a proxy that already limits).
     limiter: Option<RateLimiter>,
@@ -264,8 +269,17 @@ pub struct Server {
 }
 
 impl Server {
-    /// Serve a gateway.
+    /// Serve a gateway (taking ownership; wraps it in an `Arc` so the
+    /// server can be shared with other surfaces).
     pub fn new(gateway: Gateway) -> Self {
+        Self::from_arc(std::sync::Arc::new(gateway))
+    }
+
+    /// Serve a gateway already shared with other surfaces (e.g. the stdio
+    /// MCP loop in `ukma --mcp` single-surface mode). The server borrows
+    /// the same `Arc`, so state written through the gateway is shared
+    /// between the HTTP surface and whichever surface owns the other end.
+    pub fn from_arc(gateway: std::sync::Arc<Gateway>) -> Self {
         Self {
             gateway,
             limiter: None,
@@ -313,7 +327,7 @@ impl Server {
 
     /// The gateway behind the server.
     pub fn gateway(&self) -> &Gateway {
-        &self.gateway
+        self.gateway.as_ref()
     }
 
     /// Dispatch one HTTP request.
@@ -415,9 +429,12 @@ impl Server {
             #[cfg(feature = "webdav")]
             {
                 return match &self.webdav {
-                    Some(surface) => {
-                        surface.handle(&self.gateway, &request, path_only, identity.as_ref())
-                    }
+                    Some(surface) => surface.handle(
+                        self.gateway.as_ref(),
+                        &request,
+                        path_only,
+                        identity.as_ref(),
+                    ),
                     None => HttpResponse::error(
                         404,
                         "NOT_FOUND",
@@ -682,6 +699,177 @@ pub fn exposed_operations() -> Vec<&'static str> {
     OPERATIONS.iter().map(|spec| spec.operation_id).collect()
 }
 
+/// Spawn a background thread serving `server` on `addr` (a literal
+/// `host:port`), returning the bound local address and the thread handle.
+///
+/// This is the embedded HTTP transport for **single-surface** mode: the
+/// `ukma --mcp` binary runs this thread alongside the blocking stdio loop, so
+/// one process serves both the agent (stdio MCP) and the IDE client (HTTP) —
+/// no separate `ukma-server` process is needed. The thread owns an accept
+/// loop; each connection is served one request at a time, honouring
+/// `Connection: close` and keep-alive, with a 30-second read timeout that
+/// bounds a silent socket.
+///
+/// Binding happens on the calling thread, so a busy or invalid port surfaces
+/// as `Err` before the thread starts and the caller can degrade gracefully
+/// (the stdio MCP surface is never affected by an HTTP bind failure).
+pub fn spawn_http_thread(
+    server: std::sync::Arc<Server>,
+    addr: &str,
+) -> Result<(std::thread::JoinHandle<()>, std::net::SocketAddr), std::io::Error> {
+    let listener = std::net::TcpListener::bind(addr)?;
+    let local = listener.local_addr()?;
+    let handle = std::thread::spawn(move || accept_loop(&server, listener));
+    Ok((handle, local))
+}
+
+fn accept_loop(server: &std::sync::Arc<Server>, listener: std::net::TcpListener) {
+    for stream in listener.incoming() {
+        let mut stream = match stream {
+            Ok(stream) => stream,
+            Err(error) => {
+                eprintln!("ukma-server: accept error: {error}");
+                continue;
+            }
+        };
+        let timeout = std::time::Duration::from_secs(30);
+        let _ = stream.set_read_timeout(Some(timeout));
+        let _ = stream.set_write_timeout(Some(timeout));
+        if let Err(error) = serve_connection(server, &mut stream) {
+            eprintln!("ukma-server: connection error: {error}");
+        }
+    }
+}
+
+/// Serve requests on one connection until the peer closes or asks to close.
+fn serve_connection<R>(server: &Server, stream: &mut R) -> std::io::Result<()>
+where
+    R: std::io::Read + std::io::Write,
+{
+    loop {
+        let Some((method, path, headers, body)) = read_request(stream)? else {
+            return Ok(());
+        };
+        let wants_close = pool::wants_close(&headers);
+        let mut request = HttpRequest::new(&method, &path, &body);
+        request.headers = headers;
+        let response = server.handle(request);
+        let connection = if wants_close { "close" } else { "keep-alive" };
+        write_response(stream, &response, connection)?;
+        if wants_close {
+            return Ok(());
+        }
+    }
+}
+
+/// A parsed HTTP request: method, path, headers, body.
+type ParsedRequest = (String, String, BTreeMap<String, String>, String);
+
+/// Read one request, or `None` when the peer closed. The header section is
+/// read byte-accurately (never reading ahead into the body or a pipelined
+/// next request) and the body is read with `read_exact` for exactly
+/// `content-length` bytes, so a keep-alive connection is never desynchronised.
+fn read_request<R: std::io::Read>(stream: &mut R) -> std::io::Result<Option<ParsedRequest>> {
+    const MAX_HEADER_BYTES: usize = 64 * 1024;
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    loop {
+        match stream.read(&mut byte)? {
+            0 => {
+                // A half request, or the peer closing a keep-alive connection
+                // between requests: there is no next request to serve.
+                return Ok(None);
+            }
+            _ => {
+                head.push(byte[0]);
+                if head.len() >= 4 && head[head.len() - 4..] == *b"\r\n\r\n" {
+                    break;
+                }
+                if head.len() > MAX_HEADER_BYTES {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "request headers too large",
+                    ));
+                }
+            }
+        }
+    }
+    let head = String::from_utf8_lossy(&head).to_string();
+    let mut lines = head.split("\r\n");
+    let request_line = lines.next().unwrap_or_default();
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or_default().to_string();
+    let path = parts.next().unwrap_or_default().to_string();
+    if method.is_empty() || path.is_empty() {
+        return Ok(None);
+    }
+    let mut headers = BTreeMap::new();
+    for line in lines {
+        if line.is_empty() {
+            continue;
+        }
+        if let Some((name, value)) = line.split_once(':') {
+            headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_string());
+        }
+    }
+    let length: usize = headers
+        .get("content-length")
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
+    let mut body = vec![0u8; length];
+    if length > 0 {
+        stream.read_exact(&mut body)?;
+    }
+    Ok(Some((
+        method,
+        path,
+        headers,
+        String::from_utf8_lossy(&body).to_string(),
+    )))
+}
+
+fn write_response<R: std::io::Write>(
+    stream: &mut R,
+    response: &HttpResponse,
+    connection: &str,
+) -> std::io::Result<()> {
+    let mut head = format!(
+        "HTTP/1.1 {} {}\r\ncontent-type: {}\r\ncontent-length: {}\r\nconnection: {connection}\r\n",
+        response.status,
+        reason(response.status),
+        response.content_type,
+        response.body.len()
+    );
+    for (name, value) in &response.headers {
+        head.push_str(&format!("{name}: {value}\r\n"));
+    }
+    head.push_str("\r\n");
+    stream.write_all(head.as_bytes())?;
+    stream.write_all(response.body.as_bytes())?;
+    stream.flush()
+}
+
+fn reason(status: u16) -> &'static str {
+    match status {
+        200 => "OK",
+        202 => "Accepted",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        409 => "Conflict",
+        410 => "Gone",
+        413 => "Payload Too Large",
+        422 => "Unprocessable Content",
+        429 => "Too Many Requests",
+        500 => "Internal Server Error",
+        503 => "Service Unavailable",
+        504 => "Gateway Timeout",
+        _ => "Unknown",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -716,5 +904,211 @@ mod tests {
 
         let wrong_method = server.handle(HttpRequest::new("GET", "/api/v1/memory/search", ""));
         assert_eq!(wrong_method.status, 405);
+    }
+
+    /// Positive: the embedded HTTP thread answers a real TCP request over a
+    /// live socket, proving the `ukma --mcp` process can serve the HTTP
+    /// surface in-process without a separate `ukma-server`.
+    #[test]
+    fn positive_the_embedded_thread_serves_health_over_a_live_socket() {
+        use std::io::{Read, Write};
+
+        let server = std::sync::Arc::new(Server::in_memory());
+        let (_handle, local) = spawn_http_thread(server, "127.0.0.1:0").expect("bind");
+        let mut stream = std::net::TcpStream::connect(local).expect("connect");
+        let request = "GET /api/v1/health HTTP/1.1\r\nhost: test\r\nconnection: close\r\n\r\n";
+        stream.write_all(request.as_bytes()).expect("write request");
+        let mut response = String::new();
+        stream.read_to_string(&mut response).expect("read response");
+        assert!(response.starts_with("HTTP/1.1 200"), "got: {response}");
+        assert!(response.contains("\"status\":\"ok\""), "got: {response}");
+        // The accept loop runs for the lifetime of the process by design
+        // (no shutdown channel); joining it here would deadlock the test,
+        // so the thread is intentionally left to process-exit teardown.
+    }
+
+    /// Failure: binding an already-taken port fails before the thread starts,
+    /// so a caller can degrade to stdio-only without a half-open server.
+    #[test]
+    fn failure_a_taken_port_is_a_clean_bind_error() {
+        let held = std::net::TcpListener::bind("127.0.0.1:0").expect("bind holder");
+        let addr = held.local_addr().expect("addr");
+        let server = std::sync::Arc::new(Server::in_memory());
+        assert!(spawn_http_thread(server, &addr.to_string()).is_err());
+    }
+
+    /// Negative: a malformed request degrades to an error body without
+    /// crashing or hanging the server, and the keep-alive loop survives it:
+    /// the next request on the same socket gets a healthy 200. A line with
+    /// no path is unparseable at the request-line level; the server closes
+    /// that connection (clean EOF, no half-answered body) and the next
+    /// socket still works.
+    #[test]
+    fn negative_a_malformed_request_does_not_kill_keep_alive() {
+        use std::io::{Read, Write};
+
+        let server = std::sync::Arc::new(Server::in_memory());
+        let (_handle, local) = spawn_http_thread(server, "127.0.0.1:0").expect("bind");
+        let mut stream = std::net::TcpStream::connect(local).expect("connect");
+
+        // The malformed line parses as method=THIS path=IS — an unknown
+        // route, so the server answers a 404 error body (no crash) and,
+        // since no `connection: close` was sent, keeps the connection open.
+        stream
+            .write_all(b"THIS IS NOT HTTP\r\n\r\n")
+            .expect("write bad");
+        // Read exactly the headers plus the content-length body (the
+        // connection stays open, so `read_to_string` would block until the
+        // 30-second keep-alive read timeout).
+        let mut head = String::new();
+        let mut content_length = 0usize;
+        let mut byte = [0u8; 1];
+        loop {
+            stream.read_exact(&mut byte).expect("read byte");
+            head.push(byte[0] as char);
+            if head.ends_with("\r\n\r\n") {
+                break;
+            }
+        }
+        if let Some(line) = head
+            .lines()
+            .find(|l| l.to_ascii_lowercase().starts_with("content-length:"))
+        {
+            content_length = line
+                .split_whitespace()
+                .nth(1)
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(0);
+        }
+        let mut body = vec![0u8; content_length];
+        if !body.is_empty() {
+            stream.read_exact(&mut body).expect("read body");
+        }
+        assert!(
+            head.starts_with("HTTP/1.1 404"),
+            "malformed line got: {head}"
+        );
+
+        // The keep-alive loop survived the malformed request: the very next
+        // request on the same socket gets a healthy 200.
+        stream
+            .write_all(b"GET /api/v1/health HTTP/1.1\r\nhost: t\r\nconnection: close\r\n\r\n")
+            .expect("write next");
+        let mut follow_up = String::new();
+        stream
+            .read_to_string(&mut follow_up)
+            .expect("read follow-up");
+        assert!(follow_up.starts_with("HTTP/1.1 200"), "got: {follow_up}");
+        assert!(follow_up.contains("\"status\":\"ok\""), "got: {follow_up}");
+
+        // A single-token line has no path; the server closes the
+        // connection (clean EOF, no half-answered body) without crashing.
+        drop(stream);
+        let mut ghost = std::net::TcpStream::connect(local).expect("connect ghost");
+        ghost.write_all(b"GARBAGE\r\n\r\n").expect("write ghost");
+        let mut ghost_out = String::new();
+        ghost
+            .read_to_string(&mut ghost_out)
+            .expect("read ghost eof");
+        assert_eq!(ghost_out, "", "unparseable line got: {ghost_out}");
+        drop(ghost);
+
+        // And a fresh socket still gets a healthy 200.
+        let mut fresh = std::net::TcpStream::connect(local).expect("connect fresh");
+        fresh
+            .write_all(b"GET /api/v1/health HTTP/1.1\r\nhost: t\r\nconnection: close\r\n\r\n")
+            .expect("write fresh");
+        let mut out = String::new();
+        fresh.read_to_string(&mut out).expect("read fresh");
+        assert!(out.starts_with("HTTP/1.1 200"), "got: {out}");
+        // Same as the other live-socket test: the accept loop is eternal
+        // by design, so it is intentionally not joined.
+    }
+
+    /// Regression: the daemon (`ukma --mcp` / warm daemon) and the HTTP
+    /// surface must share **one** gateway — one `Arc<Gateway>` behind both
+    /// `Server` instances. A write through one side must be visible through
+    /// the other (matching etag, not a `NOT_FOUND`), which was not the case
+    /// when `ukma-server` built a second, separate in-memory registry and
+    /// exposed a hardcoded 5-operation subset instead of the 243-operation
+    /// registry surface.
+    #[test]
+    fn the_daemon_and_the_server_share_one_stateful_gateway() {
+        use serde_json::json;
+
+        // One gateway, two surfaces: the daemon side keeps its own
+        // `Arc<Gateway>` clone (what `ukma --mcp` holds) and the HTTP
+        // surface is built from the same `Arc` — not a second gateway.
+        let shared = std::sync::Arc::new(default_gateway());
+        let daemon_side = std::sync::Arc::clone(&shared);
+        let server = Server::from_arc(std::sync::Arc::clone(&shared));
+
+        let context = |scopes: &[&str]| RequestContext {
+            request_id: "reg-1".into(),
+            trace_id: "trace-reg".into(),
+            scope: ScopeRef {
+                tenant_id: "t".into(),
+                project_id: "p".into(),
+                repo_id: None,
+                workspace_id: None,
+                agent_id: None,
+                session_id: None,
+            },
+            principal_id: "principal".into(),
+            scopes: scopes.iter().map(|scope| scope.to_string()).collect(),
+            deadline_at: None,
+            consistency: Consistency::Eventual,
+            required_generation: None,
+            snapshot_id: None,
+            idempotency_key: Some("reg-1".into()),
+            expected_etag: Some("\"e\"".into()),
+            delegation_token: None,
+        };
+        let resource = json!({
+            "path": "ukma://t/p/memory/notes",
+            "domain": "memory",
+            "entity_id": "notes",
+        });
+
+        // Write through the daemon side.
+        let write = daemon_side.dispatch(RequestEnvelope {
+            api_version: "1.2.3".into(),
+            operation: "namespace.write".into(),
+            context: context(&["namespace:write"]),
+            input: json!({
+                "resource": resource,
+                "content_ref": "artifact-1",
+                "expected_etag": null,
+            }),
+        });
+        assert!(write.error.is_none(), "write failed: {:?}", write.error);
+        let written_etag = write
+            .data
+            .as_ref()
+            .expect("write receipt")
+            .get("etag")
+            .and_then(Value::as_str)
+            .expect("etag in receipt");
+
+        // Read it back through the HTTP surface's `Server` (a different
+        // object, the same `Arc<Gateway>`).
+        let read = server.gateway().dispatch(RequestEnvelope {
+            api_version: "1.2.3".into(),
+            operation: "namespace.get_attrs".into(),
+            context: context(&["memory:read"]),
+            input: json!({ "resource": resource }),
+        });
+        assert!(read.error.is_none(), "read failed: {:?}", read.error);
+        let read_etag = read
+            .data
+            .as_ref()
+            .expect("read receipt")
+            .get("etag")
+            .and_then(Value::as_str)
+            .expect("etag in read");
+        assert_eq!(
+            written_etag, read_etag,
+            "a write through one surface must be visible through the other"
+        );
     }
 }

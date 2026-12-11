@@ -264,6 +264,37 @@ fn main() {
             eprintln!("ukma: delegating tool calls to the project daemon");
             let _ = remote;
         }
+        // Plan A: embed the full HTTP surface on a background thread so
+        // clients (e.g. the VS Code extension's Memory gateway) no longer
+        // need a separate `ukma-server` process. The port is derived
+        // deterministically from the workspace root, so the client can
+        // compute it without reading this process's stderr.
+        let workspace_root = parsed.index_cwd.as_deref().unwrap_or(".");
+        let http_port = ukma_mcp::port_for_workspace(workspace_root);
+        let operation_count = gateway.registered().len();
+        let server = std::sync::Arc::new(ukma_server::Server::new(gateway.clone()));
+        // Keep the JoinHandle alive for the stdio session's lifetime; when
+        // the MCP session ends (EOF on stdin) the process exits and the
+        // embedded listener thread ends with it.
+        let _http_thread = match ukma_server::spawn_http_thread(
+            server,
+            &format!("127.0.0.1:{http_port}"),
+        ) {
+            Ok((handle, bound)) => {
+                eprintln!(
+                    "ukma: http=127.0.0.1:{} ({} operations, workspace `{workspace_root}`)",
+                    bound.port(),
+                    operation_count
+                );
+                Some(handle)
+            }
+            Err(error) => {
+                eprintln!(
+                    "ukma: HTTP surface unavailable on 127.0.0.1:{http_port} ({error}); continuing stdio-only"
+                );
+                None
+            }
+        };
         std::process::exit(ukma_mcp::run_stdio_with(
             &gateway,
             ukma_mcp::SessionOptions {

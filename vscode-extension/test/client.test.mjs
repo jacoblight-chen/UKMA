@@ -73,7 +73,7 @@ test("the client posts to the registry path with the envelope", async () => {
     const api = createClient(CONFIG, fakeFetch);
     const result = await api.call("memory.search", { query: { query: "x" } });
     assert.equal(result.ok, true);
-    assert.equal(calls[0].url, "http://127.0.0.1:8080/api/v1/memory.search");
+    assert.equal(calls[0].url, "http://127.0.0.1:8080/api/v1/memory/search");
     assert.equal(calls[0].init.method, "POST");
     assert.equal(JSON.parse(calls[0].init.body).operation, "memory.search");
 });

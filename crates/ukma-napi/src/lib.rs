@@ -1,5 +1,10 @@
 //! UKMA N-API FFI bridge.
 //!
+//! The `#[napi]` functions are reached through the cdylib registration path
+//! from the Node.js side, so the whole module looks dead in non-cdylib
+//! builds (e.g. the test harness).
+#![allow(dead_code)]
+//!
 //! Provides in-process access to UKMA's code intelligence and memory
 //! functions from Node.js/TypeScript, mirroring the upstream codegraph
 //! napi cdylib interface. No server process is required — the Rust

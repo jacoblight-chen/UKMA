@@ -11,6 +11,11 @@ description = "Cross-domain E2E, property and coverage tests (P9)."
 # workspace dependency - no new third-party package; ADR-094 T4's http fixture
 # server e2e runs behind it).
 http-media = ["document-intelligence/http-media"]
+# Propagates the gateway's ADR-093 chat surface so PROP-10 can assert the full
+# operation count when the `memory.chat` handler is compiled in (off by
+# default: a non-profile build has no model, so the operation answers
+# `MODEL_UNAVAILABLE` rather than pretending one exists).
+chat = ["ukma-mcp/chat"]
 
 [dependencies]
 serde_json = "1"

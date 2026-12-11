@@ -187,9 +187,7 @@ pub struct ModelRequest {
 /// `ukma model install <name> [--from <dir>] [--sha256 <hex>]`.
 pub fn install(ctx: &SetupContext, req: &ModelRequest) -> Result<String, SetupError> {
     let name = req.name.as_deref().ok_or_else(|| {
-        SetupError::Missing(
-            "`ukma model install` needs a model name (e.g. `bge-m3-int8`)".into(),
-        )
+        SetupError::Missing("`ukma model install` needs a model name (e.g. `bge-m3-int8`)".into())
     })?;
     let manifest = load_manifest(req.manifest.as_deref())?;
     let entry = manifest
@@ -197,11 +195,9 @@ pub fn install(ctx: &SetupContext, req: &ModelRequest) -> Result<String, SetupEr
         .iter()
         .find(|entry| entry.name == name)
         .ok_or_else(|| SetupError::Missing(format!("`{name}` is not in the model manifest")))?;
-    let kind = entry.kind().ok_or_else(|| {
-        SetupError::Config {
-            path: PathBuf::from("manifest"),
-            detail: format!("`{name}` has an unknown kind `{}`", entry.kind),
-        }
+    let kind = entry.kind().ok_or_else(|| SetupError::Config {
+        path: PathBuf::from("manifest"),
+        detail: format!("`{name}` has an unknown kind `{}`", entry.kind),
     })?;
     let root = models_root(ctx, req);
     let dir = target_dir(&root, kind, &entry.name);
@@ -229,8 +225,7 @@ pub fn install(ctx: &SetupContext, req: &ModelRequest) -> Result<String, SetupEr
                     )));
                 }
             } else {
-                let bytes =
-                    std::fs::read(&src).map_err(|e| super::io_error("read", &src, &e))?;
+                let bytes = std::fs::read(&src).map_err(|e| super::io_error("read", &src, &e))?;
                 if expected.trim().is_empty() {
                     // Staged without a pinned digest: copied, unverified.
                     (bytes, false)
@@ -258,18 +253,22 @@ pub fn install(ctx: &SetupContext, req: &ModelRequest) -> Result<String, SetupEr
             (bytes, true)
         };
         if !req.dry_run {
-            std::fs::create_dir_all(&dir)
-                .map_err(|e| super::io_error("create", &dir, &e))?;
+            std::fs::create_dir_all(&dir).map_err(|e| super::io_error("create", &dir, &e))?;
             let dest = dir.join(&file.name);
             std::fs::write(&dest, &bytes).map_err(|e| super::io_error("write", &dest, &e))?;
         }
-        results.push((file.name.clone(), bytes.len() as u64, sha256_hex(&bytes), verified));
+        results.push((
+            file.name.clone(),
+            bytes.len() as u64,
+            sha256_hex(&bytes),
+            verified,
+        ));
     }
 
     if !req.dry_run {
-        write_ledger(&dir, &entry, &results)?;
+        write_ledger(&dir, entry, &results)?;
     }
-    Ok(render_install(&entry, kind, &dir, &results, req.dry_run))
+    Ok(render_install(entry, kind, &dir, &results, req.dry_run))
 }
 
 /// `ukma model list` — which manifest models are installed under the root.
@@ -288,7 +287,11 @@ pub fn list(ctx: &SetupContext, req: &ModelRequest) -> Result<String, SetupError
             "{:<28} {:<7} {}\n",
             entry.name,
             kind.map(|k| k.as_str()).unwrap_or("?"),
-            if installed { "installed" } else { "not installed" }
+            if installed {
+                "installed"
+            } else {
+                "not installed"
+            }
         ));
     }
     out.push_str(&format!("\nmodel root: {}", root.display()));
@@ -322,11 +325,10 @@ pub fn status(ctx: &SetupContext, req: &ModelRequest) -> Result<String, SetupErr
     }
     let raw = std::fs::read_to_string(&ledger_path)
         .map_err(|e| super::io_error("read", &ledger_path, &e))?;
-    let ledger: ModelLedger = serde_json::from_str(&raw)
-        .map_err(|e| SetupError::Config {
-            path: ledger_path.clone(),
-            detail: e.to_string(),
-        })?;
+    let ledger: ModelLedger = serde_json::from_str(&raw).map_err(|e| SetupError::Config {
+        path: ledger_path.clone(),
+        detail: e.to_string(),
+    })?;
     let mut out = String::new();
     out.push_str(&format!("model     {}\n", ledger.name));
     out.push_str(&format!("kind      {}\n", ledger.kind));
@@ -351,7 +353,11 @@ pub fn status(ctx: &SetupContext, req: &ModelRequest) -> Result<String, SetupErr
             file.name,
             file.bytes,
             file.sha256,
-            if file.verified { "verified" } else { "unverified" }
+            if file.verified {
+                "verified"
+            } else {
+                "unverified"
+            }
         ));
     }
     out.push_str(&format!("\ndirectory {}", dir.display()));
@@ -381,7 +387,12 @@ fn primary_file(files: &[ModelFile]) -> String {
         .iter()
         .find(|file| file.name.ends_with(".onnx") || file.name.ends_with(".safetensors"))
         .map(|file| file.name.clone())
-        .unwrap_or_else(|| files.first().map(|file| file.name.clone()).unwrap_or_default())
+        .unwrap_or_else(|| {
+            files
+                .first()
+                .map(|file| file.name.clone())
+                .unwrap_or_default()
+        })
 }
 
 /// Whether a file is the model's license file.
@@ -473,7 +484,10 @@ fn write_ledger(
 ) -> Result<(), SetupError> {
     let ledger = ModelLedger {
         name: entry.name.clone(),
-        kind: entry.kind().map(|k| k.as_str().to_string()).unwrap_or_default(),
+        kind: entry
+            .kind()
+            .map(|k| k.as_str().to_string())
+            .unwrap_or_default(),
         profile_id: entry.profile_id.clone(),
         dimension: entry.dimension,
         pooling: entry.pooling.clone(),
@@ -492,8 +506,11 @@ fn write_ledger(
             .collect(),
     };
     let path = dir.join("model.json");
-    std::fs::write(&path, serde_json::to_string_pretty(&ledger).unwrap_or_default())
-        .map_err(|e| super::io_error("write", &path, &e))?;
+    std::fs::write(
+        &path,
+        serde_json::to_string_pretty(&ledger).unwrap_or_default(),
+    )
+    .map_err(|e| super::io_error("write", &path, &e))?;
     Ok(())
 }
 
@@ -523,13 +540,18 @@ fn render_install(
         out.push_str(&format!("source    {source}\n"));
     }
     if dry_run {
-        out.push_str(&format!("\ndry-run: nothing written (target {})", dir.display()));
+        out.push_str(&format!(
+            "\ndry-run: nothing written (target {})",
+            dir.display()
+        ));
     } else {
         out.push_str(&format!("\ninstalled {}", dir.display()));
         if kind == ModelKind::Onnx {
             out.push_str("\nnext: run with `--embedding-model bge-m3-int8` (or set UKMA_ONNX_MODEL_PATH); the runtime auto-resolves this directory.");
         } else {
-            out.push_str("\nnext: run with `--embedding-model static` (or set CODEGRAPH_STATIC_MODEL).");
+            out.push_str(
+                "\nnext: run with `--embedding-model static` (or set CODEGRAPH_STATIC_MODEL).",
+            );
         }
     }
     out
@@ -649,9 +671,7 @@ mod tests {
         // Pin a wrong digest for the primary file.
         std::fs::write(
             &manifest,
-            format!(
-                r#"{{ "version": "1", "models": [ {{ "name": "onnx-test", "kind": "onnx", "profile_id": "p", "dimension": 1, "files": [ {{ "name": "model.onnx", "url": "", "sha256": "deadbeef" }}, {{ "name": "tokenizer.json", "url": "", "sha256": "" }} ] }} ] }}"#
-            ),
+            r#"{ "version": "1", "models": [ { "name": "onnx-test", "kind": "onnx", "profile_id": "p", "dimension": 1, "files": [ { "name": "model.onnx", "url": "", "sha256": "deadbeef" }, { "name": "tokenizer.json", "url": "", "sha256": "" } ] } ] }"#,
         )
         .unwrap();
 
@@ -752,7 +772,8 @@ mod tests {
     }
 
     fn tempdir() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("ukma-model-{}-{}", std::process::id(), uuid()));
+        let dir =
+            std::env::temp_dir().join(format!("ukma-model-{}-{}", std::process::id(), uuid()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }

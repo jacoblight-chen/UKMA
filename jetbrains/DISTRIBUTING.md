@@ -60,8 +60,10 @@ binary release: download, verify the digest, then install).
 3. In the IDE: **Settings → Plugins → ⚙ → Install plugin from disk… →** pick the zip.
 4. Restart the IDE. The **UKMA** tool window appears (reachability, the `ukma_*`
    tool list grouped by domain, and per-tool result rendering).
-5. Point the plugin at the UKMA server (`UkmaClient` default
-   `http://127.0.0.1:8080`); the window shows *reachable* once the server is up.
+5. Put the `ukma` binary on PATH — the plugin spawns its own `ukma --mcp`
+   gateway per project (no separately-running server needed; `UKMA_BASE_URL`
+   targets an existing gateway instead); the window shows *reachable* once
+   the gateway binds its port.
 
 ---
 

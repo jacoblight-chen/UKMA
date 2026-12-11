@@ -111,7 +111,7 @@ test('the client posts the envelope and returns the parsed outcome', async () =>
   const result = await client.call('memory.search', { query: { query: 'x' } });
   assert.equal(result.ok, true);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, 'http://localhost:8080/api/v1/memory.search');
+  assert.equal(calls[0].url, 'http://localhost:8080/api/v1/memory/search');
   assert.equal(calls[0].init.method, 'POST');
   const body = JSON.parse(calls[0].init.body);
   assert.equal(body.operation, 'memory.search');

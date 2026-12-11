@@ -1317,7 +1317,7 @@ pub static VBNET: LanguageSpec = LanguageSpec {
 };
 
 /// CFML (B1, TB2-cfml) — the vendored-C cfscript grammar (cfmleditor v0.26.29
-/// + the kernel's scanner patch; no crates.io crate carries the patched
+/// and the kernel's scanner patch; no crates.io crate carries the patched
 /// scanner).
 ///
 /// CF function and function_expression nodes map to the Function symbol

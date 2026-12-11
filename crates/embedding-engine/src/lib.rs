@@ -32,8 +32,8 @@ pub use onnx_runtime::{
 mod static_model;
 #[cfg(feature = "onnx")]
 pub use static_model::{
-    resolve_onnx_model_dir, resolve_onnx_models_root, resolve_static_model_dir,
-    Model2VecEmbedder, StaticConfig, StaticModel, DEFAULT_STATIC_MODEL_NAME,
+    resolve_onnx_model_dir, resolve_onnx_models_root, resolve_static_model_dir, Model2VecEmbedder,
+    StaticConfig, StaticModel, DEFAULT_STATIC_MODEL_NAME,
 };
 #[cfg(feature = "openai")]
 mod openai_provider;
@@ -733,6 +733,11 @@ pub fn effective_mode(probe: &dyn MemoryProbe) -> BackendMode {
 mod tests {
     use super::*;
 
+    /// The RAM-gate tests read and write the process-global
+    /// `CODEGRAPH_SKIP_MEMORY_CHECK` variable; tests run in parallel in one
+    /// process, so every test that touches the gate serialises on this lock.
+    static RAM_GATE_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn profile(id: &str, dimension: usize, metric: Metric) -> ModelProfile {
         ModelProfile {
             profile_id: id.to_string(),
@@ -1042,6 +1047,9 @@ mod tests {
 
     #[test]
     fn the_ram_gate_degrades_below_1_5gb_and_env_bypasses() {
+        let _gate = RAM_GATE_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // Reset the override so a leftover value cannot shadow the threshold.
+        std::env::remove_var("CODEGRAPH_SKIP_MEMORY_CHECK");
         // Positive: enough memory loads the model.
         assert!(model_gate_passes(RAM_GATE_BYTES + 1));
         // Negative: below the gate (and no env override) degrades.
@@ -1059,6 +1067,7 @@ mod tests {
 
     #[test]
     fn the_ram_gate_env_override_bypasses_the_threshold() {
+        let _gate = RAM_GATE_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         std::env::set_var("CODEGRAPH_SKIP_MEMORY_CHECK", "yes");
         // With the override set, even a low-memory probe loads the model.
         assert!(model_gate_passes(1));

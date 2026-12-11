@@ -84,9 +84,13 @@ import {
 import { renderStudio } from './render.js';
 
 /**
- * Where the page gets its identity. The server injects
- * `window.UKMA_STUDIO = {tenantId, projectId, principalId, scopes, baseUrl}`;
- * query parameters are the fallback for a hand-opened page.
+ * Where the page gets its identity. The server serves the page and the API
+ * from the same origin, so an empty `baseUrl` means "same origin" (the
+ * serverless case: the page was opened at the gateway that also serves it).
+ * `window.UKMA_STUDIO` is a supported injection override (tests, embeds) —
+ * the server itself does not inject it; the real identity comes from
+ * `loadConfig()` via `GET /studio/config.json`. Query parameters are the
+ * fallback for a hand-opened page.
  *
  * @param {any} win
  * @returns {{tenantId: string, projectId: string, principalId: string, scopes: string[], baseUrl: string}}

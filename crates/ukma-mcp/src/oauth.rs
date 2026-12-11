@@ -14,8 +14,8 @@ use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use memory_domain::domain::{
-    ClientListResult, ClientRegister, ClientRegisterReceipt, ClientView, TokenExchange,
-    TokenReceipt, TokenVerifyResult, Authorize, AuthorizeReceipt,
+    Authorize, AuthorizeReceipt, ClientListResult, ClientRegister, ClientRegisterReceipt,
+    ClientView, TokenExchange, TokenReceipt, TokenVerifyResult,
 };
 use sha2::{Digest, Sha256};
 
@@ -137,11 +137,7 @@ impl OAuthBroker {
 
     /// `oauth.client_register`: mint a client id + secret (the secret is
     /// rendered exactly once, here).
-    pub fn register_client(
-        &mut self,
-        request: &ClientRegister,
-        now: i64,
-    ) -> ClientRegisterReceipt {
+    pub fn register_client(&mut self, request: &ClientRegister, now: i64) -> ClientRegisterReceipt {
         self.sequence += 1;
         let client_id = mint("client-", self.sequence, now);
         let secret = mint("ocs-", self.sequence, now);
@@ -287,11 +283,7 @@ impl OAuthBroker {
 
     /// `oauth.verify`: introspect a live token (an expired or unknown token
     /// is `NOT_FOUND`, never a false here).
-    pub fn verify_token(
-        &self,
-        token: &str,
-        now: i64,
-    ) -> Result<TokenVerifyResult, OauthFailure> {
+    pub fn verify_token(&self, token: &str, now: i64) -> Result<TokenVerifyResult, OauthFailure> {
         let record = self
             .tokens
             .get(&Self::digest(token))
@@ -308,7 +300,8 @@ impl OAuthBroker {
     /// Drop expired codes and tokens (called on each mutating operation so a
     /// long-lived process does not accumulate dead state).
     pub fn purge_expired(&mut self, now: i64) {
-        self.codes.retain(|_, record| now < record.expires_at && !record.used);
+        self.codes
+            .retain(|_, record| now < record.expires_at && !record.used);
         self.tokens.retain(|_, record| now < record.expires_at);
     }
 }
@@ -319,11 +312,13 @@ fn rfc3339(now: i64) -> String {
     const EPOCH_NS: i64 = 946_684_800;
     let days = (EPOCH_NS + now) / 86_400 - 10_957;
     let secs_of_day = (EPOCH_NS + now) % 86_400;
-    let (h, m, s) = (secs_of_day / 3600, (secs_of_day % 3600) / 60, secs_of_day % 60);
+    let (h, m, s) = (
+        secs_of_day / 3600,
+        (secs_of_day % 3600) / 60,
+        secs_of_day % 60,
+    );
     let (year, month, day) = civil_from_days(days);
-    format!(
-        "{year:04}-{month:02}-{day:02}T{h:02}:{m:02}:{s:02}Z"
-    )
+    format!("{year:04}-{month:02}-{day:02}T{h:02}:{m:02}:{s:02}Z")
 }
 
 /// Days since 1970-01-01 → (year, month, day). The standard proleptic
@@ -382,14 +377,15 @@ mod tests {
         assert!(!secret.is_empty());
         // The view never carries the secret.
         let list = b.list_clients();
-        let view = list.clients.iter().find(|c| c.client_id == receipt.client_id).unwrap();
+        let view = list
+            .clients
+            .iter()
+            .find(|c| c.client_id == receipt.client_id)
+            .unwrap();
         assert!(view.name == "studio");
         // The digest, not the raw value, is stored.
         assert_eq!(
-            b.clients
-                .get(&receipt.client_id)
-                .unwrap()
-                .secret_digest,
+            b.clients.get(&receipt.client_id).unwrap().secret_digest,
             OAuthBroker::digest(&secret)
         );
     }
@@ -424,9 +420,7 @@ mod tests {
             .expect("token");
         assert_eq!(token.principal_id, "principal-a");
         assert_eq!(token.scopes, vec!["memory:read".to_string()]);
-        let verify = b
-            .verify_token(&token.access_token, T0 + 1)
-            .expect("verify");
+        let verify = b.verify_token(&token.access_token, T0 + 1).expect("verify");
         assert_eq!(verify.principal_id, "principal-a");
     }
 

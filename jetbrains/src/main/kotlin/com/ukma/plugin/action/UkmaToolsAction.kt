@@ -6,21 +6,24 @@ import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.project.Project
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
-import com.ukma.plugin.client.UkmaClient
+import com.intellij.openapi.components.service
+import com.ukma.plugin.UkmaPluginService
 
 /**
- * IDE action: list and call UKMA tools (scaffold).
+ * IDE action: list and call UKMA tools.
  *
- * The finished plugin renders the tool list and results in the tool window;
- * the scaffold posts a notification with the tool count so the wiring is
- * verifiable without the full UI.
+ * The tool window renders the tool list and results; this action posts a
+ * notification with the tool count so the wiring is verifiable without the
+ * full UI. The count comes from a one-shot `ukma manifest` process — the
+ * plugin spawns the embedded `ukma --mcp` gateway itself, so no
+ * separately-running server is required.
  */
 class UkmaToolsAction : AnAction() {
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.getData(CommonDataKeys.PROJECT) ?: return
-        val client = UkmaClient()
+        val client = project.service<UkmaPluginService>().client
         if (!client.ping()) {
-            notify(project, "UKMA server unreachable at " + client.toString(), NotificationType.WARNING)
+            notify(project, "UKMA gateway unreachable at ${client.baseUrl}", NotificationType.WARNING)
             return
         }
         val tools = client.toolNames()

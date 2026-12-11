@@ -464,7 +464,11 @@ pub fn dispatch_log_line(
 /// Callback invoked after a successful mutating operation (M9-S01).
 pub type PostCommitHook = Arc<dyn Fn(&str) + Send + Sync>;
 
-/// The dispatch core.
+/// The dispatch core. Every field is `Arc`-shared or `Copy`, so a `Clone`
+/// shares the exact same underlying handlers, index, and metrics — cheap to
+/// hand to a second transport (e.g. the embedded HTTP thread beside the
+/// `--mcp` stdio loop).
+#[derive(Clone)]
 pub struct Gateway {
     handlers: BTreeMap<&'static str, Handler>,
     clock: Arc<dyn Clock>,

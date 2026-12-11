@@ -726,18 +726,20 @@ fn prop_10_every_artefact_is_projected_from_one_registry() {
             spec.operation_uri
         );
     }
-    // And the gateway serves every operation it can: `memory.chat` (ADR-093) is
-    // feature-gated, so without the `chat` feature the gateway legitimately
-    // serves one fewer operation than the registry declares.
-    let expected = if cfg!(feature = "chat") {
-        OPERATIONS.len()
-    } else {
-        OPERATIONS.len() - 1
-    };
+    // And the gateway serves every operation it can. `memory.chat` (ADR-093)
+    // is the only feature-gated handler; the gate lives on `ukma-mcp`, and
+    // workspace-wide feature unification can turn it on even when this
+    // crate's pass-through feature is off — so probe the gateway instead of a
+    // local cfg. Everything else must always be present.
+    let unhandled = env.gateway.unhandled();
+    assert!(
+        unhandled.is_empty() || unhandled == vec!["memory.chat"],
+        "only `memory.chat` may be unhandled, got {unhandled:?}"
+    );
+    let expected = OPERATIONS.len() - unhandled.len();
     assert_eq!(
         env.gateway.registered().len(),
         expected,
-        "registered handler count differs from the registry (chat feature: {})",
-        cfg!(feature = "chat")
+        "registered handler count differs from the registry (unhandled: {unhandled:?})"
     );
 }

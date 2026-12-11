@@ -129,7 +129,10 @@ export function createClient({ baseUrl, context, fetchImpl }) {
   const doFetch = fetchImpl ?? globalThis.fetch;
   return {
     async call(operation, input, extra = {}) {
-      const path = `/api/v1/${operation}`;
+      // The registry's REST route is `POST /api/v1/{domain}/{operation}`:
+      // the dot-form operation id becomes the two-segment path, while the
+      // envelope keeps the dot form (the server matches both).
+      const path = `/api/v1/${operation.replace(/\./g, '/')}`;
       const envelope = buildEnvelope(operation, input, context, extra);
       let response;
       try {
