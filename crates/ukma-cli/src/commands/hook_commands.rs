@@ -60,11 +60,38 @@ pub(crate) fn hook(parsed: &Parsed) -> Result<String, CliError> {
         event.event = kind;
     }
 
-    let service = hook_memory_service()?;
-    let runner = ukma_hooks::HookRunner::new(std::sync::Arc::new(service));
-    let outcome = runner.run(&hook_context(), &event);
+    let service = std::sync::Arc::new(hook_memory_service()?);
+    let outcome = run_hook(&service, kind, &event);
     serde_json::to_string(&outcome)
         .map_err(|error| CliError::Usage(format!("cannot encode the outcome: {error}")))
+}
+
+/// Run one event, persisting it when the profile is persistent.
+///
+/// The hook is a one-shot process. A long-lived process (the gateway) instead
+/// flushes on post-commit, but the hook must do it itself: without this, a
+/// hook on a persistent profile would `restore()` (load) but never `flush()`
+/// (save), and its own appends would be lost on exit — the next hook would
+/// read the stale snapshot. A flush failure is a degraded outcome, not a
+/// crash: the agent must still continue.
+pub(crate) fn run_hook(
+    service: &std::sync::Arc<memory_domain::service::MemoryService>,
+    kind: ukma_hooks::HookEventKind,
+    event: &ukma_hooks::HookEvent,
+) -> ukma_hooks::HookOutcome {
+    let runner = ukma_hooks::HookRunner::new(std::sync::Arc::clone(service));
+    let outcome = runner.run(&hook_context(), event);
+    if !service.is_persistent() {
+        return outcome;
+    }
+    match service.flush() {
+        Ok(_) => outcome,
+        Err(error) => ukma_hooks::HookOutcome::degraded(
+            kind,
+            error.code(),
+            format!("flush after hook: {error}"),
+        ),
+    }
 }
 
 /// `ukma hook install --hook-target <runtime>` — write the hook and MCP config.
@@ -151,5 +178,91 @@ pub(crate) fn hook_context() -> ukma_contracts::RequestContext {
         idempotency_key: None,
         expected_etag: None,
         delegation_token: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use memory_domain::domain::GetSession;
+
+    fn temp_db() -> String {
+        let dir = std::env::temp_dir().join(format!("ukma-hook-flush-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("hook-flush.sqlite");
+        let _ = std::fs::remove_file(&path);
+        path.to_string_lossy().into_owned()
+    }
+
+    /// M9-S13: a hook on a persistent profile is the writer of record and the
+    /// process is one-shot, so `run_hook` must `flush()` what it appended
+    /// before exiting. Without it, a hook would `restore()` (load) but never
+    /// `flush()` (save), and the appended turn would be lost: the next hook
+    /// would read the stale snapshot.
+    #[test]
+    fn a_persistent_hook_flushes_its_appends() {
+        let path = temp_db();
+        let config = ukma_composition::AdapterProfileConfig {
+            kind: ukma_composition::AdapterProfileKind::Sqlite { path: path.clone() },
+            tenant_id: "default".into(),
+            project_id: "default".into(),
+        };
+        let service = std::sync::Arc::new(
+            ukma_composition::memory_service(&config).expect("persistent service"),
+        );
+        let event = ukma_hooks::HookEvent {
+            event: ukma_hooks::HookEventKind::TurnEnd,
+            session_id: "s1".into(),
+            agent_id: None,
+            user_message: Some("hello from the hook".into()),
+            assistant_message: None,
+            error: None,
+        };
+        let outcome = run_hook(&service, ukma_hooks::HookEventKind::TurnEnd, &event);
+        assert!(
+            outcome.ok,
+            "the append itself must succeed: {:?}",
+            outcome.reason
+        );
+        // Simulate the one-shot process exiting: drop the service.
+        drop(service);
+        // The next hook is a fresh process: reopen over the same file (restore).
+        let reopened = ukma_composition::memory_service(&config).expect("reopened service");
+        let view = reopened
+            .session_get(
+                &hook_context(),
+                &GetSession {
+                    session_id: "s1".into(),
+                    include_turns: true,
+                },
+            )
+            .expect("the session must be visible after restore");
+        assert_eq!(
+            view.turn_count, 1,
+            "the appended turn must survive the process exit (the flush happened)"
+        );
+    }
+
+    /// A non-persistent (in-memory) profile has no backend, so `run_hook` must
+    /// not attempt a flush (which would be a capability error) — it returns
+    /// the work outcome as-is.
+    #[test]
+    fn a_non_persistent_hook_does_not_flush() {
+        let service = std::sync::Arc::new(memory_domain::service::MemoryService::new());
+        assert!(!service.is_persistent());
+        let event = ukma_hooks::HookEvent {
+            event: ukma_hooks::HookEventKind::TurnEnd,
+            session_id: "s1".into(),
+            agent_id: None,
+            user_message: Some("hello".into()),
+            assistant_message: None,
+            error: None,
+        };
+        let outcome = run_hook(&service, ukma_hooks::HookEventKind::TurnEnd, &event);
+        assert!(
+            outcome.ok,
+            "an in-memory append must succeed without a flush: {:?}",
+            outcome.reason
+        );
     }
 }
