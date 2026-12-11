@@ -258,4 +258,38 @@ impl CodeIntelligenceService {
         }
         Page::of(items, &request.page)
     }
+
+    /// `code.parse_file` (CAPI-39): parse one source file without indexing.
+    ///
+    /// A pure read over caller-supplied content: no revision is read or
+    /// written. The language is the explicit `language` override when set,
+    /// else the extension-derived one; a file with neither is a named
+    /// `INVALID_ARGUMENT`, and an unported language is the parser's named
+    /// `CAPABILITY_UNAVAILABLE`.
+    pub fn parse_file(
+        &self,
+        ctx: &RequestContext,
+        request: &ParseFile,
+    ) -> CodeResult<ParsedSource> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        if request.path.trim().is_empty() {
+            return Err(CodeError::InvalidArgument {
+                field: "path",
+                reason: "must be non-empty".into(),
+            });
+        }
+        let language = request
+            .language
+            .as_deref()
+            .map(str::trim)
+            .filter(|language| !language.is_empty())
+            .map(str::to_string)
+            .or_else(|| SourceFile::new(&request.path, "").language())
+            .ok_or_else(|| CodeError::InvalidArgument {
+                field: "path",
+                reason: "no language override and no recognised file extension".into(),
+            })?;
+        self.parser
+            .parse(&request.path, &language, &request.content)
+    }
 }

@@ -25,16 +25,15 @@ dependencies {
 intellij {
     version.set("2024.1")
     type.set("IC") // IntelliJ Community
-    plugins listOf()
+    plugins.set(listOf())
 }
 
 kotlin {
     jvmToolchain(17)
 }
 
-// Produce the plugin archive under build/distributions/ukma-jetbrains.zip.
-tasks.buildPlugin {
-    tasks.named<Copy>("copyResources") {
-        duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-    }
-}
+// `buildPlugin` produces build/distributions/ukma-jetbrains-<version>.zip
+// (the version comes from `gradle.properties` and matches
+// `plugin.xml`'s <version>). No extra task wiring is needed: the
+// org.jetbrains.intellij 1.17.4 plugin registers its own packaging
+// tasks (there is no `copyResources` task in this plugin version).

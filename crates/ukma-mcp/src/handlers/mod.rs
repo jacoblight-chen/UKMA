@@ -875,11 +875,44 @@ mod tests {
     #[test]
     fn every_registered_operation_has_a_handler() {
         let gateway = default_gateway();
-        assert_eq!(gateway.unhandled(), Vec::<&str>::new());
-        assert_eq!(
-            gateway.registered().len(),
-            manifest::DOMAIN_OPERATION_COUNT + manifest::SYSTEM_OPERATION_COUNT
-        );
+        #[cfg(feature = "chat")]
+        {
+            assert_eq!(gateway.unhandled(), Vec::<&str>::new());
+            assert_eq!(
+                gateway.registered().len(),
+                manifest::DOMAIN_OPERATION_COUNT + manifest::SYSTEM_OPERATION_COUNT
+            );
+        }
+        #[cfg(not(feature = "chat"))]
+        {
+            // ADR-093: without the `chat` feature the chat handler is absent
+            // by design; the registry's error set covers calls to it.
+            assert_eq!(gateway.unhandled(), vec!["memory.chat"]);
+            assert_eq!(
+                gateway.registered().len(),
+                manifest::DOMAIN_OPERATION_COUNT + manifest::SYSTEM_OPERATION_COUNT - 1
+            );
+        }
+    }
+
+    #[test]
+    #[cfg(not(feature = "chat"))]
+    fn a_call_to_the_absent_chat_surface_uses_the_registry_error_set() {
+        use ukma_contracts::RequestEnvelope;
+
+        let gateway = default_gateway();
+        let request = RequestEnvelope {
+            api_version: "1.2.3".into(),
+            operation: "memory.chat".to_string(),
+            context: crate::stdio::dev_context("test", "memory.chat", &["memory:read"]),
+            input: serde_json::json!({ "message": "hello" }),
+        };
+        let response = gateway.dispatch(request);
+        let error = response
+            .error
+            .expect("the call to the absent surface fails");
+        assert_eq!(error.code, "INTERNAL");
+        assert!(error.safe_message.contains("memory.chat"));
     }
 
     #[test]

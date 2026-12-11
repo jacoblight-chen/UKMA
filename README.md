@@ -8,7 +8,7 @@
 
 [![Windows](https://img.shields.io/badge/Windows-supported-blue.svg)](#get-started) [![macOS](https://img.shields.io/badge/macOS-supported-blue.svg)](#get-started) [![Linux](https://img.shields.io/badge/Linux-supported-blue.svg)](#get-started)
 
-**UKMA 平台**：243 個註冊操作（registry `SCHEMA_CLOSED`）、5 種 surface（MCP / CLI / HTTP / VS Code / GitHub Action）、6 個可替換儲存 Adapter，全部走同一個 gateway。
+**UKMA 平台**：244 個註冊操作（registry `SCHEMA_CLOSED`）、4 種 surface（MCP / LSP / CLI / HTTP）＋ 5 種 host（VS Code 擴充 / JetBrains 外掛 / GitHub Action / dsh 外掛 / N-API，重用既有 surface）、6 個可替換儲存 Adapter，所有入口走同一個 gateway。
 
 ### [權威規格（Full Spec v0.2.0）→](docs/UKMA_v0.2.0_Full_Spec.md)
 
@@ -40,7 +40,7 @@
 
 UKMA（**U**nified **K**nowledge & **M**emory **A**rchitecture）是一個**統一 Intelligence Runtime**：在單一 Rust 進程上，為 AI coding agent 同時提供四種知識域的預建圖譜與上下文組裝能力——
 
-- **Code Intelligence**：38 語言 tree-sitter 結構抽取 → 符號／呼叫／依賴圖，code 35 ＋ pro 29 個操作；
+- **Code Intelligence**：38 語言 tree-sitter 結構抽取 → 符號／呼叫／依賴圖，code 36 ＋ pro 29 個操作；
 - **Document Intelligence**：Markdown / PDF（文本層）/ DOCX 抽取、文件關係與來源版本，26 個操作（含 `generate_architecture_doc`，由代碼事實渲染架構文件）；
 - **Fractal Memory（WM / EM / SM / PM）**：working / episodic / semantic / procedural 四層記憶，FSRS 間隔重複、TTL 衰減、三級折疊、RL 驅逐、context budget 與分頁、agent fractal 隔離、跨語言檢索，53 個操作；
 - **Traceability Engine**：Requirement → Component → Symbol → TestCase → Evidence 狀態機，結果必然帶來源版本與可信度，13 個操作。
@@ -52,7 +52,7 @@ UKMA（**U**nified **K**nowledge & **M**emory **A**rchitecture）是一個**統�
 1. **契約優先**：`contracts/`（operation registry、error / scope / event registry、JSON Schema）是唯一事實來源；wire schema 由 Rust 類型生成（ADR-058），漂移由 `ukma-contract-check` 在 Rust 中驗證；
 2. **Database-agnostic**：domain 不依賴任何具體資料庫；Graph / Vector / Full-text / Metadata / Artifacts / Outbox 全部經可替換 Storage Ports（ADR-021～024），vendor SDK 只允許出現在 `adapters/*`；
 3. **100% 本地**：本體是單一 Rust 二進位，**不需要 Node.js、也不需要 Python**（選用的 `npx` 啟動器只負責下載並 exec 同一個二進位）；
-4. **多 surface、同一 gateway**：MCP server、CLI、HTTP server、VS Code 擴充、GitHub Action 全部走同一個 gateway；scope／授權／冪等／錯誤碼都由 registry 派生；
+4. **多 surface、同一 gateway**：MCP server、LSP server、CLI、HTTP server 4 種 surface，加上 VS Code 擴充（→ MCP stdio＋內嵌 HTTP）、JetBrains 外掛（→ `ukma --mcp` 啟動＋內嵌 HTTP）、GitHub Action（→ CLI）、dsh 外掛（→ 長命 `ukma --mcp` 子進程）、`ukma-napi`（N-API FFI 橋接，→ HTTP）5 種 host，全部走同一個 gateway；scope／授權／冪等／錯誤碼都由 registry 派生；
 5. **安全與隔離**：租戶／項目隔離、單一 Writer Owner（fencing）、樂觀並發（etag CAS）、冪等鍵、outbox 語義、53 個封閉錯誤碼。
 
 **定位（誠實聲明）**：UKMA 是依 [`docs/UKMA_v0.2.0_Full_Spec.md`](docs/UKMA_v0.2.0_Full_Spec.md) 以 Rust 實作的正式工作區，是 Phase 6 的**延伸**，**不是**「已完成」的 CodeGraph 遷移——遷移狀態見 `docs/migration/ledger/`（MIG-01 已依 ADR-063 永久決策）。Full Spec 是唯一自足的規範契約：實作不需要取得或閱讀任何 Fractal Memory Architecture 文件、先前 UKMA 版本或舊規格附錄。
@@ -66,24 +66,47 @@ UKMA（**U**nified **K**nowledge & **M**emory **A**rchitecture）是一個**統�
 
 ## 2. 系統架構
 
-全域架構與依賴方向（spec §3）：
+全域架構與依賴方向（spec §3）：4 種 surface 直接進入 gateway；5 種 host 不擁有獨立 transport、重用既有 surface。
 
 ```mermaid
 flowchart TB
-  HOST[DSH / CLI / IDE / API Consumer] --> GW[API / MCP Gateway]
-  GW --> APP[Application Orchestrator + AuthZ]
-  APP --> CIE[Code Intelligence]
-  APP --> DIE[Document Intelligence]
-  APP --> MEM[Fractal Memory Domain]
-  APP --> TR[Traceability]
-  CIE --> CORE[Shared Core: Graph / Retrieval / Indexing / Embedding / Context]
+  subgraph HOSTS["5 種 Host（無獨立 transport、重用既有 surface）"]
+    VSC["VS Code 擴充"]
+    JET["JetBrains 外掛"]
+    GH["GitHub Action"]
+    DSH["DSH 外掛"]
+    NAPI["N-API 橋接"]
+  end
+  subgraph SURF["4 種 Surface"]
+    MCP["MCP stdio"]
+    LSP["LSP stdio"]
+    CLI["CLI"]
+    HTTP["HTTP server（ukma-server）"]
+  end
+  VSC --> MCP
+  VSC --> HTTP
+  JET --> MCP
+  JET --> HTTP
+  GH --> CLI
+  DSH --> MCP
+  NAPI --> HTTP
+  MCP --> GW["API / MCP Gateway"]
+  LSP --> GW
+  CLI --> GW
+  HTTP --> GW
+  GW --> APP["Application Orchestrator + AuthZ"]
+  APP --> CIE["Code Intelligence"]
+  APP --> DIE["Document Intelligence"]
+  APP --> MEM["Fractal Memory Domain"]
+  APP --> TR["Traceability"]
+  CIE --> CORE["Shared Core: Graph / Retrieval / Indexing / Embedding / Context"]
   DIE --> CORE
   MEM --> CORE
   TR --> CORE
-  CORE --> PORTS[Storage Ports + Router + Capability Negotiation]
-  PORTS --> DB1[(Embedded Backends)]
-  PORTS --> DB2[(SQL Backends)]
-  PORTS --> DB3[(Graph / Vector Backends)]
+  CORE --> PORTS["Storage Ports + Router + Capability Negotiation"]
+  PORTS --> DB1[("Embedded Backends")]
+  PORTS --> DB2[("SQL Backends")]
+  PORTS --> DB3[("Graph / Vector Backends")]
 ```
 
 依賴方向規則（spec §3）：
@@ -95,15 +118,15 @@ flowchart TB
 
 ### Workspace 分層（30 個 members）
 
-| 層 | Crate |
-|---|---|
-| 合約 | `ukma-contracts`（wire 類型 + 生成的 OPERATIONS）、`ukma-types` |
-| 域引擎 | `code-intelligence`（38 語言註冊表 + parser 端口，code 35 + pro 29 操作）、`document-intelligence`（MD / PDF 文本層 / DOCX，document 26 操作）、`memory-domain`（Fractal Memory：FSRS/TTL、折疊、驅逐、分頁，MAPI-01..52 含 G-110 + Namespace 10 / Live 10 / Peers 4 / OAuth 5）、`traceability-engine`（TraceLink 狀態機，13 操作） |
-| 共享核心 | `graph-engine`（GraphStore + Traversal Planner）、`retrieval-engine`（HNSW + vector port）、`embedding-engine`（+ RerankerPort）、`indexing-engine`、`context-engine`（預算/驅逐/折疊/分頁）、`intelligence-core` |
-| 儲存 | `storage-ports`、`storage-router`、`adapters/{filesystem,embedded,sqlite,postgres,qdrant,neo4j}` |
-| 運行時 | `ukma-code-runtime`（dev-only file adapter + outbox 整合測試）、`ukma-security` |
-| 表面 | `ukma-mcp`（gateway＋MCP stdio 伺服器＋`@cwd` 工作目錄索引）、`ukma-cli`（單一 `ukma` 二進位）、`apps/ukma-server`、`vscode-extension/`、`github-action/` |
-| 驗證與工具 | `ukma-integration`（gate：coverage_matrix、claim_level、port_parity、release_evidence…）、`ukma-contract-check`、`ukma-bench`、`ukma-wire-schema`、`ukma-release-evidence` |
+| 層         | Crate                                                                                                                                                                                                                                                                                                                                |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 合約       | `ukma-contracts`（wire 類型 + 生成的 OPERATIONS）、`ukma-types`                                                                                                                                                                                                                                                                      |
+| 域引擎     | `code-intelligence`（38 語言註冊表 + parser 端口，code 36 + pro 29 操作）、`document-intelligence`（MD / PDF 文本層 / DOCX，document 26 操作）、`memory-domain`（Fractal Memory：FSRS/TTL、折疊、驅逐、分頁，MAPI-01..52 含 G-110 + Namespace 10 / Live 10 / Peers 4 / OAuth 5）、`traceability-engine`（TraceLink 狀態機，13 操作） |
+| 共享核心   | `graph-engine`（GraphStore + Traversal Planner）、`retrieval-engine`（HNSW + vector port）、`embedding-engine`（+ RerankerPort）、`indexing-engine`、`context-engine`（預算/驅逐/折疊/分頁）、`intelligence-core`                                                                                                                    |
+| 儲存       | `storage-ports`、`storage-router`、`adapters/{filesystem,embedded,sqlite,postgres,qdrant,neo4j}`                                                                                                                                                                                                                                     |
+| 運行時     | `ukma-code-runtime`（dev-only file adapter + outbox 整合測試）、`ukma-security`                                                                                                                                                                                                                                                      |
+| 表面       | 4 種 surface：`ukma-mcp`（gateway＋MCP stdio 伺服器＋LSP stdio 伺服器＋`@cwd` 工作目錄索引）、`ukma-cli`（單一 `ukma` 二進位）、`apps/ukma-server`（HTTP）；5 種 host（重用既有 surface）：`vscode-extension/`、`jetbrains/`、`github-action/`、`dsh-ukma/`、`ukma-napi/`（N-API 橋接，7 動詞經 HTTP 呼叫 gateway）                  |
+| 驗證與工具 | `ukma-integration`（gate：coverage_matrix、claim_level、port_parity、release_evidence…）、`ukma-contract-check`、`ukma-bench`、`ukma-wire-schema`、`ukma-release-evidence`                                                                                                                                                           |
 
 `code-intelligence` 特性：`parser-rust`（預設）、`parser-s2-batch1/2/4`（預設，共 37 個 tree-sitter 語法）、`schema`（schemars 輸出）。8 個偏差語言的 pinned crate 見 ADR-063。
 
@@ -113,11 +136,11 @@ flowchart TB
 
 ### 請求生命週期（單一請求流轉）
 
-> 說明性；規範性約束以 spec §3.2 為準。5 個 surface 進入同一 gateway；scope／授權／冪等／錯誤碼全由 registry 派生。tenant 與 project 由請求 headers 強制。
+> 說明性；規範性約束以 spec §3.2 為準。4 種 surface＋5 種 host 進入同一 gateway；scope／授權／冪等／錯誤碼全由 registry 派生。tenant 與 project 由請求 headers 強制。
 
 ```mermaid
 sequenceDiagram
-    participant S as Surface (MCP/CLI/HTTP/VS Code/GitHub Action)
+    participant S as Surface (MCP/LSP/CLI/HTTP; hosts: VS Code/JetBrains/GitHub Action/dsh/N-API)
     participant GW as Gateway (routing + authorization)
     participant J as Job (Queued)
     participant D as Domain Service
@@ -428,10 +451,12 @@ sequenceDiagram
 ```
 
 **關鍵保證**：
+
 - 解析不完整 → completeness=partial＋diagnostics，**絕非空結果**。
 - 動態呼叫 → static_possible／unresolved，**絕不升級** static_exact。
 - 索引 stale → 回傳 INDEX_STALE＋observed generation，**絕不假裝最新**。
-- 跨域：source revision 移動自動觸發 TraceLink equires_revalidation（不直接失效）。
+- 跨域：source revision 移動自動觸發 TraceLink
+  equires_revalidation（不直接失效）。
 
 #### E2E-B：文件 Ingest → 需求抽取 → 一致性驗證
 
@@ -465,6 +490,7 @@ sequenceDiagram
 ```
 
 **關鍵保證**：
+
 - PDF 影像區 = unparsed block＋diagnostic；缺 media 能力 = CAPABILITY_UNAVAILABLE，**絕非空文件**。
 - LLM 抽取的 Requirement 一律 proposed／unverified；需授權 review 才能 pproved。
 - 一致性比對保留文件版本、規範效力、互相矛盾的完整證據；SHALL/MUST/MAY 語義不因翻譯合併而消失。
@@ -507,6 +533,7 @@ sequenceDiagram
 ```
 
 **關鍵保證**：
+
 - 父代理**只接收** FoldedResult＋EvidenceRefs，**絕不取得**子代理私有 WM/EM/未摺疊工具呼叫。
 - 領域知識**不受**記憶 TTL／折疊影響（DB-005）。
 - Consolidation 九階段固定順序；promotion gate 要求 confidence≥0.65 AND independent_evidence_count≥3。
@@ -548,6 +575,7 @@ sequenceDiagram
 ```
 
 **關鍵保證**：
+
 - 三維 validity 獨立：historical_validity（revoke 不改寫歷史）／current_applicability（endpoint heads 判定）／index_freshness（索引新鮮度）。
 - Accept 後 evidence 不可變；新增 evidence 必須建立新 link revision 並重新 review。
 - Coverage denominator 只包含具權限、已明確範圍的 Requirements；unknown 不得視為 covered。
@@ -557,8 +585,8 @@ sequenceDiagram
 
 ## 3. 系統功能
 
-- **243 個註冊操作**（code 35 / document 26 / memory 53 / namespace 10 / live 10 / peers 4 / oauth 5 / gateway 18 / traceability 13 / system 40 / pro 29；registry 狀態 `SCHEMA_CLOSED`），全部註冊於 `contracts/api/operation-registry.yaml`；每個操作的 request / response schema、scope、preconditions、狀態機、consistency modes、冪等、並發、錯誤碼、事件、storage ports、測試 ID 都由 registry 定義並代碼生成。
-- **Code Intelligence（code 35 ＋ pro 29）**：
+- **244 個註冊操作**（code 36 / document 26 / memory 53 / namespace 10 / live 10 / peers 4 / oauth 5 / gateway 18 / traceability 13 / system 40 / pro 29；registry 狀態 `SCHEMA_CLOSED`），全部註冊於 `contracts/api/operation-registry.yaml`；每個操作的 request / response schema、scope、preconditions、狀態機、consistency modes、冪等、並發、錯誤碼、事件、storage ports、測試 ID 都由 registry 定義並代碼生成。
+- **Code Intelligence（code 36 ＋ pro 29）**：
   - 38 語言註冊表（37 個 tree-sitter 語法；8 個偏差語言 pinned 並以 golden fixture 量測，ADR-063）；
   - **16 個 CodeGraph parity 操作**：複雜度熱點、循環依賴、熱路徑、死 import、模組摘要、模式 / 錯誤訊息搜尋、依簽名搜尋、進入點、相關測試聯結、增量檔案索引、PR 差異上下文、AI / 編輯 / 策展上下文組裝、文件來源清單、架構文件渲染；
   - **29 個 CodeGraph Pro 相容操作**（10 結構分析＋19 安全分析；重新實作而非原始碼移植；安全為啟發式偵測、標記候選模式，不取代 SAST/DAST/依賴掃瞄；`--online` 走 OSV 遠端依賴查詢，transport 失敗 degrade 為 manifest-only）。
@@ -566,13 +594,14 @@ sequenceDiagram
 - **Fractal Memory（memory 53，MAPI-01..52 含 G-110；另 Namespace 10 / Live 10 / Peers 4 / OAuth 5）**：WM / EM / SM / PM 四層；FSRS 間隔重複＋TTL 衰減；三級折疊（**領域知識不受記憶 TTL / 折疊影響**）；RL 驅逐策略；context budget 與分頁；agent fractal 隔離；跨語言檢索；整合 pipeline（consolidation）與 trust 分級。
 - **Traceability（traceability 13）**：TraceLink 狀態機；Requirement → Component → Symbol → TestCase → Evidence 全鏈可追溯；結果帶來源版本與可信度；`document.ingest.accepted` / `code.revision.stale` 等事件以 64 個封閉 payload schema 發出。
 - **混合搜尋**：static-embedding（詞元統計向量）＋ BM25 全文＋ HNSW 近鄰，離線可用；`--embedding-model` 可選 `static-256`（預設、無外部權重）/ `bge-small`（384d）/ `jina-code-v2`（768d）/ `granite-97m`（384d）/ `qwen3-embedding-0.6b-int8`（1024d、INT8）/ `bge-m3-int8`（1024d、INT8）。ONNX 為**真實 runtime**（feature `onnx`，`ort` `load-dynamic` 於運行時載入 ONNX Runtime 並推論），但 UKMA 不自帶 ONNX Runtime 庫與模型權重（由部署側提供）；不可用時語意通道 degrade 至 static fallback。
-- **5 種 surface、同一個 gateway**：
-  - **MCP server**：`ukma --mcp`（stdio）；243 個工具的 scope / 授權 / 冪等 / 錯誤碼全由 registry 派生；`--profile` 過濾工具表面（`all` / `core` / `graph` / `memory` / `security`）。
-  - **CLI**：單一 `ukma` 二進位（`health` / `manifest` / `capabilities` / `routes` / `tools` / `install` / `upgrade` / `init` / `sync` / `status` / `daemon` / `uninit` / `uninstall`）。
-  - **HTTP server**：Profile A 開發預設——無 async runtime、單執行緒、`Connection: close`；REST 面 `POST /api/v1/{domain}/{operation}`（讀取也是 POST）＋ `GET /api/v1/health`、`GET /api/v1/jobs/{job_id}`。
-  - **VS Code 擴充** 與 **GitHub Action**（另見 `jetbrains/` 完整、可建置結構；Gradle / IntelliJ build 未納入本倉庫驗收 gate）。
-- **21 個 agent 接線目標**：`claude-code`、`cursor`、`windsurf`、`codex`、`cline`、`copilot-vscode`、`copilot-cli`、`copilot-jetbrains`、`jetbrains`、`gemini-cli`、`opencode`、`kiro`、`hermes`、`antigravity`、`qwen-code`、`kimi-code`、`qoder`、`pi`、`ibm-bob`、`factory-droid`、`grok-build`、`dsh`——merge 寫入、重跑 no-op。
-- **DeepSeek Harness（dsh）plugin**：[dsh-ukma/](dsh-ukma/)（仿照 `dsh-codegraph`）把 UKMA 的操作（registry 243）暴露為原生 dsh 工具（curated 13 工具＋`full` 再加 17 個結構性直通＋11 個 traceability 直通＋`ukma_call` 逃生艙）。因 UKMA 的 code parse index 是 **per-process**（只有 parse cache 落盤），plugin 對每個專案持有一份**長命 `ukma --mcp --index-cwd` 子進程**並以 MCP JSON-RPC 對話（首次 `code.*` 時在同一進程跑 `analyze_repository` 建立 index），而非 per-call `--run-tool`。見 [dsh-ukma/README.md](dsh-ukma/README.md)。
+- **4 種 surface、同一個 gateway（另加 5 種 host）**：
+  - **MCP server**：`ukma --mcp`（stdio）；244 個工具的 scope / 授權 / 冪等 / 錯誤碼全由 registry 派生；`--profile` 過濾工具表面（`all` / `core` / `graph` / `memory` / `security`）。
+  - **LSP server**：`ukma --lsp`（stdio，LSP 3.16）；同一 gateway、同一 registry 派生的 scope / 授權 / 錯誤碼；`ukma/<operation_id>` 自訂請求，`system.metrics` 與 MCP 共享計數。
+  - **CLI**：單一 `ukma` 二進位——讀取／清單 `health` / `capabilities` / `routes` / `tools` / `describe` / `manifest`；操作派遣 `call` / `import` / `--run-tool`；維護 `worker` / `hook`；stdio 伺服器 `--mcp` / `--lsp`；setup（CodeGraph 對等）`init` / `sync` / `status` / `daemon` / `uninit` / `install` / `uninstall` / `upgrade` / `model`。
+  - **HTTP server**：`ukma-server`（CLI 的 `--mcp`／`--lsp` 進程內嵌同一台）——無 async runtime；固定 worker 執行緒池（預設 8 執行緒＋256 連線排隊，`--http-workers`／`--queue-capacity` 可調）、**keep-alive**（單連線 ≤32 請求、15s idle 逾時）、每請求 30s 讀取逾時、graceful shutdown（在途請求仍回答）；可選 `--rate-limit`（429＋retry-after）、TLS（`--tls-cert`／`--tls-key`）。REST 面 `POST /api/v1/{domain}/{operation}`（讀取也是 POST）＋ `GET /api/v1/health`、`GET /api/v1/jobs/{job_id}`、`GET /api/v1/jobs/{id}/stream`（NDJSON 進度流）、`GET /metrics`（Prometheus，在 `/api/v1` 外）。
+  - **Hosts（無獨立 transport、重用既有 surface）**：**VS Code 擴充**（spawn `ukma --mcp` 說 MCP stdio；memory 面板對同一進程的內嵌 HTTP）、**JetBrains 外掛**（spawn `ukma --mcp`，子進程內嵌 gateway；外掛的 REST client 對該內嵌 HTTP surface 對話——純 client、無業務邏輯；Gradle / IntelliJ build 為 SDK-gated 建置鏈（ADR-099）、未納入本倉庫驗收 gate，**不是** host）、**GitHub Action**（建置並跑 `ukma --index-cwd --run-tool`，即 CLI surface）、**DeepSeek Harness（dsh）外掛**（每專案一份長命 `ukma --mcp --index-cwd` 子進程、MCP JSON-RPC 對話，見下方 dsh 條目）、**N-API 橋接**（`ukma-napi` 的 7 個動詞全部以 HTTP 呼叫 `ukma-server` gateway、不再 in-process）。
+- **22 個 agent 接線目標**：`claude-code`、`cursor`、`windsurf`、`codex`、`cline`、`copilot-vscode`、`copilot-cli`、`copilot-jetbrains`、`jetbrains`、`gemini-cli`、`opencode`、`kiro`、`hermes`、`antigravity`、`qwen-code`、`kimi-code`、`qoder`、`pi`、`ibm-bob`、`factory-droid`、`grok-build`、`dsh`——merge 寫入、重跑 no-op。
+- **DeepSeek Harness（dsh）plugin**：[dsh-ukma/](dsh-ukma/)（仿照 `dsh-codegraph`）把 UKMA 的操作（registry 244）暴露為原生 dsh 工具（curated 13 工具＋`full` 再加 17 個結構性直通＋11 個 traceability 直通＋`ukma_call` 逃生艙）。因 UKMA 的 code parse index 是 **per-process**（只有 parse cache 落盤），plugin 對每個專案持有一份**長命 `ukma --mcp --index-cwd` 子進程**並以 MCP JSON-RPC 對話（首次 `code.*` 時在同一進程跑 `analyze_repository` 建立 index），而非 per-call `--run-tool`。見 [dsh-ukma/README.md](dsh-ukma/README.md)。
 - **共享 daemon**：每專案一份 warm index，跨 session 共用；只委派 `tools/call`（stdio 仍由各自 session 擁有），失敗必回退、身份驗證（loopback＋bearer token）、事件偵測（Windows `ReadDirectoryChangesW`、其他平台 poll）。
 - **契約閉合**：53 個封閉錯誤碼、37 個 scope、64 個事件；`ukma-contract-check` 在 Rust 中驗證；wire schema 由 Rust 類型生成並 `--check` 驗證。
 - **可重現效能量測**：`ukma-bench`（FM-010）走公開 API 存 episodes、做查詢；報告明寫量測了什麼（RSS、磁碟、1M episodes benchmark）**與沒有**量測什麼（VRAM、第二個後端、embedding 模型）。
@@ -580,14 +609,14 @@ sequenceDiagram
 
 ## 目前狀態（2026-12-06，全部可機器驗證）
 
-| 項目 | 狀態 | 驗證方式 |
-|---|---|---|
-| 243 個操作（code 35 / document 26 / memory 53 / namespace 10 / live 10 / peers 4 / oauth 5 / gateway 18 / traceability 13 / system 40 / pro 29） | 全部實作並註冊於 registry（`SCHEMA_CLOSED`） | `contracts/api/operation-registry.yaml`、`ukma --operations` |
-| 53 個錯誤碼（封閉集） | registry 與實作一致 | `cargo run -p ukma-contract-check`（17,096 checks / 0 failed） |
-| §17.1 29 類＋§29.4 40 項行為 ID（共 69） | `coverage_matrix` gate 全綠 | `cargo test -p ukma-integration --test coverage_matrix` |
-| 聲明層級 | `implementation_compliant` 與 `production_ready` 由證據**推導**為 true | `claim_level` gate、`docs/implementation-status.yaml` |
-| 儲存端口 | 11 個 port trait + GraphStore；6 個 adapter（embedded/filesystem/sqlite/postgres/qdrant/neo4j） | `crates/storage-ports`、`crates/adapters/*`、ADR-057/061/062 |
-| 測試 | 2,182 passed / 0 failed（200 suites；Phase 12 收束） | `cargo test --workspace --all-targets --no-fail-fast` |
+| 項目                                                                                                                                             | 狀態                                                                                            | 驗證方式                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| 244 個操作（code 36 / document 26 / memory 53 / namespace 10 / live 10 / peers 4 / oauth 5 / gateway 18 / traceability 13 / system 40 / pro 29） | 全部實作並註冊於 registry（`SCHEMA_CLOSED`）                                                    | `contracts/api/operation-registry.yaml`、`ukma --operations`   |
+| 53 個錯誤碼（封閉集）                                                                                                                            | registry 與實作一致                                                                             | `cargo run -p ukma-contract-check`（17,096 checks / 0 failed） |
+| §17.1 29 類＋§29.4 40 項行為 ID（共 69）                                                                                                         | `coverage_matrix` gate 全綠                                                                     | `cargo test -p ukma-integration --test coverage_matrix`        |
+| 聲明層級                                                                                                                                         | `implementation_compliant` 與 `production_ready` 由證據**推導**為 true                          | `claim_level` gate、`docs/implementation-status.yaml`          |
+| 儲存端口                                                                                                                                         | 11 個 port trait + GraphStore；6 個 adapter（embedded/filesystem/sqlite/postgres/qdrant/neo4j） | `crates/storage-ports`、`crates/adapters/*`、ADR-057/061/062   |
+| 測試                                                                                                                                             | 2,182 passed / 0 failed（200 suites；Phase 12 收束）                                            | `cargo test --workspace --all-targets --no-fail-fast`          |
 
 ## 環境要求
 
@@ -665,7 +694,7 @@ ukma daemon start              # 選用：讓多個 session 共用一份 warm in
 
 `ukma init`／`ukma sync` 把整棵樹的快照寫進 `.ukma/index.db`（SQLite、WAL）：每個檔案一列 `(size, mtime_ns, sha256, content)`，另加 snapshot metadata（revision、檔案數、掃描範圍）。`ukma status` 顯示 revision、scope、parse 條目數、`### Pending sync:`、daemon 狀態；daemon 端的 pending 以 `ukma daemon status` 的 revision／syncs 呈現，不逐檔列出。
 
-**MCP 回應 banner**：`tools/call` 回應會附上 pending 檔案的 banner（**只 stat 回應中提到的路徑**，比對快照記錄的 `(size, mtime)`，不做逐次全樹掃描）。這是 **additive** 的 MCP 內容變更（多一個文字區塊），已取得 owner 核准；信封與 243 操作 registry／schema 未改動。取捨與盲點：
+**MCP 回應 banner**：`tools/call` 回應會附上 pending 檔案的 banner（**只 stat 回應中提到的路徑**，比對快照記錄的 `(size, mtime)`，不做逐次全樹掃描）。這是 **additive** 的 MCP 內容變更（多一個文字區塊），已取得 owner 核准；信封與 244 操作 registry／schema 未改動。取捨與盲點：
 
 - 回應沒提到的 pending 檔案不會被列出（換取每次呼叫零全樹掃描）；要完整清單請用 `ukma status` 的 `### Pending sync:`（`--verify` 可連 stat 沒動的檔案一起驗）。
 - stat 判斷本身的盲點（同尺寸＋時間戳被還原）由 `ukma sync --verify`／`ukma status --verify` 補上：它**讀每個檔案**比對內容雜湊。
@@ -714,7 +743,7 @@ UKMA_DAEMON_POLL_SECS=5 ukma daemon start     # 沒有原生 watcher 時的輪�
 git clone https://github.com/jacoblight-chen/UKMA.git && cd UKMA
 cargo check --workspace --all-targets   # 確認編譯
 cargo run -p ukma-server -- --health    # 健康負載
-cargo run -p ukma-cli -- tools          # 列出 243 個操作
+cargo run -p ukma-cli -- tools          # 列出 244 個操作
 ```
 
 ### 範例與工具
@@ -731,9 +760,9 @@ cargo run -p ukma-release-evidence -- check          # SBOM/inventory 派生文�
 
 ## 啟動與執行
 
-### 1. HTTP 伺服器（Profile A，開發預設）
+### 1. HTTP 伺服器（開發預設；embedded 儲存後端 profile A）
 
-無 async runtime：單執行緒、每連線一個請求、`Connection: close`。
+無 async runtime：固定 worker 執行緒池（預設 8 執行緒）＋有界連線排隊（256），**keep-alive**（單連線 ≤32 請求、15s idle 逾時），每請求 30s 讀取逾時，graceful shutdown（在途請求仍回答而非中斷）；可選 `--rate-limit`（429＋retry-after）、TLS（`--tls-cert`／`--tls-key`）。CLI 的 `--mcp`／`--lsp` 進程內嵌同一台 server（埠由 workspace 根確定性地推出；bind 失敗時 degrade 為 stdio-only）。
 
 ```shell
 cargo run -p ukma-server                        # 監聽 127.0.0.1:8080
@@ -746,7 +775,7 @@ cargo run -p ukma-server -- --help
 REST 面（spec §31.2）：
 
 - 所有 domain 操作都是 `POST /api/v1/{domain}/{operation}`（讀取也是 POST）
-- `GET /api/v1/health`、`GET /api/v1/jobs/{job_id}`
+- `GET /api/v1/health`、`GET /api/v1/jobs/{job_id}`、`GET /api/v1/jobs/{job_id}/stream`（NDJSON 進度流，M9-S17）、`GET /metrics`（Prometheus 抓取面，ADR-072，刻意在 `/api/v1` 外）
 - 請求體是**完整的請求封包**（完整欄位契約以 `contracts/schema/v1/wire.schema.json` 與 `contracts/fixtures/v1/` 的 fixture 為準）：`api_version`（即 `"1"`）＋ `operation`（registry 的 operation id，必須與路由相符）＋ `context`（`request_id`／`trace_id`／`scope`／`principal_id`／`scopes`／`consistency`；manifest 標記 `idempotency_key_required` 的 operation 還要有 `idempotency_key`）＋ `input`
 - operation 的 POST 以封包 `context` 的分身與 scope 為準（dev 檔案 gateway 信任封包的 `scopes`）；`x-ukma-tenant-id`、`x-ukma-project-id`、`x-ukma-principal-id`、`x-ukma-scopes`（逗號分隔）、`x-ukma-trace-id` 這些請求頭**只有 `GET /api/v1/jobs/{job_id}` 會讀取**
 - 完整的真實路由以 `cargo run -p ukma-cli -- routes` 輸出為準；每個操作的路徑、方法、scope 都由 registry 派生，伺服器不另行聲明
@@ -791,7 +820,7 @@ cargo run -p ukma-cli -- health               # 健康負載
 cargo run -p ukma-cli -- manifest            # tool manifest
 cargo run -p ukma-cli -- capabilities        # system.capabilities
 cargo run -p ukma-cli -- routes              # 真實 REST 路由
-cargo run -p ukma-cli -- tools               # 243 個操作
+cargo run -p ukma-cli -- tools               # 244 個操作
 cargo run -p ukma-cli -- --mcp               # MCP stdio 伺服器
 ```
 
@@ -816,7 +845,7 @@ cargo run -p ukma-cli -- --mcp               # MCP stdio 伺服器
 
 **`--profile` 工具表面過濾**（CodeGraph `--profile` 對齊，搭配 `--mcp` 過濾曝露的 MCP 工具；不是 exclude 預設集）：
 
-- `all`（預設）：全部 243 個工具。
+- `all`（預設）：全部 244 個工具。
 - `core`：8 個搜尋/上下文工具（`find_symbols`、`get_symbol`、`get_ai_context`、`get_edit_context`、`get_curated_context`、`search_by_pattern`、`search_by_error`、`find_by_signature`）。
 - `graph`：17 個結構/圖/impact/PR 工具（callers/callees/deps/impact/compare/circular/hot/dead/entry/related/complexity/module/index_files/pr_context/analyze_repository/get_analysis_job/find_references）。
 - `memory`：28 個 `memory.*` ＋ 17 個 `document.*` 工具。
@@ -833,60 +862,60 @@ UKMA 實作了 CodeGraph 的核心執行路徑（Tier 0–3）、16 個 CodeGrap
 
 **已覆蓋（16 個 parity 操作）**：
 
-| 域 | 操作 | 對應 CodeGraph 能力 |
-|---|---|---|
-| code | `analyze_complexity` | 複雜度報告（圈複雜度熱點） |
-| code | `find_circular_deps` | 循環依賴偵測 |
-| code | `find_hot_paths` | 熱路徑（高扇入/扇出） |
-| code | `find_dead_imports` | 死 import 偵測 |
-| code | `get_module_summary` | 模組摘要 |
-| code | `search_by_pattern` / `search_by_error` | 模式 / 錯誤訊息搜尋 |
-| code | `find_by_signature` | 依簽名（參數數/回傳型別）搜尋 |
-| code | `find_entry_points` | 進入點偵測 |
-| code | `find_related_tests` | 相關測試聯結 |
-| code | `index_files` | 增量檔案索引 |
-| code | `pr_context` | PR 差異上下文（base→head） |
-| code | `get_ai_context` / `get_edit_context` | AI/編輯上下文組裝 |
-| code | `get_curated_context` | 策展上下文 |
-| document | `list_doc_sources` | 文件來源清單 |
-| document | `generate_architecture_doc` | 由代碼事實渲染架構文件 |
+| 域       | 操作                                    | 對應 CodeGraph 能力           |
+| -------- | --------------------------------------- | ----------------------------- |
+| code     | `analyze_complexity`                    | 複雜度報告（圈複雜度熱點）    |
+| code     | `find_circular_deps`                    | 循環依賴偵測                  |
+| code     | `find_hot_paths`                        | 熱路徑（高扇入/扇出）         |
+| code     | `find_dead_imports`                     | 死 import 偵測                |
+| code     | `get_module_summary`                    | 模組摘要                      |
+| code     | `search_by_pattern` / `search_by_error` | 模式 / 錯誤訊息搜尋           |
+| code     | `find_by_signature`                     | 依簽名（參數數/回傳型別）搜尋 |
+| code     | `find_entry_points`                     | 進入點偵測                    |
+| code     | `find_related_tests`                    | 相關測試聯結                  |
+| code     | `index_files`                           | 增量檔案索引                  |
+| code     | `pr_context`                            | PR 差異上下文（base→head）    |
+| code     | `get_ai_context` / `get_edit_context`   | AI/編輯上下文組裝             |
+| code     | `get_curated_context`                   | 策展上下文                    |
+| document | `list_doc_sources`                      | 文件來源清單                  |
+| document | `generate_architecture_doc`             | 由代碼事實渲染架構文件        |
 
 搜尋以**混合**方式實作：static-embedding（詞元統計向量）＋ BM25 全文 ＋ HNSW 近鄰（`retrieval-engine`），不依賴外部 embedding 模型或 ONNX 執行時。
 
 **CLI 旗標 parity**（CodeGraph CLI 對齊，均已實作＋Rust 測試）：
 
-| 旗標 | CodeGraph 語意 | UKMA 實作 |
-|---|---|---|
-| `--workspace` | 可重複多根 | 合併多根、path 去重（第一個根勝出）；快取／`status`／banner 同樣支援多根 |
-| `--exclude` | 可重複 glob | 附加在內建排除集之上 |
-| `--max-files` | 檔案上限（預設 5000） | 索引上限（多根時每個 root 各自計算） |
-| `--watch` | mtime 輪詢重索引 | 2s 輪詢、重索引；`--mcp --watch`（含根）→ 從快照快取起跑並 live hot-swap |
-| `--profile` | **工具表面過濾**（all/core/graph/memory/security） | 同一語意：過濾 MCP 工具表面（core=8、graph=17、memory=45、security=19） |
-| `--split-identifiers` | camelCase 切分（預設 on） | `tokenize`（切分）vs `tokenize_raw`（不切分） |
-| `--full-body-embedding` | 函式體嵌入（CodeGraph 預設 on） | 依 `definition` 行範圍自來源擷取函式體納入語料庫（UKMA 預設 off，保留既有行為） |
-| `--graph-only` | 僅結構、無嵌入 | 僅 keyword/BM25 通道排序 |
-| 內建排除集 | ~47 目錄 ＋ 二進位/機密 glob | 同集 |
+| 旗標                    | CodeGraph 語意                                     | UKMA 實作                                                                       |
+| ----------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `--workspace`           | 可重複多根                                         | 合併多根、path 去重（第一個根勝出）；快取／`status`／banner 同樣支援多根        |
+| `--exclude`             | 可重複 glob                                        | 附加在內建排除集之上                                                            |
+| `--max-files`           | 檔案上限（預設 5000）                              | 索引上限（多根時每個 root 各自計算）                                            |
+| `--watch`               | mtime 輪詢重索引                                   | 2s 輪詢、重索引；`--mcp --watch`（含根）→ 從快照快取起跑並 live hot-swap        |
+| `--profile`             | **工具表面過濾**（all/core/graph/memory/security） | 同一語意：過濾 MCP 工具表面（core=8、graph=17、memory=45、security=19）         |
+| `--split-identifiers`   | camelCase 切分（預設 on）                          | `tokenize`（切分）vs `tokenize_raw`（不切分）                                   |
+| `--full-body-embedding` | 函式體嵌入（CodeGraph 預設 on）                    | 依 `definition` 行範圍自來源擷取函式體納入語料庫（UKMA 預設 off，保留既有行為） |
+| `--graph-only`          | 僅結構、無嵌入                                     | 僅 keyword/BM25 通道排序                                                        |
+| 內建排除集              | ~47 目錄 ＋ 二進位/機密 glob                       | 同集                                                                            |
 
 **Setup 命令 parity**（CodeGraph `install` / `init` / `uninstall` / `uninit` / `upgrade` 對齊，均已實作＋Rust 測試）：
 
-| CodeGraph | UKMA | 差異（誠實邊界） |
-|---|---|---|
-| `install.sh` / `install.ps1` / npm | `scripts/install.sh` / `scripts/install.ps1`（含 SHA-256 驗證、`--from-file` 離線安裝、PATH 設定）＋ `npm/`（`npx ukma-cli`） | 一行安裝與 `npx` 啟動器都有；`npx` 只是下載＋exec 同一個二進位，npm 發佈走 trusted publishing（OIDC，`NPM_TOKEN` 為 fallback，見 `docs/publishing.md`） |
-| `codegraph upgrade` | `ukma upgrade [--check] [--from <file>] [--sha256 <hex>]` | 下載在進程內完成（`ureq`），**不需要 `curl`**；`--from` 供完全離線的環境 |
-| `codegraph install`（自動偵測 9+ agent） | `ukma install [--target <id>\|all] [--dry-run] [--no-rules]` | 21 個可設定目標（含 `hermes`、`antigravity`、`dsh`、`jetbrains`） |
-| `codegraph init`（建 `.codegraph/` 並建圖） | `ukma init [dir] [--workspace/--exclude/--max-files]` | 建 `.ukma/` manifest ＋ `.ukma/index.db` 快照；索引仍標記為 dirty snapshot |
-| `codegraph sync`（增量、只重解析變更檔） | `ukma sync [--force] [--verify]`（stat 預篩 ＋ content hash，只讀變更檔；parse 結果以內容雜湊為鍵持久化） | 多根專案同樣走快取；`--verify` 逐檔驗內容；`ukma status` 顯示 pending |
-| `codegraph status`（節點/邊/檔案數、pending） | `ukma status [--verify]`（revision、scope、parse 條目數、`### Pending sync:`、daemon 狀態） | daemon 端的 pending 以 `ukma daemon status` 的 revision／syncs 呈現，不逐檔列出 |
-| `codegraph daemon`（長駐、跨 session 共用、`CODEGRAPH_NO_DAEMON=1` 關閉） | `ukma daemon start\|stop\|status` ＋ `UKMA_DAEMON_IDLE_SECS`／`UKMA_DAEMON_POLL_SECS` | 只委派 `tools/call`（stdio 仍由各 session 擁有）；環境變數式關閉不需要——沒 daemon 時自動回退 |
-| `codegraph uninstall` / `uninit` | `ukma uninstall --yes [--keep-cli\|--remove-cli]` / `ukma uninit --yes` | 預設同時刪 CLI（與 CodeGraph 相同），`--keep-cli` 保留；手改規則檔不會被刪；`uninit` 先停 daemon 再刪 `.ukma/` |
+| CodeGraph                                                                 | UKMA                                                                                                                          | 差異（誠實邊界）                                                                                                                                        |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `install.sh` / `install.ps1` / npm                                        | `scripts/install.sh` / `scripts/install.ps1`（含 SHA-256 驗證、`--from-file` 離線安裝、PATH 設定）＋ `npm/`（`npx ukma-cli`） | 一行安裝與 `npx` 啟動器都有；`npx` 只是下載＋exec 同一個二進位，npm 發佈走 trusted publishing（OIDC，`NPM_TOKEN` 為 fallback，見 `docs/publishing.md`） |
+| `codegraph upgrade`                                                       | `ukma upgrade [--check] [--from <file>] [--sha256 <hex>]`                                                                     | 下載在進程內完成（`ureq`），**不需要 `curl`**；`--from` 供完全離線的環境                                                                                |
+| `codegraph install`（自動偵測 9+ agent）                                  | `ukma install [--target <id>\|all] [--dry-run] [--no-rules]`                                                                  | 21 個可設定目標（含 `hermes`、`antigravity`、`dsh`、`jetbrains`）                                                                                       |
+| `codegraph init`（建 `.codegraph/` 並建圖）                               | `ukma init [dir] [--workspace/--exclude/--max-files]`                                                                         | 建 `.ukma/` manifest ＋ `.ukma/index.db` 快照；索引仍標記為 dirty snapshot                                                                              |
+| `codegraph sync`（增量、只重解析變更檔）                                  | `ukma sync [--force] [--verify]`（stat 預篩 ＋ content hash，只讀變更檔；parse 結果以內容雜湊為鍵持久化）                     | 多根專案同樣走快取；`--verify` 逐檔驗內容；`ukma status` 顯示 pending                                                                                   |
+| `codegraph status`（節點/邊/檔案數、pending）                             | `ukma status [--verify]`（revision、scope、parse 條目數、`### Pending sync:`、daemon 狀態）                                   | daemon 端的 pending 以 `ukma daemon status` 的 revision／syncs 呈現，不逐檔列出                                                                         |
+| `codegraph daemon`（長駐、跨 session 共用、`CODEGRAPH_NO_DAEMON=1` 關閉） | `ukma daemon start\|stop\|status` ＋ `UKMA_DAEMON_IDLE_SECS`／`UKMA_DAEMON_POLL_SECS`                                         | 只委派 `tools/call`（stdio 仍由各 session 擁有）；環境變數式關閉不需要——沒 daemon 時自動回退                                                            |
+| `codegraph uninstall` / `uninit`                                          | `ukma uninstall --yes [--keep-cli\|--remove-cli]` / `ukma uninit --yes`                                                       | 預設同時刪 CLI（與 CodeGraph 相同），`--keep-cli` 保留；手改規則檔不會被刪；`uninit` 先停 daemon 再刪 `.ukma/`                                          |
 
 **CodeGraph Pro 相容 operations（29 個，相容而非移植）**：
 
 UKMA 以 `pro` domain 提供 29 個 read-only 的 CodeGraph Pro 相容 operations（`code:read` scope、`immutable_snapshot` 並發、`PRO-01...PRO-29` 測試集）。`--profile security` 暴露 19 個安全分析器；`ukma_system_capabilities` 回報 `pro: 29`。
 
-| 類別 | 操作（registry `domain.operation`） |
-|---|---|
-| 結構分析（10） | `pro.analyze_coupling`、`pro.find_unused_code`、`pro.find_duplicates`、`pro.find_similar`、`pro.cluster_symbols`、`pro.compare_symbols`、`pro.cross_project_search`、`pro.mine_git_history`、`pro.mine_git_history_for_file`、`pro.search_git_history` |
+| 類別           | 操作（registry `domain.operation`）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 結構分析（10） | `pro.analyze_coupling`、`pro.find_unused_code`、`pro.find_duplicates`、`pro.find_similar`、`pro.cluster_symbols`、`pro.compare_symbols`、`pro.cross_project_search`、`pro.mine_git_history`、`pro.mine_git_history_for_file`、`pro.search_git_history`                                                                                                                                                                                                                                                                                                                                                                        |
 | 安全分析（19） | `pro.scan_security`、`pro.security_control_flow`、`pro.security_trace_data_flow`、`pro.security_generate_sbom`、`pro.security_audit_deps`、`pro.security_check_unchecked_returns`、`pro.security_check_resource_leaks`、`pro.security_check_misconfig`、`pro.security_check_input_validation`、`pro.security_check_error_exposure`、`pro.security_scan_iac`、`pro.security_check_licenses`、`pro.security_check_secrets_entropy`、`pro.security_detect_injection`、`pro.security_check_search_path`、`pro.security_check_crypto`、`pro.security_export_sarif`、`pro.security_orchestrated_scan`、`pro.security_codeql_warmup` |
 
 **限制（外部依賴或刻意選擇，不是待辦）**：
@@ -901,11 +930,11 @@ UKMA 以 `pro` domain 提供 29 個 read-only 的 CodeGraph Pro 相容 operation
 
 ## 儲存 Profile
 
-| Profile | 後端 | 用途 |
-|---|---|---|
-| A（開發） | in-memory + `JsonFileAdapter`（僅開發） | 本地開發、測試預設 |
-| B | SQLite（`rusqlite` bundled、WAL、真 SQL 交易，ADR-057） | 無需伺服器的單機持久化 |
-| C | PostgreSQL + Qdrant + Neo4j（真實、配置驅動，ADR-061） | 生產混合部署 |
+| Profile   | 後端                                                    | 用途                   |
+| --------- | ------------------------------------------------------- | ---------------------- |
+| A（開發） | in-memory + `JsonFileAdapter`（僅開發）                 | 本地開發、測試預設     |
+| B         | SQLite（`rusqlite` bundled、WAL、真 SQL 交易，ADR-057） | 無需伺服器的單機持久化 |
+| C         | PostgreSQL + Qdrant + Neo4j（真實、配置驅動，ADR-061）  | 生產混合部署           |
 
 **JsonFileAdapter 僅供開發**：無跨進程安全/耐久性保證；持久化用 Profile B（SQLite）或 Profile C（PostgreSQL + Qdrant + Neo4j）。**Profile C 三方等價**建立在 ADR-062 一次運行的已檢入證據上（本機無 Docker/psql/Qdrant/Neo4j）。
 
@@ -930,11 +959,12 @@ cargo test -p code-intelligence --test s2_coverage
 
 ## 文檔地圖
 
-- `docs/UKMA_v0.2.0_Full_Spec.md` — **唯一權威規格**（v0.2.0，依實際 Rust 實作撰寫；243 個 registry operation、53 個錯誤碼、11 個 storage port trait）
-- `contracts/api/operation-registry.yaml` — 操作註冊表（唯一事實來源；243 個 operation 的完整欄位契約）
+- `docs/UKMA_v0.2.0_Full_Spec.md` — **唯一權威規格**（v0.2.0，依實際 Rust 實作撰寫；244 個 registry operation、53 個錯誤碼、11 個 storage port trait）
+- `contracts/api/operation-registry.yaml` — 操作註冊表（唯一事實來源；244 個 operation 的完整欄位契約）
 - `contracts/schema/v1/wire.schema.json` — wire schema（`$defs` + `x-operations`）
 - `contracts/testing/port-parity.json` — 三向等效驗證（`three_way_equivalence.verified = true`）
-- `NOTICE` — CodeGraph 上游 commit 鎖定（`590c2ca7dd7b37bd1d41caf45fac535b6522f969`）
+- `NOTICE` — CodeGraph 上游 commit 鎖定（`590c2ca7dd7b37bd1d41caf45fac535b6522f969`）
+
 - `.github/copilot-instructions.md` — 項目級 Copilot 指引；`.vscode/` — tasks、debugger、擴充建議
 - VS Code：開啟 `UKMA-Phase6R.code-workspace`（或 **File → Open Folder** 開工作區根），**Terminal → Run Task → Cargo: Check / Cargo: Test / Cargo: Run Example**
 

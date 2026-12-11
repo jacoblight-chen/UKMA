@@ -96,6 +96,7 @@ OPERATIONS: List[Dict[str, Any]] = [
     {"id": "code.find_entry_points", "uri": "ukma.code.find_entry_points.v1", "mcp": "ukma_code_find_entry_points_v1", "scopes": ["code:read"], "idempotency": "not_required"},
     {"id": "code.find_related_tests", "uri": "ukma.code.find_related_tests.v1", "mcp": "ukma_code_find_related_tests_v1", "scopes": ["code:read"], "idempotency": "not_required"},
     {"id": "code.index_files", "uri": "ukma.code.index_files.v1", "mcp": "ukma_code_index_files_v1", "scopes": ["code:index"], "idempotency": "required"},
+    {"id": "code.parse_file", "uri": "ukma.code.parse_file.v1", "mcp": "ukma_code_parse_file_v1", "scopes": ["code:read"], "idempotency": "not_required"},
     {"id": "code.pr_context", "uri": "ukma.code.pr_context.v1", "mcp": "ukma_code_pr_context_v1", "scopes": ["code:read"], "idempotency": "not_required"},
     {"id": "document.list_doc_sources", "uri": "ukma.document.list_doc_sources.v1", "mcp": "ukma_document_list_doc_sources_v1", "scopes": ["document:read"], "idempotency": "not_required"},
     {"id": "document.generate_architecture_doc", "uri": "ukma.document.generate_architecture_doc.v1", "mcp": "ukma_document_generate_architecture_doc_v1", "scopes": ["document:analyze"], "idempotency": "not_required"},
@@ -1646,6 +1647,21 @@ class CodeIndexFilesResponse:
     payload: Dict[str, Any] = field(default_factory=dict)
     @classmethod
     def from_data(cls, data: Dict[str, Any]) -> "CodeIndexFilesResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class CodeParseFileRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class CodeParseFileResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "CodeParseFileResponse":
         return cls(payload=dict(data))
 
 
@@ -4801,6 +4817,11 @@ class UkmaOperations:
     def code_index_files(self, request: CodeIndexFilesRequest) -> CodeIndexFilesResponse:
         data = self._call("code.index_files", request.to_input())
         return CodeIndexFilesResponse.from_data(data)
+
+
+    def code_parse_file(self, request: CodeParseFileRequest) -> CodeParseFileResponse:
+        data = self._call("code.parse_file", request.to_input())
+        return CodeParseFileResponse.from_data(data)
 
 
     def code_pr_context(self, request: CodePrContextRequest) -> CodePrContextResponse:

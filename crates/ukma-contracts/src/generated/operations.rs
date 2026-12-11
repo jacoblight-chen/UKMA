@@ -261,6 +261,8 @@ pub enum OperationId {
     CodeFindRelatedTests,
     /// `code.index_files`
     CodeIndexFiles,
+    /// `code.parse_file`
+    CodeParseFile,
     /// `code.pr_context`
     CodePrContext,
     /// `document.list_doc_sources`
@@ -3381,6 +3383,38 @@ pub const OPERATIONS: &[OperationSpec] = &[
         tests: &["CAPI-26"],
         mcp_tool: "ukma_code_index_files_v1",
         server_method: "POST /api/v1/code/index_files",
+    },
+    OperationSpec {
+        operation_id: "code.parse_file",
+        api_major: 1,
+        operation_uri: "ukma.code.parse_file.v1",
+        request_schema: "https://schemas.ukma.dev/v1/code.parse_file.request.schema.json",
+        response_schema: "https://schemas.ukma.dev/v1/code.parse_file.response.schema.json",
+        required_scopes: &["code:read"],
+        preconditions: &["authorized_scope", "parser_available"],
+        state_machine: StateMachine::ReadOnly,
+        consistency_modes: &[
+            "eventual",
+            "read_your_writes",
+            "snapshot",
+            "strict_generation",
+        ],
+        idempotency: Idempotency::NotRequired,
+        concurrency: Concurrency::ImmutableSnapshot,
+        error_codes: &[
+            "INVALID_SCHEMA",
+            "UNAUTHENTICATED",
+            "FORBIDDEN",
+            "INTERNAL",
+            "INVALID_ARGUMENT",
+            "CAPABILITY_UNAVAILABLE",
+            "SOURCE_PARSE_FAILED",
+        ],
+        events: &[],
+        storage_ports: &[],
+        tests: &["CAPI-39"],
+        mcp_tool: "ukma_code_parse_file_v1",
+        server_method: "POST /api/v1/code/parse_file",
     },
     OperationSpec {
         operation_id: "code.pr_context",
@@ -8257,6 +8291,7 @@ pub const OPERATION_ENUM: &[OperationId] = &[
     OperationId::CodeFindEntryPoints,
     OperationId::CodeFindRelatedTests,
     OperationId::CodeIndexFiles,
+    OperationId::CodeParseFile,
     OperationId::CodePrContext,
     OperationId::DocumentListDocSources,
     OperationId::DocumentGenerateArchitectureDoc,

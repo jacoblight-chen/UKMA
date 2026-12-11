@@ -34,11 +34,11 @@ use crate::domain::{
     GetDetailedSymbolQuery, GetJob, GetSymbol, GraphExport, GraphStatusQuery, GraphStatusView,
     HotPath, HotPathsQuery, ImpactQuery, ImpactReport, ImplementorMatch, ImportMatchMode,
     ImporterMatch, IndexDirectory, IndexFile, IndexFiles, IndexedRevision, InvalidateCodeRevision,
-    JobHandle, JobView, ListRoutesQuery, ModuleSummary, ModuleSummaryQuery, Page, PatternMatch,
-    PatternScope, PatternSearchQuery, PrContextFormat, PrContextQuery, PrContextReport,
-    ReferenceLocation, ReferenceQuery, RelatedTest, RelatedTestsQuery, RepoRevision, RouteBinding,
-    SignatureQuery, SourceFile, SourceSnapshot, SymbolQuery, SymbolRef, TraversalQuery,
-    TraverseQuery, TraverseResult,
+    JobHandle, JobView, ListRoutesQuery, ModuleSummary, ModuleSummaryQuery, Page, ParseFile,
+    PatternMatch, PatternScope, PatternSearchQuery, PrContextFormat, PrContextQuery,
+    PrContextReport, ReferenceLocation, ReferenceQuery, RelatedTest, RelatedTestsQuery,
+    RepoRevision, RouteBinding, SignatureQuery, SourceFile, SourceSnapshot, SymbolQuery, SymbolRef,
+    TraversalQuery, TraverseQuery, TraverseResult,
 };
 use crate::persistence::{CodeGraphStore, PersistedCodeRevision, PERSISTED_REVISION_SCHEMA};
 use crate::synthesis::SynthesizedEdge;

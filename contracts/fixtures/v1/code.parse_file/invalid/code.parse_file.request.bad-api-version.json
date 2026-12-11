@@ -1,0 +1,19 @@
+{
+  "api_version": "2",
+  "operation": "ukma.code.parse_file.v1",
+  "context": {
+    "request_id": "x",
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "path": "src/lib.rs",
+    "content": "fn main() {}\n"
+  }
+}

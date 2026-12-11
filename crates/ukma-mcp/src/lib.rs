@@ -1,5 +1,5 @@
-//! UKMA gateway: registry-driven MCP tool + REST dispatch for all 243
-//! registered operations (203 domain + 40 system).
+//! UKMA gateway: registry-driven MCP tool + REST dispatch for all 244
+//! registered operations (204 domain + 40 system).
 //!
 //! Normative source: `docs/UKMA_v0.2.0_Full_Spec.md` §31.
 //!

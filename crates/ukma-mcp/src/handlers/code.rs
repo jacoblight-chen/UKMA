@@ -19,8 +19,8 @@ pub(crate) fn register_code(
         ErrorSearchQuery, ExportGraphQuery, FindImplementorsQuery, FindImportersQuery,
         GetDetailedSymbolQuery, GetJob, GetSymbol, GraphStatusQuery, HotPathsQuery, ImpactQuery,
         IndexDirectory, IndexFiles, InvalidateCodeRevision, ListRoutesQuery, ModuleSummaryQuery,
-        PatternSearchQuery, PrContextQuery, ReferenceQuery, RelatedTestsQuery, SignatureQuery,
-        SymbolQuery, TraversalQuery, TraverseQuery,
+        ParseFile, PatternSearchQuery, PrContextQuery, ReferenceQuery, RelatedTestsQuery,
+        SignatureQuery, SymbolQuery, TraversalQuery, TraverseQuery,
     };
 
     {
@@ -210,6 +210,7 @@ pub(crate) fn register_code(
         index_files,
         IndexFiles
     );
+    bind!(gateway, "code.parse_file", service, parse_file, ParseFile);
     bind!(
         gateway,
         "code.pr_context",

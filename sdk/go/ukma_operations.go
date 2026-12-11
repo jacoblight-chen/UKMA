@@ -113,6 +113,7 @@ var OPERATIONS = []OperationSpec{
 	{ID: "code.find_entry_points", URI: "ukma.code.find_entry_points.v1", MCP: "ukma_code_find_entry_points_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
 	{ID: "code.find_related_tests", URI: "ukma.code.find_related_tests.v1", MCP: "ukma_code_find_related_tests_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
 	{ID: "code.index_files", URI: "ukma.code.index_files.v1", MCP: "ukma_code_index_files_v1", Scopes: []string{"code:index"}, Idempotency: "required"},,
+	{ID: "code.parse_file", URI: "ukma.code.parse_file.v1", MCP: "ukma_code_parse_file_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
 	{ID: "code.pr_context", URI: "ukma.code.pr_context.v1", MCP: "ukma_code_pr_context_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
 	{ID: "document.list_doc_sources", URI: "ukma.document.list_doc_sources.v1", MCP: "ukma_document_list_doc_sources_v1", Scopes: []string{"document:read"}, Idempotency: "not_required"},,
 	{ID: "document.generate_architecture_doc", URI: "ukma.document.generate_architecture_doc.v1", MCP: "ukma_document_generate_architecture_doc_v1", Scopes: []string{"document:analyze"}, Idempotency: "not_required"},,
@@ -463,6 +464,8 @@ type CodeFindRelatedTestsRequest struct{ Payload json.RawMessage }
 type CodeFindRelatedTestsResponse struct{ Payload json.RawMessage }
 type CodeIndexFilesRequest struct{ Payload json.RawMessage }
 type CodeIndexFilesResponse struct{ Payload json.RawMessage }
+type CodeParseFileRequest struct{ Payload json.RawMessage }
+type CodeParseFileResponse struct{ Payload json.RawMessage }
 type CodePrContextRequest struct{ Payload json.RawMessage }
 type CodePrContextResponse struct{ Payload json.RawMessage }
 type DocumentListDocSourcesRequest struct{ Payload json.RawMessage }

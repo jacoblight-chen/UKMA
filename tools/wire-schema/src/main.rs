@@ -53,6 +53,8 @@ macro_rules! wire_table {
         ("code.get_module_summary", "response", ci::domain::Page<ci::domain::ModuleSummary>),
         ("code.index_files", "request", ci::domain::IndexFiles),
         ("code.index_files", "response", ci::domain::IndexedRevision),
+        ("code.parse_file", "request", ci::domain::ParseFile),
+        ("code.parse_file", "response", ci::ParsedSource),
         ("code.pr_context", "request", ci::domain::PrContextQuery),
         ("code.pr_context", "response", ci::domain::PrContextReport),
         ("code.search_by_error", "request", ci::domain::ErrorSearchQuery),

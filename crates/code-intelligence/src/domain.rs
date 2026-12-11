@@ -1016,6 +1016,25 @@ pub struct IndexedRevision {
     pub dirty: bool,
 }
 
+/// Request: parse one source file without indexing it (`CAPI-39`).
+///
+/// The file is parsed in isolation: no revision is read or written, so the
+/// operation is a pure read over caller-supplied content. The `language`
+/// field overrides the extension-derived language when set; an absent
+/// language and an unrecognised extension are both named refusals.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParseFile {
+    /// Path of the source file (`/` separators; its extension names the
+    /// language when `language` is absent).
+    pub path: String,
+    /// Full file content.
+    pub content: String,
+    /// Explicit language, overriding the extension derivation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+}
+
 /// Output format of `pr_context`.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

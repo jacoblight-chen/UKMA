@@ -1,4 +1,5 @@
 # Unified Knowledge & Memory Architecture (UKMA)
+
 ## Interface & Runtime Contract Specification v0.2.0 — Full Memory Coverage / Standalone / Contract-First Native Implementation Edition
 
 **文件狀態**：Normative Architecture & Implementation Specification  
@@ -7,7 +8,7 @@
 **預期使用者**：系統架構師、Rust 開發者、AI Coding Agent、測試與維運工程師  
 **獨立性聲明**：本文件是 UKMA 唯一自足的架構及執行契約，並**依實際 Rust 實作撰寫**。實作本文件所定義的功能**不需要**取得或閱讀任何 Fractal Memory Architecture（FMA）文件、先前 UKMA 版本，或舊規格的附錄。原始 FMA 概念已成為本文件內的 **UKMA Memory Domain** 規範，其規範值、行為、例外、驗收條件均在本文重新定義。CodeGraph 原始碼與授權文件是**被移植程式碼的外部原始資產**，不是 UKMA Runtime 契約的外部依賴。
 
-**實作對應聲明**：本文件描述的是 `jacoblight-chen/UKMA` 工作區中**已存在**的 Rust 實作——30 個 workspace crates、6 個 storage adapter、243 個 registry operation（203 domain + 40 system）、53 個錯誤碼、11 個 storage port trait。章節中的 crate 名稱、operation id、port 名稱與 ADR 編號均與 `crates/`、`contracts/` 目錄一一对應；若文字與代碼牴觸，以代碼與 `contracts/api/operation-registry.yaml` 為準。
+**實作對應聲明**：本文件描述的是 `jacoblight-chen/UKMA` 工作區中**已存在**的 Rust 實作——30 個 workspace crates、6 個 storage adapter、244 個 registry operation（204 domain + 40 system）、53 個錯誤碼、11 個 storage port trait。章節中的 crate 名稱、operation id、port 名稱與 ADR 編號均與 `crates/`、`contracts/` 目錄一一对應；若文字與代碼牴觸，以代碼與 `contracts/api/operation-registry.yaml` 為準。
 
 ---
 
@@ -15,7 +16,7 @@
 
 - **MUST / MUST NOT**：不可違反之要求；**SHOULD / SHOULD NOT**：除非有正式 ADR 說明，否則必須遵守；**MAY**：可選。
 - **契約優先序**：安全與授權 > 資料擁有權與不變條件 > Domain/Port Contract > Runtime State Machine > 部署設定 > 範例。文字與範例牴觸時，以規範文字為準。
-- 本文件的所有 API 片段均為 *contract-defining pseudotypes*；對外 wire schema 以 `contracts/schema/v1/wire.schema.json` 與各 operation 的 request/response JSON Schema 正式生成物為準；Rust 介面由相同 IDL 產生或人工對照。
+- 本文件的所有 API 片段均為 _contract-defining pseudotypes_；對外 wire schema 以 `contracts/schema/v1/wire.schema.json` 與各 operation 的 request/response JSON Schema 正式生成物為準；Rust 介面由相同 IDL 產生或人工對照。
 - UKMA API 使用 SemVer：新增可忽略 optional 欄位為 minor；改變既有欄位語義、必填性、刪除或狀態機行為為 major。Unknown enum 必須拒絕或映射正式 `UNKNOWN`，不能自行推測。
 - 日期時間：UTC RFC3339；ID 永不直接等於資料庫 primary key；雜湊演算法與正規化版本必須寫入 manifest。
 - 操作註冊表 `contracts/api/operation-registry.yaml` 是 route、scope、冪等性、併發模式、錯誤集與事件的**唯一來源**；manifest、MCP tool、REST route 皆由其投影，drift 由 `ukma-mcp::drift()` 報告而非手寫。
@@ -31,7 +32,7 @@ UKMA 是支援程式碼、文件、Agent 記憶與跨領域可追溯分析的統
 3. **Database-Agnostic Persistence**：Metadata、Vector、FullText、Artifact、Outbox、SchemaVersion 六類 storage port 加上 capability negotiation；**不得綁定任何特定資料庫**。`ukma-contracts` MUST NOT 依賴任何具體 database crate。
 4. **跨域可追溯**：Requirement → Component → Symbol → TestCase → Evidence 可追溯，結果必須帶來源版本與可信度。
 5. **Registry-driven Gateway**：MCP tool、REST route、scope、冪等性、併發模式、錯誤集全數由 `contracts/api/operation-registry.yaml` 派生；deny-by-default 授權，不可見物件回報 `NOT_FOUND` 使存在性不跨 tenant 洩漏。
-6. **多 Surface 同 Gateway**：MCP（stdio）、CLI、HTTP server、VS Code extension、N-API FFI、GitHub Action 進入同一個 gateway。
+6. **多 Surface 同 Gateway**：4 種 surface（MCP stdio、LSP stdio、CLI、HTTP server）＋ 5 種 host（VS Code extension → MCP stdio＋內嵌 HTTP、JetBrains plugin → `ukma --mcp` 啟動＋內嵌 HTTP、GitHub Action → CLI、dsh plugin → 長命 `ukma --mcp` 子進程、`ukma-napi` N-API FFI 橋接 → HTTP，其 7 個動詞一律以 HTTP 呼叫 `ukma-server` gateway、不再 in-process）進入同一個 gateway。
 7. **安全與隱私**：ACL 隔離、來源追溯、可恢復提交、`ukma-crypto` at-rest AEAD（key rotation、fail-closed）、`ukma-privacy` 敏感值 placeholder 化、`ukma-security` AuthZ context 與 delegation token。
 
 ## 1.2 非目標
@@ -44,40 +45,65 @@ UKMA 是支援程式碼、文件、Agent 記憶與跨領域可追溯分析的統
 
 # 2. 核心術語與權責
 
-| 術語 | 定義 | 唯一 Authority（實作 crate） |
-|---|---|---|
-| Source Artifact | Immutable source bytes 與 content hash | `ArtifactPort`（storage-ports）/ filesystem adapter |
-| Source Revision | Git SHA / 文件版本 / 外部來源快照 | `ukma-types::Ref` / code-intelligence sources |
-| Knowledge Entity/Relation | 從特定來源版本取得之結構化語義 | `graph-engine` GraphStore |
-| Derived Index | 可重建 Vector/FTS/Graph Projection | `indexing-engine` + `retrieval-engine` |
-| WM | 單一 Agent 回合的活躍 Context Blocks | `memory-domain` |
-| EM | 任務或對話 Episode，可衰減與回收 | `memory-domain` |
-| SM | 經證據支持的長期記憶事實 | `memory-domain` |
-| PM | 經驗驗證形成的可重用程序／技能 | `memory-domain`（procedure lifecycle） |
-| Traceability Edge | 跨 Code/Document/Test/Memory 的關聯聲明 | `traceability-engine` |
-| Evidence | 帶位置、hash、版本、抽取方法的佐證 | `ukma-types::Evidence` |
-| Snapshot | 一組原始版本及其已發佈索引世代 | `SnapshotStore` port / snapshot_* operations |
+| 術語                      | 定義                                    | 唯一 Authority（實作 crate）                        |
+| ------------------------- | --------------------------------------- | --------------------------------------------------- |
+| Source Artifact           | Immutable source bytes 與 content hash  | `ArtifactPort`（storage-ports）/ filesystem adapter |
+| Source Revision           | Git SHA / 文件版本 / 外部來源快照       | `ukma-types::Ref` / code-intelligence sources       |
+| Knowledge Entity/Relation | 從特定來源版本取得之結構化語義          | `graph-engine` GraphStore                           |
+| Derived Index             | 可重建 Vector/FTS/Graph Projection      | `indexing-engine` + `retrieval-engine`              |
+| WM                        | 單一 Agent 回合的活躍 Context Blocks    | `memory-domain`                                     |
+| EM                        | 任務或對話 Episode，可衰減與回收        | `memory-domain`                                     |
+| SM                        | 經證據支持的長期記憶事實                | `memory-domain`                                     |
+| PM                        | 經驗驗證形成的可重用程序／技能          | `memory-domain`（procedure lifecycle）              |
+| Traceability Edge         | 跨 Code/Document/Test/Memory 的關聯聲明 | `traceability-engine`                               |
+| Evidence                  | 帶位置、hash、版本、抽取方法的佐證      | `ukma-types::Evidence`                              |
+| Snapshot                  | 一組原始版本及其已發佈索引世代          | `SnapshotStore` port / snapshot\_\* operations      |
 
 **單一 Writer Owner**：同一 `(tenant, project, domain, entity_id)` 同時間恰有一個受 fencing 保護的權威 Writer。知識層與記憶層可以在相同實體 DB 存放，但不能互相作為權威寫入者。`ukma-composition` 是組合根：依 profile descriptor 建構具體 storage adapter 與持久化 `MemoryService`。
 
 # 3. 全域架構與依賴方向
 
+4 種 surface 直接進入 gateway；5 種 host 不擁有獨立 transport、重用既有 surface（與 §3.2 一致）。
+
 ```mermaid
 flowchart TB
-  HOST[DSH / CLI / IDE / API Consumer] --> GW[API / MCP Gateway]
-  GW --> APP[Application Orchestrator + AuthZ]
-  APP --> CIE[Code Intelligence]
-  APP --> DIE[Document Intelligence]
-  APP --> MEM[Fractal Memory Domain]
-  APP --> TR[Traceability]
-  CIE --> CORE[Shared Core: Graph / Retrieval / Indexing / Embedding / Context]
+  subgraph HOSTS["5 種 Host（無獨立 transport、重用既有 surface）"]
+    VSC["VS Code 擴充"]
+    JET["JetBrains 外掛"]
+    GH["GitHub Action"]
+    DSH["DSH 外掛"]
+    NAPI["N-API 橋接"]
+  end
+  subgraph SURF["4 種 Surface"]
+    MCP["MCP stdio"]
+    LSP["LSP stdio"]
+    CLI["CLI"]
+    HTTP["HTTP server（ukma-server）"]
+  end
+  VSC --> MCP
+  VSC --> HTTP
+  JET --> MCP
+  JET --> HTTP
+  GH --> CLI
+  DSH --> MCP
+  NAPI --> HTTP
+  MCP --> GW["API / MCP Gateway"]
+  LSP --> GW
+  CLI --> GW
+  HTTP --> GW
+  GW --> APP["Application Orchestrator + AuthZ"]
+  APP --> CIE["Code Intelligence"]
+  APP --> DIE["Document Intelligence"]
+  APP --> MEM["Fractal Memory Domain"]
+  APP --> TR["Traceability"]
+  CIE --> CORE["Shared Core: Graph / Retrieval / Indexing / Embedding / Context"]
   DIE --> CORE
   MEM --> CORE
   TR --> CORE
-  CORE --> PORTS[Storage Ports + Router + Capability Negotiation]
-  PORTS --> DB1[(Embedded Backends)]
-  PORTS --> DB2[(SQL Backends)]
-  PORTS --> DB3[(Graph / Vector Backends)]
+  CORE --> PORTS["Storage Ports + Router + Capability Negotiation"]
+  PORTS --> DB1[("Embedded Backends")]
+  PORTS --> DB2[("SQL Backends")]
+  PORTS --> DB3[("Graph / Vector Backends")]
 ```
 
 - 內層 `ukma-types`、`ukma-contracts` MUST NOT 依賴 Domain Crates 或任何具體 database crate（`ukma-contracts` 僅含 generated registry 與 wire types）。
@@ -118,7 +144,7 @@ UKMA/
     # Runtime / Surface
     ukma-mcp/              # registry-driven MCP + REST gateway、OAuth broker
     ukma-cli/              # command-line client over public API
-    ukma-napi/             # N-API FFI bridge（in-process，無需 server）
+    ukma-napi/             # N-API FFI bridge（走 gateway，經 ukma-server）
     ukma-hooks/            # agent lifecycle hooks + idempotent installer
     ukma-worker/           # durable maintenance worker（bounded thread pool over job queue）
     ukma-pack/             # portable pack container（manifest、digest、resumable import）
@@ -133,44 +159,46 @@ UKMA/
     ukma-bot/              # chat harness + agent-evolution loop
   contracts/               # api/events/fixtures/matrices/mcp/runtime/schema/testing
   sdk/{python,typescript,go}/
-  vscode-extension/  jetbrains/  web-studio/  dsh-ukma/  github-action/
+  vscode-extension/  jetbrains/  web-studio/  dsh-ukma/  github-action/  # 整合 host（重用既有 surface、無獨立 transport；jetbrains build 為 SDK-gated，ADR-099）
 ```
 
 新 Backend Crate 只是**候選目標**；缺少可工作的 Adapter 時 MUST 回報 UNAVAILABLE_ADAPTER，不得假裝可直接使用。可先以 Modular Monolith 部署，再按量測結果拆服務。
 
 ### 各 crate 實作深度（誠實狀態）
 
-| Crate | src 行數（約） | 狀態 | 備註 |
-|---|---:|---|---|
-| memory-domain | ~30,800 | **完整** | WM/EM/SM/PM、FSRS/TTL、folding、consolidation 9 階段 DAG、agent scope |
-| code-intelligence | ~20,200 | **類型＋port＋registry** | 38 語言 registry 已建立；tree-sitter grammar 移植進行中（upstream 590c2ca7）；Pro 29 ops 已實作 |
-| document-intelligence | ~8,200 | **完整** | MD/PDF text-layer/DOCX parser、14 DAPI operations、media provider |
-| 	raceability-engine | ~3,200 | **完整** | TraceLink 狀態機、三維 validity、coverage/impact/gap/explain |
-| graph-engine | ~3,100 | **完整** | GraphStore、Traversal Planner、IdGenerator、Authorizer |
-| etrieval-engine | ~2,300 | **完整** | RRF fusion、PPR ranking、HNSW ANN、五策略 planner |
+| Crate                 | src 行數（約） | 狀態                     | 備註                                                                                            |
+| --------------------- | -------------: | ------------------------ | ----------------------------------------------------------------------------------------------- |
+| memory-domain         |        ~30,800 | **完整**                 | WM/EM/SM/PM、FSRS/TTL、folding、consolidation 9 階段 DAG、agent scope                           |
+| code-intelligence     |        ~20,200 | **類型＋port＋registry** | 38 語言 registry 已建立；tree-sitter grammar 移植進行中（upstream 590c2ca7）；Pro 29 ops 已實作 |
+| document-intelligence |         ~8,200 | **完整**                 | MD/PDF text-layer/DOCX parser、14 DAPI operations、media provider                               |
+| raceability-engine    |         ~3,200 | **完整**                 | TraceLink 狀態機、三維 validity、coverage/impact/gap/explain                                    |
+| graph-engine          |         ~3,100 | **完整**                 | GraphStore、Traversal Planner、IdGenerator、Authorizer                                          |
+
+|
+etrieval-engine | ~2,300 | **完整** | RRF fusion、PPR ranking、HNSW ANN、五策略 planner |
 | ukma-types | — | **骨架** | domain-neutral 值型別定義；行為邏輯尚未完整實作 |
 | ukma-contracts | — | **generated** | operation registry + wire types；不依賴任何 DB crate |
 | intelligence-core | — | **完整** | LlmProvider、VlmProvider、AgentHook ports |
 | storage-ports | — | **完整** | 11 個 port trait（含 CapabilityProbe、Migration、SnapshotStore、ParseCache） |
-| dapters/* | — | **6 個 adapter** | embedded / filesystem / sqlite / postgres / qdrant / neo4j |
+| dapters/\* | — | **6 個 adapter** | embedded / filesystem / sqlite / postgres / qdrant / neo4j |
 | ukma-mcp | — | **完整** | registry-driven MCP + REST gateway、OAuth broker、58 handler registration sites |
 | ukma-composition | — | **完整** | 組合根：依 profile 建構 adapter + persistent MemoryService |
 | ukma-contract-check | — | **完整** | contract-closure validator（registry、schema、fixture、drift） |
 | ukma-integration | — | **完整** | cross-domain E2E、property、coverage 測試 |
 
-> 行數為 src/**/*.rs 的粗略計量，僅供規模參考；功能完整性以 cargo test --workspace 與 contract tests 為準。
+> 行數為 src/\*_/_.rs 的粗略計量，僅供規模參考；功能完整性以 cargo test --workspace 與 contract tests 為準。
 
 ## 3.2 請求生命週期與執行期組合（說明性）
 
 > 本節為**說明性**（資訊性），用於解釋組合方式與單一請求的流轉路徑；規範性約束仍以 §3 依賴規則與各合約章節為準。
 
-**5 個 surface → 同一 gateway。** MCP（stdio）、CLI、HTTP（Profile A）、VS Code extension、GitHub Action 是 5 個 surface，全數進入同一個 gateway；scope／授權／冪等／錯誤碼**全數由 registry 派生**，server 不另行宣告。tenant 與 project 由請求 headers 強制：`x-ukma-tenant-id`、`x-ukma-project-id`、`x-ukma-principal-id`、`x-ukma-scopes`、`x-ukma-trace-id`。
+**4 種 surface＋5 種 host → 同一 gateway。** 4 種 surface 為 MCP（stdio）、LSP（stdio）、CLI、HTTP server（`ukma-server`）；5 種 host——VS Code extension（→ MCP stdio＋內嵌 HTTP）、JetBrains plugin（→ `ukma --mcp` 啟動＋內嵌 HTTP）、GitHub Action（→ CLI）、dsh plugin（→ 長命 `ukma --mcp` 子進程）、`ukma-napi`（N-API FFI 橋接，→ HTTP）——不擁有 transport、重用既有 surface。所有入口全數進入同一個 gateway；scope／授權／冪等／錯誤碼**全數由 registry 派生**，server 不另行宣告。tenant 與 project 由請求 headers 強制：`x-ukma-tenant-id`、`x-ukma-project-id`、`x-ukma-principal-id`、`x-ukma-scopes`、`x-ukma-trace-id`。
 
 **單一請求流轉序列（變動型操作，說明性示意）：**
 
 ```mermaid
 sequenceDiagram
-    participant S as Surface (MCP/CLI/HTTP/VS Code/GitHub Action)
+    participant S as Surface (MCP/LSP/CLI/HTTP; hosts: VS Code/JetBrains/GitHub Action/dsh/N-API)
     participant GW as Gateway (routing + authorization)
     participant J as Job (Queued)
     participant D as Domain Service
@@ -209,6 +237,7 @@ sequenceDiagram
 **讀取路徑**（如 `code.find_references`／`memory.search`）：步驟 1–2 相同，其後直接查 Shared Core（Retrieval／Index），不建立 job，回傳 hits + provenance + revision；索引 stale 時回傳 `stale` 或 `INDEX_STALE`，而非虛構最新。
 
 **失敗語意（說明性，規範性以錯誤碼章節為準）：**
+
 - 解析／抽取失敗 → 型別化的 `CAPABILITY_UNAVAILABLE` 或 `SOURCE_PARSE_FAILED` + diagnostics，**絕不**退化成空結果。
 - 儲存／commit 失敗 → Job 轉 `failed`，絕不靜默 in-memory-only commit。
 - 無法判定的分析 → `unknown`／`partial`／`coverage_incomplete`，不猜測（ADR-022）。
@@ -228,16 +257,16 @@ sequenceDiagram
 
 每個 Slice 記錄：`slice_id`, `source_sha`, `source_paths`, `target_crates`, `behavior_contracts`, `approved_differences`, `license_audit`, `golden_tests`, `contract_tests`, `rollback_plan`。
 
-| Slice | 上游資產類型（依鎖定 SHA 審計） | 目標責任 | Gate |
-|---|---|---|---|
-| S0 | Repo / Cargo workspace / licenses | 上游唯讀參考、Golden Fixtures | SHA、Build、Tests、License |
-| S1 | Graph / Storage abstraction | Graph Engine + Ports | ID/edge/traversal golden + 2-adapter tests |
-| S2 | Parser API / language parsers | Code Intelligence | AST / symbol parity |
-| S3 | Retrieval / BM25 / vector | Retrieval + Indexing | Recall/latency/ACL correctness |
-| S4 | Markdown / documentation handling | Document Intelligence | Sections/source span parity |
-| S5 | CodeGraph memory functionality | Memory Domain adapter/migration | 唯一記憶權威 + no-loss migration |
-| S6 | MCP / CLI / server | Unified Gateway | Public tools regression |
-| S7 | New UKMA Document & Trace functions | DIE + Traceability | Cross-domain E2E |
+| Slice | 上游資產類型（依鎖定 SHA 審計）     | 目標責任                        | Gate                                       |
+| ----- | ----------------------------------- | ------------------------------- | ------------------------------------------ |
+| S0    | Repo / Cargo workspace / licenses   | 上游唯讀參考、Golden Fixtures   | SHA、Build、Tests、License                 |
+| S1    | Graph / Storage abstraction         | Graph Engine + Ports            | ID/edge/traversal golden + 2-adapter tests |
+| S2    | Parser API / language parsers       | Code Intelligence               | AST / symbol parity                        |
+| S3    | Retrieval / BM25 / vector           | Retrieval + Indexing            | Recall/latency/ACL correctness             |
+| S4    | Markdown / documentation handling   | Document Intelligence           | Sections/source span parity                |
+| S5    | CodeGraph memory functionality      | Memory Domain adapter/migration | 唯一記憶權威 + no-loss migration           |
+| S6    | MCP / CLI / server                  | Unified Gateway                 | Public tools regression                    |
+| S7    | New UKMA Document & Trace functions | DIE + Traceability              | Cross-domain E2E                           |
 
 實際來源路徑 **MUST 由已鎖定 Repo Manifest 產生**，不能把上表泛用名稱當作已核對原始碼映射。
 
@@ -253,13 +282,13 @@ target:
   repository: ukma
   crate: code-intelligence
   files: ["<target-file-path>"]
-license: {identified: false, notices_preserved: false}
+license: { identified: false, notices_preserved: false }
 changes: ["extract ParserPort", "remove Vendor Storage dependency"]
 behavior:
   preserved: ["symbol identity", "source spans"]
   intentional_breaking: []
-tests: {golden: pending, contract: pending, integration: pending}
-review: {owner: "<reviewer>", status: pending}
+tests: { golden: pending, contract: pending, integration: pending }
+review: { owner: "<reviewer>", status: pending }
 ```
 
 `license.identified=false` 或 `notices_preserved=false` 時 MUST 阻擋 Merge。
@@ -275,45 +304,93 @@ review: {owner: "<reviewer>", status: pending}
 # 5. Canonical 資料模型與 Wire 契約
 
 ```typescript
-export type Domain = 'code' | 'document' | 'memory' | 'trace';
-export type Verification = 'verified' | 'inferred' | 'unverified' | 'contradicted' | 'stale';
-export type RelationState = 'proposed' | 'validated' | 'accepted' | 'rejected' | 'stale' | 'revoked';
-export type Consistency = 'eventual' | 'at_least_revision' | 'snapshot';
+export type Domain = "code" | "document" | "memory" | "trace";
+export type Verification =
+  | "verified"
+  | "inferred"
+  | "unverified"
+  | "contradicted"
+  | "stale";
+export type RelationState =
+  | "proposed"
+  | "validated"
+  | "accepted"
+  | "rejected"
+  | "stale"
+  | "revoked";
+export type Consistency = "eventual" | "at_least_revision" | "snapshot";
 export interface ResourceRef {
-  urn: string; domain: Domain; entity_id: string; revision_id: string;
-  revision_policy: 'exact' | 'latest_compatible';
+  urn: string;
+  domain: Domain;
+  entity_id: string;
+  revision_id: string;
+  revision_policy: "exact" | "latest_compatible";
 }
 export interface SourceSpan {
-  source_uri: string; revision_id: string; content_sha256: string;
-  line_start?: number; line_end?: number; byte_start?: number; byte_end?: number;
-  page_start?: number; page_end?: number; heading_path?: string[];
+  source_uri: string;
+  revision_id: string;
+  content_sha256: string;
+  line_start?: number;
+  line_end?: number;
+  byte_start?: number;
+  byte_end?: number;
+  page_start?: number;
+  page_end?: number;
+  heading_path?: string[];
 }
 export interface Evidence {
-  evidence_id: string; source: SourceSpan; extractor: string;
-  extractor_version: string; collected_at: string;
-  verification: Verification; confidence?: number;
+  evidence_id: string;
+  source: SourceSpan;
+  extractor: string;
+  extractor_version: string;
+  collected_at: string;
+  verification: Verification;
+  confidence?: number;
 }
 export interface Entity {
-  ref: ResourceRef; kind: string; label: string; language: string;
-  attributes: Record<string, unknown>; evidence_ids: string[];
-  acl_scope: string; valid_from: string; valid_to?: string;
+  ref: ResourceRef;
+  kind: string;
+  label: string;
+  language: string;
+  attributes: Record<string, unknown>;
+  evidence_ids: string[];
+  acl_scope: string;
+  valid_from: string;
+  valid_to?: string;
 }
 export interface Relation {
-  relation_id: string; type: string; from: ResourceRef; to: ResourceRef;
-  state: RelationState; evidence_ids: string[]; confidence?: number;
-  asserted_by: string; schema_version: string;
+  relation_id: string;
+  type: string;
+  from: ResourceRef;
+  to: ResourceRef;
+  state: RelationState;
+  evidence_ids: string[];
+  confidence?: number;
+  asserted_by: string;
+  schema_version: string;
 }
 export interface RequestContext {
-  request_id: string; tenant_id: string; project_id: string;
-  principal_id: string; scopes: string[]; trace_id: string;
-  agent_id?: string; session_id?: string; agent_depth?: number;
-  deadline_at?: string; consistency: Consistency; idempotency_key?: string;
+  request_id: string;
+  tenant_id: string;
+  project_id: string;
+  principal_id: string;
+  scopes: string[];
+  trace_id: string;
+  agent_id?: string;
+  session_id?: string;
+  agent_depth?: number;
+  deadline_at?: string;
+  consistency: Consistency;
+  idempotency_key?: string;
 }
 export interface ApiResult<T> {
-  status: 'ok' | 'partial' | 'error'; data?: T; warnings: string[];
+  status: "ok" | "partial" | "error";
+  data?: T;
+  warnings: string[];
   error?: { code: string; message: string; retryable: boolean };
-  snapshot_id?: string; index_generation?: string;
-  freshness?: 'current' | 'stale' | 'rebuilding' | 'unknown';
+  snapshot_id?: string;
+  index_generation?: string;
+  freshness?: "current" | "stale" | "rebuilding" | "unknown";
 }
 ```
 
@@ -352,15 +429,15 @@ Core edge types：`CONTAINS, DEFINES, CALLS, IMPORTS, DEPENDS_ON, SPECIFIES, IMP
 
 ## 6.2 必要 Port 行為（對應 `storage-ports` 實際 trait）
 
-| Port trait | 必要操作 | 關鍵語意 |
-|---|---|---|
-| `MetadataPort` | CAS/get/list、manifests、ownership | authoritative revision、scoped transaction |
-| `VectorPort` | upsert/delete/search/filter | model profile + dimension + metric + index generation |
-| `FullTextPort` | index/delete/fielded search | analyzer/language、revision、stable ordering |
-| `ArtifactPort` | put immutable/get/hash/retention | tamper detection、ACL、content address |
-| `OutboxPort` | enqueue/ack/replay/dead-letter | durable at-least-once、idempotent consumers |
-| `SchemaVersionPort` | record/read schema version | migration 與 capability negotiation 的基準 |
-| `CapabilityProbe` / `Migration` / `SnapshotStore` / `ParseCache` | probe/migrate/snapshot/cache | 能力協商、遷移、快照、解析快取 |
+| Port trait                                                       | 必要操作                           | 關鍵語意                                              |
+| ---------------------------------------------------------------- | ---------------------------------- | ----------------------------------------------------- |
+| `MetadataPort`                                                   | CAS/get/list、manifests、ownership | authoritative revision、scoped transaction            |
+| `VectorPort`                                                     | upsert/delete/search/filter        | model profile + dimension + metric + index generation |
+| `FullTextPort`                                                   | index/delete/fielded search        | analyzer/language、revision、stable ordering          |
+| `ArtifactPort`                                                   | put immutable/get/hash/retention   | tamper detection、ACL、content address                |
+| `OutboxPort`                                                     | enqueue/ack/replay/dead-letter     | durable at-least-once、idempotent consumers           |
+| `SchemaVersionPort`                                              | record/read schema version         | migration 與 capability negotiation 的基準            |
+| `CapabilityProbe` / `Migration` / `SnapshotStore` / `ParseCache` | probe/migrate/snapshot/cache       | 能力協商、遷移、快照、解析快取                        |
 
 ## 6.3 Adapter Capability Negotiation
 
@@ -407,13 +484,13 @@ ukma:
     consistency: snapshot
     capability_policy: fail_on_missing_required
     backends:
-      graph: {adapter: graph_postgres, connection_ref: 'secret://pg'}
-      vector: {adapter: vector_pgvector, connection_ref: 'secret://pg'}
-      fulltext: {adapter: fts_postgres, connection_ref: 'secret://pg'}
-      metadata: {adapter: metadata_postgres, connection_ref: 'secret://pg'}
-      artifacts: {adapter: artifacts_filesystem, root: './data/artifacts'}
-      outbox: {adapter: outbox_postgres, connection_ref: 'secret://pg'}
-  indexing: {publish_policy: generation_atomic}
+      graph: { adapter: graph_postgres, connection_ref: "secret://pg" }
+      vector: { adapter: vector_pgvector, connection_ref: "secret://pg" }
+      fulltext: { adapter: fts_postgres, connection_ref: "secret://pg" }
+      metadata: { adapter: metadata_postgres, connection_ref: "secret://pg" }
+      artifacts: { adapter: artifacts_filesystem, root: "./data/artifacts" }
+      outbox: { adapter: outbox_postgres, connection_ref: "secret://pg" }
+  indexing: { publish_policy: generation_atomic }
 ```
 
 `graph_postgres` 等為預期 Adapter 命名，**不是已實作聲明**。Embedded 模式可以使用 RocksDB/SQLite/HNSW；Hybrid 模式可以使用 Neo4j/Qdrant/PostgreSQL；但兩者必須各自通過相同 Port Contract Tests。
@@ -501,6 +578,7 @@ flowchart LR
 ```
 
 **模組構成：**
+
 - `domain` — 正規型別（revision、snapshot、job、查詢／報告型別、錯誤列舉）。
 - `parsers` — `ParserPort` + 38 語言 registry + 宣告式 tree-sitter spec（每語言一份 spec、共用同一引擎；新增語言是**資料**變更而非新邏輯）。
 - `frameworks`／`synthesis` — framework 辨識與合成 edges（dynamic calls 絕不上升為 `static_exact`）。
@@ -514,6 +592,7 @@ flowchart LR
 **資料模型（canonical types）**：`RepoRevision`／`DirtyPolicy`、`SourceFile`／`SourceSnapshot`、`JobHandle`／`JobView`，以及查詢／報告型別 — `SymbolQuery`／`ReferenceQuery`／`Direction`／`TraversalQuery`／`ImpactQuery`／`ImpactReport`、`EditContextQuery`／`Result`、`CodeChange`／`CodeRevisionDiff`、`AiContextQuery`／`Result`、`CuratedContextQuery`／`Result`、`ComplexityReport`、`CircularDependency`、`HotPath`、`DeadImport`、`ModuleSummary`、`PatternMatch`／`ErrorMatch`、`SignatureQuery`、`EntryPoint`、`RelatedTest`、`IndexedRevision`、`PrContextReport`、`ImplementorMatch`、`ImporterMatch`、`TraverseResult`、`DetailedSymbol`、`GraphStatusView`。
 
 **誠實規則（encoded in crate）**：
+
 - dynamic calls **絕不**上升為 `static_exact`（`CODE-001`／`CODE-002`）。
 - 有任何 skip 或未解析時，`completeness` 為 `partial`。
 - 沒有 parser → 型別化的 `CAPABILITY_UNAVAILABLE`，而非空結果（§7.1）。
@@ -526,6 +605,7 @@ flowchart LR
 **Job 生命週期**：`Queued → Parsing → Staging → Committing → Ready`（分岐 `Failed`／`Cancelled`）。
 
 **`analyze_repository`／`submit_analysis` → `run_analysis` pipeline：**
+
 1. Scope 授權（`code:index`）＋ same-scope 校驗。
 2. 取得 `SourceSnapshot`（`SourceSnapshotPort`）。
 3. `discover()` 檔案（include／exclude globs）。
@@ -627,6 +707,7 @@ flowchart LR
 ```
 
 **模組構成：**
+
 - `domain` — 正規型別（block、span、parse diagnostic、requirement、relation、consistency、revision、media、job、錯誤列舉）。
 - `parsers` — `DocumentParserPort` + format registry（第一級 Markdown；第二級 PDF 文本層／DOCX；optional HTML／AsciiDoc／OpenAPI／YAML／Text／Mermaid）。
 - `file_source` — `FileDocumentSourcePort`（dev profile 為 `InMemoryDocuments`，不從 `source_uri` 抓取）。
@@ -644,6 +725,7 @@ flowchart LR
 **Job 生命週期**：`Queued → Parsing → Staging → Committing → Ready`（完整枚舉另有 `Extracting`／`Resolving`／`Indexing`；分岐 `Cancelled`／`Failed`／`Stale`）。
 
 **`ingest`／`submit_ingest` → `run_ingest` pipeline：**
+
 1. Scope 授權＋ same-scope 校驗。
 2. 取得 source（`DocumentSourcePort`）。
 3. **Parsing**：`DocumentParserPort` → `DocumentBlock`＋`Span`＋`ParseDiagnostic`（無法解析的區塊標 `unparsed`＋diagnostic，不省略）。
@@ -672,12 +754,12 @@ flowchart TD
 
 ## 10.1 分層與識別
 
-| Layer | 內容 | 存放與時效 | Writer |
-|---|---|---|---|
-| WM / Working | 當前任務、工具輸出、Context、FoldedResult | 回合內／session；in-context + page cache | Memory Runtime |
-| EM / Episodic | Conversation/Tool/Reflection/Task Episode | TTL + FSRS + versioned archive | Memory Runtime |
-| SM / Semantic | 經鞏固並附證據的事實、偏好、架構經驗 | 長期、可更正與撤銷 | Memory Runtime |
-| PM / Procedural | 應用方法、技能模式、驗證結果與成功率 | 長期、版本化、可停用 | Memory Runtime |
+| Layer           | 內容                                      | 存放與時效                               | Writer         |
+| --------------- | ----------------------------------------- | ---------------------------------------- | -------------- |
+| WM / Working    | 當前任務、工具輸出、Context、FoldedResult | 回合內／session；in-context + page cache | Memory Runtime |
+| EM / Episodic   | Conversation/Tool/Reflection/Task Episode | TTL + FSRS + versioned archive           | Memory Runtime |
+| SM / Semantic   | 經鞏固並附證據的事實、偏好、架構經驗      | 長期、可更正與撤銷                       | Memory Runtime |
+| PM / Procedural | 應用方法、技能模式、驗證結果與成功率      | 長期、版本化、可停用                     | Memory Runtime |
 
 每個 Agent Instance 擁有獨立 `(agent_id, session_id, depth)` WM/EM Namespace，並透過 ACL scope 受限存取被授權共享的 SM/PM。**共享檢索後端不等於共享 Agent Context 或隱含授權。**
 
@@ -881,6 +963,7 @@ flowchart LR
 ```
 
 **模組構成：**
+
 - `domain` — 正規型別＋`BudgetView`／`MemoryView`／`MemoryPatch`。
 - `episodic`（`Episode`、`SweepReport`）、`extraction`（`ExtractionRecord`／`ProposalRecord`）、`facts`（`SemanticFact`、`ClaimRelation`、`PromotionGate`）、`fsrs`（`FsrsState`、`RetentionGate`）、`procedures`、`reconsolidation`、`poisoning`、`trust`（`BetaState`／`KalmanState`／`TrustRank`）、`entropy`、`language`、`scope`、`session`、`skill`（`Rule`／`Skill`）、`summary`（`SummarySidecar`）、`compile`（`CompiledContext`）。
 - `query_plan`、`search`、`consolidation`（9 階段 DAG）、`jobs`、`index`、`persistence`。
@@ -891,6 +974,7 @@ flowchart LR
 **四層模型**：WM（working）／EM（episodic）／SM（semantic）／PM（procedural）。
 
 **不實作第二份（架構約束）**：
+
 - context budget、folding、eviction、paging → 複用 `context-engine`。
 - BM25／cosine／RRF → 複用 `retrieval-engine`。
 - 領域知識**不受**記憶 TTL／折疊影響。
@@ -900,6 +984,7 @@ flowchart LR
 ## 10.12 查詢規劃、檢索與 Consolidation 工作流程（說明性）
 
 **查詢規劃（`query_plan`／`HeuristicPlanner`）**：
+
 - 分類 `Intent`：`ChitChat`／`Recall`／`Procedure`／`Lookup`。
 - 規劃 `QueryKind`：`Keyword`／`Semantic`／`Identifier`。
 - `ChitChat` 不觸發檢索；`Procedure` 命中程序記憶層；`Recall`／`Lookup` 跨層檢索。
@@ -930,6 +1015,7 @@ sequenceDiagram
 
 **Consolidation（9 階段 DAG、固定次序、`consolidation-v1`）**：
 `Cluster → ExtractFacts → CrossLingualAlign → DetectContradictions → CalibrateConfidence → Promote → WarmTranslationCache → OptimizeMemoryGraph → RescoreImportance`
+
 - 只有 `Promote` 實際寫新 fact 到 SM（`writes_semantic_memory` 僅 ≥ Promote）；前 5 階段只產 candidate。
 - `Promote` 之後的 `WarmTranslationCache` 失敗可 retry 或 `DEGRADED`，**不得 rollback 已 commit 的 fact**。
 - promotion gate 與冪等／checkpoint 語意見 §10.7。
@@ -993,6 +1079,7 @@ flowchart LR
 ```
 
 **模組構成：**
+
 - `domain` — 正規型別（link、validity vector、coverage／gap／evidence 報告、completeness）。
 - `link` — `TraceLink` 狀態機＋三維 validity。
 - `analysis` — coverage／impact／gap／evidence 分析。
@@ -1008,6 +1095,7 @@ flowchart LR
 ## 11.2 TraceLink 狀態機與三維 Validity（說明性）
 
 **狀態機**（`transition()` 拒絕所有非法遷移為 `LinkStateConflict`）：
+
 ```
 Proposed   → { Validated, Rejected, Revoked }
 Validated  → { Accepted, Rejected, Stale, Revoked }
@@ -1039,6 +1127,7 @@ stateDiagram-v2
 - link 的 source revision 移動 → `requires_revalidation`，**不直接 invalid**。
 
 **三維獨立**（不可合併成單一 TraceState）：
+
 1. `historical_validity` — revoke 不改寫歷史；「已驗證後被撤銷」的 link 仍是 **Valid**（歷史事實成立）。
 2. `current_applicability` — 由 `EndpointHeads` 決定：match = `Applicable`；source 移動 = `RequiresRevalidation`；不可觀察 = `Unknown`；`Rejected`／`Revoked` = `NotApplicable`。
 3. `index_freshness` — 產生此判定所用索引的新鮮度。
@@ -1073,6 +1162,7 @@ sequenceDiagram
 ```
 
 **分析操作：**
+
 - `query_coverage` — 分母 = 具權限且已明確 scope 的 Requirements；未索引／unknown source 回傳 `coverage_incomplete`，**絕非**誤導的 100%。
 - `analyze_change_impact` — 變更的影響範圍與 edge paths。
 - `find_design_gaps` — 設計／驗證缺口。
@@ -1134,20 +1224,20 @@ Delegation: parent 提供 task、minimum capabilities、可見的 KnowledgeRefs�
 
 # 15. Error Contract 與 Failure Modes
 
-| Code | 情況 | Retry | 必要處置 |
-|---|---|---|---|
-| INVALID_SCHEMA | 缺欄位/版本不合 | no | 回 typed validation details |
-| UNAUTHORIZED / FORBIDDEN | 無權限 | no | 不回傳資源是否存在 |
-| SOURCE_REVISION_MISMATCH | 並行更改 | conditional | 取得最新版本重新提交 |
-| INDEX_STALE | 索引落後於要求 | yes | 回 observed generation |
-| CAPABILITY_UNAVAILABLE | Adapter/Model 不支援 | no | 停止或受政策降級 |
-| CONSISTENCY_UNSUPPORTED | Snapshot 不可滿足 | no | 拒絕，不靜默降級 |
-| CONTEXT_BUDGET_EXCEEDED | 超 Token 限制 | conditional | Reduce/query narrower |
-| SOURCE_PARSE_FAILED | 解析失敗 | conditional | 檢查 diagnostics/quarantine |
-| CONFLICTING_EVIDENCE | 證據矛盾 | conditional | 保留雙方與待覆核狀態 |
-| STORAGE_COMMIT_UNKNOWN | commit 結果不確定 | yes | idempotency lookup / replay |
-| MIGRATION_VERIFY_FAILED | 遷移校驗失敗 | no | abort cutover |
-| UPSTREAM_LICENSE_UNVERIFIED | 原始碼來源授權未確認 | no | 禁止 merge/distribute |
+| Code                        | 情況                 | Retry       | 必要處置                    |
+| --------------------------- | -------------------- | ----------- | --------------------------- |
+| INVALID_SCHEMA              | 缺欄位/版本不合      | no          | 回 typed validation details |
+| UNAUTHORIZED / FORBIDDEN    | 無權限               | no          | 不回傳資源是否存在          |
+| SOURCE_REVISION_MISMATCH    | 並行更改             | conditional | 取得最新版本重新提交        |
+| INDEX_STALE                 | 索引落後於要求       | yes         | 回 observed generation      |
+| CAPABILITY_UNAVAILABLE      | Adapter/Model 不支援 | no          | 停止或受政策降級            |
+| CONSISTENCY_UNSUPPORTED     | Snapshot 不可滿足    | no          | 拒絕，不靜默降級            |
+| CONTEXT_BUDGET_EXCEEDED     | 超 Token 限制        | conditional | Reduce/query narrower       |
+| SOURCE_PARSE_FAILED         | 解析失敗             | conditional | 檢查 diagnostics/quarantine |
+| CONFLICTING_EVIDENCE        | 證據矛盾             | conditional | 保留雙方與待覆核狀態        |
+| STORAGE_COMMIT_UNKNOWN      | commit 結果不確定    | yes         | idempotency lookup / replay |
+| MIGRATION_VERIFY_FAILED     | 遷移校驗失敗         | no          | abort cutover               |
+| UPSTREAM_LICENSE_UNVERIFIED | 原始碼來源授權未確認 | no          | 禁止 merge/distribute       |
 
 所有錯誤回應含 `request_id, trace_id, error.code, retryable, safe_message`；不得在 exception text 外洩 Backend Credentials。
 
@@ -1161,37 +1251,37 @@ Metrics：`ingest_latency`, `parse_failures`, `index_lag`, `vector_recall_at_k`,
 
 ## 17.1 強制測試矩陣
 
-| ID | 類別 | Pass 條件 |
-|---|---|---|
-| REP-001 | Repo | Mirror 完整可讀，已鎖 SHA；新 Repo Git History 獨立 |
-| REP-002 | Provenance | 每個移植 Slice 的來源 SHA/路徑/授權/變更與測試可追 |
-| REP-003 | Licensing | LICENSE/NOTICE/第三方資產審計完整 |
-| ARC-001 | Dependency | 無非法 Vendor SDK import、無 Crate 循環依賴 |
-| ARC-002 | Domain ownership | 不存在兩個 authoritative writers |
-| DB-001 | Abstraction | Domain 不依賴 RocksDB 或其他 Backend-specific Schema |
-| DB-002 | Portability | 兩種獨立 Backend Adapter 跑相同 GraphPort 測試 |
-| DB-003 | Logical Identity | DB 切換後 IDs/ACL/Provenance/Revision 不變 |
-| DB-004 | Vector Profiles | 不同模型維度/metric 混用遭拒 |
-| DB-005 | Retention | Memory TTL/FSRS 不可刪 Code/Document Authority |
-| DB-006 | Recovery | Outbox 重放與冪等，索引可恢復 |
-| DB-007 | Capabilities | 必要能力缺失啟動失敗 |
-| DB-008 | Vendor Independence | 無 RocksDB Backend 的配置完成 E2E |
-| DB-009 | ACL | 所有 Adapter 查詢／寫入防跨租戶滲漏 |
-| DB-010 | Cutover | Single writer fencing、rollback/replay 通過 |
-| CODE-001 | Golden | 代表語言 symbols/references/call edges 同 baseline 或已核准差異 |
-| CODE-002 | Impact | 遍歷上界/循環/不確定性正確 |
-| DOC-001 | Parsing | MD heading/span，PDF/DOCX 支援範圍有樣本驗收 |
-| DOC-002 | Evidence | 抽取內容可回到 source location/hash |
-| TRACE-001 | Cross-domain | Requirement→Code→Test 關係有正反例、版本失效 |
-| MEM-001 | Isolation | Parent 不可取得 Child private WM/EM |
-| MEM-002 | Budget | 所有 Agent Depth 的總 Context 絕不超窗口 |
-| MEM-003 | Folding | Protected blocks/evidence 永不遺失 |
-| MEM-004 | EM lifecycle | TTL/FSRS/archive/hold/forget 邏輯一致 |
-| MEM-005 | Consolidation | 九步 DAG 順序、promotion gate、checkpoint/retry 通過 |
-| MEM-006 | Multilingual | 中文/英文/日文查詢與同義、矛盾正確區分 |
-| MCP-001 | API | Tool schema、Auth、Errors、Compat Matrix 通過 |
-| SEC-001 | Threat | Prompt injection、cross-tenant graph traversal、secret logs 不成功 |
-| OPS-001 | Restore | Backup/restore、re-index、roll back 演練通過 |
+| ID        | 類別                | Pass 條件                                                          |
+| --------- | ------------------- | ------------------------------------------------------------------ |
+| REP-001   | Repo                | Mirror 完整可讀，已鎖 SHA；新 Repo Git History 獨立                |
+| REP-002   | Provenance          | 每個移植 Slice 的來源 SHA/路徑/授權/變更與測試可追                 |
+| REP-003   | Licensing           | LICENSE/NOTICE/第三方資產審計完整                                  |
+| ARC-001   | Dependency          | 無非法 Vendor SDK import、無 Crate 循環依賴                        |
+| ARC-002   | Domain ownership    | 不存在兩個 authoritative writers                                   |
+| DB-001    | Abstraction         | Domain 不依賴 RocksDB 或其他 Backend-specific Schema               |
+| DB-002    | Portability         | 兩種獨立 Backend Adapter 跑相同 GraphPort 測試                     |
+| DB-003    | Logical Identity    | DB 切換後 IDs/ACL/Provenance/Revision 不變                         |
+| DB-004    | Vector Profiles     | 不同模型維度/metric 混用遭拒                                       |
+| DB-005    | Retention           | Memory TTL/FSRS 不可刪 Code/Document Authority                     |
+| DB-006    | Recovery            | Outbox 重放與冪等，索引可恢復                                      |
+| DB-007    | Capabilities        | 必要能力缺失啟動失敗                                               |
+| DB-008    | Vendor Independence | 無 RocksDB Backend 的配置完成 E2E                                  |
+| DB-009    | ACL                 | 所有 Adapter 查詢／寫入防跨租戶滲漏                                |
+| DB-010    | Cutover             | Single writer fencing、rollback/replay 通過                        |
+| CODE-001  | Golden              | 代表語言 symbols/references/call edges 同 baseline 或已核准差異    |
+| CODE-002  | Impact              | 遍歷上界/循環/不確定性正確                                         |
+| DOC-001   | Parsing             | MD heading/span，PDF/DOCX 支援範圍有樣本驗收                       |
+| DOC-002   | Evidence            | 抽取內容可回到 source location/hash                                |
+| TRACE-001 | Cross-domain        | Requirement→Code→Test 關係有正反例、版本失效                       |
+| MEM-001   | Isolation           | Parent 不可取得 Child private WM/EM                                |
+| MEM-002   | Budget              | 所有 Agent Depth 的總 Context 絕不超窗口                           |
+| MEM-003   | Folding             | Protected blocks/evidence 永不遺失                                 |
+| MEM-004   | EM lifecycle        | TTL/FSRS/archive/hold/forget 邏輯一致                              |
+| MEM-005   | Consolidation       | 九步 DAG 順序、promotion gate、checkpoint/retry 通過               |
+| MEM-006   | Multilingual        | 中文/英文/日文查詢與同義、矛盾正確區分                             |
+| MCP-001   | API                 | Tool schema、Auth、Errors、Compat Matrix 通過                      |
+| SEC-001   | Threat              | Prompt injection、cross-tenant graph traversal、secret logs 不成功 |
+| OPS-001   | Restore             | Backup/restore、re-index、roll back 演練通過                       |
 
 ## 17.2 必需 E2E 案例
 
@@ -1222,18 +1312,18 @@ Metrics：`ingest_latency`, `parse_failures`, `index_lag`, `vector_recall_at_k`,
 
 # 18. ADR 決策總表
 
-| ADR | 決策 | 狀態 |
-|---|---|---|
-| ADR-021 | Database-Agnostic & Pluggable Persistence 是必須，不是選配 | ACCEPTED |
-| ADR-022 | 六種 Storage Ports 與能力協商 | ACCEPTED |
-| ADR-023 | Logical IDs / Provenance 與 DB Schema 解耦 | ACCEPTED |
-| ADR-024 | Authoritative writes + durable outbox + generation publication | ACCEPTED |
-| ADR-025 | 雙 Repository + 每 Slice 同步重構 + Contract Tests | ACCEPTED |
-| ADR-026 | UKMA v0.2.0 為獨立規格，Memory Domain 定義內建 | ACCEPTED |
-| ADR-027 | Memory Consolidation 採證據先於提升的九步 DAG | ACCEPTED—明確修正歷史資料依賴矛盾 |
-| ADR-028 | Knowledge Authority 與 Memory Authority 互不代管刪除權 | ACCEPTED |
-| ADR-029 | Public API 版本化；Private CodeGraph API 可重構 | ACCEPTED |
-| ADR-030 | 初版 Modular Monolith，分散部署按實測決策 | ACCEPTED |
+| ADR     | 決策                                                           | 狀態                              |
+| ------- | -------------------------------------------------------------- | --------------------------------- |
+| ADR-021 | Database-Agnostic & Pluggable Persistence 是必須，不是選配     | ACCEPTED                          |
+| ADR-022 | 六種 Storage Ports 與能力協商                                  | ACCEPTED                          |
+| ADR-023 | Logical IDs / Provenance 與 DB Schema 解耦                     | ACCEPTED                          |
+| ADR-024 | Authoritative writes + durable outbox + generation publication | ACCEPTED                          |
+| ADR-025 | 雙 Repository + 每 Slice 同步重構 + Contract Tests             | ACCEPTED                          |
+| ADR-026 | UKMA v0.2.0 為獨立規格，Memory Domain 定義內建                 | ACCEPTED                          |
+| ADR-027 | Memory Consolidation 採證據先於提升的九步 DAG                  | ACCEPTED—明確修正歷史資料依賴矛盾 |
+| ADR-028 | Knowledge Authority 與 Memory Authority 互不代管刪除權         | ACCEPTED                          |
+| ADR-029 | Public API 版本化；Private CodeGraph API 可重構                | ACCEPTED                          |
+| ADR-030 | 初版 Modular Monolith，分散部署按實測決策                      | ACCEPTED                          |
 
 需要在實作前分環境定案的 `OPEN`: 上游鎖定 SHA、實際 crate mapping、首發語言集合、首發 PDF/OCR 覆蓋率、第一組 DB Adapter、embedding profile 與 SLA；未定事項不影響上述不變條件。
 
@@ -1247,8 +1337,7 @@ Metrics：`ingest_latency`, `parse_failures`, `index_lag`, `vector_recall_at_k`,
 
 ---
 
-**UKMA v0.2.0 狀態：依實際 Rust 實作撰寫的自足規格；30 個 workspace crates、6 個 storage adapter、243 個 registry operation（203 domain + 40 system）已存在於 `jacoblight-chen/UKMA`。CodeGraph 上游 commit 鎖定於 `590c2ca7dd7b37bd1d41caf45fac535b6522f969`，三向等效已驗證（`port-parity.json`）。**
-
+**UKMA v0.2.0 狀態：依實際 Rust 實作撰寫的自足規格；30 個 workspace crates、6 個 storage adapter、244 個 registry operation（204 domain + 40 system）已存在於 `jacoblight-chen/UKMA`。CodeGraph 上游 commit 鎖定於 `590c2ca7dd7b37bd1d41caf45fac535b6522f969`，三向等效已驗證（`port-parity.json`）。**
 
 ---
 
@@ -1264,13 +1353,13 @@ Metrics：`ingest_latency`, `parse_failures`, `index_lag`, `vector_recall_at_k`,
 
 ## 20.2 記憶權威與九模組關係
 
-| 模組 | 唯一寫入權威 | 可重用的共享能力 | 禁止事項 |
-|---|---|---|---|
-| Code Intelligence | Code Entity 與 Symbol 原始解析結果 | Graph、Index、Search、Provenance | 不可作為 EM 消退管理器 |
-| Document Intelligence | Document Revision 與 Requirement 解析結果 | Graph、Index、Semantic Relations | 不可對記憶進行 Promotion |
-| Memory Domain | WM、EM、SM、PM 及摺疊結果 | Graph、Retrieval、Embedding、Outbox | 不可改寫 Code/Document 來源真值 |
-| Traceability | 跨域關係及審核狀態 | Graph、Versioning、Evidence | 不可將低可信候選當作已驗證實作 |
-| Shared Intelligence Core | 查詢與投影執行，不具有領域事實所有權 | Storage Ports、Ranking、Index | 不可自行創立來源事實 |
+| 模組                     | 唯一寫入權威                              | 可重用的共享能力                    | 禁止事項                        |
+| ------------------------ | ----------------------------------------- | ----------------------------------- | ------------------------------- |
+| Code Intelligence        | Code Entity 與 Symbol 原始解析結果        | Graph、Index、Search、Provenance    | 不可作為 EM 消退管理器          |
+| Document Intelligence    | Document Revision 與 Requirement 解析結果 | Graph、Index、Semantic Relations    | 不可對記憶進行 Promotion        |
+| Memory Domain            | WM、EM、SM、PM 及摺疊結果                 | Graph、Retrieval、Embedding、Outbox | 不可改寫 Code/Document 來源真值 |
+| Traceability             | 跨域關係及審核狀態                        | Graph、Versioning、Evidence         | 不可將低可信候選當作已驗證實作  |
+| Shared Intelligence Core | 查詢與投影執行，不具有領域事實所有權      | Storage Ports、Ranking、Index       | 不可自行創立來源事實            |
 
 每次 Memory/Knowledge Read MUST 回傳：`tenant_id`, `scope_id`, `entity_id`, `revision`, `evidence_refs`, `source_kind`, `verification_state`, `visibility`, `retrieved_at`, `index_generation`, `staleness`, `policy_decision_id`；無 evidence 的純推論需標記 `INFERRED_UNVERIFIED`。同一實體因版本變更須重算 `staleness`，不能因記憶被多次檢索而升格證據等級。
 
@@ -1287,29 +1376,29 @@ Metrics：`ingest_latency`, `parse_failures`, `index_lag`, `vector_recall_at_k`,
 
 ```json
 {
-  "schema_version":"0.2.0",
-  "id":"mem:tenant:project:uuid",
-  "tenant_id":"tenant-a",
-  "project_id":"project-b",
-  "agent_id":"agent-main",
-  "task_id":"task-123",
-  "source_agent_depth":0,
-  "memory_kind":"WORKING|EPISODIC|SEMANTIC|PROCEDURAL",
-  "state":"ACTIVE",
-  "language":"zh-Hant",
-  "source_language":"zh-Hant",
-  "acl_scope":"project",
-  "created_at":"2026-10-25T00:00:00Z",
-  "updated_at":"2026-10-25T00:00:00Z",
-  "revision":1,
-  "record_etag":"sha256:...",
-  "provenance_refs":["evidence:..."],
-  "knowledge_refs":[],
-  "trust":{"source":0.5,"agent":0.5,"extraction":0.5},
-  "verification_state":"UNVERIFIED",
-  "retention_policy_id":"policy:default",
-  "hold_refs":[],
-  "index_generation":17
+  "schema_version": "0.2.0",
+  "id": "mem:tenant:project:uuid",
+  "tenant_id": "tenant-a",
+  "project_id": "project-b",
+  "agent_id": "agent-main",
+  "task_id": "task-123",
+  "source_agent_depth": 0,
+  "memory_kind": "WORKING|EPISODIC|SEMANTIC|PROCEDURAL",
+  "state": "ACTIVE",
+  "language": "zh-Hant",
+  "source_language": "zh-Hant",
+  "acl_scope": "project",
+  "created_at": "2026-10-25T00:00:00Z",
+  "updated_at": "2026-10-25T00:00:00Z",
+  "revision": 1,
+  "record_etag": "sha256:...",
+  "provenance_refs": ["evidence:..."],
+  "knowledge_refs": [],
+  "trust": { "source": 0.5, "agent": 0.5, "extraction": 0.5 },
+  "verification_state": "UNVERIFIED",
+  "retention_policy_id": "policy:default",
+  "hold_refs": [],
+  "index_generation": 17
 }
 ```
 
@@ -1370,12 +1459,12 @@ EmbeddingProfile:
 
 其中要求 `C_usable >= 4096`，否則拒絕並回 `INSUFFICIENT_CONTEXT_BUDGET`。`W_model` 不得小於 reserve 與所需 input 總額；不得把範本 128K 當作實際模型 context。`R_system` 已包含所有 system、tool、security tokens，**不得重複扣除**。
 
-| 深度 | 示意配額（C_usable >= 131072 時） | WM | Core Knowledge | Message Ring | 壓縮序列（%） |
-|---|---:|---:|---:|---:|---|
-| 0 | 131072 | 60% | 25% | 15% | 80/85/90/93/95 |
-| 1 | 32768 | 56% | 25% | 19% | 75/82/88/92/95 |
-| 2 | 8192 | 56% | 25% | 19% | 70/78/85/90/95 |
-| ≥3 | max(4096, floor(131072/4^d)) | 55% | 25% | 20% | 65/75/82/88/95 |
+| 深度 | 示意配額（C_usable >= 131072 時） |  WM | Core Knowledge | Message Ring | 壓縮序列（%）  |
+| ---- | --------------------------------: | --: | -------------: | -----------: | -------------- |
+| 0    |                            131072 | 60% |            25% |          15% | 80/85/90/93/95 |
+| 1    |                             32768 | 56% |            25% |          19% | 75/82/88/92/95 |
+| 2    |                              8192 | 56% |            25% |          19% | 70/78/85/90/95 |
+| ≥3   |      max(4096, floor(131072/4^d)) | 55% |            25% |          20% | 65/75/82/88/95 |
 
 各配額 `floor(B_eff * share)`，餘數給 Message Ring，使三者和恰等於 `B_eff`；分區額度不得借用到突破總額。安全保留節點只能縮減為具 ACL 的 Reference，不能移除來源證據。壓縮序列：① ring 安全置換；② EM 全文→摘要；③ 摘要→事實；④ 低權重區塊折疊；⑤ 通過政策 Gate 的淘汰。使用實際模型 tokenizer 最後檢查，不得憑字元近似通過 Gate。
 
@@ -1385,11 +1474,11 @@ EmbeddingProfile:
 
 22 維輸入特徵（順序固定、標準化參數版本化，缺值另帶 mask，不得混成有效 0）：
 
-| Index | Feature | 分組 |
-|---|---|---|
-| 0–4 | message_length, token_count, tfidf_rarity, semantic_density, query_cosine | 語義 5 |
-| 5–10 | role_type, session_position, contains_code, tool_call_count, file_path_count, url_count | 結構 6 |
-| 11–15 | timestamp_age, elapsed_since_session_start, inter_message_gap, expected_session_length, remaining_turns | 時間 5 |
+| Index | Feature                                                                                                            | 分組   |
+| ----- | ------------------------------------------------------------------------------------------------------------------ | ------ |
+| 0–4   | message_length, token_count, tfidf_rarity, semantic_density, query_cosine                                          | 語義 5 |
+| 5–10  | role_type, session_position, contains_code, tool_call_count, file_path_count, url_count                            | 結構 6 |
+| 11–15 | timestamp_age, elapsed_since_session_start, inter_message_gap, expected_session_length, remaining_turns            | 時間 5 |
 | 16–21 | previously_referenced, reference_count, sentiment_polarity, has_question, has_instruction_keyword, error_indicator | 互動 6 |
 
 Reference MLP：`22 → 128 → 128 → 1`，hidden ReLU、輸出 sigmoid，參數量 `22*128+128 + 128*128+128 +128+1=19585`；Adam lr=0.001、batch=32、epochs=50 為**建議訓練 profile，不是預先存在的權重**。訓練標記 `y=1` 代表後續被引用，但不能代替保留安全/證據的硬規則。當模型不存在、分布漂移、NaN、低信心或版本不相容時 MUST 回退到 deterministic policy，不可因模型缺失導致資料無規則淘汰。
@@ -1469,12 +1558,12 @@ Retention Gate 永遠先於 FSRS 候選動作：`R<0.3` 產生刪除候選；`0.
 
 ## 24.3 Progressive Retrieval 細節輸出
 
-| 匹配/驗證後相關度 | 輸出候選 | Token 目標 | 必要證據 |
-|---|---|---:|---|
-| 高：>0.90 | 允許全文/元資料 | 500–2000 | SourceRevision、引用位置 |
-| 中：0.70–0.90 | 摘要與 Key Facts | 100–300 | EvidenceRef |
-| 低：0.50–0.70 | 主要事實 | 30–80 | 可驗證 reference |
-| 邊緣：<0.50 | 標題、日期 | 10–20 | identification |
+| 匹配/驗證後相關度 | 輸出候選         | Token 目標 | 必要證據                 |
+| ----------------- | ---------------- | ---------: | ------------------------ |
+| 高：>0.90         | 允許全文/元資料  |   500–2000 | SourceRevision、引用位置 |
+| 中：0.70–0.90     | 摘要與 Key Facts |    100–300 | EvidenceRef              |
+| 低：0.50–0.70     | 主要事實         |      30–80 | 可驗證 reference         |
+| 邊緣：<0.50       | 標題、日期       |      10–20 | identification           |
 
 上表的「匹配強度」必須使用經過 calibration 的 `[0,1]` `relevance_score`，**不是 RRF raw score**。策略無校準結果時不可套用這些閾值，須採 rank + budget tier 作降級。所有 token 數為目標，不得使 Hard Budget 超標。`k_topic=10,k_episode=10,k_fact=30` 為粗到細檢索預設。
 
@@ -1540,17 +1629,17 @@ Translation Cache：`cache_ttl=24h`、key 包含 `text_hash, source_lang, target
 
 UKMA 保留原八種能力（Clustering、Extraction、Alignment、Contradiction、Promotion、Calibration、Cache、Graph Optimization、Importance），將 Alignment 獨立列為階段形成九階段 DAG；執行順序以 §10.7 唯一規範 `Cluster → ExtractFacts → Align → DetectContradictions → Calibrate → Promote → WarmCache → OptimizeGraph → Rescore`。原 FMA 歷史圖中的非拓撲順序不沿用，但**每一項能力保留**。
 
-| Step | Input | Output | Gate / Side effect |
-|---|---|---|---|
-| Cluster | versioned EM candidate refs | cluster candidates + provenance | 禁止直接新增 SM |
-| ExtractFacts | clusters + evidence | typed claim proposals | 必須可指向原事件 |
-| Align | claim proposals | equivalence/translation proposals | 保留否定、單位、時態 |
-| DetectContradictions | aligned claims | conflict sets | 衝突保留雙向佐證 |
-| Calibrate | conflict+independent source groups | calibrated claims | 未核驗不得虛構機率 |
-| Promote | nonconflicted verified candidates | SM proposal/new revision | Gate 獨立證據≥3、confidence≥0.65 |
-| WarmCache | committed SM translations | caches | 失敗不得 rollback 已 commit SM |
-| OptimizeGraph | memory projection revision | normalized projection | 不寫 Code/Doc authority |
-| Rescore | read statistics/feedback | importance updates | 不改來源核驗級別 |
+| Step                 | Input                              | Output                            | Gate / Side effect               |
+| -------------------- | ---------------------------------- | --------------------------------- | -------------------------------- |
+| Cluster              | versioned EM candidate refs        | cluster candidates + provenance   | 禁止直接新增 SM                  |
+| ExtractFacts         | clusters + evidence                | typed claim proposals             | 必須可指向原事件                 |
+| Align                | claim proposals                    | equivalence/translation proposals | 保留否定、單位、時態             |
+| DetectContradictions | aligned claims                     | conflict sets                     | 衝突保留雙向佐證                 |
+| Calibrate            | conflict+independent source groups | calibrated claims                 | 未核驗不得虛構機率               |
+| Promote              | nonconflicted verified candidates  | SM proposal/new revision          | Gate 獨立證據≥3、confidence≥0.65 |
+| WarmCache            | committed SM translations          | caches                            | 失敗不得 rollback 已 commit SM   |
+| OptimizeGraph        | memory projection revision         | normalized projection             | 不寫 Code/Doc authority          |
+| Rescore              | read statistics/feedback           | importance updates                | 不改來源核驗級別                 |
 
 每步有 `job_id, pipeline_version, stage, input_hash, output_hash, attempt, status, checkpoint_uri, audit_ref`；Promote 是版本化 commit point，對所需權威 Storage 同一事務提交，派發 Outbox 事件更新其它索引。任何重試必須 idempotent；已提交 SM 不得因 Cache Warm 失敗被反向刪掉；後續階段可另行重試或標記 `DEGRADED`。Pipeline 狀態 `PENDING→RUNNING→(COMMITTED|FAILED_RETRYABLE|QUARANTINED|FAILED_FINAL)`。
 
@@ -1562,12 +1651,12 @@ UKMA 保留原八種能力（Clustering、Extraction、Alignment、Contradiction
 
 預設策略採 `LEARN → CONSOLIDATE → APPLY → REFINE`，另有 `DISABLE/REVOKE` 安全處置；與 §10.10 的狀態定義一致，以此處表格明訂轉移條件（`APPLY` 可在 Consolidation 後重複執行）。
 
-| Phase | 觸發 | 執行契約 | 結果 |
-|---|---|---|---|
-| LEARN | successful episode / verified pattern | 抽取 candidate recipe，保存前置條件、evidence、工具權限需求 | `CANDIDATE` |
-| CONSOLIDATE | calls>=3、success_rate>=0.65（預設） | 去重、策略審查、測試回放、風險等級分類 | `APPROVED_PROCEDURE` 或 `REVIEW_REQUIRED` |
-| APPLY | task 匹配 & runtime tool grant | 查詢版本化 Procedure，先驗前置條件/授權，再執行 | `ProcedureRun` + outcome |
-| REFINE | calls>=5、success_rate<=0.50 或政策/測試變更 | 重驗證、比較舊新版、部分啟用或停用 | 新 revision / `DISABLED` |
+| Phase       | 觸發                                         | 執行契約                                                    | 結果                                      |
+| ----------- | -------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------- |
+| LEARN       | successful episode / verified pattern        | 抽取 candidate recipe，保存前置條件、evidence、工具權限需求 | `CANDIDATE`                               |
+| CONSOLIDATE | calls>=3、success_rate>=0.65（預設）         | 去重、策略審查、測試回放、風險等級分類                      | `APPROVED_PROCEDURE` 或 `REVIEW_REQUIRED` |
+| APPLY       | task 匹配 & runtime tool grant               | 查詢版本化 Procedure，先驗前置條件/授權，再執行             | `ProcedureRun` + outcome                  |
+| REFINE      | calls>=5、success_rate<=0.50 或政策/測試變更 | 重驗證、比較舊新版、部分啟用或停用                          | 新 revision / `DISABLED`                  |
 
 具體 `confidence` 建議採 Beta posterior 的有界估計並記錄樣本大小，避免 1 次成功便宣稱 100% 技能正確。Procedural Memory 只保存抽象程序；可執行 Skill/Workflow 的註冊由 Capability Registry 決定；編譯 Skill → Workflow 需綁定原技能版本、compiler version、依賴工具 schema hash。Procedure 的成功只表示曾成功，不表示未來所有版本均可重放。
 
@@ -1611,19 +1700,19 @@ trait MemoryPort {
 
 ## 28.3 Fault Table
 
-| Fault | 必要行為 | 測試 |
-|---|---|---|
-| Embedding Service 不可用 | 降級 BM25/Graph 並標 `partial` | 多語 query 保留 source refs |
-| Reranker 不可用 | deterministic RRF 排序 | 查詢不能無聲失敗 |
-| Vector Index 落後 | strict query timeout；eventual 回 lag | 切換版本不混亂 |
-| Graph backend 故障 | 有權限範圍的 keyword fallback | 不得暴露其他 tenant |
-| TTL Sweep 中斷 | 由 checkpoint 與 tombstone 恢復 | 不重複刪除 |
-| Folding 失敗 | 返回未壓縮安全摘錄或 budget error | 不丟失 evidence |
-| RL 模型失配 | DeterministicPolicy fallback | 永不移除 pin |
-| Reconsolidation CAS 衝突 | 產生新 proposal 或 RETRY | 不覆蓋他人修改 |
-| 多語對齊不確定 | 保留兩個候選、標 `REVIEW_REQUIRED` | 不錯合併否定命題 |
-| Promotion 部分失敗 | 不發布已驗證 SM；可 retry | idempotent commit |
-| Legacy CodeGraph Schema | 只在 Migration Adapter 使用 | CIE/DIE/FMA 無 vendor import |
+| Fault                    | 必要行為                              | 測試                         |
+| ------------------------ | ------------------------------------- | ---------------------------- |
+| Embedding Service 不可用 | 降級 BM25/Graph 並標 `partial`        | 多語 query 保留 source refs  |
+| Reranker 不可用          | deterministic RRF 排序                | 查詢不能無聲失敗             |
+| Vector Index 落後        | strict query timeout；eventual 回 lag | 切換版本不混亂               |
+| Graph backend 故障       | 有權限範圍的 keyword fallback         | 不得暴露其他 tenant          |
+| TTL Sweep 中斷           | 由 checkpoint 與 tombstone 恢復       | 不重複刪除                   |
+| Folding 失敗             | 返回未壓縮安全摘錄或 budget error     | 不丟失 evidence              |
+| RL 模型失配              | DeterministicPolicy fallback          | 永不移除 pin                 |
+| Reconsolidation CAS 衝突 | 產生新 proposal 或 RETRY              | 不覆蓋他人修改               |
+| 多語對齊不確定           | 保留兩個候選、標 `REVIEW_REQUIRED`    | 不錯合併否定命題             |
+| Promotion 部分失敗       | 不發布已驗證 SM；可 retry             | idempotent commit            |
+| Legacy CodeGraph Schema  | 只在 Migration Adapter 使用           | CIE/DIE/FMA 無 vendor import |
 
 ## 28.4 Metrics 與性能驗證
 
@@ -1637,65 +1726,65 @@ trait MemoryPort {
 
 `PRESERVED`＝保留算法與行為；`UNIFIED`＝相同能力在 Shared Core；`REVISED`＝保留功能但改正狀態/公式/契約；`SUPERSEDED`＝以更安全且可執行的規則正式替代。以下 `Origin` 僅為歷史來源定位資訊，不是對外部文件的依賴；所有具效力的演算法、契約均在 §0–§29 內重新定義。
 
-| Origin | 原有能力 | UKMA 規範章節 | 分類 | 驗收標識 |
-|---|---|---|---|---|
-| §1 | Fractal 隔離原則與多代理階層 | 10.6, 26.4 | PRESERVED | FM-001 |
-| §2.1 | WM/EM/SM + Graph/Vector/Rel | 3, 20–21 | UNIFIED | FM-002 |
-| §2.2 | 多語攝取與對齊 | 25.1–25.4 | REVISED | ML-001 |
-| §2.3 | Memory Runtime 任務資料流 | 10, 28.1 | UNIFIED | FM-003 |
-| §3 | 三層記憶及轉換閘門 | 10.1–10.4, 21, 23 | REVISED | FM-004 |
-| §4.1–4.2 | 三級 Folding | 22.2 | PRESERVED | FO-001 |
-| §4.3 | 22-dim MLP | 22.2 | PRESERVED | FO-002 |
-| §4.4 | 六種安全 Preserves | 22.2 | PRESERVED | FO-003 |
-| §4.5–4.6 | 遞迴摺疊/Trust 折扣 | 22.2, 26 | REVISED | FO-004 |
-| §4.7 | 多語 Folding | 25.5 | PRESERVED | FO-005 |
-| §5.1 | 五策略 Retrieval Fanout | 24.1 | UNIFIED | RE-001 |
-| §5.2–5.4 | HNSW/PPR/BM25/RRF/Boost | 24.2 | REVISED | RE-002 |
-| §5.5 | Progressive Detail | 24.3 | REVISED | RE-003 |
-| §6.1 | Token Budget | 22.1 | REVISED | CT-001 |
-| §6.2 | 分層壓縮閾值 | 22.1 | PRESERVED | CT-002 |
-| §6.3 | RL Eviction | 22.3 | REVISED | CT-003 |
-| §6.4 | Paging / KV | 22.4 | REVISED | CT-004 |
-| §7.1–7.3 | Agent Isolation / FoldedResult | 10.6, 26.4 | PRESERVED | AG-001 |
-| §7.4 | 子代理保留 | 23.2 | REVISED | AG-002 |
-| §7.5 | Depth Trust | 26.1 | PRESERVED | AG-003 |
-| §8.1–8.3 | Bayesian / Kalman Trust | 26.1 | REVISED | TR-001 |
-| §8.4–8.6 | Poison Defense/Provenance/Translation Trust | 20, 26 | REVISED | TR-002 |
-| §9.1 | Consolidation 各階段能力 | 10.7, 27.1 | REVISED | CO-001 |
-| §9.2 | FSRS Stability/Retrievability | 23.1 | PRESERVED | LC-001 |
-| §9.3 | Entropy Trigger | 23.3 | PRESERVED | LC-002 |
-| §9.4 | Reconsolidation | 23.4 | REVISED | LC-003 |
-| §9.5 | Skills/Procedure Learn/Consolidate/Apply/Refine | 27.2 | PRESERVED | PM-001 |
-| §10.1–10.2 | Language-native/tokenizer | 25.1 | PRESERVED | ML-002 |
-| §10.3–10.4 | Embedding/Matryoshka/HNSW | 25.2–25.3 | REVISED | ML-003 |
-| §10.5–10.6 | Fact merge/Language preference | 25.4–25.5 | PRESERVED | ML-004 |
-| §11 | 全流程與記憶生命週期 | 21, 23, 27, 28 | UNIFIED | FM-005 |
-| §12 | Typed Structures & Example implementation | 21, 22, 28 | REVISED | FM-006 |
-| §13 | Math formulas | 22–26 | REVISED | FM-007 |
-| §14 | Configuration defaults | 22–27, 29.2 | REVISED | FM-008 |
-| §15 | Bounds/failure/recovery | 28.3 | UNIFIED | FM-009 |
-| §16 | Latency/storage/RAM/GPU estimates | 28.4 | REVISED | FM-010 |
-| §17 | Algorithm selection/rejected alternates | 24, 29.3 | REVISED | FM-011 |
-| §18 | Implementation/monitoring/deployment | 4, 6, 17, 28 | UNIFIED | FM-012 |
+| Origin     | 原有能力                                        | UKMA 規範章節     | 分類      | 驗收標識 |
+| ---------- | ----------------------------------------------- | ----------------- | --------- | -------- |
+| §1         | Fractal 隔離原則與多代理階層                    | 10.6, 26.4        | PRESERVED | FM-001   |
+| §2.1       | WM/EM/SM + Graph/Vector/Rel                     | 3, 20–21          | UNIFIED   | FM-002   |
+| §2.2       | 多語攝取與對齊                                  | 25.1–25.4         | REVISED   | ML-001   |
+| §2.3       | Memory Runtime 任務資料流                       | 10, 28.1          | UNIFIED   | FM-003   |
+| §3         | 三層記憶及轉換閘門                              | 10.1–10.4, 21, 23 | REVISED   | FM-004   |
+| §4.1–4.2   | 三級 Folding                                    | 22.2              | PRESERVED | FO-001   |
+| §4.3       | 22-dim MLP                                      | 22.2              | PRESERVED | FO-002   |
+| §4.4       | 六種安全 Preserves                              | 22.2              | PRESERVED | FO-003   |
+| §4.5–4.6   | 遞迴摺疊/Trust 折扣                             | 22.2, 26          | REVISED   | FO-004   |
+| §4.7       | 多語 Folding                                    | 25.5              | PRESERVED | FO-005   |
+| §5.1       | 五策略 Retrieval Fanout                         | 24.1              | UNIFIED   | RE-001   |
+| §5.2–5.4   | HNSW/PPR/BM25/RRF/Boost                         | 24.2              | REVISED   | RE-002   |
+| §5.5       | Progressive Detail                              | 24.3              | REVISED   | RE-003   |
+| §6.1       | Token Budget                                    | 22.1              | REVISED   | CT-001   |
+| §6.2       | 分層壓縮閾值                                    | 22.1              | PRESERVED | CT-002   |
+| §6.3       | RL Eviction                                     | 22.3              | REVISED   | CT-003   |
+| §6.4       | Paging / KV                                     | 22.4              | REVISED   | CT-004   |
+| §7.1–7.3   | Agent Isolation / FoldedResult                  | 10.6, 26.4        | PRESERVED | AG-001   |
+| §7.4       | 子代理保留                                      | 23.2              | REVISED   | AG-002   |
+| §7.5       | Depth Trust                                     | 26.1              | PRESERVED | AG-003   |
+| §8.1–8.3   | Bayesian / Kalman Trust                         | 26.1              | REVISED   | TR-001   |
+| §8.4–8.6   | Poison Defense/Provenance/Translation Trust     | 20, 26            | REVISED   | TR-002   |
+| §9.1       | Consolidation 各階段能力                        | 10.7, 27.1        | REVISED   | CO-001   |
+| §9.2       | FSRS Stability/Retrievability                   | 23.1              | PRESERVED | LC-001   |
+| §9.3       | Entropy Trigger                                 | 23.3              | PRESERVED | LC-002   |
+| §9.4       | Reconsolidation                                 | 23.4              | REVISED   | LC-003   |
+| §9.5       | Skills/Procedure Learn/Consolidate/Apply/Refine | 27.2              | PRESERVED | PM-001   |
+| §10.1–10.2 | Language-native/tokenizer                       | 25.1              | PRESERVED | ML-002   |
+| §10.3–10.4 | Embedding/Matryoshka/HNSW                       | 25.2–25.3         | REVISED   | ML-003   |
+| §10.5–10.6 | Fact merge/Language preference                  | 25.4–25.5         | PRESERVED | ML-004   |
+| §11        | 全流程與記憶生命週期                            | 21, 23, 27, 28    | UNIFIED   | FM-005   |
+| §12        | Typed Structures & Example implementation       | 21, 22, 28        | REVISED   | FM-006   |
+| §13        | Math formulas                                   | 22–26             | REVISED   | FM-007   |
+| §14        | Configuration defaults                          | 22–27, 29.2       | REVISED   | FM-008   |
+| §15        | Bounds/failure/recovery                         | 28.3              | UNIFIED   | FM-009   |
+| §16        | Latency/storage/RAM/GPU estimates               | 28.4              | REVISED   | FM-010   |
+| §17        | Algorithm selection/rejected alternates         | 24, 29.3          | REVISED   | FM-011   |
+| §18        | Implementation/monitoring/deployment            | 4, 6, 17, 28      | UNIFIED   | FM-012   |
 
 ## 29.2 統一參數註冊表（Profile Defaults；由章節中的安全限制約束）
 
-| Group | Parameters / Defaults |
-|---|---|
-| Folding | `high=.7`, `low=.3`, `kappa=.15`, MLP `22/128/128/1`, `lr=.001`, `batch=32`, `epochs=50` |
-| Retrieval | `RRF_k=60`, `BM25_k1=1.5`, `BM25_b=.75`, `PPR_a=.6`, `PPR_max_iter=200`, `hub_limit=50`, `recency_lambda=.05/day` |
-| HNSW | `M=16`, `ef_construction=200`, `ef_search=64` |
-| Ranking | `importance=1.0`, `recency=.5`, `trust=.8`, `novelty=.2`, `language=.6` exponents |
-| Coarse/Fine | `topic_k=10`, `episode_k=10`, `fact_k=30` |
-| Context | `base_total=131072`, `depth_factor=4`, `wm_share=[.60,.56,.56,.55]`, `max_blocks_per_turn=5` |
-| FSRS | `S0=2 days`, `D0=5`, `min_S=.1day`, `target_R=.9`, `compression_R=[.3,.7)` |
-| Entropy | `gzip_ratio_threshold=.4`, `fsrs_sweep_interval=1h` |
-| Reconsolidation | `window=4h`, `strength_decay=.8` |
-| Trust | `Beta=(2,2)`, `Kalman_Q=.05`, `Kalman_R=.1`, `depth_tau=.2`, `fold_kappa=.15`, `poison_z=-2` |
-| Multilingual | `theta_align=.85`, `theta_cross=.75`, `lambda_lang=.85`, `omega_source=.95`, `omega_trans=.90`, `translation_cache_TTL=24h`, `language_prior=1.0` |
-| Embedding | `BGE-M3 example dimensions SM=1024/EM=512/WM=256 subject to tested profiles` |
-| Subagents | `max_depth=3`, `max_concurrent=10`, `timeout=300s`, `quick_followup=1h`, `archive_after=24h`, `purge_eligible_after=7days` |
-| Procedures | `consolidate_calls>=3`, `min_success_rate=.65`, `refine_calls>=5`, `refine_at_success_rate<=.5` |
+| Group           | Parameters / Defaults                                                                                                                             |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Folding         | `high=.7`, `low=.3`, `kappa=.15`, MLP `22/128/128/1`, `lr=.001`, `batch=32`, `epochs=50`                                                          |
+| Retrieval       | `RRF_k=60`, `BM25_k1=1.5`, `BM25_b=.75`, `PPR_a=.6`, `PPR_max_iter=200`, `hub_limit=50`, `recency_lambda=.05/day`                                 |
+| HNSW            | `M=16`, `ef_construction=200`, `ef_search=64`                                                                                                     |
+| Ranking         | `importance=1.0`, `recency=.5`, `trust=.8`, `novelty=.2`, `language=.6` exponents                                                                 |
+| Coarse/Fine     | `topic_k=10`, `episode_k=10`, `fact_k=30`                                                                                                         |
+| Context         | `base_total=131072`, `depth_factor=4`, `wm_share=[.60,.56,.56,.55]`, `max_blocks_per_turn=5`                                                      |
+| FSRS            | `S0=2 days`, `D0=5`, `min_S=.1day`, `target_R=.9`, `compression_R=[.3,.7)`                                                                        |
+| Entropy         | `gzip_ratio_threshold=.4`, `fsrs_sweep_interval=1h`                                                                                               |
+| Reconsolidation | `window=4h`, `strength_decay=.8`                                                                                                                  |
+| Trust           | `Beta=(2,2)`, `Kalman_Q=.05`, `Kalman_R=.1`, `depth_tau=.2`, `fold_kappa=.15`, `poison_z=-2`                                                      |
+| Multilingual    | `theta_align=.85`, `theta_cross=.75`, `lambda_lang=.85`, `omega_source=.95`, `omega_trans=.90`, `translation_cache_TTL=24h`, `language_prior=1.0` |
+| Embedding       | `BGE-M3 example dimensions SM=1024/EM=512/WM=256 subject to tested profiles`                                                                      |
+| Subagents       | `max_depth=3`, `max_concurrent=10`, `timeout=300s`, `quick_followup=1h`, `archive_after=24h`, `purge_eligible_after=7days`                        |
+| Procedures      | `consolidate_calls>=3`, `min_success_rate=.65`, `refine_calls>=5`, `refine_at_success_rate<=.5`                                                   |
 
 **參數覆蓋優先序**：安全政策硬界限 → project policy（符合 tenant）→ deployment profile → 上表預設。若同一參數跨章以不同別名出現，唯一 canonical 名稱以上表為準；legacy 設定須透過 versioned config adapter，禁止偷偷套用。
 
@@ -1708,48 +1797,48 @@ trait MemoryPort {
 
 ## 29.4 強制 Contract Tests（新增 40 項）
 
-| ID | 必須驗證的行為 |
-|---|---|
-| FM-001 | 親子 agent 不互讀私有 WM/EM |
-| FM-002 | 共用 Graph Port 仍有不同 writer ownership |
-| FM-003 | read/store/fold/forget API 不跨 scope |
-| FM-004 | EM/SM/WM transition 不越權亦可恢復 |
-| FM-005 | main-task end-to-end Memory Data Flow |
-| FM-006 | Canonical Schema 的版本與 migration |
-| FM-007 | 数值公式與邊界 zero/NaN/overflow 驗證 |
-| FM-008 | Profile 改動不越過安全閘門 |
-| FM-009 | Backend failure 後可從 Outbox 回復 |
+| ID     | 必須驗證的行為                                                |
+| ------ | ------------------------------------------------------------- |
+| FM-001 | 親子 agent 不互讀私有 WM/EM                                   |
+| FM-002 | 共用 Graph Port 仍有不同 writer ownership                     |
+| FM-003 | read/store/fold/forget API 不跨 scope                         |
+| FM-004 | EM/SM/WM transition 不越權亦可恢復                            |
+| FM-005 | main-task end-to-end Memory Data Flow                         |
+| FM-006 | Canonical Schema 的版本與 migration                           |
+| FM-007 | 数值公式與邊界 zero/NaN/overflow 驗證                         |
+| FM-008 | Profile 改動不越過安全閘門                                    |
+| FM-009 | Backend failure 後可從 Outbox 回復                            |
 | FM-010 | 1M episode benchmark 有可重現配置與報告（不預設通過固定 SLA） |
-| FO-001 | 摺疊三級邊界 0.3/0.7 精確分支 |
-| FO-002 | 22 特徵 shape/order/missing mask/weight-version |
-| FO-003 | 六種 FMA Preserve 規則及額外證據規則生效 |
-| FO-004 | depth/fold 採折扣但不改 Authority Verification |
-| FO-005 | 多語 Fold 保留關鍵跨語命題/原文 |
-| RE-001 | 五策略可被單獨、部分、合併執行且報 partial |
-| RE-002 | RRF/PPR/HNSW/BM25 數學及 cross-backend 語意一致 |
-| RE-003 | 分層 Retrieval 不把 raw RRF 當校準 similarity |
-| CT-001 | Context 小於保留量時 fail-closed |
-| CT-002 | 各 depth 使用五級 threshold 不丟 pin |
-| CT-003 | RL proposal 無法繞過 deterministic protected gate |
-| CT-004 | Paging ACL/cache hash/revision check |
-| AG-001 | FoldedResult-only child→parent gate |
-| AG-002 | active TTL / followup / archive / purge 非混淆 |
-| AG-003 | trust depth 不會使 verified source 權限改變 |
-| TR-001 | Bayesian+Kalman 邊界、cold-start、重複來源去重 |
-| TR-002 | Poison/injection/translation ACL/quarantine |
-| CO-001 | 九階段 DAG 順序、冪等與 checkpoint |
-| LC-001 | FSRS 成功、失敗、zero-stability、time-skew |
-| LC-002 | gzip empty case、保留引用、摘要回滾 |
-| LC-003 | 四小時 Reconsolidation 版本 CAS 與逾時處置 |
-| PM-001 | LEARN/CONSOLIDATE/APPLY/REFINE/DISABLE 授權與反例 |
-| ML-001 | ingest mixed scripts + cross-language candidate routing |
-| ML-002 | ICU/CJK Analyzer 同版本可重現 |
-| ML-003 | truncated embedding incompatibility 切換索引 generation |
-| ML-004 | multilingual fact 不合併否定/數值/版本相反命題 |
-| SR-001 | Code/Doc Source 不能被 Memory TTL/RL 刪除 |
-| SR-002 | KnowledgeRef stale revalidation 正確 |
-| SR-003 | 雙 Repository 與來源 manifest 實際生成且可追溯 |
-| SR-004 | RocksDB/SQL Adapter 同組基本 Graph/Memory Contract Tests |
+| FO-001 | 摺疊三級邊界 0.3/0.7 精確分支                                 |
+| FO-002 | 22 特徵 shape/order/missing mask/weight-version               |
+| FO-003 | 六種 FMA Preserve 規則及額外證據規則生效                      |
+| FO-004 | depth/fold 採折扣但不改 Authority Verification                |
+| FO-005 | 多語 Fold 保留關鍵跨語命題/原文                               |
+| RE-001 | 五策略可被單獨、部分、合併執行且報 partial                    |
+| RE-002 | RRF/PPR/HNSW/BM25 數學及 cross-backend 語意一致               |
+| RE-003 | 分層 Retrieval 不把 raw RRF 當校準 similarity                 |
+| CT-001 | Context 小於保留量時 fail-closed                              |
+| CT-002 | 各 depth 使用五級 threshold 不丟 pin                          |
+| CT-003 | RL proposal 無法繞過 deterministic protected gate             |
+| CT-004 | Paging ACL/cache hash/revision check                          |
+| AG-001 | FoldedResult-only child→parent gate                           |
+| AG-002 | active TTL / followup / archive / purge 非混淆                |
+| AG-003 | trust depth 不會使 verified source 權限改變                   |
+| TR-001 | Bayesian+Kalman 邊界、cold-start、重複來源去重                |
+| TR-002 | Poison/injection/translation ACL/quarantine                   |
+| CO-001 | 九階段 DAG 順序、冪等與 checkpoint                            |
+| LC-001 | FSRS 成功、失敗、zero-stability、time-skew                    |
+| LC-002 | gzip empty case、保留引用、摘要回滾                           |
+| LC-003 | 四小時 Reconsolidation 版本 CAS 與逾時處置                    |
+| PM-001 | LEARN/CONSOLIDATE/APPLY/REFINE/DISABLE 授權與反例             |
+| ML-001 | ingest mixed scripts + cross-language candidate routing       |
+| ML-002 | ICU/CJK Analyzer 同版本可重現                                 |
+| ML-003 | truncated embedding incompatibility 切換索引 generation       |
+| ML-004 | multilingual fact 不合併否定/數值/版本相反命題                |
+| SR-001 | Code/Doc Source 不能被 Memory TTL/RL 刪除                     |
+| SR-002 | KnowledgeRef stale revalidation 正確                          |
+| SR-003 | 雙 Repository 與來源 manifest 實際生成且可追溯                |
+| SR-004 | RocksDB/SQL Adapter 同組基本 Graph/Memory Contract Tests      |
 
 ## 29.5 Release Gate
 
@@ -1774,7 +1863,6 @@ Release MUST：`coverage_matrix=100% disposition`、40 項新增 FM/FO/RE/CT/AG/
 **ADR-031 (ACCEPTED)**：Consolidation 採九階段依賴正確 DAG；歷史順序不再具有規範效力。
 
 **ADR-032 (ACCEPTED)**：Database-Agnostic Storage（ADR-021–024）與雙 Repository 直接重構（ADR-025）維持最高優先核心原則。
-
 
 ---
 
@@ -1803,67 +1891,216 @@ Release MUST：`coverage_matrix=100% disposition`、40 項新增 FM/FO/RE/CT/AG/
 
 ```typescript
 export type ID = string;
-export type ISODate = string;              // RFC3339 UTC
-export type Hash = string;                 // alg:hex, e.g. sha256:...
-export type Consistency = 'eventual'|'read_your_writes'|'snapshot'|'strict_generation';
-export type Domain = 'code'|'document'|'memory'|'traceability';
-export type Status = 'ok'|'partial'|'error';
-export type ValidationState = 'unverified'|'candidate'|'verified'|'rejected'|'stale';
-export type OperationStatus = 'queued'|'running'|'ready'|'partial'|'failed'|'cancelled';
+export type ISODate = string; // RFC3339 UTC
+export type Hash = string; // alg:hex, e.g. sha256:...
+export type Consistency =
+  | "eventual"
+  | "read_your_writes"
+  | "snapshot"
+  | "strict_generation";
+export type Domain = "code" | "document" | "memory" | "traceability";
+export type Status = "ok" | "partial" | "error";
+export type ValidationState =
+  | "unverified"
+  | "candidate"
+  | "verified"
+  | "rejected"
+  | "stale";
+export type OperationStatus =
+  | "queued"
+  | "running"
+  | "ready"
+  | "partial"
+  | "failed"
+  | "cancelled";
 export type ErrorCode =
-  'INVALID_SCHEMA'|'INVALID_ARGUMENT'|'UNAUTHENTICATED'|'FORBIDDEN'|'NOT_FOUND'|
-  'SOURCE_REVISION_MISMATCH'|'ETAG_MISMATCH'|'IDEMPOTENCY_CONFLICT'|'CURSOR_EXPIRED'|
-  'CAPABILITY_UNAVAILABLE'|'CONSISTENCY_UNSUPPORTED'|'INDEX_STALE'|'INDEX_NOT_READY'|
-  'SOURCE_PARSE_FAILED'|'UNSUPPORTED_MEDIA_TYPE'|'SOURCE_UNAVAILABLE'|'SOURCE_TOO_LARGE'|
-  'RESOURCE_LIMIT'|'INSUFFICIENT_CONTEXT_BUDGET'|'CONTEXT_BUDGET_EXCEEDED'|'CONFLICTING_EVIDENCE'|'EVIDENCE_REQUIRED'|
-  'LINK_STATE_CONFLICT'|'CROSS_SCOPE_DENIED'|'DELEGATION_EXPIRED'|'POLICY_DENIED'|
-  'STORAGE_COMMIT_UNKNOWN'|'STORAGE_UNAVAILABLE'|'INDEX_PROJECTION_FAILED'|
-  'JOB_NOT_CANCELLABLE'|'JOB_NOT_FOUND'|'ALREADY_DELETED'|'DELETION_BLOCKED'|
-  'MODEL_PROFILE_MISMATCH'|'MODEL_UNAVAILABLE'|'TIMEOUT'|'INTERNAL';
-export interface ScopeRef { tenant_id: ID; project_id: ID; repo_id?: ID; workspace_id?: ID;
-  agent_id?: ID; session_id?: ID; }
-export interface Ref { domain: Domain|'shared'; kind: string; id: ID;
-  revision: ID; scope: ScopeRef; }
-export interface Span { source: Ref; media_type: string; line_start?: number; line_end?: number;
-  byte_start?: number; byte_end?: number; page_start?: number; page_end?: number;
-  heading_path?: string[]; table_cell?: {row: number; column: number};
-  coordinate_system?: 'utf8_byte_0_based'|'line_1_based'|'pdf_page_1_based'; }
-export interface Evidence { evidence_id: ID; ref: Ref; span?: Span; content_hash: Hash;
-  method: 'parser'|'static_analysis'|'test'|'human'|'model'|'imported';
-  verification: ValidationState; confidence?: number; trust?: number;
-  created_at: ISODate; valid_for_revision: ID; }
-export interface RequestContext { request_id: ID; trace_id: ID; scope: ScopeRef;
-  principal_id: ID; scopes: string[]; deadline_at?: ISODate; consistency: Consistency;
-  required_generation?: ID; snapshot_id?: ID; idempotency_key?: ID;
-  expected_etag?: string; delegation_token?: string; }
-export interface RequestEnvelope<T> { api_version: '1'; operation: string;
-  context: RequestContext; input: T; }
-export interface ErrorDetail { code: ErrorCode; safe_message: string;
-  retryable: boolean; retry_after_ms?: number; field_violations?: {path:string; reason:string}[];
-  correlated_operation_id?: ID; }
-export interface PartialReason { source: string; code: ErrorCode; detail: string; }
-export interface ResponseEnvelope<T> { api_version: '1'; request_id: ID; trace_id: ID;
-  status: Status; data?: T; error?: ErrorDetail; warnings: string[];
-  partial_reasons: PartialReason[]; snapshot_id?: ID; index_generation?: ID;
-  freshness: 'current'|'stale'|'rebuilding'|'unknown'; observed_revision?: ID; }
-export interface PageRequest { limit: number; cursor?: string; }
-export interface Page<T> { items: T[]; next_cursor?: string; has_more: boolean;
-  total_count?: number; count_is_estimate?: boolean; }
-export interface JobHandle { job_id: ID; job_kind: string; status: OperationStatus;
-  submitted_at: ISODate; source_revision?: ID; target_generation?: ID; }
-export interface JobView extends JobHandle { started_at?: ISODate; completed_at?: ISODate;
-  progress?: {done:number; total?:number; stage:string}; result_ref?: Ref;
-  error?: ErrorDetail; partial_reasons: PartialReason[]; cancellable: boolean; }
-export interface LimitsProfile { max_page_size: number; max_batch_size: number;
-  max_query_chars: number; max_graph_depth: number; max_graph_nodes: number;
-  max_payload_bytes: number; max_deadline_ms: number; max_vector_k: number;
-  max_context_tokens: number; }
-export interface ChangeReceipt { ref: Ref; revision: ID; etag: string;
-  canonical_committed: boolean; projected_generation?: ID; projection_status:
-  'pending'|'ready'|'failed'; operation_id: ID; }
-export interface SearchHit { ref: Ref; snippet?: string; score: number;
-  channel_scores: Record<string, number>; evidence: Evidence[];
-  validation: ValidationState; source_revision: ID; }
+  | "INVALID_SCHEMA"
+  | "INVALID_ARGUMENT"
+  | "UNAUTHENTICATED"
+  | "FORBIDDEN"
+  | "NOT_FOUND"
+  | "SOURCE_REVISION_MISMATCH"
+  | "ETAG_MISMATCH"
+  | "IDEMPOTENCY_CONFLICT"
+  | "CURSOR_EXPIRED"
+  | "CAPABILITY_UNAVAILABLE"
+  | "CONSISTENCY_UNSUPPORTED"
+  | "INDEX_STALE"
+  | "INDEX_NOT_READY"
+  | "SOURCE_PARSE_FAILED"
+  | "UNSUPPORTED_MEDIA_TYPE"
+  | "SOURCE_UNAVAILABLE"
+  | "SOURCE_TOO_LARGE"
+  | "RESOURCE_LIMIT"
+  | "INSUFFICIENT_CONTEXT_BUDGET"
+  | "CONTEXT_BUDGET_EXCEEDED"
+  | "CONFLICTING_EVIDENCE"
+  | "EVIDENCE_REQUIRED"
+  | "LINK_STATE_CONFLICT"
+  | "CROSS_SCOPE_DENIED"
+  | "DELEGATION_EXPIRED"
+  | "POLICY_DENIED"
+  | "STORAGE_COMMIT_UNKNOWN"
+  | "STORAGE_UNAVAILABLE"
+  | "INDEX_PROJECTION_FAILED"
+  | "JOB_NOT_CANCELLABLE"
+  | "JOB_NOT_FOUND"
+  | "ALREADY_DELETED"
+  | "DELETION_BLOCKED"
+  | "MODEL_PROFILE_MISMATCH"
+  | "MODEL_UNAVAILABLE"
+  | "TIMEOUT"
+  | "INTERNAL";
+export interface ScopeRef {
+  tenant_id: ID;
+  project_id: ID;
+  repo_id?: ID;
+  workspace_id?: ID;
+  agent_id?: ID;
+  session_id?: ID;
+}
+export interface Ref {
+  domain: Domain | "shared";
+  kind: string;
+  id: ID;
+  revision: ID;
+  scope: ScopeRef;
+}
+export interface Span {
+  source: Ref;
+  media_type: string;
+  line_start?: number;
+  line_end?: number;
+  byte_start?: number;
+  byte_end?: number;
+  page_start?: number;
+  page_end?: number;
+  heading_path?: string[];
+  table_cell?: { row: number; column: number };
+  coordinate_system?: "utf8_byte_0_based" | "line_1_based" | "pdf_page_1_based";
+}
+export interface Evidence {
+  evidence_id: ID;
+  ref: Ref;
+  span?: Span;
+  content_hash: Hash;
+  method:
+    | "parser"
+    | "static_analysis"
+    | "test"
+    | "human"
+    | "model"
+    | "imported";
+  verification: ValidationState;
+  confidence?: number;
+  trust?: number;
+  created_at: ISODate;
+  valid_for_revision: ID;
+}
+export interface RequestContext {
+  request_id: ID;
+  trace_id: ID;
+  scope: ScopeRef;
+  principal_id: ID;
+  scopes: string[];
+  deadline_at?: ISODate;
+  consistency: Consistency;
+  required_generation?: ID;
+  snapshot_id?: ID;
+  idempotency_key?: ID;
+  expected_etag?: string;
+  delegation_token?: string;
+}
+export interface RequestEnvelope<T> {
+  api_version: "1";
+  operation: string;
+  context: RequestContext;
+  input: T;
+}
+export interface ErrorDetail {
+  code: ErrorCode;
+  safe_message: string;
+  retryable: boolean;
+  retry_after_ms?: number;
+  field_violations?: { path: string; reason: string }[];
+  correlated_operation_id?: ID;
+}
+export interface PartialReason {
+  source: string;
+  code: ErrorCode;
+  detail: string;
+}
+export interface ResponseEnvelope<T> {
+  api_version: "1";
+  request_id: ID;
+  trace_id: ID;
+  status: Status;
+  data?: T;
+  error?: ErrorDetail;
+  warnings: string[];
+  partial_reasons: PartialReason[];
+  snapshot_id?: ID;
+  index_generation?: ID;
+  freshness: "current" | "stale" | "rebuilding" | "unknown";
+  observed_revision?: ID;
+}
+export interface PageRequest {
+  limit: number;
+  cursor?: string;
+}
+export interface Page<T> {
+  items: T[];
+  next_cursor?: string;
+  has_more: boolean;
+  total_count?: number;
+  count_is_estimate?: boolean;
+}
+export interface JobHandle {
+  job_id: ID;
+  job_kind: string;
+  status: OperationStatus;
+  submitted_at: ISODate;
+  source_revision?: ID;
+  target_generation?: ID;
+}
+export interface JobView extends JobHandle {
+  started_at?: ISODate;
+  completed_at?: ISODate;
+  progress?: { done: number; total?: number; stage: string };
+  result_ref?: Ref;
+  error?: ErrorDetail;
+  partial_reasons: PartialReason[];
+  cancellable: boolean;
+}
+export interface LimitsProfile {
+  max_page_size: number;
+  max_batch_size: number;
+  max_query_chars: number;
+  max_graph_depth: number;
+  max_graph_nodes: number;
+  max_payload_bytes: number;
+  max_deadline_ms: number;
+  max_vector_k: number;
+  max_context_tokens: number;
+}
+export interface ChangeReceipt {
+  ref: Ref;
+  revision: ID;
+  etag: string;
+  canonical_committed: boolean;
+  projected_generation?: ID;
+  projection_status: "pending" | "ready" | "failed";
+  operation_id: ID;
+}
+export interface SearchHit {
+  ref: Ref;
+  snippet?: string;
+  score: number;
+  channel_scores: Record<string, number>;
+  evidence: Evidence[];
+  validation: ValidationState;
+  source_revision: ID;
+}
 ```
 
 數值規則：所有 confidence、trust、score 中的 normalized confidence/trust MUST 落於 `[0,1]`；排名分數可為其他範圍並需標記 score kind。line/page 一律從 1 開始，byte offset 從 0 開始，End 為 exclusive（line_end 定義為 inclusive），不得在不同 Adapter 默默換算。`source_revision` 與 `Ref.revision` 必須一致或明確透過 historical relation 連結。
@@ -1874,20 +2111,20 @@ export interface SearchHit { ref: Ref; snippet?: string; score: number;
 
 ## 31.4 全域操作語意（適用所有四大 Domain）
 
-| 項目 | 規範 |
-|---|---|
-| Authentication | Gateway 驗證 principal，服務端填入可信 Tenant/Project/Agent/Session；Client 自報僅能作為期望 Scope 驗證 |
-| Authorization | deny-by-default；每次讀、寫、Graph 邊、Snippet、Evidence 都做 scope + object-level ACL；越權採不洩露存在性的錯誤 |
-| Idempotency | 所有產生 side effects 的 API 必須提交 `idempotency_key`；同 key + 不同 payload/hash 回 `IDEMPOTENCY_CONFLICT` |
-| Concurrency | 修改已存在資源必須 `expected_etag` 或 `expected_revision`；衝突 `ETAG_MISMATCH` |
-| Consistency | `strict_generation` 必須確保 required generation 已可見；不支援者拒絕。`eventual` 可能 partial/stale，需回 lag/freshness |
-| Transactions | canonical commit + outbox durable 為操作成功的權威界線；index/graph projections 最終一致；不可假設跨資料庫 ACID |
-| Pagination | 確定排序 `(rank desc, logical-id asc)`；Cursor 綁定 query, scope, revision, snapshot, expiry；expired 回 `CURSOR_EXPIRED` |
-| Limits | 大集合必分頁；大 ingestion / consolidation 使用 Job；超限制 `RESOURCE_LIMIT`，不能靜默截斷 |
-| Timeout/cancel | cancellation 可能停止後續工作但不能撤銷已提交 canonical version；Cancel 回實際狀態與 commit receipt |
-| Security | Parser/OCR/LLM 對不可信內容不可擅自執行程式或提高指令權限；Sandbox policy 狀態必須寫入診斷 |
-| Provenance | 所有推斷的 entity/relation/hit 都需可溯源；不能以模型 confidence 偽裝 `verified` |
-| Audit | Mutation、ACL denials、shared scope access、deletions、promotion、trace verification 必寫審計事件；敏感原文不得入 log |
+| 項目           | 規範                                                                                                                      |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Authentication | Gateway 驗證 principal，服務端填入可信 Tenant/Project/Agent/Session；Client 自報僅能作為期望 Scope 驗證                   |
+| Authorization  | deny-by-default；每次讀、寫、Graph 邊、Snippet、Evidence 都做 scope + object-level ACL；越權採不洩露存在性的錯誤          |
+| Idempotency    | 所有產生 side effects 的 API 必須提交 `idempotency_key`；同 key + 不同 payload/hash 回 `IDEMPOTENCY_CONFLICT`             |
+| Concurrency    | 修改已存在資源必須 `expected_etag` 或 `expected_revision`；衝突 `ETAG_MISMATCH`                                           |
+| Consistency    | `strict_generation` 必須確保 required generation 已可見；不支援者拒絕。`eventual` 可能 partial/stale，需回 lag/freshness  |
+| Transactions   | canonical commit + outbox durable 為操作成功的權威界線；index/graph projections 最終一致；不可假設跨資料庫 ACID           |
+| Pagination     | 確定排序 `(rank desc, logical-id asc)`；Cursor 綁定 query, scope, revision, snapshot, expiry；expired 回 `CURSOR_EXPIRED` |
+| Limits         | 大集合必分頁；大 ingestion / consolidation 使用 Job；超限制 `RESOURCE_LIMIT`，不能靜默截斷                                |
+| Timeout/cancel | cancellation 可能停止後續工作但不能撤銷已提交 canonical version；Cancel 回實際狀態與 commit receipt                       |
+| Security       | Parser/OCR/LLM 對不可信內容不可擅自執行程式或提高指令權限；Sandbox policy 狀態必須寫入診斷                                |
+| Provenance     | 所有推斷的 entity/relation/hit 都需可溯源；不能以模型 confidence 偽裝 `verified`                                          |
+| Audit          | Mutation、ACL denials、shared scope access、deletions、promotion、trace verification 必寫審計事件；敏感原文不得入 log     |
 
 ## 31.5 標準 Error 與 Event Envelope
 
@@ -1900,61 +2137,153 @@ export interface SearchHit { ref: Ref; snippet?: string; score: number;
 ## 32.1 Canonical Code Types
 
 ```typescript
-export interface RepoRevision { repository: Ref; vcs: 'git'; commit_sha: string;
-  tree_sha?: string; dirty_policy: 'reject'|'snapshot'; }
-export interface CodeLocation { file: Ref; span: Span; qualified_name?: string; }
-export interface Symbol { ref: Ref; name: string; qualified_name: string;
-  symbol_kind: 'module'|'class'|'struct'|'trait'|'interface'|'function'|'method'|'field'|'variable'|'constant'|'enum'|'other';
-  signature?: string; definition: CodeLocation; visibility?: string;
-  language: string; resolution: 'resolved'|'partial'|'unresolved'; evidence: Evidence[]; }
-export interface CodeEdge { source: Ref; target: Ref; kind:
-  'calls'|'imports'|'depends_on'|'implements'|'references'|'defines';
-  resolution: 'static_exact'|'static_possible'|'unresolved';
-  evidence: Evidence[]; confidence?: number; }
-export interface CodeDiagnostic { file?: Ref; span?: Span; severity:
-  'info'|'warning'|'error'; code: string; message: string; }
-export interface CodeAnalysisManifest { repository: Ref; commit_sha: string;
-  parser_profile: string; indexed_files: number; skipped_files: number;
-  diagnostics: CodeDiagnostic[]; snapshot_id: ID; graph_generation: ID;
-  completeness: 'complete'|'partial'; }
-export interface SymbolQuery { repository: Ref; revision: ID; query: string;
-  kinds?: string[]; path_glob?: string; language?: string; page: PageRequest; }
-export interface ReferenceQuery { symbol: Ref; include_declaration: boolean;
-  relation_kinds?: string[]; page: PageRequest; }
-export interface TraversalQuery { symbol: Ref; direction: 'in'|'out';
-  edge_kinds: string[]; max_depth: number; max_nodes: number; page: PageRequest; }
-export interface ImpactQuery { changed: Ref[]; revision: ID;
-  edge_kinds: string[]; max_depth: number; max_nodes: number;
-  include_test_candidates: boolean; }
-export interface ImpactReport { impacted: Ref[]; paths: CodeEdge[][];
-  test_candidates: Ref[]; unresolved_dynamic_calls: number;
-  completeness: 'complete'|'partial'; evidence: Evidence[]; }
-export interface EditContextQuery { intent: string; repository: Ref;
-  revision: ID; target_refs: Ref[]; max_tokens: number; }
-export interface EditContextResult { blocks: {ref:Ref; content:string;
-  token_count:number; evidence:Evidence[]}[]; total_tokens:number;
-  truncation: boolean; omitted_refs: Ref[]; }
+export interface RepoRevision {
+  repository: Ref;
+  vcs: "git";
+  commit_sha: string;
+  tree_sha?: string;
+  dirty_policy: "reject" | "snapshot";
+}
+export interface CodeLocation {
+  file: Ref;
+  span: Span;
+  qualified_name?: string;
+}
+export interface Symbol {
+  ref: Ref;
+  name: string;
+  qualified_name: string;
+  symbol_kind:
+    | "module"
+    | "class"
+    | "struct"
+    | "trait"
+    | "interface"
+    | "function"
+    | "method"
+    | "field"
+    | "variable"
+    | "constant"
+    | "enum"
+    | "other";
+  signature?: string;
+  definition: CodeLocation;
+  visibility?: string;
+  language: string;
+  resolution: "resolved" | "partial" | "unresolved";
+  evidence: Evidence[];
+}
+export interface CodeEdge {
+  source: Ref;
+  target: Ref;
+  kind:
+    | "calls"
+    | "imports"
+    | "depends_on"
+    | "implements"
+    | "references"
+    | "defines";
+  resolution: "static_exact" | "static_possible" | "unresolved";
+  evidence: Evidence[];
+  confidence?: number;
+}
+export interface CodeDiagnostic {
+  file?: Ref;
+  span?: Span;
+  severity: "info" | "warning" | "error";
+  code: string;
+  message: string;
+}
+export interface CodeAnalysisManifest {
+  repository: Ref;
+  commit_sha: string;
+  parser_profile: string;
+  indexed_files: number;
+  skipped_files: number;
+  diagnostics: CodeDiagnostic[];
+  snapshot_id: ID;
+  graph_generation: ID;
+  completeness: "complete" | "partial";
+}
+export interface SymbolQuery {
+  repository: Ref;
+  revision: ID;
+  query: string;
+  kinds?: string[];
+  path_glob?: string;
+  language?: string;
+  page: PageRequest;
+}
+export interface ReferenceQuery {
+  symbol: Ref;
+  include_declaration: boolean;
+  relation_kinds?: string[];
+  page: PageRequest;
+}
+export interface TraversalQuery {
+  symbol: Ref;
+  direction: "in" | "out";
+  edge_kinds: string[];
+  max_depth: number;
+  max_nodes: number;
+  page: PageRequest;
+}
+export interface ImpactQuery {
+  changed: Ref[];
+  revision: ID;
+  edge_kinds: string[];
+  max_depth: number;
+  max_nodes: number;
+  include_test_candidates: boolean;
+}
+export interface ImpactReport {
+  impacted: Ref[];
+  paths: CodeEdge[][];
+  test_candidates: Ref[];
+  unresolved_dynamic_calls: number;
+  completeness: "complete" | "partial";
+  evidence: Evidence[];
+}
+export interface EditContextQuery {
+  intent: string;
+  repository: Ref;
+  revision: ID;
+  target_refs: Ref[];
+  max_tokens: number;
+}
+export interface EditContextResult {
+  blocks: {
+    ref: Ref;
+    content: string;
+    token_count: number;
+    evidence: Evidence[];
+  }[];
+  total_tokens: number;
+  truncation: boolean;
+  omitted_refs: Ref[];
+}
 ```
 
 CodeGraph baseline Parser 的行為保留，動態呼叫必須表達為 `static_possible/unresolved`，不可偽稱完整 call graph；分析輸出至少記錄 parser_version、repository commit 與 index generation。
 
 ## 32.2 Code Operations（輸入/輸出，逐項受 §31.4 約束）
 
-| OperationId（均 v1） | Request `input` 必填欄位 | Response `data` | 特殊權限 / 前條件 | 主要失敗 | Event / Test |
-|---|---|---|---|---|---|
-| `code.analyze_repository` | `revision:RepoRevision, parser_profile, include_globs[], exclude_globs[], async:true` | `JobHandle` | `code:index`, commit 存在、Profile 可用 | SOURCE_UNAVAILABLE, CAPABILITY_UNAVAILABLE | `code.analysis.accepted`; CAPI-01 |
-| `code.get_analysis_job` | `job_id` | `JobView`；完成時 `CodeAnalysisManifest` 由 result_ref 取得 | `code:read`，需能看 job source | JOB_NOT_FOUND | read-only; CAPI-02 |
-| `code.cancel_analysis_job` | `job_id, reason` | `JobView` | `code:index`，僅可取消非提交階段 | JOB_NOT_CANCELLABLE | `code.analysis.cancelled`; CAPI-03 |
-| `code.get_symbol` | `symbol:Ref` | `Symbol` | `code:read`, exact revision | NOT_FOUND, INDEX_STALE | read-only; CAPI-04 |
-| `code.find_symbols` | `query:SymbolQuery` | `Page<Symbol>` | `code:read`, bound repo | CURSOR_EXPIRED, INDEX_STALE | read-only; CAPI-05 |
-| `code.find_references` | `query:ReferenceQuery` | `Page<CodeLocation>` | `code:read` each location | INDEX_STALE | read-only; CAPI-06 |
-| `code.query_callers` | `query:TraversalQuery` | `Page<CodeEdge>` | `code:read`, `direction=in` | RESOURCE_LIMIT | read-only; CAPI-07 |
-| `code.query_callees` | `query:TraversalQuery` | `Page<CodeEdge>` | `code:read`, `direction=out` | RESOURCE_LIMIT | read-only; CAPI-08 |
-| `code.query_dependencies` | `query:TraversalQuery` | `Page<CodeEdge>` | `code:read`; edge_kinds includes depends_on/imports | RESOURCE_LIMIT | read-only; CAPI-09 |
-| `code.analyze_impact` | `query:ImpactQuery` | `ImpactReport` | `code:read`, revisions consistent | SOURCE_REVISION_MISMATCH | read-only; CAPI-10 |
-| `code.get_edit_context` | `query:EditContextQuery` | `EditContextResult` | `code:read`, budget/ACL enforced | CONTEXT_BUDGET_EXCEEDED | read-only; CAPI-11 |
-| `code.compare_revisions` | `repository:Ref, from_revision, to_revision, page` | `Page<{change_kind, old?:Ref, new?:Ref, evidence:Evidence[]}>` | `code:read` both revisions | SOURCE_UNAVAILABLE | read-only; CAPI-12 |
-| `code.invalidate_revision` | `repository:Ref, revision, reason, expected_etag` | `ChangeReceipt` | `code:index_admin`; stale-not-delete historical content | ETAG_MISMATCH | `code.revision.stale`; CAPI-13 |
+| OperationId（均 v1）       | Request `input` 必填欄位                                                              | Response `data`                                                | 特殊權限 / 前條件                                       | 主要失敗                                    | Event / Test                       |
+| -------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------- | ---------------------------------- |
+| `code.analyze_repository`  | `revision:RepoRevision, parser_profile, include_globs[], exclude_globs[], async:true` | `JobHandle`                                                    | `code:index`, commit 存在、Profile 可用                 | SOURCE_UNAVAILABLE, CAPABILITY_UNAVAILABLE  | `code.analysis.accepted`; CAPI-01  |
+| `code.get_analysis_job`    | `job_id`                                                                              | `JobView`；完成時 `CodeAnalysisManifest` 由 result_ref 取得    | `code:read`，需能看 job source                          | JOB_NOT_FOUND                               | read-only; CAPI-02                 |
+| `code.cancel_analysis_job` | `job_id, reason`                                                                      | `JobView`                                                      | `code:index`，僅可取消非提交階段                        | JOB_NOT_CANCELLABLE                         | `code.analysis.cancelled`; CAPI-03 |
+| `code.get_symbol`          | `symbol:Ref`                                                                          | `Symbol`                                                       | `code:read`, exact revision                             | NOT_FOUND, INDEX_STALE                      | read-only; CAPI-04                 |
+| `code.find_symbols`        | `query:SymbolQuery`                                                                   | `Page<Symbol>`                                                 | `code:read`, bound repo                                 | CURSOR_EXPIRED, INDEX_STALE                 | read-only; CAPI-05                 |
+| `code.find_references`     | `query:ReferenceQuery`                                                                | `Page<CodeLocation>`                                           | `code:read` each location                               | INDEX_STALE                                 | read-only; CAPI-06                 |
+| `code.query_callers`       | `query:TraversalQuery`                                                                | `Page<CodeEdge>`                                               | `code:read`, `direction=in`                             | RESOURCE_LIMIT                              | read-only; CAPI-07                 |
+| `code.query_callees`       | `query:TraversalQuery`                                                                | `Page<CodeEdge>`                                               | `code:read`, `direction=out`                            | RESOURCE_LIMIT                              | read-only; CAPI-08                 |
+| `code.query_dependencies`  | `query:TraversalQuery`                                                                | `Page<CodeEdge>`                                               | `code:read`; edge_kinds includes depends_on/imports     | RESOURCE_LIMIT                              | read-only; CAPI-09                 |
+| `code.analyze_impact`      | `query:ImpactQuery`                                                                   | `ImpactReport`                                                 | `code:read`, revisions consistent                       | SOURCE_REVISION_MISMATCH                    | read-only; CAPI-10                 |
+| `code.get_edit_context`    | `query:EditContextQuery`                                                              | `EditContextResult`                                            | `code:read`, budget/ACL enforced                        | CONTEXT_BUDGET_EXCEEDED                     | read-only; CAPI-11                 |
+| `code.compare_revisions`   | `repository:Ref, from_revision, to_revision, page`                                    | `Page<{change_kind, old?:Ref, new?:Ref, evidence:Evidence[]}>` | `code:read` both revisions                              | SOURCE_UNAVAILABLE                          | read-only; CAPI-12                 |
+| `code.invalidate_revision` | `repository:Ref, revision, reason, expected_etag`                                     | `ChangeReceipt`                                                | `code:index_admin`; stale-not-delete historical content | ETAG_MISMATCH                               | `code.revision.stale`; CAPI-13     |
+| `code.parse_file`          | `path, content`、`language?`                                                          | `ParsedSource`                                                 | `code:read`, parser available                           | CAPABILITY_UNAVAILABLE, SOURCE_PARSE_FAILED | read-only; CAPI-39                 |
 
 **State**：`QUEUED → PARSING → RESOLVING → STAGING → COMMITTED → INDEXING → READY`; `PARTIAL/FAILED/CANCELLED` 可由合法階段轉入；只有 `COMMITTED` 後存在權威 Manifest，`READY` 要求 query generation 已發佈。source push 後舊 revision 只能為歷史或 stale，不能默默映射到最新。`code.analyze_repository` 使用 key `(tenant,repo,commit,parser_profile,options_hash)` 去重。
 
@@ -1970,60 +2299,127 @@ CodeGraph baseline Parser 的行為保留，動態呼叫必須表達為 `static_
 ## 33.1 Canonical Document Types
 
 ```typescript
-export interface DocumentSource { source_uri: string; media_type: string;
-  content_hash: Hash; revision: ID; language_hint?: string;
-  artifact_ref: Ref; }
-export interface DocumentBlock { ref: Ref; kind:
-  'heading'|'paragraph'|'table'|'table_cell'|'list'|'code'|'image'|'footnote'|'other';
-  text?: string; parent_ref?: Ref; order: number; span: Span;
-  language?: string; parse_status: 'complete'|'partial'|'unparsed'; }
-export interface ParsedDocument { document: Ref; source: DocumentSource;
-  blocks: DocumentBlock[]; diagnostics: {code:string; message:string;
-  span?: Span; severity:'info'|'warning'|'error'}[];
-  parser_id: string; parser_version: string; completeness:
-  'complete'|'partial'|'unsupported'; }
-export interface RequirementCandidate { ref: Ref; requirement_id?: string;
-  text: string; normative_strength:'must'|'should'|'may'|'unknown';
-  extracted_from: Evidence[]; confidence:number; verification:ValidationState;
-  status:'candidate'|'approved'|'rejected'|'superseded'; }
-export interface ExtractedRelation { source: Ref; target: Ref;
-  relation_kind: string; evidence: Evidence[]; confidence:number;
-  verification: ValidationState; }
-export interface DocQuery { project: ScopeRef; query:string;
-  document_refs?:Ref[]; languages?:string[]; block_kinds?:string[];
-  page:PageRequest; }
-export interface ConsistencyFinding { finding_id: ID; category:
-  'contradiction'|'missing_reference'|'stale_implementation'|'ambiguity'|'unverified';
-  refs:Ref[]; evidence:Evidence[]; severity:'info'|'warning'|'error';
-  confidence?:number; verification:ValidationState; }
-export interface ConsistencyReport { findings:ConsistencyFinding[];
-  analyzed_refs:Ref[]; skipped_refs:Ref[]; completeness:
-  'complete'|'partial'; snapshot_id: ID; }
-export interface DocDiff { from:Ref; to:Ref;
-  changes: {kind:'added'|'removed'|'modified'|'moved';
-  old?:Ref; new?:Ref; evidence:Evidence[]}[]; completeness:'complete'|'partial'; }
+export interface DocumentSource {
+  source_uri: string;
+  media_type: string;
+  content_hash: Hash;
+  revision: ID;
+  language_hint?: string;
+  artifact_ref: Ref;
+}
+export interface DocumentBlock {
+  ref: Ref;
+  kind:
+    | "heading"
+    | "paragraph"
+    | "table"
+    | "table_cell"
+    | "list"
+    | "code"
+    | "image"
+    | "footnote"
+    | "other";
+  text?: string;
+  parent_ref?: Ref;
+  order: number;
+  span: Span;
+  language?: string;
+  parse_status: "complete" | "partial" | "unparsed";
+}
+export interface ParsedDocument {
+  document: Ref;
+  source: DocumentSource;
+  blocks: DocumentBlock[];
+  diagnostics: {
+    code: string;
+    message: string;
+    span?: Span;
+    severity: "info" | "warning" | "error";
+  }[];
+  parser_id: string;
+  parser_version: string;
+  completeness: "complete" | "partial" | "unsupported";
+}
+export interface RequirementCandidate {
+  ref: Ref;
+  requirement_id?: string;
+  text: string;
+  normative_strength: "must" | "should" | "may" | "unknown";
+  extracted_from: Evidence[];
+  confidence: number;
+  verification: ValidationState;
+  status: "candidate" | "approved" | "rejected" | "superseded";
+}
+export interface ExtractedRelation {
+  source: Ref;
+  target: Ref;
+  relation_kind: string;
+  evidence: Evidence[];
+  confidence: number;
+  verification: ValidationState;
+}
+export interface DocQuery {
+  project: ScopeRef;
+  query: string;
+  document_refs?: Ref[];
+  languages?: string[];
+  block_kinds?: string[];
+  page: PageRequest;
+}
+export interface ConsistencyFinding {
+  finding_id: ID;
+  category:
+    | "contradiction"
+    | "missing_reference"
+    | "stale_implementation"
+    | "ambiguity"
+    | "unverified";
+  refs: Ref[];
+  evidence: Evidence[];
+  severity: "info" | "warning" | "error";
+  confidence?: number;
+  verification: ValidationState;
+}
+export interface ConsistencyReport {
+  findings: ConsistencyFinding[];
+  analyzed_refs: Ref[];
+  skipped_refs: Ref[];
+  completeness: "complete" | "partial";
+  snapshot_id: ID;
+}
+export interface DocDiff {
+  from: Ref;
+  to: Ref;
+  changes: {
+    kind: "added" | "removed" | "modified" | "moved";
+    old?: Ref;
+    new?: Ref;
+    evidence: Evidence[];
+  }[];
+  completeness: "complete" | "partial";
+}
 ```
 
 PDF OCR 不是無條件能力：如啟用則要求 OCR provider、page/layout coordinate、confidence 與 ACL；未解析影像區域必記 diagnostics/partial。DOCX 的 heading/list/table 保留原始排序與來源定位。LLM 抽出的 Requirement、Relation 為 `candidate/unverified`；不得直接宣稱正式 approved requirement 或 accepted trace relation。
 
 ## 33.2 Document Operations
 
-| OperationId | Request input | Response data | 權限 / 前條件 | 主要失敗 | Event / Test |
-|---|---|---|---|---|---|
-| `document.ingest` | `source:DocumentSource, parser_profile, options, async:true` | `JobHandle` | `document:index`, Artifact 經 hash 驗證 | UNSUPPORTED_MEDIA_TYPE, SOURCE_TOO_LARGE | `document.ingest.accepted`; DAPI-01 |
-| `document.get_ingest_job` | `job_id` | `JobView` | `document:read` | JOB_NOT_FOUND | read-only; DAPI-02 |
-| `document.cancel_ingest_job` | `job_id, reason` | `JobView` | `document:index`, 限可取消階段 | JOB_NOT_CANCELLABLE | `document.ingest.cancelled`; DAPI-03 |
-| `document.get_document` | `document:Ref, include_blocks:boolean, page:PageRequest` | `{document:Ref, source:DocumentSource, blocks:Page<DocumentBlock>, completeness:string}` | `document:read`, historical revision | NOT_FOUND | read-only; DAPI-04 |
-| `document.parse_preview` | `source:DocumentSource, parser_profile, limits` | `ParsedDocument` | `document:analyze`, read artifact | SOURCE_PARSE_FAILED | read-only/nonpersistent; DAPI-05 |
-| `document.search` | `query:DocQuery` | `Page<SearchHit>` | `document:read`, scope filter | INDEX_STALE | read-only; DAPI-06 |
-| `document.extract_requirements` | `document:Ref, section_refs?:Ref[], extractor_profile` | `Page<RequirementCandidate>` | `document:analyze` | MODEL_UNAVAILABLE | `document.extraction.proposed` only if persist; DAPI-07 |
-| `document.extract_relations` | `document:Ref, target_scope:ScopeRef, relation_kinds:string[], extractor_profile` | `Page<ExtractedRelation>` | `document:analyze` + both scopes access | CROSS_SCOPE_DENIED | `document.relation.proposed` only if persist; DAPI-08 |
-| `document.review_requirement` | `candidate:Ref, decision:'approve'|'reject', rationale, evidence_ids:ID[], expected_etag` | `{requirement:RequirementCandidate, receipt:ChangeReceipt}` | `document:review` | EVIDENCE_REQUIRED, ETAG_MISMATCH | `document.requirement.reviewed`; DAPI-09 |
-| `document.list_requirements` | `document:Ref, status?:string[], page` | `Page<RequirementCandidate>` | `document:read` | CURSOR_EXPIRED | read-only; DAPI-10 |
-| `document.verify_consistency` | `document_refs:Ref[], compare_code:boolean, max_findings:number` | `ConsistencyReport` | `document:analyze` + code:read if needed | INDEX_STALE | read-only; DAPI-11 |
-| `document.compare_revisions` | `from:Ref, to:Ref` | `DocDiff` | `document:read` both | SOURCE_REVISION_MISMATCH | read-only; DAPI-12 |
-| `document.invalidate_revision` | `document:Ref, reason, expected_etag` | `ChangeReceipt` | `document:index_admin` | ETAG_MISMATCH | `document.revision.stale`; DAPI-13 |
-| `document.get_source_span` | `span:Span, max_bytes:number` | `{text?:string, artifact_ref:Ref, span:Span, redacted:boolean}` | `document:read` on artifact | FORBIDDEN | read-only; DAPI-14 |
+| OperationId                     | Request input                                                                     | Response data                                                                            | 權限 / 前條件                                               | 主要失敗                                 | Event / Test                                            |
+| ------------------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------- | ---------------------------------------- |
+| `document.ingest`               | `source:DocumentSource, parser_profile, options, async:true`                      | `JobHandle`                                                                              | `document:index`, Artifact 經 hash 驗證                     | UNSUPPORTED_MEDIA_TYPE, SOURCE_TOO_LARGE | `document.ingest.accepted`; DAPI-01                     |
+| `document.get_ingest_job`       | `job_id`                                                                          | `JobView`                                                                                | `document:read`                                             | JOB_NOT_FOUND                            | read-only; DAPI-02                                      |
+| `document.cancel_ingest_job`    | `job_id, reason`                                                                  | `JobView`                                                                                | `document:index`, 限可取消階段                              | JOB_NOT_CANCELLABLE                      | `document.ingest.cancelled`; DAPI-03                    |
+| `document.get_document`         | `document:Ref, include_blocks:boolean, page:PageRequest`                          | `{document:Ref, source:DocumentSource, blocks:Page<DocumentBlock>, completeness:string}` | `document:read`, historical revision                        | NOT_FOUND                                | read-only; DAPI-04                                      |
+| `document.parse_preview`        | `source:DocumentSource, parser_profile, limits`                                   | `ParsedDocument`                                                                         | `document:analyze`, read artifact                           | SOURCE_PARSE_FAILED                      | read-only/nonpersistent; DAPI-05                        |
+| `document.search`               | `query:DocQuery`                                                                  | `Page<SearchHit>`                                                                        | `document:read`, scope filter                               | INDEX_STALE                              | read-only; DAPI-06                                      |
+| `document.extract_requirements` | `document:Ref, section_refs?:Ref[], extractor_profile`                            | `Page<RequirementCandidate>`                                                             | `document:analyze`                                          | MODEL_UNAVAILABLE                        | `document.extraction.proposed` only if persist; DAPI-07 |
+| `document.extract_relations`    | `document:Ref, target_scope:ScopeRef, relation_kinds:string[], extractor_profile` | `Page<ExtractedRelation>`                                                                | `document:analyze` + both scopes access                     | CROSS_SCOPE_DENIED                       | `document.relation.proposed` only if persist; DAPI-08   |
+| `document.review_requirement`   | `candidate:Ref, decision:'approve'                                                | 'reject', rationale, evidence_ids:ID[], expected_etag`                                   | `{requirement:RequirementCandidate, receipt:ChangeReceipt}` | `document:review`                        | EVIDENCE_REQUIRED, ETAG_MISMATCH                        | `document.requirement.reviewed`; DAPI-09 |
+| `document.list_requirements`    | `document:Ref, status?:string[], page`                                            | `Page<RequirementCandidate>`                                                             | `document:read`                                             | CURSOR_EXPIRED                           | read-only; DAPI-10                                      |
+| `document.verify_consistency`   | `document_refs:Ref[], compare_code:boolean, max_findings:number`                  | `ConsistencyReport`                                                                      | `document:analyze` + code:read if needed                    | INDEX_STALE                              | read-only; DAPI-11                                      |
+| `document.compare_revisions`    | `from:Ref, to:Ref`                                                                | `DocDiff`                                                                                | `document:read` both                                        | SOURCE_REVISION_MISMATCH                 | read-only; DAPI-12                                      |
+| `document.invalidate_revision`  | `document:Ref, reason, expected_etag`                                             | `ChangeReceipt`                                                                          | `document:index_admin`                                      | ETAG_MISMATCH                            | `document.revision.stale`; DAPI-13                      |
+| `document.get_source_span`      | `span:Span, max_bytes:number`                                                     | `{text?:string, artifact_ref:Ref, span:Span, redacted:boolean}`                          | `document:read` on artifact                                 | FORBIDDEN                                | read-only; DAPI-14                                      |
 
 **Document Lifecycle**：`REGISTERED → PARSING → EXTRACTING → STAGING → COMMITTED → INDEXING → READY`，可轉 `PARTIAL/FAILED/CANCELLED/STALE`。`PARTIAL` 必須列出未解析頁面/區塊比例與原因。`review_requirement` 只能在 `candidate` 轉至 approved/rejected，approved 後變更需新 revision；不能在來源被修改後沿用 approved without revalidation。
 
@@ -2034,81 +2430,172 @@ PDF OCR 不是無條件能力：如啟用則要求 OCR provider、page/layout co
 本章的 typed wire model 補完 §10/§21 的語意，§22–§27 的公式、演算法與重要性閘門繼續是唯一權威。不得藉此移除 FSRS、RL eviction、memory paging、cross-lingual、reconsolidation 或 procedure lifecycle。
 
 ```typescript
-export type MemoryKind = 'working'|'episodic'|'semantic'|'procedural';
-export interface MemoryRef { ref:Ref; kind:MemoryKind; etag:string;
-  state:string; }
-export interface MemoryQuery { query:string; kinds:MemoryKind[];
-  language?:string; after?:ISODate; before?:ISODate;
-  min_trust?:number; max_results:number; detail:
-  'title'|'facts'|'summary'|'full'; max_tokens:number; }
-export interface MemoryView { ref:Ref; kind:MemoryKind; state:string;
-  summary?:string; content?:string; evidence:Evidence[];
-  trust:number; version:ID; token_count:number; folded:boolean; }
-export interface WorkingBlockInput { session_id:ID; agent_id:ID;
-  block_type:'task_state'|'tool_output'|'recent_message'|'active_context'|'folded_result';
-  content:string; language:string; priority:number;
-  protected:boolean; expires_after_turns?:number; }
-export interface EpisodeInput { session_id:ID; agent_id:ID; agent_depth:number;
-  episode_type:'conversation_turn'|'tool_execution'|'reflection'|'folded_subagent';
-  summary:string; full_text_ref?:Ref; key_facts:string[];
-  outcome:'success'|'partial'|'failure'; source_refs:Ref[]; }
-export interface SemanticFactInput { subject:Ref; predicate:string; object:string;
-  language:string; evidence:Evidence[]; confidence:number; }
-export interface FoldInput { episode_refs:Ref[]; policy_id:ID;
-  max_tokens:number; target_agent_id:ID; }
-export interface FoldedResult { summary:string; key_facts:string[];
-  source_refs:Ref[]; fold_level:number; trust_score:number;
-  token_count:number; protected_evidence_refs:Ref[]; }
-export interface PagingReceipt { block:Ref; page_ref?:Ref;
-  status:'paged_out'|'paged_in'|'unavailable'; integrity_hash:Hash; }
-export interface ReconsolidationWindow { fact:Ref; window_id:ID;
-  expires_at:ISODate; state:'open'|'committed'|'cancelled'|'expired'; }
-export interface ProcedureDraft { name:string; preconditions:string[];
-  steps:string[]; evidence:Evidence[]; permissions:string[];
-  source_episodes:Ref[]; }
-export interface ProcedureView { ref:Ref; state:
-  'learn'|'candidate'|'consolidated'|'active'|'refine'|'disabled';
-  success_rate:number; run_count:number; permissions:string[];
-  evidence:Evidence[]; }
-export interface AgentScopeGrant { parent_agent_id:ID; child_agent_id:ID;
-  session_id:ID; depth:number; allowed_scopes:string[];
-  allowed_tools:string[]; expires_at:ISODate;
-  max_context_tokens:number; }
-export interface DeletionReceipt { memory:Ref; tombstone_revision:ID;
-  projections:{name:string;state:'pending'|'cleared'|'failed'}[];
-  cache_invalidation:'pending'|'complete'|'failed';
-  backup_expiry_at?:ISODate; legal_hold:boolean; }
+export type MemoryKind = "working" | "episodic" | "semantic" | "procedural";
+export interface MemoryRef {
+  ref: Ref;
+  kind: MemoryKind;
+  etag: string;
+  state: string;
+}
+export interface MemoryQuery {
+  query: string;
+  kinds: MemoryKind[];
+  language?: string;
+  after?: ISODate;
+  before?: ISODate;
+  min_trust?: number;
+  max_results: number;
+  detail: "title" | "facts" | "summary" | "full";
+  max_tokens: number;
+}
+export interface MemoryView {
+  ref: Ref;
+  kind: MemoryKind;
+  state: string;
+  summary?: string;
+  content?: string;
+  evidence: Evidence[];
+  trust: number;
+  version: ID;
+  token_count: number;
+  folded: boolean;
+}
+export interface WorkingBlockInput {
+  session_id: ID;
+  agent_id: ID;
+  block_type:
+    | "task_state"
+    | "tool_output"
+    | "recent_message"
+    | "active_context"
+    | "folded_result";
+  content: string;
+  language: string;
+  priority: number;
+  protected: boolean;
+  expires_after_turns?: number;
+}
+export interface EpisodeInput {
+  session_id: ID;
+  agent_id: ID;
+  agent_depth: number;
+  episode_type:
+    | "conversation_turn"
+    | "tool_execution"
+    | "reflection"
+    | "folded_subagent";
+  summary: string;
+  full_text_ref?: Ref;
+  key_facts: string[];
+  outcome: "success" | "partial" | "failure";
+  source_refs: Ref[];
+}
+export interface SemanticFactInput {
+  subject: Ref;
+  predicate: string;
+  object: string;
+  language: string;
+  evidence: Evidence[];
+  confidence: number;
+}
+export interface FoldInput {
+  episode_refs: Ref[];
+  policy_id: ID;
+  max_tokens: number;
+  target_agent_id: ID;
+}
+export interface FoldedResult {
+  summary: string;
+  key_facts: string[];
+  source_refs: Ref[];
+  fold_level: number;
+  trust_score: number;
+  token_count: number;
+  protected_evidence_refs: Ref[];
+}
+export interface PagingReceipt {
+  block: Ref;
+  page_ref?: Ref;
+  status: "paged_out" | "paged_in" | "unavailable";
+  integrity_hash: Hash;
+}
+export interface ReconsolidationWindow {
+  fact: Ref;
+  window_id: ID;
+  expires_at: ISODate;
+  state: "open" | "committed" | "cancelled" | "expired";
+}
+export interface ProcedureDraft {
+  name: string;
+  preconditions: string[];
+  steps: string[];
+  evidence: Evidence[];
+  permissions: string[];
+  source_episodes: Ref[];
+}
+export interface ProcedureView {
+  ref: Ref;
+  state:
+    | "learn"
+    | "candidate"
+    | "consolidated"
+    | "active"
+    | "refine"
+    | "disabled";
+  success_rate: number;
+  run_count: number;
+  permissions: string[];
+  evidence: Evidence[];
+}
+export interface AgentScopeGrant {
+  parent_agent_id: ID;
+  child_agent_id: ID;
+  session_id: ID;
+  depth: number;
+  allowed_scopes: string[];
+  allowed_tools: string[];
+  expires_at: ISODate;
+  max_context_tokens: number;
+}
+export interface DeletionReceipt {
+  memory: Ref;
+  tombstone_revision: ID;
+  projections: { name: string; state: "pending" | "cleared" | "failed" }[];
+  cache_invalidation: "pending" | "complete" | "failed";
+  backup_expiry_at?: ISODate;
+  legal_hold: boolean;
+}
 ```
 
 ## 34.2 Memory Operations
 
-| OperationId | Request input | Response data | AuthZ / Preconditions | Error | Event / Test |
-|---|---|---|---|---|---|
-| `memory.open_agent_scope` | `grant:AgentScopeGrant` | `{scope_id:ID, expires_at:ISODate}` | `memory:delegate`, parent may only attenuate rights | POLICY_DENIED, CONTEXT_BUDGET_EXCEEDED | `memory.scope.opened`; MAPI-01 |
-| `memory.close_agent_scope` | `scope_id, reason` | `{closed:boolean, folded_result?:FoldedResult}` | `memory:delegate` of parent | CROSS_SCOPE_DENIED | `memory.scope.closed`; MAPI-02 |
-| `memory.put_working_block` | `input:WorkingBlockInput` | `MemoryRef` | `memory:write` and current session | CONTEXT_BUDGET_EXCEEDED | `memory.working.updated`; MAPI-03 |
-| `memory.list_working_blocks` | `session_id, agent_id, page` | `Page<MemoryView>` | `memory:read` same sandbox | CROSS_SCOPE_DENIED | read-only; MAPI-04 |
-| `memory.remove_working_block` | `block:Ref, expected_etag` | `DeletionReceipt` | `memory:write`; protected block guard | POLICY_DENIED | `memory.working.removed`; MAPI-05 |
-| `memory.store_episode` | `input:EpisodeInput` | `ChangeReceipt` | `memory:write`; idempotency | IDEMPOTENCY_CONFLICT | `memory.episode.committed`; MAPI-06 |
-| `memory.search` | `query:MemoryQuery` | `Page<MemoryView>` | `memory:read`; scope constraints | RESOURCE_LIMIT, INDEX_STALE | read-only; MAPI-07 |
-| `memory.retrieve` | `memory:Ref, detail:string, max_tokens:number` | `MemoryView` | `memory:read` + artifact ACL | NOT_FOUND, CONTEXT_BUDGET_EXCEEDED | read-only; MAPI-08 |
-| `memory.update_revision` | `memory:Ref, patch:object, expected_etag` | `ChangeReceipt` | `memory:write`; immutable old revision | ETAG_MISMATCH | `memory.revision.committed`; MAPI-09 |
-| `memory.propose_fact` | `input:SemanticFactInput` | `MemoryRef` candidate | `memory:write`; evidence required | EVIDENCE_REQUIRED | `memory.fact.proposed`; MAPI-10 |
-| `memory.verify_fact` | `fact:Ref, evidence_ids:ID[], decision:'verify'|'reject', expected_etag` | `ChangeReceipt` | `memory:review`, independent evidence | CONFLICTING_EVIDENCE | `memory.fact.reviewed`; MAPI-11 |
-| `memory.find_conflicts` | `fact:Ref, max_results:number` | `Page<MemoryView>` | `memory:read` | RESOURCE_LIMIT | read-only; MAPI-12 |
-| `memory.fold` | `input:FoldInput` | `FoldedResult` | `memory:fold`, safety preserve gate | POLICY_DENIED | `memory.folded`; MAPI-13 |
-| `memory.page_out` | `block:Ref, policy_id:ID` | `PagingReceipt` | `memory:write`, not protected | POLICY_DENIED | `memory.paged_out`; MAPI-14 |
-| `memory.page_in` | `page_ref:Ref, expected_hash:Hash` | `{block:MemoryView, receipt:PagingReceipt}` | `memory:read`, integrity verified | SOURCE_UNAVAILABLE | `memory.paged_in`; MAPI-15 |
-| `memory.begin_reconsolidation` | `fact:Ref, expected_etag` | `ReconsolidationWindow` | `memory:write`, valid window | ETAG_MISMATCH | `memory.reconsolidation.opened`; MAPI-16 |
-| `memory.commit_reconsolidation` | `window_id, patch:object, evidence:Evidence[], expected_etag` | `ChangeReceipt` | `memory:write`; within window | POLICY_DENIED, CONFLICTING_EVIDENCE | `memory.reconsolidation.committed`; MAPI-17 |
-| `memory.consolidate` | `episode_refs:Ref[], policy_id:ID, async:true` | `JobHandle` | `memory:consolidate`, nine-stage DAG | INDEX_NOT_READY | `memory.consolidation.accepted`; MAPI-18 |
-| `memory.get_consolidation_job` | `job_id` | `JobView` | `memory:read` same project | JOB_NOT_FOUND | read-only; MAPI-19 |
-| `memory.register_procedure_candidate` | `draft:ProcedureDraft` | `ProcedureView` | `memory:procedure_write` | EVIDENCE_REQUIRED | `memory.procedure.candidate`; MAPI-20 |
-| `memory.review_procedure` | `procedure:Ref, decision:'activate'|'refine'|'disable', evidence_ids:ID[], expected_etag` | `ProcedureView` | `memory:procedure_review`, tool approval separately | POLICY_DENIED | `memory.procedure.reviewed`; MAPI-21 |
-| `memory.record_procedure_outcome` | `procedure:Ref, success:boolean, evidence:Evidence[], expected_etag` | `ChangeReceipt` | `memory:procedure_write` | ETAG_MISMATCH | `memory.procedure.outcome`; MAPI-22 |
-| `memory.forget` | `memory:Ref, reason, expected_etag` | `DeletionReceipt` | `memory:forget`, retention/legal hold check | DELETION_BLOCKED | `memory.deleted`; MAPI-23 |
-| `memory.evaluate_eviction` | `agent_id, session_id, policy_id, dry_run:boolean` | `{candidates:Ref[], selected:Ref[], model_profile?:string, deterministic_fallback:boolean}` | `memory:manage`, hard safety gate | MODEL_UNAVAILABLE only if fallback forbidden | `memory.eviction.planned` if persisted; MAPI-24 |
-| `memory.get_budget` | `agent_id, session_id` | `{model_context:number, available:number, agent_budget:number, wm:number, core:number, ring:number, used:number}` | `memory:read` only scope | CONTEXT_BUDGET_EXCEEDED | read-only; MAPI-25 |
+| OperationId                           | Request input                                                        | Response data                                                                                                     | AuthZ / Preconditions                               | Error                                        | Event / Test                                        |
+| ------------------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | -------------------------------------------- | --------------------------------------------------- | ------------------------------- | ------------------------------------ |
+| `memory.open_agent_scope`             | `grant:AgentScopeGrant`                                              | `{scope_id:ID, expires_at:ISODate}`                                                                               | `memory:delegate`, parent may only attenuate rights | POLICY_DENIED, CONTEXT_BUDGET_EXCEEDED       | `memory.scope.opened`; MAPI-01                      |
+| `memory.close_agent_scope`            | `scope_id, reason`                                                   | `{closed:boolean, folded_result?:FoldedResult}`                                                                   | `memory:delegate` of parent                         | CROSS_SCOPE_DENIED                           | `memory.scope.closed`; MAPI-02                      |
+| `memory.put_working_block`            | `input:WorkingBlockInput`                                            | `MemoryRef`                                                                                                       | `memory:write` and current session                  | CONTEXT_BUDGET_EXCEEDED                      | `memory.working.updated`; MAPI-03                   |
+| `memory.list_working_blocks`          | `session_id, agent_id, page`                                         | `Page<MemoryView>`                                                                                                | `memory:read` same sandbox                          | CROSS_SCOPE_DENIED                           | read-only; MAPI-04                                  |
+| `memory.remove_working_block`         | `block:Ref, expected_etag`                                           | `DeletionReceipt`                                                                                                 | `memory:write`; protected block guard               | POLICY_DENIED                                | `memory.working.removed`; MAPI-05                   |
+| `memory.store_episode`                | `input:EpisodeInput`                                                 | `ChangeReceipt`                                                                                                   | `memory:write`; idempotency                         | IDEMPOTENCY_CONFLICT                         | `memory.episode.committed`; MAPI-06                 |
+| `memory.search`                       | `query:MemoryQuery`                                                  | `Page<MemoryView>`                                                                                                | `memory:read`; scope constraints                    | RESOURCE_LIMIT, INDEX_STALE                  | read-only; MAPI-07                                  |
+| `memory.retrieve`                     | `memory:Ref, detail:string, max_tokens:number`                       | `MemoryView`                                                                                                      | `memory:read` + artifact ACL                        | NOT_FOUND, CONTEXT_BUDGET_EXCEEDED           | read-only; MAPI-08                                  |
+| `memory.update_revision`              | `memory:Ref, patch:object, expected_etag`                            | `ChangeReceipt`                                                                                                   | `memory:write`; immutable old revision              | ETAG_MISMATCH                                | `memory.revision.committed`; MAPI-09                |
+| `memory.propose_fact`                 | `input:SemanticFactInput`                                            | `MemoryRef` candidate                                                                                             | `memory:write`; evidence required                   | EVIDENCE_REQUIRED                            | `memory.fact.proposed`; MAPI-10                     |
+| `memory.verify_fact`                  | `fact:Ref, evidence_ids:ID[], decision:'verify'                      | 'reject', expected_etag`                                                                                          | `ChangeReceipt`                                     | `memory:review`, independent evidence        | CONFLICTING_EVIDENCE                                | `memory.fact.reviewed`; MAPI-11 |
+| `memory.find_conflicts`               | `fact:Ref, max_results:number`                                       | `Page<MemoryView>`                                                                                                | `memory:read`                                       | RESOURCE_LIMIT                               | read-only; MAPI-12                                  |
+| `memory.fold`                         | `input:FoldInput`                                                    | `FoldedResult`                                                                                                    | `memory:fold`, safety preserve gate                 | POLICY_DENIED                                | `memory.folded`; MAPI-13                            |
+| `memory.page_out`                     | `block:Ref, policy_id:ID`                                            | `PagingReceipt`                                                                                                   | `memory:write`, not protected                       | POLICY_DENIED                                | `memory.paged_out`; MAPI-14                         |
+| `memory.page_in`                      | `page_ref:Ref, expected_hash:Hash`                                   | `{block:MemoryView, receipt:PagingReceipt}`                                                                       | `memory:read`, integrity verified                   | SOURCE_UNAVAILABLE                           | `memory.paged_in`; MAPI-15                          |
+| `memory.begin_reconsolidation`        | `fact:Ref, expected_etag`                                            | `ReconsolidationWindow`                                                                                           | `memory:write`, valid window                        | ETAG_MISMATCH                                | `memory.reconsolidation.opened`; MAPI-16            |
+| `memory.commit_reconsolidation`       | `window_id, patch:object, evidence:Evidence[], expected_etag`        | `ChangeReceipt`                                                                                                   | `memory:write`; within window                       | POLICY_DENIED, CONFLICTING_EVIDENCE          | `memory.reconsolidation.committed`; MAPI-17         |
+| `memory.consolidate`                  | `episode_refs:Ref[], policy_id:ID, async:true`                       | `JobHandle`                                                                                                       | `memory:consolidate`, nine-stage DAG                | INDEX_NOT_READY                              | `memory.consolidation.accepted`; MAPI-18            |
+| `memory.get_consolidation_job`        | `job_id`                                                             | `JobView`                                                                                                         | `memory:read` same project                          | JOB_NOT_FOUND                                | read-only; MAPI-19                                  |
+| `memory.register_procedure_candidate` | `draft:ProcedureDraft`                                               | `ProcedureView`                                                                                                   | `memory:procedure_write`                            | EVIDENCE_REQUIRED                            | `memory.procedure.candidate`; MAPI-20               |
+| `memory.review_procedure`             | `procedure:Ref, decision:'activate'                                  | 'refine'                                                                                                          | 'disable', evidence_ids:ID[], expected_etag`        | `ProcedureView`                              | `memory:procedure_review`, tool approval separately | POLICY_DENIED                   | `memory.procedure.reviewed`; MAPI-21 |
+| `memory.record_procedure_outcome`     | `procedure:Ref, success:boolean, evidence:Evidence[], expected_etag` | `ChangeReceipt`                                                                                                   | `memory:procedure_write`                            | ETAG_MISMATCH                                | `memory.procedure.outcome`; MAPI-22                 |
+| `memory.forget`                       | `memory:Ref, reason, expected_etag`                                  | `DeletionReceipt`                                                                                                 | `memory:forget`, retention/legal hold check         | DELETION_BLOCKED                             | `memory.deleted`; MAPI-23                           |
+| `memory.evaluate_eviction`            | `agent_id, session_id, policy_id, dry_run:boolean`                   | `{candidates:Ref[], selected:Ref[], model_profile?:string, deterministic_fallback:boolean}`                       | `memory:manage`, hard safety gate                   | MODEL_UNAVAILABLE only if fallback forbidden | `memory.eviction.planned` if persisted; MAPI-24     |
+| `memory.get_budget`                   | `agent_id, session_id`                                               | `{model_context:number, available:number, agent_budget:number, wm:number, core:number, ring:number, used:number}` | `memory:read` only scope                            | CONTEXT_BUDGET_EXCEEDED                      | read-only; MAPI-25                                  |
 
 **Memory Lifecycle**：WM only session/agent and protected by Context Budget; EM active TTL and FSRS/entropy cleanup by §23; SM versioned fact promotion by nine-stage §27 and independent verification; Procedure LEARN→CONSOLIDATE→APPLY→REFINE or DISABLE (§27). `forget` 與 `page_out` 均不得刪除 Source Artifact、Code/Document Knowledge 或 accepted TraceLink；若關聯受影響則標 stale，但來源證據依其來源保留政策維護。`memory.consolidate` 是背景 Job，不允許跳過 Verification/Promotion Gates。RL 僅提議淘汰候選，不得越過不可摺疊保護規則。
 
@@ -2121,54 +2608,109 @@ export interface DeletionReceipt { memory:Ref; tombstone_revision:ID;
 ## 35.1 Canonical Trace Types
 
 ```typescript
-export type TraceState = 'proposed'|'validated'|'accepted'|'rejected'|'stale'|'revoked';
-export type TraceKind = 'SPECIFIES'|'IMPLEMENTS'|'VERIFIES'|'REFERENCES'|
-  'CONTRADICTS'|'DERIVED_FROM';
-export interface TraceLink { ref:Ref; source:Ref; target:Ref;
-  kind:TraceKind; state:TraceState; evidence:Evidence[];
-  rationale?:string; created_at:ISODate; verified_at?:ISODate;
-  source_revision:ID; target_revision:ID; etag:string; }
-export interface TraceLinkInput { source:Ref; target:Ref; kind:TraceKind;
-  evidence:Evidence[]; rationale?:string; }
-export interface CoverageQuery { requirement_scope:ScopeRef;
-  requirement_refs?:Ref[]; implementation_kinds:TraceKind[];
-  accepted_only:boolean; include_unindexed:boolean; page:PageRequest; }
-export interface CoverageReport { numerator:number; denominator:number;
-  coverage_ratio?:number; covered:Ref[]; uncovered:Ref[];
-  unknown:Ref[]; excluded_count:number; coverage_incomplete:boolean;
-  snapshot_id:ID; }
-export interface TraceImpactQuery { changed:Ref[]; max_depth:number;
-  kinds:TraceKind[]; page:PageRequest; }
-export interface TraceImpact { impacted:Ref[]; links:TraceLink[];
-  paths:Ref[][]; unknown_due_to_stale:Ref[];
-  completeness:'complete'|'partial'; }
-export interface GapReport { missing_implementation:Ref[];
-  missing_tests:Ref[]; stale_links:Ref[]; unverifiable:Ref[];
-  coverage_incomplete:boolean; }
-export interface EvidenceReport { claim:string; links:TraceLink[];
-  evidence:Evidence[]; conclusion:'supported'|'contradicted'|'insufficient';
-  omitted_due_to_access:number; completeness:'complete'|'partial'; }
+export type TraceState =
+  | "proposed"
+  | "validated"
+  | "accepted"
+  | "rejected"
+  | "stale"
+  | "revoked";
+export type TraceKind =
+  | "SPECIFIES"
+  | "IMPLEMENTS"
+  | "VERIFIES"
+  | "REFERENCES"
+  | "CONTRADICTS"
+  | "DERIVED_FROM";
+export interface TraceLink {
+  ref: Ref;
+  source: Ref;
+  target: Ref;
+  kind: TraceKind;
+  state: TraceState;
+  evidence: Evidence[];
+  rationale?: string;
+  created_at: ISODate;
+  verified_at?: ISODate;
+  source_revision: ID;
+  target_revision: ID;
+  etag: string;
+}
+export interface TraceLinkInput {
+  source: Ref;
+  target: Ref;
+  kind: TraceKind;
+  evidence: Evidence[];
+  rationale?: string;
+}
+export interface CoverageQuery {
+  requirement_scope: ScopeRef;
+  requirement_refs?: Ref[];
+  implementation_kinds: TraceKind[];
+  accepted_only: boolean;
+  include_unindexed: boolean;
+  page: PageRequest;
+}
+export interface CoverageReport {
+  numerator: number;
+  denominator: number;
+  coverage_ratio?: number;
+  covered: Ref[];
+  uncovered: Ref[];
+  unknown: Ref[];
+  excluded_count: number;
+  coverage_incomplete: boolean;
+  snapshot_id: ID;
+}
+export interface TraceImpactQuery {
+  changed: Ref[];
+  max_depth: number;
+  kinds: TraceKind[];
+  page: PageRequest;
+}
+export interface TraceImpact {
+  impacted: Ref[];
+  links: TraceLink[];
+  paths: Ref[][];
+  unknown_due_to_stale: Ref[];
+  completeness: "complete" | "partial";
+}
+export interface GapReport {
+  missing_implementation: Ref[];
+  missing_tests: Ref[];
+  stale_links: Ref[];
+  unverifiable: Ref[];
+  coverage_incomplete: boolean;
+}
+export interface EvidenceReport {
+  claim: string;
+  links: TraceLink[];
+  evidence: Evidence[];
+  conclusion: "supported" | "contradicted" | "insufficient";
+  omitted_due_to_access: number;
+  completeness: "complete" | "partial";
+}
 ```
 
 Coverage `denominator` MUST 為已授權的 in-scope Requirements；`unknown` 不得視為 covered，若權限或索引不足則 `coverage_incomplete=true`。當 denominator=0，`coverage_ratio` MUST 為 undefined/null，不能輸出 100%。accepted links 的歷史有效性必須和目前適用性分離：原證據在指定 revision 有效時保持 `historical_validity=valid`；任一來源改版只會使其 `current_applicability=requires_revalidation`，不否認歷史事實。詳見 §40.3。
 
 ## 35.2 Traceability Operations
 
-| OperationId | Request input | Response data | AuthZ / Preconditions | Error | Event / Test |
-|---|---|---|---|---|---|
-| `traceability.propose_link` | `link:TraceLinkInput` | `TraceLink` state proposed | `trace:write`, read ACL both ends | EVIDENCE_REQUIRED | `trace.link.proposed`; TAPI-01 |
-| `traceability.validate_link` | `link:Ref, evidence_ids:ID[], expected_etag` | `TraceLink` state validated/rejected | `trace:verify`, source revisions valid | SOURCE_REVISION_MISMATCH | `trace.link.validated`; TAPI-02 |
-| `traceability.accept_link` | `link:Ref, decision:'accept'|'reject', expected_etag` | `TraceLink` | `trace:approve`, must validated first | LINK_STATE_CONFLICT | `trace.link.accepted` or rejected; TAPI-03 |
-| `traceability.revoke_link` | `link:Ref, reason, expected_etag` | `TraceLink` state revoked | `trace:approve`, keep audit/history | ETAG_MISMATCH | `trace.link.revoked`; TAPI-04 |
-| `traceability.get_link` | `link:Ref` | `TraceLink` | `trace:read` and both endpoints read | NOT_FOUND | read-only; TAPI-05 |
-| `traceability.list_links` | `endpoint:Ref, kinds?:TraceKind[], states?:TraceState[], page` | `Page<TraceLink>` | `trace:read`, per-edge ACL | CURSOR_EXPIRED | read-only; TAPI-06 |
-| `traceability.query_coverage` | `query:CoverageQuery` | `CoverageReport` | `trace:read`, authorized denominator | INDEX_STALE | read-only; TAPI-07 |
-| `traceability.analyze_change_impact` | `query:TraceImpactQuery` | `TraceImpact` | `trace:read`, bounded traversal | RESOURCE_LIMIT | read-only; TAPI-08 |
-| `traceability.find_design_gaps` | `scope:ScopeRef, requirement_refs?:Ref[]` | `GapReport` | `trace:read`, read source docs/code/test | INDEX_STALE | read-only; TAPI-09 |
-| `traceability.compare_revisions` | `from_revision:ID, to_revision:ID, scope:ScopeRef` | `{added:TraceLink[], changed:TraceLink[], removed:TraceLink[]}` | `trace:read`, both snapshots | SOURCE_UNAVAILABLE | read-only; TAPI-10 |
-| `traceability.explain_with_evidence` | `claim:string, refs:Ref[], max_tokens:number` | `EvidenceReport` | `trace:read`, Evidence ACL check | CONTEXT_BUDGET_EXCEEDED | read-only; TAPI-11 |
-| `traceability.revalidate_stale` | `link_refs:Ref[], policy_id:ID, async:true` | `JobHandle` | `trace:verify`, versions available | INDEX_NOT_READY | `trace.revalidation.accepted`; TAPI-12 |
-| `traceability.get_revalidation_job` | `job_id` | `JobView` | `trace:read` | JOB_NOT_FOUND | read-only; TAPI-13 |
+| OperationId                          | Request input                                                  | Response data                                                   | AuthZ / Preconditions                    | Error                                 | Event / Test                           |
+| ------------------------------------ | -------------------------------------------------------------- | --------------------------------------------------------------- | ---------------------------------------- | ------------------------------------- | -------------------------------------- | ------------------------------------------ |
+| `traceability.propose_link`          | `link:TraceLinkInput`                                          | `TraceLink` state proposed                                      | `trace:write`, read ACL both ends        | EVIDENCE_REQUIRED                     | `trace.link.proposed`; TAPI-01         |
+| `traceability.validate_link`         | `link:Ref, evidence_ids:ID[], expected_etag`                   | `TraceLink` state validated/rejected                            | `trace:verify`, source revisions valid   | SOURCE_REVISION_MISMATCH              | `trace.link.validated`; TAPI-02        |
+| `traceability.accept_link`           | `link:Ref, decision:'accept'                                   | 'reject', expected_etag`                                        | `TraceLink`                              | `trace:approve`, must validated first | LINK_STATE_CONFLICT                    | `trace.link.accepted` or rejected; TAPI-03 |
+| `traceability.revoke_link`           | `link:Ref, reason, expected_etag`                              | `TraceLink` state revoked                                       | `trace:approve`, keep audit/history      | ETAG_MISMATCH                         | `trace.link.revoked`; TAPI-04          |
+| `traceability.get_link`              | `link:Ref`                                                     | `TraceLink`                                                     | `trace:read` and both endpoints read     | NOT_FOUND                             | read-only; TAPI-05                     |
+| `traceability.list_links`            | `endpoint:Ref, kinds?:TraceKind[], states?:TraceState[], page` | `Page<TraceLink>`                                               | `trace:read`, per-edge ACL               | CURSOR_EXPIRED                        | read-only; TAPI-06                     |
+| `traceability.query_coverage`        | `query:CoverageQuery`                                          | `CoverageReport`                                                | `trace:read`, authorized denominator     | INDEX_STALE                           | read-only; TAPI-07                     |
+| `traceability.analyze_change_impact` | `query:TraceImpactQuery`                                       | `TraceImpact`                                                   | `trace:read`, bounded traversal          | RESOURCE_LIMIT                        | read-only; TAPI-08                     |
+| `traceability.find_design_gaps`      | `scope:ScopeRef, requirement_refs?:Ref[]`                      | `GapReport`                                                     | `trace:read`, read source docs/code/test | INDEX_STALE                           | read-only; TAPI-09                     |
+| `traceability.compare_revisions`     | `from_revision:ID, to_revision:ID, scope:ScopeRef`             | `{added:TraceLink[], changed:TraceLink[], removed:TraceLink[]}` | `trace:read`, both snapshots             | SOURCE_UNAVAILABLE                    | read-only; TAPI-10                     |
+| `traceability.explain_with_evidence` | `claim:string, refs:Ref[], max_tokens:number`                  | `EvidenceReport`                                                | `trace:read`, Evidence ACL check         | CONTEXT_BUDGET_EXCEEDED               | read-only; TAPI-11                     |
+| `traceability.revalidate_stale`      | `link_refs:Ref[], policy_id:ID, async:true`                    | `JobHandle`                                                     | `trace:verify`, versions available       | INDEX_NOT_READY                       | `trace.revalidation.accepted`; TAPI-12 |
+| `traceability.get_revalidation_job`  | `job_id`                                                       | `JobView`                                                       | `trace:read`                             | JOB_NOT_FOUND                         | read-only; TAPI-13                     |
 
 TraceLink 法定狀態遷移：`proposed→validated→accepted`；`proposed/validated→rejected`；`validated/accepted→stale` on revision change；`stale→validated` after revalidation；`proposed/validated/accepted/stale→revoked` by approved operator。`rejected/revoked` terminal，不可復活原版本（需新 link revision/id）。接受後 evidence immutable；補證據需建立新 revision 並重審。`traceability.revalidate_stale` 若來源不可得 MUST 保留 stale，不得自動 accepted。
 
@@ -2176,33 +2718,33 @@ TraceLink 法定狀態遷移：`proposed→validated→accepted`；`proposed/val
 
 ## 36.1 Domain operation count 與必測集合
 
-| Domain | Operations | Required test IDs | Coverage gate |
-|---|---:|---|---|
-| Code Intelligence | 35 | CAPI-01...CAPI-35 | 所有 35 項正向+拒絕情境 |
-| Document Intelligence | 26 | DAPI-01...DAPI-19（含 G-104；ADR-090 的 document.layers） | 所有 26 項正向+partial/parse 情境 |
-| Fractal Memory | 53 | MAPI-01...MAPI-52（含 G-110；ADR-090 的 memory.layers） | 所有 53 項正向+policy 情境 |
-| Namespace | 10 | G-105（FS：C-01..C-04）＋ resolve/classify/relative（CAPI-36..38） | 所有 10 項正向+拒絕情境 |
-| Live | 10 | G-106 | 所有 10 項正向+拒絕情境 |
-| Peers | 4 | G-107 | 所有 4 項正向+拒絕情境 |
-| OAuth | 5 | OAUTH-01...OAUTH-05 | 所有 5 項正向+拒絕情境 |
-| Gateway | 18 | GW-01...GW-18 | 所有 18 項正向+拒絕情境 |
-| Traceability | 13 | TAPI-01...TAPI-13 | 所有 13 項正向+state 情境 |
-| System | 40 | SYS-01...SYS-40 | 所有 40 項正向+拒絕情境 |
-| CodeGraph Pro（相容） | 29 | PRO-01...PRO-29 | 所有 29 項正向+拒絕情境 |
-| **Total** | **243** | 243 unique operation tests | **100% operation mapping** |
+| Domain                | Operations | Required test IDs                                                  | Coverage gate                     |
+| --------------------- | ---------: | ------------------------------------------------------------------ | --------------------------------- |
+| Code Intelligence     |         36 | CAPI-01...CAPI-35、CAPI-39                                         | 所有 36 項正向+拒絕情境           |
+| Document Intelligence |         26 | DAPI-01...DAPI-19（含 G-104；ADR-090 的 document.layers）          | 所有 26 項正向+partial/parse 情境 |
+| Fractal Memory        |         53 | MAPI-01...MAPI-52（含 G-110；ADR-090 的 memory.layers）            | 所有 53 項正向+policy 情境        |
+| Namespace             |         10 | G-105（FS：C-01..C-04）＋ resolve/classify/relative（CAPI-36..38） | 所有 10 項正向+拒絕情境           |
+| Live                  |         10 | G-106                                                              | 所有 10 項正向+拒絕情境           |
+| Peers                 |          4 | G-107                                                              | 所有 4 項正向+拒絕情境            |
+| OAuth                 |          5 | OAUTH-01...OAUTH-05                                                | 所有 5 項正向+拒絕情境            |
+| Gateway               |         18 | GW-01...GW-18                                                      | 所有 18 項正向+拒絕情境           |
+| Traceability          |         13 | TAPI-01...TAPI-13                                                  | 所有 13 項正向+state 情境         |
+| System                |         40 | SYS-01...SYS-40                                                    | 所有 40 項正向+拒絕情境           |
+| CodeGraph Pro（相容） |         29 | PRO-01...PRO-29                                                    | 所有 29 項正向+拒絕情境           |
+| **Total**             |    **244** | 244 unique operation tests                                         | **100% operation mapping**        |
 
-> 本表之 counts 與 `operation-registry.yaml` 之 measured `counts` block 一致（唯一事實來源，ADR-075）：203 domain + 40 system = 243。Code/Document/Fractal Memory 含 CodeGraph parity 操作；Namespace/Live/Peers/Gateway/OAuth 為 Phase 10/11/12 新增域；Pro 為相容、非移植（見 §36.5）。Schema 狀態為 `SCHEMA_CLOSED`；65/65 parity 收斂**未**宣稱（65-operation registry 為歷史標籤）。
+> 本表之 counts 與 `operation-registry.yaml` 之 measured `counts` block 一致（唯一事實來源，ADR-075）：204 domain + 40 system = 244。Code/Document/Fractal Memory 含 CodeGraph parity 操作；Namespace/Live/Peers/Gateway/OAuth 為 Phase 10/11/12 新增域；Pro 為相容、非移植（見 §36.5）。Schema 狀態為 `SCHEMA_CLOSED`；65/65 parity 收斂**未**宣稱（65-operation registry 為歷史標籤）。
 
 每個 ID 的測試最少包含：`valid_case`, `invalid_schema`, `unauthorized_cross_scope`, `revision_conflict_if_mutation`, `idempotent_retry_if_mutation`, `backend_capability_missing`, `generation_staleness_if_indexed`, `pagination_boundary_if_paged`；不適用的子案例需有 `not_applicable_reason` 及 CI 審查，不能無聲省略。
 
 ## 36.2 Domain-to-Port 映射
 
-| Domain | Authority Store / Port | Projections | Mandatory Events | Isolation Boundary |
-|---|---|---|---|---|
-| Code | Artifact + Metadata + GraphStorePort | Vector/FTS/Graph read projections | analysis, revision stale, projection ready | tenant/project/repo/commit |
-| Document | Artifact + Metadata + GraphStorePort | Vector/FTS/Graph read projections | ingest, extraction, review, revision stale | tenant/project/document/revision |
-| Memory | Metadata + Artifact + GraphStorePort under Memory Policy | Vector/FTS/Graph memory projections | episode, fact, fold, page, consolidate, forget, procedure | tenant/project/agent/session/kind |
-| Traceability | Metadata + GraphStorePort with EvidenceRefs | Graph/FTS query projections | link proposed/verified/accepted/revoked/stale | ACL intersection of endpoints |
+| Domain       | Authority Store / Port                                   | Projections                         | Mandatory Events                                          | Isolation Boundary                |
+| ------------ | -------------------------------------------------------- | ----------------------------------- | --------------------------------------------------------- | --------------------------------- |
+| Code         | Artifact + Metadata + GraphStorePort                     | Vector/FTS/Graph read projections   | analysis, revision stale, projection ready                | tenant/project/repo/commit        |
+| Document     | Artifact + Metadata + GraphStorePort                     | Vector/FTS/Graph read projections   | ingest, extraction, review, revision stale                | tenant/project/document/revision  |
+| Memory       | Metadata + Artifact + GraphStorePort under Memory Policy | Vector/FTS/Graph memory projections | episode, fact, fold, page, consolidate, forget, procedure | tenant/project/agent/session/kind |
+| Traceability | Metadata + GraphStorePort with EvidenceRefs              | Graph/FTS query projections         | link proposed/verified/accepted/revoked/stale             | ACL intersection of endpoints     |
 
 任何 Domain 都不得將儲存實作包裝在 domain model 裡；`StoragePort` 是可替換依賴。One authoritative logical aggregate MUST declare single-writer owner（`CodeIndexService`, `DocumentIndexService`, `MemoryService`, `TraceService`）。Cross-domain writes 用 Saga/outbox，無 global ACID 假設。
 
@@ -2247,12 +2789,13 @@ ukma:
 
 UKMA 提供 29 個 **CodeGraph Pro 相容 operations**（domain `pro`），作為 UKMA 自有之重新實作，**非 CodeGraph Pro 原始碼移植**。Pro operations 皆為 read-only（`code:read` scope、`read_only` state machine、`immutable_snapshot` 並發模型、`not_required` idempotency），註冊錯誤碼固定為 `INVALID_SCHEMA`/`UNAUTHENTICATED`/`FORBIDDEN`/`INTERNAL`/`SOURCE_UNAVAILABLE`/`NOT_FOUND`，測試集合為 PRO-01...PRO-29（每項含正向與拒絕情境）。
 
-| 類別 | 操作 |
-|---|---|
-| 結構分析（code，10） | `pro.analyze_coupling`、`pro.find_unused_code`、`pro.find_duplicates`、`pro.find_similar`、`pro.cluster_symbols`、`pro.compare_symbols`、`pro.cross_project_search`、`pro.mine_git_history`、`pro.mine_git_history_for_file`、`pro.search_git_history` |
+| 類別                     | 操作                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 結構分析（code，10）     | `pro.analyze_coupling`、`pro.find_unused_code`、`pro.find_duplicates`、`pro.find_similar`、`pro.cluster_symbols`、`pro.compare_symbols`、`pro.cross_project_search`、`pro.mine_git_history`、`pro.mine_git_history_for_file`、`pro.search_git_history`                                                                                                                                                                                                                                                                                                                                                                        |
 | 安全分析（security，19） | `pro.scan_security`、`pro.security_control_flow`、`pro.security_trace_data_flow`、`pro.security_generate_sbom`、`pro.security_audit_deps`、`pro.security_check_unchecked_returns`、`pro.security_check_resource_leaks`、`pro.security_check_misconfig`、`pro.security_check_input_validation`、`pro.security_check_error_exposure`、`pro.security_scan_iac`、`pro.security_check_licenses`、`pro.security_check_secrets_entropy`、`pro.security_detect_injection`、`pro.security_check_search_path`、`pro.security_check_crypto`、`pro.security_export_sarif`、`pro.security_orchestrated_scan`、`pro.security_codeql_warmup` |
 
 **誠實邊界（不得宣稱超越）**：
+
 - 安全分析為**啟發式偵測**（模式覆蓋較廣：控制流/資料流/注入/弱加密/誤配置/高熵與已知金鑰前綴/未檢查回傳/資源洩漏/輸入驗證/錯誤洩露/搜尋路徑/IaC/授權），標記候選模式；**不證明**存在漏洞，亦不取代 SAST/DAST/依賴掃瞄工具。
 - Pro 以 `repository_revision_exists` 為前置；對 reference corpus 運算時，symbol-based 分析器僅作用於該 revision 已索引之 symbols，file-based 分析器作用於該 revision 之檔案。
 - `pro_security_audit` / `pro_dependency_audit` **離線預設**報告 manifests 與已索引事實；`--online`（feature `osv`）執行 OSV/依賴遠端查詢（**網路操作**，transport 失敗時 degrade 為 manifest-only）。
@@ -2362,20 +2905,20 @@ pub trait TraceabilityPort: Send + Sync {
 
 ## 38.1 Cross-domain E2E scenarios（必要）
 
-| ID | Scenario | 合格條件 |
-|---|---|---|
-| E2E-API-01 | Repository commit → CIE analysis → symbol search | Exact commit、source span、index generation 無歧義 |
-| E2E-API-02 | Markdown/PDF/DOCX → DIE ingest/extract/review | 保留來源座標；未支援 OCR 部分 explicit partial |
-| E2E-API-03 | Requirement → accepted TraceLink → test | verified evidence、coverage denominator 正確 |
-| E2E-API-04 | Code revision update → trace link stale → revalidate | 舊 accepted 不偽裝最新；新證據重驗 |
-| E2E-API-05 | Agent delegated task → child WM/EM → FoldedResult | 父代理無子代理完整執行痕跡，EvidenceRefs 可授權追溯 |
-| E2E-API-06 | WM overflow → paging → FSRS → reconsolidation | 保護區塊不被淘汰；來源不受 TTL 影響 |
-| E2E-API-07 | Nine-stage consolidation → SemanticFact/Procedure | Confidence/verification 不越權升級、可 replay |
-| E2E-API-08 | Tenant A/B cross-domain graph traversal | A/B 無跨租戶洩漏，即使 query graph edge 連通 |
-| E2E-API-09 | Cross-backend outbox delayed projection | 查詢回 stale/lag，strict_generation 拒絕直到 READY |
-| E2E-API-10 | RocksDB-free adapter profile | 不載入 RocksDB 並通過四域基礎 API、port contract |
-| E2E-API-11 | Adapter A → B export/import shadow read cutover | stable logical IDs、revisions、evidence、ACL parity |
-| E2E-API-12 | Network timeout at canonical commit | idempotency lookup 得唯一 ChangeReceipt、不重複變更 |
+| ID         | Scenario                                             | 合格條件                                            |
+| ---------- | ---------------------------------------------------- | --------------------------------------------------- |
+| E2E-API-01 | Repository commit → CIE analysis → symbol search     | Exact commit、source span、index generation 無歧義  |
+| E2E-API-02 | Markdown/PDF/DOCX → DIE ingest/extract/review        | 保留來源座標；未支援 OCR 部分 explicit partial      |
+| E2E-API-03 | Requirement → accepted TraceLink → test              | verified evidence、coverage denominator 正確        |
+| E2E-API-04 | Code revision update → trace link stale → revalidate | 舊 accepted 不偽裝最新；新證據重驗                  |
+| E2E-API-05 | Agent delegated task → child WM/EM → FoldedResult    | 父代理無子代理完整執行痕跡，EvidenceRefs 可授權追溯 |
+| E2E-API-06 | WM overflow → paging → FSRS → reconsolidation        | 保護區塊不被淘汰；來源不受 TTL 影響                 |
+| E2E-API-07 | Nine-stage consolidation → SemanticFact/Procedure    | Confidence/verification 不越權升級、可 replay       |
+| E2E-API-08 | Tenant A/B cross-domain graph traversal              | A/B 無跨租戶洩漏，即使 query graph edge 連通        |
+| E2E-API-09 | Cross-backend outbox delayed projection              | 查詢回 stale/lag，strict_generation 拒絕直到 READY  |
+| E2E-API-10 | RocksDB-free adapter profile                         | 不載入 RocksDB 並通過四域基礎 API、port contract    |
+| E2E-API-11 | Adapter A → B export/import shadow read cutover      | stable logical IDs、revisions、evidence、ACL parity |
+| E2E-API-12 | Network timeout at canonical commit                  | idempotency lookup 得唯一 ChangeReceipt、不重複變更 |
 
 ## 38.2 Negative & Property Tests
 
@@ -2392,8 +2935,8 @@ pub trait TraceabilityPort: Send + Sync {
 
 ## 38.3 Acceptance criteria
 
-- **R1 Schema closure**：243 個 registry operation（203 domain + 40 system）全部具 machine-readable request/response JSON Schema，必填欄位、enum、bounds 與範例測通。
-- **R2 API closure**：243 個 operation tests 全部完成 happy/negative/ACL/consistency/limit 測試矩陣；不適用須有 ADR 核准。
+- **R1 Schema closure**：244 個 registry operation（204 domain + 40 system）全部具 machine-readable request/response JSON Schema，必填欄位、enum、bounds 與範例測通。
+- **R2 API closure**：244 個 operation tests 全部完成 happy/negative/ACL/consistency/limit 測試矩陣；不適用須有 ADR 核准。
 - **R3 Runtime closure**：12 E2E、10 Property tests 通過，核心失敗矩陣可重播，備份還原成功。
 - **R4 Backend closure**：至少兩種生產候選 Backend Profile 完成 Port Tests；一個能完全不載入 RocksDB。
 - **R5 Source migration closure**：每個移植模組具 CodeGraph upstream SHA、source mapping、license note、Golden parity report。
@@ -2405,14 +2948,14 @@ pub trait TraceabilityPort: Send + Sync {
 
 # 39. ADR-027～ADR-032、完整性總結與待工程產物
 
-| ADR | Decision | Status | Consequence |
-|---|---|---|---|
-| ADR-027 | Unified Envelope and Versioned API v1 | Accepted | 所有 Domain 與 MCP 共用請求/回應及錯誤語意 |
-| ADR-028 | Formal 4-Domain Port Contracts | Accepted | 243 項 registry operation（203 domain + 40 system），禁止無契約的公開功能 |
-| ADR-029 | Immutable Revision, Evidence and Stateful Trace Verification | Accepted | 所有來源、Memory/Trace 驗證版本化，不可靜默改寫 |
-| ADR-030 | Job, Idempotency, Outbox and Generation Semantics | Accepted | 非同步可恢復、跨 DB 明確 eventual 與 strict 邊界 |
-| ADR-031 | Schema-as-Code and Contract Test Gate | Accepted | Schema、Rust Types、SDK、MCP Manifest 必須同步 |
-| ADR-032 | FMA Full Coverage Preservation Inside UKMA | Accepted | §20–§29 內建行為與 §34 API 保持一致，不引用外部 FMA |
+| ADR     | Decision                                                     | Status   | Consequence                                                               |
+| ------- | ------------------------------------------------------------ | -------- | ------------------------------------------------------------------------- |
+| ADR-027 | Unified Envelope and Versioned API v1                        | Accepted | 所有 Domain 與 MCP 共用請求/回應及錯誤語意                                |
+| ADR-028 | Formal 4-Domain Port Contracts                               | Accepted | 244 項 registry operation（204 domain + 40 system），禁止無契約的公開功能 |
+| ADR-029 | Immutable Revision, Evidence and Stateful Trace Verification | Accepted | 所有來源、Memory/Trace 驗證版本化，不可靜默改寫                           |
+| ADR-030 | Job, Idempotency, Outbox and Generation Semantics            | Accepted | 非同步可恢復、跨 DB 明確 eventual 與 strict 邊界                          |
+| ADR-031 | Schema-as-Code and Contract Test Gate                        | Accepted | Schema、Rust Types、SDK、MCP Manifest 必須同步                            |
+| ADR-032 | FMA Full Coverage Preservation Inside UKMA                   | Accepted | §20–§29 內建行為與 §34 API 保持一致，不引用外部 FMA                       |
 
 ### 39.1 文件完成邊界
 
@@ -2445,36 +2988,35 @@ docs/adr/ADR-021.md ... ADR-032.md
 
 **結論**：UKMA v0.2.0 的四大 Domain API 在**文件規格層面**完成方法與運行語意閉合；實作層面已通過 `cargo test --workspace` 驗證，但 65/65 parity 收斂**未**宣稱（以 `port-parity.json` 為準）。
 
-
 ---
 
 # 40. v0.2.0 規範收斂：唯一來源、狀態機及衝突裁決（Normative）
 
 ## 40.1 ADR-033～ADR-040（Accepted）
 
-| ADR | 決策 | 可驗證不變條件 |
-|---|---|---|
-| 033 | Context budget 唯一算法 | §10.2 = §22.1；不得二次扣 reserve；可用額不足拒絕 |
-| 034 | 唯一公開 API Registry | 所有 243 個 registry OperationId 均僅在 §32–§35 宣告一次；簡稱不得對外註冊 |
-| 035 | 封閉錯誤碼 | ErrorCode 一處定義，所有表格引用值必須屬其封閉集合 |
-| 036 | 歷史與目前適用性拆分 | 歷史驗證與 current applicability 不共享單一狀態 |
-| 037 | Canonical Commit / Projection 分離 | Commit receipt 可以成功且 projection pending；不得把投影失敗當作 canonical rollback |
-| 038 | 最小後端能力 Gate | capability negotiation 發生於啟動與 operation dispatch；拒絕而非靜默降級 |
-| 039 | 操作、事件、狀態、Schema、測試單一 Registry | 不允許表格、Rust、MCP 三份來源各自手寫造成 drift |
-| 040 | Schema Closed / Implementation Compliant 分級 | 未交付 operation 級 schema 或未跑測試，不得宣稱 fully closed 或通過驗收 |
+| ADR | 決策                                          | 可驗證不變條件                                                                      |
+| --- | --------------------------------------------- | ----------------------------------------------------------------------------------- |
+| 033 | Context budget 唯一算法                       | §10.2 = §22.1；不得二次扣 reserve；可用額不足拒絕                                   |
+| 034 | 唯一公開 API Registry                         | 所有 244 個 registry OperationId 均僅在 §32–§35 宣告一次；簡稱不得對外註冊          |
+| 035 | 封閉錯誤碼                                    | ErrorCode 一處定義，所有表格引用值必須屬其封閉集合                                  |
+| 036 | 歷史與目前適用性拆分                          | 歷史驗證與 current applicability 不共享單一狀態                                     |
+| 037 | Canonical Commit / Projection 分離            | Commit receipt 可以成功且 projection pending；不得把投影失敗當作 canonical rollback |
+| 038 | 最小後端能力 Gate                             | capability negotiation 發生於啟動與 operation dispatch；拒絕而非靜默降級            |
+| 039 | 操作、事件、狀態、Schema、測試單一 Registry   | 不允許表格、Rust、MCP 三份來源各自手寫造成 drift                                    |
+| 040 | Schema Closed / Implementation Compliant 分級 | 未交付 operation 級 schema 或未跑測試，不得宣稱 fully closed 或通過驗收             |
 
 ## 40.2 Agent Budget 決定性測試向量
 
 下列為**有效輸入可分配額 `C_usable`**，已扣完各種 reserve：
 
-| C_usable | depth | B_eff | 說明 |
-|---:|---:|---:|---|
-| 65536 | 0 | 65536 | 上限為實際可用額 |
-| 65536 | 1 | 16384 | 非 32768 |
-| 65536 | 2 | 4096 | 最低配置 |
-| 131072 | 1 | 32768 | 基準案例 |
-| 32768 | 3 | 4096 | 最低配置 |
-| 4095 | 0 | error | INSUFFICIENT_CONTEXT_BUDGET |
+| C_usable | depth | B_eff | 說明                        |
+| -------: | ----: | ----: | --------------------------- |
+|    65536 |     0 | 65536 | 上限為實際可用額            |
+|    65536 |     1 | 16384 | 非 32768                    |
+|    65536 |     2 |  4096 | 最低配置                    |
+|   131072 |     1 | 32768 | 基準案例                    |
+|    32768 |     3 |  4096 | 最低配置                    |
+|     4095 |     0 | error | INSUFFICIENT_CONTEXT_BUDGET |
 
 預算建立與子代理 spawn 都須通過相同演算法；對已分配 Token 區塊的超額操作應使用 `CONTEXT_BUDGET_EXCEEDED`。Zero、negative reserve、負深度、整數溢位均不得穿透 validation gate。
 
@@ -2483,9 +3025,18 @@ docs/adr/ADR-021.md ... ADR-032.md
 任何 `KnowledgeRef`、`Evidence`、`TraceLink` 對外可見時 MUST 表達三個**互相獨立**的維度：
 
 ```typescript
-export type HistoricalValidity = 'valid'|'invalid'|'unverified';
-export type CurrentApplicability = 'applicable'|'requires_revalidation'|'not_applicable'|'unknown';
-export type IndexFreshness = 'current'|'lagging'|'rebuilding'|'unavailable'|'unknown';
+export type HistoricalValidity = "valid" | "invalid" | "unverified";
+export type CurrentApplicability =
+  | "applicable"
+  | "requires_revalidation"
+  | "not_applicable"
+  | "unknown";
+export type IndexFreshness =
+  | "current"
+  | "lagging"
+  | "rebuilding"
+  | "unavailable"
+  | "unknown";
 export interface ValidityVector {
   historical_validity: HistoricalValidity;
   current_applicability: CurrentApplicability;
@@ -2506,9 +3057,23 @@ export interface ValidityVector {
 ## 40.4 非同步 Job 與提交的正交狀態
 
 ```typescript
-export type ExecutionPhase = 'queued'|'running'|'completed'|'failed'|'cancelled';
-export type CommitPhase = 'not_started'|'not_committed'|'committed'|'unknown';
-export type ProjectionPhase = 'not_required'|'pending'|'ready'|'failed'|'rebuilding';
+export type ExecutionPhase =
+  | "queued"
+  | "running"
+  | "completed"
+  | "failed"
+  | "cancelled";
+export type CommitPhase =
+  | "not_started"
+  | "not_committed"
+  | "committed"
+  | "unknown";
+export type ProjectionPhase =
+  | "not_required"
+  | "pending"
+  | "ready"
+  | "failed"
+  | "rebuilding";
 export interface OperationOutcome {
   operation_id: ID;
   execution: ExecutionPhase;
@@ -2523,29 +3088,29 @@ export interface OperationOutcome {
 
 強制轉移與不變條件：
 
-| 前態／事件 | 後態 | 說明 |
-|---|---|---|
-| queued → start | running / not_started | 可取消，不存在權威寫入 |
-| running → durable commit | running / committed / pending | Outbox 與 canonical 交易完成 |
-| committed / projection succeeds | completed / committed / ready | strict_generation 可公開 |
-| committed / projection fails | completed 或 failed / committed / failed | 不得回滾已提交資料；可重播 |
-| running / commit timeout unknown | failed / unknown / pending 或 unknown | 查 OperationId/Idempotency Receipt 確認，不得換 key 盲目重試 |
-| queued/running → cancel before commit | cancelled / not_committed | 不得保留半套權威資料 |
-| cancel after commit | completed/failed / committed / pending/ready/failed | Cancel 僅阻止後續作業，不抹除 commit |
+| 前態／事件                            | 後態                                                | 說明                                                         |
+| ------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------ |
+| queued → start                        | running / not_started                               | 可取消，不存在權威寫入                                       |
+| running → durable commit              | running / committed / pending                       | Outbox 與 canonical 交易完成                                 |
+| committed / projection succeeds       | completed / committed / ready                       | strict_generation 可公開                                     |
+| committed / projection fails          | completed 或 failed / committed / failed            | 不得回滾已提交資料；可重播                                   |
+| running / commit timeout unknown      | failed / unknown / pending 或 unknown               | 查 OperationId/Idempotency Receipt 確認，不得換 key 盲目重試 |
+| queued/running → cancel before commit | cancelled / not_committed                           | 不得保留半套權威資料                                         |
+| cancel after commit                   | completed/failed / committed / pending/ready/failed | Cancel 僅阻止後續作業，不抹除 commit                         |
 
 `JobView.status` 是向後相容執行狀態投影，不得用它推導 `canonical_committed`。所有持久化 mutation API 的輪詢必須可取得 `OperationOutcome` 或語意等價的嵌入欄位。`STORAGE_COMMIT_UNKNOWN` 需要 `operation_id`，並提供可驗證 receipt 查詢途徑。
 
 ## 40.5 儲存所有權與最低 Backend 能力
 
-| Aggregate | 唯一權威 Writer | Canonical / Derived | TTL / Folding |
-|---|---|---|---|
-| SourceArtifact & SourceRevision | Code/Document ingestion coordinator | canonical | 禁止 FMA policy |
-| CodeSymbol / Dependency / CodeAnalysisManifest | Code Intelligence | versioned canonical manifest；搜尋投影 derived | 禁止 FMA policy |
-| DocumentStructure / RequirementCandidate | Document Intelligence | versioned canonical manifest；候選不可自動升為 accepted | 禁止 FMA policy |
-| WorkingBlock / Episode / SemanticFact / Procedure | Memory Domain | canonical | 僅適用範圍按 policy |
-| TraceLink / VerificationDecision | Traceability | canonical | 不因 Memory forget 而消失 |
-| BM25/Vector/Graph projection | Indexing projection worker | derived & rebuildable | 依 source/owner tombstone 更新 |
-| OperationReceipt / Outbox / Audit | Runtime transaction coordinator | canonical | 依法定保留與租戶政策，不可被 EM TTL 直接刪除 |
+| Aggregate                                         | 唯一權威 Writer                     | Canonical / Derived                                     | TTL / Folding                                |
+| ------------------------------------------------- | ----------------------------------- | ------------------------------------------------------- | -------------------------------------------- |
+| SourceArtifact & SourceRevision                   | Code/Document ingestion coordinator | canonical                                               | 禁止 FMA policy                              |
+| CodeSymbol / Dependency / CodeAnalysisManifest    | Code Intelligence                   | versioned canonical manifest；搜尋投影 derived          | 禁止 FMA policy                              |
+| DocumentStructure / RequirementCandidate          | Document Intelligence               | versioned canonical manifest；候選不可自動升為 accepted | 禁止 FMA policy                              |
+| WorkingBlock / Episode / SemanticFact / Procedure | Memory Domain                       | canonical                                               | 僅適用範圍按 policy                          |
+| TraceLink / VerificationDecision                  | Traceability                        | canonical                                               | 不因 Memory forget 而消失                    |
+| BM25/Vector/Graph projection                      | Indexing projection worker          | derived & rebuildable                                   | 依 source/owner tombstone 更新               |
+| OperationReceipt / Outbox / Audit                 | Runtime transaction coordinator     | canonical                                               | 依法定保留與租戶政策，不可被 EM TTL 直接刪除 |
 
 最低 Production Backend Profile 必須提供：durable canonical transaction（含 outbox）、write idempotency、optimistic revision / CAS、typed key equality、revisioned read、delete tombstone、可靠 event replay、project-scoped ACL enforcement（可在應用層但不得繞過）。不具其中任一必要能力的組合啟動失敗 `CAPABILITY_UNAVAILABLE`；向量原生搜尋、原生圖查詢可由可驗證 Adapter 實作而非假定所有 DB 都支援。所有 backend 能力值經正式探測而非只信賴設定宣告。
 
@@ -2555,13 +3120,13 @@ export interface OperationOutcome {
 
 每一個發佈的 Domain Event MUST 在正式 Registry 提供：`event_type`、`event_version`、`aggregate_kind`、`payload_schema_id`、`required_scopes`、`producer`、`consumers`、`ordering_key`、`dedup_key`、`privacy_class`、`retention_policy`；未宣告的事件不可由生產者發佈。所有事件以 §31.5 Envelope 封裝，payload 必須具備封閉 JSON Schema。
 
-| Event Family | 產生者 | 最少 Payload 欄位 | 消費者 |
-|---|---|---|---|
-| `code.analysis.*`, `code.revision.*` | CIE | repo, source_revision, manifest_ref, operation_id | indexing, traceability |
-| `document.*` | DIE | document_ref, source_revision, parser_profile, operation_id | indexing, traceability |
-| `memory.*` | FMA | memory_ref, memory_revision, policy_id, operation_id | memory projections, audit |
-| `trace.*` | Traceability | link_ref, link_revision, endpoint_revisions, decision, operation_id | graph projection, coverage |
-| `*.projection_*` | Indexing | aggregate_ref, committed_revision, index_generation, projection_type | job/status, telemetry |
+| Event Family                         | 產生者       | 最少 Payload 欄位                                                    | 消費者                     |
+| ------------------------------------ | ------------ | -------------------------------------------------------------------- | -------------------------- |
+| `code.analysis.*`, `code.revision.*` | CIE          | repo, source_revision, manifest_ref, operation_id                    | indexing, traceability     |
+| `document.*`                         | DIE          | document_ref, source_revision, parser_profile, operation_id          | indexing, traceability     |
+| `memory.*`                           | FMA          | memory_ref, memory_revision, policy_id, operation_id                 | memory projections, audit  |
+| `trace.*`                            | Traceability | link_ref, link_revision, endpoint_revisions, decision, operation_id  | graph projection, coverage |
+| `*.projection_*`                     | Indexing     | aggregate_ref, committed_revision, index_generation, projection_type | job/status, telemetry      |
 
 以上為事件**家族約束**，不是逐項 payload schema 已產出的宣稱；CI 必須從單一 Operation Registry 檢查所有 mutation 對應事件都有可解析 schema，並測試去重、亂序、崩潰重播、權限過濾及刪除傳播。
 
@@ -2595,7 +3160,7 @@ storage_ports: [GraphStore, FullTextStore, IndexManifestStore]
 tests: [CAPI-05]
 ```
 
-上述是格式示例；每項操作的完整、精確內容必須依各 Domain 操作表及全域 §31.4 限制填入。`error_codes` 應併入全域 ErrorCode，仍須依操作附上預期錯誤分支。**只靠示例、操作表或偽 TypeScript 不能宣稱 243 個 OpenAPI/JSON Schema 已交付。**
+上述是格式示例；每項操作的完整、精確內容必須依各 Domain 操作表及全域 §31.4 限制填入。`error_codes` 應併入全域 ErrorCode，仍須依操作附上預期錯誤分支。**只靠示例、操作表或偽 TypeScript 不能宣稱 244 個 OpenAPI/JSON Schema 已交付。**
 
 ## 41.2 必備 Schema 型別與約束
 
@@ -2619,30 +3184,30 @@ tests: [CAPI-05]
 
 # 42. Compatibility and Migration：v0.1.x → v0.2.0（Normative）
 
-| 舊定義 | 新定義 | 升級處理 |
-|---|---|---|
-| §10.2 基於 C_available 的深度縮放 | `B_eff` 以 `min(C_usable,131072)` 為基準 | 必須以本版 budget golden vectors 重新驗證 |
-| `memory.store/update/promote` 概念簡稱 | §34.2 唯一操作名稱 | 舊 alias 不對外註冊；調用端改用正式 API |
-| Context insufficient 錯誤碼不在 Enum | 正式納入 `INSUFFICIENT_CONTEXT_BUDGET` | SDK/Error schema 更新並測負例 |
-| 單一 stale 表示版本、索引問題 | ValidityVector 三個正交維度 | 保留舊 state 流程語意；回應增補 validity vector |
-| Job status 代表完整提交結果 | OperationOutcome 正交 execution/commit/projection | Operation receipt 與 job status 都須可查 |
-| 表格宣稱 fully closed | 明確區分 Catalog-Defined、Schema-Closed、Implementation-Compliant | 未有 243 個 schema 不得宣稱 Schema-Closed |
+| 舊定義                                 | 新定義                                                            | 升級處理                                        |
+| -------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------- |
+| §10.2 基於 C_available 的深度縮放      | `B_eff` 以 `min(C_usable,131072)` 為基準                          | 必須以本版 budget golden vectors 重新驗證       |
+| `memory.store/update/promote` 概念簡稱 | §34.2 唯一操作名稱                                                | 舊 alias 不對外註冊；調用端改用正式 API         |
+| Context insufficient 錯誤碼不在 Enum   | 正式納入 `INSUFFICIENT_CONTEXT_BUDGET`                            | SDK/Error schema 更新並測負例                   |
+| 單一 stale 表示版本、索引問題          | ValidityVector 三個正交維度                                       | 保留舊 state 流程語意；回應增補 validity vector |
+| Job status 代表完整提交結果            | OperationOutcome 正交 execution/commit/projection                 | Operation receipt 與 job status 都須可查        |
+| 表格宣稱 fully closed                  | 明確區分 Catalog-Defined、Schema-Closed、Implementation-Compliant | 未有 244 個 schema 不得宣稱 Schema-Closed       |
 
 兼容策略：同一 Public API v1 若已對外釋出且新增必填欄位屬 breaking change，必須透過新 major 或在 v1 先做 optional+feature negotiation，不能在沒有遷移的情況下直接拒絕合法舊請求。內部 Rust Port 尚未發布者可直接調整。CodeGraph upstream MCP 的相容性仍以鎖定 Commit 的實測 manifest 為準，不做未驗證宣稱。
 
 # 43. Release Gates 與規格自洽檢查（Normative）
 
-| Gate | 必要條件 | 失敗效果 |
-|---|---|---|
-| DOC-01 | API 操作數 243（203 domain + 40 system），且 ID 唯一 | FAIL |
-| DOC-02 | 所有 ErrorCode 引用屬封閉 union | FAIL |
-| DOC-03 | 沒有第二套不一致 budget algorithm / Memory public API | FAIL |
-| DOC-04 | 來源權威、索引投影、Job Commit 狀態分離 | FAIL |
-| SCHEMA-01 | 243 request + 243 response schemas 均具 machine validation，另有 system API schemas | FAIL |
-| SCHEMA-02 | 全部事件的 envelope + payload schema 齊備 | FAIL |
-| TEST-01 | CAPI/DAPI/MAPI/TAPI/SYS tests 真正執行且通過 | FAIL |
-| DB-01 | 至少兩個 production-capable Backend 配置通過測試；禁止只用 in-memory 假稱可攜性 | FAIL |
-| MIG-01 | 鎖定原始 CodeGraph SHA、Golden Fixtures、Migration Ledger | FAIL |
-| SECURITY-01 | ACL、Deletion、Isolation、Folding safety、prompt injection negative tests 通過 | FAIL |
+| Gate        | 必要條件                                                                            | 失敗效果 |
+| ----------- | ----------------------------------------------------------------------------------- | -------- |
+| DOC-01      | API 操作數 244（204 domain + 40 system），且 ID 唯一                                | FAIL     |
+| DOC-02      | 所有 ErrorCode 引用屬封閉 union                                                     | FAIL     |
+| DOC-03      | 沒有第二套不一致 budget algorithm / Memory public API                               | FAIL     |
+| DOC-04      | 來源權威、索引投影、Job Commit 狀態分離                                             | FAIL     |
+| SCHEMA-01   | 244 request + 244 response schemas 均具 machine validation，另有 system API schemas | FAIL     |
+| SCHEMA-02   | 全部事件的 envelope + payload schema 齊備                                           | FAIL     |
+| TEST-01     | CAPI/DAPI/MAPI/TAPI/SYS tests 真正執行且通過                                        | FAIL     |
+| DB-01       | 至少兩個 production-capable Backend 配置通過測試；禁止只用 in-memory 假稱可攜性     | FAIL     |
+| MIG-01      | 鎖定原始 CodeGraph SHA、Golden Fixtures、Migration Ledger                           | FAIL     |
+| SECURITY-01 | ACL、Deletion、Isolation、Folding safety、prompt injection negative tests 通過      | FAIL     |
 
-**文件狀態聲明**：本 v0.2.0 是依實際 Rust 實作撰寫的自足架構/操作規範；30 個 workspace crates、243 個 registry operation（203 domain + 40 system）、53 個錯誤碼、11 個 storage port trait 已存在於 `jacoblight-chen/UKMA`。`cargo test --workspace` 已通過；65/65 parity 收斂**未**宣稱（以 `port-parity.json` 為準）。所有 Gate 的合格狀態必須由實際 CI 產物證明，禁止將待交付項目表述為已實現。
+**文件狀態聲明**：本 v0.2.0 是依實際 Rust 實作撰寫的自足架構/操作規範；30 個 workspace crates、244 個 registry operation（204 domain + 40 system）、53 個錯誤碼、11 個 storage port trait 已存在於 `jacoblight-chen/UKMA`。`cargo test --workspace` 已通過；65/65 parity 收斂**未**宣稱（以 `port-parity.json` 為準）。所有 Gate 的合格狀態必須由實際 CI 產物證明，禁止將待交付項目表述為已實現。

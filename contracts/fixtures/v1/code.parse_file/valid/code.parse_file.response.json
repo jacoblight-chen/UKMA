@@ -1,0 +1,17 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "language": "rust",
+    "content_hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "parser_version": "tree-sitter-rust-0.24.2",
+    "symbols": [],
+    "edges": [],
+    "diagnostics": []
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

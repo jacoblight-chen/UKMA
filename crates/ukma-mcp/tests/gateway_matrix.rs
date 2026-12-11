@@ -162,8 +162,18 @@ fn the_manifest_is_projected_from_the_registry_without_drift() {
 #[test]
 fn every_operation_is_dispatched_and_returns_only_declared_codes() {
     let gateway = full_authority();
-    assert_eq!(gateway.unhandled(), Vec::<&str>::new());
-    assert_eq!(gateway.registered().len(), OPERATIONS.len());
+    #[cfg(feature = "chat")]
+    {
+        assert_eq!(gateway.unhandled(), Vec::<&str>::new());
+        assert_eq!(gateway.registered().len(), OPERATIONS.len());
+    }
+    #[cfg(not(feature = "chat"))]
+    {
+        // ADR-093: without the `chat` feature the chat handler is absent by
+        // design; calls to it are covered by the registry's error set.
+        assert_eq!(gateway.unhandled(), vec!["memory.chat"]);
+        assert_eq!(gateway.registered().len(), OPERATIONS.len() - 1);
+    }
 
     for spec in OPERATIONS {
         let response = call(&gateway, spec.operation_id, json!({}));

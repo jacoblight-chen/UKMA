@@ -12,7 +12,7 @@ use std::sync::Arc;
 use code_intelligence::domain::{
     AnalyzeRepository, CancelJob, CodeRevisionDiff, CuratedContextQuery, Direction, DirtyPolicy,
     EditContextQuery, GetJob, GetSymbol, ImpactQuery, InvalidateCodeRevision, PageRequest,
-    ReferenceQuery, RepoRevision, SourceFile, SymbolQuery, TraversalQuery,
+    ParseFile, ReferenceQuery, RepoRevision, SourceFile, SymbolQuery, TraversalQuery,
 };
 use code_intelligence::parsers::rust::RustParser;
 use code_intelligence::search::SearchPolicy;
@@ -1499,4 +1499,96 @@ fn embedding_graph_only_mode_degrades_to_the_keyword_channel() {
         result.matches.is_empty(),
         "the body-only word must not match under GraphOnly (keyword channel only)"
     );
+}
+
+// ---------------------------------------------------------------------------
+// code.parse_file (CAPI-39) — the five sub-cases where they apply. The
+// operation is a stateless read: it touches no revision, so the
+// revision/generation/pagination/idempotency sub-cases do not apply.
+// ---------------------------------------------------------------------------
+
+fn parse_request(path: &str, content: &str, language: Option<&str>) -> ParseFile {
+    ParseFile {
+        path: path.to_string(),
+        content: content.to_string(),
+        language: language.map(str::to_string),
+    }
+}
+
+/// Valid: an extension-named Rust file parses to symbols and a hash.
+#[test]
+fn parse_file_yields_symbols_and_a_hash() {
+    let svc = service();
+    let ctx = full_ctx();
+    let parsed = svc
+        .parse_file(&ctx, &parse_request("src/lib.rs", LIB_RS, None))
+        .expect("a ported language must parse");
+    assert_eq!(parsed.language, "rust");
+    assert!(
+        parsed.content_hash.starts_with("sha256:"),
+        "the content hash is a sha256 of the parsed bytes"
+    );
+    assert!(!parsed.symbols.is_empty(), "the rust source yields symbols");
+}
+
+/// Valid: an explicit language override parses a file whose extension does not
+/// name the language (the override wins over the extension).
+#[test]
+fn parse_file_language_override_wins_over_the_extension() {
+    let svc = service();
+    let ctx = full_ctx();
+    let parsed = svc
+        .parse_file(&ctx, &parse_request("snippet", LIB_RS, Some("rust")))
+        .expect("the explicit override must parse");
+    assert_eq!(parsed.language, "rust");
+    assert!(!parsed.symbols.is_empty());
+}
+
+/// Authorization: a caller without `code:read` is rejected.
+#[test]
+fn parse_file_requires_the_read_scope() {
+    let svc = service();
+    let ctx = base_ctx("tenant-1", &[]);
+    let error = svc
+        .parse_file(&ctx, &parse_request("src/lib.rs", LIB_RS, None))
+        .expect_err("a read-less caller must be rejected");
+    assert_eq!(error.code(), "FORBIDDEN");
+}
+
+/// Invalid argument: an empty path, and a file with neither an override nor a
+/// recognised extension, are named refusals (never a silent empty parse).
+#[test]
+fn parse_file_invalid_arguments() {
+    let svc = service();
+    let ctx = full_ctx();
+    let empty = svc
+        .parse_file(&ctx, &parse_request("", LIB_RS, None))
+        .expect_err("an empty path is invalid");
+    assert_eq!(empty.code(), "INVALID_ARGUMENT");
+
+    let no_language = svc
+        .parse_file(&ctx, &parse_request("snippet", LIB_RS, None))
+        .expect_err("no override and no recognised extension is invalid");
+    assert_eq!(no_language.code(), "INVALID_ARGUMENT");
+}
+
+/// Capability missing: a language this build has no grammar for (a wrong
+/// override, or an extension this parser does not cover) is a named
+/// `CAPABILITY_UNAVAILABLE`.
+#[test]
+fn parse_file_unported_language_is_capability_unavailable() {
+    let svc = service();
+    let ctx = full_ctx();
+    let wrong_override = svc
+        .parse_file(&ctx, &parse_request("src/lib.rs", LIB_RS, Some("python")))
+        .expect_err("the rust parser cannot parse python");
+    assert_eq!(wrong_override.code(), "CAPABILITY_UNAVAILABLE");
+
+    let unported_extension = svc
+        .parse_file(
+            &ctx,
+            &parse_request("src/app.py", "def main():\n    pass\n", None),
+        )
+        .expect_err("the rust parser has no python grammar");
+    assert_eq!(unported_extension.code(), "CAPABILITY_UNAVAILABLE");
 }

@@ -92,6 +92,7 @@ export type OperationId =
   | 'code.find_entry_points' |
   | 'code.find_related_tests' |
   | 'code.index_files' |
+  | 'code.parse_file' |
   | 'code.pr_context' |
   | 'document.list_doc_sources' |
   | 'document.generate_architecture_doc' |
@@ -345,6 +346,7 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'code.find_entry_points', uri: 'ukma.code.find_entry_points.v1', mcp: 'ukma_code_find_entry_points_v1', scopes: ['code:read'], idempotency: 'not_required' },
   { id: 'code.find_related_tests', uri: 'ukma.code.find_related_tests.v1', mcp: 'ukma_code_find_related_tests_v1', scopes: ['code:read'], idempotency: 'not_required' },
   { id: 'code.index_files', uri: 'ukma.code.index_files.v1', mcp: 'ukma_code_index_files_v1', scopes: ['code:index'], idempotency: 'required' },
+  { id: 'code.parse_file', uri: 'ukma.code.parse_file.v1', mcp: 'ukma_code_parse_file_v1', scopes: ['code:read'], idempotency: 'not_required' },
   { id: 'code.pr_context', uri: 'ukma.code.pr_context.v1', mcp: 'ukma_code_pr_context_v1', scopes: ['code:read'], idempotency: 'not_required' },
   { id: 'document.list_doc_sources', uri: 'ukma.document.list_doc_sources.v1', mcp: 'ukma_document_list_doc_sources_v1', scopes: ['document:read'], idempotency: 'not_required' },
   { id: 'document.generate_architecture_doc', uri: 'ukma.document.generate_architecture_doc.v1', mcp: 'ukma_document_generate_architecture_doc_v1', scopes: ['document:analyze'], idempotency: 'not_required' },

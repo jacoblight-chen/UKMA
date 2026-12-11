@@ -1150,6 +1150,33 @@
       ],
       "type": "object"
     },
+    "CodeDiagnostic": {
+      "description": "A diagnostic emitted during parsing (§32.1 `CodeDiagnostic`).",
+      "properties": {
+        "code": {
+          "description": "Stable machine code.",
+          "type": "string"
+        },
+        "message": {
+          "description": "Safe message.",
+          "type": "string"
+        },
+        "severity": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/DiagnosticSeverity"
+            }
+          ],
+          "description": "Severity."
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "severity"
+      ],
+      "type": "object"
+    },
     "CodeEdge": {
       "description": "A code edge (§32.1 `CodeEdge`).",
       "properties": {
@@ -2705,6 +2732,32 @@
         "symbol"
       ],
       "type": "object"
+    },
+    "DiagnosticSeverity": {
+      "description": "Diagnostic severity.",
+      "oneOf": [
+        {
+          "description": "Informational.",
+          "enum": [
+            "info"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Warning.",
+          "enum": [
+            "warning"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Error.",
+          "enum": [
+            "error"
+          ],
+          "type": "string"
+        }
+      ]
     },
     "Direction": {
       "description": "Direction of a traversal (`§32.1 TraversalQuery.direction`).",
@@ -9420,6 +9473,31 @@
       ],
       "type": "object"
     },
+    "ParseFile": {
+      "description": "Request: parse one source file without indexing it (`CAPI-39`).\n\nThe file is parsed in isolation: no revision is read or written, so the operation is a pure read over caller-supplied content. The `language` field overrides the extension-derived language when set; an absent language and an unrecognised extension are both named refusals.",
+      "properties": {
+        "content": {
+          "description": "Full file content.",
+          "type": "string"
+        },
+        "language": {
+          "description": "Explicit language, overriding the extension derivation.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "Path of the source file (`/` separators; its extension names the language when `language` is absent).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "content",
+        "path"
+      ],
+      "type": "object"
+    },
     "ParsePreview": {
       "description": "`document.parse_preview` (DAPI-05): parse without persisting.",
       "properties": {
@@ -9529,6 +9607,53 @@
         "parser_id",
         "parser_version",
         "source"
+      ],
+      "type": "object"
+    },
+    "ParsedSource": {
+      "description": "Parsed content (§7.1 `ParsedContent`).",
+      "properties": {
+        "content_hash": {
+          "description": "`sha256:<hex>` of the parsed bytes.",
+          "type": "string"
+        },
+        "diagnostics": {
+          "description": "Diagnostics.",
+          "items": {
+            "$ref": "#/$defs/CodeDiagnostic"
+          },
+          "type": "array"
+        },
+        "edges": {
+          "description": "Extracted edges.",
+          "items": {
+            "$ref": "#/$defs/CodeEdge"
+          },
+          "type": "array"
+        },
+        "language": {
+          "description": "Language of the source.",
+          "type": "string"
+        },
+        "parser_version": {
+          "description": "Parser identity.",
+          "type": "string"
+        },
+        "symbols": {
+          "description": "Extracted symbols.",
+          "items": {
+            "$ref": "#/$defs/CodeSymbol"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "content_hash",
+        "diagnostics",
+        "edges",
+        "language",
+        "parser_version",
+        "symbols"
       ],
       "type": "object"
     },
@@ -15324,6 +15449,10 @@
     "code.list_routes": {
       "request": "ListRoutesQuery",
       "response": "Page_for_RouteBinding"
+    },
+    "code.parse_file": {
+      "request": "ParseFile",
+      "response": "ParsedSource"
     },
     "code.pr_context": {
       "request": "PrContextQuery",

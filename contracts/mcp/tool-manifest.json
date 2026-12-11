@@ -2379,6 +2379,34 @@
       ]
     },
     {
+      "name": "ukma_code_parse_file_v1",
+      "description": "code.parse_file (api v1)",
+      "operation_id": "code.parse_file",
+      "operation_uri": "ukma.code.parse_file.v1",
+      "input_schema": "contracts/mcp/tools/ukma_code_parse_file_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/code.parse_file.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/code.parse_file.response.schema.json",
+      "required_scopes": [
+        "code:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT",
+        "CAPABILITY_UNAVAILABLE",
+        "SOURCE_PARSE_FAILED"
+      ]
+    },
+    {
       "name": "ukma_code_pr_context_v1",
       "description": "code.pr_context (api v1)",
       "operation_id": "code.pr_context",

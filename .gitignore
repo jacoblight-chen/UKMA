@@ -19,3 +19,7 @@ mingw-w64.zip
 target-clang/
 build-shim/
 check_err.txt
+# Gradle build cache (JetBrains plugin); never committed.
+jetbrains/.gradle/
+# Compiled N-API native module (built during the E2E); never committed.
+tests/napi-e2e/ukma.node
