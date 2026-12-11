@@ -7,8 +7,9 @@ editor as an **MCP stdio server** — VS Code spawns
 ukma --mcp --index-cwd <workspace root>
 ```
 
-and speaks MCP `2024-11-05` over stdin/stdout. All 69 UKMA tools (code, docs,
-memory, trace, system domains) become available to Copilot in the chat panel;
+and speaks MCP `2024-11-05` over stdin/stdout. All 243 UKMA tools (code,
+document, memory, traceability, system, pro, namespace, live, peers, gateway,
+oauth domains) become available to Copilot in the chat panel;
 the workspace is auto-indexed on startup (Tier 2), and the `@cwd` revision
 alias works in every tool call.
 
@@ -54,6 +55,11 @@ A typical checkout builds it with:
 ```powershell
 cargo build -p ukma-cli --release   # -> <workspace>\target\release\ukma
 ```
+
+The launched binary must be the **0.2.0** build. If an older `ukma` (e.g.
+0.1.1) is earlier on `PATH`, the extension will spawn it and the tool set and
+wire schemas will silently be the older ones. Point `ukma.serverPath` at the
+0.2.0 binary (the one from the build above) to pin it.
 
 ## Commands
 

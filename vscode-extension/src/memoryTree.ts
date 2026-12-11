@@ -26,7 +26,7 @@ export interface TreeNode {
 
 /** The subset of a `memory.search` item the tree reads. */
 export interface SearchItem {
-    reference?: { id?: unknown; etag?: unknown };
+    reference?: { id?: unknown; revision?: unknown };
     kind?: unknown;
     summary?: unknown;
     abstract_line?: unknown;
@@ -72,7 +72,7 @@ export function buildTree(page: SearchPage | null | undefined): TreeNode[] {
             type: "memory",
             kind,
             memoryId: reference.id,
-            etag: typeof reference.etag === "string" ? reference.etag : "",
+            etag: typeof reference.revision === "string" ? reference.revision : "",
         });
         byKind.set(kind, rows);
     }

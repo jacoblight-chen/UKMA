@@ -434,6 +434,10 @@ struct ServiceState {
     trace_links: BTreeMap<String, BTreeSet<String>>,
     stale_trace_links: BTreeSet<String>,
     idempotency: BTreeMap<String, IdempotentOutcome>,
+    /// Stored review receipts for idempotent replay of
+    /// `memory.review_extraction`, keyed by idempotency key. Persisted so a
+    /// replay of the same key + params survives a restart.
+    review_receipts: BTreeMap<String, ReviewReceipt>,
     sequence: u64,
     generation: u64,
     /// Incremental retrieval index (ADR-071). A derived projection: rebuilt
@@ -1352,6 +1356,7 @@ impl MemoryService {
             quarantines: map(&state.quarantines),
             pipelines: map(&state.pipelines),
             idempotency: map(&state.idempotency),
+            review_receipts: map(&state.review_receipts),
             trace_links: map(&state.trace_links),
             stale_traces: state.stale_trace_links.clone(),
             sequence: state.sequence,
@@ -1401,6 +1406,7 @@ impl MemoryService {
         restore(&persisted.quarantines, &mut state.quarantines);
         restore(&persisted.pipelines, &mut state.pipelines);
         restore(&persisted.idempotency, &mut state.idempotency);
+        restore(&persisted.review_receipts, &mut state.review_receipts);
         restore(&persisted.trace_links, &mut state.trace_links);
         restore(&persisted.sessions, &mut state.sessions);
         restore(&persisted.extractions, &mut state.extractions);

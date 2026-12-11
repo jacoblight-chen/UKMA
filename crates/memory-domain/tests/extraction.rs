@@ -12,8 +12,11 @@ use memory_domain::domain::{
     ExtractionDiffRequest, ExtractionProposal, ExtractionReviewDecision, ListMemoryQuery,
     MemoryKind, PageRequest, ReviewExtraction, StoreExtraction,
 };
+use memory_domain::persistence::MemoryPersistence;
 use memory_domain::service::MemoryService;
+use memory_domain::MemoryError;
 use serde_json::json;
+use storage_ports::testing::InMemoryMetadata;
 use ukma_contracts::{Consistency, RequestContext, ScopeRef};
 
 const TENANT: &str = "tenant-x";
@@ -42,6 +45,14 @@ fn context(tenant: &str) -> RequestContext {
         expected_etag: None,
         delegation_token: None,
     }
+}
+
+/// A context carrying a single `memory:write` scope plus an idempotency key.
+fn key_context(tenant: &str, key: &str) -> RequestContext {
+    let mut ctx = context(tenant);
+    ctx.scopes = vec!["memory:read".to_string(), "memory:write".to_string()];
+    ctx.idempotency_key = Some(key.to_string());
+    ctx
 }
 
 fn proposal(key: &str, content: &str) -> ExtractionProposal {
@@ -376,4 +387,167 @@ fn an_accepted_proposal_keeps_its_kind() {
         )
         .expect("list");
     assert_eq!(listed.total, 1, "the item keeps the proposed kind");
+}
+
+fn review(extraction: &str, accept: bool, reason: Option<&str>) -> ReviewExtraction {
+    ReviewExtraction {
+        extraction_id: extraction.to_string(),
+        decisions: vec![ExtractionReviewDecision {
+            proposal_id: format!("{extraction}:0"),
+            accept,
+            reason: reason.map(str::to_string),
+        }],
+    }
+}
+
+// -- Idempotent replay of `memory.review_extraction` --------------------------
+
+/// Positive: the same key + params replays the stored receipt byte-identical
+/// without re-applying the decisions.
+#[test]
+fn a_review_replay_returns_the_identical_receipt_without_reapplying() {
+    let service = MemoryService::new();
+    let extraction = store(&service, vec![proposal("sky", "the sky is blue")]);
+    let first = service
+        .review_extraction(
+            &key_context(TENANT, "k-replay"),
+            &review(&extraction, true, None),
+        )
+        .expect("review");
+    assert_eq!(first.accepted, 1);
+
+    let replay = service
+        .review_extraction(
+            &key_context(TENANT, "k-replay"),
+            &review(&extraction, true, None),
+        )
+        .expect("replay");
+    assert_eq!(first, replay, "the replay must be byte-identical");
+    assert_eq!(live_items(&service), 1, "a replay must not re-apply");
+}
+
+/// Negative: the same key with different decisions is a conflict.
+#[test]
+fn the_same_key_with_different_decisions_conflicts() {
+    let service = MemoryService::new();
+    let extraction = store(&service, vec![proposal("sky", "the sky is blue")]);
+    service
+        .review_extraction(
+            &key_context(TENANT, "k-conflict"),
+            &review(&extraction, true, None),
+        )
+        .expect("first review");
+    let error = service
+        .review_extraction(
+            &key_context(TENANT, "k-conflict"),
+            &review(&extraction, false, Some("no")),
+        )
+        .expect_err("different decisions under the same key");
+    assert!(
+        matches!(error, MemoryError::IdempotencyConflict { .. }),
+        "expected an idempotency conflict, got {error:?}"
+    );
+}
+
+/// Authorization: a read-only caller is forbidden and does not consume the key,
+/// so a write-scoped caller can still use it.
+#[test]
+fn a_forbidden_review_does_not_consume_the_key() {
+    let service = MemoryService::new();
+    let extraction = store(&service, vec![proposal("sky", "the sky is blue")]);
+    let mut ctx = context(TENANT);
+    ctx.scopes = vec!["memory:read".to_string()];
+    ctx.idempotency_key = Some("k-frozen".to_string());
+    let error = service
+        .review_extraction(&ctx, &review(&extraction, true, None))
+        .expect_err("read-only cannot review");
+    assert!(
+        matches!(error, MemoryError::Forbidden { .. }),
+        "expected Forbidden, got {error:?}"
+    );
+    assert!(
+        !service
+            .snapshot_state()
+            .idempotency
+            .contains_key("k-frozen"),
+        "a forbidden call must not consume the key"
+    );
+    let receipt = service
+        .review_extraction(
+            &key_context(TENANT, "k-frozen"),
+            &review(&extraction, true, None),
+        )
+        .expect("review after the forbidden attempt");
+    assert_eq!(receipt.accepted, 1);
+}
+
+/// Version/persistence: the stored receipt survives a save + reload, so a replay
+/// after a restart returns the identical receipt.
+#[test]
+fn a_review_replay_survives_a_persistence_round_trip() {
+    let service = MemoryService::new();
+    let extraction = store(&service, vec![proposal("sky", "the sky is blue")]);
+    let first = service
+        .review_extraction(
+            &key_context(TENANT, "k-persist"),
+            &review(&extraction, true, None),
+        )
+        .expect("review");
+    assert_eq!(first.accepted, 1);
+
+    let snapshot = service.snapshot_state();
+    let port = InMemoryMetadata::new();
+    let scope = ScopeRef {
+        tenant_id: TENANT.into(),
+        project_id: PROJECT.into(),
+        repo_id: None,
+        workspace_id: None,
+        agent_id: None,
+        session_id: None,
+    };
+    let persistence = MemoryPersistence::new(scope);
+    persistence.save(&port, &snapshot).expect("saved");
+    let loaded = persistence.load(&port).expect("loaded").expect("state");
+
+    let restored = MemoryService::new();
+    restored.apply_state(&loaded);
+    let replay = restored
+        .review_extraction(
+            &key_context(TENANT, "k-persist"),
+            &review(&extraction, true, None),
+        )
+        .expect("replay after a restart");
+    assert_eq!(
+        first, replay,
+        "the replay must be byte-identical after a reload"
+    );
+    assert_eq!(live_items(&restored), 1, "a replay must not re-apply");
+}
+
+/// Failure: an operation that fails (an already-decided proposal) does not
+/// consume the key, so a corrected retry can still proceed.
+#[test]
+fn a_failed_review_does_not_consume_the_key() {
+    let service = MemoryService::new();
+    let extraction = store(&service, vec![proposal("sky", "the sky is blue")]);
+    service
+        .review_extraction(
+            &key_context(TENANT, "k-consume"),
+            &review(&extraction, true, None),
+        )
+        .expect("first review decides the proposal");
+    let error = service
+        .review_extraction(
+            &key_context(TENANT, "k-fail"),
+            &review(&extraction, true, None),
+        )
+        .expect_err("an already-decided proposal cannot be reviewed again");
+    assert!(
+        matches!(error, MemoryError::StateConflict { .. }),
+        "expected StateConflict, got {error:?}"
+    );
+    assert!(
+        !service.snapshot_state().idempotency.contains_key("k-fail"),
+        "a failed review must not consume the key"
+    );
 }

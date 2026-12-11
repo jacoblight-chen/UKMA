@@ -9,7 +9,7 @@ per-tool result rendering, action, and a thin REST client are all present and
 registered in `plugin.xml`). `build-plugin.ps1` / `build-plugin.sh` produce
 the distributable `.zip` (SDK-gated), and `DISTRIBUTING.md` + `marketplace/`
 stage the self-distribution and Marketplace materials. See the "Build
-record" under *Building* for the executed local build result.
+record" under _Building_ for the executed local build result.
 
 The build runs in CI (`jetbrains-ci.yml`, gate G-111) **only when the
 IntelliJ Platform SDK is available on the runner** (the SDK download is
@@ -40,7 +40,7 @@ distributable `.zip` on a machine with the SDK (see "Building" below).
 - A lightweight **REST client** (`UkmaClient`) that talks to the embedded
   `ukma --mcp` gateway (`GET /api/v1/health`, `POST /api/v1/{domain}/{operation}`;
   the tool list comes from a one-shot `ukma manifest`), so the plugin is a
-  *client* — no business logic lives in the plugin (parity with the CodeGraph
+  _client_ — no business logic lives in the plugin (parity with the CodeGraph
   plugin, which is a thin IDE shell over the CodeGraph server).
 - An IDE action (`UkmaToolsAction`) as an alternate entry point (Tools menu).
 
@@ -121,10 +121,10 @@ SDK — and succeeded:
   the packaged `lib/instrumented-ukma-jetbrains-0.2.0.jar`, with
   dependencies (`kotlin-stdlib`, `json`) alongside.
 - The REST-client loopback check in `smoke.sh` is **optional** (skipped when
-  `UKMA_SERVER_URL` is unset) — this run reported *build parity only*.
+  `UKMA_SERVER_URL` is unset) — this run reported _build parity only_.
 - Tool-window **rendering** is verified by `gradle runPlugin` in an
   interactive sandbox, which is **not** part of the non-interactive smoke;
   the smoke confirms only that the factory class is packaged.
 
 This is a green local run; the ADR-099 CI boundary (the `.zip` claim holds
-only while a green *CI* runner exists) is unchanged.
+only while a green _CI_ runner exists) is unchanged.

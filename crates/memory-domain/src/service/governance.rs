@@ -471,7 +471,25 @@ impl MemoryService {
         }
         let requested = ItemScope::from_context(ctx);
         let now = self.now();
+        let fingerprint = request_fingerprint(
+            "memory.review_extraction",
+            &format!("{:?}", request.decisions),
+        );
         let mut state = self.lock();
+        // Idempotency: same key + a different fingerprint is a conflict; the
+        // same fingerprint replays the stored receipt byte-identical.
+        if let Some(key) = &ctx.idempotency_key {
+            if let Some(previous) = state.idempotency.get(key) {
+                if previous.fingerprint != fingerprint {
+                    return Err(MemoryError::IdempotencyConflict { key: key.clone() });
+                }
+                return state.review_receipts.get(key).cloned().ok_or_else(|| {
+                    MemoryError::NotFound {
+                        resource: previous.resource_id.clone(),
+                    }
+                });
+            }
+        }
         Self::extraction_of(&state, &requested, &request.extraction_id)?;
         let author = requested
             .agent_id
@@ -605,18 +623,35 @@ impl MemoryService {
                 "rejected": rejected,
             }),
         );
-        let record = state
-            .extractions
-            .get(&extraction_id)
-            .expect("extraction visible");
-        Ok(ReviewReceipt {
+        let (state_token, etag) = {
+            let record = state
+                .extractions
+                .get(&extraction_id)
+                .expect("extraction visible");
+            (record.state().as_str().to_string(), record.etag())
+        };
+        let receipt = ReviewReceipt {
             extraction_id,
             accepted,
             rejected,
             applied,
-            state: record.state().as_str().to_string(),
-            etag: record.etag(),
-        })
+            state: state_token,
+            etag,
+        };
+        if let Some(idem_key) = &ctx.idempotency_key {
+            state.idempotency.insert(
+                idem_key.clone(),
+                IdempotentOutcome {
+                    fingerprint,
+                    resource_id: receipt.extraction_id.clone(),
+                    etag: receipt.etag.clone(),
+                },
+            );
+            state
+                .review_receipts
+                .insert(idem_key.clone(), receipt.clone());
+        }
+        Ok(receipt)
     }
 
     /// Extraction visible to the caller.

@@ -3,6 +3,7 @@ package com.ukma.plugin.client
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
+import kotlin.jvm.Volatile
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
@@ -42,6 +43,14 @@ class UkmaClient(val baseUrl: String) {
             .map { it.trim() }
             .filter { it.isNotEmpty() }
 
+    /**
+     * Cached manifest tool list (see [toolOperationIds]). Volatile: the
+     * tool-window refresh thread and other callers read it outside the
+     * `synchronized` block, so the write needs cross-thread visibility.
+     */
+    @Volatile
+    private var manifestCache: Map<String, String>? = null
+
     /** Whether the gateway is reachable (GET /api/v1/health). */
     fun ping(): Boolean {
         val (status, _) = request("GET", "/api/v1/health", null) ?: return false
@@ -55,18 +64,42 @@ class UkmaClient(val baseUrl: String) {
      * The tool name (`ukma_code_find_symbols_v1`) is what `ukma --mcp`
      * exposes over stdio; the operation id (`code.find_symbols`) is what
      * the REST route and the envelope name.
+     *
+     * The manifest is static per binary, so a successful fetch is cached
+     * for the client's lifetime: each tool-window refresh used to spawn
+     * two `ukma manifest` processes (once via [toolDomains], once via
+     * this direct call) — now at most one, on the first lookup. A failed
+     * spawn is deliberately NOT cached, so the next lookup retries instead
+     * of pinning an empty list.
      */
     fun toolOperationIds(): Map<String, String> {
-        val output = runManifest() ?: return emptyMap()
+        manifestCache?.let { return it }
+        return synchronized(this) {
+            manifestCache ?: fetchManifest()?.also { manifestCache = it } ?: emptyMap()
+        }
+    }
+
+    /** Drop the cached manifest so the next lookup re-spawns `ukma manifest`. */
+    fun invalidateManifest() {
+        manifestCache = null
+    }
+
+    /**
+     * Spawn a one-shot `ukma manifest` and parse its JSON output.
+     * Returns null when the spawn failed or the output did not parse,
+     * so callers can choose not to cache the failure.
+     */
+    private fun fetchManifest(): Map<String, String>? {
+        val output = runManifest() ?: return null
         return runCatching {
-            val tools = JSONObject(output).optJSONArray("tools") ?: return emptyMap()
+            val tools = JSONObject(output).optJSONArray("tools") ?: return null
             (0 until tools.length()).mapNotNull { i ->
                 val tool = tools.getJSONObject(i)
                 val name = tool.optString("name")
                 val operationId = tool.optString("operation_id")
                 if (name.isNotEmpty() && operationId.isNotEmpty()) name to operationId else null
             }.toMap()
-        }.getOrDefault(emptyMap())
+        }.getOrNull()
     }
 
     /** The registered tool names, in manifest order. */

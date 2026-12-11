@@ -150,6 +150,9 @@ impl MemoryPersistence {
     fn idempotency_key(key: &str) -> String {
         format!("{KEY_PREFIX}idem/{key}")
     }
+    fn review_receipt_key(key: &str) -> String {
+        format!("{KEY_PREFIX}reviewreceipt/{key}")
+    }
     fn trace_link_key(memory_id: &str) -> String {
         format!("{KEY_PREFIX}tracelink/{memory_id}")
     }
@@ -251,6 +254,10 @@ impl MemoryPersistence {
         }
         for (key, value) in &state.idempotency {
             self.put(port, &Self::idempotency_key(key), value)?;
+            count += 1;
+        }
+        for (key, value) in &state.review_receipts {
+            self.put(port, &Self::review_receipt_key(key), value)?;
             count += 1;
         }
         for (id, value) in &state.trace_links {
@@ -374,6 +381,7 @@ impl MemoryPersistence {
         let mut quarantines = BTreeMap::new();
         let mut pipelines = BTreeMap::new();
         let mut idempotency = BTreeMap::new();
+        let mut review_receipts = BTreeMap::new();
         let mut trace_links = BTreeMap::new();
         let mut stale_traces = BTreeSet::new();
         let mut sessions = BTreeMap::new();
@@ -425,6 +433,9 @@ impl MemoryPersistence {
                         Some(("idem", id)) => {
                             idempotency.insert(id.to_string(), value.clone());
                         }
+                        Some(("reviewreceipt", id)) => {
+                            review_receipts.insert(id.to_string(), value.clone());
+                        }
                         Some(("tracelink", id)) => {
                             trace_links.insert(id.to_string(), value.clone());
                         }
@@ -474,6 +485,7 @@ impl MemoryPersistence {
             quarantines,
             pipelines,
             idempotency,
+            review_receipts,
             trace_links,
             stale_traces,
             sequence,
@@ -526,6 +538,9 @@ pub struct PersistedState {
     pub quarantines: BTreeMap<String, Value>,
     pub pipelines: BTreeMap<String, Value>,
     pub idempotency: BTreeMap<String, Value>,
+    /// Stored review receipts for idempotent replay of
+    /// `memory.review_extraction`, keyed by idempotency key.
+    pub review_receipts: BTreeMap<String, Value>,
     pub trace_links: BTreeMap<String, Value>,
     pub stale_traces: BTreeSet<String>,
     pub sequence: u64,

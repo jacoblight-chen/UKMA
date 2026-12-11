@@ -195,23 +195,17 @@ export function activate(context: vscode.ExtensionContext): void {
 
     let lastPage: SearchPage | null = null;
 
-    const search = async (query: string): Promise<void> => {
-        const configuration = vscode.workspace.getConfiguration("ukma");
-        const limit = configuration.get<number>("searchLimit") ?? 25;
-        const result: CallResult<SearchPage> = await client().call<SearchPage>("memory.search", {
-            query: {
-                query,
-                kinds: [],
-                max_results: Math.max(1, Math.min(200, limit)),
-                detail: "summary",
-                max_tokens: 20000,
-                plan: false,
-            },
-        });
+    const clampLimit = (limit: number): number => Math.max(1, Math.min(200, limit));
+
+    const showPage = (
+        source: string,
+        label: string,
+        result: CallResult<SearchPage>,
+    ): void => {
         if (!result.ok) {
             tree.setError(`${result.error?.code}: ${result.error?.message}`);
             output.appendLine(
-                `memory.search failed: ${result.error?.code} ${result.error?.message}`,
+                `${source} failed: ${result.error?.code} ${result.error?.message}`,
             );
             status.text = "$(warning) UKMA";
             return;
@@ -220,15 +214,42 @@ export function activate(context: vscode.ExtensionContext): void {
         tree.setPage(result.data);
         status.text = "$(check) UKMA";
         output.appendLine(
-            `memory.search "${query}": ${result.data?.items?.length ?? 0} record(s)`,
+            `${source} ${label}: ${result.data?.items?.length ?? 0} record(s)`,
         );
+    };
+
+    const search = async (query: string): Promise<void> => {
+        const configuration = vscode.workspace.getConfiguration("ukma");
+        const limit = clampLimit(configuration.get<number>("searchLimit") ?? 25);
+        if (query.trim().length === 0) {
+            // `memory.search` requires a non-empty query; listing the live
+            // records is `memory.list` (cursor-paged). Both pages share the
+            // `items` shape the tree reads, so the same `SearchPage` applies.
+            const result = await client().call<SearchPage>("memory.list", {
+                kinds: [],
+                page: { limit, cursor: null },
+            });
+            showPage("memory.list", "(list)", result);
+            return;
+        }
+        const result = await client().call<SearchPage>("memory.search", {
+            query: {
+                query,
+                kinds: [],
+                max_results: limit,
+                detail: "summary",
+                max_tokens: 20000,
+                plan: false,
+            },
+        });
+        showPage("memory.search", `"${query}"`, result);
     };
 
     context.subscriptions.push(
         vscode.commands.registerCommand("ukma.memory.refresh", async () => {
             const input = await vscode.window.showInputBox({
                 prompt: "Search memory",
-                placeHolder: "leave empty to list the most recent records",
+                placeHolder: "leave empty to list the live records",
             });
             if (input === undefined) {
                 return;
@@ -253,7 +274,7 @@ export function activate(context: vscode.ExtensionContext): void {
                 return;
             }
             const result = await client().call<Record<string, unknown>>("memory.retrieve", {
-                memory: { id: node.memoryId, kind: node.kind, etag: node.etag },
+                memory: { id: node.memoryId, kind: node.kind, revision: node.etag },
                 detail: "full",
                 max_tokens: 20000,
             });

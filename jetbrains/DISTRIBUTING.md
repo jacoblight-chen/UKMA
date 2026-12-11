@@ -2,16 +2,16 @@
 
 Two channels, with different owners:
 
-| Channel | What it is | Who decides | Status |
-| --- | --- | --- | --- |
-| **Self-distribution** (GitHub Releases) | Publish the `.zip` here; users install it via *Install from disk* | This repo (the code) | Doable in-repo (below) |
-| **JetBrains Marketplace** | A listed, auto-updating plugin | A business / brand decision (JetBrains account, review, naming, versioning policy) | **Operations decision — not a code gap** |
+| Channel                                 | What it is                                                        | Who decides                                                                        | Status                                   |
+| --------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------- |
+| **Self-distribution** (GitHub Releases) | Publish the `.zip` here; users install it via _Install from disk_ | This repo (the code)                                                               | Doable in-repo (below)                   |
+| **JetBrains Marketplace**               | A listed, auto-updating plugin                                    | A business / brand decision (JetBrains account, review, naming, versioning policy) | **Operations decision — not a code gap** |
 
 > **Honest boundary (ADR-099).** The `.zip` is produced by `gradle buildPlugin`
 > (IntelliJ Platform SDK required). In CI the build is gated by
 > `UKMA_JETBRAINS_SDK`; without the SDK the job reports `sdk: skipped` and makes
 > **no parity claim**. The distributable `.zip` claim holds **only while a green
-> runner exists**. A Marketplace *listing* is an operations/brand decision and is
+> runner exists**. A Marketplace _listing_ is an operations/brand decision and is
 > **not** part of the parity denominator.
 
 ---
@@ -42,10 +42,10 @@ and succeeded: `gradle buildPlugin` produced
 `build/distributions/ukma-jetbrains-0.2.0.zip` (1.64 MB) and `smoke.sh` reported
 **OK** (descriptor + all plugin classes present in the packaged jar). The
 `smoke.sh` REST-client loopback is optional (skipped when `UKMA_SERVER_URL` is
-unset — this run was *build parity only*), and tool-window **rendering** is
+unset — this run was _build parity only_), and tool-window **rendering** is
 verified by `gradle runPlugin` in an interactive sandbox (outside the
-non-interactive smoke). This is a green *local* run; the ADR-099 CI boundary
-(the `.zip` claim holds only while a green *CI* runner exists) is unchanged.
+non-interactive smoke). This is a green _local_ run; the ADR-099 CI boundary
+(the `.zip` claim holds only while a green _CI_ runner exists) is unchanged.
 
 ### Publish to a GitHub Release
 
@@ -73,7 +73,7 @@ binary release: download, verify the digest, then install).
    tool list grouped by domain, and per-tool result rendering).
 5. Put the `ukma` binary on PATH — the plugin spawns its own `ukma --mcp`
    gateway per project (no separately-running server needed; `UKMA_BASE_URL`
-   targets an existing gateway instead); the window shows *reachable* once
+   targets an existing gateway instead); the window shows _reachable_ once
    the gateway binds its port.
 
 ---
@@ -83,15 +83,15 @@ binary release: download, verify the digest, then install).
 Listing on the Marketplace is a **business/brand decision**, not a code task:
 it requires a JetBrains Marketplace account, an application through the
 [Marketplace submission](https://plugins.jetbrains.com/docs/marketplace/marketplace_submission.html)
-process, plugin naming/ID, and a versioning policy. The code-side *materials* are
+process, plugin naming/ID, and a versioning policy. The code-side _materials_ are
 staged here so the listing is a pure operations step:
 
-| Material | Location | Purpose |
-| --- | --- | --- |
-| Marketplace description page | `marketplace/README.md` | The plugin page copy |
-| Changelog | `marketplace/CHANGELOG.md` | Per-release notes (the upload UI requires one) |
-| Screenshots | `marketplace/screenshots/` | Required for the listing (placeholders + capture guide) |
-| Descriptor metadata | `src/main/resources/META-INF/plugin.xml` | id, name, version, `sinceBuild`/`untilBuild` |
+| Material                     | Location                                 | Purpose                                                 |
+| ---------------------------- | ---------------------------------------- | ------------------------------------------------------- |
+| Marketplace description page | `marketplace/README.md`                  | The plugin page copy                                    |
+| Changelog                    | `marketplace/CHANGELOG.md`               | Per-release notes (the upload UI requires one)          |
+| Screenshots                  | `marketplace/screenshots/`               | Required for the listing (placeholders + capture guide) |
+| Descriptor metadata          | `src/main/resources/META-INF/plugin.xml` | id, name, version, `sinceBuild`/`untilBuild`            |
 
 ### Marketplace build note
 

@@ -44,10 +44,13 @@ project** and speaks MCP JSON-RPC to it:
 3. Subsequent `code.*` calls reuse the same child and its index.
 
 The child is disposed when the DSH host process exits (a single module-level
-`process.on('exit')` handler), so it never outlives the session. One-shot
-operations (setup commands, `system.*`, and the `ukma_call` escape hatch) use
-a transient `ukma --run-tool` spawn, since they don't need the persistent
-index.
+`process.on('exit')` handler), so it never outlives the session. Every
+gateway operation — the curated `code.*` / `memory.*` tools, `system.*`, and
+the `ukma_call` escape hatch — runs through that persistent child's
+`tools/call` (the in-process index is built on the first `code.*` call).
+Only the setup commands (`ukma status`, `ukma init`, `ukma sync`,
+`ukma uninit`) are one-shot CLI spawns: they manage the `.ukma/` state and
+never touch the in-process index.
 
 ---
 
@@ -101,7 +104,7 @@ registered. `surface: 'core'` (default) adds the curated memory + code tools;
 | `ukma_init` | — (one-shot `ukma init`) | Initialise `.ukma/` for a project (idempotent). |
 | `ukma_sync` | — (one-shot `ukma sync`) | Re-scan / re-index the project. |
 | `ukma_uninit` | — (one-shot `ukma uninit`) | Remove the `.ukma/` state. |
-| `ukma_status` | `system.capabilities`-style | Report the current revision + manifest state. |
+| `ukma_status` | — (one-shot `ukma status`) | Report the current revision + manifest state. |
 | `ukma_capabilities` | `system.capabilities` | Domain + operation counts (the "what can I do" entry point). |
 | `ukma_describe` | `system.get_operation` | Self-serve the exact request schema of any operation (by `operation_id`). |
 | `ukma_call` | any of the 243 | Escape hatch: dispatch any operation with a free-form `args` object. |

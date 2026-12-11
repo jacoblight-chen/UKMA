@@ -8,7 +8,7 @@ const { buildTree, childrenOf, formatTrust, memoryIds } = memoryTree;
 
 function item(id, kind, summary, extra = {}) {
     return {
-        reference: { id, kind, etag: `etag-${id}` },
+        reference: { id, kind, revision: `etag-${id}` },
         kind,
         summary,
         trust: 0.5,
