@@ -1,4 +1,5 @@
 //! Phase 12 S12-S12 / G-212: rule search (ADR-111) — `memory.rule_search`.
+//! Test ID: MAPI-49 (`rule_search`).
 //!
 //! Drives the public gateway: a rule is compiled (`rule_compile`) and the
 //! compiled conditions are evaluated against a query document — a rule is a

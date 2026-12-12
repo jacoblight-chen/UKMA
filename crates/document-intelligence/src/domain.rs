@@ -1378,7 +1378,7 @@ pub struct DocSourceSummary {
 }
 
 /// `document.generate_architecture_doc`: render an architecture document
-/// from code facts supplied through the [`ArchitectureFactsPort`].
+/// from code facts supplied through the [`crate::ArchitectureFactsPort`].
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GenerateArchitectureDoc {

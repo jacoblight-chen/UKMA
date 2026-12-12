@@ -365,6 +365,43 @@ mod tests {
     }
 
     #[test]
+    fn a_decoded_event_carrying_an_agent_id_still_runs() {
+        // Pass-through: the plugin decodes one JSON object, the field survives,
+        // and the runner completes the turn with it set.
+        let json = r#"{"event":"turn_end","session_id":"s","agent_id":"agent-x","user_message":"hi","assistant_message":"hello"}"#;
+        let event = crate::decode_event(json).expect("valid");
+        assert_eq!(event.agent_id.as_deref(), Some("agent-x"));
+
+        let service = std::sync::Arc::new(MemoryService::new());
+        let runner = HookRunner::new(service);
+        let ctx = ukma_contracts::RequestContext {
+            request_id: "req".into(),
+            trace_id: "trace".into(),
+            scope: ukma_contracts::ScopeRef {
+                tenant_id: "t".into(),
+                project_id: "p".into(),
+                repo_id: None,
+                workspace_id: None,
+                agent_id: Some("a".into()),
+                session_id: Some("s".into()),
+            },
+            principal_id: "tester".into(),
+            scopes: vec!["memory:read".to_string(), "memory:write".to_string()],
+            deadline_at: None,
+            consistency: ukma_contracts::Consistency::ReadYourWrites,
+            required_generation: None,
+            snapshot_id: None,
+            idempotency_key: Some("idem".to_string()),
+            expected_etag: None,
+            delegation_token: None,
+        };
+        let outcome = runner.run(&ctx, &event);
+        assert!(outcome.ok, "{outcome:?}");
+        assert_eq!(outcome.appended, 2);
+        assert!(!outcome.blocks_agent());
+    }
+
+    #[test]
     fn a_hook_that_exceeds_its_budget_is_degraded_with_timeout() {
         // A zero budget means every check after the first returns Timeout. The
         // error hook is the one path that does not check (it must always run),

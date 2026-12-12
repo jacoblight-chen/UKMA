@@ -20,7 +20,8 @@ impl CodeIntelligenceService {
                 reason: "must be in 1..=100".into(),
             });
         }
-        let state = self.lock();
+        let mut state = self.lock();
+        self.ensure_revision(ctx, &mut state, &request.repository_id, &request.revision)?;
         let index = self.index_for(ctx, &state, &request.repository_id, &request.revision)?;
 
         let mut candidates: Vec<&Symbol> = index

@@ -8,8 +8,8 @@ use storage_ports::testing::{
     InMemoryArtifact, InMemoryFullText, InMemoryMetadata, InMemoryOutbox, InMemoryVector,
 };
 use storage_ports::{
-    ArtifactPort, EmbeddingProfile, FullTextDoc, FullTextPort, MetadataPort, Metric, OutboxEvent,
-    OutboxPort, Retention, StorageError, VectorItem, VectorPort,
+    validate_scope, ArtifactPort, EmbeddingProfile, FullTextDoc, FullTextPort, MetadataPort,
+    Metric, OutboxEvent, OutboxPort, Retention, StorageError, VectorItem, VectorPort,
 };
 use ukma_contracts::ScopeRef;
 
@@ -406,4 +406,61 @@ fn in_memory_adapter_does_not_satisfy_the_minimum_profile() {
         "in-memory must honestly report the missing capability, got {missing:?}"
     );
     assert!(capabilities.assert_minimum_profile().is_err());
+}
+
+// ---------- Scope validation ----------
+
+#[test]
+fn a_blank_scope_field_is_rejected_with_invalid_argument() {
+    match validate_scope(&scope("   ", "p")) {
+        Err(StorageError::InvalidArgument { field, .. }) => assert_eq!(field, "tenant_id"),
+        other => panic!("expected InvalidArgument for a blank tenant_id, got {other:?}"),
+    }
+    match validate_scope(&scope("t", "")) {
+        Err(StorageError::InvalidArgument { field, .. }) => assert_eq!(field, "project_id"),
+        other => panic!("expected InvalidArgument for an empty project_id, got {other:?}"),
+    }
+    assert!(validate_scope(&scope("t", "p")).is_ok());
+}
+
+#[test]
+fn port_methods_refuse_a_blank_scope_before_any_io() {
+    let store = InMemoryMetadata::new();
+    match store.get(&scope("", "p"), "k") {
+        Err(StorageError::InvalidArgument { field, .. }) => assert_eq!(field, "tenant_id"),
+        other => panic!("expected InvalidArgument from the port, got {other:?}"),
+    }
+}
+
+// ---------- Error semantics ----------
+
+#[test]
+fn only_an_internal_error_is_retryable() {
+    assert!(StorageError::Internal("io failed".into()).retryable());
+    assert!(!StorageError::NotFound {
+        collection: "c",
+        key: "k".into()
+    }
+    .retryable());
+    assert!(!StorageError::Conflict {
+        collection: "c",
+        key: "k".into(),
+        expected_revision: 1,
+        actual_revision: 2
+    }
+    .retryable());
+    assert!(!StorageError::CapabilityUnavailable { capability: "cas" }.retryable());
+    assert!(!StorageError::InvalidArgument {
+        field: "f",
+        reason: "r".into()
+    }
+    .retryable());
+    assert!(!StorageError::ResourceLimit { limit: 8 }.retryable());
+    assert!(!StorageError::ModelProfileMismatch { detail: "d".into() }.retryable());
+    assert!(!StorageError::SchemaVersionUnsupported {
+        found: 3,
+        supported: 2
+    }
+    .retryable());
+    assert!(!StorageError::MigrationChainBroken { from: 1, next: 3 }.retryable());
 }

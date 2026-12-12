@@ -1301,6 +1301,10 @@
     "CodeJobHandle": {
       "description": "Handle returned by an accepted analysis job.",
       "properties": {
+        "etag": {
+          "description": "Optimistic concurrency token of the job's state at the time the handle was produced. Pass it back as `expected_etag` to `code.cancel_analysis_job`; a stale one is rejected with `ETAG_MISMATCH` (§32.2).",
+          "type": "string"
+        },
         "job_id": {
           "description": "Job id.",
           "type": "string"
@@ -1315,6 +1319,7 @@
         }
       },
       "required": [
+        "etag",
         "job_id",
         "kind",
         "stage"
@@ -1334,6 +1339,10 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "etag": {
+          "description": "Optimistic concurrency token of the job's state at the time the view was produced. It rotates on every stage transition, so a `code.cancel_analysis_job` carrying a stale one is rejected with `ETAG_MISMATCH` (§32.2).",
+          "type": "string"
         },
         "job_id": {
           "description": "Job id.",
@@ -1358,6 +1367,7 @@
       "required": [
         "canonical_committed",
         "diagnostics",
+        "etag",
         "job_id",
         "kind",
         "stage"
@@ -4975,7 +4985,7 @@
       "type": "object"
     },
     "GenerateArchitectureDoc": {
-      "description": "`document.generate_architecture_doc`: render an architecture document from code facts supplied through the [`ArchitectureFactsPort`].",
+      "description": "`document.generate_architecture_doc`: render an architecture document from code facts supplied through the [`crate::ArchitectureFactsPort`].",
       "properties": {
         "repository_id": {
           "description": "Repository the document is generated from.",

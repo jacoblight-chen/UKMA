@@ -310,4 +310,42 @@ mod tests {
         let store: Arc<dyn GraphPort> = Arc::new(graph_engine::InMemoryGraphStore::new());
         assert!(!store.capabilities().persistent);
     }
+
+    struct ProbeDouble {
+        id: &'static str,
+    }
+
+    impl CapabilityProbe for ProbeDouble {
+        fn capabilities(&self) -> AdapterCapabilities {
+            let mut capabilities = InMemoryMetadata::new().capabilities();
+            capabilities.adapter_id = self.id.to_string();
+            capabilities
+        }
+    }
+
+    #[test]
+    fn probe_all_collects_one_declaration_per_probe_in_order() {
+        let a = ProbeDouble { id: "probe-a" };
+        let b = ProbeDouble { id: "probe-b" };
+        let probes: Vec<&dyn CapabilityProbe> = vec![&a, &b];
+        let capabilities = probe_all(&probes);
+        assert_eq!(capabilities.len(), 2);
+        assert_eq!(capabilities[0].adapter_id, "probe-a");
+        assert_eq!(capabilities[1].adapter_id, "probe-b");
+    }
+
+    #[test]
+    fn readiness_is_decided_by_capabilities_not_by_the_declared_versions() {
+        // Pinned honest boundary: `logical_contract_version` /
+        // `adapter_schema_version` are carried by the declaration for
+        // operators, but the gate never compares them — version drift is
+        // surfaced through `capabilities()`, never a startup refusal.
+        let mut mismatched = full_profile("a");
+        mismatched.logical_contract_version = "9.9.9".into();
+        mismatched.adapter_schema_version = "999".into();
+        let router = wired(vec![mismatched]);
+        assert!(router
+            .assert_ready(&[Port::Graph, Port::Metadata, Port::Outbox, Port::Vector])
+            .is_ok());
+    }
 }

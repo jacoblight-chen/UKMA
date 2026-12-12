@@ -107,7 +107,17 @@ flowchart TB
   PORTS --> DB1[("Embedded Backends")]
   PORTS --> DB2[("SQL Backends")]
   PORTS --> DB3[("Graph / Vector Backends")]
+  subgraph MAINT["維護平面（獨立程序／CLI，非請求路徑、不在 gateway 授權鏈）"]
+    WK["ukma-worker（驅動持久 job queue、checkpoint 續跑）"]
+    HK["ukma-hooks（4 生命週期點、JSON 協議）"]
+    PK["ukma-pack（portable 容器、resumable import）"]
+  end
+  WK -.->|lease / checkpoint| MEM
+  HK -.->|direct MemoryService（非 gateway）| MEM
+  PK -.->|system.pack_import / export| GW
 ```
+
+> **織入／組合平面（非獨立節點）**：跨域 AuthZ 由 `ukma-security` 實作（即 Orchestrator 的「AuthZ」與 gateway 的「registry 派生 scope」）；敏感值 placeholder 由 `ukma-privacy` 於 Memory Domain 內執行；at-rest AEAD 由 `ukma-crypto` 包在 domain↔storage 邊界；`ukma-composition` 是組合根，依 profile 組裝具體 storage adapter 與持久化 `MemoryService`（組裝期、非運行期節點）。
 
 依賴方向規則（spec §3）：
 
@@ -116,17 +126,17 @@ flowchart TB
 - vendor SDK 僅允許在 `adapters/*`；API Gateway 不得繞過 ACL 或直接查底層資料庫；
 - Graph DB native query 僅透過具語意等效保證的 adapter 執行。
 
-### Workspace 分層（30 個 members）
+### Workspace 分層（39 個 members）
 
-| 層         | Crate                                                                                                                                                                                                                                                                                                                                |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 合約       | `ukma-contracts`（wire 類型 + 生成的 OPERATIONS）、`ukma-types`                                                                                                                                                                                                                                                                      |
-| 域引擎     | `code-intelligence`（38 語言註冊表 + parser 端口，code 36 + pro 29 操作）、`document-intelligence`（MD / PDF 文本層 / DOCX，document 26 操作）、`memory-domain`（Fractal Memory：FSRS/TTL、折疊、驅逐、分頁，MAPI-01..52 含 G-110 + Namespace 10 / Live 10 / Peers 4 / OAuth 5）、`traceability-engine`（TraceLink 狀態機，13 操作） |
-| 共享核心   | `graph-engine`（GraphStore + Traversal Planner）、`retrieval-engine`（HNSW + vector port）、`embedding-engine`（+ RerankerPort）、`indexing-engine`、`context-engine`（預算/驅逐/折疊/分頁）、`intelligence-core`                                                                                                                    |
-| 儲存       | `storage-ports`、`storage-router`、`adapters/{filesystem,embedded,sqlite,postgres,qdrant,neo4j}`                                                                                                                                                                                                                                     |
-| 運行時     | `ukma-code-runtime`（dev-only file adapter + outbox 整合測試）、`ukma-security`                                                                                                                                                                                                                                                      |
-| 表面       | 4 種 surface：`ukma-mcp`（gateway＋MCP stdio 伺服器＋LSP stdio 伺服器＋`@cwd` 工作目錄索引）、`ukma-cli`（單一 `ukma` 二進位）、`apps/ukma-server`（HTTP）；5 種 host（重用既有 surface）：`vscode-extension/`、`jetbrains/`、`github-action/`、`dsh-ukma/`、`ukma-napi/`（N-API 橋接，7 動詞經 HTTP 呼叫 gateway）                  |
-| 驗證與工具 | `ukma-integration`（gate：coverage_matrix、claim_level、port_parity、release_evidence…）、`ukma-contract-check`、`ukma-bench`、`ukma-wire-schema`、`ukma-release-evidence`                                                                                                                                                           |
+| 層         | Crate                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 合約       | `ukma-contracts`（wire 類型 + 生成的 OPERATIONS）、`ukma-types`                                                                                                                                                                                                                                                                                                                                                       |
+| 域引擎     | `code-intelligence`（38 語言註冊表 + parser 端口，code 36 + pro 29 操作）、`document-intelligence`（MD / PDF 文本層 / DOCX，document 26 操作）、`memory-domain`（Fractal Memory：FSRS/TTL、折疊、驅逐、分頁，MAPI-01..52 含 G-110 + Namespace 10 / Live 10 / Peers 4 / OAuth 5）、`memory-extraction`（LLM 驅動抽取／merge／review，layered above memory-domain）、`traceability-engine`（TraceLink 狀態機，13 操作） |
+| 共享核心   | `graph-engine`（GraphStore + Traversal Planner）、`retrieval-engine`（HNSW + vector port）、`embedding-engine`（+ RerankerPort）、`indexing-engine`、`context-engine`（預算/驅逐/折疊/分頁）、`intelligence-core`                                                                                                                                                                                                     |
+| 儲存       | `storage-ports`、`storage-router`、`adapters/{filesystem,embedded,sqlite,postgres,qdrant,neo4j}`                                                                                                                                                                                                                                                                                                                      |
+| 運行時     | `ukma-code-runtime`（dev-only file adapter + outbox 整合測試）、`ukma-security`、`ukma-hooks`（agent lifecycle hooks＋冪等 installer）、`ukma-worker`（durable maintenance worker）、`ukma-pack`（portable pack container）、`ukma-privacy`（敏感值 placeholder 化）、`ukma-crypto`（at-rest AEAD）                                                                                                                   |
+| 表面       | 4 種 surface：`ukma-mcp`（gateway＋MCP stdio 伺服器＋LSP stdio 伺服器＋`@cwd` 工作目錄索引）、`ukma-cli`（單一 `ukma` 二進位）、`apps/ukma-server`（HTTP）；5 種 host（重用既有 surface）：`vscode-extension/`、`jetbrains/`、`github-action/`、`dsh-ukma/`、`ukma-napi/`（N-API 橋接，7 動詞經 HTTP 呼叫 gateway）                                                                                                   |
+| 驗證與工具 | `ukma-integration`（gate：coverage_matrix、claim_level、port_parity、release_evidence…）、`ukma-contract-check`、`ukma-bench`、`ukma-wire-schema`、`ukma-release-evidence`、`ukma-memory-eval`、`ukma-composition`（組合根）                                                                                                                                                                                          |
 
 `code-intelligence` 特性：`parser-rust`（預設）、`parser-s2-batch1/2/4`（預設，共 37 個 tree-sitter 語法）、`schema`（schemars 輸出）。8 個偏差語言的 pinned crate 見 ADR-063。
 
@@ -492,7 +502,7 @@ sequenceDiagram
 **關鍵保證**：
 
 - PDF 影像區 = unparsed block＋diagnostic；缺 media 能力 = CAPABILITY_UNAVAILABLE，**絕非空文件**。
-- LLM 抽取的 Requirement 一律 proposed／unverified；需授權 review 才能 pproved。
+- LLM 抽取的 Requirement 一律 proposed／unverified；需授權 review 才能 approved。
 - 一致性比對保留文件版本、規範效力、互相矛盾的完整證據；SHALL/MUST/MAY 語義不因翻譯合併而消失。
 
 #### E2E-C：Agent 記憶生命週期 → Consolidation → 跨語言檢索

@@ -1345,4 +1345,59 @@ mod tests {
 
         std::fs::remove_dir_all(&root).expect("clean up");
     }
+
+    #[test]
+    fn a_second_invocation_of_the_tool_answers_queries_without_a_shared_analysis() {
+        use ukma_mcp::gateway_with_indexed_cwd;
+
+        let root = std::env::temp_dir().join(format!("ukma-cli-cwd2-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src")).expect("create the tree");
+        std::fs::write(
+            root.join("src/lib.rs"),
+            "pub fn ukma_second_process() -> u32 { 2 }\n",
+        )
+        .expect("write the source");
+
+        // Invocation 1 (e.g. the `code.analyze_repository` Action step):
+        // the job runs to completion, then the process exits.
+        let (first, index1) = gateway_with_indexed_cwd(&root).expect("the tree indexes");
+        let analyze = parse(&args(&[
+            "--run-tool",
+            "code.analyze_repository",
+            "--tool-args",
+            r#"{"revision":{"repository_id":"pr-checkout","vcs":"git","commit_sha":"@cwd","tree_sha":null,"dirty_policy":"snapshot"},"parser_profile":"default","include_globs":[],"exclude_globs":[],"asynchronous":true}"#,
+        ]))
+        .expect("a valid analyze line");
+        let output = run(&first, &analyze, Some(&index1)).expect("the analysis runs");
+        assert!(output.contains("job_id"), "a job handle comes back");
+        drop(first);
+
+        // Invocation 2 (the `code.find_symbols` step): a fresh gateway —
+        // the state of invocation 1 is gone; the indexed tree is the
+        // only record the query can rebuild from.
+        let (second, index2) = gateway_with_indexed_cwd(&root).expect("the tree indexes again");
+        assert_eq!(
+            index1.commit_sha, index2.commit_sha,
+            "content-addressed: the same tree scans to the same revision"
+        );
+        let search = parse(&args(&[
+            "--run-tool",
+            "ukma_code_find_symbols_v1",
+            "--tool-args",
+            &format!(
+                r#"{{"repository_id":"pr-checkout","revision":"{}","query":"ukma_second_process","kinds":[],"path_glob":null,"language":null,"page":{{"cursor":null,"limit":10}}}}"#,
+                index2.commit_sha
+            ),
+        ]))
+        .expect("a valid search line");
+        let output = run(&second, &search, Some(&index2))
+            .expect("the symbol search runs without invocation 1's state");
+        assert!(
+            output.contains("ukma_second_process"),
+            "the symbol is found in the second invocation"
+        );
+
+        std::fs::remove_dir_all(&root).expect("clean up");
+    }
 }

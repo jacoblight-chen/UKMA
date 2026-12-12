@@ -289,3 +289,124 @@ pub struct PackSummary {
     /// Whether the body is sealed.
     pub encrypted: bool,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::digest::sha256_hex;
+
+    fn manifest(spec_version: &str) -> PackManifest {
+        PackManifest {
+            spec_version: spec_version.to_string(),
+            pack_id: "p".into(),
+            kind: PackKind::Full,
+            created_by: "test".into(),
+            created_at: 0,
+            counts: BTreeMap::new(),
+            entries: 0,
+            digest: String::new(),
+            includes_derived: false,
+            encryption: None,
+        }
+    }
+
+    #[test]
+    fn pack_kind_round_trips_and_refuses_unknown_tokens() {
+        for kind in [PackKind::Full, PackKind::Backup] {
+            assert_eq!(PackKind::parse(kind.as_str()), Ok(kind));
+        }
+        let error = PackKind::parse("partial").expect_err("unknown kind");
+        assert_eq!(error.code(), "INVALID_ARGUMENT");
+    }
+
+    #[test]
+    fn only_major_version_one_is_supported() {
+        assert!(manifest("1.0.0").is_supported());
+        assert!(
+            manifest("1.9.4").is_supported(),
+            "a minor bump is additive by contract"
+        );
+        assert!(!manifest("2.0.0").is_supported());
+        assert!(!manifest("0.9.0").is_supported());
+        assert!(!manifest("1").is_supported(), "no dot is not a version");
+        assert!(
+            !manifest("x.0.0").is_supported(),
+            "an unparseable major is not version one"
+        );
+    }
+
+    #[test]
+    fn an_entry_records_and_detects_its_own_tampering() {
+        let entry = PackEntry::new("items", "m-1", serde_json::json!({ "id": "m-1" }));
+        assert!(entry.verify());
+        let mut tampered = entry.clone();
+        tampered.value = serde_json::json!({ "id": "m-1", "note": "added" });
+        assert!(!tampered.verify());
+    }
+
+    #[test]
+    fn a_sealed_pack_carrying_plaintext_entries_is_refused() {
+        let entry = PackEntry::new("items", "m-1", serde_json::json!({ "id": "m-1" }));
+        let pack = PackDocument {
+            manifest: manifest("1.0.0"),
+            entries: vec![entry],
+            sealed: Some("aa".into()),
+        };
+        let error = pack.verify().expect_err("sealed + plaintext must fail");
+        assert_eq!(error.code(), "PACK_INTEGRITY_FAILED");
+
+        // A sealed pack with no plaintext entries passes the structural check;
+        // its payload is verified only after it is unsealed.
+        let structural = PackDocument {
+            manifest: manifest("1.0.0"),
+            entries: Vec::new(),
+            sealed: Some("aa".into()),
+        };
+        structural.verify().expect("structural check passes");
+    }
+
+    #[test]
+    fn from_bytes_refuses_malformed_and_misshaped_documents() {
+        let error = PackDocument::from_bytes(b"this is not json").expect_err("malformed bytes");
+        assert_eq!(error.code(), "PACK_FORMAT_UNSUPPORTED");
+
+        let misshaped = br#"{"entries": []}"#; // valid JSON, no manifest
+        let error = PackDocument::from_bytes(misshaped).expect_err("a document without a manifest");
+        assert_eq!(error.code(), "PACK_FORMAT_UNSUPPORTED");
+    }
+
+    #[test]
+    fn a_sealed_payload_that_mismatches_the_manifest_digest_is_refused() {
+        let pack = PackDocument {
+            manifest: {
+                let mut manifest = manifest("1.0.0");
+                manifest.digest = "0".repeat(64);
+                manifest
+            },
+            entries: Vec::new(),
+            sealed: Some("00".into()),
+        };
+        let error = pack
+            .verify_sealed_payload(b"[]")
+            .expect_err("digest mismatch");
+        assert_eq!(error.code(), "PACK_INTEGRITY_FAILED");
+    }
+
+    #[test]
+    fn a_sealed_payload_that_is_not_an_entry_list_is_refused() {
+        let payload = b"{\"hello\": \"world\"}"; // valid JSON, not an entry list
+        let pack = PackDocument {
+            manifest: {
+                let mut manifest = manifest("1.0.0");
+                manifest.digest = sha256_hex(payload);
+                manifest
+            },
+            entries: Vec::new(),
+            sealed: Some("00".into()),
+        };
+        let error = pack
+            .verify_sealed_payload(payload)
+            .expect_err("not an entry list");
+        assert_eq!(error.code(), "PACK_INTEGRITY_FAILED");
+    }
+}

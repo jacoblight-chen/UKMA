@@ -666,6 +666,7 @@ pub const OPERATIONS: &[OperationSpec] = &[
             "INTERNAL",
             "JOB_NOT_CANCELLABLE",
             "JOB_NOT_FOUND",
+            "ETAG_MISMATCH",
         ],
         events: &["code.analysis.cancelled"],
         storage_ports: &["ArtifactStore", "MetadataStore", "GraphStore"],

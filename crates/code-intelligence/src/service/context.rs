@@ -22,7 +22,8 @@ impl CodeIntelligenceService {
                 reason: "must name at least one symbol".into(),
             });
         }
-        let state = self.lock();
+        let mut state = self.lock();
+        self.ensure_revision(ctx, &mut state, &request.repository_id, &request.revision)?;
         let index = self.index_for(ctx, &state, &request.repository_id, &request.revision)?;
 
         let mut blocks: Vec<ContextBlock> = Vec::new();
@@ -101,7 +102,8 @@ impl CodeIntelligenceService {
                 reason: "must name at least one symbol".into(),
             });
         }
-        let state = self.lock();
+        let mut state = self.lock();
+        self.ensure_revision(ctx, &mut state, &request.repository_id, &request.revision)?;
         let index = self.index_for(ctx, &state, &request.repository_id, &request.revision)?;
 
         let mut sections: Vec<AiContextSection> = Vec::new();
@@ -238,7 +240,8 @@ impl CodeIntelligenceService {
                 reason: "must be non-empty".into(),
             });
         }
-        let state = self.lock();
+        let mut state = self.lock();
+        self.ensure_revision(ctx, &mut state, &request.repository_id, &request.revision)?;
         let index = self.index_for(ctx, &state, &request.repository_id, &request.revision)?;
 
         let policy = self.search_policy;
@@ -322,7 +325,19 @@ impl CodeIntelligenceService {
     ) -> CodeResult<PrContextReport> {
         self.authorizer.require_scope(ctx, SCOPE_READ)?;
         check_bounds(request.max_depth, request.max_nodes)?;
-        let state = self.lock();
+        let mut state = self.lock();
+        self.ensure_revision(
+            ctx,
+            &mut state,
+            &request.repository_id,
+            &request.base_revision,
+        )?;
+        self.ensure_revision(
+            ctx,
+            &mut state,
+            &request.repository_id,
+            &request.head_revision,
+        )?;
         let from = self.index_for(ctx, &state, &request.repository_id, &request.base_revision)?;
         let to = self.index_for(ctx, &state, &request.repository_id, &request.head_revision)?;
 

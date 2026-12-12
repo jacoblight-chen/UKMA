@@ -17,7 +17,8 @@ impl CodeIntelligenceService {
                 field: "pattern",
                 reason: "invalid regex".into(),
             })?;
-        let state = self.lock();
+        let mut state = self.lock();
+        self.ensure_revision(ctx, &mut state, &request.repository_id, &request.revision)?;
         let index = self.index_for(ctx, &state, &request.repository_id, &request.revision)?;
 
         let want =
@@ -112,7 +113,8 @@ impl CodeIntelligenceService {
     ) -> CodeResult<Page<ErrorMatch>> {
         self.authorizer.require_scope(ctx, SCOPE_READ)?;
         request.page.validate()?;
-        let state = self.lock();
+        let mut state = self.lock();
+        self.ensure_revision(ctx, &mut state, &request.repository_id, &request.revision)?;
         let index = self.index_for(ctx, &state, &request.repository_id, &request.revision)?;
 
         let mut items: Vec<ErrorMatch> = Vec::new();
@@ -221,7 +223,8 @@ impl CodeIntelligenceService {
     ) -> CodeResult<Page<Symbol>> {
         self.authorizer.require_scope(ctx, SCOPE_READ)?;
         request.page.validate()?;
-        let state = self.lock();
+        let mut state = self.lock();
+        self.ensure_revision(ctx, &mut state, &request.repository_id, &request.revision)?;
         let index = self.index_for(ctx, &state, &request.repository_id, &request.revision)?;
 
         let mut items: Vec<Symbol> = Vec::new();

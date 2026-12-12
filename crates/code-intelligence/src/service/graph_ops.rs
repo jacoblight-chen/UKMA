@@ -14,7 +14,8 @@ impl CodeIntelligenceService {
         self.authorizer.require_scope(ctx, SCOPE_READ)?;
         request.page.validate()?;
         check_bounds(request.max_depth, request.max_nodes)?;
-        let state = self.lock();
+        let mut state = self.lock();
+        self.ensure_revision(ctx, &mut state, &request.repository_id, &request.revision)?;
         let index = self.index_for(ctx, &state, &request.repository_id, &request.revision)?;
         let start =
             index
@@ -128,7 +129,8 @@ impl CodeIntelligenceService {
                 detail: "max_nodes must be <= 10000".into(),
             });
         }
-        let state = self.lock();
+        let mut state = self.lock();
+        self.ensure_revision(ctx, &mut state, &request.repository_id, &request.revision)?;
         let index = self.index_for(ctx, &state, &request.repository_id, &request.revision)?;
 
         let mut node_ids: Vec<String> = index.symbols.keys().cloned().collect();

@@ -113,4 +113,20 @@ mod tests {
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
     }
+
+    #[test]
+    fn hex_decode_refuses_odd_length_and_invalid_characters() {
+        assert!(hex_decode("abc").is_none(), "odd length is not hex");
+        assert!(hex_decode("zz").is_none(), "non-hex characters are refused");
+        assert!(
+            hex_decode("abZd").is_none(),
+            "a single bad byte refuses all"
+        );
+    }
+
+    #[test]
+    fn hex_round_trips_bytes() {
+        let bytes = [0u8, 1, 0xff, 0x7f, 0x00];
+        assert_eq!(hex_decode(&hex_encode(&bytes)), Some(bytes.to_vec()));
+    }
 }

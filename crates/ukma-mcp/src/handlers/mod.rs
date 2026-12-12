@@ -306,7 +306,7 @@ fn default_memory() -> Arc<MemoryService> {
 impl Services {
     /// Default in-memory wiring (development profile, no persistence).
     /// The code domain carries an in-process shared graph
-    /// ([`InMemoryCodeGraphStore`]): `code.graph_status` answers, and
+    /// ([`code_intelligence::persistence::InMemoryCodeGraphStore`]): `code.graph_status` answers, and
     /// re-analysis restores from the store. Persistence across processes
     /// is out of scope for the development profile.
     pub fn in_memory() -> Self {

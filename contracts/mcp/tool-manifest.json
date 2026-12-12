@@ -83,7 +83,8 @@
         "FORBIDDEN",
         "INTERNAL",
         "JOB_NOT_CANCELLABLE",
-        "JOB_NOT_FOUND"
+        "JOB_NOT_FOUND",
+        "ETAG_MISMATCH"
       ]
     },
     {

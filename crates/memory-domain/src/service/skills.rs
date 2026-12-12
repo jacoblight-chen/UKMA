@@ -14,7 +14,7 @@ impl MemoryService {
 
     /// `memory.compile_context` ? compile the scope's memory into an artifact.
     ///
-    /// Deterministic by construction (see [`crate::compile`]): the same store and
+    /// Deterministic by construction (see [`crate::compile::compile`]): the same store and
     /// the same request produce the same bytes, which is what makes a compilation
     /// diffable and auditable. The artifact is addressed by its digest, so two
     /// runs that agree share an address and two runs that differ do not.

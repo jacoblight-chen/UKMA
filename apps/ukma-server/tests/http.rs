@@ -49,6 +49,15 @@ fn health_is_a_get_and_reports_the_registry_size() {
     let body = body_of(&response);
     assert_eq!(body["spec_version"], "1.6.0");
     assert_eq!(body["operations"], OPERATIONS.len());
+    // The registry is closed at 244 operations (204 domain + 40 system,
+    // `SCHEMA_CLOSED` in the registry manifest): if the registry grows,
+    // this is the named deviation — the spec/README counts must move with
+    // it, not silently.
+    assert_eq!(
+        OPERATIONS.len(),
+        244,
+        "the registry is closed at 244 operations"
+    );
 }
 
 #[test]
@@ -188,6 +197,113 @@ fn every_operation_is_reachable_over_http() {
             response.status
         );
     }
+}
+
+/// Version: an envelope bound to another api major is refused before any
+/// handler runs (the shared `gateway.dispatch` check, 400 + the closed-set
+/// code).
+#[test]
+fn a_wrong_api_major_is_refused_before_dispatch() {
+    let server = Server::in_memory();
+    let mut envelope: Value =
+        serde_json::from_str(&envelope("system.capabilities", &["system:read"])).expect("json");
+    envelope["api_version"] = json!("2.0.0");
+    let response = server.handle(HttpRequest::new(
+        "POST",
+        "/api/v1/system/capabilities",
+        &envelope.to_string(),
+    ));
+    assert_eq!(response.status, 400);
+    assert_eq!(body_of(&response)["error"]["code"], "INVALID_SCHEMA");
+}
+
+/// One `memory.store_episode` envelope with a stated summary and
+/// idempotency key (the dev gateway trusts the envelope's scopes).
+fn store_episode(summary: &str, idempotency_key: &str) -> String {
+    json!({
+        "api_version": "1.2.3",
+        "operation": "memory.store_episode",
+        "context": {
+            "request_id": "req-idem",
+            "trace_id": "trace-idem",
+            "scope": {
+                "tenant_id": "tenant-a",
+                "project_id": "project-b",
+                "repo_id": null,
+                "workspace_id": null,
+                "agent_id": null,
+                "session_id": null
+            },
+            "principal_id": "principal",
+            "scopes": ["memory:write"],
+            "deadline_at": null,
+            "consistency": "eventual",
+            "required_generation": null,
+            "snapshot_id": null,
+            "idempotency_key": idempotency_key,
+            "expected_etag": null,
+            "delegation_token": null
+        },
+        "input": {
+            "input": {
+                "session_id": "session-1",
+                "agent_id": "agent-1",
+                "agent_depth": 0,
+                "episode_type": "conversation_turn",
+                "summary": summary,
+                "full_text_ref": null,
+                "key_facts": ["fact"],
+                "outcome": "success",
+                "source_refs": ["artifact:sha256:abc"],
+                "importance_score": 0.5,
+                "language": "en",
+                "evidence": []
+            }
+        }
+    })
+    .to_string()
+}
+
+/// Idempotency over the HTTP surface (the positive replay the negative
+/// key-missing check above leaves unmeasured): a lost response is resolved
+/// by the idempotency key — one canonical version, no second write; a
+/// different payload under the same key is a conflict, never a silent
+/// overwrite.
+#[test]
+fn an_idempotent_replay_over_http_returns_the_same_resource() {
+    let server = Server::in_memory();
+    let first = server.handle(HttpRequest::new(
+        "POST",
+        "/api/v1/memory/store_episode",
+        &store_episode("idempotent write", "idem-http-1"),
+    ));
+    assert_eq!(first.status, 200, "{}", first.body);
+    let first = body_of(&first);
+    assert_eq!(first["data"]["changed"], true, "{first}");
+
+    // The client never saw the response: it retries the same request.
+    let second = server.handle(HttpRequest::new(
+        "POST",
+        "/api/v1/memory/store_episode",
+        &store_episode("idempotent write", "idem-http-1"),
+    ));
+    assert_eq!(second.status, 200, "{}", second.body);
+    let second = body_of(&second);
+    assert_eq!(
+        second["data"]["resource_id"], first["data"]["resource_id"],
+        "one canonical version only"
+    );
+    assert_eq!(second["data"]["changed"], false, "no second write");
+
+    // A different payload under the same key is a conflict, not a silent
+    // overwrite.
+    let conflict = server.handle(HttpRequest::new(
+        "POST",
+        "/api/v1/memory/store_episode",
+        &store_episode("a different summary", "idem-http-1"),
+    ));
+    assert_eq!(conflict.status, 409);
+    assert_eq!(body_of(&conflict)["error"]["code"], "IDEMPOTENCY_CONFLICT");
 }
 
 #[test]

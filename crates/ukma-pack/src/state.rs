@@ -215,3 +215,118 @@ pub fn validate_groups(entries: &[PackEntry]) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn state_with() -> PersistedState {
+        let mut state = PersistedState::default();
+        state.items.insert("b".into(), json!({ "id": "b" }));
+        state.items.insert("a".into(), json!({ "id": "a" }));
+        state.facts.insert("f-1".into(), json!({ "id": "f-1" }));
+        state.stale_traces.insert("trace-1".into());
+        state.privacy = Some(json!({ "enabled": true }));
+        state.privacy_enabled = true;
+        state.sequence = 5;
+        state.generation = 3;
+        state
+    }
+
+    #[test]
+    fn validate_groups_accepts_canonical_names_and_refuses_the_rest() {
+        let known = vec![PackEntry::new("items", "a", json!(1))];
+        validate_groups(&known).expect("canonical group is known");
+
+        let unknown = vec![PackEntry::new("blobs", "a", json!(1))];
+        let error = validate_groups(&unknown)
+            .expect_err("an unknown group must be refused before any write");
+        assert_eq!(error.code(), "PACK_FORMAT_UNSUPPORTED");
+    }
+
+    #[test]
+    fn non_map_groups_are_not_maps_and_writes_land_in_the_right_place() {
+        let state = state_with();
+        assert!(group(&state, "stale_traces").is_none());
+        assert!(group(&state, "privacy").is_none());
+        assert!(group(&state, "privacy_enabled").is_none());
+        assert!(group(&state, "meta").is_none());
+        assert!(group(&state, "blobs").is_none());
+        assert!(group(&state, "items").is_some());
+        assert!(group_mut(&mut state_with(), "nope").is_none());
+
+        let mut state = PersistedState::default();
+        group_mut(&mut state, "facts")
+            .expect("facts map")
+            .insert("f-9".into(), json!({ "id": "f-9" }));
+        assert!(state.facts.contains_key("f-9"));
+        assert!(
+            state.items.is_empty(),
+            "the write must not leak into other maps"
+        );
+    }
+
+    #[test]
+    fn entries_of_flattens_in_stable_group_and_id_order() {
+        let entries = entries_of(&state_with());
+        // Groups walk CANONICAL_GROUPS (items before facts), ids sort within
+        // a group, and the scalars land last in a fixed order.
+        let positions: Vec<String> = entries
+            .iter()
+            .map(|entry| format!("{}/{}", entry.group, entry.id))
+            .collect();
+        assert_eq!(
+            positions,
+            vec![
+                "items/a",
+                "items/b",
+                "facts/f-1",
+                "stale_traces/trace-1",
+                "privacy/catalog",
+                "privacy_enabled/flag",
+                "meta/sequence",
+                "meta/generation"
+            ]
+        );
+        let by = |g: &str, id: &str| {
+            entries
+                .iter()
+                .find(|entry| entry.group == g && entry.id == id)
+                .expect("present")
+        };
+        assert_eq!(
+            by("stale_traces", "trace-1").value,
+            Value::Bool(true),
+            "a stale trace flattens to a marker, not a record"
+        );
+        assert_eq!(by("meta", "sequence").value, Value::from(5));
+        assert_eq!(by("meta", "generation").value, Value::from(3));
+        assert!(
+            entries.iter().all(|entry| entry.verify()),
+            "every entry carries its own digest"
+        );
+    }
+
+    #[test]
+    fn the_sink_ignores_unknown_meta_ids_and_tolerates_a_non_bool_flag() {
+        let mut state = PersistedState {
+            sequence: 7,
+            generation: 4,
+            ..Default::default()
+        };
+        let entries = vec![
+            PackEntry::new("meta", "no-such-scalar", json!(9)),
+            PackEntry::new("privacy_enabled", "flag", json!("not-a-bool")),
+        ];
+        let report = apply_entries(&mut state, &entries, ConflictPolicy::Overwrite, None, "p")
+            .expect("apply");
+        assert_eq!(report.overwritten, 2);
+        assert_eq!(state.sequence, 7, "an unknown meta id changes nothing");
+        assert_eq!(state.generation, 4);
+        assert!(
+            !state.privacy_enabled,
+            "a non-bool flag lands as false, not a panic"
+        );
+    }
+}

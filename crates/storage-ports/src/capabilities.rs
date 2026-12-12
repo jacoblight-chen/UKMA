@@ -147,7 +147,7 @@ impl AdapterCapabilities {
 
 /// An adapter declaration for a backend that exists in the target topology but
 /// cannot serve traffic yet. `available = false` and an empty port list make
-/// [`StorageRouter::assert_ready`] fail closed instead of silently degrading
+/// `StorageRouter::assert_ready` fail closed instead of silently degrading
 /// (§3.1, §6.3, §40.5).
 pub fn unavailable_adapter(
     adapter_id: &str,

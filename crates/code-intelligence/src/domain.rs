@@ -269,6 +269,11 @@ pub struct JobHandle {
     pub kind: String,
     /// Stage at the time the handle was produced.
     pub stage: String,
+    /// Optimistic concurrency token of the job's state at the time the
+    /// handle was produced. Pass it back as `expected_etag` to
+    /// `code.cancel_analysis_job`; a stale one is rejected with
+    /// `ETAG_MISMATCH` (§32.2).
+    pub etag: String,
 }
 
 /// Live view of a job (`JobView` in §32.2).
@@ -289,6 +294,11 @@ pub struct JobView {
     pub result_ref: Option<String>,
     /// Diagnostics collected while running.
     pub diagnostics: Vec<String>,
+    /// Optimistic concurrency token of the job's state at the time the
+    /// view was produced. It rotates on every stage transition, so a
+    /// `code.cancel_analysis_job` carrying a stale one is rejected with
+    /// `ETAG_MISMATCH` (§32.2).
+    pub etag: String,
 }
 
 /// Request: start (or join) a repository analysis (`CAPI-01`).

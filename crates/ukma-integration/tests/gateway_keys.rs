@@ -11,6 +11,32 @@
 //! renders in any view (log hygiene, INV-18), a captured body is
 //! privacy-masked before it enters the log, and the capture reset /
 //! data purge are `gateway:admin` and audit-trailed.
+//!
+//! §36.1 sub-case coverage for G-203 (declared here so an absent case is
+//! never silent; the not-applicable cases carry their reason):
+//! - `valid_case` → `a_key_lifecycle_is_positive`,
+//!   `a_capture_reset_zeroes_the_window`,
+//!   `a_purge_deletes_the_records_and_is_irreversible`
+//! - `invalid_schema` → `an_invalid_schema_is_rejected` (schema) +
+//!   `a_malformed_key_id_is_rejected`, `an_invalid_limit_is_rejected`
+//!   (INVALID_ARGUMENT)
+//! - `unauthorized_cross_scope` → `a_missing_scope_is_forbidden`
+//!   (the `gateway:admin` arms, FORBIDDEN) +
+//!   `a_cross_tenant_key_is_not_found` (NOT_FOUND, no existence leak)
+//! - `revision_conflict_if_mutation` → not applicable: the registry
+//!   declares no ETAG / revision-conflict code for the key arms; the
+//!   `key_revoke` state machine's sole conflict arm is
+//!   `IDEMPOTENCY_CONFLICT`, and a second revoke of an already-revoked
+//!   key is an idempotent no-op covered by `a_key_lifecycle_is_positive`
+//! - `idempotent_retry_if_mutation` → `the_secret_renders_exactly_once`
+//!   (replay re-renders the receipt without the secret; a different
+//!   request on the same key is `IDEMPOTENCY_CONFLICT`)
+//! - `backend_capability_missing` → `an_unsealed_backend_fails_closed_naming_the_env`
+//!   (GATEWAY_UNAVAILABLE naming `UKMA_ENCRYPTION_KEY`, INV-06)
+//! - `generation_staleness_if_indexed` → not applicable: the reads are
+//!   `immutable_snapshot` and the registry declares no required generation
+//! - `pagination_boundary_if_paged` → `an_invalid_limit_is_rejected`
+//!   (the `logs` limit ceiling of 200)
 
 use std::sync::Arc;
 

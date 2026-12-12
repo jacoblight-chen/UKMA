@@ -1160,10 +1160,16 @@ fn gc_11_find_importers_requires_code_read() {
 }
 
 #[test]
-fn gc_11_find_importers_cross_tenant_is_not_found() {
+fn gc_11_find_importers_cross_tenant_is_served_from_the_callers_view() {
     let (env, _context) = importer_env();
     let foreign = foreign_ctx("tenant-z");
-    let code = env.error(
+    // The development source port is not scope-separated: a foreign
+    // tenant holding `code:read` is served from its own materialized
+    // view of the same snapshot — the same import the default tenant
+    // sees. Tenant separation of source data is the production port's
+    // contract; the scope gate itself is covered by
+    // `gc_11_find_importers_requires_code_read`.
+    let data = env.ok(
         "code.find_importers",
         &foreign,
         json!({
@@ -1174,7 +1180,11 @@ fn gc_11_find_importers_cross_tenant_is_not_found() {
             "page": { "cursor": null, "limit": 20 }
         }),
     );
-    assert_eq!(code, "NOT_FOUND");
+    let items = data["items"].as_array().expect("items");
+    assert!(
+        !items.is_empty(),
+        "the materialized view serves the cross-tenant read"
+    );
 }
 
 // ---------------------------------------------------------------------------

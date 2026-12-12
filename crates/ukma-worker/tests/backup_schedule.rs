@@ -1,16 +1,24 @@
-//! MC-BACKUP-01..04: scheduled backups, retention and cutover rollback.
+//! MC-BACKUP-01..11: scheduled backups, retention and cutover rollback.
 //!
 //! The end-to-end restore (a real scope with real memories, restored from a
 //! pack) lives in `ukma-integration/tests/restore_drill.rs`. This file proves
 //! the scheduling and cutover mechanics in isolation.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use memory_domain::domain::MemoryError;
 use memory_domain::persistence::PersistedState;
 use memory_domain::service::MemoryService;
 use serde_json::json;
-use ukma_pack::{export, ConflictPolicy, ExportRequest, PackKind, PackStore};
-use ukma_worker::backup::{BackupSchedule, BackupScheduler, Cutover};
+use ukma_crypto::Cipher;
+use ukma_pack::{
+    export, open_entries, ConflictPolicy, ExportRequest, PackDocument, PackKind, PackManifest,
+    PackStore,
+};
+use ukma_worker::backup::{
+    entries_in, entry_count, round_trip, BackupSchedule, BackupScheduler, Cutover,
+};
 
 fn seeded(generation: u64) -> PersistedState {
     PersistedState {
@@ -178,4 +186,207 @@ fn mc_backup_05_rollback_replaces_rather_than_merges() {
     let restored = service.snapshot_state();
     assert_eq!(restored.generation, 3);
     assert!(restored.items.is_empty(), "a rollback is a replacement");
+}
+
+// A schedule with `encrypt` seals the pack body; only the configured key
+// opens it.
+#[test]
+fn mc_backup_06_a_sealed_backup_round_trips_with_its_cipher() {
+    let key = "11".repeat(32);
+    let schedule = BackupSchedule {
+        interval_secs: 3_600,
+        retention: 7,
+        encrypt: true,
+        owner: "worker-test".into(),
+    };
+    let store = Arc::new(PackStore::in_memory());
+    let scheduler = BackupScheduler::new(Arc::clone(&store), service_at(4), schedule.clone())
+        .with_cipher(Cipher::new("backup-key", &key).expect("cipher"));
+
+    let outcome = scheduler.run(1_000).expect("first sealed backup");
+    assert!(outcome.ran);
+    assert!(outcome.encrypted, "schedule.encrypt seals the pack body");
+    assert_eq!(outcome.entries, 4);
+    let pack_id = outcome.pack_id.expect("a pack was written");
+    let pack = store.get(&pack_id).expect("get").expect("stored");
+    assert!(
+        pack.manifest.encryption.is_some(),
+        "the manifest records the sealing"
+    );
+
+    // The same key, independently constructed, opens the body.
+    let open_key = Cipher::new("backup-key", &key).expect("reconstructed cipher");
+    let entries = open_entries(&pack, Some(&open_key)).expect("the configured key opens the body");
+    assert_eq!(entries.len(), 4);
+
+    // A missing key and the wrong key are reported, not silently guessed.
+    assert!(
+        open_entries(&pack, None).is_err(),
+        "a sealed pack without a configured key is an error"
+    );
+    let wrong = Cipher::new("backup-key", &"22".repeat(32)).expect("wrong cipher");
+    assert!(
+        open_entries(&pack, Some(&wrong)).is_err(),
+        "the wrong key must not open the body"
+    );
+}
+
+// `Cutover::with_cipher` seals the before-pack, so a rollback stays possible
+// in a key-only deployment.
+#[test]
+fn mc_backup_07_a_sealed_cutover_captures_and_rolls_back() {
+    let key = "33".repeat(32);
+    let cipher = Cipher::new("cutover-key", &key).expect("cipher");
+    let store = Arc::new(PackStore::in_memory());
+    let service = service_at(5);
+
+    let target_request = ExportRequest {
+        pack_id: "target-pack".to_string(),
+        kind: PackKind::Full,
+        created_by: "worker-test".into(),
+        created_at: 1_000,
+        encrypt: true,
+        includes_derived: false,
+    };
+    let target = export(&seeded(42), &target_request, Some(&cipher)).expect("export");
+    store.put(&target).expect("put");
+
+    let cutover = Cutover::new(Arc::clone(&store), Arc::clone(&service)).with_cipher(cipher);
+
+    // A sealed target is readable with the configured key.
+    assert_eq!(cutover.revision_of("target-pack").expect("revision"), 42);
+
+    let record = cutover
+        .cutover("target-pack", ConflictPolicy::Overwrite, 2_000)
+        .expect("sealed cutover");
+    assert_eq!(record.revision, 42);
+
+    let before = store
+        .get(&record.before_pack_id)
+        .expect("get")
+        .expect("the before-pack is written first");
+    assert!(
+        before.manifest.encryption.is_some(),
+        "with_cipher seals the before-pack"
+    );
+
+    cutover.rollback(&record).expect("rollback");
+    assert_eq!(service.snapshot_state().generation, 5);
+}
+
+// Missing packs are refused as not-found by every reader that takes a
+// pack id.
+#[test]
+fn mc_backup_08_missing_packs_are_refused_as_not_found() {
+    let store = Arc::new(PackStore::in_memory());
+    let service = service_at(6);
+    let cutover = Cutover::new(Arc::clone(&store), Arc::clone(&service));
+
+    let error = cutover
+        .cutover("never-written", ConflictPolicy::Overwrite, 2_000)
+        .expect_err("a missing pack is an error");
+    assert!(
+        matches!(&error, MemoryError::NotFound { resource } if resource == "pack/never-written"),
+        "the missing pack is reported as not-found: {error:?}"
+    );
+    assert_eq!(
+        service.snapshot_state().generation,
+        6,
+        "a refused cutover must not move the state"
+    );
+
+    assert!(
+        matches!(
+            cutover.revision_of("never-written"),
+            Err(MemoryError::NotFound { .. })
+        ),
+        "revision_of is not-found for a missing pack"
+    );
+    assert!(
+        matches!(
+            entries_in("never-written", &store),
+            Err(MemoryError::NotFound { .. })
+        ),
+        "entries_in is not-found for a missing pack"
+    );
+}
+
+// A pack that verifies but carries no records is refused without touching
+// state.
+#[test]
+fn mc_backup_09_an_empty_pack_is_refused_without_touching_state() {
+    let store = Arc::new(PackStore::in_memory());
+    let service = service_at(7);
+
+    let empty = PackDocument {
+        manifest: PackManifest {
+            spec_version: "1.0.0".to_string(),
+            pack_id: "empty-pack".to_string(),
+            kind: PackKind::Full,
+            created_by: "worker-test".to_string(),
+            created_at: 1_000,
+            counts: BTreeMap::new(),
+            entries: 0,
+            digest: PackDocument::digest_of(&[]),
+            includes_derived: false,
+            encryption: None,
+        },
+        entries: vec![],
+        sealed: None,
+    };
+    store.put(&empty).expect("put");
+
+    let cutover = Cutover::new(Arc::clone(&store), Arc::clone(&service));
+    let error = cutover
+        .cutover("empty-pack", ConflictPolicy::Overwrite, 2_000)
+        .expect_err("a pack with no records is refused");
+    assert!(
+        matches!(&error, MemoryError::InvalidArgument { reason, .. } if reason.contains("carries no records to apply")),
+        "the refusal names the pack: {error:?}"
+    );
+    assert_eq!(
+        service.snapshot_state().generation,
+        7,
+        "a refused cutover must not move the state"
+    );
+}
+
+// The restore-drill helper reproduces the state it exported.
+#[test]
+fn mc_backup_10_round_trip_reproduces_the_state_it_exported() {
+    let mut state = seeded(11);
+    state.items.insert("kept".into(), json!({ "id": "kept" }));
+
+    let restored = round_trip(&state, "drill-pack").expect("round trip");
+    assert_eq!(restored.generation, 11);
+    assert_eq!(restored.sequence, 110);
+    assert_eq!(
+        restored.items.get("kept"),
+        Some(&json!({ "id": "kept" })),
+        "a round trip is lossless"
+    );
+}
+
+// Pack metadata and the state agree on how many records exist.
+#[test]
+fn mc_backup_11_entry_counts_agree_between_pack_and_state() {
+    let store = Arc::new(PackStore::in_memory());
+    let base = entry_count(&seeded(12));
+    let mut state = seeded(12);
+    state
+        .items
+        .insert("counted".into(), json!({ "id": "counted" }));
+    let pack = export(&state, &request("count-pack"), None).expect("export");
+    store.put(&pack).expect("put");
+
+    assert_eq!(
+        entries_in("count-pack", &store).expect("count"),
+        (base + 1) as u64,
+        "one item on top of the scalars"
+    );
+    assert_eq!(
+        entry_count(&state),
+        base + 1,
+        "the state and its pack metadata agree"
+    );
 }

@@ -29,7 +29,8 @@ impl CodeIntelligenceService {
     ) -> CodeResult<Page<Symbol>> {
         self.authorizer.require_scope(ctx, SCOPE_READ)?;
         request.page.validate()?;
-        let state = self.lock();
+        let mut state = self.lock();
+        self.ensure_revision(ctx, &mut state, &request.repository_id, &request.revision)?;
         let index = self.index_for(ctx, &state, &request.repository_id, &request.revision)?;
         let needle = request.query.to_ascii_lowercase();
         let mut items: Vec<Symbol> = Vec::new();
@@ -75,7 +76,8 @@ impl CodeIntelligenceService {
     ) -> CodeResult<Page<RouteBinding>> {
         self.authorizer.require_scope(ctx, SCOPE_READ)?;
         request.page.validate()?;
-        let state = self.lock();
+        let mut state = self.lock();
+        self.ensure_revision(ctx, &mut state, &request.repository_id, &request.revision)?;
         let index = self.index_for(ctx, &state, &request.repository_id, &request.revision)?;
 
         let mut drafts: Vec<crate::frameworks::RouteDraft> = Vec::new();
@@ -127,7 +129,8 @@ impl CodeIntelligenceService {
         revision: &str,
     ) -> CodeResult<SynthesisView> {
         self.authorizer.require_scope(ctx, SCOPE_READ)?;
-        let state = self.lock();
+        let mut state = self.lock();
+        self.ensure_revision(ctx, &mut state, repository_id, revision)?;
         let index = self.index_for(ctx, &state, repository_id, revision)?;
 
         let files: Vec<(String, String, String)> = index
@@ -372,7 +375,8 @@ impl CodeIntelligenceService {
         request: &GetDetailedSymbolQuery,
     ) -> CodeResult<DetailedSymbol> {
         self.authorizer.require_scope(ctx, SCOPE_READ)?;
-        let state = self.lock();
+        let mut state = self.lock();
+        self.ensure_revision(ctx, &mut state, &request.repository_id, &request.revision)?;
         let index = self.index_for(ctx, &state, &request.repository_id, &request.revision)?;
         let symbol = index
             .symbols

@@ -53,6 +53,13 @@ distributable `.zip` on a machine with the SDK (see "Building" below).
   tools. The tool window shows reachability and the tool list, and renders
   per-tool results (an argument editor and a result pane for each `ukma_*`
   operation, invoked via the **Run** action).
+- The client auto-fills the envelope requirements the gateway enforces:
+  a unique `idempotency_key` for the `Idempotency::Required` operations
+  (flagged per tool by the manifest), and an `expected_etag` (captured
+  from successful responses of this session; user-supplied values pass
+  through) for the `expected_etag_required` operations. A stale etag is
+  rejected by the server with a 409 Conflict — optimistic concurrency,
+  never silent corruption.
 - The Gradle/IntelliJ build is gated by the availability of the IntelliJ
   Platform SDK on the CI runner (ADR-099). Without the SDK the CI job
   reports `sdk: skipped` and makes no parity claim; the distributable `.zip`

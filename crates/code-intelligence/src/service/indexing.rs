@@ -28,7 +28,13 @@ impl CodeIntelligenceService {
             validate_file_path(&file.path)?;
         }
         let base = {
-            let state = self.lock();
+            let mut state = self.lock();
+            self.ensure_revision(
+                ctx,
+                &mut state,
+                &request.repository_id,
+                &request.base_revision,
+            )?;
             self.index_for(ctx, &state, &request.repository_id, &request.base_revision)?
                 .clone()
         };
@@ -156,7 +162,13 @@ impl CodeIntelligenceService {
             });
         }
         let base = {
-            let state = self.lock();
+            let mut state = self.lock();
+            self.ensure_revision(
+                ctx,
+                &mut state,
+                &request.repository_id,
+                &request.base_revision,
+            )?;
             self.index_for(ctx, &state, &request.repository_id, &request.base_revision)?
                 .clone()
         };

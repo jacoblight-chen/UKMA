@@ -1,5 +1,7 @@
 //! Phase 12 S12-S11 / G-211: skill completion (ADR-110) —
 //! `memory.skill_find`, `memory.skill_validate`, `memory.skill_audit`.
+//! Test IDs: MAPI-46 (`skill_find`), MAPI-47 (`skill_validate`),
+//! MAPI-48 (`skill_audit`).
 //!
 //! Drives the public gateway: a skill is registered and its `SKILL.md` is
 //! validated (a failing document is a 200 + `violations[]`, never an error

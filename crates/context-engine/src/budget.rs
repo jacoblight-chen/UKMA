@@ -82,7 +82,7 @@ pub struct Reserves {
 
 impl Reserves {
     /// Build reserves, rejecting nothing at construction time (validation is in
-    /// [`c_usable`] so the error is reported by code, not by panic).
+    /// [`Reserves::c_usable`] so the error is reported by code, not by panic).
     pub fn new(w_model: u32, r_system: u32, r_output: u32, r_runtime: u32) -> Self {
         Self {
             w_model,

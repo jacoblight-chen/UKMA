@@ -7,6 +7,30 @@
 //! (INV-18) and never renders, a write that would store a plaintext key
 //! fails closed naming `UKMA_ENCRYPTION_KEY` (INV-06), and a probe classifies
 //! the outcome without leaking the credential.
+//!
+//! §36.1 sub-case coverage for G-201 (declared here so an absent case is
+//! never silent; the not-applicable cases carry their reason):
+//! - `valid_case` → `the_upstream_lifecycle_is_positive`,
+//!   `an_unreachable_upstream_is_classified_not_error`,
+//!   `probing_a_model_not_served_is_an_invalid_argument`,
+//!   `an_import_vlm_fails_closed_and_imports_the_model_port`
+//! - `invalid_schema` → `an_invalid_schema_is_rejected`
+//! - `unauthorized_cross_scope` → `a_missing_scope_is_forbidden`
+//!   (FORBIDDEN) + `a_cross_tenant_get_is_not_found` (NOT_FOUND, no
+//!   existence leak)
+//! - `revision_conflict_if_mutation` → not applicable: the registry
+//!   declares `concurrency: not_applicable` on these mutations and the
+//!   gateway domain emits no ETAG / `LINK_STATE_CONFLICT` path for them
+//!   (that code is traceability-specific); the sole declared conflict arm
+//!   is `IDEMPOTENCY_CONFLICT`, covered under `idempotent_retry_if_mutation`
+//! - `idempotent_retry_if_mutation` → `an_idempotency_key_replay_and_conflict`
+//! - `backend_capability_missing` → `a_key_fails_closed_without_an_encryption_backend`
+//!   (GATEWAY_UNAVAILABLE naming `UKMA_ENCRYPTION_KEY`, INV-06)
+//! - `generation_staleness_if_indexed` → not applicable: the reads are
+//!   `immutable_snapshot` and the registry declares no required generation
+//!   for these operations
+//! - `pagination_boundary_if_paged` → not applicable: the `UpstreamList`
+//!   request schema declares no page / cursor field
 
 use std::sync::Arc;
 
@@ -504,4 +528,56 @@ fn probing_a_model_not_served_is_an_invalid_argument() {
         json!({ "identifier": "up-1", "model": "not-served" }),
     );
     assert_eq!(code(&error), "INVALID_ARGUMENT");
+}
+
+#[test]
+fn an_import_vlm_fails_closed_and_imports_the_model_port() {
+    // Fail closed (INV-06): with `UKMA_LLM_BASE_URL` absent the import
+    // must refuse, naming the missing variable.
+    std::env::remove_var("UKMA_LLM_BASE_URL");
+    let gateway = system_sealed(GW_SCOPES);
+    let op_ctx = ctx(TENANT, GW_SCOPES);
+    let read_only = system_sealed(&["gateway:read"]);
+    let read_ctx = ctx(TENANT, &["gateway:read"]);
+    let refused = error(
+        &gateway,
+        "gateway.upstream_import_vlm",
+        &op_ctx,
+        json!({ "identifier": "vlm-1" }),
+    );
+    assert_eq!(code(&refused), "GATEWAY_UNAVAILABLE");
+    let message = refused["safe_message"].as_str().unwrap_or_default();
+    assert!(
+        message.contains("UKMA_LLM_BASE_URL"),
+        "the absence must be named (INV-06): {message}"
+    );
+
+    // Authorization: the import is a `gateway:write` arm.
+    let forbidden = error(
+        &read_only,
+        "gateway.upstream_import_vlm",
+        &read_ctx,
+        json!({ "identifier": "vlm-1" }),
+    );
+    assert_eq!(code(&forbidden), "FORBIDDEN");
+
+    // Positive: the model-port environment configuration is exported
+    // under the identifier, tagged `llm`.
+    std::env::set_var("UKMA_LLM_BASE_URL", "https://vlm.example/v1");
+    let imported = ok(
+        &gateway,
+        "gateway.upstream_import_vlm",
+        &op_ctx,
+        json!({ "identifier": "vlm-1" }),
+    );
+    assert_eq!(imported["created"], true);
+    let got = ok(
+        &gateway,
+        "gateway.upstream_get",
+        &op_ctx,
+        json!({ "identifier": "vlm-1" }),
+    );
+    assert_eq!(got["base_url"], "https://vlm.example/v1");
+    assert_eq!(got["capability_tags"][0], "llm");
+    std::env::remove_var("UKMA_LLM_BASE_URL");
 }

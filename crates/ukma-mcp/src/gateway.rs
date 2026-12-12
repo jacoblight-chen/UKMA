@@ -972,7 +972,18 @@ where
     O: serde::Serialize,
 {
     let request: I = decode(input)?;
-    let request_context = ctx.to_request_context();
+    let mut request_context = ctx.to_request_context();
+    if request_context.expected_etag.is_none() {
+        // The concurrency gate accepts an etag inline in the input as
+        // well as in the envelope context; the service must validate the
+        // value the caller actually sent, so the inline one is promoted
+        // into the context here (every transport resolves it identically).
+        request_context.expected_etag = input
+            .get("expected_etag")
+            .and_then(Value::as_str)
+            .filter(|text| !text.trim().is_empty())
+            .map(str::to_string);
+    }
     let response = call(&request_context, request)?;
     Ok(GatewayOutcome::data(encode(&response)?))
 }
@@ -1197,5 +1208,42 @@ mod tests {
         let outcome = typed(&ctx, &serde_json::json!(3), |_rc, input: u32| Ok(input * 2)).unwrap();
         assert_eq!(outcome.data, serde_json::json!(6));
         assert!(typed(&ctx, &serde_json::json!("x"), |_rc, input: u32| Ok(input)).is_err());
+    }
+
+    #[test]
+    fn typed_promotes_an_inline_expected_etag_into_the_context() {
+        let ctx = OpContext::from_request(
+            &request_context("code.get_symbol", vec!["code:read".into()]).context,
+            vec!["code:read".into()],
+        );
+        // An inline etag (none in the envelope context) must reach the
+        // service: the value the caller sent is the value that is
+        // validated.
+        let outcome = typed(
+            &ctx,
+            &serde_json::json!({"expected_etag": "\"job-1-v3\""}),
+            |rc, _input: serde_json::Value| Ok(serde_json::json!(rc.expected_etag)),
+        )
+        .unwrap();
+        assert_eq!(outcome.data, serde_json::json!(Some("\"job-1-v3\"")));
+        // An envelope-context etag wins over the inline one.
+        let mut envelope = request_context("code.get_symbol", vec!["code:read".into()]);
+        envelope.context.expected_etag = Some("\"from-context\"".into());
+        let ctx2 = OpContext::from_request(&envelope.context, vec!["code:read".into()]);
+        let outcome = typed(
+            &ctx2,
+            &serde_json::json!({"expected_etag": "\"inline\""}),
+            |rc, _input: serde_json::Value| Ok(serde_json::json!(rc.expected_etag)),
+        )
+        .unwrap();
+        assert_eq!(outcome.data, serde_json::json!(Some("\"from-context\"")));
+        // A blank inline etag neither satisfies nor reaches the check.
+        let outcome = typed(
+            &ctx,
+            &serde_json::json!({"expected_etag": "   "}),
+            |rc, _input: serde_json::Value| Ok(serde_json::json!(rc.expected_etag)),
+        )
+        .unwrap();
+        assert_eq!(outcome.data, serde_json::json!(Option::<String>::None));
     }
 }

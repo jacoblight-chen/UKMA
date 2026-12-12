@@ -354,7 +354,7 @@ impl EmbeddingPort for HashEmbedder {
 
 /// Named selectable embedding models (CodeGraph `--embedding-model` parity).
 ///
-/// The default model is [`Qwen3Embedding06bInt8`]
+/// The default model is [`EmbeddingModel::Qwen3Embedding06bInt8`]
 /// (`qwen3-embedding-0.6b-int8`, 1024 dimensions, INT8-quantized ONNX);
 /// see [`EmbeddingModel::default`] / [`EmbeddingModel::DEFAULT`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

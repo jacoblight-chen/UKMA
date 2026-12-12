@@ -153,7 +153,8 @@ impl CodeIntelligenceService {
     ) -> CodeResult<Page<CircularDependency>> {
         self.authorizer.require_scope(ctx, SCOPE_READ)?;
         request.page.validate()?;
-        let state = self.lock();
+        let mut state = self.lock();
+        self.ensure_revision(ctx, &mut state, &request.repository_id, &request.revision)?;
         let index = self.index_for(ctx, &state, &request.repository_id, &request.revision)?;
 
         let kinds: Vec<CodeEdgeKind> = if request.edge_kinds.is_empty() {
@@ -231,7 +232,8 @@ impl CodeIntelligenceService {
                 reason: "must be in 1..=100".into(),
             });
         }
-        let state = self.lock();
+        let mut state = self.lock();
+        self.ensure_revision(ctx, &mut state, &request.repository_id, &request.revision)?;
         let index = self.index_for(ctx, &state, &request.repository_id, &request.revision)?;
 
         let mut items: Vec<HotPath> = Vec::new();
@@ -303,7 +305,8 @@ impl CodeIntelligenceService {
     ) -> CodeResult<Page<DeadImport>> {
         self.authorizer.require_scope(ctx, SCOPE_READ)?;
         request.page.validate()?;
-        let state = self.lock();
+        let mut state = self.lock();
+        self.ensure_revision(ctx, &mut state, &request.repository_id, &request.revision)?;
         let index = self.index_for(ctx, &state, &request.repository_id, &request.revision)?;
 
         let mut items: Vec<DeadImport> = Vec::new();
@@ -372,7 +375,8 @@ impl CodeIntelligenceService {
     ) -> CodeResult<Page<ModuleSummary>> {
         self.authorizer.require_scope(ctx, SCOPE_READ)?;
         request.page.validate()?;
-        let state = self.lock();
+        let mut state = self.lock();
+        self.ensure_revision(ctx, &mut state, &request.repository_id, &request.revision)?;
         let index = self.index_for(ctx, &state, &request.repository_id, &request.revision)?;
 
         let mut grouped: std::collections::BTreeMap<String, Vec<&Symbol>> = BTreeMap::new();
@@ -439,7 +443,8 @@ impl CodeIntelligenceService {
     ) -> CodeResult<Page<EntryPoint>> {
         self.authorizer.require_scope(ctx, SCOPE_READ)?;
         request.page.validate()?;
-        let state = self.lock();
+        let mut state = self.lock();
+        self.ensure_revision(ctx, &mut state, &request.repository_id, &request.revision)?;
         let index = self.index_for(ctx, &state, &request.repository_id, &request.revision)?;
 
         let mut items: Vec<EntryPoint> = Vec::new();
@@ -488,7 +493,8 @@ impl CodeIntelligenceService {
     ) -> CodeResult<Page<RelatedTest>> {
         self.authorizer.require_scope(ctx, SCOPE_READ)?;
         request.page.validate()?;
-        let state = self.lock();
+        let mut state = self.lock();
+        self.ensure_revision(ctx, &mut state, &request.repository_id, &request.revision)?;
         let index = self.index_for(ctx, &state, &request.repository_id, &request.revision)?;
 
         let target = index
@@ -557,7 +563,8 @@ impl CodeIntelligenceService {
     ) -> CodeResult<Page<ImplementorMatch>> {
         self.authorizer.require_scope(ctx, SCOPE_READ)?;
         request.page.validate()?;
-        let state = self.lock();
+        let mut state = self.lock();
+        self.ensure_revision(ctx, &mut state, &request.repository_id, &request.revision)?;
         let index = self.index_for(ctx, &state, &request.repository_id, &request.revision)?;
         let target = index
             .symbols
@@ -627,7 +634,8 @@ impl CodeIntelligenceService {
                 reason: "must be non-empty".into(),
             });
         }
-        let state = self.lock();
+        let mut state = self.lock();
+        self.ensure_revision(ctx, &mut state, &request.repository_id, &request.revision)?;
         let index = self.index_for(ctx, &state, &request.repository_id, &request.revision)?;
         let needle = request.module_name.trim();
         let mut seen: BTreeSet<(String, String, u32)> = BTreeSet::new();

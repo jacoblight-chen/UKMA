@@ -185,3 +185,137 @@ impl HookOutcome {
         false
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_four_wire_tokens_round_trip() {
+        for kind in [
+            HookEventKind::SessionStart,
+            HookEventKind::TurnEnd,
+            HookEventKind::SessionEnd,
+            HookEventKind::Error,
+        ] {
+            let token = kind.as_str();
+            assert_eq!(HookEventKind::parse(token), Some(kind));
+        }
+    }
+
+    #[test]
+    fn a_wire_token_outside_the_four_is_refused() {
+        assert_eq!(HookEventKind::parse("teleport"), None);
+        assert_eq!(
+            HookEventKind::parse("SESSION_START"),
+            None,
+            "tokens are case-sensitive"
+        );
+        assert_eq!(HookEventKind::parse(""), None);
+    }
+
+    #[test]
+    fn an_unknown_event_variant_is_refused_by_serde() {
+        let json = r#"{"event":"teleport","session_id":"s"}"#;
+        let err = serde_json::from_str::<HookEvent>(json).expect_err("unknown variant");
+        assert!(err.to_string().contains("unknown variant"), "{err}");
+    }
+
+    #[test]
+    fn an_unknown_field_in_an_event_is_refused() {
+        let json = r#"{"event":"turn_end","session_id":"s","warp":true}"#;
+        let err = serde_json::from_str::<HookEvent>(json).expect_err("deny_unknown_fields");
+        assert!(err.to_string().contains("unknown field"), "{err}");
+    }
+
+    #[test]
+    fn an_unknown_field_in_an_outcome_is_refused() {
+        let json = r#"{"ok":true,"event":"turn_end","extra":1}"#;
+        let err = serde_json::from_str::<HookOutcome>(json).expect_err("deny_unknown_fields");
+        assert!(err.to_string().contains("unknown field"), "{err}");
+    }
+
+    #[test]
+    fn an_event_with_every_field_round_trips() {
+        let event = HookEvent {
+            event: HookEventKind::Error,
+            session_id: "s-1".into(),
+            agent_id: Some("claude-code".into()),
+            user_message: Some("user text".into()),
+            assistant_message: Some("assistant text".into()),
+            error: Some("the model returned 500".into()),
+        };
+        let json = serde_json::to_string(&event).expect("serialize");
+        let back: HookEvent = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back, event);
+    }
+
+    #[test]
+    fn an_agent_id_survives_the_wire_round_trip() {
+        let mut event = HookEvent::turn_end("s", "hi", "hello");
+        event.agent_id = Some("agent-x".into());
+        let json = serde_json::to_string(&event).expect("serialize");
+        let back: HookEvent = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back.agent_id.as_deref(), Some("agent-x"));
+    }
+
+    #[test]
+    fn an_absent_agent_id_defaults_to_none() {
+        let event: HookEvent =
+            serde_json::from_str(r#"{"event":"turn_end","session_id":"s"}"#).expect("decode");
+        assert_eq!(event.agent_id, None);
+        assert_eq!(event.user_message, None);
+        assert_eq!(event.assistant_message, None);
+        assert_eq!(event.error, None);
+    }
+
+    #[test]
+    fn a_degraded_outcome_round_trips_keeping_code_and_reason() {
+        let outcome = HookOutcome::degraded(
+            HookEventKind::TurnEnd,
+            crate::codes::TIMEOUT,
+            "hook exceeded budget",
+        );
+        let json = serde_json::to_string(&outcome).expect("serialize");
+        let back: HookOutcome = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back, outcome);
+        assert_eq!(back.code.as_deref(), Some(crate::codes::TIMEOUT));
+        assert_eq!(back.reason.as_deref(), Some("hook exceeded budget"));
+    }
+
+    #[test]
+    fn an_injected_outcome_round_trips_keeping_the_block() {
+        let mut outcome = HookOutcome::ok(HookEventKind::SessionStart);
+        outcome.inject = Some("- [semantic] the deploy key rotates\n".into());
+        outcome.injected = 1;
+        let json = serde_json::to_string(&outcome).expect("serialize");
+        assert!(json.contains("\"inject\""), "{json}");
+        let back: HookOutcome = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back, outcome);
+    }
+
+    #[test]
+    fn an_ok_outcome_serialises_without_the_failure_fields() {
+        let outcome = HookOutcome::ok(HookEventKind::SessionStart);
+        let json = serde_json::to_string(&outcome).expect("serialize");
+        assert!(!json.contains("\"reason\""), "{json}");
+        assert!(!json.contains("\"code\""), "{json}");
+        assert!(!json.contains("\"inject\""), "{json}");
+        assert!(!json.contains("\"extraction_id\""), "{json}");
+        assert!(!json.contains("\"job_id\""), "{json}");
+        let back: HookOutcome = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back, outcome);
+    }
+
+    #[test]
+    fn a_blockless_outcome_never_blocks() {
+        let ok = HookOutcome::ok(HookEventKind::Error);
+        let degraded = HookOutcome::degraded(
+            HookEventKind::Error,
+            crate::codes::TRANSPORT,
+            "gateway down",
+        );
+        assert!(!ok.blocks_agent());
+        assert!(!degraded.blocks_agent());
+    }
+}

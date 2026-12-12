@@ -2,6 +2,14 @@
 
 use super::*;
 
+/// Optimistic concurrency token of a job's state. The monotonic
+/// `updated_seq` rotates it on every stage transition, so a
+/// `cancel_analysis_job` carrying an etag from a stale read is rejected
+/// with `ETAG_MISMATCH` (the caller must re-read the job).
+pub(crate) fn job_etag(job: &indexing_engine::Job) -> String {
+    format!("\"job-{}-v{}\"", job.job_id, job.outcome.updated_seq)
+}
+
 impl CodeIntelligenceService {
     /// `code.analyze_repository` ? accept the analysis and run it to completion.
     ///
@@ -23,6 +31,7 @@ impl CodeIntelligenceService {
             job_id: job.job_id.clone(),
             kind: job.kind.clone(),
             stage: job.stage.as_str().to_string(),
+            etag: job_etag(job),
         })
     }
 
@@ -89,6 +98,7 @@ impl CodeIntelligenceService {
                     job_id: job.job_id.clone(),
                     kind: job.kind.clone(),
                     stage: job.stage.as_str().to_string(),
+                    etag: job_etag(job),
                 });
             }
         }
@@ -106,6 +116,7 @@ impl CodeIntelligenceService {
             job_id: job.job_id.clone(),
             kind: job.kind.clone(),
             stage: job.stage.as_str().to_string(),
+            etag: job_etag(job),
         })
     }
 
@@ -365,6 +376,72 @@ impl CodeIntelligenceService {
         Ok((index, diagnostics))
     }
 
+    /// Materialize a revision index on demand from a registered source
+    /// snapshot: the read-side counterpart of [`Self::run_analysis`], the
+    /// same discover / parse / build / commit sequence without the job
+    /// lifecycle. The index is registered under the *requested*
+    /// repository id (the source port keys snapshots by commit sha only),
+    /// so every repository id the caller binds the revision to works on a
+    /// fresh gateway. `None` — the caller reports the revision as not
+    /// found — when the source port has no snapshot for the resolved
+    /// revision, or when no source file carries a ported grammar; a
+    /// parser failure is a hard failure of the read, like an analysis
+    /// failure (never a silently empty index).
+    pub(crate) fn materialize_revision(
+        &self,
+        ctx: &RequestContext,
+        state: &mut ServiceState,
+        repository_id: &str,
+        resolved: &str,
+    ) -> CodeResult<Option<RevisionIndex>> {
+        let repo_revision = RepoRevision {
+            repository_id: repository_id.to_string(),
+            vcs: "git".to_string(),
+            commit_sha: resolved.to_string(),
+            tree_sha: None,
+            dirty_policy: DirtyPolicy::Snapshot,
+        };
+        let snapshot = match self.sources.snapshot(&repo_revision) {
+            Ok(snapshot) => snapshot,
+            // A port without the snapshot: the revision stays unregistered.
+            Err(_) => return Ok(None),
+        };
+        let discovered = discover(&snapshot, &[], &[]);
+        let parseable: Vec<&SourceFile> = discovered
+            .iter()
+            .filter(|file| {
+                file.language()
+                    .map(|language| self.parser.support(&language) == SupportLevel::Ported)
+                    .unwrap_or(false)
+            })
+            .copied()
+            .collect();
+        if parseable.is_empty() {
+            return Ok(None);
+        }
+        let request = AnalyzeRepository {
+            revision: repo_revision,
+            parser_profile: "default".to_string(),
+            include_globs: Vec::new(),
+            exclude_globs: Vec::new(),
+            asynchronous: true,
+        };
+        let (mut index, diagnostics) =
+            self.build_revision(ctx, &request, &snapshot, &discovered, &parseable)?;
+        let key = RevisionKey::new(&ctx.scope, repository_id, resolved);
+        let generation = key.generation(state.next_sequence());
+        index.generation = generation.clone();
+        index.manifest.graph_generation = generation.clone();
+        index.manifest.diagnostics = diagnostics;
+        state.revisions.insert(key.label(), index.clone());
+        state.latest.insert(
+            repository_latest_key(&ctx.scope, &index.repository_id),
+            index.commit_sha.clone(),
+        );
+        state.generation.publish(&generation);
+        Ok(Some(index))
+    }
+
     // -- S03 (ADR-092): the persistent shared code graph ----------------------
 
     /// Serve a matching persisted revision without re-parsing.
@@ -608,6 +685,7 @@ impl CodeIntelligenceService {
             canonical_committed: job.outcome.commit == indexing_engine::CommitPhase::Committed,
             result_ref,
             diagnostics: job.outcome.diagnostics.clone(),
+            etag: job_etag(job),
         })
     }
 
@@ -637,6 +715,15 @@ impl CodeIntelligenceService {
     }
 
     /// `code.cancel_analysis_job`.
+    ///
+    /// When the caller supplies an `expected_etag` (the registry gates the
+    /// operation with `Concurrency::ExpectedEtag`, so every transport
+    /// carries one; it reaches the service through the envelope context
+    /// or inline in the input), it is compared against the job's current
+    /// state token and a stale one is rejected with `ETAG_MISMATCH` —
+    /// the job may have advanced since the caller's read. Without an
+    /// etag (direct service calls, e.g. unit tests) the check is skipped:
+    /// presence is the gate's job, comparison is the service's.
     pub fn cancel_analysis_job(
         &self,
         ctx: &RequestContext,
@@ -652,6 +739,15 @@ impl CodeIntelligenceService {
                 job_id: request.job_id.clone(),
             })?;
         require_same_scope(ctx, &scope)?;
+        let current = job_etag(state.jobs.get(&request.job_id).map_err(map_job_error)?);
+        if let Some(expected) = &ctx.expected_etag {
+            if expected.as_str() != current {
+                return Err(CodeError::EtagMismatch {
+                    expected: expected.clone(),
+                    actual: current,
+                });
+            }
+        }
         let job = state
             .jobs
             .cancel(&request.job_id, &request.reason)
@@ -663,6 +759,7 @@ impl CodeIntelligenceService {
             canonical_committed: false,
             result_ref: None,
             diagnostics: job.outcome.diagnostics.clone(),
+            etag: job_etag(&job),
         })
     }
 

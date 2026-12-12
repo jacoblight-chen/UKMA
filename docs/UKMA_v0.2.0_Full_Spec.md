@@ -104,7 +104,17 @@ flowchart TB
   PORTS --> DB1[("Embedded Backends")]
   PORTS --> DB2[("SQL Backends")]
   PORTS --> DB3[("Graph / Vector Backends")]
+  subgraph MAINT["維護平面（獨立程序／CLI，非請求路徑、不在 gateway 授權鏈）"]
+    WK["ukma-worker（驅動持久 job queue、checkpoint 續跑）"]
+    HK["ukma-hooks（4 生命週期點、JSON 協議）"]
+    PK["ukma-pack（portable 容器、resumable import）"]
+  end
+  WK -.->|lease / checkpoint| MEM
+  HK -.->|direct MemoryService（非 gateway）| MEM
+  PK -.->|system.pack_import / export| GW
 ```
+
+> **織入／組合平面（非獨立節點）**：跨域 AuthZ 由 `ukma-security` 實作（即 Orchestrator 的「AuthZ」與 gateway 的「registry 派生 scope」）；敏感值 placeholder 由 `ukma-privacy` 於 Memory Domain 內執行；at-rest AEAD 由 `ukma-crypto` 包在 domain↔storage 邊界；`ukma-composition` 是組合根，依 profile 組裝具體 storage adapter 與持久化 `MemoryService`（組裝期、非運行期節點）。
 
 - 內層 `ukma-types`、`ukma-contracts` MUST NOT 依賴 Domain Crates 或任何具體 database crate（`ukma-contracts` 僅含 generated registry 與 wire types）。
 - `code-intelligence`、`document-intelligence`、`memory-domain`、`traceability-engine` 只能透過 `intelligence-core` 組成的 Shared Core Ports 進行跨域資料存取。
@@ -159,6 +169,7 @@ UKMA/
     ukma-bot/              # chat harness + agent-evolution loop
   contracts/               # api/events/fixtures/matrices/mcp/runtime/schema/testing
   sdk/{python,typescript,go}/
+  tools/{wire-schema,release-evidence,memory-eval}/  # workspace 工具：線路 schema 生成、release 證據簽章、memory 評估
   vscode-extension/  jetbrains/  web-studio/  dsh-ukma/  github-action/  # 整合 host（重用既有 surface、無獨立 transport；jetbrains build 為 SDK-gated，ADR-099）
 ```
 
@@ -166,27 +177,38 @@ UKMA/
 
 ### 各 crate 實作深度（誠實狀態）
 
-| Crate                 | src 行數（約） | 狀態                     | 備註                                                                                            |
-| --------------------- | -------------: | ------------------------ | ----------------------------------------------------------------------------------------------- |
-| memory-domain         |        ~30,800 | **完整**                 | WM/EM/SM/PM、FSRS/TTL、folding、consolidation 9 階段 DAG、agent scope                           |
-| code-intelligence     |        ~20,200 | **類型＋port＋registry** | 38 語言 registry 已建立；tree-sitter grammar 移植進行中（upstream 590c2ca7）；Pro 29 ops 已實作 |
-| document-intelligence |         ~8,200 | **完整**                 | MD/PDF text-layer/DOCX parser、14 DAPI operations、media provider                               |
-| raceability-engine    |         ~3,200 | **完整**                 | TraceLink 狀態機、三維 validity、coverage/impact/gap/explain                                    |
-| graph-engine          |         ~3,100 | **完整**                 | GraphStore、Traversal Planner、IdGenerator、Authorizer                                          |
+| Crate                 | src 行數（約） | 狀態                     | 備註                                                                                                                          |
+| --------------------- | -------------: | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| memory-domain         |        ~30,800 | **完整**                 | WM/EM/SM/PM、FSRS/TTL、folding、consolidation 9 階段 DAG、agent scope                                                         |
+| code-intelligence     |        ~20,200 | **類型＋port＋registry** | 38 語言 registry 已建立；tree-sitter grammar 移植進行中（upstream 590c2ca7）；Pro 29 ops 已實作                               |
+| document-intelligence |         ~8,200 | **完整**                 | MD/PDF text-layer/DOCX parser、14 DAPI operations、media provider                                                             |
+| traceability-engine   |         ~3,200 | **完整**                 | TraceLink 狀態機、三維 validity、coverage/impact/gap/explain                                                                  |
+| graph-engine          |         ~3,100 | **完整**                 | GraphStore、Traversal Planner、IdGenerator、Authorizer                                                                        |
+| retrieval-engine      |         ~2,300 | **完整**                 | RRF fusion、PPR ranking、HNSW ANN、五策略 planner                                                                             |
+| ukma-types            |              — | **骨架**                 | domain-neutral 值型別定義；行為邏輯尚未完整實作                                                                               |
+| ukma-contracts        |              — | **generated**            | operation registry + wire types；不依賴任何 DB crate                                                                          |
+| intelligence-core     |              — | **完整**                 | LlmProvider、VlmProvider、AgentHook ports                                                                                     |
+| storage-ports         |              — | **完整**                 | 11 個 port trait（含 CapabilityProbe、Migration、SnapshotStore、ParseCache）                                                  |
+| adapters/\*           |              — | **6 個 adapter**         | embedded / filesystem / sqlite / postgres / qdrant / neo4j                                                                    |
+| ukma-mcp              |              — | **完整**                 | registry-driven MCP + REST gateway、OAuth broker、58 handler registration sites                                               |
+| ukma-composition      |              — | **完整**                 | 組合根：依 profile 建構 adapter + persistent MemoryService                                                                    |
+| ukma-contract-check   |              — | **完整**                 | contract-closure validator（registry、schema、fixture、drift）                                                                |
+| ukma-integration      |              — | **完整**                 | cross-domain E2E、property、coverage 測試                                                                                     |
+| ukma-hooks            |         ~1,790 | **完整**                 | 4 生命週期點、JSON 協議、HookRunner（永不阻塞）、冪等 installer（3 種 agent runtime）；M9-S13 / REQ-MC-16 / ADR-067，見 §28.5 |
+| context-engine        |         ~1,156 | **完整**                 | 單一 context budget 算法、三級 folding、RL 驅逐、paging（§22）；25 內嵌測試                                                   |
+| embedding-engine      |         ~5,533 | **完整**                 | embedding/reranker port + model profile registry；**不附帶模型**（預設 embedder 回 named refusal，§7.4／§25.2）               |
+| indexing-engine       |           ~548 | **完整**                 | ingestion job 狀態機、commit／projection 正交、generation 發佈（§7.5）                                                        |
+| storage-router        |         ~1,055 | **完整**                 | 依 capability 路由 workload、缺能力 fail-closed（§28.2、ADR-038）                                                             |
+| ukma-cli              |        ~10,664 | **完整**                 | 公共 API 之上的 command-line client（registry 薄投影；含 hook／worker／setup／daemon 命令）                                   |
+| ukma-bench            |           ~418 | **完整**                 | 可重現 workload harness（latency 百分位、throughput、index size；P10-WP3、FM-010）；獨立 binary（僅 main.rs）                 |
+| ukma-napi             |           ~724 | **完整**                 | N-API FFI 橋接；7 動詞全數以 HTTP 呼叫 `ukma-server` gateway（不再 in-process）                                               |
+| ukma-pack             |         ~1,152 | **完整**                 | portable pack 容器：manifest、per-entry digest、streaming resumable import、conflict policy（ADR-070）                        |
+| ukma-security         |         ~1,893 | **完整**                 | 身分／account／ACL、scope check、delegation token、redaction（ADR-068）                                                       |
+| ukma-privacy          |           ~937 | **完整**                 | 敏感值偵測 → placeholder → 顯式 raw read 還原（ADR-069）                                                                      |
+| ukma-crypto           |           ~386 | **完整**                 | at-rest AEAD、key rotation、fail-closed（ADR-069）                                                                            |
+| ukma-worker           |         ~1,095 | **完整**                 | durable maintenance worker：job queue 上的 bounded thread pool（ADR-066、M9-S05）                                             |
 
-|
-etrieval-engine | ~2,300 | **完整** | RRF fusion、PPR ranking、HNSW ANN、五策略 planner |
-| ukma-types | — | **骨架** | domain-neutral 值型別定義；行為邏輯尚未完整實作 |
-| ukma-contracts | — | **generated** | operation registry + wire types；不依賴任何 DB crate |
-| intelligence-core | — | **完整** | LlmProvider、VlmProvider、AgentHook ports |
-| storage-ports | — | **完整** | 11 個 port trait（含 CapabilityProbe、Migration、SnapshotStore、ParseCache） |
-| dapters/\* | — | **6 個 adapter** | embedded / filesystem / sqlite / postgres / qdrant / neo4j |
-| ukma-mcp | — | **完整** | registry-driven MCP + REST gateway、OAuth broker、58 handler registration sites |
-| ukma-composition | — | **完整** | 組合根：依 profile 建構 adapter + persistent MemoryService |
-| ukma-contract-check | — | **完整** | contract-closure validator（registry、schema、fixture、drift） |
-| ukma-integration | — | **完整** | cross-domain E2E、property、coverage 測試 |
-
-> 行數為 src/\*_/_.rs 的粗略計量，僅供規模參考；功能完整性以 cargo test --workspace 與 contract tests 為準。
+> 行數為 src/\*\*/\*.rs 的粗略計量，僅供規模參考；功能完整性以 cargo test --workspace 與 contract tests 為準。
 
 ## 3.2 請求生命週期與執行期組合（說明性）
 
@@ -1720,6 +1742,23 @@ trait MemoryPort {
 
 參考期望：原 FMA 對 1M EM、HNSW/FTS/PPR 及 GPU embedding 提供了一系列毫秒級推估，均為設計估算**非上線 SLA**。Release MUST 在指定資料規模、語言、Backend Profile、Hardware、Embedding Version 記錄 P50/P95/P99、RAM/VRAM、索引大小、吞吐、失敗率；無測量不能宣稱達成性能需求。
 
+## 28.5 Agent Lifecycle Hooks（`ukma-hooks`；M9-S13 / REQ-MC-16 / ADR-067）
+
+Hook 屬維護／外掛平面：由 CLI 維護動詞 `ukma hook --event <kind>`（一個 JSON 事件進、一個 outcome 出、無共享狀態）與 `ukma hook install --target <runtime>` 提供，供外部 agent runtime 以 JSON 協議呼叫；它不參與 §3.2 的單一請求路徑，也不在 gateway 授權鏈上。
+
+**生命週期點與操作映射（`HookRunner`）：**
+
+| 事件（wire token） | 對應操作                                                               |
+| ------------------ | ---------------------------------------------------------------------- |
+| `session_start`    | `memory.search`（planned），注入 top-k（預設 5）摘要，上限 4,000 chars |
+| `turn_end`         | `memory.session_append` ×2；有 proposals 時 `memory.extract`           |
+| `session_end`      | `memory.session_commit`（`extract: true`）                             |
+| `error`            | 僅記錄失敗，不修復                                                     |
+
+**永不阻塞（規範性）：** hook MUST NOT 阻塞或使 agent 失敗——逾時（預設 budget 1,500 ms）、transport 不可達、事件格式錯誤一律回 `{ok: false, code, reason}`（code ∈ `TIMEOUT`、`TRANSPORT`、`INVALID_ARGUMENT`），agent 無注入上下文繼續執行；逾時的工作**放棄**而非 retry。CLI 層非零退出碼僅限 usage error；memory 工作失敗仍以 0 退出並回 `"ok": false`。
+
+**Installer 冪等（規範性）：** `install` MUST 把自身 key **合併**進既有檔案（不得覆寫開發者的 editor 設定），重跑必須 no-op（回報 `unchanged` 而非 rewrite）。目標 runtime：`claude-code`（原生 lifecycle hooks + MCP）、`copilot`／`codex`（無原生 callback，以 instruction file 指示 agent 何時呼叫 `ukma hook`，另註冊 MCP）。
+
 # 29. FMA 全能力覆蓋與驗收矩陣（本文件內建、無外部依賴）
 
 ## 29.1 覆蓋分類原則
@@ -2718,20 +2757,20 @@ TraceLink 法定狀態遷移：`proposed→validated→accepted`；`proposed/val
 
 ## 36.1 Domain operation count 與必測集合
 
-| Domain                | Operations | Required test IDs                                                  | Coverage gate                     |
-| --------------------- | ---------: | ------------------------------------------------------------------ | --------------------------------- |
-| Code Intelligence     |         36 | CAPI-01...CAPI-35、CAPI-39                                         | 所有 36 項正向+拒絕情境           |
-| Document Intelligence |         26 | DAPI-01...DAPI-19（含 G-104；ADR-090 的 document.layers）          | 所有 26 項正向+partial/parse 情境 |
-| Fractal Memory        |         53 | MAPI-01...MAPI-52（含 G-110；ADR-090 的 memory.layers）            | 所有 53 項正向+policy 情境        |
-| Namespace             |         10 | G-105（FS：C-01..C-04）＋ resolve/classify/relative（CAPI-36..38） | 所有 10 項正向+拒絕情境           |
-| Live                  |         10 | G-106                                                              | 所有 10 項正向+拒絕情境           |
-| Peers                 |          4 | G-107                                                              | 所有 4 項正向+拒絕情境            |
-| OAuth                 |          5 | OAUTH-01...OAUTH-05                                                | 所有 5 項正向+拒絕情境            |
-| Gateway               |         18 | GW-01...GW-18                                                      | 所有 18 項正向+拒絕情境           |
-| Traceability          |         13 | TAPI-01...TAPI-13                                                  | 所有 13 項正向+state 情境         |
-| System                |         40 | SYS-01...SYS-40                                                    | 所有 40 項正向+拒絕情境           |
-| CodeGraph Pro（相容） |         29 | PRO-01...PRO-29                                                    | 所有 29 項正向+拒絕情境           |
-| **Total**             |    **244** | 244 unique operation tests                                         | **100% operation mapping**        |
+| Domain                | Operations | Required test IDs                                                                                                       | Coverage gate                     |
+| --------------------- | ---------: | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| Code Intelligence     |         36 | CAPI-01...CAPI-35、CAPI-39                                                                                              | 所有 36 項正向+拒絕情境           |
+| Document Intelligence |         26 | DAPI-01...DAPI-19、DAPI-REINDEX/META/BATCH-META/ATTRS-01、G-104（watch ×3；ADR-090 的 document.layers = DAPI-19）       | 所有 26 項正向+partial/parse 情境 |
+| Fractal Memory        |         53 | MAPI-01...MAPI-53（MAPI-45 共享 compile_context/skill_get；G-110 = import_history；ADR-090 的 memory.layers = MAPI-50） | 所有 53 項正向+policy 情境        |
+| Namespace             |         10 | G-105（FS：C-01..C-04）＋ resolve/classify/relative（CAPI-36..38）                                                      | 所有 10 項正向+拒絕情境           |
+| Live                  |         10 | G-106                                                                                                                   | 所有 10 項正向+拒絕情境           |
+| Peers                 |          4 | G-107                                                                                                                   | 所有 4 項正向+拒絕情境            |
+| OAuth                 |          5 | OAUTH-01...OAUTH-05                                                                                                     | 所有 5 項正向+拒絕情境            |
+| Gateway               |         18 | G-201...G-203（upstream 7 ＋ profile 5 ＋ key 6）                                                                       | 所有 18 項正向+拒絕情境           |
+| Traceability          |         13 | TAPI-01...TAPI-13                                                                                                       | 所有 13 項正向+state 情境         |
+| System                |         40 | SYS-01...SYS-40                                                                                                         | 所有 40 項正向+拒絕情境           |
+| CodeGraph Pro（相容） |         29 | PRO-01...PRO-29                                                                                                         | 所有 29 項正向+拒絕情境           |
+| **Total**             |    **244** | 244 unique operation tests                                                                                              | **100% operation mapping**        |
 
 > 本表之 counts 與 `operation-registry.yaml` 之 measured `counts` block 一致（唯一事實來源，ADR-075）：204 domain + 40 system = 244。Code/Document/Fractal Memory 含 CodeGraph parity 操作；Namespace/Live/Peers/Gateway/OAuth 為 Phase 10/11/12 新增域；Pro 為相容、非移植（見 §36.5）。Schema 狀態為 `SCHEMA_CLOSED`；65/65 parity 收斂**未**宣稱（65-operation registry 為歷史標籤）。
 

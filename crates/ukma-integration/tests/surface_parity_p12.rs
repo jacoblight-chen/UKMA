@@ -1,19 +1,24 @@
 //! G-216 surface parity (S12-S16): the 48 operations added in Phase 12
 //! are aligned on every surface — CLI (the `ukma` subcommands), HTTP
-//! (the gateway route), and MCP (the tool description + the schema).
+//! (the gateway route), MCP (the tool description + the schema) and LSP
+//! (the `initialize` custom-request valueSet).
 //!
 //! The 48 are the registry additions of S01..S14 (S15 adds no ops). Each
-//! op is asserted against three *distinct* surface artifacts:
+//! op is asserted against four *distinct* surface artifacts:
 //!
 //!   - CLI: `ukma call <op>` / `--run-tool <op>` resolve through
 //!     `ukma_cli::resolve_tool` (the CLI's own resolution path).
 //!   - HTTP: the op's spec (the `OPERATIONS` table the gateway consumes)
 //!     declares a well-formed `POST /api/v1/...` route (`server_method`).
+//!     (Actual dispatch of every route is the server's
+//!     `every_operation_is_reachable_over_http`.)
 //!   - MCP: the tool is in the manifest with a well-formed name,
 //!     `tool-manifest.json` carries a non-empty description, and the
 //!     composed on-disk input schema file exists.
+//!   - LSP: the `initialize` valueSet names the `ukma/<operation_id>`
+//!     custom request.
 //!
-//! The three surfaces project from the single operation registry, so a
+//! The four surfaces project from the single operation registry, so a
 //! miss here means a surface lost its projection — the parity the Phase 12
 //! closure claims.
 
@@ -22,7 +27,7 @@ use std::path::Path;
 
 use serde_json::Value;
 use ukma_cli::resolve_tool;
-use ukma_mcp::manifest;
+use ukma_mcp::{manifest, LspSession};
 
 /// The 48 operations added in Phase 12 (S01..S14), grouped by slice.
 fn phase12_ops() -> &'static [&'static str] {
@@ -189,6 +194,31 @@ fn http_surface_declares_a_route_for_every_op() {
             tool.rest.starts_with("POST /api/v1/"),
             "HTTP: {op} has no well-formed route: {:?}",
             tool.rest
+        );
+    }
+}
+
+/// The LSP surface: the `initialize` custom-request valueSet names the
+/// `ukma/<operation_id>` request for every one of the 48.
+#[test]
+fn lsp_surface_names_every_op_in_the_value_set() {
+    let gateway = ukma_mcp::default_gateway();
+    let mut session = LspSession::new(&gateway);
+    let response = session
+        .handle_line(r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#)
+        .expect("initialize always answers");
+    let value: Value = serde_json::from_str(&response).expect("a well-formed response");
+    let value_set = value["result"]["capabilities"]["customRequests"]["valueSet"]
+        .as_array()
+        .expect("a valueSet");
+    let names: BTreeSet<String> = value_set
+        .iter()
+        .map(|entry| entry.as_str().expect("a string entry").to_string())
+        .collect();
+    for op in phase12_ops() {
+        assert!(
+            names.contains(&format!("ukma/{op}")),
+            "LSP: {op} is missing from the custom request valueSet"
         );
     }
 }

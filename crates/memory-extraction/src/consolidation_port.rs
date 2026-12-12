@@ -59,7 +59,7 @@ impl LlmConsolidationPort {
         }
     }
 
-    /// The recorded decisions, oldest first (capped at [`MAX_RECORDS`]).
+    /// The recorded decisions, oldest first (capped at `MAX_RECORDS`).
     #[must_use]
     pub fn decisions(&self) -> Vec<ConsolidationDecision> {
         let guard = self.decisions.lock().expect("decision log poisoned");

@@ -364,4 +364,92 @@ mod tests {
         assert!(remaining.contains(&"keep-me".to_string()));
         assert!(!remaining.contains(&"p0".to_string()));
     }
+
+    fn scope() -> ScopeRef {
+        ScopeRef {
+            tenant_id: "tenant-pack".into(),
+            project_id: "project-pack".into(),
+            repo_id: None,
+            workspace_id: None,
+            agent_id: None,
+            session_id: None,
+        }
+    }
+
+    #[test]
+    fn a_durable_store_round_trips_over_the_metadata_port() {
+        use storage_ports::testing::InMemoryMetadata;
+
+        let port: Arc<dyn MetadataPort> = Arc::new(InMemoryMetadata::default());
+        let store = PackStore::on(scope(), port.clone());
+        assert!(store.durable());
+        assert!(!PackStore::in_memory().durable());
+
+        for (index, created) in [10, 20].iter().enumerate() {
+            let mut pack = export(
+                &state_with_items(&["a"]),
+                &request(&format!("d{index}")),
+                None,
+            )
+            .expect("export");
+            pack.manifest.created_at = *created;
+            store.put(&pack).expect("put");
+        }
+
+        // A fresh store over the same port reads the packs back.
+        let reader = PackStore::on(scope(), port.clone());
+        let read_back = reader.get("d1").expect("get").expect("present");
+        read_back
+            .verify()
+            .expect("verifies after the port round trip");
+        let listed = reader.list().expect("list");
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[0].pack_id, "d1", "newest first");
+
+        // Retention through the port: the metadata port has no delete, so the
+        // pruned pack is tombstoned. A tombstone is not a pack: a read-back
+        // is a reported failure, and a listing never resurrects it.
+        assert_eq!(reader.prune(PackKind::Backup, 1).expect("prune"), 1);
+        let error = reader.get("d0").expect_err("a tombstone is not a pack");
+        assert_eq!(error.code(), "PACK_INTEGRITY_FAILED");
+        let listed = reader.list().expect("list");
+        assert_eq!(listed.len(), 1, "the tombstone never resurfaces");
+        assert_eq!(listed[0].pack_id, "d1");
+    }
+
+    fn sealed_pack() -> (PackDocument, Cipher) {
+        let key = "11".repeat(32);
+        let cipher = Cipher::new("pack-test", &key).expect("cipher");
+        let mut request_sealed = request("p-sealed");
+        request_sealed.encrypt = true;
+        let pack =
+            export(&state_with_items(&["a"]), &request_sealed, Some(&cipher)).expect("export");
+        (pack, cipher)
+    }
+
+    #[test]
+    fn a_sealed_body_that_is_not_hex_is_refused() {
+        let (mut pack, cipher) = sealed_pack();
+        pack.sealed = Some("zz".into()); // not hex
+        let error = open_entries(&pack, Some(&cipher)).expect_err("not hex");
+        assert_eq!(error.code(), "PACK_INTEGRITY_FAILED");
+    }
+
+    #[test]
+    fn a_sealed_body_that_is_not_an_envelope_is_refused() {
+        let (mut pack, cipher) = sealed_pack();
+        pack.sealed = Some(hex_encode(b"not an envelope"));
+        let error = open_entries(&pack, Some(&cipher)).expect_err("not an envelope");
+        assert_eq!(error.code(), "PACK_INTEGRITY_FAILED");
+    }
+
+    #[test]
+    fn a_tampered_manifest_digest_on_a_sealed_pack_is_refused_after_open() {
+        let (mut pack, cipher) = sealed_pack();
+        // The key still opens the envelope; the tampered manifest digest must
+        // be what refuses the pack.
+        pack.manifest.digest = "0".repeat(64);
+        let error = open_entries(&pack, Some(&cipher)).expect_err("digest mismatch");
+        assert_eq!(error.code(), "PACK_INTEGRITY_FAILED");
+    }
 }

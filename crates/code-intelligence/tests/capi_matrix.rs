@@ -393,6 +393,149 @@ fn capi03_cancel_before_commit_wins_and_after_commit_is_refused() {
     assert!(view.canonical_committed);
 }
 
+/// A context carrying an `expected_etag` (the registry gates the cancel
+/// with `Concurrency::ExpectedEtag`; the service compares it when it is
+/// present).
+fn ctx_with_etag(tenant: &str, scopes: &[&str], etag: Option<String>) -> RequestContext {
+    let mut ctx = base_ctx(tenant, scopes);
+    ctx.expected_etag = etag;
+    ctx
+}
+
+#[test]
+fn capi03_job_handle_and_view_carry_the_state_etag() {
+    let svc = service();
+    let ctx = full_ctx();
+    let handle = svc
+        .submit_analysis(&ctx, &analyze_request(COMMIT_A))
+        .unwrap();
+    assert!(
+        handle.etag.starts_with("\"job-") && handle.etag.ends_with('"'),
+        "the etag is the job state token, got {:?}",
+        handle.etag
+    );
+    // Same state, a fresh read: the etag is stable.
+    let view = svc
+        .get_analysis_job(
+            &ctx,
+            &GetJob {
+                job_id: handle.job_id.clone(),
+            },
+        )
+        .unwrap();
+    assert_eq!(view.etag, handle.etag, "an unchanged job keeps its etag");
+    // Cancelling with the current etag succeeds; the cancel is a state
+    // transition, so the returned view carries the rotated token.
+    let cancel_ctx = ctx_with_etag(
+        "tenant-1",
+        &[SCOPE_READ, SCOPE_INDEX, SCOPE_INDEX_ADMIN],
+        Some(handle.etag.clone()),
+    );
+    let cancelled = svc
+        .cancel_analysis_job(
+            &cancel_ctx,
+            &CancelJob {
+                job_id: handle.job_id.clone(),
+                reason: "abort with the fresh etag".to_string(),
+            },
+        )
+        .unwrap();
+    assert_eq!(cancelled.stage, "cancelled");
+    assert_ne!(
+        cancelled.etag, handle.etag,
+        "a state transition rotates the etag"
+    );
+}
+
+#[test]
+fn capi03_a_stale_etag_is_rejected_and_a_fresh_one_names_the_refusal() {
+    let svc = service();
+    let ctx = full_ctx();
+    let handle = svc
+        .submit_analysis(&ctx, &analyze_request(COMMIT_A))
+        .unwrap();
+    // Let the job run to completion: the state moves, the etag rotates.
+    let view = svc.run_analysis(&ctx, &handle.job_id).unwrap();
+    assert_eq!(view.stage, "ready");
+    assert_ne!(view.etag, handle.etag);
+    // The etag from the (stale) submit handle is rejected...
+    let stale = ctx_with_etag(
+        "tenant-1",
+        &[SCOPE_READ, SCOPE_INDEX, SCOPE_INDEX_ADMIN],
+        Some(handle.etag),
+    );
+    let error = svc
+        .cancel_analysis_job(
+            &stale,
+            &CancelJob {
+                job_id: view.job_id.clone(),
+                reason: "stale read".to_string(),
+            },
+        )
+        .unwrap_err();
+    assert_eq!(error.code(), "ETAG_MISMATCH");
+    // ...the fresh one passes the etag check, and then the stage rule
+    // names the refusal (Ready is not cancellable).
+    let fresh = ctx_with_etag(
+        "tenant-1",
+        &[SCOPE_READ, SCOPE_INDEX, SCOPE_INDEX_ADMIN],
+        Some(view.etag),
+    );
+    let error = svc
+        .cancel_analysis_job(
+            &fresh,
+            &CancelJob {
+                job_id: view.job_id.clone(),
+                reason: "too late".to_string(),
+            },
+        )
+        .unwrap_err();
+    assert_eq!(error.code(), "JOB_NOT_CANCELLABLE");
+}
+
+#[test]
+fn capi03_the_etag_check_cannot_bypass_the_scope_gate() {
+    let svc = service();
+    let ctx = full_ctx();
+    let handle = svc
+        .submit_analysis(&ctx, &analyze_request(COMMIT_A))
+        .unwrap();
+    // No `code:index` scope: the scope gate fires before the etag check,
+    // even with the correct etag.
+    let no_index = ctx_with_etag("tenant-1", &[SCOPE_READ], Some(handle.etag));
+    let error = svc
+        .cancel_analysis_job(
+            &no_index,
+            &CancelJob {
+                job_id: handle.job_id.clone(),
+                reason: "no scope".to_string(),
+            },
+        )
+        .unwrap_err();
+    assert_eq!(error.code(), "FORBIDDEN");
+}
+
+#[test]
+fn capi03_an_idempotent_join_shares_the_job_etag() {
+    let svc = service();
+    let mut ctx = full_ctx();
+    ctx.idempotency_key = Some("key-join".to_string());
+    let first = svc
+        .submit_analysis(&ctx, &analyze_request(COMMIT_A))
+        .unwrap();
+    // Same key, same arguments: the join reuses the job and its etag.
+    let joined = svc
+        .submit_analysis(&ctx, &analyze_request(COMMIT_A))
+        .unwrap();
+    assert_eq!(joined.job_id, first.job_id);
+    assert_eq!(joined.etag, first.etag, "the join sees the same job state");
+    // Same key, different arguments: the version conflict is a named error.
+    let error = svc
+        .submit_analysis(&ctx, &analyze_request(COMMIT_B))
+        .unwrap_err();
+    assert_eq!(error.code(), "IDEMPOTENCY_CONFLICT");
+}
+
 // ---------------------------------------------------------------------------
 // CAPI-04 / CAPI-05 / CAPI-06
 // ---------------------------------------------------------------------------
@@ -523,18 +666,48 @@ fn capi05_search_filters_and_pagination() {
             .code(),
         "CURSOR_EXPIRED"
     );
+    // On-demand materialization: an unanalyzed revision whose snapshot
+    // the source port holds is readable, and it resolves to *itself* —
+    // never to another revision's index. B's page carries B's own
+    // symbols (`sub`, the i64 `add`) and none of A's (`twice`,
+    // `test_add`).
+    let b_page = svc
+        .find_symbols(
+            &ctx,
+            &SymbolQuery {
+                revision: COMMIT_B.to_string(),
+                ..request("", 10, None)
+            },
+        )
+        .expect("the unanalyzed revision materializes from its own snapshot");
+    let b_names: Vec<String> = b_page
+        .items
+        .iter()
+        .map(|symbol| symbol.qualified_name.clone())
+        .collect();
+    assert!(
+        b_names.iter().any(|name| name.ends_with("sub")),
+        "the materialized page is B's own index (has `sub`): {b_names:?}"
+    );
+    assert!(
+        !b_names
+            .iter()
+            .any(|name| name.contains("twice") || name.contains("test_add")),
+        "no cross-revision leak: A's symbols must not appear in B's page: {b_names:?}"
+    );
+    // A revision the source port does not carry at all stays NOT_FOUND.
     assert_eq!(
         svc.find_symbols(
             &ctx,
             &SymbolQuery {
-                revision: COMMIT_B.to_string(),
+                revision: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee".to_string(),
                 ..request("", 10, None)
             }
         )
         .unwrap_err()
         .code(),
         "NOT_FOUND",
-        "an unanalyzed revision must not silently resolve to another one"
+        "a revision absent from the source port must not materialize"
     );
 }
 

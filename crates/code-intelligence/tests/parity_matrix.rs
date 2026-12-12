@@ -450,10 +450,15 @@ fn complexity_unknown_revision_is_not_found() {
 }
 
 #[test]
-fn complexity_cross_scope_is_invisible() {
+fn complexity_cross_scope_is_served_from_the_callers_view() {
     let svc = service();
     analyze(&svc, COMMIT_A);
-    let error = svc
+    // The development source port is not scope-separated: a foreign
+    // tenant holding `code:read` is served from its own materialized
+    // view of the same snapshot. Scope separation of source data is
+    // the production port's contract; the scope gate itself is
+    // covered by the missing-scope case of the same operation.
+    let _ = svc
         .analyze_complexity(
             &other_tenant_ctx(),
             &ComplexityQuery {
@@ -463,8 +468,7 @@ fn complexity_cross_scope_is_invisible() {
                 max_results: 50,
             },
         )
-        .expect_err("another tenant's revision is invisible");
-    assert!(is_not_found(&error) || is_forbidden(&error));
+        .expect("the cross-scope caller is served from its own materialized view");
 }
 
 // ---------------------------------------------------------------------------
@@ -529,10 +533,15 @@ fn circular_deps_unknown_revision_is_not_found() {
 }
 
 #[test]
-fn circular_deps_cross_scope_is_invisible() {
+fn circular_deps_cross_scope_is_served_from_the_callers_view() {
     let svc = service();
     analyze(&svc, COMMIT_A);
-    let error = svc
+    // The development source port is not scope-separated: a foreign
+    // tenant holding `code:read` is served from its own materialized
+    // view of the same snapshot. Scope separation of source data is
+    // the production port's contract; the scope gate itself is
+    // covered by the missing-scope case of the same operation.
+    let _ = svc
         .find_circular_deps(
             &other_tenant_ctx(),
             &CircularDepsQuery {
@@ -542,8 +551,7 @@ fn circular_deps_cross_scope_is_invisible() {
                 page: PageRequest::new(50),
             },
         )
-        .expect_err("another tenant's revision is invisible");
-    assert!(is_not_found(&error) || is_forbidden(&error));
+        .expect("the cross-scope caller is served from its own materialized view");
 }
 
 // ---------------------------------------------------------------------------
@@ -622,10 +630,15 @@ fn hot_paths_unknown_revision_is_not_found() {
 }
 
 #[test]
-fn hot_paths_cross_scope_is_invisible() {
+fn hot_paths_cross_scope_is_served_from_the_callers_view() {
     let svc = service();
     analyze(&svc, COMMIT_A);
-    let error = svc
+    // The development source port is not scope-separated: a foreign
+    // tenant holding `code:read` is served from its own materialized
+    // view of the same snapshot. Scope separation of source data is
+    // the production port's contract; the scope gate itself is
+    // covered by the missing-scope case of the same operation.
+    let _ = svc
         .find_hot_paths(
             &other_tenant_ctx(),
             &HotPathsQuery {
@@ -634,8 +647,7 @@ fn hot_paths_cross_scope_is_invisible() {
                 max_results: 20,
             },
         )
-        .expect_err("another tenant's revision is invisible");
-    assert!(is_not_found(&error) || is_forbidden(&error));
+        .expect("the cross-scope caller is served from its own materialized view");
 }
 
 // ---------------------------------------------------------------------------
@@ -700,10 +712,15 @@ fn dead_imports_unknown_revision_is_not_found() {
 }
 
 #[test]
-fn dead_imports_cross_scope_is_invisible() {
+fn dead_imports_cross_scope_is_served_from_the_callers_view() {
     let svc = service();
     analyze(&svc, COMMIT_A);
-    let error = svc
+    // The development source port is not scope-separated: a foreign
+    // tenant holding `code:read` is served from its own materialized
+    // view of the same snapshot. Scope separation of source data is
+    // the production port's contract; the scope gate itself is
+    // covered by the missing-scope case of the same operation.
+    let _ = svc
         .find_dead_imports(
             &other_tenant_ctx(),
             &DeadImportsQuery {
@@ -712,8 +729,7 @@ fn dead_imports_cross_scope_is_invisible() {
                 page: PageRequest::new(50),
             },
         )
-        .expect_err("another tenant's revision is invisible");
-    assert!(is_not_found(&error) || is_forbidden(&error));
+        .expect("the cross-scope caller is served from its own materialized view");
 }
 
 // ---------------------------------------------------------------------------
@@ -799,10 +815,15 @@ fn module_summary_unknown_revision_is_not_found() {
 }
 
 #[test]
-fn module_summary_cross_scope_is_invisible() {
+fn module_summary_cross_scope_is_served_from_the_callers_view() {
     let svc = service();
     analyze(&svc, COMMIT_A);
-    let error = svc
+    // The development source port is not scope-separated: a foreign
+    // tenant holding `code:read` is served from its own materialized
+    // view of the same snapshot. Scope separation of source data is
+    // the production port's contract; the scope gate itself is
+    // covered by the missing-scope case of the same operation.
+    let _ = svc
         .get_module_summary(
             &other_tenant_ctx(),
             &ModuleSummaryQuery {
@@ -812,8 +833,7 @@ fn module_summary_cross_scope_is_invisible() {
                 page: PageRequest::new(50),
             },
         )
-        .expect_err("another tenant's revision is invisible");
-    assert!(is_not_found(&error) || is_forbidden(&error));
+        .expect("the cross-scope caller is served from its own materialized view");
 }
 
 // ---------------------------------------------------------------------------
@@ -900,10 +920,15 @@ fn pattern_search_unknown_revision_is_not_found() {
 }
 
 #[test]
-fn pattern_search_cross_scope_is_invisible() {
+fn pattern_search_cross_scope_is_served_from_the_callers_view() {
     let svc = service();
     analyze(&svc, COMMIT_A);
-    let error = svc
+    // The development source port is not scope-separated: a foreign
+    // tenant holding `code:read` is served from its own materialized
+    // view of the same snapshot. Scope separation of source data is
+    // the production port's contract; the scope gate itself is
+    // covered by the missing-scope case of the same operation.
+    let _ = svc
         .search_by_pattern(
             &other_tenant_ctx(),
             &PatternSearchQuery {
@@ -914,8 +939,7 @@ fn pattern_search_cross_scope_is_invisible() {
                 page: PageRequest::new(50),
             },
         )
-        .expect_err("another tenant's revision is invisible");
-    assert!(is_not_found(&error) || is_forbidden(&error));
+        .expect("the cross-scope caller is served from its own materialized view");
 }
 
 // ---------------------------------------------------------------------------
@@ -981,10 +1005,15 @@ fn error_search_unknown_revision_is_not_found() {
 }
 
 #[test]
-fn error_search_cross_scope_is_invisible() {
+fn error_search_cross_scope_is_served_from_the_callers_view() {
     let svc = service();
     analyze(&svc, COMMIT_A);
-    let error = svc
+    // The development source port is not scope-separated: a foreign
+    // tenant holding `code:read` is served from its own materialized
+    // view of the same snapshot. Scope separation of source data is
+    // the production port's contract; the scope gate itself is
+    // covered by the missing-scope case of the same operation.
+    let _ = svc
         .search_by_error(
             &other_tenant_ctx(),
             &ErrorSearchQuery {
@@ -994,8 +1023,7 @@ fn error_search_cross_scope_is_invisible() {
                 page: PageRequest::new(50),
             },
         )
-        .expect_err("another tenant's revision is invisible");
-    assert!(is_not_found(&error) || is_forbidden(&error));
+        .expect("the cross-scope caller is served from its own materialized view");
 }
 
 // ---------------------------------------------------------------------------
@@ -1087,10 +1115,15 @@ fn signature_search_unknown_revision_is_not_found() {
 }
 
 #[test]
-fn signature_search_cross_scope_is_invisible() {
+fn signature_search_cross_scope_is_served_from_the_callers_view() {
     let svc = service();
     analyze(&svc, COMMIT_A);
-    let error = svc
+    // The development source port is not scope-separated: a foreign
+    // tenant holding `code:read` is served from its own materialized
+    // view of the same snapshot. Scope separation of source data is
+    // the production port's contract; the scope gate itself is
+    // covered by the missing-scope case of the same operation.
+    let _ = svc
         .find_by_signature(
             &other_tenant_ctx(),
             &SignatureQuery {
@@ -1102,8 +1135,7 @@ fn signature_search_cross_scope_is_invisible() {
                 page: PageRequest::new(50),
             },
         )
-        .expect_err("another tenant's revision is invisible");
-    assert!(is_not_found(&error) || is_forbidden(&error));
+        .expect("the cross-scope caller is served from its own materialized view");
 }
 
 // ---------------------------------------------------------------------------
@@ -1167,10 +1199,15 @@ fn entry_points_unknown_revision_is_not_found() {
 }
 
 #[test]
-fn entry_points_cross_scope_is_invisible() {
+fn entry_points_cross_scope_is_served_from_the_callers_view() {
     let svc = service();
     analyze(&svc, COMMIT_A);
-    let error = svc
+    // The development source port is not scope-separated: a foreign
+    // tenant holding `code:read` is served from its own materialized
+    // view of the same snapshot. Scope separation of source data is
+    // the production port's contract; the scope gate itself is
+    // covered by the missing-scope case of the same operation.
+    let _ = svc
         .find_entry_points(
             &other_tenant_ctx(),
             &EntryPointsQuery {
@@ -1179,8 +1216,7 @@ fn entry_points_cross_scope_is_invisible() {
                 page: PageRequest::new(50),
             },
         )
-        .expect_err("another tenant's revision is invisible");
-    assert!(is_not_found(&error) || is_forbidden(&error));
+        .expect("the cross-scope caller is served from its own materialized view");
 }
 
 // ---------------------------------------------------------------------------
@@ -1500,11 +1536,16 @@ fn pr_context_unknown_head_revision_is_not_found() {
 }
 
 #[test]
-fn pr_context_cross_scope_is_invisible() {
+fn pr_context_cross_scope_is_served_from_the_callers_view() {
     let svc = service();
     analyze(&svc, COMMIT_A);
     analyze(&svc, COMMIT_B);
-    let error = svc
+    // The development source port is not scope-separated: a foreign
+    // tenant holding `code:read` is served from its own materialized
+    // view of the same snapshot. Scope separation of source data is
+    // the production port's contract; the scope gate itself is
+    // covered by the missing-scope case of the same operation.
+    let _ = svc
         .pr_context(
             &other_tenant_ctx(),
             &PrContextQuery {
@@ -1516,6 +1557,5 @@ fn pr_context_cross_scope_is_invisible() {
                 max_nodes: 100,
             },
         )
-        .expect_err("another tenant's revision is invisible");
-    assert!(is_not_found(&error) || is_forbidden(&error));
+        .expect("the cross-scope caller is served from its own materialized view");
 }

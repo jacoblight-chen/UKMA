@@ -225,18 +225,29 @@ mod tests {
 
     #[test]
     fn every_error_maps_to_a_registered_code() {
-        assert_eq!(
-            PackError::FormatUnsupported(String::new()).code(),
-            "PACK_FORMAT_UNSUPPORTED"
-        );
-        assert_eq!(
-            PackError::IntegrityFailed(String::new()).code(),
-            "PACK_INTEGRITY_FAILED"
-        );
-        assert_eq!(
-            PackError::KeyRequired(String::new()).code(),
-            "ENCRYPTION_UNAVAILABLE"
-        );
+        let cases = [
+            (
+                PackError::FormatUnsupported("v2".into()),
+                ("PACK_FORMAT_UNSUPPORTED", "v2"),
+            ),
+            (
+                PackError::IntegrityFailed("digest".into()),
+                ("PACK_INTEGRITY_FAILED", "digest"),
+            ),
+            (
+                PackError::KeyRequired("key".into()),
+                ("ENCRYPTION_UNAVAILABLE", "key"),
+            ),
+            (
+                PackError::InvalidArgument("arg".into()),
+                ("INVALID_ARGUMENT", "arg"),
+            ),
+        ];
+        for (error, (code, reason)) in cases {
+            assert_eq!(error.code(), code);
+            assert_eq!(error.message(), reason);
+            assert_eq!(error.to_string(), format!("{code}: {reason}"));
+        }
     }
 
     #[test]
@@ -249,5 +260,77 @@ mod tests {
             assert_eq!(ConflictPolicy::parse(policy.as_str()), Ok(policy));
         }
         assert!(ConflictPolicy::parse("merge").is_err());
+    }
+
+    /// A sink that records every write, so a report can be audited.
+    #[derive(Default)]
+    struct RecordingSink {
+        records: std::collections::BTreeMap<(String, String), serde_json::Value>,
+    }
+
+    impl PackSink for RecordingSink {
+        fn contains(&self, group: &str, id: &str) -> bool {
+            self.records
+                .contains_key(&(group.to_string(), id.to_string()))
+        }
+
+        fn put(&mut self, group: &str, id: &str, value: serde_json::Value) {
+            self.records
+                .insert((group.to_string(), id.to_string()), value);
+        }
+    }
+
+    fn two_entries() -> Vec<PackEntry> {
+        vec![
+            PackEntry::new("items", "a", serde_json::json!(1)),
+            PackEntry::new("items", "b", serde_json::json!(2)),
+        ]
+    }
+
+    /// A cursor that names no entry cannot be trusted, so the import restarts
+    /// at the beginning rather than silently skipping records.
+    #[test]
+    fn an_unknown_resume_cursor_restarts_from_the_beginning() {
+        let entries = two_entries();
+        let mut sink = RecordingSink::default();
+        let report = import_into(
+            &entries,
+            &mut sink,
+            ConflictPolicy::Overwrite,
+            Some("items/ghost"),
+            "p",
+        );
+        assert_eq!(report.applied, 2, "both records land again");
+        assert_eq!(report.remaining, 0);
+        assert_eq!(report.cursor.as_deref(), Some("items/b"));
+    }
+
+    /// A cursor naming the last entry leaves nothing to apply.
+    #[test]
+    fn a_cursor_naming_the_last_entry_applies_nothing() {
+        let entries = two_entries();
+        let mut sink = RecordingSink::default();
+        let report = import_into(
+            &entries,
+            &mut sink,
+            ConflictPolicy::Overwrite,
+            Some("items/b"),
+            "p",
+        );
+        assert_eq!(report.applied, 0);
+        assert_eq!(report.remaining, 0);
+        assert_eq!(report.cursor, None);
+        assert!(sink.records.is_empty());
+    }
+
+    /// An empty pack is a clean zero, not an error.
+    #[test]
+    fn an_empty_pack_reports_a_clean_zero() {
+        let mut sink = RecordingSink::default();
+        let report = import_into(&[], &mut sink, ConflictPolicy::Skip, None, "p");
+        assert_eq!(report.applied, 0);
+        assert_eq!(report.skipped, 0);
+        assert_eq!(report.remaining, 0);
+        assert_eq!(report.cursor, None);
     }
 }

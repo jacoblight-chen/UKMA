@@ -6,7 +6,8 @@
   "data": {
     "job_id": "x",
     "kind": "x",
-    "stage": "x"
+    "stage": "x",
+    "etag": "x"
   },
   "warnings": [],
   "partial_reasons": [],

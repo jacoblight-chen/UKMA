@@ -8,6 +8,35 @@
 //! a profile referencing an unregistered upstream fails closed naming the
 //! ghost, a cyclic fallback chain is rejected naming the cycle, and the
 //! overview names every deployment gap (INV-06).
+//!
+//! §36.1 sub-case coverage for G-202 (declared here so an absent case is
+//! never silent; the not-applicable cases carry their reason):
+//! - `valid_case` → `a_profile_lifecycle_is_positive`,
+//!   `the_overview_names_the_deployment_gaps`
+//! - `invalid_schema` → `an_invalid_schema_is_rejected` (schema) +
+//!   `a_malformed_profile_name_is_rejected`,
+//!   `a_cyclic_fallback_chain_is_rejected_naming_the_cycle`,
+//!   `an_unregistered_upstream_in_a_profile_fails_closed_naming_the_ghost`,
+//!   `a_zero_budget_is_rejected` (INVALID_ARGUMENT)
+//! - `unauthorized_cross_scope` → `a_missing_scope_is_forbidden`
+//!   (FORBIDDEN) + `a_cross_tenant_profile_is_not_found` (NOT_FOUND, no
+//!   existence leak)
+//! - `revision_conflict_if_mutation` → not applicable: the registry
+//!   declares no ETAG / revision-conflict code for the profile arms; the
+//!   upsert replaces on a different configuration by construction (an
+//!   upsert, not a conflict) and the sole conflict arm is
+//!   `IDEMPOTENCY_CONFLICT`, covered under `idempotent_retry_if_mutation`
+//! - `idempotent_retry_if_mutation` → `an_idempotency_key_replay_and_conflict`,
+//!   `a_deleted_profile_delete_is_an_idempotent_noop`
+//! - `backend_capability_missing` → not applicable: the registry declares
+//!   no `GATEWAY_UNAVAILABLE` capability for the profile operations; the
+//!   nearest failure arm — a profile that routes to a ghost upstream — is
+//!   INVALID_ARGUMENT, covered by
+//!   `an_unregistered_upstream_in_a_profile_fails_closed_naming_the_ghost`
+//! - `generation_staleness_if_indexed` → not applicable: the reads are
+//!   `immutable_snapshot` and the registry declares no required generation
+//! - `pagination_boundary_if_paged` → not applicable: the `ProfileList`
+//!   request schema declares no page / cursor field
 
 use std::sync::Arc;
 

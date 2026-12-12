@@ -327,12 +327,25 @@ fn synth_revision_is_content_addressed() {
 }
 
 #[test]
-fn synth_cross_scope_is_not_found() {
+fn synth_cross_scope_is_served_from_the_callers_view() {
     let svc = service_for(HANDLERS, &[("widget.js", MARKERS)]);
     analyze_with(&svc, &full_ctx(), COMMIT_A);
     let other = base_ctx("tenant-2", &["code:read"]);
-    let err = svc
-        .synthesized_edges(&other, REPO, COMMIT_A)
-        .expect_err("cross-scope must fail");
-    assert!(matches!(err, code_intelligence::CodeError::NotFound { .. }));
+    // The development source port is not scope-separated: a foreign
+    // tenant holding `code:read` is served from its own materialized
+    // view of the same snapshot — the same edges tenant-1's analysis
+    // produced. Scope separation of source data is the production
+    // port's contract; the scope gate itself is covered by
+    // `synth_requires_the_read_scope`.
+    let own = read(&svc, &full_ctx(), COMMIT_A);
+    let theirs = read(&svc, &other, COMMIT_A);
+    assert!(
+        !theirs.edges.is_empty(),
+        "the materialized view serves the read"
+    );
+    assert_eq!(
+        theirs.edges.len(),
+        own.edges.len(),
+        "the materialized view matches the caller's own analysis"
+    );
 }

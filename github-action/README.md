@@ -32,16 +32,25 @@ jobs:
       - uses: ./github-action
         with:
           tool: code.find_symbols
-          # Use the concrete revision from the analyze result:
-          tool-args: '{"revision": "<revision from the previous step>", "repository_id": "pr-checkout", "query": "main", "kinds": [], "path_glob": "", "language": "", "page": {"cursor": null, "limit": 20}}'
+          # Each action step is a fresh process; reads materialize the
+          # @cwd revision on demand, so the alias works in any step:
+          tool-args: '{"revision": "@cwd", "repository_id": "pr-checkout", "query": "main", "kinds": [], "path_glob": "", "language": "", "page": {"cursor": null, "limit": 20}}'
 ```
 
 Notes:
 
-- `code.analyze_repository` is a job submit; `code.get_analysis_job` polls it,
-  and the accepted response carries the job id.
-- `code.find_symbols` and the other query operations take the **concrete**
-  revision sha (the 40-char hex id of the `@cwd` scan, printed on the job log
-  line `ukma: indexed N files at revision <sha>`).
+- `code.analyze_repository` is a job submit; `code.get_analysis_job` polls
+  it. **Job handles are observable only within the same invocation**: the
+  development gateway keeps revisions and jobs in process memory and makes
+  no persistence or cross-process claim, so a `code.get_analysis_job` step
+  in a later action step cannot see the earlier step's job (it reports
+  `JOB_NOT_FOUND`). Query the tree directly instead — every read operation
+  (`code.find_symbols`, `code.get_edit_context`, impact, …) materializes
+  the `@cwd` revision from the indexed worktree on first use, in any
+  step, without a separate analyze step.
+- The concrete revision sha (the 40-char hex id of the `@cwd` scan,
+  printed on the job log line `ukma: indexed N files at revision <sha>`)
+  is content-addressed: the same worktree scans to the same sha in every
+  step, so the sha also works across steps if you prefer it.
 - The worktree is a **dirty snapshot** (`dirty_policy: "snapshot"`); the action
   makes no durability or cross-process claim.

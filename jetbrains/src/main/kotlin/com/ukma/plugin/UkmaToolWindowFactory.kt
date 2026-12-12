@@ -101,7 +101,22 @@ class UkmaToolWindowFactory : com.intellij.openapi.wm.ToolWindowFactory {
                     onFailure = { "invalid arguments: ${it.message}" },
                 )
                 val rendered = client.pretty(outcome)
-                SwingUtilities.invokeLater { resultArea.text = rendered }
+                val withHint =
+                    if (outcome.contains("requires an expected_etag")) {
+                        rendered +
+                            """
+
+                            hint: this operation is optimistic-concurrency gated.
+                            Run the read operation for the resource first (e.g.
+                            code.get_analysis_job before code.cancel_analysis_job)
+                            and pass its "etag" in the arguments as
+                            "expected_etag" — or, if you just read it in this
+                            session, the plugin injects the captured etag
+                            automatically. A 409 Conflict means the etag is
+                            stale: re-read the resource and retry.
+                            """
+                    } else rendered
+                SwingUtilities.invokeLater { resultArea.text = withHint }
             }.start()
         }
 

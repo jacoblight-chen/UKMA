@@ -11,7 +11,19 @@ impl CodeIntelligenceService {
     ) -> CodeResult<Page<CodeChange>> {
         self.authorizer.require_scope(ctx, SCOPE_READ)?;
         request.page.validate()?;
-        let state = self.lock();
+        let mut state = self.lock();
+        self.ensure_revision(
+            ctx,
+            &mut state,
+            &request.repository_id,
+            &request.from_revision,
+        )?;
+        self.ensure_revision(
+            ctx,
+            &mut state,
+            &request.repository_id,
+            &request.to_revision,
+        )?;
         let from = self.index_for(ctx, &state, &request.repository_id, &request.from_revision)?;
         let to = self.index_for(ctx, &state, &request.repository_id, &request.to_revision)?;
 
@@ -134,6 +146,40 @@ impl CodeIntelligenceService {
     }
 
     // -- internal lookups ----------------------------------------------------
+
+    /// Register a revision index on demand before a read lookup, when the
+    /// source port registered a snapshot for the (alias-resolved)
+    /// revision: one parse, then served for the life of the process. This
+    /// is what lets a fresh gateway built over an indexed tree (the
+    /// `--index-cwd` CLI flow) answer reads without a separate
+    /// `code.analyze_repository` call — the revision index and the job
+    /// registry are per-process, so a second invocation of the tool (a
+    /// second GitHub Action step) cannot inherit the first invocation's
+    /// analysis; the indexed tree is the only record it can rebuild from.
+    /// A source port without the snapshot (the default gateway) reports
+    /// the revision as not found, exactly as before.
+    pub(crate) fn ensure_revision(
+        &self,
+        ctx: &RequestContext,
+        state: &mut ServiceState,
+        repository_id: &str,
+        revision: &str,
+    ) -> CodeResult<()> {
+        let resolved = self.sources.resolve(revision);
+        let label = RevisionKey::new(&ctx.scope, repository_id, &resolved).label();
+        if state.revisions.contains_key(&label) {
+            return Ok(());
+        }
+        if self
+            .materialize_revision(ctx, state, repository_id, &resolved)?
+            .is_none()
+        {
+            return Err(CodeError::NotFound {
+                resource: format!("revision {revision} of repository {repository_id}"),
+            });
+        }
+        Ok(())
+    }
 
     pub(crate) fn index_for<'a>(
         &self,

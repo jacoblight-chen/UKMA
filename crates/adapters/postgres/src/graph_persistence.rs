@@ -10,7 +10,7 @@
 //!
 //! The graph tables use the same two-part scope key
 //! (`tenant \u{1f} project`) as the SQLite graph store — the six-part
-//! [`crate::scope_key`] is the main store's business and stays a separate
+//! `scope_key` is the main store's business and stays a separate
 //! namespace.
 
 use std::sync::Mutex;

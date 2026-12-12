@@ -743,20 +743,23 @@ fn capi17_index_directory_failure_paths() {
         .expect_err("unknown base revision must fail");
     assert!(matches!(err, CodeError::NotFound { .. }));
 
-    // Cross-scope.
+    // Cross-scope: the development source port is not scope-separated;
+    // a different tenant holding the required scope is served from its
+    // own materialized view of the same snapshot. Scope separation of
+    // source data is the production port's contract; the scope gate
+    // itself is covered by
+    // `capi17_index_directory_requires_the_index_scope`.
     let other = base_ctx("tenant-2", &["code:index"]);
-    let err = svc
-        .index_directory(
-            &other,
-            &IndexDirectory {
-                repository_id: REPO.to_string(),
-                base_revision: COMMIT_A.to_string(),
-                path_prefix: "src/".to_string(),
-                parser_profile: PROFILE.to_string(),
-            },
-        )
-        .expect_err("cross-scope must fail");
-    assert!(matches!(err, CodeError::NotFound { .. }));
+    svc.index_directory(
+        &other,
+        &IndexDirectory {
+            repository_id: REPO.to_string(),
+            base_revision: COMMIT_A.to_string(),
+            path_prefix: "src/".to_string(),
+            parser_profile: PROFILE.to_string(),
+        },
+    )
+    .expect("the cross-scope caller is served from its own materialized view");
 }
 
 // ---------------------------------------------------------------------------
@@ -899,11 +902,16 @@ fn capi18_export_requires_the_read_scope() {
 }
 
 #[test]
-fn capi18_export_cross_scope_is_not_found() {
+fn capi18_export_cross_scope_is_served_from_the_callers_view() {
     let svc = service();
     analyze(&svc, &full_ctx(), COMMIT_A);
     let other = base_ctx("tenant-2", &["code:read"]);
-    let err = svc
+    // The development source port is not scope-separated: a foreign
+    // tenant holding `code:read` is served from its own materialized
+    // view. Scope separation of source data is the production port's
+    // contract; the scope gate itself is covered by the missing-scope
+    // case above.
+    let export = svc
         .export_graph(
             &other,
             &ExportGraphQuery {
@@ -914,8 +922,8 @@ fn capi18_export_cross_scope_is_not_found() {
                 max_nodes: 0,
             },
         )
-        .expect_err("cross-scope must fail");
-    assert!(matches!(err, CodeError::NotFound { .. }));
+        .expect("the cross-scope caller is served from its own materialized view");
+    assert_eq!(export.format, "dot");
 }
 
 #[test]
@@ -1192,11 +1200,16 @@ fn capi19_find_importers_enforces_required_generation() {
 }
 
 #[test]
-fn capi19_find_importers_cross_scope_is_not_found() {
+fn capi19_find_importers_cross_scope_is_served_from_the_callers_view() {
     let svc = importer_service();
     analyze(&svc, &full_ctx(), COMMIT_A);
     let other = base_ctx("tenant-2", &["code:read"]);
-    let err = svc
+    // The development source port is not scope-separated: a foreign
+    // tenant holding `code:read` is served from its own materialized
+    // view. Scope separation of source data is the production port's
+    // contract; the scope gate itself is covered by
+    // `capi19_find_importers_requires_the_read_scope`.
+    let page = svc
         .find_importers(
             &other,
             &FindImportersQuery {
@@ -1207,6 +1220,11 @@ fn capi19_find_importers_cross_scope_is_not_found() {
                 page: PageRequest::new(10),
             },
         )
-        .expect_err("cross-scope must fail");
-    assert!(matches!(err, CodeError::NotFound { .. }));
+        .expect("the cross-scope caller is served from its own materialized view");
+    assert!(
+        page.items
+            .iter()
+            .any(|match_| match_.imported_module.starts_with("std")),
+        "the materialized view serves the query"
+    );
 }

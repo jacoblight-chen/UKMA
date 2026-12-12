@@ -5,7 +5,7 @@
 
 use ukma_cli::{exit_code, run, CliError, Parsed};
 use ukma_contracts::generated::OPERATIONS;
-use ukma_mcp::default_gateway;
+use ukma_mcp::{default_gateway, ToolProfile};
 
 fn args(line: &str) -> Vec<String> {
     line.split_whitespace().map(str::to_string).collect()
@@ -199,6 +199,25 @@ fn a_malformed_body_is_a_usage_error() {
     let error = run(&gateway, &parse("call memory.search not-json"), None).unwrap_err();
     assert!(matches!(error, CliError::BadJson(_)));
     assert_eq!(exit_code(&error), 2);
+}
+
+/// The full registry: `ukma call <op>` resolves every operation in the
+/// registry back to its own id through the CLI's own resolution path.
+/// The parity assertion covers the Phase 12 subset (the 48); this pins
+/// the whole surface, so a registry addition that slips out of
+/// `resolve_tool` is caught before a user meets it as
+/// `UnknownOperation`.
+#[test]
+fn every_registered_operation_resolves_through_the_cli() {
+    for spec in OPERATIONS {
+        let resolved = ukma_cli::resolve_tool(spec.operation_id)
+            .unwrap_or_else(|| panic!("CLI: `ukma call {}` does not resolve", spec.operation_id));
+        assert_eq!(
+            resolved, spec.operation_id,
+            "CLI: {} resolved to the wrong op id {resolved}",
+            spec.operation_id
+        );
+    }
 }
 
 #[test]
@@ -725,5 +744,55 @@ fn import_preview_writes_nothing_and_an_explicit_key_conflicts_on_a_different_co
     );
     let _ = std::fs::remove_dir_all(
         std::env::temp_dir().join(format!("ukma-cli-import-conflict-{}", std::process::id())),
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Authorization / version dimensions (the 5-dimension acceptance set)
+// ---------------------------------------------------------------------------
+
+/// Authorization: a scope the operation does not require is a refusal before
+/// any handler runs (the dev gateway denies when a required scope is not
+/// granted, the same shared path the other surfaces use).
+#[test]
+fn a_call_with_a_scope_the_operation_does_not_require_is_refused() {
+    let gateway = default_gateway();
+    let error = run(
+        &gateway,
+        &parse("call memory.store_episode {} --scope wrong:scope"),
+        None,
+    )
+    .expect_err("a foreign scope is refused before the handler");
+    match error {
+        CliError::Api { code, .. } => assert_eq!(code, "FORBIDDEN", "{code}"),
+        other => panic!("expected an API refusal, got {other:?}"),
+    }
+}
+
+/// Version: the CLI pins `1.2.3` on every envelope (no flag changes it), so
+/// the in-band assertion is the version guarantee. The negative path (a wrong
+/// major is refused) is the shared `gateway.dispatch` check covered by the
+/// stdio surface's `the_version_check_rejects_a_wrong_api_major`.
+#[test]
+fn the_cli_envelope_carries_the_pinned_api_version() {
+    let output = output("call system.capabilities {}");
+    let compact = output.replace(char::is_whitespace, "");
+    assert!(
+        compact.contains("\"api_version\":\"1.2.3\""),
+        "the envelope version is reported: {output}"
+    );
+}
+
+/// `--profile`: a name outside the closed set is a usage refusal; a valid
+/// name selects the surface profile (default: `all`).
+#[test]
+fn the_profile_flag_validates_the_name_and_selects_the_surface() {
+    let error = ukma_cli::parse(&args("--mcp --profile bogus"))
+        .expect_err("an unknown profile is a usage error");
+    assert_eq!(exit_code(&error), 2);
+    assert_eq!(parse("--mcp").tool_profile(), ToolProfile::All);
+    assert_eq!(
+        parse("--mcp --profile core").tool_profile(),
+        ToolProfile::Core
     );
 }

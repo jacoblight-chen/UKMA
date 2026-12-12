@@ -2,7 +2,7 @@
 //!
 //! The domain depends only on the [`VulnerabilitySource`] port. The default
 //! [`OfflineVulnerabilitySource`] returns no findings, so `security_audit_deps`
-//! reports the offline manifest. The [`OsVulnerabilitySource`] (feature `osv`)
+//! reports the offline manifest. The `OsVulnerabilitySource` (feature `osv`)
 //! queries the OSV API — a *network* operation, enabled by `--online`. On any
 //! transport failure it degrades (the caller falls back to the manifest).
 

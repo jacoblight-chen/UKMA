@@ -254,6 +254,33 @@ mod tests {
         assert!(names.contains(&"ukma/document.remove_source".to_string()));
     }
 
+    /// The full registry, by name: the `initialize` valueSet names the
+    /// custom request of every operation in the registry — not merely
+    /// in count (the count is pinned against the manifest in
+    /// `gateway_matrix`). If the projection dropped one op, the count
+    /// would still match the manifest, yet a host requesting it would
+    /// get `INVALID_PARAMS`.
+    #[test]
+    fn the_initialize_value_set_names_every_registered_operation() {
+        use std::collections::BTreeSet;
+        let response = call(r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#).unwrap();
+        let result = result_of(&response);
+        let value_set = result["capabilities"]["customRequests"]["valueSet"]
+            .as_array()
+            .unwrap();
+        let names: BTreeSet<String> = value_set
+            .iter()
+            .map(|entry| entry.as_str().unwrap().to_string())
+            .collect();
+        for spec in ukma_contracts::generated::OPERATIONS {
+            assert!(
+                names.contains(&format!("ukma/{}", spec.operation_id)),
+                "LSP: {} is missing from the custom request valueSet",
+                spec.operation_id
+            );
+        }
+    }
+
     #[test]
     fn a_custom_request_dispatches_through_the_gateway_and_is_counted() {
         let gateway = default_gateway();
@@ -341,5 +368,23 @@ mod tests {
         let result = result_of(&response);
         assert_eq!(result["status"], "error");
         assert_eq!(result["error"]["code"], "FORBIDDEN");
+    }
+
+    #[test]
+    fn the_lsp_envelope_carries_the_pinned_api_version() {
+        // Version path: unlike the HTTP surface, the LSP host does not send
+        // an `api_version` — the session pins `API_VERSION` on every envelope
+        // (the host may narrow the context, never the version), so the pin
+        // is the version guarantee, asserted in-band here. The negative path
+        // (a wrong major is refused before any handler runs) is the shared
+        // `gateway.dispatch` check the LSP session calls, covered by the
+        // stdio surface's `the_version_check_rejects_a_wrong_api_major`.
+        let response = call(
+            r#"{"jsonrpc":"2.0","id":9,"method":"ukma/system.metrics","params":{"input":{}}}"#,
+        )
+        .unwrap();
+        let result = result_of(&response);
+        assert_eq!(result["status"], "ok");
+        assert_eq!(result["api_version"], API_VERSION);
     }
 }
