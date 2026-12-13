@@ -506,6 +506,212 @@ impl LanguageSynthesizer for CrossTierSynthesizer {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Test-request channel: a Spring / Laravel test's request onto the route it
+// reaches (the `testRequestEdges` pass). The source is the test method; the
+// target is the route's handler. A test file is a `.java/.kt/.kts/.php` file
+// whose path names a test/spec. Marker-driven, literal-only, tie-links-nothing.
+// ---------------------------------------------------------------------------
+
+/// Derive the HTTP verb from a request-client method name (RestTemplate /
+/// Laravel `getJson` / a bare verb). `None` when the method names no verb.
+fn derive_verb(method: &str) -> Option<&'static str> {
+    let m = method.to_ascii_lowercase();
+    if m.ends_with("json") {
+        return match m.strip_suffix("json")? {
+            "get" => Some("get"),
+            "post" => Some("post"),
+            "put" => Some("put"),
+            "patch" => Some("patch"),
+            "delete" => Some("delete"),
+            "head" => Some("head"),
+            "options" => Some("options"),
+            _ => None,
+        };
+    }
+    match m.as_str() {
+        "get" | "getforentity" | "getobjectfor" | "getforlocation" => Some("get"),
+        "post" | "postforentity" | "postforobject" | "postforlocation" => Some("post"),
+        "put" => Some("put"),
+        "delete" => Some("delete"),
+        "patch" | "patchforobject" => Some("patch"),
+        "head" => Some("head"),
+        "options" => Some("options"),
+        _ => None,
+    }
+}
+
+/// A test file: a `.java/.kt/.kts/.php` file whose path names a test / spec.
+fn is_test_file(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    let ext = lower.ends_with(".java")
+        || lower.ends_with(".kt")
+        || lower.ends_with(".kts")
+        || lower.ends_with(".php");
+    ext && (lower.contains("test") || lower.contains("spec"))
+}
+
+/// Read the quoted literal argument at the call site `rest` (the text after
+/// the method's `(`).
+fn literal_arg(rest: &str) -> Option<&str> {
+    quoted_attr(rest)
+}
+
+/// Collect test request sites from one line: `(verb, path)`. Covers
+/// MockMvc (`perform(post("…"))`, `mockMvc.post("…")`,
+/// `request(HttpMethod.GET, "…")`), WebTestClient (`.get().uri("…")`),
+/// RestTemplate / RestAssured (`<recv>.<method>("…")`), and Laravel
+/// (`$this->postJson("…")`, `->get("…")`). Only a literal path is read.
+fn collect_test_sites(line: &str) -> Vec<(Option<&'static str>, String)> {
+    let mut sites: Vec<(Option<&'static str>, String)> = Vec::new();
+    let test_verbs = [
+        "get", "post", "put", "patch", "delete", "head", "options",
+    ];
+    // MockMvc builder: `perform(post("…"))` / `perform(get("…"))`.
+    if let Some(pos) = line.find("perform(") {
+        let after = &line[pos + "perform(".len()..];
+        for verb in &test_verbs {
+            let marker = format!("{verb}(");
+            if let Some(v) = after.find(&marker) {
+                if let Some(path) = literal_arg(&after[v + marker.len()..]) {
+                    if !path.is_empty() {
+                        sites.push((Some(verb), path.to_string()));
+                    }
+                }
+            }
+        }
+    }
+    // MockMvc / RestAssured / RestTemplate: `<recv>.<method>("…")`.
+    for method in [
+        "getForEntity", "getForObject", "postForEntity", "postForObject",
+        "patchForObject", "exchange",
+        "getJson", "postJson", "putJson", "patchJson", "deleteJson",
+        "headJson", "optionsJson",
+        "get", "post", "put", "patch", "delete", "head", "options",
+    ] {
+        let marker = format!("{method}(");
+        if let Some(pos) = line.rfind(&marker) {
+            // The receiver (if any) must adjoin the method.
+            let before = &line[..pos];
+            let receiver = before
+                .rsplit(|c: char| !c.is_alphanumeric() && c != '_')
+                .next()
+                .unwrap_or("");
+            // A bare `get(` is a MockMvc builder only in a test (gated), so
+            // accept it; a `->` (Laravel) or a `.` receiver both count.
+            let is_call = receiver.is_empty()
+                || before.ends_with('.')
+                || before.ends_with("->")
+                || before.ends_with("-> ");
+            if is_call {
+                if let Some(path) = literal_arg(&line[pos + marker.len()..]) {
+                    if !path.is_empty() {
+                        sites.push((derive_verb(method), path.to_string()));
+                    }
+                }
+            }
+        }
+    }
+    // MockMvc: `request(HttpMethod.GET, "…")`.
+    for verb in &["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] {
+        let marker = format!("HttpMethod.{verb}");
+        if let Some(pos) = line.find(&marker) {
+            let after = &line[pos + marker.len()..];
+            if let Some(comma) = after.find(',') {
+                if let Some(path) = literal_arg(&after[comma + 1..]) {
+                    if !path.is_empty() {
+                        sites.push((
+                            Some(match *verb {
+                                "GET" => "get",
+                                "POST" => "post",
+                                "PUT" => "put",
+                                "PATCH" => "patch",
+                                "DELETE" => "delete",
+                                "HEAD" => "head",
+                                _ => "options",
+                            }),
+                            path.to_string(),
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    // WebTestClient: `.get().uri("…")` / `.post().uri("…")`.
+    for verb in &test_verbs {
+        let marker = format!("{verb}().uri(");
+        if let Some(pos) = line.find(&marker) {
+            if let Some(path) = literal_arg(&line[pos + marker.len()..]) {
+                if !path.is_empty() {
+                    sites.push((Some(verb), path.to_string()));
+                }
+            }
+        }
+    }
+    sites
+}
+
+/// The test-request channel: a test's request onto the route it reaches. The
+/// source is the test (the file, for a closure); the target is the route's
+/// handler. Matched by path (+ verb when named); a route-level tie links
+/// nothing; a handler-symbol tie links nothing.
+pub struct TestRequestSynthesizer;
+
+impl LanguageSynthesizer for TestRequestSynthesizer {
+    fn id(&self) -> &'static str {
+        "test-request"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let routes = collect_server_routes(ctx);
+        if routes.is_empty() {
+            return Vec::new();
+        }
+        let mut edges = Vec::new();
+        let mut seen: std::collections::BTreeSet<(String, String)> = std::collections::BTreeSet::new();
+        for (path, _language, content) in ctx.files {
+            if !is_test_file(path) {
+                continue;
+            }
+            for (line_no, line) in content.lines().enumerate() {
+                for (verb, site_path) in collect_test_sites(line) {
+                    let matched: Vec<&ServerRoute> = routes
+                        .iter()
+                        .filter(|r| {
+                            r.path == site_path
+                                && (verb.is_none() || verb == Some(r.verb))
+                        })
+                        .collect();
+                    let mut handlers: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+                    for route in &matched {
+                        handlers.insert(route.handler.as_str());
+                    }
+                    if handlers.len() > 1 {
+                        continue; // route-level tie: link nothing
+                    }
+                    let handler = handlers.iter().next().copied();
+                    let Some((target, resolved)) = handler.and_then(|h| resolve_handler(ctx, h)) else {
+                        continue;
+                    };
+                    let key = (site_path.clone(), target.clone().unwrap_or_default());
+                    if !seen.insert(key) {
+                        continue;
+                    }
+                    edges.push(SynthesizedEdge {
+                        source: format!("{path}::test-request:{site_path}"),
+                        target,
+                        kind: CodeEdgeKind::Calls,
+                        level: SynthesisLevel::BridgeStatic,
+                        resolved,
+                    });
+                }
+                let _ = line_no;
+            }
+        }
+        edges
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -808,6 +1014,100 @@ mod tests {
             vec![
                 ("server.ts", "typescript", "app.get('/api/x', a)\nrouter.get('/api/x', b)"),
                 ("client.ts", "typescript", "fetch('/api/x')"),
+            ],
+        );
+        assert!(
+            edges.is_empty(),
+            "a route shared by several handlers must link nothing: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn test_request_mockmvc_perform_bridges_to_route() {
+        // Spring MockMvc `mockMvc.perform(post("/owners/new"))` onto the route
+        // `app.post("/owners/new", createOwner)` -> a `Calls` edge to the handler.
+        let edges = run(
+            &TestRequestSynthesizer,
+            vec![symbol("fn:createOwner", "createOwner", "java")],
+            vec![
+                ("OwnerController.java", "java", "app.post('/owners/new', createOwner)"),
+                ("OwnerControllerTest.java", "java", "mockMvc.perform(post(\"/owners/new\"))"),
+            ],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.kind == CodeEdgeKind::Calls
+                    && e.level == SynthesisLevel::BridgeStatic
+                    && e.resolved
+                    && e.target.as_deref() == Some("fn:createOwner")
+            }),
+            "expected a resolved test-request edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn test_request_laravel_post_json_bridges() {
+        // Laravel `$this->postJson('api/me', …)` onto `app.post('api/me', handler)`.
+        let edges = run(
+            &TestRequestSynthesizer,
+            vec![symbol("fn:me", "me", "php")],
+            vec![
+                ("routes.php", "php", "app.post('api/me', me)"),
+                ("ApiTest.php", "php", "$this->postJson('api/me', [])"),
+            ],
+        );
+        assert!(
+            edges.iter().any(|e| e.target.as_deref() == Some("fn:me") && e.resolved),
+            "expected a resolved laravel test-request edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn test_request_resttemplate_get_for_entity_bridges() {
+        // `restTemplate.getForEntity("/api/users", …)` onto `app.get("/api/users", …)`.
+        let edges = run(
+            &TestRequestSynthesizer,
+            vec![symbol("fn:listUsers", "listUsers", "java")],
+            vec![
+                ("UserController.java", "java", "app.get('/api/users', listUsers)"),
+                ("UserClientTest.java", "java", "restTemplate.getForEntity(\"/api/users\", String.class)"),
+            ],
+        );
+        assert!(
+            edges.iter().any(|e| e.target.as_deref() == Some("fn:listUsers") && e.resolved),
+            "expected a resolved rest-template test-request edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn test_request_non_test_file_is_ignored() {
+        // A non-test `.java` file (no test/spec in the path) is not scanned.
+        let edges = run(
+            &TestRequestSynthesizer,
+            vec![symbol("fn:createOwner", "createOwner", "java")],
+            vec![
+                ("OwnerController.java", "java", "app.post('/owners/new', createOwner)"),
+                ("OwnerService.java", "java", "mockMvc.perform(post(\"/owners/new\"))"),
+            ],
+        );
+        assert!(
+            edges.is_empty(),
+            "a non-test file must not be scanned: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn test_request_route_tie_links_nothing() {
+        // Two distinct handlers for the path the test reaches -> tie -> no edge.
+        let edges = run(
+            &TestRequestSynthesizer,
+            vec![
+                symbol("fn:a", "a", "java"),
+                symbol("fn:b", "b", "java"),
+            ],
+            vec![
+                ("Controller.java", "java", "app.get('/api/x', a)\nrouter.get('/api/x', b)"),
+                ("ControllerTest.java", "java", "mockMvc.perform(get(\"/api/x\"))"),
             ],
         );
         assert!(
