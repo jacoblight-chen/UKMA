@@ -1076,6 +1076,12 @@ pub struct ImportedSessionRef {
 }
 
 /// Provenance of an import: what was imported from where, for whom (ADR-098).
+///
+/// **Deprecated alias (U8, W-2.4):** a special case of the single
+/// `DerivationProvenance` record (`method = "merge"`, the imported content is
+/// the input, `content_hash` is the `source_hash`, the importing session is
+/// the `producer`). Kept for backward compatibility — do not use for new
+/// derivations; record a `DerivationProvenance` instead.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ImportProvenance {

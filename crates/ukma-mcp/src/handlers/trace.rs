@@ -14,9 +14,9 @@ pub(crate) fn register_trace(
     jobs: &JobIndex,
 ) -> Result<(), String> {
     use traceability_engine::domain::{
-        AcceptLink, CoverageQuery, ExplainEvidence, GapQuery, GetLink, GetTraceJob, ListLinks,
-        ProposeLink, RevalidateStale, RevokeLink, TraceImpactQuery, TraceRevisionDiff,
-        ValidateLink,
+        AcceptLink, CoverageQuery, DerivationGet, DerivationRecord, ExplainEvidence, GapQuery,
+        GetLink, GetTraceJob, ListLinks, ProposeLink, RevalidateStale, RevokeLink,
+        TraceImpactQuery, TraceRevisionDiff, ValidateLink,
     };
 
     bind!(
@@ -89,6 +89,20 @@ pub(crate) fn register_trace(
         service,
         explain_with_evidence,
         ExplainEvidence
+    );
+    bind!(
+        gateway,
+        "traceability.derivation_record",
+        service,
+        derivation_record,
+        DerivationRecord
+    );
+    bind!(
+        gateway,
+        "traceability.derivation_get",
+        service,
+        derivation_get,
+        DerivationGet
     );
     {
         let service = Arc::clone(service);

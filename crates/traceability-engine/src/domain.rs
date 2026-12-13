@@ -772,6 +772,104 @@ pub struct PolicySetResult {
 }
 
 // ---------------------------------------------------------------------------
+// U8: the single derivation record (W-2.4)
+// ---------------------------------------------------------------------------
+
+/// The single derivation record (U8): provenance of a derived artifact.
+///
+/// This is the **only** derivation record. `MediaProvenance` (ADR-073) and
+/// `ImportProvenance` (ADR-098) converge to special cases of this type —
+/// they are kept as deprecated aliases, not deleted. A `TraceKind::DerivedFrom`
+/// link materializes by carrying this record as evidence (the link's
+/// `evidence_id` references the `derivation_id`), so a `DerivedFrom` link
+/// always names the record that justifies it.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DerivationProvenance {
+    /// The record id (a `DerivedFrom` link's `evidence_id`).
+    pub derivation_id: String,
+    /// The input artifact refs.
+    pub inputs: Vec<String>,
+    /// The derivation method (`extract` / `compile` / `derive` / `merge`).
+    pub method: String,
+    /// Confidence in `[0,1]`.
+    pub confidence: f64,
+    /// Who produced it (`agent` / `host` / `compile job`).
+    pub producer: String,
+    /// `sha256:` of the input(s).
+    pub source_hash: String,
+    /// `sha256:` of the derived output.
+    pub target_hash: String,
+    /// When the derivation was produced (RFC 3339).
+    pub produced_at: String,
+}
+
+impl DerivationProvenance {
+    /// The methods the single derivation record allows (U8).
+    pub const METHODS: [&str; 4] = ["extract", "compile", "derive", "merge"];
+
+    /// Well-formedness check for `derivation_record` (precondition
+    /// `derivation_wellformed`). The `method` must be one of the four U8
+    /// methods; `confidence` must be finite and in `[0,1]`; the id, producer
+    /// and both hashes must be non-empty.
+    pub fn check_wellformed(&self) -> Result<()> {
+        if self.derivation_id.trim().is_empty() {
+            return Err(TraceError::InvalidArgument {
+                field: "derivation_id".to_string(),
+                reason: "must be non-empty".to_string(),
+            });
+        }
+        if !Self::METHODS.contains(&self.method.as_str()) {
+            return Err(TraceError::InvalidArgument {
+                field: "method".to_string(),
+                reason: "must be one of extract/compile/derive/merge".to_string(),
+            });
+        }
+        if !self.confidence.is_finite() || !(0.0..=1.0).contains(&self.confidence) {
+            return Err(TraceError::InvalidArgument {
+                field: "confidence".to_string(),
+                reason: "must be finite and in [0,1]".to_string(),
+            });
+        }
+        if self.producer.trim().is_empty() {
+            return Err(TraceError::InvalidArgument {
+                field: "producer".to_string(),
+                reason: "must be non-empty".to_string(),
+            });
+        }
+        if self.source_hash.trim().is_empty() {
+            return Err(TraceError::InvalidArgument {
+                field: "source_hash".to_string(),
+                reason: "must be non-empty".to_string(),
+            });
+        }
+        if self.target_hash.trim().is_empty() {
+            return Err(TraceError::InvalidArgument {
+                field: "target_hash".to_string(),
+                reason: "must be non-empty".to_string(),
+            });
+        }
+        Ok(())
+    }
+}
+
+/// `traceability.derivation_record` input (TAPI-15).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DerivationRecord {
+    /// The derivation record to store.
+    pub derivation: DerivationProvenance,
+}
+
+/// `traceability.derivation_get` input (TAPI-16).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DerivationGet {
+    /// The id of the recorded derivation to fetch.
+    pub derivation_id: String,
+}
+
+// ---------------------------------------------------------------------------
 // Errors
 // ---------------------------------------------------------------------------
 

@@ -1308,6 +1308,12 @@ pub struct MediaDescription {
 /// Carried on the manifest so a reader can always tell a document that was
 /// transcribed from one that was parsed: the text is derived, the original
 /// artifact is not replaced, and the provider is named.
+///
+/// **Deprecated alias (U8, W-2.4):** a special case of the single
+/// `DerivationProvenance` record (`method = "derive"`, the media capability is
+/// the `producer`, `source_hash` / `produced_at` map directly). Kept for
+/// backward compatibility — do not use for new derivations; record a
+/// `DerivationProvenance` instead.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MediaProvenance {

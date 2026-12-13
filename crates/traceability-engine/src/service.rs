@@ -16,11 +16,12 @@ use ukma_contracts::{RequestContext, ScopeRef};
 use crate::analysis::{self, CoverageInputs, RequirementEntry};
 use crate::domain::{
     AcceptDecision, AcceptLink, Completeness, Conclusion, CoverageQuery, CoverageReport,
-    CurrentApplicability, EndpointKind, Evidence, EvidenceReport, ExplainEvidence, GapQuery,
-    GapReport, GetLink, GetTraceJob, IndexFreshness, JobHandle, JobView, ListLinks, Page,
-    PageRequest, PolicySetResult, ProposeLink, Ref, Result, RevalidateStale, RevalidationPolicySet,
-    RevokeLink, TraceError, TraceImpact, TraceImpactQuery, TraceKind, TraceLink, TraceLinkInput,
-    TraceRevisionDiff, TraceRevisionDiffResult, TraceState, ValidateLink,
+    CurrentApplicability, DerivationGet, DerivationProvenance, DerivationRecord, EndpointKind,
+    Evidence, EvidenceReport, ExplainEvidence, GapQuery, GapReport, GetLink, GetTraceJob,
+    IndexFreshness, JobHandle, JobView, ListLinks, Page, PageRequest, PolicySetResult, ProposeLink,
+    Ref, Result, RevalidateStale, RevalidationPolicySet, RevokeLink, TraceError, TraceImpact,
+    TraceImpactQuery, TraceKind, TraceLink, TraceLinkInput, TraceRevisionDiff,
+    TraceRevisionDiffResult, TraceState, ValidateLink,
 };
 use crate::link::EndpointHeads;
 
@@ -146,6 +147,8 @@ struct ServiceState {
     jobs: BTreeMap<String, RevalidationJob>,
     policy: Option<RevalidationPolicySet>,
     policy_version: u64,
+    /// The recorded derivations (U8 single record), keyed by `derivation_id`.
+    derivations: BTreeMap<String, DerivationProvenance>,
     sequence: u64,
 }
 
@@ -1164,6 +1167,74 @@ impl TraceabilityService {
     /// Number of links currently stored (maintenance visibility).
     pub fn link_count(&self) -> usize {
         self.lock().links.len()
+    }
+
+    // -- U8: the single derivation record (W-2.4) ---------------------------
+
+    /// `traceability.derivation_record` (W-2.4, TAPI-15).
+    ///
+    /// Store the single derivation record (U8). The record must be
+    /// well-formed (precondition `derivation_wellformed`): the `method` is
+    /// one of `extract`/`compile`/`derive`/`merge`, `confidence` is in
+    /// `[0,1]`, and the id, producer and both hashes are non-empty. A
+    /// `memory.derivation.recorded` audit event (U3) is emitted; a
+    /// `TraceKind::DerivedFrom` link carries the stored record as evidence
+    /// (the link's `evidence_id` references the `derivation_id`).
+    pub fn derivation_record(
+        &self,
+        ctx: &RequestContext,
+        request: &DerivationRecord,
+    ) -> Result<DerivationProvenance> {
+        self.authorizer.require_scope(ctx, SCOPE_APPROVE)?;
+        request.derivation.check_wellformed()?;
+        let index_generation = ctx
+            .required_generation
+            .clone()
+            .or_else(|| ctx.snapshot_id.clone())
+            .unwrap_or_else(|| "1".to_string());
+        let mut state = self.lock();
+        let revision = state.next_sequence();
+        state.derivations.insert(
+            request.derivation.derivation_id.clone(),
+            request.derivation.clone(),
+        );
+        self.emit(
+            "memory.derivation.recorded",
+            &request.derivation.derivation_id,
+            revision,
+            json!({
+                "operation_id": "traceability.derivation_record",
+                "derivation_id": request.derivation.derivation_id,
+                "method": request.derivation.method,
+                "producer": request.derivation.producer,
+                "source_hash": request.derivation.source_hash,
+                "target_hash": request.derivation.target_hash,
+                "index_generation": index_generation,
+            }),
+        );
+        Ok(request.derivation.clone())
+    }
+
+    /// `traceability.derivation_get` (W-2.4, TAPI-16).
+    ///
+    /// Fetch a recorded derivation (precondition `derivation_exists`).
+    pub fn derivation_get(
+        &self,
+        ctx: &RequestContext,
+        request: &DerivationGet,
+    ) -> Result<DerivationProvenance> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        match self.lock().derivations.get(&request.derivation_id) {
+            Some(derivation) => Ok(derivation.clone()),
+            None => Err(TraceError::NotFound {
+                resource: request.derivation_id.clone(),
+            }),
+        }
+    }
+
+    /// The recorded derivations (maintenance visibility, `trace:read`).
+    pub fn derivation_count(&self) -> usize {
+        self.lock().derivations.len()
     }
 }
 
