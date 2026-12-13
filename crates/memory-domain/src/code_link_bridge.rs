@@ -14,7 +14,7 @@
 
 use serde::{Deserialize, Serialize};
 use traceability_engine::domain::{
-    EndpointKind, Evidence, HistoricalValidity, CurrentApplicability, IndexFreshness, Ref,
+    CurrentApplicability, EndpointKind, Evidence, HistoricalValidity, IndexFreshness, Ref,
     TraceKind, TraceLink, TraceState, ValidityVector,
 };
 
@@ -124,6 +124,14 @@ impl CodeLink {
         endpoint_token(self.code_endpoint_kind())
     }
 
+    /// The memory-domain review flag (W-2.2, paired with the
+    /// `trace.link.stale` event): the memory record needs review when the
+    /// code head moved on and the link has not been re-verified. This is a
+    /// derived, non-mutating flag — the bridge never flips state itself.
+    pub fn review_required(&self) -> bool {
+        self.code_moved && !self.verified
+    }
+
     /// Project this memory code link onto a traceability link
     /// (§35.1 / §40.3).
     ///
@@ -158,11 +166,7 @@ impl CodeLink {
             evidence_refs: vec![],
         };
         TraceLink {
-            reference: Ref::new(
-                self.id.clone(),
-                "code_link",
-                self.memory_revision.clone(),
-            ),
+            reference: Ref::new(self.id.clone(), "code_link", self.memory_revision.clone()),
             source: Ref::new(
                 self.memory_id.clone(),
                 "memory",
@@ -245,8 +249,18 @@ mod tests {
         assert_eq!(t.evidence[0].source_ref, "code-1#L10-L20");
         // No line range → the code id alone.
         let l2 = CodeLink::new(
-            "cl-2", "mem-2", "rm", "code-2", "rc", CodeLinkRelation::References, 0.5, None,
-            true, false, None, "2026-12-13T00:00:00Z",
+            "cl-2",
+            "mem-2",
+            "rm",
+            "code-2",
+            "rc",
+            CodeLinkRelation::References,
+            0.5,
+            None,
+            true,
+            false,
+            None,
+            "2026-12-13T00:00:00Z",
         );
         assert_eq!(l2.to_trace_link().evidence[0].source_ref, "code-2");
     }
@@ -288,5 +302,16 @@ mod tests {
             CurrentApplicability::Applicable
         );
         assert_eq!(t.validity.index_freshness, IndexFreshness::Current);
+    }
+
+    #[test]
+    fn the_review_flag_is_set_only_when_the_code_head_moved_and_unverified() {
+        // Code head moved + unverified → review required.
+        assert!(link(CodeLinkRelation::Implements, false, true).review_required());
+        // Code head moved but re-verified → no review needed.
+        assert!(!link(CodeLinkRelation::Implements, true, true).review_required());
+        // Stable code head → no review needed regardless of verification.
+        assert!(!link(CodeLinkRelation::Implements, false, false).review_required());
+        assert!(!link(CodeLinkRelation::Implements, true, false).review_required());
     }
 }

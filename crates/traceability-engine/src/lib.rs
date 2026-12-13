@@ -20,8 +20,9 @@ pub mod time;
 
 pub use domain::{
     Completeness, Conclusion, CoverageReport, CurrentApplicability, EvidenceReport, GapReport,
-    HistoricalValidity, IndexFreshness, Result, TraceError, TraceImpact, TraceKind, TraceLink,
-    TraceState, ValidityVector,
+    HistoricalValidity, IndexFreshness, PolicySetResult, Result, RevalidationAction,
+    RevalidationPolicySet, RevalidationRule, RevalidationTrigger, TraceError, TraceImpact,
+    TraceKind, TraceLink, TraceState, ValidityVector,
 };
 pub use link::{can_transition, transition, EndpointHeads};
 pub use service::{FixedClock, TraceabilityPort, TraceabilityService};

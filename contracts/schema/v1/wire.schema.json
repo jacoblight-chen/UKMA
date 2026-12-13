@@ -16338,6 +16338,39 @@
       },
       "required": ["affected"],
       "type": "object"
+    },
+    "RevalidationTrigger": {
+      "description": "One revalidation trigger rule.",
+      "properties": {
+        "trigger": {
+          "enum": ["deleted", "signature_changed", "moved", "revision_bumped"]
+        },
+        "action": {
+          "enum": ["invalidate", "review", "revalidate"]
+        },
+        "confidence": { "type": "number" }
+      },
+      "required": ["trigger", "action"],
+      "type": "object"
+    },
+    "RevalidationPolicySet": {
+      "description": "Request: set a revalidation policy (`revalidation_policy_set`).",
+      "properties": {
+        "policy_id": { "type": "string" },
+        "triggers": { "type": "array", "items": { "$ref": "#/$defs/RevalidationTrigger" } },
+        "scope": { "$ref": "#/$defs/Scope" }
+      },
+      "required": ["policy_id", "triggers"],
+      "type": "object"
+    },
+    "PolicySetResult": {
+      "description": "W-2.2 response: the installed policy id and its monotonically increasing version.",
+      "properties": {
+        "policy_id": { "type": "string" },
+        "version": { "type": "integer" }
+      },
+      "required": ["policy_id", "version"],
+      "type": "object"
     }
   },
   "$id": "https://schemas.ukma.dev/v1/wire.schema.json",

@@ -1733,6 +1733,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "storage-ports",
+ "traceability-engine",
  "ukma-contracts",
  "ukma-crypto",
  "ukma-privacy",
@@ -3015,6 +3016,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "storage-ports",
  "ukma-contracts",
 ]
 

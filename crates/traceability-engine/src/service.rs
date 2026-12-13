@@ -6,18 +6,21 @@
 //! invents a head revision or an authorisation decision.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use ukma_contracts::RequestContext;
+use serde_json::json;
+use storage_ports::{OutboxEvent, OutboxPort};
+use ukma_contracts::{RequestContext, ScopeRef};
 
 use crate::analysis::{self, CoverageInputs, RequirementEntry};
 use crate::domain::{
     AcceptDecision, AcceptLink, Completeness, Conclusion, CoverageQuery, CoverageReport,
     CurrentApplicability, EndpointKind, Evidence, EvidenceReport, ExplainEvidence, GapQuery,
     GapReport, GetLink, GetTraceJob, IndexFreshness, JobHandle, JobView, ListLinks, Page,
-    PageRequest, ProposeLink, Ref, Result, RevalidateStale, RevokeLink, TraceError, TraceImpact,
-    TraceImpactQuery, TraceKind, TraceLink, TraceLinkInput, TraceRevisionDiff,
-    TraceRevisionDiffResult, TraceState, ValidateLink,
+    PageRequest, PolicySetResult, ProposeLink, Ref, Result, RevalidateStale, RevalidationPolicySet,
+    RevokeLink, TraceError, TraceImpact, TraceImpactQuery, TraceKind, TraceLink, TraceLinkInput,
+    TraceRevisionDiff, TraceRevisionDiffResult, TraceState, ValidateLink,
 };
 use crate::link::EndpointHeads;
 
@@ -141,6 +144,8 @@ struct ServiceState {
     endpoints: BTreeMap<String, Endpoint>,
     snapshots: BTreeMap<String, Snapshot>,
     jobs: BTreeMap<String, RevalidationJob>,
+    policy: Option<RevalidationPolicySet>,
+    policy_version: u64,
     sequence: u64,
 }
 
@@ -156,6 +161,9 @@ pub struct TraceabilityService {
     authorizer: Arc<dyn TraceAuthorizer>,
     clock: Arc<dyn TraceClock>,
     state: Mutex<ServiceState>,
+    outbox: Option<Arc<dyn OutboxPort>>,
+    scope: Option<ScopeRef>,
+    event_seq: AtomicU64,
 }
 
 impl std::fmt::Debug for TraceabilityService {
@@ -186,12 +194,28 @@ fn link_etag(id: &str, revision: u32) -> String {
 
 impl TraceabilityService {
     /// New service with the default authorizer and a wall clock.
+    ///
+    /// No outbox is connected by default: the service runs in pure in-memory
+    /// mode and emits no events (tests, benchmarks).
     pub fn new() -> Self {
         Self {
             authorizer: Arc::new(ScopeAuthorizer),
             clock: Arc::new(SystemClock),
             state: Mutex::new(ServiceState::default()),
+            outbox: None,
+            scope: None,
+            event_seq: AtomicU64::new(0),
         }
+    }
+
+    /// Connect a durable outbox (and its scope) so that link state changes
+    /// emit their registered trace events. Event metadata (type, dedup,
+    /// retention) lives in the closed event registry (§40.6); this method
+    /// only supplies the payload.
+    pub fn with_outbox(mut self, scope: ScopeRef, outbox: Arc<dyn OutboxPort>) -> Self {
+        self.scope = Some(scope);
+        self.outbox = Some(outbox);
+        self
     }
 
     /// Replace the authorizer.
@@ -214,6 +238,34 @@ impl TraceabilityService {
 
     fn scope_of(ctx: &RequestContext) -> (String, String) {
         (ctx.scope.tenant_id.clone(), ctx.scope.project_id.clone())
+    }
+
+    /// Emit one registered trace event to the connected outbox.
+    ///
+    /// No-op when no outbox is connected. Fail-closed: a failed enqueue must
+    /// not corrupt link state, so the error is dropped (the outbox is
+    /// at-least-once; a projection failure is dead-lettered by the consumer).
+    fn emit(
+        &self,
+        event_type: &str,
+        aggregate_ref: &str,
+        revision: u64,
+        payload: serde_json::Value,
+    ) {
+        let (Some(outbox), Some(scope)) = (&self.outbox, &self.scope) else {
+            return;
+        };
+        let seq = self.event_seq.fetch_add(1, Ordering::Relaxed);
+        let event = OutboxEvent {
+            event_id: format!("trace-ev:{seq}:{event_type}:{aggregate_ref}"),
+            event_type: event_type.to_string(),
+            event_version: 1,
+            aggregate_ref: aggregate_ref.to_string(),
+            aggregate_revision: revision,
+            payload,
+            idempotency_key: Some(format!("trace:{event_type}:{aggregate_ref}:{revision}")),
+        };
+        let _ = outbox.enqueue(scope, event);
     }
 
     fn check_endpoint_scope(
@@ -300,6 +352,7 @@ impl TraceabilityService {
         }
         record.head_revision = Some(endpoint.revision.clone());
         let mut affected = 0u32;
+        let mut stale_events: Vec<(String, String, String, String)> = Vec::new();
         let endpoints = state.endpoints.clone();
         let links = std::mem::take(&mut state.links);
         let mut updated: BTreeMap<String, TraceLink> = BTreeMap::new();
@@ -319,12 +372,31 @@ impl TraceabilityService {
             if crate::link::can_transition(link.state, TraceState::Stale) {
                 crate::link::transition(&mut link, TraceState::Stale, &instant)?;
                 affected += 1;
+                stale_events.push((
+                    id.clone(),
+                    endpoint.id.clone(),
+                    asserted,
+                    endpoint.revision.clone(),
+                ));
             }
             let heads = self.heads_for(&endpoints, &link);
             link.validity = crate::link::assess(&link, &heads, IndexFreshness::Current, &instant);
             updated.insert(id, link);
         }
         state.links = updated;
+        for (link_id, endpoint_id, asserted, observed) in stale_events {
+            self.emit(
+                "trace.link.stale",
+                &link_id,
+                state.sequence,
+                json!({
+                    "link_id": link_id,
+                    "endpoint_id": endpoint_id,
+                    "asserted_revision": asserted,
+                    "observed_head_revision": observed,
+                }),
+            );
+        }
         Ok(affected)
     }
 
@@ -466,7 +538,13 @@ impl TraceabilityService {
             .map(|endpoint| endpoint.index)
             .unwrap_or(IndexFreshness::Unknown);
         link.validity = crate::link::assess(&link, &heads, index, &instant);
-        state.links.insert(id, link.clone());
+        state.links.insert(id.clone(), link.clone());
+        self.emit(
+            "trace.link.proposed",
+            &id,
+            state.sequence,
+            json!({ "operation_id": "traceability.propose_link", "projection_type": "trace" }),
+        );
         Ok(link)
     }
 
@@ -522,6 +600,12 @@ impl TraceabilityService {
             .unwrap_or(IndexFreshness::Unknown);
         link.validity = crate::link::assess(&link, &heads, index, &instant);
         state.links.insert(request.link.id.clone(), link.clone());
+        self.emit(
+            "trace.link.validated",
+            &request.link.id,
+            state.sequence,
+            json!({ "operation_id": "traceability.validate_link", "projection_type": "trace" }),
+        );
         Ok(link)
     }
 
@@ -558,6 +642,12 @@ impl TraceabilityService {
             .unwrap_or(IndexFreshness::Unknown);
         link.validity = crate::link::assess(&link, &heads, index, &instant);
         state.links.insert(request.link.id.clone(), link.clone());
+        self.emit(
+            "trace.link.accepted",
+            &request.link.id,
+            state.sequence,
+            json!({ "operation_id": "traceability.accept_link", "projection_type": "trace" }),
+        );
         Ok(link)
     }
 
@@ -594,6 +684,12 @@ impl TraceabilityService {
             .unwrap_or(IndexFreshness::Unknown);
         link.validity = crate::link::assess(&link, &heads, index, &instant);
         state.links.insert(request.link.id.clone(), link.clone());
+        self.emit(
+            "trace.link.revoked",
+            &request.link.id,
+            state.sequence,
+            json!({ "operation_id": "traceability.revoke_link", "projection_type": "trace" }),
+        );
         Ok(link)
     }
 
@@ -974,6 +1070,12 @@ impl TraceabilityService {
                 committed: still_stale == 0,
             },
         );
+        self.emit(
+            "trace.revalidation.accepted",
+            &job_id,
+            state.sequence,
+            json!({ "operation_id": "traceability.revalidate_stale", "projection_type": "trace" }),
+        );
         Ok(JobHandle {
             job_id,
             kind: "traceability.revalidate_stale".to_string(),
@@ -1010,6 +1112,53 @@ impl TraceabilityService {
             canonical_committed: job.committed,
             diagnostics: job.diagnostics.clone(),
         })
+    }
+
+    /// `traceability.revalidation_policy_set` (W-2.2, TAPI-12 input).
+    ///
+    /// Install the revalidation policy that drives auto-invalidation. A policy
+    /// maps each of the four endpoint change triggers to an action and a
+    /// confidence weight. A policy **never auto-accepts**: `Invalidate`
+    /// invalidates, `Review` queues for review; in both cases the link stays
+    /// stale until an explicit revalidation job or a human decision.
+    pub fn set_revalidation_policy(
+        &self,
+        ctx: &RequestContext,
+        request: &RevalidationPolicySet,
+    ) -> Result<PolicySetResult> {
+        self.authorizer.require_scope(ctx, SCOPE_ADMIN)?;
+        if request.policy_id.trim().is_empty() {
+            return Err(TraceError::InvalidArgument {
+                field: "policy_id".to_string(),
+                reason: "must be non-empty".to_string(),
+            });
+        }
+        for rule in &request.triggers {
+            if let Some(confidence) = rule.confidence {
+                if !confidence.is_finite() || !(0.0..=1.0).contains(&confidence) {
+                    return Err(TraceError::InvalidArgument {
+                        field: "confidence".to_string(),
+                        reason: "must be finite and in [0,1]".to_string(),
+                    });
+                }
+            }
+        }
+        let mut state = self.lock();
+        state.policy_version += 1;
+        state.policy = Some(request.clone());
+        Ok(PolicySetResult {
+            policy_id: request.policy_id.clone(),
+            version: state.policy_version,
+        })
+    }
+
+    /// The installed revalidation policy, if any (TAPI-14).
+    pub fn revalidation_policy(
+        &self,
+        ctx: &RequestContext,
+    ) -> Result<Option<RevalidationPolicySet>> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        Ok(self.lock().policy.clone())
     }
 
     /// Number of links currently stored (maintenance visibility).

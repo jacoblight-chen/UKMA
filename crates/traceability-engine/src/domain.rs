@@ -671,6 +671,107 @@ pub struct GetTraceJob {
 }
 
 // ---------------------------------------------------------------------------
+// Revalidation policy (W-2.2, §35.2 / arch §4.9)
+// ---------------------------------------------------------------------------
+
+/// A trigger that can invalidate a link (an endpoint change class).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RevalidationTrigger {
+    /// The endpoint was deleted.
+    Deleted,
+    /// The endpoint's signature changed.
+    SignatureChanged,
+    /// The endpoint moved (path/line changed).
+    Moved,
+    /// The endpoint's revision was bumped (content changed, signature unchanged).
+    RevisionBumped,
+}
+
+impl RevalidationTrigger {
+    /// The four triggers, in stable order.
+    pub const ALL: [RevalidationTrigger; 4] = [
+        RevalidationTrigger::Deleted,
+        RevalidationTrigger::SignatureChanged,
+        RevalidationTrigger::Moved,
+        RevalidationTrigger::RevisionBumped,
+    ];
+}
+
+/// The action a policy takes when a trigger fires.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RevalidationAction {
+    /// Mark the link stale and invalidate it (never re-validate silently).
+    Invalidate,
+    /// Mark the link stale and queue it for review (requires a human or a
+    /// revalidation job; never auto-accepted).
+    Review,
+    /// Mark the link stale and queue it for revalidation (an explicit
+    /// revalidation job must confirm; never auto-accepted).
+    Revalidate,
+}
+
+/// One policy rule: a trigger mapped to an action, with an optional
+/// confidence weight.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RevalidationRule {
+    /// The trigger.
+    pub trigger: RevalidationTrigger,
+    /// The action.
+    pub action: RevalidationAction,
+    /// The confidence weight on `[0,1]` (optional; defaults to the action's
+    /// inherent weight when absent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<f64>,
+}
+
+/// `traceability.revalidation_policy_set` (W-2.2, TAPI-14). The wire shape is
+/// flat: a policy id plus one rule per trigger. A policy **never
+/// auto-accepts** a stale link: `Invalidate` invalidates, `Review` queues for
+/// review; in both cases the link stays stale until an explicit revalidation
+/// job or a human decision (TAPI-12).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RevalidationPolicySet {
+    /// The policy id.
+    pub policy_id: String,
+    /// The rules (one per trigger).
+    pub triggers: Vec<RevalidationRule>,
+}
+
+impl RevalidationPolicySet {
+    /// The action for a trigger (`None` if the policy has no rule for it).
+    pub fn action_for(&self, trigger: RevalidationTrigger) -> Option<RevalidationAction> {
+        self.triggers
+            .iter()
+            .find(|rule| rule.trigger == trigger)
+            .map(|rule| rule.action)
+    }
+
+    /// The confidence weight for a trigger.
+    pub fn confidence_for(&self, trigger: RevalidationTrigger) -> Option<f64> {
+        self.triggers
+            .iter()
+            .find(|rule| rule.trigger == trigger)
+            .and_then(|rule| rule.confidence)
+    }
+}
+
+/// `traceability.revalidation_policy_set` result (TAPI-14).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PolicySetResult {
+    /// The policy id.
+    pub policy_id: String,
+    /// The monotonically increasing policy version.
+    pub version: u64,
+}
+
+// ---------------------------------------------------------------------------
 // Errors
 // ---------------------------------------------------------------------------
 
