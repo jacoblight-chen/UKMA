@@ -44,14 +44,15 @@ pub(crate) use crate::domain::{
     PageInResult, PageOut, PageRequest, PagingReceipt, PagingStatus, PrivacyActivate,
     PrivacyDetectionView, PrivacyEntry, PrivacyEntryView, PrivacyGet, PrivacyScan,
     PrivacyScanResult, PrivacyStateView, PrivacyUpsert, ProcedureState, PutWorkingBlock,
-    RecallPolicySet, RecallPolicySetResult, Ref, RefreshSummary, RegisterSkill, RemoveWorkingBlock,
-    Result, RetrieveMemory, ReviewExtraction, ReviewReceipt, RuleCondition, RuleSearch,
-    RuleSearchHit, RuleSearchResult, RuleView, SearchMemory, SessionCommit, SessionDeletionReceipt,
-    SessionSummary, SessionView, SkillAudit, SkillAuditEntry, SkillAuditResult, SkillDetail,
-    SkillFind, SkillFindHit, SkillFindResult, SkillGet, SkillSummary, SkillValidate,
-    SkillValidateResult, SkillView, StoreEpisode, StoreExtraction, SummaryRefreshReceipt,
-    SummaryView, Trust, TurnReceipt, TurnView, UpdateMemory, ValiditySet, ValiditySetResult,
-    VerificationState, WorkingState, RULE_SEARCH_MAX_RESULTS, SKILL_FIND_MAX_RESULTS,
+    RecallPolicySet, RecallPolicySetResult, Ref, RefreshSummary, RegisterSkill, Remember,
+    RememberResult, RemoveWorkingBlock, Result, RetrieveMemory, ReviewExtraction, ReviewReceipt,
+    RuleCondition, RuleSearch, RuleSearchHit, RuleSearchResult, RuleView, SearchMemory,
+    SessionCommit, SessionDeletionReceipt, SessionSummary, SessionView, SkillAudit,
+    SkillAuditEntry, SkillAuditResult, SkillDetail, SkillFind, SkillFindHit, SkillFindResult,
+    SkillGet, SkillSummary, SkillValidate, SkillValidateResult, SkillView, StoreEpisode,
+    StoreExtraction, SummaryRefreshReceipt, SummaryView, Trust, TurnReceipt, TurnView,
+    UpdateMemory, ValiditySet, ValiditySetResult, VerificationState, WorkingState,
+    RULE_SEARCH_MAX_RESULTS, SKILL_FIND_MAX_RESULTS,
 };
 pub(crate) use crate::episodic::{self, Episode, SweepAction, SweepDecision};
 pub(crate) use crate::fsrs::{self, FsrsState};
@@ -463,6 +464,9 @@ struct ServiceState {
     abstract_jobs: BTreeMap<String, crate::domain::AbstractJob>,
     /// The recall policy (W-2.8, ADR-INT-014 U10): mode + fallback + version/etag.
     recall_policy: crate::domain::RecallPolicyState,
+    /// `memory.remember` records (W-2.9, ADR-INT-014): keyed by the
+    /// `(scope, kind, content)` fingerprint; one record per content (dedup).
+    remembered: BTreeMap<String, crate::domain::RememberedMemory>,
     /// Privacy catalog (ADR-069): the values a masked body refers to.
     privacy: ukma_privacy::Catalog,
     /// Masking policy for this scope (M9-S08-T7): look-for, never-mask, caller rules.
@@ -1729,6 +1733,76 @@ impl MemoryService {
         Ok(RecallPolicySetResult {
             mode: request.mode,
             version,
+        })
+    }
+
+    /// `memory.remember` (W-2.9, ADR-INT-014): store a new memory. A create
+    /// (`state_machine: create`, scope `memory:write`, `idempotency:
+    /// required`, `concurrency: not_applicable`). The same
+    /// `(scope, kind, content)` maps to exactly one record (dedup);
+    /// re-recording it bumps its version. A replay (same idempotency key
+    /// plus the same `(scope, kind, content)`) returns the original result;
+    /// a same-key different-content is `IDEMPOTENCY_CONFLICT`.
+    pub fn remember(&self, ctx: &RequestContext, request: &Remember) -> Result<RememberResult> {
+        self.authorizer.require_scope(ctx, SCOPE_WRITE)?;
+        let mut state = self.lock();
+        // The stored record's scope: the target scope when provided, else
+        // the caller's scope.
+        let scope = request.scope.clone().unwrap_or_else(|| ctx.scope.clone());
+        let scope_key = format!("{}|{}", scope.tenant_id, scope.project_id);
+        let fingerprint = request_fingerprint(
+            "memory.remember",
+            &format!("{}|{:?}|{}", scope_key, request.kind, request.content),
+        );
+        // Idempotency: a replay (same key + same content) returns the
+        // original result; a same-key different-content is a conflict.
+        if let Some(key) = &ctx.idempotency_key {
+            if let Some(previous) = state.idempotency.get(key) {
+                if previous.fingerprint == fingerprint {
+                    return Ok(RememberResult {
+                        memory_ref: previous.resource_id.clone(),
+                        kind: request.kind,
+                    });
+                }
+                return Err(MemoryError::IdempotencyConflict { key: key.clone() });
+            }
+        }
+        // Dedup: the same (scope, kind, content) is one record; re-recording
+        // bumps its version (the ref is stable).
+        if let Some(existing) = state.remembered.get_mut(&fingerprint) {
+            existing.version += 1;
+            existing.confidence = request.confidence;
+            return Ok(RememberResult {
+                memory_ref: existing.memory_ref.clone(),
+                kind: existing.kind,
+            });
+        }
+        // A fresh record: mint the ref, store version 1.
+        let seq = state.next_sequence();
+        let memory_ref = format!("mem:{}:{}:{}", scope.tenant_id, scope.project_id, seq);
+        state.remembered.insert(
+            fingerprint.clone(),
+            crate::domain::RememberedMemory {
+                memory_ref: memory_ref.clone(),
+                content: request.content.clone(),
+                kind: request.kind,
+                confidence: request.confidence,
+                version: 1,
+            },
+        );
+        if let Some(key) = &ctx.idempotency_key {
+            state.idempotency.insert(
+                key.clone(),
+                IdempotentOutcome {
+                    fingerprint,
+                    resource_id: memory_ref.clone(),
+                    etag: memory_ref.clone(),
+                },
+            );
+        }
+        Ok(RememberResult {
+            memory_ref,
+            kind: request.kind,
         })
     }
 }

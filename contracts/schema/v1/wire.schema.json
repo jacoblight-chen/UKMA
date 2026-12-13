@@ -12460,6 +12460,10 @@
       ],
       "type": "object"
     },
+    "Scope": {
+      "description": "Tenant/project scope (alias of `ScopeRef`).",
+      "$ref": "#/$defs/ScopeRef"
+    },
     "ScopeRef": {
       "description": "Tenant/project scope, kept local so the crate has no wire dependency.",
       "properties": {

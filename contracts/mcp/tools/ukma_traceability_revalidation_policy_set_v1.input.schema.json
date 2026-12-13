@@ -25,6 +25,28 @@
     }
   },
   "$defs": {
+    "wire.Scope": {
+      "description": "Tenant/project scope (alias of `ScopeRef`).",
+      "$ref": "#/$defs/wire.ScopeRef"
+    },
+    "wire.ScopeRef": {
+      "description": "Tenant/project scope, kept local so the crate has no wire dependency.",
+      "properties": {
+        "project_id": {
+          "description": "Project.",
+          "type": "string"
+        },
+        "tenant_id": {
+          "description": "Tenant.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "tenant_id"
+      ],
+      "type": "object"
+    },
     "wire.RevalidationPolicySet": {
       "description": "Request: set a revalidation policy (`revalidation_policy_set`).",
       "properties": {

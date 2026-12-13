@@ -1,6 +1,7 @@
 //! Memory operation request types and remaining core shapes.
 
 use super::*;
+use ukma_contracts::ScopeRef;
 
 /// The largest `max_results` a `memory.skill_find` request may return
 /// (Phase 12 S11, ADR-110). A find is a bounded shortlist, not a corpus
@@ -720,6 +721,63 @@ impl Default for RecallPolicyState {
             etag: String::new(),
         }
     }
+}
+
+/// The kind of a `memory.remember` record (W-2.9, ADR-INT-014): the wire
+/// `kind` enum is exactly `episodic | semantic | procedural` (no `working`).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum RememberKind {
+    /// Episodic memory.
+    Episodic,
+    /// Semantic memory.
+    Semantic,
+    /// Procedural memory.
+    Procedural,
+}
+
+/// `memory.remember` (W-2.9, ADR-INT-014): store a new memory. A create
+/// (`state_machine: create`, scope `memory:write`, `idempotency: required`,
+/// `concurrency: not_applicable`). The same `(scope, kind, content)` maps to
+/// exactly one record (dedup); re-recording it bumps its version.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Remember {
+    /// The memory content. Required.
+    pub content: String,
+    /// The kind of memory. Required.
+    pub kind: RememberKind,
+    /// Confidence in [0,1].
+    pub confidence: Option<f64>,
+    /// Target scope (defaults to the caller's scope).
+    pub scope: Option<ScopeRef>,
+}
+
+/// `memory.remember` response: the stored memory acknowledgement.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RememberResult {
+    /// The stored memory's ref.
+    pub memory_ref: String,
+    /// The kind of the stored memory.
+    pub kind: RememberKind,
+}
+
+/// A stored `memory.remember` record (internal state, not a wire shape).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RememberedMemory {
+    /// The memory ref.
+    pub memory_ref: String,
+    /// The content.
+    pub content: String,
+    /// The kind.
+    pub kind: RememberKind,
+    /// The confidence, when provided.
+    pub confidence: Option<f64>,
+    /// The version (1 on first store; bumped on each re-recording).
+    pub version: u32,
 }
 
 /// `memory.layers` request (tripstream C1, ADR-090): the L0/L1/L2 layers of

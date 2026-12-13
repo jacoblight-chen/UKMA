@@ -27,10 +27,11 @@ pub(crate) fn register_memory(
         PeerList, PeerRevoke, PeerShare, PeerStatus, PrivacyActivate, PrivacyGet, PrivacyScan,
         PrivacyUpsert, ProfileDelete, ProfileGet, ProfileList, ProfileUpsert, ProposeFact,
         PutWorkingBlock, RecallPolicySet, RecordProcedureOutcome, RefreshSummary,
-        RegisterProcedure, RegisterSkill, RemoveWorkingBlock, RetrieveMemory, ReviewExtraction,
-        ReviewProcedure, RuleSearch, SearchMemory, SkillAudit, SkillFind, SkillGet, SkillValidate,
-        StoreEpisode, StoreExtraction, UpdateMemory, UpstreamCreate, UpstreamDelete, UpstreamGet,
-        UpstreamImportVlm, UpstreamList, UpstreamTest, UpstreamUpdate, ValiditySet, VerifyFact,
+        RegisterProcedure, RegisterSkill, Remember, RemoveWorkingBlock, RetrieveMemory,
+        ReviewExtraction, ReviewProcedure, RuleSearch, SearchMemory, SkillAudit, SkillFind,
+        SkillGet, SkillValidate, StoreEpisode, StoreExtraction, UpdateMemory, UpstreamCreate,
+        UpstreamDelete, UpstreamGet, UpstreamImportVlm, UpstreamList, UpstreamTest, UpstreamUpdate,
+        ValiditySet, VerifyFact,
     };
 
     bind!(
@@ -421,6 +422,9 @@ pub(crate) fn register_memory(
         recall_policy_set,
         RecallPolicySet
     );
+    // W-2.9 (ADR-INT-014): store a memory — dedup by (scope, kind, content),
+    // versioned, idempotent.
+    bind!(gateway, "memory.remember", service, remember, Remember);
     bind!(
         gateway,
         "memory.stats",

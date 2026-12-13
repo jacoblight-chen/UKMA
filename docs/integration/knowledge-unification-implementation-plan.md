@@ -104,7 +104,7 @@ flowchart LR
 |---|---|---|---|---|
 | P0 | ✅ | 8/8 | 2026-12-13 | MIG-01 PASS；contract-check 0 failed；6 trace 事件 emit golden 全綠 |
 | P1 | ✅ | 14/14 | W-1.14 | W-1.2 code(10)、W-1.3 traceability(4)、W-1.4 doc(2)、W-1.5 memory(7)、W-1.6 namespace(7)、W-1.7 skill(5)、W-1.8 mcp_tool(4)、W-1.9 gateway(4)、W-1.10 hooks(1)、W-1.11 system(1)、W-1.12 embedding（profile registry 擴充）、W-1.13 compile(2)、W-1.14 出口 gate 完成；累計 47 新操作，291 總操作；全 gate 綠 |
-| P2 | 🔄 | 8/16 | W-2.8 | |
+| P2 | 🔄 | 9/16 | W-2.9 | |
 | P3 | ⬜ | 0/22 | — | 最大單項 |
 | P4 | ⬜ | 0/7 | — | |
 | P5 | ⬜ | 0/10 | — | |
@@ -174,7 +174,7 @@ flowchart LR
 | W-2.6 | memory_diff 審計（U3）：兩階段 commit 語義＋事件（含 `skipped_operations`＋reason） | 011 / §4.13 | Phase 1 同步（persist intent＋raw、回 task id）；Phase 2 背景（`effective_window_context=128,000`、`summary_token_ratio=0.25`、`retained_token_ratio=0.05`）；auto-commit：`pending_token_threshold=150,000`、`message_count_threshold=100`、idle 86,400s；diff 讀取＝TAPI-10 快照檢視 | memory_diff.json 對等形狀 golden（operations{adds,updates,deletes}＋skipped＋reason）；事件經 outbox 可查 | ✅ |
 | W-2.7 | merge gate（U9 invariants） | 014 / §4.14 | 合併僅同 identity；過大/混合 split；compact 僅重複措辭；**永不 drop/weaken/generalize 事實**；assertable：merge 前後 fact 集合不縮減、confidence 不降低 | golden：違反四態（drop/weaken/generalize/跨 identity）各被 gate 拒；合法 merge 通過 | ✅ |
 | W-2.8 | recall policy（U10：`recall_policy_set`） | 014 / §4.14、§3.10 | `exact_identity`（task_signature 精確匹配、**無 fallback**——tau2 行為）/`relevance`（相似度＋門檻）；caller 宣示、禁止隱含混合；gateway 路由 | 雙態 golden：exact 不命中→空（無 fallback 結果）；relevance 門檻下→空 | ✅ |
-| W-2.9 | `remember`（訊息直接提交萃取；自建 extraction session 並 commit，背景） | 010 / §3.3 | 背景執行、非阻斷 | 提交→背景 commit 完成→memory 可檢索；中斷重試冪等 | ⬜ |
+| W-2.9 | `remember`（訊息直接提交萃取；自建 extraction session 並 commit，背景） | 010 / §3.3 | 背景執行、非阻斷 | 提交→背景 commit 完成→memory 可檢索；中斷重試冪等 | ✅ |
 | W-2.10 | `session_auto_commit_policy_set`（策略引擎，非阻斷） | 010 / §3.3 | W-2.6 三觸發（tokens/messages/idle） | 三觸發各 golden；政策變更不影響进行中 session | ⬜ |
 | W-2.11 | 細粒度 ACL（`acl_get`/`acl_set`）＋`resources` 公開共享 scope 語義 | 002 / §3.4 | bitmask READ=1/WRITE=3/MANAGE=7；EffectiveAcl＝RESTRICTED→direct，否則 inherited∪direct；scope 映射表（arch §4.6）；D4 golden 不動 | ACL 三態（direct/inherited/effective）golden；`viking://` 仍 `INVALID_ARGUMENT` | ⬜ |
 | W-2.12 | `render_path_vars`（server 端 API 執行時渲染，讀取面） | 002 / §3.4 | 未知變數→命名拒決（非靜默） | 渲染成功/未知變數拒決/循環引用拒決 golden | ⬜ |
