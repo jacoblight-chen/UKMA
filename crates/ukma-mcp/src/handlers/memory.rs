@@ -14,19 +14,19 @@ pub(crate) fn register_memory(
     jobs: &JobIndex,
 ) -> Result<(), String> {
     use memory_domain::domain::{
-        AbstractGenerate, AbstractStatus, AppendTurn, BeginReconsolidation, CloseAgentScope,
-        CommitReconsolidation, CommitSession, CompileContext, CompileRule, Consolidate, DataPurge,
-        DeleteSession, EvaluateEviction, ExtractionDiffRequest, FindConflicts, FoldMemory,
-        ForgetMemory, GetMemoryBudget, GetMemoryJob, GetMemoryStats, GetSession, HistoryImport,
-        KeyCaptureReset, KeyIssue, KeyList, KeyRevoke, ListMemoryQuery, ListSessions, ListSkills,
-        ListWorkingBlocks, LiveFind, LiveInvoke, LiveList, LiveMount, LiveMounts, LiveRegister,
-        LiveStatus, LiveSync, LiveUnmount, LiveUnregister, LogsRequest, MemoryContextQuery,
-        MemoryLayers, MergeGate, NamespaceClassify, NamespaceCopy, NamespaceGetAttrs,
-        NamespaceMkdir, NamespaceMove, NamespaceRelative, NamespaceRemove, NamespaceResolve,
-        NamespaceSetAttrs, NamespaceWrite, OpenAgentScope, OverviewRequest, PageIn, PageOut,
-        PeerList, PeerRevoke, PeerShare, PeerStatus, PrivacyActivate, PrivacyGet, PrivacyScan,
-        PrivacyUpsert, ProfileDelete, ProfileGet, ProfileList, ProfileUpsert, ProposeFact,
-        PutWorkingBlock, RecallPolicySet, RecordProcedureOutcome, RefreshSummary,
+        AbstractGenerate, AbstractStatus, AclGet, AclSet, AppendTurn, BeginReconsolidation,
+        CloseAgentScope, CommitReconsolidation, CommitSession, CompileContext, CompileRule,
+        Consolidate, DataPurge, DeleteSession, EvaluateEviction, ExtractionDiffRequest,
+        FindConflicts, FoldMemory, ForgetMemory, GetMemoryBudget, GetMemoryJob, GetMemoryStats,
+        GetSession, HistoryImport, KeyCaptureReset, KeyIssue, KeyList, KeyRevoke, ListMemoryQuery,
+        ListSessions, ListSkills, ListWorkingBlocks, LiveFind, LiveInvoke, LiveList, LiveMount,
+        LiveMounts, LiveRegister, LiveStatus, LiveSync, LiveUnmount, LiveUnregister, LogsRequest,
+        MemoryContextQuery, MemoryLayers, MergeGate, NamespaceClassify, NamespaceCopy,
+        NamespaceGetAttrs, NamespaceMkdir, NamespaceMove, NamespaceRelative, NamespaceRemove,
+        NamespaceResolve, NamespaceSetAttrs, NamespaceWrite, OpenAgentScope, OverviewRequest,
+        PageIn, PageOut, PeerList, PeerRevoke, PeerShare, PeerStatus, PrivacyActivate, PrivacyGet,
+        PrivacyScan, PrivacyUpsert, ProfileDelete, ProfileGet, ProfileList, ProfileUpsert,
+        ProposeFact, PutWorkingBlock, RecallPolicySet, RecordProcedureOutcome, RefreshSummary,
         RegisterProcedure, RegisterSkill, Remember, RemoveWorkingBlock, RetrieveMemory,
         ReviewExtraction, ReviewProcedure, RuleSearch, SearchMemory, SessionAutoCommitPolicySet,
         SkillAudit, SkillFind, SkillGet, SkillValidate, StoreEpisode, StoreExtraction,
@@ -448,6 +448,10 @@ pub(crate) fn register_memory(
         namespace_write,
         NamespaceWrite
     );
+    // W-2.11 (ADR-INT-002): fine-grained per-namespace ACL (deny-by-default,
+    // direct/inherited/effective; `viking://` → INVALID_ARGUMENT).
+    bind!(gateway, "namespace.acl_get", service, acl_get, AclGet);
+    bind!(gateway, "namespace.acl_set", service, acl_set, AclSet);
     bind!(
         gateway,
         "namespace.move",

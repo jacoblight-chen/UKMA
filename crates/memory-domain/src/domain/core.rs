@@ -851,6 +851,102 @@ impl Default for SessionAutoCommitPolicyState {
     }
 }
 
+/// A namespace ACL policy (W-2.11, ADR-INT-002): whether a namespace
+/// inherits its parent's rules. `inherit` (the default) means the
+/// effective ACL is `inherited ∪ direct`; `restricted` means the
+/// effective ACL is `direct` only (no inheritance). The wire does not
+/// expose the policy in v1 (absent ⇒ `inherit`); `restricted` is a
+/// reserved extension.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum AclPolicy {
+    /// Inherit the parent namespace's rules (effective = inherited ∪ direct).
+    Inherit,
+    /// Restrict to this namespace's own rules (effective = direct).
+    Restricted,
+}
+
+/// `namespace.acl_get` (W-2.11, ADR-INT-002): read a namespace's ACL. A
+/// read (`state_machine: read_only`, scope `namespace:read`,
+/// `concurrency: immutable_snapshot`). Returns the **effective** rules
+/// (inherited ∪ direct, deduped, order preserved); a `viking://` ref is
+/// `INVALID_ARGUMENT`, an unknown namespace is `NOT_FOUND`.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AclGet {
+    /// The namespace ref (a `ukma://` path). Required.
+    pub namespace_ref: String,
+}
+
+/// `namespace.acl_get` response: the effective ACL rules.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AclGetResult {
+    /// The namespace ref.
+    pub namespace_ref: String,
+    /// The effective rules (inherited ∪ direct; deny-by-default).
+    pub rules: Vec<String>,
+}
+
+/// `namespace.acl_set` (W-2.11, ADR-INT-002): set a namespace's direct
+/// ACL rules. A write (`state_machine: optimistic_etag`, scope
+/// `namespace:write`, `concurrency: expected_etag`, `idempotency:
+/// required`). A `viking://` ref is `INVALID_ARGUMENT`, an unknown
+/// namespace is `NOT_FOUND`, a stale `expected_etag` is
+/// `ETAG_MISMATCH`, a same-key different-rules is
+/// `IDEMPOTENCY_CONFLICT`.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AclSet {
+    /// The namespace ref (a `ukma://` path). Required.
+    pub namespace_ref: String,
+    /// The direct rules to set. Required.
+    pub rules: Vec<String>,
+}
+
+/// `namespace.acl_set` response: the set acknowledgement.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AclSetResult {
+    /// The namespace ref.
+    pub namespace_ref: String,
+    /// The number of direct rules now set.
+    pub rule_count: u32,
+    /// The ACL version (monotonic).
+    pub version: u32,
+}
+
+/// A stored namespace ACL (internal state, not a wire shape).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AclEntry {
+    /// The direct rules (set on this namespace itself).
+    pub direct: Vec<String>,
+    /// Whether this namespace inherits its parent's rules.
+    pub policy: AclPolicy,
+    /// Monotonic version (1 on the first set; bumped on each set).
+    pub version: u32,
+    /// The etag for CAS (empty until the first set).
+    pub etag: String,
+}
+
+/// The three states of a namespace ACL (W-2.11, ADR-INT-002): the
+/// `direct` rules (set on the namespace itself), the `inherited` rules
+/// (the direct rules of the namespace's ancestor prefixes, ordered
+/// root-first), and the `effective` rules (`direct` under `restricted`,
+/// otherwise `inherited ∪ direct`, deduped, order preserved;
+/// deny-by-default).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AclView {
+    /// The rules set on the namespace itself.
+    pub direct: Vec<String>,
+    /// The rules inherited from the namespace's ancestors.
+    pub inherited: Vec<String>,
+    /// The rules that actually apply (the effective ACL).
+    pub effective: Vec<String>,
+}
+
 /// `memory.layers` request (tripstream C1, ADR-090): the L0/L1/L2 layers of
 /// one memory record. `None` level returns all three layers.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

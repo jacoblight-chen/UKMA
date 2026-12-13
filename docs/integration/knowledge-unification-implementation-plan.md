@@ -104,7 +104,7 @@ flowchart LR
 |---|---|---|---|---|
 | P0 | ✅ | 8/8 | 2026-12-13 | MIG-01 PASS；contract-check 0 failed；6 trace 事件 emit golden 全綠 |
 | P1 | ✅ | 14/14 | W-1.14 | W-1.2 code(10)、W-1.3 traceability(4)、W-1.4 doc(2)、W-1.5 memory(7)、W-1.6 namespace(7)、W-1.7 skill(5)、W-1.8 mcp_tool(4)、W-1.9 gateway(4)、W-1.10 hooks(1)、W-1.11 system(1)、W-1.12 embedding（profile registry 擴充）、W-1.13 compile(2)、W-1.14 出口 gate 完成；累計 47 新操作，291 總操作；全 gate 綠 |
-| P2 | 🔄 | 10/16 | W-2.10 | |
+| P2 | 🔄 | 11/16 | W-2.11 | |
 | P3 | ⬜ | 0/22 | — | 最大單項 |
 | P4 | ⬜ | 0/7 | — | |
 | P5 | ⬜ | 0/10 | — | |
@@ -176,7 +176,7 @@ flowchart LR
 | W-2.8 | recall policy（U10：`recall_policy_set`） | 014 / §4.14、§3.10 | `exact_identity`（task_signature 精確匹配、**無 fallback**——tau2 行為）/`relevance`（相似度＋門檻）；caller 宣示、禁止隱含混合；gateway 路由 | 雙態 golden：exact 不命中→空（無 fallback 結果）；relevance 門檻下→空 | ✅ |
 | W-2.9 | `remember`（訊息直接提交萃取；自建 extraction session 並 commit，背景） | 010 / §3.3 | 背景執行、非阻斷 | 提交→背景 commit 完成→memory 可檢索；中斷重試冪等 | ✅ |
 | W-2.10 | `session_auto_commit_policy_set`（策略引擎，非阻斷） | 010 / §3.3 | W-2.6 三觸發（tokens/messages/idle） | 三觸發各 golden；政策變更不影響进行中 session | ✅ |
-| W-2.11 | 細粒度 ACL（`acl_get`/`acl_set`）＋`resources` 公開共享 scope 語義 | 002 / §3.4 | bitmask READ=1/WRITE=3/MANAGE=7；EffectiveAcl＝RESTRICTED→direct，否則 inherited∪direct；scope 映射表（arch §4.6）；D4 golden 不動 | ACL 三態（direct/inherited/effective）golden；`viking://` 仍 `INVALID_ARGUMENT` | ⬜ |
+| W-2.11 | 細粒度 ACL（`acl_get`/`acl_set`）＋`resources` 公開共享 scope 語義 | 002 / §3.4 | bitmask READ=1/WRITE=3/MANAGE=7；EffectiveAcl＝RESTRICTED→direct，否則 inherited∪direct；scope 映射表（arch §4.6）；D4 golden 不動 | ACL 三態（direct/inherited/effective）golden；`viking://` 仍 `INVALID_ARGUMENT` | ✅ |
 | W-2.12 | `render_path_vars`（server 端 API 執行時渲染，讀取面） | 002 / §3.4 | 未知變數→命名拒決（非靜默） | 渲染成功/未知變數拒決/循環引用拒決 golden | ⬜ |
 | W-2.13 | `glob`（`system.namespace_glob`；確認缺則補） | — / §3.4 | — | glob 語義 golden（與既有 `system.namespace_grep` 對照） | ⬜ |
 | W-2.14 | `rule_search`（active rules 召回，threshold 可配，預設 0.65） | — / §3.5 | 門檻 0.65；active-only | 門檻上/下界 golden | ⬜ |

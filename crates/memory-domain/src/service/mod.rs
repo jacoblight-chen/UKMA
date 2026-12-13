@@ -30,19 +30,19 @@ use self::snapshot::SnapshotProjectState;
 pub(crate) use crate::deletion::{self, DeletionGuards};
 pub(crate) use crate::domain::{
     AbstractGenerate, AbstractGenerateResult, AbstractJob, AbstractJobStatus, AbstractStatus,
-    AbstractStatusResult, AgentScopeGrant, AgentScopeView, AgentStatus, AppendTurn,
-    AppliedProposal, BeginReconsolidation, BlockKind, BudgetView, ChangeReceipt, CloseAgentScope,
-    CloseScopeResult, CommitReconsolidation, CommitSession, CompileContext, CompileRule,
-    CompiledContextView, CompiledSectionView, CompiledSourceView, ContextLevel, DeleteSession,
-    DeletionReceipt, DetailLevel, EvaluateEviction, EvictionPlan, ExtractionDiff,
-    ExtractionDiffEntry, ExtractionDiffRequest, ExtractionReceipt, FoldInput, FoldMemory,
-    FoldedResult, ForgetMemory, GetMemoryBudget, GetMemoryStats, GetSession, ListMemoryQuery,
-    ListSessions, ListSkills, ListWorkingBlocks, MemoryContextMatch, MemoryContextQuery,
-    MemoryContextResult, MemoryError, MemoryKind, MemoryKindCount, MemoryLayers,
-    MemoryLayersResult, MemoryListItem, MemoryListPage, MemoryPatch, MemoryStats,
-    MemoryVerificationCount, MemoryView, MergeGate, MergeGateResult, OpenAgentScope, Page, PageIn,
-    PageInResult, PageOut, PageRequest, PagingReceipt, PagingStatus, PrivacyActivate,
-    PrivacyDetectionView, PrivacyEntry, PrivacyEntryView, PrivacyGet, PrivacyScan,
+    AbstractStatusResult, AclGet, AclGetResult, AclPolicy, AclSet, AclSetResult, AclView,
+    AgentScopeGrant, AgentScopeView, AgentStatus, AppendTurn, AppliedProposal,
+    BeginReconsolidation, BlockKind, BudgetView, ChangeReceipt, CloseAgentScope, CloseScopeResult,
+    CommitReconsolidation, CommitSession, CompileContext, CompileRule, CompiledContextView,
+    CompiledSectionView, CompiledSourceView, ContextLevel, DeleteSession, DeletionReceipt,
+    DetailLevel, EvaluateEviction, EvictionPlan, ExtractionDiff, ExtractionDiffEntry,
+    ExtractionDiffRequest, ExtractionReceipt, FoldInput, FoldMemory, FoldedResult, ForgetMemory,
+    GetMemoryBudget, GetMemoryStats, GetSession, ListMemoryQuery, ListSessions, ListSkills,
+    ListWorkingBlocks, MemoryContextMatch, MemoryContextQuery, MemoryContextResult, MemoryError,
+    MemoryKind, MemoryKindCount, MemoryLayers, MemoryLayersResult, MemoryListItem, MemoryListPage,
+    MemoryPatch, MemoryStats, MemoryVerificationCount, MemoryView, MergeGate, MergeGateResult,
+    OpenAgentScope, Page, PageIn, PageInResult, PageOut, PageRequest, PagingReceipt, PagingStatus,
+    PrivacyActivate, PrivacyDetectionView, PrivacyEntry, PrivacyEntryView, PrivacyGet, PrivacyScan,
     PrivacyScanResult, PrivacyStateView, PrivacyUpsert, ProcedureState, PutWorkingBlock,
     RecallPolicySet, RecallPolicySetResult, Ref, RefreshSummary, RegisterSkill, Remember,
     RememberResult, RemoveWorkingBlock, Result, RetrieveMemory, ReviewExtraction, ReviewReceipt,
@@ -471,6 +471,10 @@ struct ServiceState {
     /// The session auto-commit policy (W-2.10, ADR-INT-014): enabled +
     /// trigger + min_turns + version/etag.
     session_auto_commit_policy: crate::domain::SessionAutoCommitPolicyState,
+    /// Per-namespace ACLs (W-2.11, ADR-INT-002): keyed by the namespace
+    /// ref; each entry holds the direct rules + policy + version/etag.
+    /// Inheritance is by namespace-ref path prefix (deny-by-default).
+    acl: BTreeMap<String, crate::domain::AclEntry>,
     /// Privacy catalog (ADR-069): the values a masked body refers to.
     privacy: ukma_privacy::Catalog,
     /// Masking policy for this scope (M9-S08-T7): look-for, never-mask, caller rules.
@@ -1814,6 +1818,181 @@ impl MemoryService {
         Ok(SessionAutoCommitPolicySetResult {
             enabled: request.enabled,
             trigger: request.trigger,
+            version,
+        })
+    }
+
+    /// The proper path prefixes of a namespace ref, ordered root-first
+    /// (shortest to longest). For `a/b/c` → `["a", "a/b"]`.
+    fn ancestor_prefixes(namespace_ref: &str) -> Vec<String> {
+        let segments: Vec<&str> = namespace_ref.split('/').collect();
+        let mut out = Vec::new();
+        let mut prefix = String::new();
+        for seg in segments.iter().take(segments.len().saturating_sub(1)) {
+            if seg.is_empty() {
+                continue;
+            }
+            if prefix.is_empty() {
+                prefix = seg.to_string();
+            } else {
+                prefix = format!("{prefix}/{seg}");
+            }
+            out.push(prefix.clone());
+        }
+        out
+    }
+
+    /// Resolve the three states of a namespace ACL (W-2.11, ADR-INT-002):
+    /// `direct` (set on the namespace), `inherited` (the direct rules of
+    /// its ancestor prefixes, root-first), and `effective` (`direct` under
+    /// `restricted`, otherwise `inherited ∪ direct`, deduped, order
+    /// preserved; deny-by-default).
+    fn acl_view(
+        acl: &BTreeMap<String, crate::domain::AclEntry>,
+        namespace_ref: &str,
+        entry: &crate::domain::AclEntry,
+    ) -> AclView {
+        let direct = entry.direct.clone();
+        let mut inherited: Vec<String> = Vec::new();
+        for ancestor in Self::ancestor_prefixes(namespace_ref) {
+            if let Some(parent) = acl.get(&ancestor) {
+                for rule in &parent.direct {
+                    if !inherited.contains(rule) {
+                        inherited.push(rule.clone());
+                    }
+                }
+            }
+        }
+        let effective = if entry.policy == AclPolicy::Restricted {
+            direct.clone()
+        } else {
+            let mut eff = inherited.clone();
+            for rule in &direct {
+                if !eff.contains(rule) {
+                    eff.push(rule.clone());
+                }
+            }
+            eff
+        };
+        AclView {
+            direct,
+            inherited,
+            effective,
+        }
+    }
+
+    /// `namespace.acl_get` (W-2.11, ADR-INT-002): read a namespace's ACL.
+    /// A read (`state_machine: read_only`, scope `namespace:read`,
+    /// `concurrency: immutable_snapshot`). Returns the effective rules; a
+    /// `viking://` ref is `INVALID_ARGUMENT`, an unknown namespace is
+    /// `NOT_FOUND`.
+    pub fn acl_get(&self, ctx: &RequestContext, request: &AclGet) -> Result<AclGetResult> {
+        self.authorizer.require_scope(ctx, SCOPE_NAMESPACE_READ)?;
+        if request.namespace_ref.starts_with("viking://") {
+            return Err(MemoryError::InvalidArgument {
+                field: "namespace_ref".into(),
+                reason: "viking:// is a foreign scheme (D4: ukma:// only)".into(),
+            });
+        }
+        let state = self.lock();
+        // NOT_FOUND: an unknown namespace has no ACL (deny-by-default).
+        let entry = state
+            .acl
+            .get(&request.namespace_ref)
+            .ok_or_else(|| MemoryError::NotFound {
+                resource: request.namespace_ref.clone(),
+            })?;
+        let view = Self::acl_view(&state.acl, &request.namespace_ref, entry);
+        Ok(AclGetResult {
+            namespace_ref: request.namespace_ref.clone(),
+            rules: view.effective,
+        })
+    }
+
+    /// `namespace.acl_set` (W-2.11, ADR-INT-002): set a namespace's direct
+    /// ACL rules. A write (`state_machine: optimistic_etag`, scope
+    /// `namespace:write`, `concurrency: expected_etag`, `idempotency:
+    /// required`). A `viking://` ref is `INVALID_ARGUMENT`, a stale
+    /// `expected_etag` is `ETAG_MISMATCH`, a same-key different-rules is
+    /// `IDEMPOTENCY_CONFLICT`. Setting a namespace registers its ACL.
+    pub fn acl_set(&self, ctx: &RequestContext, request: &AclSet) -> Result<AclSetResult> {
+        self.authorizer.require_scope(ctx, SCOPE_NAMESPACE_WRITE)?;
+        if request.namespace_ref.starts_with("viking://") {
+            return Err(MemoryError::InvalidArgument {
+                field: "namespace_ref".into(),
+                reason: "viking:// is a foreign scheme (D4: ukma:// only)".into(),
+            });
+        }
+        let mut state = self.lock();
+        // Lost-update guard: a present `expected_etag` must match the
+        // current ACL's etag.
+        if let Some(expected) = &ctx.expected_etag {
+            let actual = state
+                .acl
+                .get(&request.namespace_ref)
+                .map(|e| e.etag.clone())
+                .unwrap_or_default();
+            if expected.as_str() != actual.as_str() {
+                return Err(MemoryError::EtagMismatch {
+                    expected: expected.clone(),
+                    actual,
+                });
+            }
+        }
+        let fingerprint = request_fingerprint(
+            "namespace.acl_set",
+            &format!("{}|{:?}", request.namespace_ref, request.rules),
+        );
+        // Idempotent replay: same key + same (namespace, rules) -> the
+        // original version, without re-incrementing.
+        if let Some(key) = &ctx.idempotency_key {
+            if let Some(previous) = state.idempotency.get(key) {
+                if previous.fingerprint == fingerprint {
+                    let version = previous.resource_id.parse::<u32>().unwrap_or(1);
+                    return Ok(AclSetResult {
+                        namespace_ref: request.namespace_ref.clone(),
+                        rule_count: request.rules.len() as u32,
+                        version,
+                    });
+                }
+                return Err(MemoryError::IdempotencyConflict { key: key.clone() });
+            }
+        }
+        // A fresh set: bump the version, apply the rules, mint a new etag.
+        let version = state
+            .acl
+            .get(&request.namespace_ref)
+            .map(|e| e.version + 1)
+            .unwrap_or(1);
+        let etag = format!("acl-{}-v{version}", request.namespace_ref);
+        let mut entry =
+            state
+                .acl
+                .get(&request.namespace_ref)
+                .cloned()
+                .unwrap_or(crate::domain::AclEntry {
+                    direct: Vec::new(),
+                    policy: AclPolicy::Inherit,
+                    version: 0,
+                    etag: String::new(),
+                });
+        entry.direct = request.rules.clone();
+        entry.version = version;
+        entry.etag = etag.clone();
+        state.acl.insert(request.namespace_ref.clone(), entry);
+        if let Some(key) = &ctx.idempotency_key {
+            state.idempotency.insert(
+                key.clone(),
+                IdempotentOutcome {
+                    fingerprint,
+                    resource_id: version.to_string(),
+                    etag,
+                },
+            );
+        }
+        Ok(AclSetResult {
+            namespace_ref: request.namespace_ref.clone(),
+            rule_count: request.rules.len() as u32,
             version,
         })
     }
