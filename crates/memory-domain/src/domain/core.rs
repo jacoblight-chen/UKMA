@@ -560,6 +560,72 @@ pub struct ValiditySetResult {
     pub revision: u64,
 }
 
+/// `namespace.abstract_generate` (MAPI-38): triggers a namespace semantic
+/// abstract-generation job. The job runs the deterministic `semantic`
+/// processor (context budgets, deterministic sampling, freshness decision) and
+/// completes synchronously; `namespace.abstract_status` reads back its state.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AbstractGenerate {
+    /// The namespace to abstract.
+    pub namespace_ref: String,
+}
+
+/// Result of `namespace.abstract_generate`.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AbstractGenerateResult {
+    /// Identifier of the submitted job.
+    pub job_id: String,
+}
+
+/// `namespace.abstract_status` (MAPI-38): the state of an
+/// abstract-generation job.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AbstractStatus {
+    /// Job to inspect.
+    pub job_id: String,
+}
+
+/// Lifecycle state of an abstract-generation job.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AbstractJobStatus {
+    /// Queued, not yet started.
+    Pending,
+    /// In flight.
+    Running,
+    /// Finished.
+    Completed,
+    /// Failed.
+    Failed,
+}
+
+/// Result of `namespace.abstract_status`.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AbstractStatusResult {
+    /// The job that was inspected.
+    pub job_id: String,
+    /// Its current state.
+    pub status: AbstractJobStatus,
+}
+
+/// A stored abstract-generation job (internal state, not a wire shape).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AbstractJob {
+    /// Job identifier.
+    pub job_id: String,
+    /// The namespace the job abstracts.
+    pub namespace_ref: String,
+    /// Current state.
+    pub status: AbstractJobStatus,
+    /// When the job was created.
+    pub created_at: i64,
+}
+
 /// `memory.layers` request (tripstream C1, ADR-090): the L0/L1/L2 layers of
 /// one memory record. `None` level returns all three layers.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

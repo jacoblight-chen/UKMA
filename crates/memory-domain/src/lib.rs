@@ -36,6 +36,7 @@ pub mod query_plan;
 pub mod reconsolidation;
 pub mod scope;
 pub mod search;
+pub mod semantic;
 pub mod service;
 pub mod session;
 pub mod skill;

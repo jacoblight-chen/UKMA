@@ -29,27 +29,28 @@ pub(crate) use ukma_contracts::{RequestContext, ScopeRef};
 use self::snapshot::SnapshotProjectState;
 pub(crate) use crate::deletion::{self, DeletionGuards};
 pub(crate) use crate::domain::{
-    AgentScopeGrant, AgentScopeView, AgentStatus, AppendTurn, AppliedProposal,
-    BeginReconsolidation, BlockKind, BudgetView, ChangeReceipt, CloseAgentScope, CloseScopeResult,
-    CommitReconsolidation, CommitSession, CompileContext, CompileRule, CompiledContextView,
-    CompiledSectionView, CompiledSourceView, ContextLevel, DeleteSession, DeletionReceipt,
-    DetailLevel, EvaluateEviction, EvictionPlan, ExtractionDiff, ExtractionDiffEntry,
-    ExtractionDiffRequest, ExtractionReceipt, FoldInput, FoldMemory, FoldedResult, ForgetMemory,
-    GetMemoryBudget, GetMemoryStats, GetSession, ListMemoryQuery, ListSessions, ListSkills,
-    ListWorkingBlocks, MemoryContextMatch, MemoryContextQuery, MemoryContextResult, MemoryError,
-    MemoryKind, MemoryKindCount, MemoryLayers, MemoryLayersResult, MemoryListItem, MemoryListPage,
-    MemoryPatch, MemoryStats, MemoryVerificationCount, MemoryView, OpenAgentScope, Page, PageIn,
-    PageInResult, PageOut, PageRequest, PagingReceipt, PagingStatus, PrivacyActivate,
-    PrivacyDetectionView, PrivacyEntry, PrivacyEntryView, PrivacyGet, PrivacyScan,
-    PrivacyScanResult, PrivacyStateView, PrivacyUpsert, ProcedureState, PutWorkingBlock, Ref,
-    RefreshSummary, RegisterSkill, RemoveWorkingBlock, Result, RetrieveMemory, ReviewExtraction,
-    ReviewReceipt, RuleCondition, RuleSearch, RuleSearchHit, RuleSearchResult, RuleView,
-    SearchMemory, SessionCommit, SessionDeletionReceipt, SessionSummary, SessionView, SkillAudit,
-    SkillAuditEntry, SkillAuditResult, SkillDetail, SkillFind, SkillFindHit, SkillFindResult,
-    SkillGet, SkillSummary, SkillValidate, SkillValidateResult, SkillView, StoreEpisode,
-    StoreExtraction, SummaryRefreshReceipt, SummaryView, Trust, TurnReceipt, TurnView,
-    UpdateMemory, ValiditySet, ValiditySetResult, VerificationState, WorkingState,
-    RULE_SEARCH_MAX_RESULTS, SKILL_FIND_MAX_RESULTS,
+    AbstractGenerate, AbstractGenerateResult, AbstractJob, AbstractJobStatus, AbstractStatus,
+    AbstractStatusResult, AgentScopeGrant, AgentScopeView, AgentStatus, AppendTurn,
+    AppliedProposal, BeginReconsolidation, BlockKind, BudgetView, ChangeReceipt, CloseAgentScope,
+    CloseScopeResult, CommitReconsolidation, CommitSession, CompileContext, CompileRule,
+    CompiledContextView, CompiledSectionView, CompiledSourceView, ContextLevel, DeleteSession,
+    DeletionReceipt, DetailLevel, EvaluateEviction, EvictionPlan, ExtractionDiff,
+    ExtractionDiffEntry, ExtractionDiffRequest, ExtractionReceipt, FoldInput, FoldMemory,
+    FoldedResult, ForgetMemory, GetMemoryBudget, GetMemoryStats, GetSession, ListMemoryQuery,
+    ListSessions, ListSkills, ListWorkingBlocks, MemoryContextMatch, MemoryContextQuery,
+    MemoryContextResult, MemoryError, MemoryKind, MemoryKindCount, MemoryLayers,
+    MemoryLayersResult, MemoryListItem, MemoryListPage, MemoryPatch, MemoryStats,
+    MemoryVerificationCount, MemoryView, OpenAgentScope, Page, PageIn, PageInResult, PageOut,
+    PageRequest, PagingReceipt, PagingStatus, PrivacyActivate, PrivacyDetectionView, PrivacyEntry,
+    PrivacyEntryView, PrivacyGet, PrivacyScan, PrivacyScanResult, PrivacyStateView, PrivacyUpsert,
+    ProcedureState, PutWorkingBlock, Ref, RefreshSummary, RegisterSkill, RemoveWorkingBlock,
+    Result, RetrieveMemory, ReviewExtraction, ReviewReceipt, RuleCondition, RuleSearch,
+    RuleSearchHit, RuleSearchResult, RuleView, SearchMemory, SessionCommit, SessionDeletionReceipt,
+    SessionSummary, SessionView, SkillAudit, SkillAuditEntry, SkillAuditResult, SkillDetail,
+    SkillFind, SkillFindHit, SkillFindResult, SkillGet, SkillSummary, SkillValidate,
+    SkillValidateResult, SkillView, StoreEpisode, StoreExtraction, SummaryRefreshReceipt,
+    SummaryView, Trust, TurnReceipt, TurnView, UpdateMemory, ValiditySet, ValiditySetResult,
+    VerificationState, WorkingState, RULE_SEARCH_MAX_RESULTS, SKILL_FIND_MAX_RESULTS,
 };
 pub(crate) use crate::episodic::{self, Episode, SweepAction, SweepDecision};
 pub(crate) use crate::fsrs::{self, FsrsState};
@@ -457,6 +458,8 @@ struct ServiceState {
     /// L0/L1 sidecars (ADR-067): derived artefacts, persisted so a cold read
     /// of `detail` need not recompute them; the shown coverage stays auditable.
     summaries: BTreeMap<String, crate::summary::SummarySidecar>,
+    /// `namespace:write` abstract-generation jobs (MAPI-38, ADR-055).
+    abstract_jobs: BTreeMap<String, crate::domain::AbstractJob>,
     /// Privacy catalog (ADR-069): the values a masked body refers to.
     privacy: ukma_privacy::Catalog,
     /// Masking policy for this scope (M9-S08-T7): look-for, never-mask, caller rules.

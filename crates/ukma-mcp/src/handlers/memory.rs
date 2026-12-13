@@ -14,18 +14,18 @@ pub(crate) fn register_memory(
     jobs: &JobIndex,
 ) -> Result<(), String> {
     use memory_domain::domain::{
-        AppendTurn, BeginReconsolidation, CloseAgentScope, CommitReconsolidation, CommitSession,
-        CompileContext, CompileRule, Consolidate, DataPurge, DeleteSession, EvaluateEviction,
-        ExtractionDiffRequest, FindConflicts, FoldMemory, ForgetMemory, GetMemoryBudget,
-        GetMemoryJob, GetMemoryStats, GetSession, HistoryImport, KeyCaptureReset, KeyIssue,
-        KeyList, KeyRevoke, ListMemoryQuery, ListSessions, ListSkills, ListWorkingBlocks, LiveFind,
-        LiveInvoke, LiveList, LiveMount, LiveMounts, LiveRegister, LiveStatus, LiveSync,
-        LiveUnmount, LiveUnregister, LogsRequest, MemoryContextQuery, MemoryLayers,
-        NamespaceClassify, NamespaceCopy, NamespaceGetAttrs, NamespaceMkdir, NamespaceMove,
-        NamespaceRelative, NamespaceRemove, NamespaceResolve, NamespaceSetAttrs, NamespaceWrite,
-        OpenAgentScope, OverviewRequest, PageIn, PageOut, PeerList, PeerRevoke, PeerShare,
-        PeerStatus, PrivacyActivate, PrivacyGet, PrivacyScan, PrivacyUpsert, ProfileDelete,
-        ProfileGet, ProfileList, ProfileUpsert, ProposeFact, PutWorkingBlock,
+        AbstractGenerate, AbstractStatus, AppendTurn, BeginReconsolidation, CloseAgentScope,
+        CommitReconsolidation, CommitSession, CompileContext, CompileRule, Consolidate, DataPurge,
+        DeleteSession, EvaluateEviction, ExtractionDiffRequest, FindConflicts, FoldMemory,
+        ForgetMemory, GetMemoryBudget, GetMemoryJob, GetMemoryStats, GetSession, HistoryImport,
+        KeyCaptureReset, KeyIssue, KeyList, KeyRevoke, ListMemoryQuery, ListSessions, ListSkills,
+        ListWorkingBlocks, LiveFind, LiveInvoke, LiveList, LiveMount, LiveMounts, LiveRegister,
+        LiveStatus, LiveSync, LiveUnmount, LiveUnregister, LogsRequest, MemoryContextQuery,
+        MemoryLayers, NamespaceClassify, NamespaceCopy, NamespaceGetAttrs, NamespaceMkdir,
+        NamespaceMove, NamespaceRelative, NamespaceRemove, NamespaceResolve, NamespaceSetAttrs,
+        NamespaceWrite, OpenAgentScope, OverviewRequest, PageIn, PageOut, PeerList, PeerRevoke,
+        PeerShare, PeerStatus, PrivacyActivate, PrivacyGet, PrivacyScan, PrivacyUpsert,
+        ProfileDelete, ProfileGet, ProfileList, ProfileUpsert, ProposeFact, PutWorkingBlock,
         RecordProcedureOutcome, RefreshSummary, RegisterProcedure, RegisterSkill,
         RemoveWorkingBlock, RetrieveMemory, ReviewExtraction, ReviewProcedure, RuleSearch,
         SearchMemory, SkillAudit, SkillFind, SkillGet, SkillValidate, StoreEpisode,
@@ -490,6 +490,22 @@ pub(crate) fn register_memory(
         service,
         namespace_relative,
         NamespaceRelative
+    );
+    // MAPI-38 (W-2.5): namespace semantic abstract-generation (deterministic
+    // core; the job completes synchronously).
+    bind!(
+        gateway,
+        "namespace.abstract_generate",
+        service,
+        abstract_generate,
+        AbstractGenerate
+    );
+    bind!(
+        gateway,
+        "namespace.abstract_status",
+        service,
+        abstract_status,
+        AbstractStatus
     );
     bind!(
         gateway,

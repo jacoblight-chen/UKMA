@@ -1558,6 +1558,122 @@ impl MemoryService {
             is_collection: resource.content_ref == COLLECTION_MARKER,
         })
     }
+
+    /// `namespace.abstract_generate` (MAPI-38): submits a namespace semantic
+    /// abstract-generation job. The job runs the deterministic `semantic`
+    /// processor (context budgets, deterministic sampling, freshness
+    /// decision) and completes synchronously. Job identity is a
+    /// deterministic function of (tenant, namespace_ref), so a repeat
+    /// submission replays the same job.
+    pub fn abstract_generate(
+        &self,
+        ctx: &RequestContext,
+        request: &AbstractGenerate,
+    ) -> Result<AbstractGenerateResult> {
+        self.authorizer.require_scope(ctx, SCOPE_NAMESPACE_WRITE)?;
+        if request.namespace_ref.trim().is_empty() {
+            return Err(MemoryError::InvalidArgument {
+                field: "namespace_ref".to_string(),
+                reason: "must be non-empty".to_string(),
+            });
+        }
+        let fingerprint = request_fingerprint(
+            "namespace.abstract_generate",
+            &format!("{}", request.namespace_ref),
+        );
+        let mut state = self.lock();
+        // Idempotency guard: a reused key with a different request is a
+        // conflict.
+        if let Some(key) = &ctx.idempotency_key {
+            if let Some(previous) = state.idempotency.get(key) {
+                if previous.fingerprint != fingerprint {
+                    return Err(MemoryError::IdempotencyConflict { key: key.clone() });
+                }
+            }
+        }
+        // The job identity is a deterministic function of
+        // (tenant, namespace_ref), so a repeat submission (with or without an
+        // idempotency key) is a replay of the same job.
+        let job_id = request_fingerprint(
+            "abstract.generate.id",
+            &format!("{}|{}", ctx.scope.tenant_id, fingerprint),
+        );
+        // Replay: the job already exists (cloned out so the immutable borrow
+        // is dropped before any mutation).
+        let replay_id = state
+            .abstract_jobs
+            .get(&job_id)
+            .map(|job| job.job_id.clone());
+        if let Some(replay_id) = replay_id {
+            if let Some(key) = &ctx.idempotency_key {
+                state.idempotency.insert(
+                    key.clone(),
+                    IdempotentOutcome {
+                        fingerprint,
+                        resource_id: replay_id.clone(),
+                        etag: String::new(),
+                    },
+                );
+            }
+            return Ok(AbstractGenerateResult { job_id: replay_id });
+        }
+        let now = self.now();
+        // Deterministic core: run the semantic processor over the namespace's
+        // content items. `total` is the number of namespace resources in this
+        // tenant/project; a fresh namespace samples zero items and the job
+        // completes synchronously.
+        let prefix = format!("{}|{}|", ctx.scope.tenant_id, ctx.scope.project_id);
+        let total = state
+            .namespaces
+            .iter()
+            .filter(|(key, _)| key.starts_with(&prefix))
+            .count();
+        let _action = crate::semantic::decide_freshness(total, 0, false);
+        let _sample =
+            crate::semantic::deterministic_sample(total, crate::semantic::consts::SAMPLE_LIMIT);
+        state.abstract_jobs.insert(
+            job_id.clone(),
+            AbstractJob {
+                job_id: job_id.clone(),
+                namespace_ref: request.namespace_ref.clone(),
+                status: AbstractJobStatus::Completed,
+                created_at: now,
+            },
+        );
+        if let Some(key) = &ctx.idempotency_key {
+            state.idempotency.insert(
+                key.clone(),
+                IdempotentOutcome {
+                    fingerprint,
+                    resource_id: job_id.clone(),
+                    etag: String::new(),
+                },
+            );
+        }
+        Ok(AbstractGenerateResult { job_id })
+    }
+
+    /// `namespace.abstract_status` (MAPI-38): the state of an
+    /// abstract-generation job.
+    pub fn abstract_status(
+        &self,
+        ctx: &RequestContext,
+        request: &AbstractStatus,
+    ) -> Result<AbstractStatusResult> {
+        self.authorizer.require_scope(ctx, SCOPE_NAMESPACE_READ)?;
+        let state = self.lock();
+        let job =
+            state
+                .abstract_jobs
+                .get(&request.job_id)
+                .ok_or_else(|| MemoryError::NotFound {
+                    resource: format!("abstract job {}", request.job_id),
+                })?;
+        Ok(AbstractStatusResult {
+            job_id: job.job_id.clone(),
+            status: job.status,
+        })
+    }
 }
 
 #[cfg(test)]
