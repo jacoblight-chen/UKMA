@@ -531,6 +531,35 @@ pub struct UpdateMemory {
     pub expected_etag: String,
 }
 
+/// `memory.validity_set` request (W-2.3, ADR-INT-004 U2): set the bi-temporal
+/// validity of a memory record.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ValiditySet {
+    /// The record to set validity on.
+    pub memory_ref: String,
+    /// The valid-time state: is the claim applicable?
+    pub applicable: bool,
+    /// Why the validity was set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// The expected revision (`revision_exact` precondition).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<i64>,
+}
+
+/// `memory.validity_set` result.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ValiditySetResult {
+    /// The record the validity was set on.
+    pub memory_ref: String,
+    /// The valid-time state that was set.
+    pub applicable: bool,
+    /// The item revision the validity was asserted against.
+    pub revision: u64,
+}
+
 /// `memory.layers` request (tripstream C1, ADR-090): the L0/L1/L2 layers of
 /// one memory record. `None` level returns all three layers.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

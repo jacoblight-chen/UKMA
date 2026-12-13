@@ -104,7 +104,7 @@ flowchart LR
 |---|---|---|---|---|
 | P0 | ✅ | 8/8 | 2026-12-13 | MIG-01 PASS；contract-check 0 failed；6 trace 事件 emit golden 全綠 |
 | P1 | ✅ | 14/14 | W-1.14 | W-1.2 code(10)、W-1.3 traceability(4)、W-1.4 doc(2)、W-1.5 memory(7)、W-1.6 namespace(7)、W-1.7 skill(5)、W-1.8 mcp_tool(4)、W-1.9 gateway(4)、W-1.10 hooks(1)、W-1.11 system(1)、W-1.12 embedding（profile registry 擴充）、W-1.13 compile(2)、W-1.14 出口 gate 完成；累計 47 新操作，291 總操作；全 gate 綠 |
-| P2 | 🔄 | 2/16 | W-2.2 | |
+| P2 | 🔄 | 3/16 | W-2.3 | |
 | P3 | ⬜ | 0/22 | — | 最大單項 |
 | P4 | ⬜ | 0/7 | — | |
 | P5 | ⬜ | 0/10 | — | |
@@ -168,7 +168,7 @@ flowchart LR
 |---|---|---|---|---|---|
 | W-2.1 | CodeLink→`TraceLink` 投影（`memory_code_link`/`memory_code_unlink`；`Implements`/`References`＋`EndpointKind::Code`；`relevance`→`confidence`；`line_range`→evidence `source_ref`；**非** memory-domain 平行型） | 004 / §4.9、§3.3 | U1 單一 link 權限 | 既有 26 doc／53 memory 操作行為不變；新操作走 TAPI-01 propose 路徑；golden：memory 讀取回 `ValidityVector` 經 §20.2 契約（`staleness`/`verification_state`） | ✅ |
 | W-2.2 | auto-invalidation→revalidation 閉環＋`revalidation_policy_set` | 004, 011 / §4.9 | 4 觸發→`observe_endpoint`（head 移動→Stale）→`trace.link.stale` 事件＋memory 域 review flag；policy 輸入 Deleted→Invalidate/1.0、SignatureChanged→Review/0.9；**永不 auto-accept**；源不可用保持 stale＋診斷；源回退則重驗證 | 4 觸發 golden；stale→TAPI-12 佇列→重驗證三態（moved 保持 stale、reverted 重驗證、源不可用 stale＋診斷）全綠 | ✅ |
-| W-2.3 | bi-temporal→`ValidityVector`（`memory_validity_set`） | 004 / §4.9、§3.3 | valid time→`CurrentApplicability`＋asserted revision；transaction time→link 時間戳＋revision 鏈；provenance（commit_hash/version_tag）→asserted revision＋evidence_refs；**不進 FSRS 計算** | 點查詢 `was_valid_at(t)`/`was_current_at(t)` 對等 golden；FSRS 輸入不變斷言 | ⬜ |
+| W-2.3 | bi-temporal→`ValidityVector`（`memory_validity_set`） | 004 / §4.9、§3.3 | valid time→`CurrentApplicability`＋asserted revision；transaction time→link 時間戳＋revision 鏈；provenance（commit_hash/version_tag）→asserted revision＋evidence_refs；**不進 FSRS 計算** | 點查詢 `was_valid_at(t)`/`was_current_at(t)` 對等 golden；FSRS 輸入不變斷言 | ✅ |
 | W-2.4 | `DerivationProvenance` 記錄型＋`derivation_record`/`derivation_get`＋`memory.derivation.recorded` 事件；`MediaProvenance`（ADR-073）/`ImportProvenance`（ADR-098）標記 deprecated alias（不刪） | 011 / §4.10 | U8 單一 derivation 記錄；method∈extract/compile/derive/merge；OV experience_lineage（experience↔trajectory tag）→`DerivedFrom` links＋tag | 新事件 emit golden；舊型別讀取路徑回歸全綠；`DerivedFrom` link 必附該記錄型為 evidence | ⬜ |
 | W-2.5 | **SemanticProcessor**（`.abstract.md` L0／`.overview.md` L1 sidecar；`abstract_generate`/`abstract_status`） | 005 / §3.4 | 8 觸發事件；freshness：total≤32 或 force→REFRESH_NOW，否則 pending/total≥0.10→REFRESH_NOW 否則 MARK_PENDING；`deterministic_sample` stride `[(i*(n-1))//(limit-1)]`；embedding 文本＝body＋**僅 `directory` 欄位**；OKF frontmatter 驗證（複用 C4 驗證器）；sidecar＝ls 隱藏、read 可見 raw | 常數（Appendix A.3：30000/12000/60000/50/32/0.10/256/4000）golden；8 觸發×freshness 三態×取樣穩定性對照 OV pin | ⬜ |
 | W-2.6 | memory_diff 審計（U3）：兩階段 commit 語義＋事件（含 `skipped_operations`＋reason） | 011 / §4.13 | Phase 1 同步（persist intent＋raw、回 task id）；Phase 2 背景（`effective_window_context=128,000`、`summary_token_ratio=0.25`、`retained_token_ratio=0.05`）；auto-commit：`pending_token_threshold=150,000`、`message_count_threshold=100`、idle 86,400s；diff 讀取＝TAPI-10 快照檢視 | memory_diff.json 對等形狀 golden（operations{adds,updates,deletes}＋skipped＋reason）；事件經 outbox 可查 | ⬜ |

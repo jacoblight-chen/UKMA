@@ -42,6 +42,7 @@ pub mod skill;
 pub mod summary;
 pub mod time;
 pub mod trust;
+pub mod validity;
 
 pub use compile::{
     compile, CompileKind, CompileRecord, CompiledContext, CompiledSection, CompiledSource,

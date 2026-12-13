@@ -30,7 +30,7 @@ pub(crate) fn register_memory(
         RemoveWorkingBlock, RetrieveMemory, ReviewExtraction, ReviewProcedure, RuleSearch,
         SearchMemory, SkillAudit, SkillFind, SkillGet, SkillValidate, StoreEpisode,
         StoreExtraction, UpdateMemory, UpstreamCreate, UpstreamDelete, UpstreamGet,
-        UpstreamImportVlm, UpstreamList, UpstreamTest, UpstreamUpdate, VerifyFact,
+        UpstreamImportVlm, UpstreamList, UpstreamTest, UpstreamUpdate, ValiditySet, VerifyFact,
     };
 
     bind!(
@@ -224,6 +224,13 @@ pub(crate) fn register_memory(
         RecordProcedureOutcome
     );
     bind!(gateway, "memory.forget", service, forget, ForgetMemory);
+    bind!(
+        gateway,
+        "memory.validity_set",
+        service,
+        validity_set,
+        ValiditySet
+    );
     bind!(
         gateway,
         "memory.evaluate_eviction",

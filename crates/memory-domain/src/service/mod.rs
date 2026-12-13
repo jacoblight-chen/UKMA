@@ -48,7 +48,8 @@ pub(crate) use crate::domain::{
     SkillAuditEntry, SkillAuditResult, SkillDetail, SkillFind, SkillFindHit, SkillFindResult,
     SkillGet, SkillSummary, SkillValidate, SkillValidateResult, SkillView, StoreEpisode,
     StoreExtraction, SummaryRefreshReceipt, SummaryView, Trust, TurnReceipt, TurnView,
-    UpdateMemory, VerificationState, WorkingState, RULE_SEARCH_MAX_RESULTS, SKILL_FIND_MAX_RESULTS,
+    UpdateMemory, ValiditySet, ValiditySetResult, VerificationState, WorkingState,
+    RULE_SEARCH_MAX_RESULTS, SKILL_FIND_MAX_RESULTS,
 };
 pub(crate) use crate::episodic::{self, Episode, SweepAction, SweepDecision};
 pub(crate) use crate::fsrs::{self, FsrsState};

@@ -6,6 +6,7 @@
 use crate::domain::{
     Evidence, MemoryError, MemoryPatch, ReconsolidationWindow, Result, WindowState,
 };
+use crate::validity::BitemporalValidity;
 use serde::{Deserialize, Serialize};
 
 /// Default labile window in hours (§23.4, §29.2 `window=4h`).
@@ -46,6 +47,8 @@ pub struct MemoryRecord {
     /// Memory id.
     pub id: String,
     revisions: Vec<MemoryRevision>,
+    /// The append-only valid-time validity history (W-2.3 bi-temporal).
+    validity: BitemporalValidity,
 }
 
 impl MemoryRecord {
@@ -76,7 +79,38 @@ impl MemoryRecord {
                 author,
                 head: true,
             }],
+            validity: BitemporalValidity::new(),
         }
+    }
+
+    /// The append-only valid-time validity history (W-2.3 bi-temporal).
+    pub fn validity(&self) -> &BitemporalValidity {
+        &self.validity
+    }
+
+    /// Record a valid-time validity setting at a transaction instant, asserted
+    /// against the current head revision (W-2.3 `memory.validity_set`).
+    pub fn append_validity(
+        &mut self,
+        applicable: bool,
+        reason: Option<String>,
+        at: i64,
+        evidence_refs: Vec<String>,
+    ) -> &crate::validity::ValidityEntry {
+        self.validity
+            .set(applicable, reason, self.head().revision, at, evidence_refs)
+    }
+
+    /// The revision that was the head at transaction instant `t` — the
+    /// transaction-time answer to "which revision was current at `t`".
+    ///
+    /// `None` if no revision existed by `t` (the record had not been created
+    /// yet).
+    pub fn was_current_at(&self, t: i64) -> Option<&MemoryRevision> {
+        self.revisions
+            .iter()
+            .filter(|revision| revision.created_at <= t)
+            .max_by_key(|revision| revision.created_at)
     }
 
     /// The current head revision.

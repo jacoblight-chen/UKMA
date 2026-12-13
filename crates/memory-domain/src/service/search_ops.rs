@@ -1356,4 +1356,64 @@ impl MemoryService {
             events: vec!["memory.revision.committed".to_string()],
         })
     }
+
+    /// `memory.validity_set` (W-2.3, ADR-INT-004 U2): set the bi-temporal
+    /// validity of a memory record. The valid-time state is recorded against
+    /// the current head revision; the transaction-time history is the
+    /// append-only revision chain. Provenance maps onto the asserted revision
+    /// plus the head evidence refs. The validity never flows into FSRS.
+    pub fn validity_set(
+        &self,
+        ctx: &RequestContext,
+        request: &ValiditySet,
+    ) -> Result<ValiditySetResult> {
+        self.authorizer.require_scope(ctx, SCOPE_REVIEW)?;
+        let mut state = self.lock();
+        let requested = ItemScope::from_context(ctx);
+        let now = self.now();
+        let item = state
+            .items
+            .get_mut(&request.memory_ref)
+            .filter(|item| !item.tombstoned)
+            .ok_or_else(|| MemoryError::NotFound {
+                resource: format!("memory {}", request.memory_ref),
+            })?;
+        if !Self::visible_to(&requested, item) {
+            return Err(MemoryError::CrossScopeDenied {
+                requested: format!("{}/{}", requested.tenant_id, requested.project_id),
+                actual: format!("{}/{}", item.scope.tenant_id, item.scope.project_id),
+            });
+        }
+        if let Some(expected) = &ctx.expected_etag {
+            Self::check_etag(expected, item)?;
+        }
+        let head_revision = item.revisions.head().revision;
+        let evidence_refs = item
+            .revisions
+            .head()
+            .evidence
+            .iter()
+            .map(|evidence| evidence.source_ref.clone())
+            .collect::<Vec<_>>();
+        if let Some(expected_revision) = request.revision {
+            if expected_revision != i64::try_from(head_revision).unwrap_or(-1) {
+                return Err(MemoryError::EtagMismatch {
+                    expected: expected_revision.to_string(),
+                    actual: head_revision.to_string(),
+                });
+            }
+        }
+        item.revisions.append_validity(
+            request.applicable,
+            request.reason.clone(),
+            now,
+            evidence_refs,
+        );
+        state.index_stale = true;
+        Ok(ValiditySetResult {
+            memory_ref: request.memory_ref.clone(),
+            applicable: request.applicable,
+            revision: head_revision,
+        })
+    }
 }
