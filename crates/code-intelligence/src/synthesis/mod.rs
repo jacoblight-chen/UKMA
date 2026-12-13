@@ -191,6 +191,14 @@ pub fn default_synthesizers() -> Vec<Box<dyn LanguageSynthesizer>> {
         Box::new(tb3::PiniaStoreSynthesizer),
         Box::new(tb3::VuexDispatchSynthesizer),
         Box::new(tb3::ReactJsxSynthesizer),
+        // B3 (P3, W-3.1) batch 5: field channels, Vue/SvelteKit/Angular
+        // templates, Next.js proxy.
+        Box::new(tb3::FieldChannelSynthesizer),
+        Box::new(tb3::VueTemplateSynthesizer),
+        Box::new(tb3::SvelteKitLoadSynthesizer),
+        Box::new(tb3::SvelteKitPageSynthesizer),
+        Box::new(tb3::AngularTemplateSynthesizer),
+        Box::new(tb3::NextProxySynthesizer),
     ]
 }
 

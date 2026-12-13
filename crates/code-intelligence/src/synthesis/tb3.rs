@@ -2141,6 +2141,1455 @@ impl LanguageSynthesizer for ReactJsxSynthesizer {
     }
 }
 
+// ============================================================================
+// Batch 5 (W-3.1): field channels, Vue templates, SvelteKit page/loader,
+// Angular templates, Next.js proxy.
+//
+// Ported from the upstream codegraph synthesizers (pin 2571b3d). Port notes:
+// the SynthesisContext model (symbol map + raw files, no node graph) replaces
+// the node-based original; file/symbol association uses the symbol's
+// `definition.file_id` where it equals a file path (the production model).
+// ============================================================================
+
+/// The file name of a path (no directory part).
+fn file_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+/// The channel field written `this.<field>.add|push|set(` (registrar side).
+fn channel_fields(content: &str) -> Vec<String> {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| regex::Regex::new(r"this\.(\w+)\.(?:add|push|set)\(").unwrap());
+    let mut out = Vec::new();
+    for cap in re.captures_iter(content) {
+        let f = cap[1].to_string();
+        if !out.contains(&f) {
+            out.push(f);
+        }
+    }
+    out
+}
+
+/// A name written like a channel registrar (`on<X>…`, `subscribe`, …).
+fn is_registrar_name(name: &str) -> bool {
+    const EXACT: &[&str] = &[
+        "subscribe",
+        "addListener",
+        "addEventListener",
+        "register",
+        "watch",
+        "listen",
+        "addCallback",
+    ];
+    EXACT.contains(&name)
+        || (name.len() >= 3
+            && name.starts_with("on")
+            && name.chars().nth(2).is_some_and(|c| c.is_ascii_uppercase()))
+}
+
+/// A name written like a channel dispatcher (`emit`, `trigger`, …).
+fn is_dispatcher_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    [
+        "emit", "trigger", "notify", "dispatch", "fire", "publish", "flush",
+    ]
+    .iter()
+    .any(|w| lower.contains(w))
+}
+
+/// The first argument of a call site: `this.<x>` resolves to `x`; a bare
+/// identifier resolves to itself; a computed first argument binds nothing.
+fn first_call_arg(rest: &str) -> Option<String> {
+    let rest = rest.trim_start();
+    if let Some(inner) = rest.strip_prefix("this.") {
+        let end = inner
+            .find(|c: char| !c.is_alphanumeric() && c != '_')
+            .unwrap_or(inner.len());
+        let id = &inner[..end];
+        (!id.is_empty()).then(|| id.to_string())
+    } else {
+        ident_after(rest).map(str::to_string)
+    }
+}
+
+/// A field channel: a registrar (`this.<field>.add|push|set(`) is paired with
+/// a dispatcher (`of this.<field>(` / `this.<field>.forEach(`) in the same
+/// file, and registration sites (`registrarName(arg)`) bind the callback.
+/// A dispatcher without a registrar yields nothing, and vice versa; a tied
+/// dispatcher links nothing; the fan-out is capped (a channel with more is
+/// a bus, not a channel); a dispatcher never calls itself.
+pub struct FieldChannelSynthesizer;
+
+impl LanguageSynthesizer for FieldChannelSynthesizer {
+    fn id(&self) -> &'static str {
+        "field-channel"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let mut edges = Vec::new();
+        let mut seen: std::collections::BTreeSet<(String, String)> =
+            std::collections::BTreeSet::new();
+        let has_fn = ctx
+            .symbols
+            .values()
+            .any(|s| matches!(s.kind, SymbolKind::Function | SymbolKind::Method));
+        if !has_fn || ctx.files.is_empty() {
+            return edges;
+        }
+        for (_path, _language, content) in ctx.files {
+            for field in channel_fields(content) {
+                let disp = format!("of this\\.{}\\(", regex::escape(&field));
+                let fe = format!("this\\.{}\\.forEach\\(", regex::escape(&field));
+                let (disp_re, fe_re) = match (regex::Regex::new(&disp), regex::Regex::new(&fe)) {
+                    (Ok(a), Ok(b)) => (a, b),
+                    _ => continue,
+                };
+                let mut candidates: Vec<String> = Vec::new();
+                for (id, s) in ctx.symbols {
+                    if !matches!(s.kind, SymbolKind::Function | SymbolKind::Method) {
+                        continue;
+                    }
+                    if !is_dispatcher_name(&s.name) {
+                        continue;
+                    }
+                    if content
+                        .lines()
+                        .any(|l| disp_re.is_match(l) || fe_re.is_match(l))
+                    {
+                        candidates.push(id.clone());
+                    }
+                }
+                candidates.sort();
+                if candidates.len() != 1 {
+                    continue; // a tie links nothing; none -> skip
+                }
+                let dispatcher = candidates.into_iter().next().unwrap();
+                let mut bound: Vec<String> = Vec::new();
+                for line in content.lines() {
+                    for s in ctx.symbols.values() {
+                        if !matches!(s.kind, SymbolKind::Function | SymbolKind::Method) {
+                            continue;
+                        }
+                        if !is_registrar_name(&s.name) {
+                            continue;
+                        }
+                        let needle = format!("{}(", s.name);
+                        for pos in find_all_indices(line, &needle) {
+                            let Some(arg) = first_call_arg(&line[pos + needle.len()..]) else {
+                                continue; // a computed first argument binds nothing
+                            };
+                            let mut targets = ctx.find_symbols(&arg);
+                            targets.retain(|id| {
+                                ctx.symbols.get(id.as_str()).is_some_and(|t| {
+                                    matches!(t.kind, SymbolKind::Function | SymbolKind::Method)
+                                })
+                            });
+                            if targets.len() != 1 {
+                                continue; // none -> skip; a tie links nothing
+                            }
+                            let target = targets.into_iter().next().unwrap();
+                            if target == dispatcher || bound.contains(&target) {
+                                continue; // a dispatcher never calls itself
+                            }
+                            bound.push(target);
+                        }
+                    }
+                }
+                // A channel with more bound callbacks is a bus, not a channel.
+                for target in bound.iter().take(40) {
+                    if seen.insert((dispatcher.clone(), target.clone())) {
+                        edges.push(SynthesizedEdge {
+                            source: dispatcher.clone(),
+                            target: Some(target.clone()),
+                            kind: CodeEdgeKind::Calls,
+                            level: SynthesisLevel::CallbackSynthesized,
+                            resolved: true,
+                        });
+                    }
+                }
+            }
+        }
+        edges
+    }
+}
+
+/// `media-card` -> `MediaCard` (a Vue component's canonical name).
+fn kebab_to_pascal(name: &str) -> String {
+    name.split('-')
+        .filter(|s| !s.is_empty())
+        .map(|part| {
+            let mut chars = part.chars();
+            match chars.next() {
+                Some(c) => c.to_uppercase().collect::<String>() + chars.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect()
+}
+
+/// A bare identifier (a binding name), nothing more.
+fn is_plain_ident(s: &str) -> bool {
+    !s.is_empty()
+        && s.chars().all(|c| c.is_alphanumeric() || c == '_')
+        && !s.chars().next().is_some_and(|c| c.is_ascii_digit())
+}
+
+/// A Vue SFC template: the components it renders and the handlers its
+/// bindings call. Only the `<template>` block counts; a handler expression
+/// that is not a bare identifier (an inline arrow, a `$`-prefixed event) is
+/// never read; a composable destructure (`const { close: x } = useY()`)
+/// resolves `x` through the composable's own `close`.
+pub struct VueTemplateSynthesizer;
+
+impl LanguageSynthesizer for VueTemplateSynthesizer {
+    fn id(&self) -> &'static str {
+        "vue-template"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let mut edges = Vec::new();
+        let mut seen: std::collections::BTreeSet<(String, String)> =
+            std::collections::BTreeSet::new();
+        static KEBAB: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        static PASCAL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        static HANDLER: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        static DESTRUCTURE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let kebab = KEBAB.get_or_init(|| {
+            regex::Regex::new(r#"<([a-z][a-z0-9]*(?:-[a-z0-9]+)+)[\s/>]"#).unwrap()
+        });
+        let pascal =
+            PASCAL.get_or_init(|| regex::Regex::new(r#"<([A-Z][A-Za-z0-9]*)[\s/>]"#).unwrap());
+        let handler = HANDLER.get_or_init(|| {
+            regex::Regex::new(r#"(?:@|v-on:)([a-zA-Z][\w-]*)(?:\.[\w]+)*\s*=\s*"([^"]*)""#).unwrap()
+        });
+        let destructure = DESTRUCTURE.get_or_init(|| {
+            regex::Regex::new(
+                r#"(?:const|let|var)\s*\{([^}]*)\}\s*=\s*(use[A-Z][A-Za-z0-9]*)\s*\("#,
+            )
+            .unwrap()
+        });
+        for (path, _language, content) in ctx.files {
+            if !is_vue_file(path) {
+                continue;
+            }
+            // Only the `<template>` block is markup.
+            let Some(tstart) = content.find("<template") else {
+                continue;
+            };
+            let Some(tend_rel) = content[tstart..].find("</template>") else {
+                continue;
+            };
+            let block = &content[tstart..tstart + tend_rel];
+            // Composable destructure map: alias -> (key, composable).
+            let mut destructured: std::collections::BTreeMap<String, (String, String)> =
+                std::collections::BTreeMap::new();
+            for cap in destructure.captures_iter(content) {
+                let comp = cap[2].to_string();
+                for entry in cap[1].split(',') {
+                    let entry = entry.trim();
+                    if entry.is_empty() {
+                        continue;
+                    }
+                    let mut parts = entry.splitn(2, ':');
+                    let key = parts.next().unwrap_or("").trim();
+                    let alias = parts.next().map(str::trim).unwrap_or(key);
+                    if !key.is_empty() && !alias.is_empty() {
+                        destructured.insert(alias.to_string(), (key.to_string(), comp.clone()));
+                    }
+                }
+            }
+            // The SFC's own component (so a tag never links back to itself).
+            let mut own: Vec<String> = Vec::new();
+            for (id, s) in ctx.symbols {
+                if matches!(s.kind, SymbolKind::Class | SymbolKind::Struct)
+                    && s.definition.file_id == path.as_str()
+                {
+                    own.push(id.clone());
+                }
+            }
+            own.sort();
+            let own = (own.len() == 1).then(|| own.pop().unwrap());
+            // Rendered components: kebab and Pascal tags, at most 30 per SFC.
+            let mut tags: Vec<String> = Vec::new();
+            for cap in kebab.captures_iter(block) {
+                let name = kebab_to_pascal(&cap[1]);
+                if tags.len() < 30 && !tags.contains(&name) {
+                    tags.push(name);
+                }
+            }
+            for cap in pascal.captures_iter(block) {
+                let name = cap[1].to_string();
+                if tags.len() < 30 && !tags.contains(&name) {
+                    tags.push(name);
+                }
+            }
+            for tag in &tags {
+                if let Some((Some(target), true)) = resolve_by_kind(
+                    ctx,
+                    tag,
+                    &[&[SymbolKind::Class, SymbolKind::Struct, SymbolKind::Function]],
+                ) {
+                    if own.as_deref() == Some(&target) {
+                        continue; // a tag never links back to its own SFC
+                    }
+                    let source = format!("{path}::vue-template:{tag}");
+                    if seen.insert((source.clone(), target.clone())) {
+                        edges.push(SynthesizedEdge {
+                            source,
+                            target: Some(target),
+                            kind: CodeEdgeKind::Calls,
+                            level: SynthesisLevel::BridgeStatic,
+                            resolved: true,
+                        });
+                    }
+                } // external / a tie: skipped
+            }
+            // Handler bindings: a bare identifier only.
+            for cap in handler.captures_iter(block) {
+                let expr = &cap[2];
+                if expr.contains("=>") || expr.starts_with('$') {
+                    continue; // an inline arrow / an event object is never read
+                }
+                let expr = expr.trim();
+                if !is_plain_ident(expr) {
+                    continue;
+                }
+                let target: Option<String> = if let Some((key, comp)) = destructured.get(expr) {
+                    // Resolve the alias through the composable's own function.
+                    let comp_ids: Vec<String> = ctx
+                        .find_symbols(comp)
+                        .into_iter()
+                        .filter(|id| {
+                            ctx.symbols
+                                .get(id.as_str())
+                                .is_some_and(|s| s.kind == SymbolKind::Function)
+                        })
+                        .collect();
+                    let key_ids: Vec<String> = ctx
+                        .find_symbols(key)
+                        .into_iter()
+                        .filter(|id| {
+                            ctx.symbols
+                                .get(id.as_str())
+                                .is_some_and(|s| s.kind == SymbolKind::Function)
+                        })
+                        .collect();
+                    (comp_ids.len() == 1 && key_ids.len() == 1)
+                        .then(|| key_ids.into_iter().next().unwrap())
+                } else {
+                    match resolve_by_kind(ctx, expr, &[&[SymbolKind::Method, SymbolKind::Function]])
+                    {
+                        Some((Some(t), true)) => Some(t),
+                        _ => None,
+                    }
+                };
+                let Some(target) = target else {
+                    continue;
+                };
+                if own.as_deref() == Some(&target) {
+                    continue;
+                }
+                let source = format!("{path}::vue-handler:{expr}");
+                if seen.insert((source.clone(), target.clone())) {
+                    edges.push(SynthesizedEdge {
+                        source,
+                        target: Some(target),
+                        kind: CodeEdgeKind::Calls,
+                        level: SynthesisLevel::CallbackSynthesized,
+                        resolved: true,
+                    });
+                }
+            }
+        }
+        edges
+    }
+}
+
+/// `src/routes/a/+page.svelte` -> (`src/routes/a/`, `+page`); likewise
+/// `+layout.svelte`.
+fn page_layout_split(path: &str) -> Option<(String, String)> {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| {
+        regex::Regex::new(r"^(?P<dir>.*/)?(?P<name>\+(?:page|layout))\.svelte$").unwrap()
+    });
+    let cap = re.captures(path)?;
+    Some((cap["dir"].to_string(), cap["name"].to_string()))
+}
+
+/// A SvelteKit page/layout and the loader beside it: `+page.svelte` and
+/// `+page.server.ts` are two halves of one route joined by the filesystem.
+/// Every declared `load`/`actions` hook — and every function the loader
+/// declares (a form action is an arrow inside `actions`) — is a target; a
+/// plain variable that is not a hook is not.
+pub struct SvelteKitLoadSynthesizer;
+
+impl LanguageSynthesizer for SvelteKitLoadSynthesizer {
+    fn id(&self) -> &'static str {
+        "sveltekit-load"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let mut edges = Vec::new();
+        let mut seen: std::collections::BTreeSet<(String, String)> =
+            std::collections::BTreeSet::new();
+        for (path, _language, _content) in ctx.files {
+            let Some((dir, name)) = page_layout_split(path) else {
+                continue;
+            };
+            // The page component: the unique class/struct/function of the file.
+            let mut comps: Vec<String> = Vec::new();
+            for (id, s) in ctx.symbols {
+                if matches!(
+                    s.kind,
+                    SymbolKind::Class | SymbolKind::Struct | SymbolKind::Function
+                ) && s.definition.file_id == path.as_str()
+                {
+                    comps.push(id.clone());
+                }
+            }
+            comps.sort();
+            if comps.len() != 1 {
+                continue; // no component (or a tie) -> nothing
+            }
+            let source = comps.into_iter().next().unwrap();
+            for ext in [".server.ts", ".server.js", ".ts", ".js"] {
+                let loader = format!("{dir}{name}{ext}");
+                if !ctx.files.iter().any(|(p, _, _)| *p == loader) {
+                    continue;
+                }
+                for (id, s) in ctx.symbols {
+                    if s.definition.file_id != loader {
+                        continue;
+                    }
+                    if !matches!(
+                        s.kind,
+                        SymbolKind::Function
+                            | SymbolKind::Method
+                            | SymbolKind::Constant
+                            | SymbolKind::Variable
+                    ) {
+                        continue;
+                    }
+                    let hook = matches!(s.name.as_str(), "load" | "actions");
+                    let fn_like = matches!(s.kind, SymbolKind::Function | SymbolKind::Method);
+                    if !(hook || fn_like) {
+                        continue;
+                    }
+                    if !seen.insert((source.clone(), id.clone())) {
+                        continue;
+                    }
+                    edges.push(SynthesizedEdge {
+                        source: source.clone(),
+                        target: Some(id.clone()),
+                        kind: CodeEdgeKind::Calls,
+                        level: SynthesisLevel::CallbackSynthesized,
+                        resolved: true,
+                    });
+                }
+            }
+        }
+        edges
+    }
+}
+
+/// `src/routes/article/[slug]/+page.svelte` -> `/article/:slug`
+/// (`[...rest]` -> `*rest`, `[[optional]]` -> `:optional?`).
+fn sveltekit_route_path(page_path: &str) -> Option<String> {
+    let (idx, len) = page_path
+        .rfind("routes/")
+        .map(|i| (i, "routes/".len()))
+        .or_else(|| page_path.rfind("app/").map(|i| (i, "app/".len())))?;
+    let after = &page_path[idx + len..];
+    let mut segs: Vec<String> = Vec::new();
+    for seg in after.split('/') {
+        if seg.is_empty() || seg == "+page.svelte" {
+            continue;
+        }
+        let inner = seg.trim_matches(|c: char| c == '[' || c == ']');
+        if inner.is_empty() {
+            continue;
+        }
+        if seg.starts_with("[[") {
+            segs.push(format!(":{inner}?"));
+        } else if seg.starts_with("[...") {
+            segs.push(format!("*{inner}"));
+        } else if seg.starts_with('[') {
+            segs.push(format!(":{inner}"));
+        } else {
+            segs.push(seg.to_string());
+        }
+    }
+    if segs.is_empty() {
+        None
+    } else {
+        Some(format!("/{}", segs.join("/")))
+    }
+}
+
+/// A SvelteKit route and the `+page.svelte` that serves it: the route
+/// symbol and the page component are in the same file but nothing joins
+/// them. One `calls` edge from the route to the page component.
+pub struct SvelteKitPageSynthesizer;
+
+impl LanguageSynthesizer for SvelteKitPageSynthesizer {
+    fn id(&self) -> &'static str {
+        "sveltekit-page"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let mut edges = Vec::new();
+        let mut seen: std::collections::BTreeSet<(String, String)> =
+            std::collections::BTreeSet::new();
+        for (path, _language, _content) in ctx.files {
+            let Some(route) = sveltekit_route_path(path) else {
+                continue;
+            };
+            // The route symbol: the unique symbol named after the route path.
+            let routes = ctx.find_symbols(&route);
+            if routes.len() != 1 {
+                continue; // none -> skip; a tie links nothing
+            }
+            let source = routes.into_iter().next().unwrap();
+            // The page component: the unique class/struct/function of the file.
+            let mut comps: Vec<String> = Vec::new();
+            for (id, s) in ctx.symbols {
+                if matches!(
+                    s.kind,
+                    SymbolKind::Class | SymbolKind::Struct | SymbolKind::Function
+                ) && s.definition.file_id == path.as_str()
+                {
+                    comps.push(id.clone());
+                }
+            }
+            comps.sort();
+            if comps.len() != 1 {
+                continue;
+            }
+            let target = comps.into_iter().next().unwrap();
+            if !seen.insert((source.clone(), target.clone())) {
+                continue;
+            }
+            edges.push(SynthesizedEdge {
+                source,
+                target: Some(target),
+                kind: CodeEdgeKind::Calls,
+                level: SynthesisLevel::BridgeStatic,
+                resolved: true,
+            });
+        }
+        edges
+    }
+}
+
+/// A string literal starting at the quote at `at`: its body (backslash
+/// escapes respected); `None` when the quote never closes.
+fn quoted_string_from(content: &str, at: usize) -> Option<String> {
+    let bytes = content.as_bytes();
+    let q = *bytes.get(at)?;
+    if !matches!(q, b'"' | b'\'' | b'`') {
+        return None;
+    }
+    let mut i = at + 1;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' {
+            i += 2;
+            continue;
+        }
+        if bytes[i] == q {
+            return Some(content[at + 1..i].to_string());
+        }
+        i += 1;
+    }
+    None
+}
+
+/// `./home.component.html` relative to the class file.
+fn join_path(file: &str, rel: &str) -> String {
+    // The directory of `file`: the path minus its last segment.
+    let dir = file.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+    let rel = rel.trim_start_matches("./");
+    if dir.is_empty() {
+        rel.to_string()
+    } else {
+        format!("{dir}/{rel}")
+    }
+}
+
+/// `{{ hole }}` is not a literal: stripped (the port cannot match `:param`
+/// routes without a route table; the remaining literal must be checked).
+fn strip_interpolation(value: &str) -> String {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| regex::Regex::new(r"\{\{[\s\S]*?\}\}").unwrap());
+    re.replace_all(value, "").trim().to_string()
+}
+
+/// A bound `[routerLink]="constName"` whose constant holds a route literal.
+fn route_constant_path(ctx: &SynthesisContext<'_>, name: &str) -> Option<String> {
+    if !is_plain_ident(name) {
+        return None;
+    }
+    let candidates = ctx.find_symbols(name);
+    if candidates.len() != 1 {
+        return None; // a tie links nothing; none -> skip
+    }
+    let id = candidates.into_iter().next().unwrap();
+    let s = ctx.symbols.get(&id)?;
+    if !matches!(
+        s.kind,
+        SymbolKind::Constant | SymbolKind::Variable | SymbolKind::Field
+    ) {
+        return None;
+    }
+    let (_, _, content) = ctx
+        .files
+        .iter()
+        .find(|(p, _, _)| *p == s.definition.file_id)?;
+    let start = s.definition.line_start;
+    let end = s.definition.line_end.max(start);
+    let quoted = regex::Regex::new(r#"["'`]([^"'`]*)["'`]"#).unwrap();
+    for (i, line) in content.lines().enumerate() {
+        let ln = i as u32 + 1;
+        if ln < start || ln > end {
+            continue;
+        }
+        let Some(pos) = line.find(name) else {
+            continue;
+        };
+        let after = &line[pos + name.len()..];
+        let Some(q_at) = after.find(|c: char| ['"', '\'', '`'].contains(&c)) else {
+            continue;
+        };
+        if let Some(q) = quoted.captures(&after[q_at..]) {
+            let v = &q[1];
+            if v.starts_with('/') {
+                return Some(v.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// An Angular component's template: the components it renders, the handlers
+/// its event bindings call, and the routes its `routerLink` names. The
+/// template is read from a `templateUrl` file or an inline `template`
+/// string in the `@Component` decorator.
+pub struct AngularTemplateSynthesizer;
+
+struct AngularComponent {
+    id: String,
+    file: String,
+    selectors: Vec<String>,
+    template: String,
+}
+
+impl LanguageSynthesizer for AngularTemplateSynthesizer {
+    fn id(&self) -> &'static str {
+        "angular-template"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let mut edges = Vec::new();
+        let mut seen: std::collections::BTreeSet<(String, String, String)> =
+            std::collections::BTreeSet::new();
+        static CLASS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        static QUOTED: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        static TAG: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        static EVENT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        static CALL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        static ROUTER: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let class_re =
+            CLASS.get_or_init(|| regex::Regex::new(r"\bclass\s+([A-Za-z_$][\w$]*)").unwrap());
+        let quoted = QUOTED.get_or_init(|| regex::Regex::new(r#"["'`]([^"'`]*)["'`]"#).unwrap());
+        let tag_re =
+            TAG.get_or_init(|| regex::Regex::new(r#"<([a-zA-Z][\w-]*)(?:[\s/>])"#).unwrap());
+        let event_re =
+            EVENT.get_or_init(|| regex::Regex::new(r#"\((\w+)\)\s*=\s*"([^"]*)""#).unwrap());
+        let call_re = CALL.get_or_init(|| regex::Regex::new(r"([A-Za-z_$][\w$]*)\s*\(").unwrap());
+        let router_re = ROUTER.get_or_init(|| {
+            regex::Regex::new(r#"(?:\[routerLink\]|routerLink)\s*=\s*"([^"]*)""#).unwrap()
+        });
+        // The project's @Component classes, with selectors and template.
+        let mut components: Vec<AngularComponent> = Vec::new();
+        for (path, _language, content) in ctx.files {
+            let lower = path.to_lowercase();
+            if !(lower.ends_with(".ts") || lower.ends_with(".tsx")) || lower.ends_with(".d.ts") {
+                continue;
+            }
+            if !content.contains("@Component") {
+                continue;
+            }
+            for start in find_all_indices(content, "@Component") {
+                let Some(paren) = content[start..].find('(') else {
+                    continue;
+                };
+                let region_end = (start + paren + 2000).min(content.len());
+                let region = &content[start + paren..region_end];
+                let Some(cls) = class_re.captures(region) else {
+                    continue;
+                };
+                let class_name = &cls[1];
+                let mut class_ids: Vec<String> = Vec::new();
+                for (id, s) in ctx.symbols {
+                    if s.kind == SymbolKind::Class && s.name == class_name {
+                        class_ids.push(id.clone());
+                    }
+                }
+                class_ids.sort();
+                if class_ids.len() != 1 {
+                    continue; // no class (or a tie) -> skip
+                }
+                let id = class_ids.into_iter().next().unwrap();
+                // Selectors: `selector: 'a,b'` in the decorator region.
+                let mut selectors: Vec<String> = Vec::new();
+                if let Some(sel_at) = region.find("selector") {
+                    let after = &region[sel_at + "selector".len()..];
+                    if let Some(q_at) = after.find(|c: char| ['"', '\'', '`'].contains(&c)) {
+                        if let Some(q) = quoted.captures(&after[q_at..]) {
+                            for part in q[1].split(',') {
+                                let part = part.trim();
+                                if !part.is_empty()
+                                    && part.chars().all(|c| c.is_alphanumeric() || c == '-')
+                                {
+                                    selectors.push(part.to_string());
+                                }
+                            }
+                        }
+                    }
+                }
+                // The template: a `templateUrl` file, or an inline string.
+                let template: Option<String> = {
+                    let mut tpl: Option<String> = None;
+                    if let Some(url_at) = region.find("templateUrl") {
+                        let after = &region[url_at + "templateUrl".len()..];
+                        if let Some(q_at) = after.find(|c: char| ['"', '\'', '`'].contains(&c)) {
+                            if let Some(q) = quoted.captures(&after[q_at..]) {
+                                let candidate = join_path(path, q[1].trim());
+                                tpl = ctx
+                                    .files
+                                    .iter()
+                                    .find(|(p, _, _)| *p == candidate)
+                                    .map(|(_, _, c)| c.to_string());
+                            }
+                        }
+                    } else if let Some(tpl_at) = region.find("template:") {
+                        let after = &region[tpl_at + "template:".len()..];
+                        if let Some(q_at) = after.find(|c: char| ['"', '\'', '`'].contains(&c)) {
+                            tpl = quoted_string_from(after, q_at);
+                        }
+                    }
+                    tpl
+                };
+                let Some(template) = template else {
+                    continue;
+                };
+                components.push(AngularComponent {
+                    id,
+                    file: path.to_string(),
+                    selectors,
+                    template,
+                });
+            }
+        }
+        if components.is_empty() {
+            return edges;
+        }
+        // Element selector -> the components that answer to it.
+        let mut by_selector: std::collections::BTreeMap<String, Vec<String>> =
+            std::collections::BTreeMap::new();
+        for c in &components {
+            for sel in &c.selectors {
+                by_selector
+                    .entry(sel.clone())
+                    .or_default()
+                    .push(c.id.clone());
+            }
+        }
+        for component in &components {
+            // Rendered children: tags whose selector is answered by exactly one
+            // component (a shared selector is left unmatched); capped at 40.
+            let mut children = 0usize;
+            for cap in tag_re.captures_iter(&component.template) {
+                if children >= 40 {
+                    break;
+                }
+                let tag = &cap[1];
+                let mut ids = by_selector.get(tag).cloned().unwrap_or_default();
+                ids.sort();
+                if ids.len() != 1 {
+                    continue; // a shared selector (or none) is left unmatched
+                }
+                let child = ids.into_iter().next().unwrap();
+                if child == component.id {
+                    continue;
+                }
+                if !seen.insert((component.id.clone(), child.clone(), "child".to_string())) {
+                    continue;
+                }
+                children += 1;
+                edges.push(SynthesizedEdge {
+                    source: component.id.clone(),
+                    target: Some(child),
+                    kind: CodeEdgeKind::Calls,
+                    level: SynthesisLevel::BridgeStatic,
+                    resolved: true,
+                });
+            }
+            // Event bindings: the component's own methods (same file, methods).
+            let mut members: std::collections::BTreeMap<String, String> =
+                std::collections::BTreeMap::new();
+            for (id, s) in ctx.symbols {
+                if s.kind == SymbolKind::Method && s.definition.file_id == component.file {
+                    members.insert(s.name.clone(), id.clone());
+                }
+            }
+            for cap in event_re.captures_iter(&component.template) {
+                let event = format!("({})", &cap[1]);
+                for c in call_re.captures_iter(&cap[2]) {
+                    let Some(method) = members.get(&c[1]).cloned() else {
+                        continue;
+                    };
+                    let key = (component.id.clone(), method.clone(), event.clone());
+                    if !seen.insert(key) {
+                        continue;
+                    }
+                    edges.push(SynthesizedEdge {
+                        source: component.id.clone(),
+                        target: Some(method),
+                        kind: CodeEdgeKind::Calls,
+                        level: SynthesisLevel::CallbackSynthesized,
+                        resolved: true,
+                    });
+                }
+            }
+            // routerLink: a literal path, a holey literal, or a route constant.
+            let mut links = 0usize;
+            for cap in router_re.captures_iter(&component.template) {
+                if links >= 24 {
+                    break;
+                }
+                let value = &cap[1];
+                let route: Option<String> = if value.contains("{{") {
+                    let stripped = strip_interpolation(value);
+                    (stripped.starts_with('/')).then_some(stripped)
+                } else if value.starts_with('/') {
+                    Some(value.to_string())
+                } else if value.starts_with('[') {
+                    // `["/article", slug]`: the first literal arm.
+                    quoted
+                        .captures(value)
+                        .filter(|q| q[1].starts_with('/'))
+                        .map(|q| q[1].to_string())
+                } else {
+                    route_constant_path(ctx, value)
+                };
+                let Some(route) = route else {
+                    continue;
+                };
+                if !is_internal_route(&route) {
+                    continue;
+                }
+                let candidates = ctx.find_symbols(&route);
+                if candidates.len() == 1 {
+                    let target = candidates.into_iter().next().unwrap();
+                    if seen.insert((component.id.clone(), target.clone(), "nav".to_string())) {
+                        links += 1;
+                        edges.push(SynthesizedEdge {
+                            source: component.id.clone(),
+                            target: Some(target),
+                            kind: CodeEdgeKind::References,
+                            level: SynthesisLevel::BridgeStatic,
+                            resolved: true,
+                        });
+                    }
+                } else if candidates.is_empty() {
+                    // Unresolved: the destination is real but unknown.
+                    if seen.insert((
+                        component.id.clone(),
+                        format!("unresolved:{route}"),
+                        "nav".to_string(),
+                    )) {
+                        links += 1;
+                        edges.push(SynthesizedEdge {
+                            source: component.id.clone(),
+                            target: None,
+                            kind: CodeEdgeKind::References,
+                            level: SynthesisLevel::BridgeStatic,
+                            resolved: false,
+                        });
+                    }
+                } // a tie links nothing
+            }
+        }
+        edges
+    }
+}
+
+/// The proxy role of a file name: `middleware` / `proxy`, else nothing.
+fn proxy_base(name: &str) -> Option<&'static str> {
+    for ext in ["tsx", "ts", "jsx", "js", "mjs", "cjs"] {
+        if let Some(stem) = name.strip_suffix(&format!(".{ext}")) {
+            return match stem {
+                "proxy" => Some("proxy"),
+                "middleware" => Some("middleware"),
+                _ => None,
+            };
+        }
+    }
+    None
+}
+
+/// The proxy sits beside the app's `pages` / `app` tree (directly, or under
+/// `src/`); elsewhere it is an ordinary module.
+fn proxy_is_app_proxy(proxy_path: &str, files: &[(String, String, String)]) -> bool {
+    // The immediate parent directory's name ("app" for "src/app/x.ts");
+    // the root proxy has none.
+    let proxy_dir = proxy_path
+        .rsplit_once('/')
+        .map(|(d, _)| d.split('/').next_back().unwrap_or(""))
+        .unwrap_or("");
+    for (p, _, _) in files {
+        for (marker, lead) in [("/pages/", "pages/"), ("/app/", "app/")] {
+            let prefix = if let Some(idx) = p.find(marker) {
+                Some(&p[..idx])
+            } else if p.starts_with(lead) {
+                Some("")
+            } else {
+                None
+            };
+            if let Some(prefix) = prefix {
+                if prefix == proxy_dir
+                    || prefix == format!("{proxy_dir}/src")
+                    || (prefix.is_empty() && (proxy_dir.is_empty() || proxy_dir == "src"))
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// `export const config = { matcher: … }` in the proxy file: the matcher
+/// entries, or `all` when the config (or the matcher key) is absent.
+/// Unreadable forms — a shorthand without a value (`{ matcher }`), a string
+/// or array element with a hole, an unresolvable `{ source }` — link nothing.
+enum ProxyMatcher {
+    All,
+    Entries(Vec<String>),
+    Invalid,
+}
+
+/// The balanced-brace span starting at `{` (strings respected).
+fn read_brace_span(s: &str, at: usize) -> Option<&str> {
+    let bytes = s.as_bytes();
+    if bytes.get(at) != Some(&b'{') {
+        return None;
+    }
+    let mut depth = 0usize;
+    let mut i = at;
+    while i < bytes.len() {
+        let c = bytes[i];
+        if c == b'"' || c == b'\'' || c == b'`' {
+            let q = c;
+            i += 1;
+            while i < bytes.len() {
+                if bytes[i] == b'\\' {
+                    i += 2;
+                    continue;
+                }
+                if bytes[i] == q {
+                    break;
+                }
+                i += 1;
+            }
+        }
+        if c == b'{' {
+            depth += 1;
+        } else if c == b'}' {
+            depth -= 1;
+            if depth == 0 {
+                return Some(&s[at..=i]);
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn read_proxy_matcher(content: &str) -> ProxyMatcher {
+    let Some(config_at) = content.find("export const config") else {
+        return ProxyMatcher::All; // no config: runs on every route
+    };
+    let region = &content[config_at..(config_at + 600).min(content.len())];
+    let Some(matcher_at) = region.find("matcher") else {
+        return ProxyMatcher::All; // the key is absent: runs on every route
+    };
+    // The colon must follow the key directly; `matcher [...]` (a shorthand
+    // in an object literal) reads nothing.
+    let after = &region[matcher_at..];
+    let Some(rest) = after.strip_prefix("matcher:") else {
+        return ProxyMatcher::Invalid;
+    };
+    let rest = rest.trim_start();
+    if matches!(
+        rest.as_bytes().first(),
+        Some(b'"') | Some(b'\'') | Some(b'`')
+    ) {
+        // A single string entry.
+        let rest = &rest[1..];
+        if rest.contains("${") {
+            return ProxyMatcher::Invalid; // a hole in a string reads nothing
+        }
+        let end = rest
+            .find(|c: char| ['"', '\'', '`'].contains(&c))
+            .unwrap_or(rest.len());
+        let s = rest[..end].trim();
+        if s.is_empty() {
+            ProxyMatcher::Invalid
+        } else {
+            ProxyMatcher::Entries(vec![s.to_string()])
+        }
+    } else if let Some(arr) = rest.strip_prefix('[') {
+        // An array of string / `{ source: "…" }` entries, scanned
+        // char-by-char (no `new RegExp` over untrusted text).
+        let mut out: Vec<String> = Vec::new();
+        let mut i = 0usize;
+        let bytes = arr.as_bytes();
+        while i < bytes.len() {
+            let b = bytes[i];
+            if b == b'"' || b == b'\'' || b == b'`' {
+                let quote = b;
+                i += 1;
+                let start = i;
+                while i < bytes.len() {
+                    if bytes[i] == b'\\' {
+                        i += 2;
+                        continue;
+                    }
+                    if bytes[i] == quote {
+                        break;
+                    }
+                    i += 1;
+                }
+                let s = &arr[start..i.min(bytes.len())];
+                if s.contains("${") {
+                    return ProxyMatcher::Invalid; // a hole in a string
+                }
+                if !s.trim().is_empty() {
+                    out.push(s.trim().to_string());
+                }
+                if i < bytes.len() {
+                    i += 1;
+                }
+            } else if b == b'{' {
+                // An object element: only `{ source: "…" }` is readable.
+                let Some(seg) = read_brace_span(arr, i) else {
+                    return ProxyMatcher::Invalid;
+                };
+                let src = seg.strip_prefix("source").and_then(|s| {
+                    let s = s.trim_start();
+                    let s = s.strip_prefix(':')?;
+                    let s = s.trim_start();
+                    let s = s.strip_prefix('"').or_else(|| s.strip_prefix('\''))?;
+                    let end = s
+                        .find(|c: char| ['"', '\''].contains(&c))
+                        .unwrap_or(s.len());
+                    Some(&s[..end])
+                });
+                let Some(src) = src else {
+                    return ProxyMatcher::Invalid; // an unreadable element
+                };
+                if src.contains("${") {
+                    return ProxyMatcher::Invalid;
+                }
+                if !src.trim().is_empty() {
+                    out.push(src.trim().to_string());
+                }
+                i += seg.len();
+            } else if b == b']' {
+                break;
+            } else if b != b',' && !(b as char).is_whitespace() {
+                return ProxyMatcher::Invalid; // a stray character
+            } else {
+                i += 1;
+            }
+        }
+        if out.is_empty() {
+            ProxyMatcher::Invalid
+        } else {
+            ProxyMatcher::Entries(out)
+        }
+    } else {
+        ProxyMatcher::Invalid
+    }
+}
+
+/// The matching `)` for the `(` at `at` (brackets and strings respected).
+fn find_closing_paren(s: &str, at: usize) -> Option<usize> {
+    let bytes = s.as_bytes();
+    let mut depth = 0usize;
+    let mut i = at;
+    while i < bytes.len() {
+        let c = bytes[i];
+        if c == b'"' || c == b'\'' || c == b'`' {
+            let q = c;
+            i += 1;
+            while i < bytes.len() {
+                if bytes[i] == b'\\' {
+                    i += 2;
+                    continue;
+                }
+                if bytes[i] == q {
+                    break;
+                }
+                i += 1;
+            }
+        }
+        match c {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// A group body: a `.*`/`.+` wildcard, a `(?!…)` exclusion, or a literal
+/// option list `a|b` (word characters only) — else `None`.
+fn read_proxy_group(s: &str, at: usize) -> Option<String> {
+    if s[at..].starts_with(".*") || s[at..].starts_with(".+") {
+        return Some(s[at..at + 2].to_string());
+    }
+    if s[at..].starts_with("(?!") {
+        // An exclusion list; the tail must be a wildcard.
+        let close = find_closing_paren(s, at)?;
+        let inner = &s[at + 4..close];
+        let tail = s[close + 1..].trim_start();
+        if !(tail.starts_with(".*") || tail.starts_with(".+")) {
+            return None;
+        }
+        normalize_exclusion(inner)
+    } else {
+        let close = find_closing_paren(s, at)?;
+        let inner = &s[at + 1..close];
+        if inner.is_empty() {
+            return None;
+        }
+        let options: Vec<&str> = inner
+            .split('|')
+            .map(str::trim)
+            .filter(|o| !o.is_empty())
+            .collect();
+        for o in &options {
+            if !o
+                .chars()
+                .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
+            {
+                return None; // a non-word option is not a literal list
+            }
+        }
+        Some(options.join("|"))
+    }
+}
+
+/// A `(?!x.ts|y.js)` exclusion: extension patterns collapse to a file-suffix
+/// pattern, plain names become an option list.
+fn normalize_exclusion(inner: &str) -> Option<String> {
+    const EXT_PREFIXES: &[&str] = &[r"[^?]*\.", r".*", r".+", r"[^]]*\]\."];
+    let mut options: Vec<String> = Vec::new();
+    let mut extension = false;
+    for part in inner.split('|') {
+        let part = part.trim();
+        if part.is_empty() {
+            continue;
+        }
+        let mut handled = false;
+        for prefix in EXT_PREFIXES {
+            if let Some(name) = part.strip_prefix(prefix) {
+                if !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '-') {
+                    extension = true;
+                }
+                handled = true;
+                break;
+            }
+        }
+        if !handled
+            && part
+                .chars()
+                .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
+        {
+            options.push(part.to_string());
+        }
+    }
+    if extension {
+        Some(".*\\.[^/]*$".to_string())
+    } else if options.is_empty() {
+        None
+    } else {
+        let escaped: Vec<String> = options.iter().map(|o| o.replace('.', r"\.")).collect();
+        Some(format!("(?:{})", escaped.join("|")))
+    }
+}
+
+/// A matcher entry in Next.js path-to-regexp semantics: anchored `^…/?$`;
+/// `:param` / `:param(...)` / `:param(...)?`; bare groups. Unbounded (more
+/// than 2 wildcards) and unreadable forms yield `None`.
+fn compile_proxy_matcher(entry: &str) -> Option<String> {
+    if !entry.starts_with('/') || entry.len() > 2048 {
+        return None;
+    }
+    let mut out = String::new();
+    let mut unbounded = 0usize;
+    let chars: Vec<char> = entry.chars().collect();
+    let s = entry.to_string();
+    let mut i = 0usize;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == ':' {
+            let mut name = String::new();
+            let mut j = i + 1;
+            while j < chars.len() && (chars[j].is_alphanumeric() || chars[j] == '_') {
+                name.push(chars[j]);
+                j += 1;
+            }
+            if name.is_empty() {
+                return None;
+            }
+            // A quantifier directly after the name (a shorthand, no group
+            // body): `:path*` spans any tail, `:path+` a non-empty one,
+            // `:path?` an optional single segment (the slash stays
+            // required — a documented approximation).
+            match chars.get(j).copied() {
+                Some('*') => {
+                    unbounded += 1;
+                    out.push_str(".*");
+                    i = j + 1;
+                    continue;
+                }
+                Some('+') => {
+                    unbounded += 1;
+                    out.push_str(".+");
+                    i = j + 1;
+                    continue;
+                }
+                Some('?') => {
+                    out.push_str("(?:[^/]*)");
+                    i = j + 1;
+                    continue;
+                }
+                _ => {}
+            }
+            out.push_str("/[^/]+");
+            if j < chars.len() && chars[j] == '(' {
+                let body = read_proxy_group(&s, j)?;
+                let blen = body.chars().count();
+                let after = j + 1 + blen;
+                let mod_c = chars.get(after).copied();
+                if body.starts_with(".*") || body.starts_with(".+") {
+                    // `:path*` -> repeatable; `:path?` -> optional.
+                    out.push_str(match mod_c {
+                        Some('*') => {
+                            unbounded += 1;
+                            "(?:/[^/]+)*"
+                        }
+                        Some('?') => "(?:/[^/]+)?",
+                        Some('+') => {
+                            unbounded += 1;
+                            "(?:/[^/]+)+"
+                        }
+                        _ => "(?:/[^/]+)",
+                    });
+                } else if body.starts_with("(?!") {
+                    // An exclusion on the wildcard: not modeled (a documented
+                    // approximation); a trailing modifier is not allowed.
+                    if mod_c.is_some() {
+                        return None;
+                    }
+                } else {
+                    // A literal group: one segment with these options.
+                    if mod_c.is_some() {
+                        return None;
+                    }
+                    out.push_str("/(?:");
+                    out.push_str(&body.replace('.', r"\."));
+                    out.push(')');
+                }
+                i = after;
+                continue;
+            }
+            i = j;
+            continue;
+        }
+        if c == '(' {
+            let body = read_proxy_group(&s, i)?;
+            let blen = body.chars().count();
+            let after = i + 1 + blen;
+            // A modifier after a bare group is not allowed.
+            if after < chars.len() && matches!(chars[after], '*' | '+' | '?') {
+                return None;
+            }
+            if body.starts_with(".*") || body.starts_with(".+") {
+                unbounded += 1;
+                out.push_str(body.as_str());
+            } else if body.starts_with("(?!") {
+                out.push_str("[^/]*"); // the exclusion is not modeled
+            } else {
+                out.push_str(&format!("(?:{})", body.replace('.', r"\.")));
+            }
+            i = after;
+            continue;
+        }
+        if c == '*' {
+            unbounded += 1;
+            out.push_str(".*");
+            i += 1;
+            continue;
+        }
+        out.push(c);
+        i += 1;
+    }
+    if unbounded > 2 {
+        return None;
+    }
+    Some(format!("^{out}/?$"))
+}
+
+/// The routes a proxy matcher covers: the route itself, plus its prefix
+/// without the last segment when that segment is optional (`:x?` / `[[x]]`).
+fn proxy_addresses(route: &str) -> Vec<String> {
+    let mut out = vec![route.to_string()];
+    let trimmed = route.trim_end_matches('/');
+    if let Some(slash) = trimmed.rfind('/') {
+        let last = &trimmed[slash + 1..];
+        if !last.is_empty() && (last.ends_with('?') || last.starts_with("[[")) {
+            out.push(trimmed[..slash].to_string());
+        }
+    }
+    out
+}
+
+/// A Next.js proxy and the routes it guards: a `middleware.ts` / `proxy.ts`
+/// beside the `pages` / `app` tree, plus its `matcher` config (absent = all
+/// routes). The proxy entry function is the unique same-named symbol of the
+/// file (a tie links nothing; `middleware` wins over `proxy`); each covered
+/// route symbol gets a `calls` edge.
+pub struct NextProxySynthesizer;
+
+impl LanguageSynthesizer for NextProxySynthesizer {
+    fn id(&self) -> &'static str {
+        "next-proxy"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let mut edges = Vec::new();
+        let candidates: Vec<&(String, String, String)> = ctx
+            .files
+            .iter()
+            .filter(|(_, l, _)| is_js_family(l))
+            .filter(|(p, _, _)| {
+                proxy_base(file_name(p)).is_some() && proxy_is_app_proxy(p, ctx.files)
+            })
+            .collect();
+        if candidates.is_empty() {
+            return edges;
+        }
+        // `middleware` wins over `proxy`.
+        let Some(chosen) = candidates.iter().min_by_key(|p| {
+            let p = *p;
+            if proxy_base(file_name(&p.0)) == Some("middleware") {
+                0
+            } else {
+                1
+            }
+        }) else {
+            return edges;
+        };
+        let proxy_path = chosen.0.as_str();
+        let proxy_content = chosen.2.as_str();
+        // The entry: the unique same-named function/const of the proxy file.
+        let base = proxy_base(file_name(proxy_path)).unwrap();
+        let mut entry: Vec<String> = Vec::new();
+        for (id, s) in ctx.symbols {
+            if matches!(
+                s.kind,
+                SymbolKind::Function
+                    | SymbolKind::Method
+                    | SymbolKind::Constant
+                    | SymbolKind::Variable
+            ) && s.definition.file_id == proxy_path
+                && s.name == base
+            {
+                entry.push(id.clone());
+            }
+        }
+        entry.sort();
+        if entry.len() != 1 {
+            return edges; // no entry (or a tie) -> nothing
+        }
+        let entry = entry.into_iter().next().unwrap();
+        match read_proxy_matcher(proxy_content) {
+            ProxyMatcher::All => {
+                // Runs on every internal route.
+                for (id, s) in ctx.symbols.iter() {
+                    let name = &s.name;
+                    if !name.starts_with('/') || !is_internal_route(name) {
+                        continue;
+                    }
+                    edges.push(SynthesizedEdge {
+                        source: id.clone(),
+                        target: Some(entry.clone()),
+                        kind: CodeEdgeKind::Calls,
+                        level: SynthesisLevel::BridgeStatic,
+                        resolved: true,
+                    });
+                }
+            }
+            ProxyMatcher::Entries(entries) => {
+                let mut patterns: Vec<String> = Vec::new();
+                for e in &entries {
+                    if let Some(p) = compile_proxy_matcher(e) {
+                        patterns.push(p);
+                    }
+                }
+                if patterns.is_empty() {
+                    return edges; // an unreadable matcher links nothing
+                }
+                for (id, s) in ctx.symbols.iter() {
+                    let name = &s.name;
+                    if !name.starts_with('/') || !is_internal_route(name) {
+                        continue;
+                    }
+                    let addresses = proxy_addresses(name);
+                    let covered = addresses.iter().any(|addr| {
+                        patterns.iter().any(|p| {
+                            regex::Regex::new(p)
+                                .map(|re| re.is_match(addr))
+                                .unwrap_or(false)
+                        })
+                    });
+                    if covered {
+                        edges.push(SynthesizedEdge {
+                            source: id.clone(),
+                            target: Some(entry.clone()),
+                            kind: CodeEdgeKind::Calls,
+                            level: SynthesisLevel::BridgeStatic,
+                            resolved: true,
+                        });
+                    }
+                }
+            }
+            ProxyMatcher::Invalid => {} // an unreadable matcher links nothing
+        }
+        edges
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2638,6 +4087,12 @@ mod tests {
     fn symbol_kind(id: &str, name: &str, language: &str, kind: SymbolKind) -> Symbol {
         let mut s = symbol(id, name, language);
         s.kind = kind;
+        s
+    }
+
+    fn symbol_in(id: &str, name: &str, language: &str, kind: SymbolKind, file_id: &str) -> Symbol {
+        let mut s = symbol_kind(id, name, language, kind);
+        s.definition.file_id = file_id.to_string();
         s
     }
 
@@ -3373,5 +4828,625 @@ mod tests {
             vec![("app.tsx", "typescript", "const a = 1")],
         );
         assert!(edges.is_empty(), "no tag, no wrapper: no edges: {edges:?}");
+    }
+
+    // ---- W-3.1 batch 5: field channels, Vue, SvelteKit, Angular, proxy ---
+
+    #[test]
+    fn field_channel_binds_registrar_arg_to_dispatcher() {
+        let edges = run(
+            &FieldChannelSynthesizer,
+            vec![
+                symbol_kind(
+                    "m:register",
+                    "register",
+                    "typescript",
+                    SymbolKind::Method,
+                ),
+                symbol_kind("m:emit", "emit", "typescript", SymbolKind::Method),
+                symbol("fn:onLogin", "onLogin", "typescript"),
+            ],
+            vec![(
+                "bus.ts",
+                "typescript",
+                "class Bus {\n  register(name) { this.bus.add(name) }\n  emit() { this.bus.forEach((cb) => cb()) }\n}\nregister(onLogin)",
+            )],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "m:emit"
+                    && e.target.as_deref() == Some("fn:onLogin")
+                    && e.kind == CodeEdgeKind::Calls
+                    && e.level == SynthesisLevel::CallbackSynthesized
+                    && e.resolved
+            }),
+            "expected a field-channel edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn field_channel_gate_requires_dispatcher() {
+        let edges = run(
+            &FieldChannelSynthesizer,
+            vec![
+                symbol_kind("m:register", "register", "typescript", SymbolKind::Method),
+                symbol("fn:onLogin", "onLogin", "typescript"),
+            ],
+            vec![(
+                "bus.ts",
+                "typescript",
+                "register(name) { this.bus.add(name) }\nregister(onLogin)",
+            )],
+        );
+        assert!(
+            edges.is_empty(),
+            "a registrar without a dispatcher yields nothing: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn field_channel_tie_links_nothing() {
+        let edges = run(
+            &FieldChannelSynthesizer,
+            vec![
+                symbol_kind(
+                    "m:register",
+                    "register",
+                    "typescript",
+                    SymbolKind::Method,
+                ),
+                symbol_kind("m:emit", "emit", "typescript", SymbolKind::Method),
+                symbol_kind(
+                    "m:dispatch",
+                    "dispatch",
+                    "typescript",
+                    SymbolKind::Method,
+                ),
+                symbol("fn:onLogin", "onLogin", "typescript"),
+            ],
+            vec![(
+                "bus.ts",
+                "typescript",
+                "register(name) { this.bus.add(name) }\nemit() { this.bus.forEach((cb) => cb()) }\nregister(onLogin)",
+            )],
+        );
+        assert!(
+            edges.is_empty(),
+            "two dispatchers on one field is a tie: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn vue_template_links_tags_and_handlers() {
+        let edges = run(
+            &VueTemplateSynthesizer,
+            vec![
+                symbol_kind(
+                    "cls:MediaCard",
+                    "MediaCard",
+                    "typescript",
+                    SymbolKind::Class,
+                ),
+                symbol_kind("m:save", "save", "typescript", SymbolKind::Method),
+                symbol("fn:useSidebarControl", "useSidebarControl", "typescript"),
+                symbol("fn:close", "close", "typescript"),
+            ],
+            vec![(
+                "app.vue",
+                "vue",
+                "<template>\n  <MediaCard />\n  <media-card />\n  <el-button @click=\"save\" @click=\"closeSidebar\" @click=\"() => x\" @click=\"$event\"></el-button>\n</template>\n<script>\nconst { close: closeSidebar } = useSidebarControl()\n</script>",
+            )],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.target.as_deref() == Some("cls:MediaCard")
+                    && e.level == SynthesisLevel::BridgeStatic
+                    && e.resolved
+            }),
+            "a rendered component: {edges:?}"
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.target.as_deref() == Some("m:save")
+                    && e.level == SynthesisLevel::CallbackSynthesized
+            }),
+            "a bare handler binding: {edges:?}"
+        );
+        assert!(
+            edges
+                .iter()
+                .any(|e| e.target.as_deref() == Some("fn:close")),
+            "a composable-alias binding: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn vue_template_gate_requires_vue_files() {
+        let edges = run(
+            &VueTemplateSynthesizer,
+            vec![symbol_kind(
+                "cls:MediaCard",
+                "MediaCard",
+                "typescript",
+                SymbolKind::Class,
+            )],
+            vec![("app.ts", "typescript", "<MediaCard />")],
+        );
+        assert!(edges.is_empty(), "no .vue file -> nothing: {edges:?}");
+    }
+
+    #[test]
+    fn vue_template_tie_links_nothing() {
+        let edges = run(
+            &VueTemplateSynthesizer,
+            vec![
+                symbol_kind(
+                    "cls:MediaCard",
+                    "MediaCard",
+                    "typescript",
+                    SymbolKind::Class,
+                ),
+                symbol_kind(
+                    "cls2:MediaCard",
+                    "MediaCard",
+                    "typescript",
+                    SymbolKind::Class,
+                ),
+            ],
+            vec![("app.vue", "vue", "<template>\n  <MediaCard />\n</template>")],
+        );
+        assert!(
+            edges.is_empty(),
+            "a shared component name is a tie: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn sveltekit_load_links_page_to_loader_hooks() {
+        let edges = run(
+            &SvelteKitLoadSynthesizer,
+            vec![
+                symbol_in(
+                    "cls:Page",
+                    "Page",
+                    "svelte",
+                    SymbolKind::Class,
+                    "routes/+page.svelte",
+                ),
+                symbol_in(
+                    "fn:load",
+                    "load",
+                    "typescript",
+                    SymbolKind::Function,
+                    "routes/+page.server.ts",
+                ),
+                symbol_in(
+                    "fn:actions",
+                    "actions",
+                    "typescript",
+                    SymbolKind::Function,
+                    "routes/+page.server.ts",
+                ),
+                symbol_in(
+                    "v:meta",
+                    "meta",
+                    "typescript",
+                    SymbolKind::Variable,
+                    "routes/+page.server.ts",
+                ),
+            ],
+            vec![
+                ("routes/+page.svelte", "svelte", "<script></script>"),
+                (
+                    "routes/+page.server.ts",
+                    "typescript",
+                    "export const load = () => {};\nexport const actions = { set: () => {} };\nexport const meta = { title: 'x' };",
+                ),
+            ],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "cls:Page"
+                    && e.target.as_deref() == Some("fn:load")
+                    && e.level == SynthesisLevel::CallbackSynthesized
+                    && e.resolved
+            }),
+            "the load hook: {edges:?}"
+        );
+        assert!(
+            edges
+                .iter()
+                .any(|e| e.target.as_deref() == Some("fn:actions")),
+            "the actions hook: {edges:?}"
+        );
+        assert!(
+            !edges.iter().any(|e| e.target.as_deref() == Some("v:meta")),
+            "a plain non-hook variable is not a target: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn sveltekit_load_gate_requires_page_files() {
+        let edges = run(
+            &SvelteKitLoadSynthesizer,
+            vec![symbol_in(
+                "fn:load",
+                "load",
+                "typescript",
+                SymbolKind::Function,
+                "x.ts",
+            )],
+            vec![("x.ts", "typescript", "export const load = () => {};")],
+        );
+        assert!(edges.is_empty(), "no +page file -> nothing: {edges:?}");
+    }
+
+    #[test]
+    fn sveltekit_page_links_route_to_page_component() {
+        let edges = run(
+            &SvelteKitPageSynthesizer,
+            vec![
+                symbol("route:article", "/article/:slug", "svelte"),
+                symbol_in(
+                    "cls:Article",
+                    "Article",
+                    "svelte",
+                    SymbolKind::Class,
+                    "routes/article/[slug]/+page.svelte",
+                ),
+            ],
+            vec![(
+                "routes/article/[slug]/+page.svelte",
+                "svelte",
+                "<script></script>",
+            )],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "route:article"
+                    && e.target.as_deref() == Some("cls:Article")
+                    && e.kind == CodeEdgeKind::Calls
+                    && e.level == SynthesisLevel::BridgeStatic
+                    && e.resolved
+            }),
+            "route -> page component: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn sveltekit_page_tie_links_nothing() {
+        let edges = run(
+            &SvelteKitPageSynthesizer,
+            vec![
+                symbol("route:article", "/article/:slug", "svelte"),
+                symbol("route2:article", "/article/:slug", "svelte"),
+                symbol_in(
+                    "cls:Article",
+                    "Article",
+                    "svelte",
+                    SymbolKind::Class,
+                    "routes/article/[slug]/+page.svelte",
+                ),
+            ],
+            vec![(
+                "routes/article/[slug]/+page.svelte",
+                "svelte",
+                "<script></script>",
+            )],
+        );
+        assert!(edges.is_empty(), "a shared route name is a tie: {edges:?}");
+    }
+
+    #[test]
+    fn angular_template_links_children_events_and_links() {
+        let home = "app/home/home.component.ts";
+        let fav = "app/fav/fav.component.ts";
+        let edges = run(
+            &AngularTemplateSynthesizer,
+            vec![
+                symbol_in(
+                    "cls:Home",
+                    "HomeComponent",
+                    "typescript",
+                    SymbolKind::Class,
+                    home,
+                ),
+                symbol_in(
+                    "cls:Fav",
+                    "FavComponent",
+                    "typescript",
+                    SymbolKind::Class,
+                    fav,
+                ),
+                symbol_in(
+                    "m:toggle",
+                    "toggleFavorite",
+                    "typescript",
+                    SymbolKind::Method,
+                    home,
+                ),
+                symbol("route:login", "/login", "typescript"),
+            ],
+            vec![
+                (
+                    home,
+                    "typescript",
+                    "@Component({\n  selector: 'app-home',\n  templateUrl: './home.component.html'\n})\nexport class HomeComponent {\n  toggleFavorite() {}\n}\n",
+                ),
+                (
+                    fav,
+                    "typescript",
+                    "@Component({\n  selector: 'app-fav',\n  template: '<div></div>'\n})\nexport class FavComponent {}\n",
+                ),
+                (
+                    "app/home/home.component.html",
+                    "html",
+                    "<app-fav (click)=\"toggleFavorite()\"></app-fav>\n<a routerLink=\"/login\">go</a>\n",
+                ),
+            ],
+        );
+        assert!(
+            edges
+                .iter()
+                .any(|e| { e.source == "cls:Home" && e.target.as_deref() == Some("cls:Fav") }),
+            "a rendered child: {edges:?}"
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "cls:Home"
+                    && e.target.as_deref() == Some("m:toggle")
+                    && e.level == SynthesisLevel::CallbackSynthesized
+            }),
+            "an event binding: {edges:?}"
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "cls:Home"
+                    && e.target.as_deref() == Some("route:login")
+                    && e.kind == CodeEdgeKind::References
+            }),
+            "a routerLink: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn angular_template_gate_requires_components() {
+        let edges = run(
+            &AngularTemplateSynthesizer,
+            vec![],
+            vec![("app.ts", "typescript", "export class NoDecorator {}\n")],
+        );
+        assert!(edges.is_empty(), "no @Component -> nothing: {edges:?}");
+    }
+
+    #[test]
+    fn angular_template_shared_selector_links_nothing() {
+        let a = "app/a/a.component.ts";
+        let b = "app/b/b.component.ts";
+        let edges = run(
+            &AngularTemplateSynthesizer,
+            vec![
+                symbol_in(
+                    "cls:A",
+                    "AComponent",
+                    "typescript",
+                    SymbolKind::Class,
+                    a,
+                ),
+                symbol_in(
+                    "cls:B",
+                    "BComponent",
+                    "typescript",
+                    SymbolKind::Class,
+                    b,
+                ),
+                symbol_in(
+                    "cls:C",
+                    "CComponent",
+                    "typescript",
+                    SymbolKind::Class,
+                    "app/c/c.component.ts",
+                ),
+            ],
+            vec![
+                (
+                    a,
+                    "typescript",
+                    "@Component({ selector: 'app-shared', template: '<app-shared></app-shared>' })\nexport class AComponent {}\n",
+                ),
+                (
+                    b,
+                    "typescript",
+                    "@Component({ selector: 'app-shared', template: '<div></div>' })\nexport class BComponent {}\n",
+                ),
+                (
+                    "app/c/c.component.ts",
+                    "typescript",
+                    "@Component({ selector: 'app-c', template: '<app-shared></app-shared>' })\nexport class CComponent {}\n",
+                ),
+            ],
+        );
+        assert!(
+            edges.is_empty(),
+            "a selector two components share is left unmatched: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn next_proxy_links_routes_its_matcher_accepts() {
+        let edges = run(
+            &NextProxySynthesizer,
+            vec![
+                symbol_in(
+                    "fn:middleware",
+                    "middleware",
+                    "typescript",
+                    SymbolKind::Function,
+                    "app/middleware.ts",
+                ),
+                symbol("route:orders", "/api/orders", "typescript"),
+                symbol("route:home", "/home", "typescript"),
+            ],
+            vec![
+                (
+                    "app/middleware.ts",
+                    "typescript",
+                    "export const config = { matcher: ['/api/:path*'] }\nexport function middleware(req) {}\n",
+                ),
+                (
+                    "app/pages/home/page.ts",
+                    "typescript",
+                    "export default function Page() {}\n",
+                ),
+            ],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "route:orders"
+                    && e.target.as_deref() == Some("fn:middleware")
+                    && e.kind == CodeEdgeKind::Calls
+                    && e.level == SynthesisLevel::BridgeStatic
+                    && e.resolved
+            }),
+            "a matcher-covered route: {edges:?}"
+        );
+        assert!(
+            !edges.iter().any(|e| e.source == "route:home"),
+            "an uncovered route links nothing: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn next_proxy_without_config_runs_on_every_route() {
+        let edges = run(
+            &NextProxySynthesizer,
+            vec![
+                symbol_in(
+                    "fn:middleware",
+                    "middleware",
+                    "typescript",
+                    SymbolKind::Function,
+                    "app/middleware.ts",
+                ),
+                symbol("route:home", "/home", "typescript"),
+            ],
+            vec![
+                (
+                    "app/middleware.ts",
+                    "typescript",
+                    "export function middleware(req) {}\n",
+                ),
+                (
+                    "app/pages/home/page.ts",
+                    "typescript",
+                    "export default function Page() {}\n",
+                ),
+            ],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "route:home" && e.target.as_deref() == Some("fn:middleware")
+            }),
+            "no config -> runs on every route: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn next_proxy_gate_requires_app_tree() {
+        let edges = run(
+            &NextProxySynthesizer,
+            vec![
+                symbol_in(
+                    "fn:middleware",
+                    "middleware",
+                    "typescript",
+                    SymbolKind::Function,
+                    "middleware.ts",
+                ),
+                symbol("route:home", "/home", "typescript"),
+            ],
+            vec![
+                (
+                    "middleware.ts",
+                    "typescript",
+                    "export function middleware(req) {}\n",
+                ),
+                ("other.ts", "typescript", "export const x = 1;\n"),
+            ],
+        );
+        assert!(
+            edges.is_empty(),
+            "a proxy file with no pages/app tree is an ordinary module: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn next_proxy_unreadable_matcher_links_nothing() {
+        let edges = run(
+            &NextProxySynthesizer,
+            vec![
+                symbol_in(
+                    "fn:middleware",
+                    "middleware",
+                    "typescript",
+                    SymbolKind::Function,
+                    "app/middleware.ts",
+                ),
+                symbol("route:orders", "/api/orders", "typescript"),
+            ],
+            vec![
+                (
+                    "app/middleware.ts",
+                    "typescript",
+                    "export const config = { matcher: ['/api/${x}'] }\nexport function middleware(req) {}\n",
+                ),
+                (
+                    "app/pages/home/page.ts",
+                    "typescript",
+                    "export default function Page() {}\n",
+                ),
+            ],
+        );
+        assert!(
+            edges.is_empty(),
+            "a holey matcher entry is unreadable: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn next_proxy_entry_tie_links_nothing() {
+        let edges = run(
+            &NextProxySynthesizer,
+            vec![
+                symbol_in(
+                    "fn:middleware",
+                    "middleware",
+                    "typescript",
+                    SymbolKind::Function,
+                    "app/middleware.ts",
+                ),
+                symbol_in(
+                    "fn2:middleware",
+                    "middleware",
+                    "typescript",
+                    SymbolKind::Function,
+                    "app/middleware.ts",
+                ),
+                symbol("route:home", "/home", "typescript"),
+            ],
+            vec![
+                (
+                    "app/middleware.ts",
+                    "typescript",
+                    "export function middleware(req) {}\n",
+                ),
+                (
+                    "app/pages/home/page.ts",
+                    "typescript",
+                    "export default function Page() {}\n",
+                ),
+            ],
+        );
+        assert!(edges.is_empty(), "a shared entry name is a tie: {edges:?}");
     }
 }
