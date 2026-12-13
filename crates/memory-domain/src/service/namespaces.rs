@@ -18,10 +18,10 @@
 use super::*;
 use crate::domain::{
     NamespaceClassify, NamespaceClassifyResult, NamespaceCopy, NamespaceCopyReceipt,
-    NamespaceGetAttrs, NamespaceGetAttrsResult, NamespaceMkdir, NamespaceMkdirReceipt,
-    NamespaceMove, NamespaceMoveReceipt, NamespaceRef, NamespaceRelative, NamespaceRelativeResult,
-    NamespaceRemove, NamespaceResolve, NamespaceResolveResult, NamespaceSetAttrs,
-    NamespaceSetAttrsResult, NamespaceWrite, NamespaceWriteReceipt,
+    NamespaceGetAttrs, NamespaceGetAttrsResult, NamespaceGlob, NamespaceGlobResult, NamespaceMkdir,
+    NamespaceMkdirReceipt, NamespaceMove, NamespaceMoveReceipt, NamespaceRef, NamespaceRelative,
+    NamespaceRelativeResult, NamespaceRemove, NamespaceResolve, NamespaceResolveResult,
+    NamespaceSetAttrs, NamespaceSetAttrsResult, NamespaceWrite, NamespaceWriteReceipt,
 };
 
 /// Writable domain segments (ADR-080 §1). `code` is read-only and never appears
@@ -218,6 +218,43 @@ type PreExisting = Option<(String, String, String, String)>;
 /// (cross-tenant ⇒ not found, matching the item ops).
 fn ns_key(ctx: &RequestContext, path: &str) -> String {
     format!("{}|{}|{}", ctx.scope.tenant_id, ctx.scope.project_id, path)
+}
+
+/// Glob match (W-2.13, ADR-INT-002): `*` (including a `**` run) matches
+/// any run of characters (including `/`), `?` matches exactly one
+/// character; the pattern is matched against the full canonical path.
+fn glob_match(pattern: &str, value: &str) -> bool {
+    let p: Vec<char> = pattern.chars().collect();
+    let v: Vec<char> = value.chars().collect();
+    glob_match_rec(&p, &v)
+}
+
+fn glob_match_rec(p: &[char], v: &[char]) -> bool {
+    if p.is_empty() {
+        return v.is_empty();
+    }
+    if p[0] == '*' {
+        // Collapse the run of `*` into a single `*`, then let it match
+        // any prefix of `v`.
+        let mut i = 0;
+        while i < p.len() && p[i] == '*' {
+            i += 1;
+        }
+        let rest = &p[i..];
+        for k in 0..=v.len() {
+            if glob_match_rec(rest, &v[k..]) {
+                return true;
+            }
+        }
+        return false;
+    }
+    if v.is_empty() {
+        return false;
+    }
+    if p[0] != '?' && p[0] != v[0] {
+        return false;
+    }
+    glob_match_rec(&p[1..], &v[1..])
 }
 
 /// The S11-S09 (ADR-097) ACL check: whether `ctx`'s agent may access the
@@ -1454,6 +1491,59 @@ impl MemoryService {
             attr_count: resource.attrs.len() as u32,
             etag: resource.etag.clone(),
         })
+    }
+
+    /// `namespace.glob` (W-2.13, ADR-INT-002): glob-match over the
+    /// namespace path tree. A read (`state_machine: read_only`, scope
+    /// `namespace:read`, storage `MetadataStore`). The candidate set is
+    /// every namespace node in the caller's own scope (tenant/project);
+    /// `root` (when present) restricts it to nodes under that root. The
+    /// result is the matching canonical paths, sorted. An empty `pattern`
+    /// is `INVALID_ARGUMENT`; a pattern that matches nothing is an empty
+    /// result (a read, not an error — `NOT_FOUND` is valid but untriggered
+    /// by this design, matching the sibling namespace reads).
+    pub fn namespace_glob(
+        &self,
+        ctx: &RequestContext,
+        request: &NamespaceGlob,
+    ) -> Result<NamespaceGlobResult> {
+        self.authorizer.require_scope(ctx, SCOPE_NAMESPACE_READ)?;
+        if request.pattern.trim().is_empty() {
+            return Err(MemoryError::InvalidArgument {
+                field: "pattern".to_string(),
+                reason: "must be non-empty".to_string(),
+            });
+        }
+        // Canonicalise `root` to a path prefix (strip the scheme, no
+        // trailing slash); it is a path-prefix filter, not a glob.
+        let root_prefix: Option<String> = request.root.as_ref().map(|root| {
+            root.strip_prefix(SCHEME)
+                .unwrap_or(root)
+                .trim_end_matches('/')
+                .to_string()
+        });
+        let state = self.lock();
+        let scope_prefix = format!("{}|{}|", ctx.scope.tenant_id, ctx.scope.project_id);
+        let mut matches: Vec<String> = Vec::new();
+        for (key, resource) in &state.namespaces {
+            // Own scope only (the composite key is tenant-scoped).
+            if !key.starts_with(&scope_prefix) {
+                continue;
+            }
+            // Restrict to nodes under `root` (path prefix).
+            if let Some(root) = &root_prefix {
+                let rel = resource.path.strip_prefix(SCHEME).unwrap_or(&resource.path);
+                if !rel.starts_with(root.as_str()) {
+                    continue;
+                }
+            }
+            if glob_match(&request.pattern, &resource.path) {
+                matches.push(resource.path.clone());
+            }
+        }
+        matches.sort();
+        let count = matches.len() as u32;
+        Ok(NamespaceGlobResult { matches, count })
     }
 
     /// `namespace.resolve` (tripstream C2, ADR-089): canonicalise a

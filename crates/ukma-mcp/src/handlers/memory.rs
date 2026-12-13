@@ -22,16 +22,17 @@ pub(crate) fn register_memory(
         ListSessions, ListSkills, ListWorkingBlocks, LiveFind, LiveInvoke, LiveList, LiveMount,
         LiveMounts, LiveRegister, LiveStatus, LiveSync, LiveUnmount, LiveUnregister, LogsRequest,
         MemoryContextQuery, MemoryLayers, MergeGate, NamespaceClassify, NamespaceCopy,
-        NamespaceGetAttrs, NamespaceMkdir, NamespaceMove, NamespaceRelative, NamespaceRemove,
-        NamespaceResolve, NamespaceSetAttrs, NamespaceWrite, OpenAgentScope, OverviewRequest,
-        PageIn, PageOut, PeerList, PeerRevoke, PeerShare, PeerStatus, PrivacyActivate, PrivacyGet,
-        PrivacyScan, PrivacyUpsert, ProfileDelete, ProfileGet, ProfileList, ProfileUpsert,
-        ProposeFact, PutWorkingBlock, RecallPolicySet, RecordProcedureOutcome, RefreshSummary,
-        RegisterProcedure, RegisterSkill, Remember, RemoveWorkingBlock, RenderPathVars,
-        RetrieveMemory, ReviewExtraction, ReviewProcedure, RuleSearch, SearchMemory,
-        SessionAutoCommitPolicySet, SkillAudit, SkillFind, SkillGet, SkillValidate, StoreEpisode,
-        StoreExtraction, UpdateMemory, UpstreamCreate, UpstreamDelete, UpstreamGet,
-        UpstreamImportVlm, UpstreamList, UpstreamTest, UpstreamUpdate, ValiditySet, VerifyFact,
+        NamespaceGetAttrs, NamespaceGlob, NamespaceMkdir, NamespaceMove, NamespaceRelative,
+        NamespaceRemove, NamespaceResolve, NamespaceSetAttrs, NamespaceWrite, OpenAgentScope,
+        OverviewRequest, PageIn, PageOut, PeerList, PeerRevoke, PeerShare, PeerStatus,
+        PrivacyActivate, PrivacyGet, PrivacyScan, PrivacyUpsert, ProfileDelete, ProfileGet,
+        ProfileList, ProfileUpsert, ProposeFact, PutWorkingBlock, RecallPolicySet,
+        RecordProcedureOutcome, RefreshSummary, RegisterProcedure, RegisterSkill, Remember,
+        RemoveWorkingBlock, RenderPathVars, RetrieveMemory, ReviewExtraction, ReviewProcedure,
+        RuleSearch, SearchMemory, SessionAutoCommitPolicySet, SkillAudit, SkillFind, SkillGet,
+        SkillValidate, StoreEpisode, StoreExtraction, UpdateMemory, UpstreamCreate, UpstreamDelete,
+        UpstreamGet, UpstreamImportVlm, UpstreamList, UpstreamTest, UpstreamUpdate, ValiditySet,
+        VerifyFact,
     };
 
     bind!(
@@ -460,6 +461,15 @@ pub(crate) fn register_memory(
         service,
         render_path_vars,
         RenderPathVars
+    );
+    // W-2.13 (ADR-INT-002): glob-match over the namespace path tree (pure
+    // read; `pattern` glob, optional `root` prefix filter).
+    bind!(
+        gateway,
+        "namespace.glob",
+        service,
+        namespace_glob,
+        NamespaceGlob
     );
     bind!(
         gateway,

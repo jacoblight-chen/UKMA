@@ -971,6 +971,29 @@ pub struct RenderPathVarsResult {
     pub rendered: String,
 }
 
+/// `namespace.glob` request (W-2.13, ADR-INT-002): glob-match over the
+/// namespace path tree (read-only; storage `MetadataStore`).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NamespaceGlob {
+    /// The glob pattern, matched against the full canonical path
+    /// (`*` / `?` / `**`; a run of `*` matches any run of characters).
+    pub pattern: String,
+    /// Optional root: only nodes whose path is under this root are
+    /// candidates. Absent = the whole own-scope tree.
+    pub root: Option<String>,
+}
+
+/// `namespace.glob` response (W-2.13, ADR-INT-002).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NamespaceGlobResult {
+    /// The matching canonical namespace paths (sorted).
+    pub matches: Vec<String>,
+    /// The number of matches.
+    pub count: u32,
+}
+
 /// `memory.layers` request (tripstream C1, ADR-090): the L0/L1/L2 layers of
 /// one memory record. `None` level returns all three layers.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

@@ -29,7 +29,7 @@ fn repo_root() -> PathBuf {
 ///
 /// Editing this list is a deliberate act: the test fails if a listed file grows
 /// past its recorded size, so the debt is bounded rather than frozen in prose.
-const KNOWN_LARGE: [(&str, usize); 2] = [
+const KNOWN_LARGE: [(&str, usize); 3] = [
     // The central domain service module. Its snapshot domain state (Phase 12
     // S05, ADR-105/ADR-106) lives in `service/snapshot.rs` (state structs +
     // 8 methods); the residual `snapshot_projects` field + import remain in
@@ -49,6 +49,13 @@ const KNOWN_LARGE: [(&str, usize); 2] = [
     // (ADR-101..ADR-104): upstreams, profiles, keys, capture and the S04
     // proxy data plane share the sealed-key invariants (INV-18).
     ("crates/memory-domain/src/service/gateway.rs", 3_200),
+    // The writable `ukma://` namespace file-system surface (Phase 10
+    // ADR-080; FS completion ADR-109): write/move/remove/copy/mkdir/
+    // set_attrs/get_attrs/resolve/classify, plus the W-2.13 `glob` (ADR-
+    // INT-002, glob-match over the path tree). One module by design — the
+    // namespace FS invariants (vector sync, two-phase copy, ACL) are
+    // interlocked and split only by the `~` boundary.
+    ("crates/memory-domain/src/service/namespaces.rs", 2_016),
 ];
 
 const MAX_LINES: usize = 2_000;
