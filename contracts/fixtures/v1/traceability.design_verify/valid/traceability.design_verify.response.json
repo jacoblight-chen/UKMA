@@ -6,7 +6,19 @@
   "data": {
     "design_ref": "x",
     "dimension": "code",
-    "verdict": "consistent"
+    "direction": "both",
+    "verdict": "consistent",
+    "gaps": [],
+    "proposed_link": {
+      "id": "x",
+      "kind": "document",
+      "revision": ""
+    },
+    "coverage_denominator": 1,
+    "coverage_numerator": 1,
+    "coverage_unknown_count": 0,
+    "coverage_ratio": 1.0,
+    "coverage_incomplete": false
   },
   "warnings": [],
   "partial_reasons": [],

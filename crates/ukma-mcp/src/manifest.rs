@@ -11,11 +11,12 @@ use ukma_contracts::generated::{OperationSpec, OPERATIONS};
 
 use crate::rest;
 
-/// Registered domain operations (code 36 + document 26 + memory 52 (S11: skill
+/// Registered domain operations (code 46 + document 28 + memory 60 (S11: skill
 /// find / validate / audit, ADR-110; S12: rule search, ADR-111; C5 tripstream
-/// `skill_get`, ADR-091) + traceability 13 + pro 29 + live 10 + namespace 10
-/// (S10: FS completion, ADR-109) + peers 4 + gateway 18 + oauth 5 (ADR-094)).
-pub const DOMAIN_OPERATION_COUNT: usize = 204;
+/// `skill_get`, ADR-091) + traceability 17 + pro 29 + live 10 + namespace 17
+/// (S10: FS completion, ADR-109) + peers 4 + gateway 22 + oauth 5 (ADR-094)
+/// + skill 5 + mcp_tool 4 + compile 2 + hooks 1).
+pub const DOMAIN_OPERATION_COUNT: usize = 250;
 /// Registered system operations (`capabilities`, `get_operation`, `get_job`,
 /// `cancel_job`, `metrics`, `storage_status`, `list_jobs`, `run_job`, the four
 /// `namespace_*` readers, the eight identity operations, the four group
@@ -23,7 +24,7 @@ pub const DOMAIN_OPERATION_COUNT: usize = 204;
 /// `user_freeze` (S14, ADR-112), the eight `snapshot_*` operations (S05,
 /// ADR-105/ADR-106), the `pack_export` / `pack_import` pair, and the
 /// `system.reindex` pass (S08, ADR-107).
-pub const SYSTEM_OPERATION_COUNT: usize = 40;
+pub const SYSTEM_OPERATION_COUNT: usize = 41;
 /// Prefix shared by every MCP tool name.
 pub const TOOL_PREFIX: &str = "ukma_";
 

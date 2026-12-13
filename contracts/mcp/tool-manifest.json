@@ -2481,7 +2481,8 @@
       "input_schema_id": "https://schemas.ukma.dev/v1/traceability.design_verify.request.schema.json",
       "output_schema_id": "https://schemas.ukma.dev/v1/traceability.design_verify.response.schema.json",
       "required_scopes": [
-        "trace:read"
+        "trace:read",
+        "trace:write"
       ],
       "consistency_modes": [
         "eventual",

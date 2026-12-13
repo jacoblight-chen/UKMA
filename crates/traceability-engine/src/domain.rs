@@ -583,6 +583,91 @@ pub struct GapReport {
     pub coverage_incomplete: bool,
 }
 
+/// The direction of the `traceability.design_verify` code dimension
+/// (W-2.16, ADR-INT-011).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DesignVerifyDirection {
+    /// Document to code: each doc chunk resolves to a graph node whose link
+    /// must exist and be `Applicable`.
+    Forward,
+    /// Code to document: each public symbol must be covered by the document.
+    Reverse,
+    /// Both directions.
+    Both,
+}
+
+/// The verdict of `traceability.design_verify` (W-2.16).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DesignVerdict {
+    /// The design and the code agree.
+    Consistent,
+    /// The design and the code diverge.
+    Divergent,
+    /// The applicability could not be decided (no decidable links).
+    Unknown,
+}
+
+/// `traceability.design_verify` (TAPI-17, W-2.16): a single view over
+/// `GapReport` (TAPI-09) + coverage (TAPI-07). The code dimension is a
+/// forward/reverse/both check, and the determination is proposed as a
+/// `TraceLink` (SPECIFIES, Document→Code, evidence = chunk id + confidence).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DesignVerify {
+    /// The design document endpoint to verify.
+    pub design_ref: String,
+    /// The dimension under verification (`code` for the doc↔code cross-check).
+    pub dimension: String,
+    /// The direction of the code cross-check (default `both`).
+    #[serde(default = "default_design_verify_direction")]
+    pub direction: DesignVerifyDirection,
+    /// Restrict the code endpoints to these ids (empty = every in-scope code).
+    #[serde(default)]
+    pub code_refs: Vec<String>,
+}
+
+fn default_design_verify_direction() -> DesignVerifyDirection {
+    DesignVerifyDirection::Both
+}
+
+/// Result of `traceability.design_verify` (W-2.16). The determination is
+/// proposed as a `TraceLink` so it is coverable, revalidatable and auditable;
+/// the TAPI-07 coverage view (authorisation denominator, `unknown` never
+/// counted as covered, zero denominator → `None`) backs the verdict.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DesignVerifyResult {
+    /// The verified design document.
+    pub design_ref: String,
+    /// The dimension.
+    pub dimension: String,
+    /// The direction that was checked.
+    pub direction: DesignVerifyDirection,
+    /// The verdict.
+    pub verdict: DesignVerdict,
+    /// Gap endpoint ids (documents with no `Applicable` code link, or code not
+    /// covered by the document).
+    pub gaps: Vec<String>,
+    /// The link proposed to record the determination (absent when it cannot be
+    /// proposed, e.g. no in-scope code endpoint).
+    pub proposed_link: Option<Ref>,
+    /// TAPI-07 authorisation denominator (authorised, in-scope requirements).
+    pub coverage_denominator: u32,
+    /// TAPI-07 numerator (covered; `unknown` never counted).
+    pub coverage_numerator: u32,
+    /// TAPI-07 count of `unknown` requirements (never counted as covered).
+    pub coverage_unknown_count: u32,
+    /// TAPI-07 ratio; `None` when the denominator is zero (never a false 100%).
+    pub coverage_ratio: Option<f64>,
+    /// TAPI-07: true when any requirement was excluded or `unknown` is present.
+    pub coverage_incomplete: bool,
+}
+
 /// `traceability.compare_revisions` (TAPI-10).
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -3595,7 +3595,7 @@ pub const OPERATIONS: &[OperationSpec] = &[
             "https://schemas.ukma.dev/v1/traceability.design_verify.request.schema.json",
         response_schema:
             "https://schemas.ukma.dev/v1/traceability.design_verify.response.schema.json",
-        required_scopes: &["trace:read"],
+        required_scopes: &["trace:read", "trace:write"],
         preconditions: &["revision_exact", "authorized_scope"],
         state_machine: StateMachine::ReadOnly,
         consistency_modes: &[

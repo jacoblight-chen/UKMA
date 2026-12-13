@@ -117,7 +117,7 @@ var OPERATIONS = []OperationSpec{
 	{ID: "traceability.revalidation_policy_set", URI: "ukma.traceability.revalidation_policy_set.v1", MCP: "ukma_traceability_revalidation_policy_set_v1", Scopes: []string{"trace:approve"}, Idempotency: "required"},,
 	{ID: "traceability.derivation_record", URI: "ukma.traceability.derivation_record.v1", MCP: "ukma_traceability_derivation_record_v1", Scopes: []string{"trace:approve"}, Idempotency: "required"},,
 	{ID: "traceability.derivation_get", URI: "ukma.traceability.derivation_get.v1", MCP: "ukma_traceability_derivation_get_v1", Scopes: []string{"trace:read"}, Idempotency: "not_required"},,
-	{ID: "traceability.design_verify", URI: "ukma.traceability.design_verify.v1", MCP: "ukma_traceability_design_verify_v1", Scopes: []string{"trace:read"}, Idempotency: "not_required"},,
+	{ID: "traceability.design_verify", URI: "ukma.traceability.design_verify.v1", MCP: "ukma_traceability_design_verify_v1", Scopes: []string{"trace:read", "trace:write"}, Idempotency: "not_required"},,
 	{ID: "system.capabilities", URI: "ukma.system.capabilities.v1", MCP: "ukma_system_capabilities_v1", Scopes: []string{"system:read"}, Idempotency: "not_required"},,
 	{ID: "system.get_operation", URI: "ukma.system.get_operation.v1", MCP: "ukma_system_get_operation_v1", Scopes: []string{"system:read"}, Idempotency: "not_required"},,
 	{ID: "system.get_job", URI: "ukma.system.get_job.v1", MCP: "ukma_system_get_job_v1", Scopes: []string{"system:read"}, Idempotency: "not_required"},,

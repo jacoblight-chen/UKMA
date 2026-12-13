@@ -25,25 +25,38 @@
     }
   },
   "$defs": {
+    "wire.DesignVerifyDirection": {
+      "description": "Direction of the code-dimension check.",
+      "enum": [
+        "forward",
+        "reverse",
+        "both"
+      ]
+    },
     "wire.DesignVerify": {
-      "description": "Request: verify a design on a dimension (`design_verify`).",
+      "description": "Request: verify a design's code dimension (`design_verify`); the determination is proposed as a TraceLink.",
       "properties": {
-        "repository_id": {
-          "type": "string"
-        },
         "design_ref": {
+          "description": "Design object id.",
           "type": "string"
         },
         "dimension": {
-          "enum": [
-            "code",
-            "architecture",
-            "consistency"
-          ]
+          "description": "Verification dimension.",
+          "type": "string"
+        },
+        "direction": {
+          "$ref": "#/$defs/wire.DesignVerifyDirection",
+          "description": "Check direction (default `both`)."
+        },
+        "code_refs": {
+          "description": "Code objects to check (empty means every in-scope code endpoint).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "required": [
-        "repository_id",
         "design_ref",
         "dimension"
       ],

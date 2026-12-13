@@ -397,7 +397,7 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'traceability.revalidation_policy_set', uri: 'ukma.traceability.revalidation_policy_set.v1', mcp: 'ukma_traceability_revalidation_policy_set_v1', scopes: ['trace:approve'], idempotency: 'required' },
   { id: 'traceability.derivation_record', uri: 'ukma.traceability.derivation_record.v1', mcp: 'ukma_traceability_derivation_record_v1', scopes: ['trace:approve'], idempotency: 'required' },
   { id: 'traceability.derivation_get', uri: 'ukma.traceability.derivation_get.v1', mcp: 'ukma_traceability_derivation_get_v1', scopes: ['trace:read'], idempotency: 'not_required' },
-  { id: 'traceability.design_verify', uri: 'ukma.traceability.design_verify.v1', mcp: 'ukma_traceability_design_verify_v1', scopes: ['trace:read'], idempotency: 'not_required' },
+  { id: 'traceability.design_verify', uri: 'ukma.traceability.design_verify.v1', mcp: 'ukma_traceability_design_verify_v1', scopes: ['trace:read', 'trace:write'], idempotency: 'not_required' },
   { id: 'system.capabilities', uri: 'ukma.system.capabilities.v1', mcp: 'ukma_system_capabilities_v1', scopes: ['system:read'], idempotency: 'not_required' },
   { id: 'system.get_operation', uri: 'ukma.system.get_operation.v1', mcp: 'ukma_system_get_operation_v1', scopes: ['system:read'], idempotency: 'not_required' },
   { id: 'system.get_job', uri: 'ukma.system.get_job.v1', mcp: 'ukma_system_get_job_v1', scopes: ['system:read'], idempotency: 'not_required' },

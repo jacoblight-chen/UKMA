@@ -15713,25 +15713,124 @@
       "required": ["derivation_id"],
       "type": "object"
     },
+    "DesignVerifyDirection": {
+      "description": "Direction of the code-dimension check.",
+      "enum": ["forward", "reverse", "both"]
+    },
+    "DesignVerdict": {
+      "description": "Design verification verdict.",
+      "enum": ["consistent", "divergent", "unknown"]
+    },
     "DesignVerify": {
-      "description": "Request: verify a design on a dimension (`design_verify`).",
+      "description": "Request: verify a design's code dimension (`design_verify`); the determination is proposed as a TraceLink.",
       "properties": {
-        "repository_id": { "type": "string" },
-        "design_ref": { "type": "string" },
-        "dimension": { "enum": ["code", "architecture", "consistency"] }
+        "design_ref": {
+          "description": "Design object id.",
+          "type": "string"
+        },
+        "dimension": {
+          "description": "Verification dimension.",
+          "type": "string"
+        },
+        "direction": {
+          "$ref": "#/$defs/DesignVerifyDirection",
+          "description": "Check direction (default `both`)."
+        },
+        "code_refs": {
+          "description": "Code objects to check (empty means every in-scope code endpoint).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
       },
-      "required": ["repository_id", "design_ref", "dimension"],
+      "required": ["design_ref", "dimension"],
       "type": "object"
     },
     "DesignVerifyResult": {
-      "description": "Response: design verification verdict.",
+      "description": "Response: design verification verdict with coverage and the proposed link.",
       "properties": {
-        "design_ref": { "type": "string" },
-        "dimension": { "enum": ["code", "architecture", "consistency"] },
-        "verdict": { "enum": ["consistent", "divergent", "unknown"] },
-        "gaps": { "type": "array", "items": { "type": "string" } }
+        "design_ref": {
+          "description": "Design object id.",
+          "type": "string"
+        },
+        "dimension": {
+          "description": "Verification dimension.",
+          "type": "string"
+        },
+        "direction": {
+          "$ref": "#/$defs/DesignVerifyDirection",
+          "description": "Check direction."
+        },
+        "verdict": {
+          "$ref": "#/$defs/DesignVerdict",
+          "description": "Verdict."
+        },
+        "gaps": {
+          "description": "Uncovered/divergent code object ids.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "proposed_link": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TraceabilityRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The determination proposed as a TraceLink, when applicable."
+        },
+        "coverage_denominator": {
+          "description": "Authorised in-scope requirement count.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "coverage_numerator": {
+          "description": "Covered requirement count.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "coverage_unknown_count": {
+          "description": "Unknown requirement count (never counted as covered).",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "coverage_ratio": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Coverage ratio; null when the denominator is zero."
+        },
+        "coverage_incomplete": {
+          "description": "True when the coverage set is incomplete (exclusions or unknowns).",
+          "type": "boolean"
+        }
       },
-      "required": ["design_ref", "dimension", "verdict"],
+      "required": [
+        "design_ref",
+        "dimension",
+        "direction",
+        "verdict",
+        "gaps",
+        "proposed_link",
+        "coverage_denominator",
+        "coverage_numerator",
+        "coverage_unknown_count",
+        "coverage_ratio",
+        "coverage_incomplete"
+      ],
       "type": "object"
     },
     "DesignGapsQuery": {

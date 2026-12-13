@@ -16,12 +16,13 @@ use ukma_contracts::{RequestContext, ScopeRef};
 use crate::analysis::{self, CoverageInputs, RequirementEntry};
 use crate::domain::{
     AcceptDecision, AcceptLink, Completeness, Conclusion, CoverageQuery, CoverageReport,
-    CurrentApplicability, DerivationGet, DerivationProvenance, DerivationRecord, EndpointKind,
-    Evidence, EvidenceReport, ExplainEvidence, GapQuery, GapReport, GetLink, GetTraceJob,
-    IndexFreshness, JobHandle, JobView, ListLinks, Page, PageRequest, PolicySetResult, ProposeLink,
-    Ref, Result, RevalidateStale, RevalidationPolicySet, RevokeLink, TraceError, TraceImpact,
-    TraceImpactQuery, TraceKind, TraceLink, TraceLinkInput, TraceRevisionDiff,
-    TraceRevisionDiffResult, TraceState, ValidateLink,
+    CurrentApplicability, DerivationGet, DerivationProvenance, DerivationRecord, DesignVerdict,
+    DesignVerify, DesignVerifyDirection, DesignVerifyResult, EndpointKind, Evidence,
+    EvidenceReport, ExplainEvidence, GapQuery, GapReport, GetLink, GetTraceJob, IndexFreshness,
+    JobHandle, JobView, ListLinks, Page, PageRequest, PolicySetResult, ProposeLink, Ref, Result,
+    RevalidateStale, RevalidationPolicySet, RevokeLink, TraceError, TraceImpact, TraceImpactQuery,
+    TraceKind, TraceLink, TraceLinkInput, TraceRevisionDiff, TraceRevisionDiffResult, TraceState,
+    ValidateLink,
 };
 use crate::link::EndpointHeads;
 
@@ -871,6 +872,209 @@ impl TraceabilityService {
             .collect();
         let links: Vec<TraceLink> = state.links.values().cloned().collect();
         Ok(analysis::gaps(&requirements, &links))
+    }
+
+    // -- TAPI-17 ------------------------------------------------------------
+
+    /// `traceability.design_verify` (W-2.16, ADR-INT-011): a single view over
+    /// `GapReport` (TAPI-09) + coverage (TAPI-07). The code dimension is a
+    /// forward/reverse/both check; the determination is proposed as a
+    /// `TraceLink` (SPECIFIES, Document→Code, evidence = chunk id + confidence)
+    /// through the real propose path, so the result is coverable,
+    /// revalidatable and auditable.
+    pub fn design_verify(
+        &self,
+        ctx: &RequestContext,
+        request: &DesignVerify,
+    ) -> Result<DesignVerifyResult> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        self.authorizer.require_scope(ctx, SCOPE_WRITE)?;
+        if request.design_ref.trim().is_empty() {
+            return Err(TraceError::InvalidArgument {
+                field: "design_ref".to_string(),
+                reason: "must be non-empty".to_string(),
+            });
+        }
+        // A single view computation over GapReport (TAPI-09) + coverage
+        // (TAPI-07); no new analysis logic is introduced.
+        let (verdict, gaps, coverage, doc_registered, target_code) = {
+            let mut state = self.lock();
+            let instant = self.clock.now();
+            self.reindex(&mut state, &instant);
+            let requested = Self::scope_of(ctx);
+            if let Some(endpoint) = state.endpoints.get(&request.design_ref) {
+                if endpoint.scope != requested {
+                    return Err(TraceError::CrossScopeDenied {
+                        requested: format!("{}/{}", requested.0, requested.1),
+                        actual: format!("{}/{}", endpoint.scope.0, endpoint.scope.1),
+                    });
+                }
+            }
+            // TAPI-07 coverage view.
+            let requirements: Vec<RequirementEntry> = state
+                .endpoints
+                .iter()
+                .filter(|(_, endpoint)| endpoint.kind == EndpointKind::Requirement)
+                .map(|(id, endpoint)| RequirementEntry {
+                    reference: Ref::new(
+                        id.clone(),
+                        "requirement",
+                        endpoint.head_revision.clone().unwrap_or_default(),
+                    ),
+                    authorised: endpoint.authorised,
+                    in_scope: endpoint.in_scope,
+                })
+                .collect();
+            let links: Vec<TraceLink> = state.links.values().cloned().collect();
+            let coverage = analysis::coverage(&CoverageInputs {
+                requirements: &requirements,
+                links: &links,
+                implementation_kinds: vec![TraceKind::Implements],
+                accepted_only: false,
+                include_unindexed: false,
+                snapshot_id: format!("snapshot-live-{}", state.sequence),
+            });
+            // The code dimension (forward / reverse / both).
+            let code_filter: BTreeSet<String> = request.code_refs.iter().cloned().collect();
+            let code_endpoints: Vec<String> = state
+                .endpoints
+                .iter()
+                .filter(|(_, endpoint)| {
+                    endpoint.kind == EndpointKind::Code && endpoint.scope == requested
+                })
+                .filter(|(id, _)| code_filter.is_empty() || code_filter.contains(id.as_str()))
+                .map(|(id, _)| id.clone())
+                .collect();
+            // forward: the design doc's doc→code links exist and are Applicable.
+            let all_doc_code: Vec<&TraceLink> = links
+                .iter()
+                .filter(|link| link.source.id == request.design_ref && !link.state.is_terminal())
+                .filter(|link| {
+                    state
+                        .endpoints
+                        .get(&link.target.id)
+                        .map(|endpoint| endpoint.kind == EndpointKind::Code)
+                        .unwrap_or(false)
+                })
+                .collect();
+            let forward = if all_doc_code.is_empty() {
+                (DesignVerdict::Unknown, Vec::new())
+            } else {
+                let applicable = all_doc_code
+                    .iter()
+                    .filter(|link| {
+                        link.validity.current_applicability == CurrentApplicability::Applicable
+                    })
+                    .count();
+                if applicable == all_doc_code.len() {
+                    (DesignVerdict::Consistent, Vec::new())
+                } else {
+                    let gap_ids: Vec<String> = all_doc_code
+                        .iter()
+                        .filter(|link| {
+                            link.validity.current_applicability != CurrentApplicability::Applicable
+                        })
+                        .map(|link| link.target.id.clone())
+                        .collect();
+                    (DesignVerdict::Divergent, gap_ids)
+                }
+            };
+            // reverse: every in-scope code endpoint is covered by an Applicable
+            // doc→code link.
+            let reverse = if code_endpoints.is_empty() {
+                (DesignVerdict::Unknown, Vec::new())
+            } else {
+                let gap_ids: Vec<String> = code_endpoints
+                    .iter()
+                    .filter(|id| {
+                        !links.iter().any(|link| {
+                            link.target.id == **id
+                                && !link.state.is_terminal()
+                                && link.validity.current_applicability
+                                    == CurrentApplicability::Applicable
+                                && state
+                                    .endpoints
+                                    .get(&link.source.id)
+                                    .map(|endpoint| endpoint.kind == EndpointKind::Document)
+                                    .unwrap_or(false)
+                        })
+                    })
+                    .cloned()
+                    .collect();
+                if gap_ids.is_empty() {
+                    (DesignVerdict::Consistent, Vec::new())
+                } else {
+                    (DesignVerdict::Divergent, gap_ids)
+                }
+            };
+            let (verdict, gaps) = match request.direction {
+                DesignVerifyDirection::Forward => forward,
+                DesignVerifyDirection::Reverse => reverse,
+                DesignVerifyDirection::Both => {
+                    let (f_verdict, f_gaps) = forward;
+                    let (r_verdict, r_gaps) = reverse;
+                    let verdict = if f_verdict == DesignVerdict::Divergent
+                        || r_verdict == DesignVerdict::Divergent
+                    {
+                        DesignVerdict::Divergent
+                    } else if f_verdict == DesignVerdict::Unknown
+                        || r_verdict == DesignVerdict::Unknown
+                    {
+                        DesignVerdict::Unknown
+                    } else {
+                        DesignVerdict::Consistent
+                    };
+                    let mut gaps = f_gaps;
+                    gaps.extend(r_gaps);
+                    gaps.sort();
+                    gaps.dedup();
+                    (verdict, gaps)
+                }
+            };
+            let doc_registered = state.endpoints.contains_key(&request.design_ref);
+            // The code endpoint the determination is proposed against (a gapped
+            // one when divergent, otherwise any in-scope code endpoint).
+            let target_code = if !gaps.is_empty() {
+                gaps.iter().cloned().next()
+            } else {
+                code_endpoints.iter().cloned().next()
+            };
+            (verdict, gaps, coverage, doc_registered, target_code)
+        };
+        // Propose the determination as a TraceLink (the real propose path, so
+        // the result is coverable, revalidatable and auditable).
+        let proposed_link = match (doc_registered, &target_code) {
+            (true, Some(code_ref)) => {
+                let input = TraceLinkInput {
+                    source: Ref::new(request.design_ref.clone(), "document", String::new()),
+                    target: Ref::new(code_ref.clone(), "code", String::new()),
+                    kind: TraceKind::Specifies,
+                    evidence: vec![Evidence {
+                        evidence_id: format!("chunk:{}", request.design_ref),
+                        source_ref: request.design_ref.clone(),
+                        confidence: 0.8,
+                    }],
+                    rationale: Some(format!("design_verify:{}", request.dimension)),
+                };
+                self.propose_link(ctx, &ProposeLink { link: input })
+                    .map(|link| link.reference)
+                    .ok()
+            }
+            _ => None,
+        };
+        Ok(DesignVerifyResult {
+            design_ref: request.design_ref.clone(),
+            dimension: request.dimension.clone(),
+            direction: request.direction,
+            verdict,
+            gaps,
+            proposed_link,
+            coverage_denominator: coverage.denominator,
+            coverage_numerator: coverage.numerator,
+            coverage_unknown_count: coverage.unknown.len() as u32,
+            coverage_ratio: coverage.coverage_ratio,
+            coverage_incomplete: coverage.coverage_incomplete,
+        })
     }
 
     // -- TAPI-10 -------------------------------------------------------------

@@ -13,8 +13,9 @@
     "consistency": "eventual"
   },
   "input": {
-    "repository_id": "x",
     "design_ref": "x",
-    "dimension": "code"
+    "dimension": "code",
+    "direction": "both",
+    "code_refs": []
   }
 }

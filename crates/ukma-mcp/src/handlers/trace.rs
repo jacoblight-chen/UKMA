@@ -14,8 +14,8 @@ pub(crate) fn register_trace(
     jobs: &JobIndex,
 ) -> Result<(), String> {
     use traceability_engine::domain::{
-        AcceptLink, CoverageQuery, DerivationGet, DerivationRecord, ExplainEvidence, GapQuery,
-        GetLink, GetTraceJob, ListLinks, ProposeLink, RevalidateStale, RevokeLink,
+        AcceptLink, CoverageQuery, DerivationGet, DerivationRecord, DesignVerify, ExplainEvidence,
+        GapQuery, GetLink, GetTraceJob, ListLinks, ProposeLink, RevalidateStale, RevokeLink,
         TraceImpactQuery, TraceRevisionDiff, ValidateLink,
     };
 
@@ -75,6 +75,16 @@ pub(crate) fn register_trace(
         service,
         find_design_gaps,
         GapQuery
+    );
+    // W-2.16 (ADR-INT-011): single implementation over GapReport (TAPI-09) +
+    // coverage (TAPI-07); the code dimension is forward/reverse/both and the
+    // determination is proposed as a TraceLink (SPECIFIES, Document→Code).
+    bind!(
+        gateway,
+        "traceability.design_verify",
+        service,
+        design_verify,
+        DesignVerify
     );
     bind!(
         gateway,
