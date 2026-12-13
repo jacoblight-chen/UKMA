@@ -85,6 +85,27 @@ scopes:
 - scope: namespace:write
   domain: namespace
   grants: Write, move, and remove namespace nodes in writable domains.
+- scope: skill:read
+  domain: skill
+  grants: Read skill definitions (list, read) and inspect skill metadata.
+- scope: skill:write
+  domain: skill
+  grants: Create, update, and remove skill definitions.
+- scope: mcp_tool:read
+  domain: mcp_tool
+  grants: Find and inspect MCP tool registry entries.
+- scope: mcp_tool:write
+  domain: mcp_tool
+  grants: Register and unregister MCP tools.
+- scope: mcp_tool:invoke
+  domain: mcp_tool
+  grants: Invoke registered MCP tools through the gateway.
+- scope: hook:write
+  domain: hooks
+  grants: Ingest host log sources through the 8 host adapters (cursor-backed, read-only source).
+- scope: compile:write
+  domain: compile
+  grants: Run skill-driven LLM compilation (map/shuffle/reduce/finalize, 4 output modes) and in-place memory consolidation.
 - scope: namespace:read
   domain: namespace
   grants: Read-only virtual-FS namespace semantics — canonicalise (`namespace.resolve`), classify (`namespace.classify`), and relative paths (`namespace.relative`); never mutates namespace state (ADR-089).

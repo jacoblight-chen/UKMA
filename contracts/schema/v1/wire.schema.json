@@ -15342,6 +15342,1002 @@
         "session_id"
       ],
       "type": "object"
+    },
+    "GetReadContextQuery": {
+      "description": "Request: read-context assembly for a file/symbol (`get_read_context`).",
+      "properties": {
+        "repository_id": { "description": "Repository the request is bound to.", "type": "string" },
+        "revision": { "description": "Revision (commit SHA or a registered alias).", "type": "string" },
+        "path": { "description": "File path to assemble context for.", "type": "string" },
+        "symbol": { "description": "Symbol to center the context on.", "type": "string" },
+        "context_depth": { "description": "Expansion depth for references/imports.", "type": "integer" }
+      },
+      "required": ["repository_id", "revision"],
+      "type": "object"
+    },
+    "ReadContextResult": {
+      "description": "Response: assembled read context.",
+      "properties": {
+        "file_path": { "type": "string" },
+        "context": { "description": "Assembled context block (rendered).", "type": "string" },
+        "symbols": { "type": "array", "items": { "type": "string" } },
+        "references": { "type": "array", "items": { "type": "string" } },
+        "imports": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["context"],
+      "type": "object"
+    },
+    "CrossTierQuery": {
+      "description": "Request: cross-tier impact analysis (`affected_cross_tier`).",
+      "properties": {
+        "repository_id": { "type": "string" },
+        "revision": { "type": "string" },
+        "target": { "description": "Symbol or file whose cross-tier impact is requested.", "type": "string" },
+        "tiers": { "type": "array", "items": { "enum": ["ui", "service", "domain", "persistence", "infra"] } }
+      },
+      "required": ["repository_id", "revision", "target"],
+      "type": "object"
+    },
+    "CrossTierImpact": {
+      "description": "One cross-tier impact row.",
+      "properties": {
+        "tier": { "enum": ["ui", "service", "domain", "persistence", "infra"] },
+        "symbol": { "type": "string" },
+        "file": { "type": "string" },
+        "impact": { "enum": ["direct", "indirect", "breaking"] }
+      },
+      "required": ["tier", "impact"],
+      "type": "object"
+    },
+    "CrossTierResult": {
+      "description": "Response: cross-tier impact report.",
+      "properties": {
+        "target": { "type": "string" },
+        "affected": { "type": "array", "items": { "$ref": "#/$defs/CrossTierImpact" } },
+        "tiers_affected": { "type": "array", "items": { "enum": ["ui", "service", "domain", "persistence", "infra"] } }
+      },
+      "required": ["target", "affected"],
+      "type": "object"
+    },
+    "FindByImportsQuery": {
+      "description": "Request: find modules by what they import (`find_by_imports`).",
+      "properties": {
+        "repository_id": { "type": "string" },
+        "revision": { "type": "string" },
+        "imported": { "description": "Module/symbol that importers are matched against.", "type": "string" },
+        "limit": { "type": "integer" }
+      },
+      "required": ["repository_id", "revision", "imported"],
+      "type": "object"
+    },
+    "ImportSource": {
+      "description": "One importing module.",
+      "properties": {
+        "file": { "type": "string" },
+        "line": { "type": "integer" },
+        "imported": { "type": "string" }
+      },
+      "required": ["file"],
+      "type": "object"
+    },
+    "Page_for_ImportSource": {
+      "description": "One page of import sources.",
+      "properties": {
+        "items": { "type": "array", "items": { "$ref": "#/$defs/ImportSource" } },
+        "next_cursor": { "type": ["string", "null"] }
+      },
+      "required": ["items"],
+      "type": "object"
+    },
+    "DeadCodeQuery": {
+      "description": "Request: dead-code detection (`dead_code`).",
+      "properties": {
+        "repository_id": { "type": "string" },
+        "revision": { "type": "string" },
+        "kind": { "enum": ["function", "class", "import", "variable"] },
+        "page": { "allOf": [{ "$ref": "#/$defs/CodePageRequest" }], "description": "Page." }
+      },
+      "required": ["repository_id", "revision", "page"],
+      "type": "object"
+    },
+    "DeadCodeItem": {
+      "description": "One dead-code finding.",
+      "properties": {
+        "kind": { "enum": ["function", "class", "import", "variable"] },
+        "symbol": { "type": "string" },
+        "file": { "type": "string" },
+        "line": { "type": "integer" }
+      },
+      "required": ["kind", "symbol"],
+      "type": "object"
+    },
+    "Page_for_DeadCodeItem": {
+      "description": "One page of dead-code findings.",
+      "properties": {
+        "items": { "type": "array", "items": { "$ref": "#/$defs/DeadCodeItem" } },
+        "next_cursor": { "type": ["string", "null"] }
+      },
+      "required": ["items"],
+      "type": "object"
+    },
+    "ParameterFlowQuery": {
+      "description": "Request: parameter data-flow tracing (`parameter_flow`).",
+      "properties": {
+        "repository_id": { "type": "string" },
+        "revision": { "type": "string" },
+        "symbol": { "type": "string" },
+        "parameter": { "type": "string" },
+        "direction": { "enum": ["forward", "backward"] }
+      },
+      "required": ["repository_id", "revision", "symbol", "parameter"],
+      "type": "object"
+    },
+    "FlowStep": {
+      "description": "One flow hop.",
+      "properties": {
+        "from_symbol": { "type": "string" },
+        "to_symbol": { "type": "string" },
+        "file": { "type": "string" },
+        "line": { "type": "integer" }
+      },
+      "required": ["from_symbol", "to_symbol"],
+      "type": "object"
+    },
+    "ParameterFlowResult": {
+      "description": "Response: parameter data-flow report.",
+      "properties": {
+        "symbol": { "type": "string" },
+        "parameter": { "type": "string" },
+        "flows": { "type": "array", "items": { "$ref": "#/$defs/FlowStep" } },
+        "sinks": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["symbol", "parameter", "flows"],
+      "type": "object"
+    },
+    "ChangeClassifyQuery": {
+      "description": "Request: change classification between two revisions (`change_classify`).",
+      "properties": {
+        "repository_id": { "type": "string" },
+        "base_revision": { "type": "string" },
+        "head_revision": { "type": "string" },
+        "paths": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["repository_id", "base_revision", "head_revision"],
+      "type": "object"
+    },
+    "ChangeEntry": {
+      "description": "One classified change row.",
+      "properties": {
+        "file": { "type": "string" },
+        "change_kind": { "enum": ["added", "modified", "removed", "renamed"] },
+        "symbols": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["file", "change_kind"],
+      "type": "object"
+    },
+    "ChangeClassifyResult": {
+      "description": "Response: change classification report.",
+      "properties": {
+        "changes": { "type": "array", "items": { "$ref": "#/$defs/ChangeEntry" } },
+        "risk_level": { "enum": ["none", "low", "medium", "high"] },
+        "affected_modules": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["changes", "risk_level"],
+      "type": "object"
+    },
+    "MiningHistoryQuery": {
+      "description": "Request: git-history mining (`mining_history`).",
+      "properties": {
+        "repository_id": { "type": "string" },
+        "revision": { "type": "string" },
+        "mine_kind": { "enum": ["hotspots", "churn", "ownership"] },
+        "limit": { "type": "integer" }
+      },
+      "required": ["repository_id", "revision", "mine_kind"],
+      "type": "object"
+    },
+    "MiningEntry": {
+      "description": "One mined history row.",
+      "properties": {
+        "subject": { "type": "string" },
+        "kind": { "enum": ["hotspots", "churn", "ownership"] },
+        "score": { "type": "number" }
+      },
+      "required": ["subject", "kind"],
+      "type": "object"
+    },
+    "MiningHistoryResult": {
+      "description": "Response: git-history mining report.",
+      "properties": {
+        "mine_kind": { "enum": ["hotspots", "churn", "ownership"] },
+        "entries": { "type": "array", "items": { "$ref": "#/$defs/MiningEntry" } },
+        "summary": { "type": "string" }
+      },
+      "required": ["mine_kind", "entries"],
+      "type": "object"
+    },
+    "MiningHistoryFileQuery": {
+      "description": "Request: per-file history mining (`mining_history_file`).",
+      "properties": {
+        "repository_id": { "type": "string" },
+        "path": { "type": "string" },
+        "since": { "type": "string" },
+        "limit": { "type": "integer" }
+      },
+      "required": ["repository_id", "path"],
+      "type": "object"
+    },
+    "FileHistoryEntry": {
+      "description": "One per-file history row.",
+      "properties": {
+        "revision": { "type": "string" },
+        "author": { "type": "string" },
+        "timestamp": { "type": "string" },
+        "message": { "type": "string" },
+        "additions": { "type": "integer" },
+        "deletions": { "type": "integer" }
+      },
+      "required": ["revision"],
+      "type": "object"
+    },
+    "MiningHistoryFileResult": {
+      "description": "Response: per-file history mining report.",
+      "properties": {
+        "path": { "type": "string" },
+        "total_commits": { "type": "integer" },
+        "entries": { "type": "array", "items": { "$ref": "#/$defs/FileHistoryEntry" } }
+      },
+      "required": ["path", "total_commits", "entries"],
+      "type": "object"
+    },
+    "GitHistorySearchQuery": {
+      "description": "Request: git-history search (`search_git_history`).",
+      "properties": {
+        "repository_id": { "type": "string" },
+        "query": { "type": "string" },
+        "field": { "enum": ["message", "author", "commit"] },
+        "limit": { "type": "integer" }
+      },
+      "required": ["repository_id", "query"],
+      "type": "object"
+    },
+    "GitHistoryMatch": {
+      "description": "One git-history match.",
+      "properties": {
+        "revision": { "type": "string" },
+        "author": { "type": "string" },
+        "timestamp": { "type": "string" },
+        "message": { "type": "string" },
+        "matched_field": { "enum": ["message", "author", "commit"] }
+      },
+      "required": ["revision"],
+      "type": "object"
+    },
+    "Page_for_GitHistoryMatch": {
+      "description": "One page of git-history matches.",
+      "properties": {
+        "items": { "type": "array", "items": { "$ref": "#/$defs/GitHistoryMatch" } },
+        "next_cursor": { "type": ["string", "null"] }
+      },
+      "required": ["items"],
+      "type": "object"
+    },
+    "BranchRescanQuery": {
+      "description": "Request: branch rescan (`branch_rescan`).",
+      "properties": {
+        "repository_id": { "type": "string" },
+        "branch": { "type": "string" }
+      },
+      "required": ["repository_id", "branch"],
+      "type": "object"
+    },
+    "BranchRescanResult": {
+      "description": "Response: branch rescan report.",
+      "properties": {
+        "branch": { "type": "string" },
+        "files_changed": { "type": "array", "items": { "type": "string" } },
+        "symbols_added": { "type": "array", "items": { "type": "string" } },
+        "symbols_removed": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["branch", "files_changed"],
+      "type": "object"
+    },
+    "RevalidationPolicySet": {
+      "description": "Request: set a revalidation policy (`revalidation_policy_set`).",
+      "properties": {
+        "policy_id": { "type": "string" },
+        "triggers": { "type": "array", "items": { "$ref": "#/$defs/RevalidationTrigger" } },
+        "scope": { "$ref": "#/$defs/Scope" }
+      },
+      "required": ["policy_id", "triggers"],
+      "type": "object"
+    },
+    "RevalidationTrigger": {
+      "description": "One revalidation trigger rule.",
+      "properties": {
+        "trigger": { "enum": ["deleted", "signature_changed", "moved", "revision_bumped"] },
+        "action": { "enum": ["invalidate", "review", "revalidate"] },
+        "confidence": { "type": "number" }
+      },
+      "required": ["trigger", "action"],
+      "type": "object"
+    },
+    "PolicySetResult": {
+      "description": "Response: policy acknowledgement.",
+      "properties": {
+        "policy_id": { "type": "string" },
+        "version": { "type": "integer" },
+        "triggers": { "type": "array", "items": { "$ref": "#/$defs/RevalidationTrigger" } }
+      },
+      "required": ["policy_id", "version"],
+      "type": "object"
+    },
+    "DerivationProvenance": {
+      "description": "Record type: provenance of a derived artifact (U8).",
+      "properties": {
+        "derivation_id": { "type": "string" },
+        "inputs": { "type": "array", "items": { "type": "string" } },
+        "method": { "type": "string" },
+        "confidence": { "type": "number" },
+        "producer": { "type": "string" },
+        "source_hash": { "type": "string" },
+        "target_hash": { "type": "string" },
+        "produced_at": { "type": "string" }
+      },
+      "required": ["derivation_id", "inputs", "method", "confidence", "producer", "source_hash", "target_hash", "produced_at"],
+      "type": "object"
+    },
+    "DerivationRecord": {
+      "description": "Request: record a derivation (`derivation_record`).",
+      "properties": {
+        "derivation": { "$ref": "#/$defs/DerivationProvenance" }
+      },
+      "required": ["derivation"],
+      "type": "object"
+    },
+    "DerivationGet": {
+      "description": "Request: fetch a recorded derivation (`derivation_get`).",
+      "properties": {
+        "derivation_id": { "type": "string" }
+      },
+      "required": ["derivation_id"],
+      "type": "object"
+    },
+    "DesignVerify": {
+      "description": "Request: verify a design on a dimension (`design_verify`).",
+      "properties": {
+        "repository_id": { "type": "string" },
+        "design_ref": { "type": "string" },
+        "dimension": { "enum": ["code", "architecture", "consistency"] }
+      },
+      "required": ["repository_id", "design_ref", "dimension"],
+      "type": "object"
+    },
+    "DesignVerifyResult": {
+      "description": "Response: design verification verdict.",
+      "properties": {
+        "design_ref": { "type": "string" },
+        "dimension": { "enum": ["code", "architecture", "consistency"] },
+        "verdict": { "enum": ["consistent", "divergent", "unknown"] },
+        "gaps": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["design_ref", "dimension", "verdict"],
+      "type": "object"
+    },
+    "DesignGapsQuery": {
+      "description": "Request: find gaps between a design and the code (`design_gaps`).",
+      "properties": {
+        "repository_id": { "type": "string" },
+        "revision": { "type": "string" },
+        "design_ref": { "type": "string" }
+      },
+      "required": ["repository_id", "revision", "design_ref"],
+      "type": "object"
+    },
+    "DesignGapsResult": {
+      "description": "Response: design-vs-code gap report.",
+      "properties": {
+        "design_ref": { "type": "string" },
+        "gaps": { "type": "array", "items": { "type": "string" } },
+        "count": { "type": "integer" }
+      },
+      "required": ["design_ref", "gaps", "count"],
+      "type": "object"
+    },
+    "VerifyDesignQuery": {
+      "description": "Request: verify a design on the code dimension (`verify_design`).",
+      "properties": {
+        "repository_id": { "type": "string" },
+        "revision": { "type": "string" },
+        "design_ref": { "type": "string" }
+      },
+      "required": ["repository_id", "revision", "design_ref"],
+      "type": "object"
+    },
+    "VerifyDesignResult": {
+      "description": "Response: design verification (code dimension).",
+      "properties": {
+        "design_ref": { "type": "string" },
+        "verdict": { "enum": ["consistent", "divergent", "unknown"] },
+        "gaps": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["design_ref", "verdict"],
+      "type": "object"
+    },
+    "MemoryCodeLink": {
+      "description": "Request: link a memory to a code symbol via a TraceLink projection (`memory_code_link`).",
+      "properties": {
+        "memory_ref": { "type": "string" },
+        "code_ref": { "type": "string" },
+        "kind": { "enum": ["Implements", "References"] },
+        "confidence": { "type": "number" }
+      },
+      "required": ["memory_ref", "code_ref", "kind"],
+      "type": "object"
+    },
+    "MemoryCodeUnlink": {
+      "description": "Request: remove a memory-code link (`memory_code_unlink`).",
+      "properties": {
+        "link_id": { "type": "string" },
+        "reason": { "type": "string" }
+      },
+      "required": ["link_id"],
+      "type": "object"
+    },
+    "LinkAck": {
+      "description": "Response: link acknowledgement.",
+      "properties": {
+        "link_id": { "type": "string" },
+        "state": { "enum": ["proposed", "validated", "accepted", "rejected", "stale", "revoked"] }
+      },
+      "required": ["link_id", "state"],
+      "type": "object"
+    },
+    "ValiditySet": {
+      "description": "Request: set the validity of a memory (`memory_validity_set`).",
+      "properties": {
+        "memory_ref": { "type": "string" },
+        "applicable": { "type": "boolean" },
+        "reason": { "type": "string" },
+        "revision": { "type": "integer" }
+      },
+      "required": ["memory_ref", "applicable"],
+      "type": "object"
+    },
+    "ValiditySetResult": {
+      "description": "Response: validity acknowledgement.",
+      "properties": {
+        "memory_ref": { "type": "string" },
+        "applicable": { "type": "boolean" },
+        "revision": { "type": "integer" }
+      },
+      "required": ["memory_ref", "applicable", "revision"],
+      "type": "object"
+    },
+    "RecallPolicySet": {
+      "description": "Request: set the recall policy (`recall_policy_set`).",
+      "properties": {
+        "mode": { "enum": ["exact_identity", "relevance"] },
+        "fallback_allowed": { "type": "boolean" }
+      },
+      "required": ["mode"],
+      "type": "object"
+    },
+    "RecallPolicySetResult": {
+      "description": "Response: recall policy acknowledgement.",
+      "properties": {
+        "mode": { "enum": ["exact_identity", "relevance"] },
+        "version": { "type": "integer" }
+      },
+      "required": ["mode", "version"],
+      "type": "object"
+    },
+    "MergeGate": {
+      "description": "Request: gate a memory merge (`merge_gate`).",
+      "properties": {
+        "target_ref": { "type": "string" },
+        "candidate_fact_ids": { "type": "array", "items": { "type": "string" } },
+        "candidate_confidence": { "type": "number" }
+      },
+      "required": ["target_ref", "candidate_fact_ids"],
+      "type": "object"
+    },
+    "MergeGateResult": {
+      "description": "Response: merge gate verdict.",
+      "properties": {
+        "target_ref": { "type": "string" },
+        "allowed": { "type": "boolean" },
+        "facts_reduced": { "type": "boolean" },
+        "confidence_reduced": { "type": "boolean" }
+      },
+      "required": ["target_ref", "allowed"],
+      "type": "object"
+    },
+    "Remember": {
+      "description": "Request: store a new memory (`remember`).",
+      "properties": {
+        "content": { "type": "string" },
+        "kind": { "enum": ["episodic", "semantic", "procedural"] },
+        "confidence": { "type": "number" },
+        "scope": { "$ref": "#/$defs/Scope" }
+      },
+      "required": ["content", "kind"],
+      "type": "object"
+    },
+    "RememberResult": {
+      "description": "Response: stored memory acknowledgement.",
+      "properties": {
+        "memory_ref": { "type": "string" },
+        "kind": { "enum": ["episodic", "semantic", "procedural"] }
+      },
+      "required": ["memory_ref", "kind"],
+      "type": "object"
+    },
+    "SessionAutoCommitPolicySet": {
+      "description": "Request: set the session auto-commit policy (`session_auto_commit_policy_set`).",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "trigger": { "enum": ["turn_end", "session_end", "explicit"] },
+        "min_turns": { "type": "integer" }
+      },
+      "required": ["enabled", "trigger"],
+      "type": "object"
+    },
+    "SessionAutoCommitPolicySetResult": {
+      "description": "Response: session auto-commit policy acknowledgement.",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "trigger": { "enum": ["turn_end", "session_end", "explicit"] },
+        "version": { "type": "integer" }
+      },
+      "required": ["enabled", "trigger", "version"],
+      "type": "object"
+    },
+    "AclGet": {
+      "description": "Request: read the ACL of a namespace (`acl_get`).",
+      "properties": {
+        "namespace_ref": { "type": "string" }
+      },
+      "required": ["namespace_ref"],
+      "type": "object"
+    },
+    "AclGetResult": {
+      "description": "Response: namespace ACL rules.",
+      "properties": {
+        "namespace_ref": { "type": "string" },
+        "rules": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["namespace_ref", "rules"],
+      "type": "object"
+    },
+    "AclSet": {
+      "description": "Request: set the ACL of a namespace (`acl_set`).",
+      "properties": {
+        "namespace_ref": { "type": "string" },
+        "rules": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["namespace_ref", "rules"],
+      "type": "object"
+    },
+    "AclSetResult": {
+      "description": "Response: ACL acknowledgement.",
+      "properties": {
+        "namespace_ref": { "type": "string" },
+        "rule_count": { "type": "integer" },
+        "version": { "type": "integer" }
+      },
+      "required": ["namespace_ref", "rule_count", "version"],
+      "type": "object"
+    },
+    "RenderPathVars": {
+      "description": "Request: render a path template with variables (`render_path_vars`).",
+      "properties": {
+        "template": { "type": "string" },
+        "vars": { "type": "object" }
+      },
+      "required": ["template"],
+      "type": "object"
+    },
+    "RenderPathVarsResult": {
+      "description": "Response: rendered path.",
+      "properties": {
+        "rendered": { "type": "string" }
+      },
+      "required": ["rendered"],
+      "type": "object"
+    },
+    "NamespaceGlob": {
+      "description": "Request: glob match within a namespace (`glob`).",
+      "properties": {
+        "pattern": { "type": "string" },
+        "root": { "type": "string" }
+      },
+      "required": ["pattern"],
+      "type": "object"
+    },
+    "NamespaceGlobResult": {
+      "description": "Response: glob matches.",
+      "properties": {
+        "matches": { "type": "array", "items": { "type": "string" } },
+        "count": { "type": "integer" }
+      },
+      "required": ["matches", "count"],
+      "type": "object"
+    },
+    "AbstractGenerate": {
+      "description": "Request: generate abstracts for a namespace (`abstract_generate`).",
+      "properties": {
+        "namespace_ref": { "type": "string" }
+      },
+      "required": ["namespace_ref"],
+      "type": "object"
+    },
+    "AbstractGenerateResult": {
+      "description": "Response: abstract job acknowledgement.",
+      "properties": {
+        "job_id": { "type": "string" }
+      },
+      "required": ["job_id"],
+      "type": "object"
+    },
+    "AbstractStatus": {
+      "description": "Request: query an abstract job (`abstract_status`).",
+      "properties": {
+        "job_id": { "type": "string" }
+      },
+      "required": ["job_id"],
+      "type": "object"
+    },
+    "AbstractStatusResult": {
+      "description": "Response: abstract job status.",
+      "properties": {
+        "job_id": { "type": "string" },
+        "status": { "enum": ["pending", "running", "completed", "failed"] }
+      },
+      "required": ["job_id", "status"],
+      "type": "object"
+    },
+    "BootstrapInject": {
+      "description": "Request: inject bootstrap content into a namespace (`bootstrap_inject`).",
+      "properties": {
+        "namespace_ref": { "type": "string" },
+        "content": { "type": "string" }
+      },
+      "required": ["namespace_ref", "content"],
+      "type": "object"
+    },
+    "BootstrapInjectResult": {
+      "description": "Response: bootstrap injection acknowledgement.",
+      "properties": {
+        "namespace_ref": { "type": "string" },
+        "injected": { "type": "boolean" }
+      },
+      "required": ["namespace_ref", "injected"],
+      "type": "object"
+    },
+    "SkillCreate": {
+      "description": "Request: create a skill definition (`skill_create`).",
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "body": { "type": "string" },
+        "version": { "type": "integer" }
+      },
+      "required": ["name", "body"],
+      "type": "object"
+    },
+    "SkillUpdate": {
+      "description": "Request: update a skill definition (`skill_update`).",
+      "properties": {
+        "skill_ref": { "type": "string" },
+        "body": { "type": "string" },
+        "version": { "type": "integer" }
+      },
+      "required": ["skill_ref", "body"],
+      "type": "object"
+    },
+    "SkillRemove": {
+      "description": "Request: remove a skill definition (`skill_remove`).",
+      "properties": {
+        "skill_ref": { "type": "string" },
+        "reason": { "type": "string" }
+      },
+      "required": ["skill_ref"],
+      "type": "object"
+    },
+    "SkillAck": {
+      "description": "Response: skill lifecycle acknowledgement.",
+      "properties": {
+        "skill_ref": { "type": "string" },
+        "version": { "type": "integer" }
+      },
+      "required": ["skill_ref"],
+      "type": "object"
+    },
+    "SkillList": {
+      "description": "Request: list skills (`skill_list`).",
+      "properties": {
+        "filter": { "type": "string" }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "SkillListResult": {
+      "description": "Response: skill list.",
+      "properties": {
+        "skills": { "type": "array", "items": { "type": "string" } },
+        "count": { "type": "integer" }
+      },
+      "required": ["skills", "count"],
+      "type": "object"
+    },
+    "SkillRead": {
+      "description": "Request: read a skill (`skill_read`).",
+      "properties": {
+        "skill_ref": { "type": "string" }
+      },
+      "required": ["skill_ref"],
+      "type": "object"
+    },
+    "SkillReadResult": {
+      "description": "Response: skill read result.",
+      "properties": {
+        "skill_ref": { "type": "string" },
+        "name": { "type": "string" },
+        "body": { "type": "string" },
+        "version": { "type": "integer" }
+      },
+      "required": ["skill_ref", "name", "body"],
+      "type": "object"
+    },
+    "McpToolRegister": {
+      "description": "Request: register an MCP tool (`mcp_tool_register`).",
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "capabilities": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["name"],
+      "type": "object"
+    },
+    "McpToolAck": {
+      "description": "Response: MCP tool registry acknowledgement.",
+      "properties": {
+        "tool_ref": { "type": "string" },
+        "registered": { "type": "boolean" }
+      },
+      "required": ["tool_ref", "registered"],
+      "type": "object"
+    },
+    "McpToolFind": {
+      "description": "Request: find MCP tools (`mcp_tool_find`).",
+      "properties": {
+        "query": { "type": "string" },
+        "filter": { "type": "string" }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "McpToolFindResult": {
+      "description": "Response: MCP tool find results.",
+      "properties": {
+        "tools": { "type": "array", "items": { "type": "string" } },
+        "count": { "type": "integer" }
+      },
+      "required": ["tools", "count"],
+      "type": "object"
+    },
+    "McpToolInvoke": {
+      "description": "Request: invoke a registered MCP tool (`mcp_tool_invoke`).",
+      "properties": {
+        "tool_ref": { "type": "string" },
+        "args": { "type": "object" }
+      },
+      "required": ["tool_ref"],
+      "type": "object"
+    },
+    "McpToolInvokeResult": {
+      "description": "Response: MCP tool invocation result.",
+      "properties": {
+        "tool_ref": { "type": "string" },
+        "result": { "type": "object" },
+        "ok": { "type": "boolean" }
+      },
+      "required": ["tool_ref", "ok"],
+      "type": "object"
+    },
+    "McpToolUnregister": {
+      "description": "Request: unregister an MCP tool (`mcp_tool_unregister`).",
+      "properties": {
+        "tool_ref": { "type": "string" },
+        "reason": { "type": "string" }
+      },
+      "required": ["tool_ref"],
+      "type": "object"
+    },
+    "GatewayRecallPolicySet": {
+      "description": "Request: set the gateway recall policy (`gateway_recall_policy_set`).",
+      "properties": {
+        "mode": { "enum": ["exact_identity", "relevance", "off"] },
+        "budget": { "type": "integer" }
+      },
+      "required": ["mode"],
+      "type": "object"
+    },
+    "GatewayPolicyAck": {
+      "description": "Response: gateway policy acknowledgement.",
+      "properties": {
+        "mode": { "enum": ["exact_identity", "relevance", "off"] },
+        "version": { "type": "integer" }
+      },
+      "required": ["mode", "version"],
+      "type": "object"
+    },
+    "GatewayReplay": {
+      "description": "Request: replay gateway session turns (`gateway_replay`).",
+      "properties": {
+        "session_ref": { "type": "string" },
+        "from_turn": { "type": "integer" },
+        "to_turn": { "type": "integer" }
+      },
+      "required": ["session_ref"],
+      "type": "object"
+    },
+    "GatewayReplayResult": {
+      "description": "Response: replayed gateway events.",
+      "properties": {
+        "events": { "type": "array", "items": { "type": "string" } },
+        "count": { "type": "integer" }
+      },
+      "required": ["events", "count"],
+      "type": "object"
+    },
+    "GatewaySave": {
+      "description": "Request: save gateway session state (`gateway_save`).",
+      "properties": {
+        "session_ref": { "type": "string" },
+        "content": { "type": "string" }
+      },
+      "required": ["session_ref", "content"],
+      "type": "object"
+    },
+    "GatewaySaveResult": {
+      "description": "Response: gateway save acknowledgement.",
+      "properties": {
+        "session_ref": { "type": "string" },
+        "saved": { "type": "boolean" }
+      },
+      "required": ["session_ref", "saved"],
+      "type": "object"
+    },
+    "GatewayCompact": {
+      "description": "Request: compact gateway session context (`gateway_compact`).",
+      "properties": {
+        "session_ref": { "type": "string" },
+        "threshold": { "type": "number" },
+        "window": { "type": "integer" }
+      },
+      "required": ["session_ref"],
+      "type": "object"
+    },
+    "GatewayCompactResult": {
+      "description": "Response: gateway compact result.",
+      "properties": {
+        "session_ref": { "type": "string" },
+        "compacted": { "type": "boolean" },
+        "tokens_before": { "type": "integer" },
+        "tokens_after": { "type": "integer" }
+      },
+      "required": ["session_ref", "compacted"],
+      "type": "object"
+    },
+    "HookIngestSource": {
+      "description": "Request: ingest a host log source through one of the 8 host adapters (`hook_ingest_source`).",
+      "properties": {
+        "host": { "enum": ["claude_code", "codex", "cursor", "hermes", "mimo", "openclaw", "opencode", "workbuddy"] },
+        "source_ref": { "type": "string" },
+        "cursor_base": { "enum": ["jsonl_byte_offset", "sqlite_time_id"] },
+        "cursor": { "type": "string" },
+        "read_limit": { "type": "integer" }
+      },
+      "required": ["host", "source_ref", "cursor_base"],
+      "type": "object"
+    },
+    "HookIngestSourceResult": {
+      "description": "Response: host log ingestion result.",
+      "properties": {
+        "source_ref": { "type": "string" },
+        "ingested": { "type": "boolean" },
+        "read_count": { "type": "integer" },
+        "new_cursor": { "type": "string" }
+      },
+      "required": ["source_ref", "ingested", "read_count"],
+      "type": "object"
+    },
+    "RunTool": {
+      "description": "Request: run a tool one-shot (`run_tool`; `graph_only` flag restricts the read to the graph projection).",
+      "properties": {
+        "tool_ref": { "type": "string" },
+        "args": { "type": "object" },
+        "graph_only": { "type": "boolean" }
+      },
+      "required": ["tool_ref"],
+      "type": "object"
+    },
+    "RunToolResult": {
+      "description": "Response: one-shot tool run result.",
+      "properties": {
+        "tool_ref": { "type": "string" },
+        "ok": { "type": "boolean" },
+        "result": { "type": "object" },
+        "duration_ms": { "type": "integer" }
+      },
+      "required": ["tool_ref", "ok"],
+      "type": "object"
+    },
+    "EmbeddingModelProfile": {
+      "description": "A registered embedding model profile (profile-registry extension; model stamping on embed). The four registered profiles: uge-small (84d standalone), jina-code-v2 (68d), granite-97m (84d / 32K), static model2vec (56d).",
+      "properties": {
+        "name": { "enum": ["uge_small", "jina_code_v2", "granite_97m", "model2vec_static"] },
+        "dimensions": { "type": "integer" },
+        "context_window": { "type": "integer" },
+        "model": { "type": "string" },
+        "flags": {
+          "type": "object",
+          "properties": {
+            "full_body": { "type": "boolean" },
+            "split_identifiers": { "type": "boolean" }
+          },
+          "required": []
+        }
+      },
+      "required": ["name", "dimensions", "model"],
+      "type": "object"
+    },
+    "Compile": {
+      "description": "Request: LLM-layer skill-driven compilation (map/shuffle/reduce/finalize, best-effort; the skill determines the output form).",
+      "properties": {
+        "skill_ref": { "type": "string" },
+        "source": { "type": "string" },
+        "output_mode": { "enum": ["llm_wiki", "knowledge_graph", "daily_report", "distillation"] },
+        "hash_conditional": { "type": "boolean" }
+      },
+      "required": ["skill_ref", "output_mode"],
+      "type": "object"
+    },
+    "CompileResult": {
+      "description": "Response: skill-driven compilation job result (hash-conditional write preserved).",
+      "properties": {
+        "job_ref": { "type": "string" },
+        "status": { "enum": ["submitted", "running", "completed", "failed"] },
+        "output_artifact": { "type": "string" },
+        "hash": { "type": "string" },
+        "duration_ms": { "type": "integer" },
+        "warnings": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["job_ref", "status"],
+      "type": "object"
+    },
+    "CompileMemoryConsolidate": {
+      "description": "Request: in-place memory consolidation (compile domain, in-place mode).",
+      "properties": {
+        "scope": { "type": "string" },
+        "strategy": { "enum": ["merge_duplicates", "fold_redundant", "discard_stale"] },
+        "in_place": { "type": "boolean" }
+      },
+      "required": ["scope"],
+      "type": "object"
+    },
+    "CompileMemoryConsolidateResult": {
+      "description": "Response: in-place memory consolidation result.",
+      "properties": {
+        "affected": { "type": "integer" },
+        "merged": { "type": "integer" },
+        "discarded": { "type": "integer" },
+        "warnings": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["affected"],
+      "type": "object"
     }
   },
   "$id": "https://schemas.ukma.dev/v1/wire.schema.json",
@@ -15355,6 +16351,46 @@
     "code.analyze_impact": {
       "request": "ImpactQuery",
       "response": "ImpactReport"
+    },
+    "code.affected_cross_tier": {
+      "request": "CrossTierQuery",
+      "response": "CrossTierResult"
+    },
+    "code.branch_rescan": {
+      "request": "BranchRescanQuery",
+      "response": "BranchRescanResult"
+    },
+    "code.change_classify": {
+      "request": "ChangeClassifyQuery",
+      "response": "ChangeClassifyResult"
+    },
+    "code.dead_code": {
+      "request": "DeadCodeQuery",
+      "response": "Page_for_DeadCodeItem"
+    },
+    "code.find_by_imports": {
+      "request": "FindByImportsQuery",
+      "response": "Page_for_ImportSource"
+    },
+    "code.get_read_context": {
+      "request": "GetReadContextQuery",
+      "response": "ReadContextResult"
+    },
+    "code.mining_history": {
+      "request": "MiningHistoryQuery",
+      "response": "MiningHistoryResult"
+    },
+    "code.mining_history_file": {
+      "request": "MiningHistoryFileQuery",
+      "response": "MiningHistoryFileResult"
+    },
+    "code.parameter_flow": {
+      "request": "ParameterFlowQuery",
+      "response": "ParameterFlowResult"
+    },
+    "code.search_git_history": {
+      "request": "GitHistorySearchQuery",
+      "response": "Page_for_GitHistoryMatch"
     },
     "code.analyze_repository": {
       "request": "AnalyzeRepository",
@@ -15492,6 +16528,14 @@
       "request": "TraverseQuery",
       "response": "TraverseResult"
     },
+    "compile.compile": {
+      "request": "Compile",
+      "response": "CompileResult"
+    },
+    "compile.memory_consolidate": {
+      "request": "CompileMemoryConsolidate",
+      "response": "CompileMemoryConsolidateResult"
+    },
     "document.batch_set_tags": {
       "request": "BatchSetDocTags",
       "response": "BatchSetDocTagsResult"
@@ -15519,6 +16563,14 @@
     "document.generate_architecture_doc": {
       "request": "GenerateArchitectureDoc",
       "response": "ArchitectureDoc"
+    },
+    "document.design_gaps": {
+      "request": "DesignGapsQuery",
+      "response": "DesignGapsResult"
+    },
+    "document.verify_design": {
+      "request": "VerifyDesignQuery",
+      "response": "VerifyDesignResult"
     },
     "document.get_document": {
       "request": "GetDocument",
@@ -15920,6 +16972,34 @@
       "request": "VerifyFact",
       "response": "MemoryChangeReceipt"
     },
+    "memory.code_link": {
+      "request": "MemoryCodeLink",
+      "response": "LinkAck"
+    },
+    "memory.code_unlink": {
+      "request": "MemoryCodeUnlink",
+      "response": "LinkAck"
+    },
+    "memory.validity_set": {
+      "request": "ValiditySet",
+      "response": "ValiditySetResult"
+    },
+    "memory.recall_policy_set": {
+      "request": "RecallPolicySet",
+      "response": "RecallPolicySetResult"
+    },
+    "memory.merge_gate": {
+      "request": "MergeGate",
+      "response": "MergeGateResult"
+    },
+    "memory.remember": {
+      "request": "Remember",
+      "response": "RememberResult"
+    },
+    "memory.session_auto_commit_policy_set": {
+      "request": "SessionAutoCommitPolicySet",
+      "response": "SessionAutoCommitPolicySetResult"
+    },
     "namespace.classify": {
       "request": "NamespaceClassify",
       "response": "NamespaceClassifyResult"
@@ -15959,6 +17039,90 @@
     "namespace.write": {
       "request": "NamespaceWrite",
       "response": "NamespaceWriteReceipt"
+    },
+    "namespace.acl_get": {
+      "request": "AclGet",
+      "response": "AclGetResult"
+    },
+    "namespace.acl_set": {
+      "request": "AclSet",
+      "response": "AclSetResult"
+    },
+    "namespace.render_path_vars": {
+      "request": "RenderPathVars",
+      "response": "RenderPathVarsResult"
+    },
+    "namespace.glob": {
+      "request": "NamespaceGlob",
+      "response": "NamespaceGlobResult"
+    },
+    "namespace.abstract_generate": {
+      "request": "AbstractGenerate",
+      "response": "AbstractGenerateResult"
+    },
+    "namespace.abstract_status": {
+      "request": "AbstractStatus",
+      "response": "AbstractStatusResult"
+    },
+    "namespace.bootstrap_inject": {
+      "request": "BootstrapInject",
+      "response": "BootstrapInjectResult"
+    },
+    "skill.create": {
+      "request": "SkillCreate",
+      "response": "SkillAck"
+    },
+    "skill.update": {
+      "request": "SkillUpdate",
+      "response": "SkillAck"
+    },
+    "skill.remove": {
+      "request": "SkillRemove",
+      "response": "SkillAck"
+    },
+    "skill.list": {
+      "request": "SkillList",
+      "response": "SkillListResult"
+    },
+    "skill.read": {
+      "request": "SkillRead",
+      "response": "SkillReadResult"
+    },
+    "mcp_tool.register": {
+      "request": "McpToolRegister",
+      "response": "McpToolAck"
+    },
+    "mcp_tool.find": {
+      "request": "McpToolFind",
+      "response": "McpToolFindResult"
+    },
+    "mcp_tool.invoke": {
+      "request": "McpToolInvoke",
+      "response": "McpToolInvokeResult"
+    },
+    "mcp_tool.unregister": {
+      "request": "McpToolUnregister",
+      "response": "McpToolAck"
+    },
+    "gateway.recall_policy_set": {
+      "request": "GatewayRecallPolicySet",
+      "response": "GatewayPolicyAck"
+    },
+    "gateway.replay": {
+      "request": "GatewayReplay",
+      "response": "GatewayReplayResult"
+    },
+    "gateway.save": {
+      "request": "GatewaySave",
+      "response": "GatewaySaveResult"
+    },
+    "gateway.compact": {
+      "request": "GatewayCompact",
+      "response": "GatewayCompactResult"
+    },
+    "hooks.ingest_source": {
+      "request": "HookIngestSource",
+      "response": "HookIngestSourceResult"
     },
     "oauth.authorize": {
       "request": "Authorize",
@@ -16116,6 +17280,10 @@
       "request": "ReindexSystem",
       "response": "ReindexReport"
     },
+    "system.run_tool": {
+      "request": "RunTool",
+      "response": "RunToolResult"
+    },
     "traceability.accept_link": {
       "request": "AcceptLink",
       "response": "TraceLink"
@@ -16167,6 +17335,22 @@
     "traceability.validate_link": {
       "request": "ValidateLink",
       "response": "TraceLink"
+    },
+    "traceability.revalidation_policy_set": {
+      "request": "RevalidationPolicySet",
+      "response": "PolicySetResult"
+    },
+    "traceability.derivation_record": {
+      "request": "DerivationRecord",
+      "response": "DerivationProvenance"
+    },
+    "traceability.derivation_get": {
+      "request": "DerivationGet",
+      "response": "DerivationProvenance"
+    },
+    "traceability.design_verify": {
+      "request": "DesignVerify",
+      "response": "DesignVerifyResult"
     }
   }
 }

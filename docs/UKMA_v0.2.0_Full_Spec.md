@@ -2759,20 +2759,24 @@ TraceLink 法定狀態遷移：`proposed→validated→accepted`；`proposed/val
 
 | Domain                | Operations | Required test IDs                                                                                                       | Coverage gate                     |
 | --------------------- | ---------: | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| Code Intelligence     |         36 | CAPI-01...CAPI-35、CAPI-39                                                                                              | 所有 36 項正向+拒絕情境           |
-| Document Intelligence |         26 | DAPI-01...DAPI-19、DAPI-REINDEX/META/BATCH-META/ATTRS-01、G-104（watch ×3；ADR-090 的 document.layers = DAPI-19）       | 所有 26 項正向+partial/parse 情境 |
-| Fractal Memory        |         53 | MAPI-01...MAPI-53（MAPI-45 共享 compile_context/skill_get；G-110 = import_history；ADR-090 的 memory.layers = MAPI-50） | 所有 53 項正向+policy 情境        |
-| Namespace             |         10 | G-105（FS：C-01..C-04）＋ resolve/classify/relative（CAPI-36..38）                                                      | 所有 10 項正向+拒絕情境           |
+| Code Intelligence     |         46 | CAPI-01...CAPI-35、CAPI-39                                                                                              | 所有 36 項正向+拒絕情境           |
+| Document Intelligence |         28 | DAPI-01...DAPI-19、DAPI-REINDEX/META/BATCH-META/ATTRS-01、G-104（watch ×3；ADR-090 的 document.layers = DAPI-19）       | 所有 26 項正向+partial/parse 情境 |
+| Fractal Memory        |         60 | MAPI-01...MAPI-53（MAPI-45 共享 compile_context/skill_get；G-110 = import_history；ADR-090 的 memory.layers = MAPI-50） | 所有 53 項正向+policy 情境        |
+| Namespace             |         17 | G-105（FS：C-01..C-04）＋ resolve/classify/relative（CAPI-36..38）                                                      | 所有 10 項正向+拒絕情境           |
 | Live                  |         10 | G-106                                                                                                                   | 所有 10 項正向+拒絕情境           |
 | Peers                 |          4 | G-107                                                                                                                   | 所有 4 項正向+拒絕情境            |
 | OAuth                 |          5 | OAUTH-01...OAUTH-05                                                                                                     | 所有 5 項正向+拒絕情境            |
-| Gateway               |         18 | G-201...G-203（upstream 7 ＋ profile 5 ＋ key 6）                                                                       | 所有 18 項正向+拒絕情境           |
-| Traceability          |         13 | TAPI-01...TAPI-13                                                                                                       | 所有 13 項正向+state 情境         |
-| System                |         40 | SYS-01...SYS-40                                                                                                         | 所有 40 項正向+拒絕情境           |
+| Gateway               |         22 | G-201...G-203（upstream 7 ＋ profile 5 ＋ key 6）                                                                       | 所有 18 項正向+拒絕情境           |
+| Traceability          |         17 | TAPI-01...TAPI-13                                                                                                       | 所有 13 項正向+state 情境         |
+| System                |         41 | SYS-01...SYS-40                                                                                                         | 所有 40 項正向+拒絕情境           |
 | CodeGraph Pro（相容） |         29 | PRO-01...PRO-29                                                                                                         | 所有 29 項正向+拒絕情境           |
-| **Total**             |    **244** | 244 unique operation tests                                                                                              | **100% operation mapping**        |
+| Skill                 |          5 | SKILL-01...SKILL-05                                                                                                     | 所有 5 項正向+拒絕情境            |
+| MCP Tool              |          4 | MCP-01...MCP-04                                                                                                         | 所有 4 項正向+拒絕情境            |
+| Hooks                 |          1 | HOOK-01                                                                                                                 | 所有 1 項正向+拒絕情境            |
+| Compile               |          2 | COMPILE-01...COMPILE-02                                                                                                 | 所有 2 項正向+拒絕情境            |
+| **Total**             |    **291** | 291 unique operation tests                                                                                              | **100% operation mapping**        |
 
-> 本表之 counts 與 `operation-registry.yaml` 之 measured `counts` block 一致（唯一事實來源，ADR-075）：204 domain + 40 system = 244。Code/Document/Fractal Memory 含 CodeGraph parity 操作；Namespace/Live/Peers/Gateway/OAuth 為 Phase 10/11/12 新增域；Pro 為相容、非移植（見 §36.5）。Schema 狀態為 `SCHEMA_CLOSED`；65/65 parity 收斂**未**宣稱（65-operation registry 為歷史標籤）。
+> 本表之 counts 與 `operation-registry.yaml` 之 measured `counts` block 一致（唯一事實來源，ADR-075）：250 domain + 41 system = 291。Code/Document/Fractal Memory 含 CodeGraph parity 操作；Namespace/Live/Peers/Gateway/OAuth 為 Phase 10/11/12 新增域；Pro 為相容、非移植（見 §36.5）。Schema 狀態為 `SCHEMA_CLOSED`；65/65 parity 收斂**未**宣稱（65-operation registry 為歷史標籤）。
 
 每個 ID 的測試最少包含：`valid_case`, `invalid_schema`, `unauthorized_cross_scope`, `revision_conflict_if_mutation`, `idempotent_retry_if_mutation`, `backend_capability_missing`, `generation_staleness_if_indexed`, `pagination_boundary_if_paged`；不適用的子案例需有 `not_applicable_reason` 及 CI 審查，不能無聲省略。
 
@@ -3238,11 +3242,11 @@ tests: [CAPI-05]
 
 | Gate        | 必要條件                                                                            | 失敗效果 |
 | ----------- | ----------------------------------------------------------------------------------- | -------- |
-| DOC-01      | API 操作數 244（204 domain + 40 system），且 ID 唯一                                | FAIL     |
+| DOC-01      | API 操作數 291（250 domain + 41 system），且 ID 唯一                                | FAIL     |
 | DOC-02      | 所有 ErrorCode 引用屬封閉 union                                                     | FAIL     |
 | DOC-03      | 沒有第二套不一致 budget algorithm / Memory public API                               | FAIL     |
 | DOC-04      | 來源權威、索引投影、Job Commit 狀態分離                                             | FAIL     |
-| SCHEMA-01   | 244 request + 244 response schemas 均具 machine validation，另有 system API schemas | FAIL     |
+| SCHEMA-01   | 291 request + 291 response schemas 均具 machine validation，另有 system API schemas | FAIL     |
 | SCHEMA-02   | 全部事件的 envelope + payload schema 齊備                                           | FAIL     |
 | TEST-01     | CAPI/DAPI/MAPI/TAPI/SYS tests 真正執行且通過                                        | FAIL     |
 | DB-01       | 至少兩個 production-capable Backend 配置通過測試；禁止只用 in-memory 假稱可攜性     | FAIL     |

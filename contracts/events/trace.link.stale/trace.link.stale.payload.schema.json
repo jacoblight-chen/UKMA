@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/events/trace.link.stale.payload.schema.json",
+  "title": "trace.link.stale payload (closed; no raw sensitive content)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "link_id",
+    "endpoint_id"
+  ],
+  "properties": {
+    "link_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "endpoint_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "asserted_revision": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "observed_head_revision": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "index_generation": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "diagnostic": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "redacted": {
+      "type": "object",
+      "additionalProperties": false,
+      "maxProperties": 8,
+      "properties": {
+        "summary": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "reason_code": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "counts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxProperties": 16
+        }
+      }
+    }
+  }
+}

@@ -35,8 +35,10 @@
         "memory:procedure_review",
         "trace.link.proposed",
         "trace.link.revoked",
+        "trace.link.stale",
         "trace.link.validated",
-        "trace.revalidation.accepted"
+        "trace.revalidation.accepted",
+        "memory.derivation.recorded"
       ]
     },
     "event_version": {

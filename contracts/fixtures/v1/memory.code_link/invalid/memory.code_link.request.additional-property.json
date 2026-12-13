@@ -1,0 +1,21 @@
+{
+  "api_version": "1",
+  "operation": "ukma.memory.code_link.v1",
+  "context": {
+    "request_id": "x",
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "memory_ref": "x",
+    "code_ref": "x",
+    "kind": "Implements"
+  },
+  "unexpected_field": true
+}

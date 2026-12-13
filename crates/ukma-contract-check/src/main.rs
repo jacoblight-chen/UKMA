@@ -70,17 +70,21 @@ const REQUIRED_EVENT_FIELDS: [&str; 11] = [
 /// CodeGraph gap in v1.2.3).
 fn expected_counts() -> BTreeMap<&'static str, usize> {
     BTreeMap::from([
-        ("code", 36),
-        ("document", 26),
-        ("memory", 53), // ADR-093: + memory.chat
-        ("namespace", 10),
+        ("code", 46),
+        ("document", 28),
+        ("memory", 60), // ADR-093: + memory.chat
+        ("namespace", 17),
         ("live", 10),
         ("peers", 4),
-        ("gateway", 18),
-        ("traceability", 13),
-        ("system", 40),
+        ("gateway", 22),
+        ("traceability", 17),
+        ("system", 41),
         ("pro", 29),
         ("oauth", 5), // ADR-094
+        ("skill", 5),
+        ("mcp_tool", 4),
+        ("hooks", 1),
+        ("compile", 2),
     ])
 }
 

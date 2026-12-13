@@ -1,0 +1,20 @@
+{
+  "api_version": "1",
+  "operation": "ukma.gateway.save.v1",
+  "context": {
+    "request_id": "x",
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "session_ref": "x",
+    "content": "c"
+  },
+  "unexpected_field": true
+}

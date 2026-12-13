@@ -3,18 +3,22 @@ api_major: 1
 status: SCHEMA_CLOSED
 source_file: docs/UKMA_v0.2.0_Full_Spec.md
 counts:
-  code: 36
-  document: 26
-  memory: 53
-  namespace: 10
+  code: 46
+  compile: 2
+  document: 28
+  memory: 60
+  namespace: 17
   live: 10
   peers: 4
-  gateway: 18
-  traceability: 13
-  system: 40
+  gateway: 22
+  traceability: 17
+  system: 41
   pro: 29
+  skill: 5
+  mcp_tool: 4
+  hooks: 1
   oauth: 5
-  total: 244
+  total: 291
 field_contract: §41.1 — every operation MUST carry all 15 fields
 operations:
   - operation_id: code.analyze_repository
@@ -342,6 +346,319 @@ operations:
     mcp_tool: ukma_code_analyze_impact_v1
     server_method: POST /api/v1/code/analyze_impact
     declaration_section: "32.2"
+  - operation_id: code.get_read_context
+    api_major: 1
+    domain: code
+    request_schema: https://schemas.ukma.dev/v1/code.get_read_context.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/code.get_read_context.response.schema.json
+    required_scopes:
+      - code:read
+    preconditions:
+      - revision_exact
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes: *id001
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - INDEX_STALE
+      - RESOURCE_LIMIT
+    events: []
+    storage_ports:
+      - ArtifactStore
+      - MetadataStore
+      - GraphStore
+    tests:
+      - CAPI-40
+    operation_uri: ukma.code.get_read_context.v1
+    mcp_tool: ukma_code_get_read_context_v1
+    server_method: POST /api/v1/code/get_read_context
+    declaration_section: "32.2"
+  - operation_id: code.affected_cross_tier
+    api_major: 1
+    domain: code
+    request_schema: https://schemas.ukma.dev/v1/code.affected_cross_tier.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/code.affected_cross_tier.response.schema.json
+    required_scopes:
+      - code:read
+    preconditions:
+      - revision_exact
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes: *id001
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - INDEX_STALE
+      - RESOURCE_LIMIT
+    events: []
+    storage_ports:
+      - ArtifactStore
+      - MetadataStore
+      - GraphStore
+    tests:
+      - CAPI-41
+    operation_uri: ukma.code.affected_cross_tier.v1
+    mcp_tool: ukma_code_affected_cross_tier_v1
+    server_method: POST /api/v1/code/affected_cross_tier
+    declaration_section: "32.2"
+  - operation_id: code.find_by_imports
+    api_major: 1
+    domain: code
+    request_schema: https://schemas.ukma.dev/v1/code.find_by_imports.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/code.find_by_imports.response.schema.json
+    required_scopes:
+      - code:read
+    preconditions:
+      - revision_exact
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes: *id001
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - INDEX_STALE
+      - RESOURCE_LIMIT
+    events: []
+    storage_ports:
+      - ArtifactStore
+      - MetadataStore
+      - GraphStore
+    tests:
+      - CAPI-42
+    operation_uri: ukma.code.find_by_imports.v1
+    mcp_tool: ukma_code_find_by_imports_v1
+    server_method: POST /api/v1/code/find_by_imports
+    declaration_section: "32.2"
+  - operation_id: code.dead_code
+    api_major: 1
+    domain: code
+    request_schema: https://schemas.ukma.dev/v1/code.dead_code.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/code.dead_code.response.schema.json
+    required_scopes:
+      - code:read
+    preconditions:
+      - revision_exact
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes: *id001
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - INDEX_STALE
+      - RESOURCE_LIMIT
+    events: []
+    storage_ports:
+      - ArtifactStore
+      - MetadataStore
+      - GraphStore
+    tests:
+      - CAPI-43
+    operation_uri: ukma.code.dead_code.v1
+    mcp_tool: ukma_code_dead_code_v1
+    server_method: POST /api/v1/code/dead_code
+    declaration_section: "32.2"
+  - operation_id: code.parameter_flow
+    api_major: 1
+    domain: code
+    request_schema: https://schemas.ukma.dev/v1/code.parameter_flow.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/code.parameter_flow.response.schema.json
+    required_scopes:
+      - code:read
+    preconditions:
+      - revision_exact
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes: *id001
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - INDEX_STALE
+      - RESOURCE_LIMIT
+    events: []
+    storage_ports:
+      - ArtifactStore
+      - MetadataStore
+      - GraphStore
+    tests:
+      - CAPI-44
+    operation_uri: ukma.code.parameter_flow.v1
+    mcp_tool: ukma_code_parameter_flow_v1
+    server_method: POST /api/v1/code/parameter_flow
+    declaration_section: "32.2"
+  - operation_id: code.change_classify
+    api_major: 1
+    domain: code
+    request_schema: https://schemas.ukma.dev/v1/code.change_classify.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/code.change_classify.response.schema.json
+    required_scopes:
+      - code:read
+    preconditions:
+      - revisions_consistent
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes: *id001
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - SOURCE_REVISION_MISMATCH
+      - RESOURCE_LIMIT
+    events: []
+    storage_ports:
+      - ArtifactStore
+      - MetadataStore
+    tests:
+      - CAPI-45
+    operation_uri: ukma.code.change_classify.v1
+    mcp_tool: ukma_code_change_classify_v1
+    server_method: POST /api/v1/code/change_classify
+    declaration_section: "32.2"
+  - operation_id: code.mining_history
+    api_major: 1
+    domain: code
+    request_schema: https://schemas.ukma.dev/v1/code.mining_history.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/code.mining_history.response.schema.json
+    required_scopes:
+      - code:read
+    preconditions:
+      - revision_exact
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes: *id001
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - INDEX_STALE
+      - RESOURCE_LIMIT
+    events: []
+    storage_ports:
+      - MetadataStore
+    tests:
+      - CAPI-46
+    operation_uri: ukma.code.mining_history.v1
+    mcp_tool: ukma_code_mining_history_v1
+    server_method: POST /api/v1/code/mining_history
+    declaration_section: "32.2"
+  - operation_id: code.mining_history_file
+    api_major: 1
+    domain: code
+    request_schema: https://schemas.ukma.dev/v1/code.mining_history_file.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/code.mining_history_file.response.schema.json
+    required_scopes:
+      - code:read
+    preconditions:
+      - revision_exact
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes: *id001
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - INDEX_STALE
+      - RESOURCE_LIMIT
+    events: []
+    storage_ports:
+      - MetadataStore
+    tests:
+      - CAPI-47
+    operation_uri: ukma.code.mining_history_file.v1
+    mcp_tool: ukma_code_mining_history_file_v1
+    server_method: POST /api/v1/code/mining_history_file
+    declaration_section: "32.2"
+  - operation_id: code.search_git_history
+    api_major: 1
+    domain: code
+    request_schema: https://schemas.ukma.dev/v1/code.search_git_history.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/code.search_git_history.response.schema.json
+    required_scopes:
+      - code:read
+    preconditions:
+      - revision_exact
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes: *id001
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - INDEX_STALE
+      - RESOURCE_LIMIT
+    events: []
+    storage_ports:
+      - MetadataStore
+    tests:
+      - CAPI-48
+    operation_uri: ukma.code.search_git_history.v1
+    mcp_tool: ukma_code_search_git_history_v1
+    server_method: POST /api/v1/code/search_git_history
+    declaration_section: "32.2"
+  - operation_id: code.branch_rescan
+    api_major: 1
+    domain: code
+    request_schema: https://schemas.ukma.dev/v1/code.branch_rescan.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/code.branch_rescan.response.schema.json
+    required_scopes:
+      - code:index
+    preconditions:
+      - revision_exact
+      - authorized_scope
+    state_machine: job_submit
+    consistency_modes: *id001
+    idempotency: required
+    concurrency: not_applicable
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - INDEX_STALE
+      - RESOURCE_LIMIT
+    events: []
+    storage_ports:
+      - ArtifactStore
+      - MetadataStore
+      - GraphStore
+    tests:
+      - CAPI-49
+    operation_uri: ukma.code.branch_rescan.v1
+    mcp_tool: ukma_code_branch_rescan_v1
+    server_method: POST /api/v1/code/branch_rescan
+    declaration_section: "32.2"
   - operation_id: code.get_edit_context
     api_major: 1
     domain: code
@@ -436,6 +753,58 @@ operations:
     mcp_tool: ukma_code_invalidate_revision_v1
     server_method: POST /api/v1/code/invalidate_revision
     declaration_section: "32.2"
+  - operation_id: compile.compile
+    api_major: 1
+    domain: compile
+    request_schema: https://schemas.ukma.dev/v1/compile.compile.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/compile.compile.response.schema.json
+    required_scopes:
+      - compile:write
+    preconditions: []
+    state_machine: job_submit
+    consistency_modes: *id001
+    idempotency: required
+    concurrency: not_applicable
+    error_codes:
+      - INVALID_ARGUMENT
+      - NOT_FOUND
+      - CAPABILITY_UNAVAILABLE
+      - TIMEOUT
+    events: []
+    storage_ports:
+      - JobStore
+    tests:
+      - COMPILE-01
+    operation_uri: ukma.compile.compile.v1
+    mcp_tool: ukma_compile_compile_v1
+    server_method: POST /api/v1/compile/compile
+    declaration_section: "43.4"
+  - operation_id: compile.memory_consolidate
+    api_major: 1
+    domain: compile
+    request_schema: https://schemas.ukma.dev/v1/compile.memory_consolidate.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/compile.memory_consolidate.response.schema.json
+    required_scopes:
+      - compile:write
+    preconditions: []
+    state_machine: update
+    consistency_modes: *id001
+    idempotency: required
+    concurrency: not_applicable
+    error_codes:
+      - INVALID_ARGUMENT
+      - NOT_FOUND
+      - RESOURCE_LIMIT
+    events: []
+    storage_ports:
+      - MetadataStore
+      - VectorStore
+    tests:
+      - COMPILE-02
+    operation_uri: ukma.compile.memory_consolidate.v1
+    mcp_tool: ukma_compile_memory_consolidate_v1
+    server_method: POST /api/v1/compile/memory_consolidate
+    declaration_section: "43.4"
   - operation_id: document.ingest
     api_major: 1
     domain: document
@@ -1360,6 +1729,210 @@ operations:
     mcp_tool: ukma_memory_propose_fact_v1
     server_method: POST /api/v1/memory/propose_fact
     declaration_section: "34.2"
+  - operation_id: memory.code_link
+    api_major: 1
+    domain: memory
+    request_schema: https://schemas.ukma.dev/v1/memory.code_link.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/memory.code_link.response.schema.json
+    required_scopes:
+      - memory:write
+    preconditions:
+      - authorized_scope
+    state_machine: upsert_versioned
+    consistency_modes: *id001
+    idempotency: required
+    concurrency: expected_etag
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - IDEMPOTENCY_CONFLICT
+      - ETAG_MISMATCH
+    events: []
+    storage_ports:
+      - MetadataStore
+      - GraphStore
+    tests:
+      - MEM-40
+    operation_uri: ukma.memory.code_link.v1
+    mcp_tool: ukma_memory_code_link_v1
+    server_method: POST /api/v1/memory/code_link
+    declaration_section: "34.2"
+  - operation_id: memory.code_unlink
+    api_major: 1
+    domain: memory
+    request_schema: https://schemas.ukma.dev/v1/memory.code_unlink.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/memory.code_unlink.response.schema.json
+    required_scopes:
+      - memory:forget
+    preconditions:
+      - authorized_scope
+    state_machine: delete_tombstone
+    consistency_modes: *id001
+    idempotency: required
+    concurrency: expected_etag
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - ETAG_MISMATCH
+      - NOT_FOUND
+    events: []
+    storage_ports:
+      - MetadataStore
+      - GraphStore
+    tests:
+      - MEM-41
+    operation_uri: ukma.memory.code_unlink.v1
+    mcp_tool: ukma_memory_code_unlink_v1
+    server_method: POST /api/v1/memory/code_unlink
+    declaration_section: "34.2"
+  - operation_id: memory.validity_set
+    api_major: 1
+    domain: memory
+    request_schema: https://schemas.ukma.dev/v1/memory.validity_set.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/memory.validity_set.response.schema.json
+    required_scopes:
+      - memory:review
+    preconditions:
+      - authorized_scope
+      - revision_exact
+    state_machine: update
+    consistency_modes: *id001
+    idempotency: required
+    concurrency: expected_etag
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - ETAG_MISMATCH
+      - NOT_FOUND
+    events: []
+    storage_ports:
+      - MetadataStore
+    tests:
+      - MEM-42
+    operation_uri: ukma.memory.validity_set.v1
+    mcp_tool: ukma_memory_validity_set_v1
+    server_method: POST /api/v1/memory/validity_set
+    declaration_section: "34.2"
+  - operation_id: memory.recall_policy_set
+    api_major: 1
+    domain: memory
+    request_schema: https://schemas.ukma.dev/v1/memory.recall_policy_set.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/memory.recall_policy_set.response.schema.json
+    required_scopes:
+      - memory:manage
+    preconditions:
+      - authorized_scope
+    state_machine: update
+    consistency_modes: *id001
+    idempotency: required
+    concurrency: expected_etag
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - ETAG_MISMATCH
+    events: []
+    storage_ports:
+      - MetadataStore
+    tests:
+      - MEM-43
+    operation_uri: ukma.memory.recall_policy_set.v1
+    mcp_tool: ukma_memory_recall_policy_set_v1
+    server_method: POST /api/v1/memory/recall_policy_set
+    declaration_section: "34.2"
+  - operation_id: memory.merge_gate
+    api_major: 1
+    domain: memory
+    request_schema: https://schemas.ukma.dev/v1/memory.merge_gate.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/memory.merge_gate.response.schema.json
+    required_scopes:
+      - memory:consolidate
+    preconditions:
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes: *id001
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - NOT_FOUND
+    events: []
+    storage_ports:
+      - MetadataStore
+      - GraphStore
+    tests:
+      - MEM-44
+    operation_uri: ukma.memory.merge_gate.v1
+    mcp_tool: ukma_memory_merge_gate_v1
+    server_method: POST /api/v1/memory/merge_gate
+    declaration_section: "34.2"
+  - operation_id: memory.remember
+    api_major: 1
+    domain: memory
+    request_schema: https://schemas.ukma.dev/v1/memory.remember.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/memory.remember.response.schema.json
+    required_scopes:
+      - memory:write
+    preconditions:
+      - authorized_scope
+    state_machine: create
+    consistency_modes: *id001
+    idempotency: required
+    concurrency: not_applicable
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - IDEMPOTENCY_CONFLICT
+    events: []
+    storage_ports:
+      - MetadataStore
+      - ArtifactStore
+    tests:
+      - MEM-45
+    operation_uri: ukma.memory.remember.v1
+    mcp_tool: ukma_memory_remember_v1
+    server_method: POST /api/v1/memory/remember
+    declaration_section: "34.2"
+  - operation_id: memory.session_auto_commit_policy_set
+    api_major: 1
+    domain: memory
+    request_schema: https://schemas.ukma.dev/v1/memory.session_auto_commit_policy_set.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/memory.session_auto_commit_policy_set.response.schema.json
+    required_scopes:
+      - memory:session_manage
+    preconditions:
+      - authorized_scope
+    state_machine: update
+    consistency_modes: *id001
+    idempotency: required
+    concurrency: expected_etag
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - ETAG_MISMATCH
+    events: []
+    storage_ports:
+      - MetadataStore
+    tests:
+      - MEM-46
+    operation_uri: ukma.memory.session_auto_commit_policy_set.v1
+    mcp_tool: ukma_memory_session_auto_commit_policy_set_v1
+    server_method: POST /api/v1/memory/session_auto_commit_policy_set
+    declaration_section: "34.2"
   - operation_id: memory.verify_fact
     api_major: 1
     domain: memory
@@ -2257,6 +2830,122 @@ operations:
     mcp_tool: ukma_traceability_get_revalidation_job_v1
     server_method: POST /api/v1/traceability/get_revalidation_job
     declaration_section: "35.2"
+  - operation_id: traceability.revalidation_policy_set
+    api_major: 1
+    domain: traceability
+    request_schema: https://schemas.ukma.dev/v1/traceability.revalidation_policy_set.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/traceability.revalidation_policy_set.response.schema.json
+    required_scopes:
+      - trace:approve
+    preconditions:
+      - authorized_scope
+    state_machine: upsert_versioned
+    consistency_modes: *id001
+    idempotency: required
+    concurrency: expected_etag
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - ETAG_MISMATCH
+    events: []
+    storage_ports:
+      - MetadataStore
+    tests:
+      - TAPI-14
+    operation_uri: ukma.traceability.revalidation_policy_set.v1
+    mcp_tool: ukma_traceability_revalidation_policy_set_v1
+    server_method: POST /api/v1/traceability/revalidation_policy_set
+    declaration_section: "35.2"
+  - operation_id: traceability.derivation_record
+    api_major: 1
+    domain: traceability
+    request_schema: https://schemas.ukma.dev/v1/traceability.derivation_record.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/traceability.derivation_record.response.schema.json
+    required_scopes:
+      - trace:approve
+    preconditions:
+      - derivation_wellformed
+      - authorized_scope
+    state_machine: upsert_versioned
+    consistency_modes: *id001
+    idempotency: required
+    concurrency: expected_etag
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+    events:
+      - memory.derivation.recorded
+    storage_ports:
+      - MetadataStore
+    tests:
+      - TAPI-15
+    operation_uri: ukma.traceability.derivation_record.v1
+    mcp_tool: ukma_traceability_derivation_record_v1
+    server_method: POST /api/v1/traceability/derivation_record
+    declaration_section: "35.2"
+  - operation_id: traceability.derivation_get
+    api_major: 1
+    domain: traceability
+    request_schema: https://schemas.ukma.dev/v1/traceability.derivation_get.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/traceability.derivation_get.response.schema.json
+    required_scopes:
+      - trace:read
+    preconditions:
+      - derivation_exists
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes: *id001
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - NOT_FOUND
+    events: []
+    storage_ports:
+      - MetadataStore
+    tests:
+      - TAPI-16
+    operation_uri: ukma.traceability.derivation_get.v1
+    mcp_tool: ukma_traceability_derivation_get_v1
+    server_method: POST /api/v1/traceability/derivation_get
+    declaration_section: "35.2"
+  - operation_id: traceability.design_verify
+    api_major: 1
+    domain: traceability
+    request_schema: https://schemas.ukma.dev/v1/traceability.design_verify.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/traceability.design_verify.response.schema.json
+    required_scopes:
+      - trace:read
+    preconditions:
+      - revision_exact
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes: *id001
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - SOURCE_UNAVAILABLE
+    events: []
+    storage_ports:
+      - ArtifactStore
+      - MetadataStore
+    tests:
+      - TAPI-17
+    operation_uri: ukma.traceability.design_verify.v1
+    mcp_tool: ukma_traceability_design_verify_v1
+    server_method: POST /api/v1/traceability/design_verify
+    declaration_section: "35.2"
   - operation_id: system.capabilities
     api_major: 1
     domain: system
@@ -2949,6 +3638,68 @@ operations:
     operation_uri: ukma.document.generate_architecture_doc.v1
     mcp_tool: ukma_document_generate_architecture_doc_v1
     server_method: POST /api/v1/document/generate_architecture_doc
+    declaration_section: "33"
+  - operation_id: document.design_gaps
+    api_major: 1
+    domain: document
+    request_schema: https://schemas.ukma.dev/v1/document.design_gaps.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/document.design_gaps.response.schema.json
+    required_scopes:
+      - document:analyze
+    preconditions:
+      - revision_exact
+      - design_doc_present
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes: *id001
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - SOURCE_UNAVAILABLE
+    events: []
+    storage_ports:
+      - ArtifactStore
+      - MetadataStore
+    tests:
+      - DAPI-17
+    operation_uri: ukma.document.design_gaps.v1
+    mcp_tool: ukma_document_design_gaps_v1
+    server_method: POST /api/v1/document/design_gaps
+    declaration_section: "33"
+  - operation_id: document.verify_design
+    api_major: 1
+    domain: document
+    request_schema: https://schemas.ukma.dev/v1/document.verify_design.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/document.verify_design.response.schema.json
+    required_scopes:
+      - document:analyze
+    preconditions:
+      - revision_exact
+      - design_doc_present
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes: *id001
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - SOURCE_UNAVAILABLE
+    events: []
+    storage_ports:
+      - ArtifactStore
+      - MetadataStore
+    tests:
+      - DAPI-18
+    operation_uri: ukma.document.verify_design.v1
+    mcp_tool: ukma_document_verify_design_v1
+    server_method: POST /api/v1/document/verify_design
     declaration_section: "33"
   - operation_id: pro.analyze_coupling
     api_major: 1
@@ -4619,6 +5370,36 @@ operations:
     mcp_tool: ukma_system_run_job_v1
     server_method: POST /api/v1/system/run_job
     declaration_section: "36.4"
+  - operation_id: system.run_tool
+    api_major: 1
+    domain: system
+    request_schema: https://schemas.ukma.dev/v1/system.run_tool.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/system.run_tool.response.schema.json
+    required_scopes:
+      - system:manage
+    preconditions:
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes: *id001
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - INVALID_ARGUMENT
+      - CAPABILITY_UNAVAILABLE
+      - TIMEOUT
+    events: []
+    storage_ports:
+      - MetadataStore
+    tests:
+      - SYS-40
+    operation_uri: ukma.system.run_tool.v1
+    mcp_tool: ukma_system_run_tool_v1
+    server_method: POST /api/v1/system/run_tool
+    declaration_section: "36.4"
   - operation_id: memory.refresh_summary
     api_major: 1
     domain: memory
@@ -6234,6 +7015,215 @@ operations:
     mcp_tool: ukma_namespace_write_v1
     server_method: POST /api/v1/namespace/write
     declaration_section: "34.2"
+  - operation_id: namespace.acl_get
+    api_major: 1
+    domain: namespace
+    request_schema: https://schemas.ukma.dev/v1/namespace.acl_get.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/namespace.acl_get.response.schema.json
+    required_scopes:
+      - namespace:read
+    preconditions:
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes: *id001
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - INVALID_ARGUMENT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - NOT_FOUND
+    events: []
+    storage_ports:
+      - MetadataStore
+    tests:
+      - CAPI-50
+    operation_uri: ukma.namespace.acl_get.v1
+    mcp_tool: ukma_namespace_acl_get_v1
+    server_method: POST /api/v1/namespace/acl_get
+    declaration_section: "34.2"
+  - operation_id: namespace.acl_set
+    api_major: 1
+    domain: namespace
+    request_schema: https://schemas.ukma.dev/v1/namespace.acl_set.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/namespace.acl_set.response.schema.json
+    required_scopes:
+      - namespace:write
+    preconditions:
+      - authorized_scope
+      - etag_matches
+    state_machine: optimistic_etag
+    consistency_modes: *id001
+    idempotency: required
+    concurrency: expected_etag
+    error_codes:
+      - INVALID_SCHEMA
+      - INVALID_ARGUMENT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - NOT_FOUND
+      - ETAG_MISMATCH
+      - IDEMPOTENCY_CONFLICT
+    events: []
+    storage_ports:
+      - MetadataStore
+    tests:
+      - CAPI-51
+    operation_uri: ukma.namespace.acl_set.v1
+    mcp_tool: ukma_namespace_acl_set_v1
+    server_method: POST /api/v1/namespace/acl_set
+    declaration_section: "34.2"
+  - operation_id: namespace.render_path_vars
+    api_major: 1
+    domain: namespace
+    request_schema: https://schemas.ukma.dev/v1/namespace.render_path_vars.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/namespace.render_path_vars.response.schema.json
+    required_scopes:
+      - namespace:read
+    preconditions:
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes: *id001
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - INVALID_ARGUMENT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+    events: []
+    storage_ports: []
+    tests:
+      - CAPI-52
+    operation_uri: ukma.namespace.render_path_vars.v1
+    mcp_tool: ukma_namespace_render_path_vars_v1
+    server_method: POST /api/v1/namespace/render_path_vars
+    declaration_section: "34.2"
+  - operation_id: namespace.glob
+    api_major: 1
+    domain: namespace
+    request_schema: https://schemas.ukma.dev/v1/namespace.glob.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/namespace.glob.response.schema.json
+    required_scopes:
+      - namespace:read
+    preconditions:
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes: *id001
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - INVALID_ARGUMENT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - NOT_FOUND
+    events: []
+    storage_ports:
+      - MetadataStore
+    tests:
+      - CAPI-53
+    operation_uri: ukma.namespace.glob.v1
+    mcp_tool: ukma_namespace_glob_v1
+    server_method: POST /api/v1/namespace/glob
+    declaration_section: "34.2"
+  - operation_id: namespace.abstract_generate
+    api_major: 1
+    domain: namespace
+    request_schema: https://schemas.ukma.dev/v1/namespace.abstract_generate.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/namespace.abstract_generate.response.schema.json
+    required_scopes:
+      - namespace:write
+    preconditions:
+      - authorized_scope
+    state_machine: job_submit
+    consistency_modes: *id001
+    idempotency: required
+    concurrency: not_applicable
+    error_codes:
+      - INVALID_SCHEMA
+      - INVALID_ARGUMENT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - IDEMPOTENCY_CONFLICT
+      - CAPABILITY_UNAVAILABLE
+    events: []
+    storage_ports:
+      - MetadataStore
+      - JobStore
+    tests:
+      - CAPI-54
+    operation_uri: ukma.namespace.abstract_generate.v1
+    mcp_tool: ukma_namespace_abstract_generate_v1
+    server_method: POST /api/v1/namespace/abstract_generate
+    declaration_section: "34.2"
+  - operation_id: namespace.abstract_status
+    api_major: 1
+    domain: namespace
+    request_schema: https://schemas.ukma.dev/v1/namespace.abstract_status.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/namespace.abstract_status.response.schema.json
+    required_scopes:
+      - namespace:read
+    preconditions:
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes: *id001
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - INVALID_ARGUMENT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - JOB_NOT_FOUND
+    events: []
+    storage_ports:
+      - JobStore
+    tests:
+      - CAPI-55
+    operation_uri: ukma.namespace.abstract_status.v1
+    mcp_tool: ukma_namespace_abstract_status_v1
+    server_method: POST /api/v1/namespace/abstract_status
+    declaration_section: "34.2"
+  - operation_id: namespace.bootstrap_inject
+    api_major: 1
+    domain: namespace
+    request_schema: https://schemas.ukma.dev/v1/namespace.bootstrap_inject.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/namespace.bootstrap_inject.response.schema.json
+    required_scopes:
+      - namespace:write
+    preconditions:
+      - authorized_scope
+    state_machine: upsert_versioned
+    consistency_modes: *id001
+    idempotency: required
+    concurrency: expected_etag
+    error_codes:
+      - INVALID_SCHEMA
+      - INVALID_ARGUMENT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - NOT_FOUND
+      - ETAG_MISMATCH
+      - IDEMPOTENCY_CONFLICT
+    events: []
+    storage_ports:
+      - MetadataStore
+      - ArtifactStore
+    tests:
+      - CAPI-56
+    operation_uri: ukma.namespace.bootstrap_inject.v1
+    mcp_tool: ukma_namespace_bootstrap_inject_v1
+    server_method: POST /api/v1/namespace/bootstrap_inject
+    declaration_section: "34.2"
   - operation_id: namespace.move
     api_major: 1
     domain: namespace
@@ -7655,4 +8645,439 @@ operations:
     operation_uri: ukma.oauth.verify.v1
     mcp_tool: ukma_oauth_verify_v1
     server_method: POST /api/v1/oauth/verify
+    declaration_section: "34.2"
+  - operation_id: skill.create
+    api_major: 1
+    domain: skill
+    request_schema: https://schemas.ukma.dev/v1/skill.create.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/skill.create.response.schema.json
+    required_scopes:
+      - skill:write
+    preconditions:
+      - authorized_scope
+    state_machine: create
+    consistency_modes: *id001
+    idempotency: required
+    concurrency: not_applicable
+    error_codes:
+      - INVALID_SCHEMA
+      - INVALID_ARGUMENT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - IDEMPOTENCY_CONFLICT
+    events: []
+    storage_ports:
+      - MetadataStore
+      - ArtifactStore
+    tests:
+      - SKILL-01
+    operation_uri: ukma.skill.create.v1
+    mcp_tool: ukma_skill_create_v1
+    server_method: POST /api/v1/skill/create
+    declaration_section: "34.2"
+  - operation_id: skill.update
+    api_major: 1
+    domain: skill
+    request_schema: https://schemas.ukma.dev/v1/skill.update.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/skill.update.response.schema.json
+    required_scopes:
+      - skill:write
+    preconditions:
+      - authorized_scope
+      - etag_matches
+    state_machine: update
+    consistency_modes: *id001
+    idempotency: required
+    concurrency: expected_etag
+    error_codes:
+      - INVALID_SCHEMA
+      - INVALID_ARGUMENT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - NOT_FOUND
+      - ETAG_MISMATCH
+      - IDEMPOTENCY_CONFLICT
+    events: []
+    storage_ports:
+      - MetadataStore
+      - ArtifactStore
+    tests:
+      - SKILL-02
+    operation_uri: ukma.skill.update.v1
+    mcp_tool: ukma_skill_update_v1
+    server_method: POST /api/v1/skill/update
+    declaration_section: "34.2"
+  - operation_id: skill.remove
+    api_major: 1
+    domain: skill
+    request_schema: https://schemas.ukma.dev/v1/skill.remove.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/skill.remove.response.schema.json
+    required_scopes:
+      - skill:write
+    preconditions:
+      - authorized_scope
+    state_machine: delete_tombstone
+    consistency_modes: *id001
+    idempotency: required
+    concurrency: expected_etag
+    error_codes:
+      - INVALID_SCHEMA
+      - INVALID_ARGUMENT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - NOT_FOUND
+      - ALREADY_DELETED
+    events: []
+    storage_ports:
+      - MetadataStore
+    tests:
+      - SKILL-03
+    operation_uri: ukma.skill.remove.v1
+    mcp_tool: ukma_skill_remove_v1
+    server_method: POST /api/v1/skill/remove
+    declaration_section: "34.2"
+  - operation_id: skill.list
+    api_major: 1
+    domain: skill
+    request_schema: https://schemas.ukma.dev/v1/skill.list.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/skill.list.response.schema.json
+    required_scopes:
+      - skill:read
+    preconditions:
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes: *id001
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - INVALID_ARGUMENT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+    events: []
+    storage_ports:
+      - MetadataStore
+    tests:
+      - SKILL-04
+    operation_uri: ukma.skill.list.v1
+    mcp_tool: ukma_skill_list_v1
+    server_method: POST /api/v1/skill/list
+    declaration_section: "34.2"
+  - operation_id: skill.read
+    api_major: 1
+    domain: skill
+    request_schema: https://schemas.ukma.dev/v1/skill.read.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/skill.read.response.schema.json
+    required_scopes:
+      - skill:read
+    preconditions:
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes: *id001
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - INVALID_ARGUMENT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - NOT_FOUND
+    events: []
+    storage_ports:
+      - MetadataStore
+    tests:
+      - SKILL-05
+    operation_uri: ukma.skill.read.v1
+    mcp_tool: ukma_skill_read_v1
+    server_method: POST /api/v1/skill/read
+    declaration_section: "34.2"
+  - operation_id: mcp_tool.register
+    api_major: 1
+    domain: mcp_tool
+    request_schema: https://schemas.ukma.dev/v1/mcp_tool.register.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/mcp_tool.register.response.schema.json
+    required_scopes:
+      - mcp_tool:write
+    preconditions:
+      - authorized_scope
+    state_machine: upsert_versioned
+    consistency_modes: *id001
+    idempotency: required
+    concurrency: expected_etag
+    error_codes:
+      - INVALID_SCHEMA
+      - INVALID_ARGUMENT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - ETAG_MISMATCH
+      - IDEMPOTENCY_CONFLICT
+    events: []
+    storage_ports:
+      - MetadataStore
+      - VectorStore
+    tests:
+      - MCP-01
+    operation_uri: ukma.mcp_tool.register.v1
+    mcp_tool: ukma_mcp_tool_register_v1
+    server_method: POST /api/v1/mcp_tool/register
+    declaration_section: "34.2"
+  - operation_id: mcp_tool.find
+    api_major: 1
+    domain: mcp_tool
+    request_schema: https://schemas.ukma.dev/v1/mcp_tool.find.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/mcp_tool.find.response.schema.json
+    required_scopes:
+      - mcp_tool:read
+    preconditions:
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes: *id001
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - INVALID_ARGUMENT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - INDEX_STALE
+    events: []
+    storage_ports:
+      - MetadataStore
+      - VectorStore
+    tests:
+      - MCP-02
+    operation_uri: ukma.mcp_tool.find.v1
+    mcp_tool: ukma_mcp_tool_find_v1
+    server_method: POST /api/v1/mcp_tool/find
+    declaration_section: "34.2"
+  - operation_id: mcp_tool.invoke
+    api_major: 1
+    domain: mcp_tool
+    request_schema: https://schemas.ukma.dev/v1/mcp_tool.invoke.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/mcp_tool.invoke.response.schema.json
+    required_scopes:
+      - mcp_tool:invoke
+    preconditions:
+      - authorized_scope
+      - tool_registered
+    state_machine: read_only
+    consistency_modes: *id001
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - INVALID_ARGUMENT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - NOT_FOUND
+      - CAPABILITY_UNAVAILABLE
+      - TIMEOUT
+    events: []
+    storage_ports:
+      - MetadataStore
+    tests:
+      - MCP-03
+    operation_uri: ukma.mcp_tool.invoke.v1
+    mcp_tool: ukma_mcp_tool_invoke_v1
+    server_method: POST /api/v1/mcp_tool/invoke
+    declaration_section: "34.2"
+  - operation_id: mcp_tool.unregister
+    api_major: 1
+    domain: mcp_tool
+    request_schema: https://schemas.ukma.dev/v1/mcp_tool.unregister.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/mcp_tool.unregister.response.schema.json
+    required_scopes:
+      - mcp_tool:write
+    preconditions:
+      - authorized_scope
+    state_machine: delete_tombstone
+    consistency_modes: *id001
+    idempotency: required
+    concurrency: expected_etag
+    error_codes:
+      - INVALID_SCHEMA
+      - INVALID_ARGUMENT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - NOT_FOUND
+      - ALREADY_DELETED
+      - ETAG_MISMATCH
+    events: []
+    storage_ports:
+      - MetadataStore
+    tests:
+      - MCP-04
+    operation_uri: ukma.mcp_tool.unregister.v1
+    mcp_tool: ukma_mcp_tool_unregister_v1
+    server_method: POST /api/v1/mcp_tool/unregister
+    declaration_section: "34.2"
+  - operation_id: gateway.recall_policy_set
+    api_major: 1
+    domain: gateway
+    request_schema: https://schemas.ukma.dev/v1/gateway.recall_policy_set.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/gateway.recall_policy_set.response.schema.json
+    required_scopes:
+      - gateway:write
+    preconditions:
+      - authorized_scope
+    state_machine: update
+    consistency_modes: *id001
+    idempotency: required
+    concurrency: expected_etag
+    error_codes:
+      - INVALID_SCHEMA
+      - INVALID_ARGUMENT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - ETAG_MISMATCH
+      - IDEMPOTENCY_CONFLICT
+    events: []
+    storage_ports:
+      - MetadataStore
+    tests:
+      - GW-20
+    operation_uri: ukma.gateway.recall_policy_set.v1
+    mcp_tool: ukma_gateway_recall_policy_set_v1
+    server_method: POST /api/v1/gateway/recall_policy_set
+    declaration_section: "34.2"
+  - operation_id: gateway.replay
+    api_major: 1
+    domain: gateway
+    request_schema: https://schemas.ukma.dev/v1/gateway.replay.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/gateway.replay.response.schema.json
+    required_scopes:
+      - gateway:read
+    preconditions:
+      - authorized_scope
+      - session_exists
+    state_machine: read_only
+    consistency_modes: *id001
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - INVALID_ARGUMENT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - NOT_FOUND
+    events: []
+    storage_ports:
+      - MetadataStore
+      - OutboxPort
+    tests:
+      - GW-21
+    operation_uri: ukma.gateway.replay.v1
+    mcp_tool: ukma_gateway_replay_v1
+    server_method: POST /api/v1/gateway/replay
+    declaration_section: "34.2"
+  - operation_id: gateway.save
+    api_major: 1
+    domain: gateway
+    request_schema: https://schemas.ukma.dev/v1/gateway.save.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/gateway.save.response.schema.json
+    required_scopes:
+      - gateway:write
+    preconditions:
+      - authorized_scope
+      - session_exists
+    state_machine: upsert_versioned
+    consistency_modes: *id001
+    idempotency: required
+    concurrency: expected_etag
+    error_codes:
+      - INVALID_SCHEMA
+      - INVALID_ARGUMENT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - NOT_FOUND
+      - ETAG_MISMATCH
+      - IDEMPOTENCY_CONFLICT
+    events: []
+    storage_ports:
+      - MetadataStore
+      - ArtifactStore
+    tests:
+      - GW-22
+    operation_uri: ukma.gateway.save.v1
+    mcp_tool: ukma_gateway_save_v1
+    server_method: POST /api/v1/gateway/save
+    declaration_section: "34.2"
+  - operation_id: gateway.compact
+    api_major: 1
+    domain: gateway
+    request_schema: https://schemas.ukma.dev/v1/gateway.compact.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/gateway.compact.response.schema.json
+    required_scopes:
+      - gateway:write
+    preconditions:
+      - authorized_scope
+      - session_exists
+    state_machine: update
+    consistency_modes: *id001
+    idempotency: required
+    concurrency: expected_etag
+    error_codes:
+      - INVALID_SCHEMA
+      - INVALID_ARGUMENT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - NOT_FOUND
+      - ETAG_MISMATCH
+      - MODEL_UNAVAILABLE
+    events: []
+    storage_ports:
+      - MetadataStore
+      - ArtifactStore
+    tests:
+      - GW-23
+    operation_uri: ukma.gateway.compact.v1
+    mcp_tool: ukma_gateway_compact_v1
+    server_method: POST /api/v1/gateway/compact
+    declaration_section: "34.2"
+  - operation_id: hooks.ingest_source
+    api_major: 1
+    domain: hooks
+    request_schema: https://schemas.ukma.dev/v1/hooks.ingest_source.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/hooks.ingest_source.response.schema.json
+    required_scopes:
+      - hook:write
+    preconditions:
+      - authorized_scope
+      - source_readable
+    state_machine: upsert_versioned
+    consistency_modes: *id001
+    idempotency: required
+    concurrency: expected_etag
+    error_codes:
+      - INVALID_SCHEMA
+      - INVALID_ARGUMENT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - SOURCE_UNAVAILABLE
+      - CURSOR_EXPIRED
+      - ETAG_MISMATCH
+      - IDEMPOTENCY_CONFLICT
+    events: []
+    storage_ports:
+      - MetadataStore
+      - OutboxPort
+    tests:
+      - HOOK-01
+    operation_uri: ukma.hooks.ingest_source.v1
+    mcp_tool: ukma_hooks_ingest_source_v1
+    server_method: POST /api/v1/hooks/ingest_source
     declaration_section: "34.2"

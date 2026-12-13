@@ -1,0 +1,20 @@
+{
+  "api_version": "1",
+  "operation": "ukma.hooks.ingest_source.v1",
+  "context": {
+    "request_id": "x",
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "host": "claude_code",
+    "source_ref": "x",
+    "cursor_base": "jsonl_byte_offset"
+  }
+}

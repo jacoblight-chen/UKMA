@@ -1,0 +1,21 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "derivation_id": "x",
+    "inputs": [
+      "x"
+    ],
+    "method": "x",
+    "confidence": 0.9,
+    "producer": "x",
+    "source_hash": "x",
+    "target_hash": "x",
+    "produced_at": "x"
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

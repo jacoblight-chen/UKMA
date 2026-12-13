@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/events/memory.derivation.recorded.payload.schema.json",
+  "title": "memory.derivation.recorded payload (closed; no raw sensitive content)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "operation_id"
+  ],
+  "properties": {
+    "operation_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "derivation_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "method": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "producer": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "source_hash": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "target_hash": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "index_generation": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "redacted": {
+      "type": "object",
+      "additionalProperties": false,
+      "maxProperties": 8,
+      "properties": {
+        "summary": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "reason_code": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "counts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxProperties": 16
+        }
+      }
+    }
+  }
+}

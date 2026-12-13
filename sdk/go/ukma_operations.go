@@ -34,9 +34,21 @@ var OPERATIONS = []OperationSpec{
 	{ID: "code.query_callees", URI: "ukma.code.query_callees.v1", MCP: "ukma_code_query_callees_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
 	{ID: "code.query_dependencies", URI: "ukma.code.query_dependencies.v1", MCP: "ukma_code_query_dependencies_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
 	{ID: "code.analyze_impact", URI: "ukma.code.analyze_impact.v1", MCP: "ukma_code_analyze_impact_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
+	{ID: "code.get_read_context", URI: "ukma.code.get_read_context.v1", MCP: "ukma_code_get_read_context_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
+	{ID: "code.affected_cross_tier", URI: "ukma.code.affected_cross_tier.v1", MCP: "ukma_code_affected_cross_tier_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
+	{ID: "code.find_by_imports", URI: "ukma.code.find_by_imports.v1", MCP: "ukma_code_find_by_imports_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
+	{ID: "code.dead_code", URI: "ukma.code.dead_code.v1", MCP: "ukma_code_dead_code_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
+	{ID: "code.parameter_flow", URI: "ukma.code.parameter_flow.v1", MCP: "ukma_code_parameter_flow_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
+	{ID: "code.change_classify", URI: "ukma.code.change_classify.v1", MCP: "ukma_code_change_classify_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
+	{ID: "code.mining_history", URI: "ukma.code.mining_history.v1", MCP: "ukma_code_mining_history_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
+	{ID: "code.mining_history_file", URI: "ukma.code.mining_history_file.v1", MCP: "ukma_code_mining_history_file_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
+	{ID: "code.search_git_history", URI: "ukma.code.search_git_history.v1", MCP: "ukma_code_search_git_history_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
+	{ID: "code.branch_rescan", URI: "ukma.code.branch_rescan.v1", MCP: "ukma_code_branch_rescan_v1", Scopes: []string{"code:index"}, Idempotency: "required"},,
 	{ID: "code.get_edit_context", URI: "ukma.code.get_edit_context.v1", MCP: "ukma_code_get_edit_context_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
 	{ID: "code.compare_revisions", URI: "ukma.code.compare_revisions.v1", MCP: "ukma_code_compare_revisions_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
 	{ID: "code.invalidate_revision", URI: "ukma.code.invalidate_revision.v1", MCP: "ukma_code_invalidate_revision_v1", Scopes: []string{"code:index_admin"}, Idempotency: "required"},,
+	{ID: "compile.compile", URI: "ukma.compile.compile.v1", MCP: "ukma_compile_compile_v1", Scopes: []string{"compile:write"}, Idempotency: "required"},,
+	{ID: "compile.memory_consolidate", URI: "ukma.compile.memory_consolidate.v1", MCP: "ukma_compile_memory_consolidate_v1", Scopes: []string{"compile:write"}, Idempotency: "required"},,
 	{ID: "document.ingest", URI: "ukma.document.ingest.v1", MCP: "ukma_document_ingest_v1", Scopes: []string{"document:index"}, Idempotency: "required"},,
 	{ID: "document.reindex", URI: "ukma.document.reindex.v1", MCP: "ukma_document_reindex_v1", Scopes: []string{"document:index"}, Idempotency: "required"},,
 	{ID: "document.set_tags", URI: "ukma.document.set_tags.v1", MCP: "ukma_document_set_tags_v1", Scopes: []string{"document:index"}, Idempotency: "required"},,
@@ -66,6 +78,13 @@ var OPERATIONS = []OperationSpec{
 	{ID: "memory.retrieve", URI: "ukma.memory.retrieve.v1", MCP: "ukma_memory_retrieve_v1", Scopes: []string{"memory:read"}, Idempotency: "not_required"},,
 	{ID: "memory.update_revision", URI: "ukma.memory.update_revision.v1", MCP: "ukma_memory_update_revision_v1", Scopes: []string{"memory:write"}, Idempotency: "required"},,
 	{ID: "memory.propose_fact", URI: "ukma.memory.propose_fact.v1", MCP: "ukma_memory_propose_fact_v1", Scopes: []string{"memory:write"}, Idempotency: "required"},,
+	{ID: "memory.code_link", URI: "ukma.memory.code_link.v1", MCP: "ukma_memory_code_link_v1", Scopes: []string{"memory:write"}, Idempotency: "required"},,
+	{ID: "memory.code_unlink", URI: "ukma.memory.code_unlink.v1", MCP: "ukma_memory_code_unlink_v1", Scopes: []string{"memory:forget"}, Idempotency: "required"},,
+	{ID: "memory.validity_set", URI: "ukma.memory.validity_set.v1", MCP: "ukma_memory_validity_set_v1", Scopes: []string{"memory:review"}, Idempotency: "required"},,
+	{ID: "memory.recall_policy_set", URI: "ukma.memory.recall_policy_set.v1", MCP: "ukma_memory_recall_policy_set_v1", Scopes: []string{"memory:manage"}, Idempotency: "required"},,
+	{ID: "memory.merge_gate", URI: "ukma.memory.merge_gate.v1", MCP: "ukma_memory_merge_gate_v1", Scopes: []string{"memory:consolidate"}, Idempotency: "not_required"},,
+	{ID: "memory.remember", URI: "ukma.memory.remember.v1", MCP: "ukma_memory_remember_v1", Scopes: []string{"memory:write"}, Idempotency: "required"},,
+	{ID: "memory.session_auto_commit_policy_set", URI: "ukma.memory.session_auto_commit_policy_set.v1", MCP: "ukma_memory_session_auto_commit_policy_set_v1", Scopes: []string{"memory:session_manage"}, Idempotency: "required"},,
 	{ID: "memory.verify_fact", URI: "ukma.memory.verify_fact.v1", MCP: "ukma_memory_verify_fact_v1", Scopes: []string{"memory:review"}, Idempotency: "required"},,
 	{ID: "memory.find_conflicts", URI: "ukma.memory.find_conflicts.v1", MCP: "ukma_memory_find_conflicts_v1", Scopes: []string{"memory:read"}, Idempotency: "not_required"},,
 	{ID: "memory.fold", URI: "ukma.memory.fold.v1", MCP: "ukma_memory_fold_v1", Scopes: []string{"memory:fold"}, Idempotency: "required"},,
@@ -95,6 +114,10 @@ var OPERATIONS = []OperationSpec{
 	{ID: "traceability.explain_with_evidence", URI: "ukma.traceability.explain_with_evidence.v1", MCP: "ukma_traceability_explain_with_evidence_v1", Scopes: []string{"trace:read"}, Idempotency: "not_required"},,
 	{ID: "traceability.revalidate_stale", URI: "ukma.traceability.revalidate_stale.v1", MCP: "ukma_traceability_revalidate_stale_v1", Scopes: []string{"trace:verify"}, Idempotency: "required"},,
 	{ID: "traceability.get_revalidation_job", URI: "ukma.traceability.get_revalidation_job.v1", MCP: "ukma_traceability_get_revalidation_job_v1", Scopes: []string{"trace:read"}, Idempotency: "not_required"},,
+	{ID: "traceability.revalidation_policy_set", URI: "ukma.traceability.revalidation_policy_set.v1", MCP: "ukma_traceability_revalidation_policy_set_v1", Scopes: []string{"trace:approve"}, Idempotency: "required"},,
+	{ID: "traceability.derivation_record", URI: "ukma.traceability.derivation_record.v1", MCP: "ukma_traceability_derivation_record_v1", Scopes: []string{"trace:approve"}, Idempotency: "required"},,
+	{ID: "traceability.derivation_get", URI: "ukma.traceability.derivation_get.v1", MCP: "ukma_traceability_derivation_get_v1", Scopes: []string{"trace:read"}, Idempotency: "not_required"},,
+	{ID: "traceability.design_verify", URI: "ukma.traceability.design_verify.v1", MCP: "ukma_traceability_design_verify_v1", Scopes: []string{"trace:read"}, Idempotency: "not_required"},,
 	{ID: "system.capabilities", URI: "ukma.system.capabilities.v1", MCP: "ukma_system_capabilities_v1", Scopes: []string{"system:read"}, Idempotency: "not_required"},,
 	{ID: "system.get_operation", URI: "ukma.system.get_operation.v1", MCP: "ukma_system_get_operation_v1", Scopes: []string{"system:read"}, Idempotency: "not_required"},,
 	{ID: "system.get_job", URI: "ukma.system.get_job.v1", MCP: "ukma_system_get_job_v1", Scopes: []string{"system:read"}, Idempotency: "not_required"},,
@@ -117,6 +140,8 @@ var OPERATIONS = []OperationSpec{
 	{ID: "code.pr_context", URI: "ukma.code.pr_context.v1", MCP: "ukma_code_pr_context_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
 	{ID: "document.list_doc_sources", URI: "ukma.document.list_doc_sources.v1", MCP: "ukma_document_list_doc_sources_v1", Scopes: []string{"document:read"}, Idempotency: "not_required"},,
 	{ID: "document.generate_architecture_doc", URI: "ukma.document.generate_architecture_doc.v1", MCP: "ukma_document_generate_architecture_doc_v1", Scopes: []string{"document:analyze"}, Idempotency: "not_required"},,
+	{ID: "document.design_gaps", URI: "ukma.document.design_gaps.v1", MCP: "ukma_document_design_gaps_v1", Scopes: []string{"document:analyze"}, Idempotency: "not_required"},,
+	{ID: "document.verify_design", URI: "ukma.document.verify_design.v1", MCP: "ukma_document_verify_design_v1", Scopes: []string{"document:analyze"}, Idempotency: "not_required"},,
 	{ID: "pro.analyze_coupling", URI: "ukma.pro.analyze_coupling.v1", MCP: "ukma_pro_analyze_coupling_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
 	{ID: "pro.find_unused_code", URI: "ukma.pro.find_unused_code.v1", MCP: "ukma_pro_find_unused_code_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
 	{ID: "pro.find_duplicates", URI: "ukma.pro.find_duplicates.v1", MCP: "ukma_pro_find_duplicates_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
@@ -168,6 +193,7 @@ var OPERATIONS = []OperationSpec{
 	{ID: "memory.diff", URI: "ukma.memory.diff.v1", MCP: "ukma_memory_diff_v1", Scopes: []string{"memory:read"}, Idempotency: "not_required"},,
 	{ID: "system.list_jobs", URI: "ukma.system.list_jobs.v1", MCP: "ukma_system_list_jobs_v1", Scopes: []string{"system:read"}, Idempotency: "not_required"},,
 	{ID: "system.run_job", URI: "ukma.system.run_job.v1", MCP: "ukma_system_run_job_v1", Scopes: []string{"system:manage"}, Idempotency: "required"},,
+	{ID: "system.run_tool", URI: "ukma.system.run_tool.v1", MCP: "ukma_system_run_tool_v1", Scopes: []string{"system:manage"}, Idempotency: "not_required"},,
 	{ID: "memory.refresh_summary", URI: "ukma.memory.refresh_summary.v1", MCP: "ukma_memory_refresh_summary_v1", Scopes: []string{"memory:write"}, Idempotency: "required"},,
 	{ID: "memory.privacy_upsert", URI: "ukma.memory.privacy_upsert.v1", MCP: "ukma_memory_privacy_upsert_v1", Scopes: []string{"memory:write"}, Idempotency: "required"},,
 	{ID: "memory.privacy_get", URI: "ukma.memory.privacy_get.v1", MCP: "ukma_memory_privacy_get_v1", Scopes: []string{"memory:read"}, Idempotency: "not_required"},,
@@ -222,6 +248,13 @@ var OPERATIONS = []OperationSpec{
 	{ID: "memory.import_history", URI: "ukma.memory.import_history.v1", MCP: "ukma_memory_import_history_v1", Scopes: []string{"memory:write"}, Idempotency: "required"},,
 	{ID: "memory.layers", URI: "ukma.memory.layers.v1", MCP: "ukma_memory_layers_v1", Scopes: []string{"memory:read"}, Idempotency: "not_required"},,
 	{ID: "namespace.write", URI: "ukma.namespace.write.v1", MCP: "ukma_namespace_write_v1", Scopes: []string{"namespace:write"}, Idempotency: "required"},,
+	{ID: "namespace.acl_get", URI: "ukma.namespace.acl_get.v1", MCP: "ukma_namespace_acl_get_v1", Scopes: []string{"namespace:read"}, Idempotency: "not_required"},,
+	{ID: "namespace.acl_set", URI: "ukma.namespace.acl_set.v1", MCP: "ukma_namespace_acl_set_v1", Scopes: []string{"namespace:write"}, Idempotency: "required"},,
+	{ID: "namespace.render_path_vars", URI: "ukma.namespace.render_path_vars.v1", MCP: "ukma_namespace_render_path_vars_v1", Scopes: []string{"namespace:read"}, Idempotency: "not_required"},,
+	{ID: "namespace.glob", URI: "ukma.namespace.glob.v1", MCP: "ukma_namespace_glob_v1", Scopes: []string{"namespace:read"}, Idempotency: "not_required"},,
+	{ID: "namespace.abstract_generate", URI: "ukma.namespace.abstract_generate.v1", MCP: "ukma_namespace_abstract_generate_v1", Scopes: []string{"namespace:write"}, Idempotency: "required"},,
+	{ID: "namespace.abstract_status", URI: "ukma.namespace.abstract_status.v1", MCP: "ukma_namespace_abstract_status_v1", Scopes: []string{"namespace:read"}, Idempotency: "not_required"},,
+	{ID: "namespace.bootstrap_inject", URI: "ukma.namespace.bootstrap_inject.v1", MCP: "ukma_namespace_bootstrap_inject_v1", Scopes: []string{"namespace:write"}, Idempotency: "required"},,
 	{ID: "namespace.move", URI: "ukma.namespace.move.v1", MCP: "ukma_namespace_move_v1", Scopes: []string{"namespace:write"}, Idempotency: "required"},,
 	{ID: "namespace.remove", URI: "ukma.namespace.remove.v1", MCP: "ukma_namespace_remove_v1", Scopes: []string{"namespace:write"}, Idempotency: "required"},,
 	{ID: "namespace.copy", URI: "ukma.namespace.copy.v1", MCP: "ukma_namespace_copy_v1", Scopes: []string{"namespace:write"}, Idempotency: "required"},,
@@ -267,7 +300,21 @@ var OPERATIONS = []OperationSpec{
 	{ID: "oauth.client_list", URI: "ukma.oauth.client_list.v1", MCP: "ukma_oauth_client_list_v1", Scopes: []string{"system:read"}, Idempotency: "not_required"},,
 	{ID: "oauth.authorize", URI: "ukma.oauth.authorize.v1", MCP: "ukma_oauth_authorize_v1", Scopes: []string{"memory:read"}, Idempotency: "required"},,
 	{ID: "oauth.token", URI: "ukma.oauth.token.v1", MCP: "ukma_oauth_token_v1", Scopes: []string{"system:read"}, Idempotency: "required"},,
-	{ID: "oauth.verify", URI: "ukma.oauth.verify.v1", MCP: "ukma_oauth_verify_v1", Scopes: []string{"gateway:read"}, Idempotency: "not_required"},
+	{ID: "oauth.verify", URI: "ukma.oauth.verify.v1", MCP: "ukma_oauth_verify_v1", Scopes: []string{"gateway:read"}, Idempotency: "not_required"},,
+	{ID: "skill.create", URI: "ukma.skill.create.v1", MCP: "ukma_skill_create_v1", Scopes: []string{"skill:write"}, Idempotency: "required"},,
+	{ID: "skill.update", URI: "ukma.skill.update.v1", MCP: "ukma_skill_update_v1", Scopes: []string{"skill:write"}, Idempotency: "required"},,
+	{ID: "skill.remove", URI: "ukma.skill.remove.v1", MCP: "ukma_skill_remove_v1", Scopes: []string{"skill:write"}, Idempotency: "required"},,
+	{ID: "skill.list", URI: "ukma.skill.list.v1", MCP: "ukma_skill_list_v1", Scopes: []string{"skill:read"}, Idempotency: "not_required"},,
+	{ID: "skill.read", URI: "ukma.skill.read.v1", MCP: "ukma_skill_read_v1", Scopes: []string{"skill:read"}, Idempotency: "not_required"},,
+	{ID: "mcp_tool.register", URI: "ukma.mcp_tool.register.v1", MCP: "ukma_mcp_tool_register_v1", Scopes: []string{"mcp_tool:write"}, Idempotency: "required"},,
+	{ID: "mcp_tool.find", URI: "ukma.mcp_tool.find.v1", MCP: "ukma_mcp_tool_find_v1", Scopes: []string{"mcp_tool:read"}, Idempotency: "not_required"},,
+	{ID: "mcp_tool.invoke", URI: "ukma.mcp_tool.invoke.v1", MCP: "ukma_mcp_tool_invoke_v1", Scopes: []string{"mcp_tool:invoke"}, Idempotency: "not_required"},,
+	{ID: "mcp_tool.unregister", URI: "ukma.mcp_tool.unregister.v1", MCP: "ukma_mcp_tool_unregister_v1", Scopes: []string{"mcp_tool:write"}, Idempotency: "required"},,
+	{ID: "gateway.recall_policy_set", URI: "ukma.gateway.recall_policy_set.v1", MCP: "ukma_gateway_recall_policy_set_v1", Scopes: []string{"gateway:write"}, Idempotency: "required"},,
+	{ID: "gateway.replay", URI: "ukma.gateway.replay.v1", MCP: "ukma_gateway_replay_v1", Scopes: []string{"gateway:read"}, Idempotency: "not_required"},,
+	{ID: "gateway.save", URI: "ukma.gateway.save.v1", MCP: "ukma_gateway_save_v1", Scopes: []string{"gateway:write"}, Idempotency: "required"},,
+	{ID: "gateway.compact", URI: "ukma.gateway.compact.v1", MCP: "ukma_gateway_compact_v1", Scopes: []string{"gateway:write"}, Idempotency: "required"},,
+	{ID: "hooks.ingest_source", URI: "ukma.hooks.ingest_source.v1", MCP: "ukma_hooks_ingest_source_v1", Scopes: []string{"hook:write"}, Idempotency: "required"},
 }
 
 // SpecFor looks up the spec of an operation id (nil when the id is not registered).
@@ -306,12 +353,36 @@ type CodeQueryDependenciesRequest struct{ Payload json.RawMessage }
 type CodeQueryDependenciesResponse struct{ Payload json.RawMessage }
 type CodeAnalyzeImpactRequest struct{ Payload json.RawMessage }
 type CodeAnalyzeImpactResponse struct{ Payload json.RawMessage }
+type CodeGetReadContextRequest struct{ Payload json.RawMessage }
+type CodeGetReadContextResponse struct{ Payload json.RawMessage }
+type CodeAffectedCrossTierRequest struct{ Payload json.RawMessage }
+type CodeAffectedCrossTierResponse struct{ Payload json.RawMessage }
+type CodeFindByImportsRequest struct{ Payload json.RawMessage }
+type CodeFindByImportsResponse struct{ Payload json.RawMessage }
+type CodeDeadCodeRequest struct{ Payload json.RawMessage }
+type CodeDeadCodeResponse struct{ Payload json.RawMessage }
+type CodeParameterFlowRequest struct{ Payload json.RawMessage }
+type CodeParameterFlowResponse struct{ Payload json.RawMessage }
+type CodeChangeClassifyRequest struct{ Payload json.RawMessage }
+type CodeChangeClassifyResponse struct{ Payload json.RawMessage }
+type CodeMiningHistoryRequest struct{ Payload json.RawMessage }
+type CodeMiningHistoryResponse struct{ Payload json.RawMessage }
+type CodeMiningHistoryFileRequest struct{ Payload json.RawMessage }
+type CodeMiningHistoryFileResponse struct{ Payload json.RawMessage }
+type CodeSearchGitHistoryRequest struct{ Payload json.RawMessage }
+type CodeSearchGitHistoryResponse struct{ Payload json.RawMessage }
+type CodeBranchRescanRequest struct{ Payload json.RawMessage }
+type CodeBranchRescanResponse struct{ Payload json.RawMessage }
 type CodeGetEditContextRequest struct{ Payload json.RawMessage }
 type CodeGetEditContextResponse struct{ Payload json.RawMessage }
 type CodeCompareRevisionsRequest struct{ Payload json.RawMessage }
 type CodeCompareRevisionsResponse struct{ Payload json.RawMessage }
 type CodeInvalidateRevisionRequest struct{ Payload json.RawMessage }
 type CodeInvalidateRevisionResponse struct{ Payload json.RawMessage }
+type CompileCompileRequest struct{ Payload json.RawMessage }
+type CompileCompileResponse struct{ Payload json.RawMessage }
+type CompileMemoryConsolidateRequest struct{ Payload json.RawMessage }
+type CompileMemoryConsolidateResponse struct{ Payload json.RawMessage }
 type DocumentIngestRequest struct{ Payload json.RawMessage }
 type DocumentIngestResponse struct{ Payload json.RawMessage }
 type DocumentReindexRequest struct{ Payload json.RawMessage }
@@ -370,6 +441,20 @@ type MemoryUpdateRevisionRequest struct{ Payload json.RawMessage }
 type MemoryUpdateRevisionResponse struct{ Payload json.RawMessage }
 type MemoryProposeFactRequest struct{ Payload json.RawMessage }
 type MemoryProposeFactResponse struct{ Payload json.RawMessage }
+type MemoryCodeLinkRequest struct{ Payload json.RawMessage }
+type MemoryCodeLinkResponse struct{ Payload json.RawMessage }
+type MemoryCodeUnlinkRequest struct{ Payload json.RawMessage }
+type MemoryCodeUnlinkResponse struct{ Payload json.RawMessage }
+type MemoryValiditySetRequest struct{ Payload json.RawMessage }
+type MemoryValiditySetResponse struct{ Payload json.RawMessage }
+type MemoryRecallPolicySetRequest struct{ Payload json.RawMessage }
+type MemoryRecallPolicySetResponse struct{ Payload json.RawMessage }
+type MemoryMergeGateRequest struct{ Payload json.RawMessage }
+type MemoryMergeGateResponse struct{ Payload json.RawMessage }
+type MemoryRememberRequest struct{ Payload json.RawMessage }
+type MemoryRememberResponse struct{ Payload json.RawMessage }
+type MemorySessionAutoCommitPolicySetRequest struct{ Payload json.RawMessage }
+type MemorySessionAutoCommitPolicySetResponse struct{ Payload json.RawMessage }
 type MemoryVerifyFactRequest struct{ Payload json.RawMessage }
 type MemoryVerifyFactResponse struct{ Payload json.RawMessage }
 type MemoryFindConflictsRequest struct{ Payload json.RawMessage }
@@ -428,6 +513,14 @@ type TraceabilityRevalidateStaleRequest struct{ Payload json.RawMessage }
 type TraceabilityRevalidateStaleResponse struct{ Payload json.RawMessage }
 type TraceabilityGetRevalidationJobRequest struct{ Payload json.RawMessage }
 type TraceabilityGetRevalidationJobResponse struct{ Payload json.RawMessage }
+type TraceabilityRevalidationPolicySetRequest struct{ Payload json.RawMessage }
+type TraceabilityRevalidationPolicySetResponse struct{ Payload json.RawMessage }
+type TraceabilityDerivationRecordRequest struct{ Payload json.RawMessage }
+type TraceabilityDerivationRecordResponse struct{ Payload json.RawMessage }
+type TraceabilityDerivationGetRequest struct{ Payload json.RawMessage }
+type TraceabilityDerivationGetResponse struct{ Payload json.RawMessage }
+type TraceabilityDesignVerifyRequest struct{ Payload json.RawMessage }
+type TraceabilityDesignVerifyResponse struct{ Payload json.RawMessage }
 type SystemCapabilitiesRequest struct{ Payload json.RawMessage }
 type SystemCapabilitiesResponse struct{ Payload json.RawMessage }
 type SystemGetOperationRequest struct{ Payload json.RawMessage }
@@ -472,6 +565,10 @@ type DocumentListDocSourcesRequest struct{ Payload json.RawMessage }
 type DocumentListDocSourcesResponse struct{ Payload json.RawMessage }
 type DocumentGenerateArchitectureDocRequest struct{ Payload json.RawMessage }
 type DocumentGenerateArchitectureDocResponse struct{ Payload json.RawMessage }
+type DocumentDesignGapsRequest struct{ Payload json.RawMessage }
+type DocumentDesignGapsResponse struct{ Payload json.RawMessage }
+type DocumentVerifyDesignRequest struct{ Payload json.RawMessage }
+type DocumentVerifyDesignResponse struct{ Payload json.RawMessage }
 type ProAnalyzeCouplingRequest struct{ Payload json.RawMessage }
 type ProAnalyzeCouplingResponse struct{ Payload json.RawMessage }
 type ProFindUnusedCodeRequest struct{ Payload json.RawMessage }
@@ -574,6 +671,8 @@ type SystemListJobsRequest struct{ Payload json.RawMessage }
 type SystemListJobsResponse struct{ Payload json.RawMessage }
 type SystemRunJobRequest struct{ Payload json.RawMessage }
 type SystemRunJobResponse struct{ Payload json.RawMessage }
+type SystemRunToolRequest struct{ Payload json.RawMessage }
+type SystemRunToolResponse struct{ Payload json.RawMessage }
 type MemoryRefreshSummaryRequest struct{ Payload json.RawMessage }
 type MemoryRefreshSummaryResponse struct{ Payload json.RawMessage }
 type MemoryPrivacyUpsertRequest struct{ Payload json.RawMessage }
@@ -682,6 +781,20 @@ type MemoryLayersRequest struct{ Payload json.RawMessage }
 type MemoryLayersResponse struct{ Payload json.RawMessage }
 type NamespaceWriteRequest struct{ Payload json.RawMessage }
 type NamespaceWriteResponse struct{ Payload json.RawMessage }
+type NamespaceAclGetRequest struct{ Payload json.RawMessage }
+type NamespaceAclGetResponse struct{ Payload json.RawMessage }
+type NamespaceAclSetRequest struct{ Payload json.RawMessage }
+type NamespaceAclSetResponse struct{ Payload json.RawMessage }
+type NamespaceRenderPathVarsRequest struct{ Payload json.RawMessage }
+type NamespaceRenderPathVarsResponse struct{ Payload json.RawMessage }
+type NamespaceGlobRequest struct{ Payload json.RawMessage }
+type NamespaceGlobResponse struct{ Payload json.RawMessage }
+type NamespaceAbstractGenerateRequest struct{ Payload json.RawMessage }
+type NamespaceAbstractGenerateResponse struct{ Payload json.RawMessage }
+type NamespaceAbstractStatusRequest struct{ Payload json.RawMessage }
+type NamespaceAbstractStatusResponse struct{ Payload json.RawMessage }
+type NamespaceBootstrapInjectRequest struct{ Payload json.RawMessage }
+type NamespaceBootstrapInjectResponse struct{ Payload json.RawMessage }
 type NamespaceMoveRequest struct{ Payload json.RawMessage }
 type NamespaceMoveResponse struct{ Payload json.RawMessage }
 type NamespaceRemoveRequest struct{ Payload json.RawMessage }
@@ -774,3 +887,31 @@ type OauthTokenRequest struct{ Payload json.RawMessage }
 type OauthTokenResponse struct{ Payload json.RawMessage }
 type OauthVerifyRequest struct{ Payload json.RawMessage }
 type OauthVerifyResponse struct{ Payload json.RawMessage }
+type SkillCreateRequest struct{ Payload json.RawMessage }
+type SkillCreateResponse struct{ Payload json.RawMessage }
+type SkillUpdateRequest struct{ Payload json.RawMessage }
+type SkillUpdateResponse struct{ Payload json.RawMessage }
+type SkillRemoveRequest struct{ Payload json.RawMessage }
+type SkillRemoveResponse struct{ Payload json.RawMessage }
+type SkillListRequest struct{ Payload json.RawMessage }
+type SkillListResponse struct{ Payload json.RawMessage }
+type SkillReadRequest struct{ Payload json.RawMessage }
+type SkillReadResponse struct{ Payload json.RawMessage }
+type McpToolRegisterRequest struct{ Payload json.RawMessage }
+type McpToolRegisterResponse struct{ Payload json.RawMessage }
+type McpToolFindRequest struct{ Payload json.RawMessage }
+type McpToolFindResponse struct{ Payload json.RawMessage }
+type McpToolInvokeRequest struct{ Payload json.RawMessage }
+type McpToolInvokeResponse struct{ Payload json.RawMessage }
+type McpToolUnregisterRequest struct{ Payload json.RawMessage }
+type McpToolUnregisterResponse struct{ Payload json.RawMessage }
+type GatewayRecallPolicySetRequest struct{ Payload json.RawMessage }
+type GatewayRecallPolicySetResponse struct{ Payload json.RawMessage }
+type GatewayReplayRequest struct{ Payload json.RawMessage }
+type GatewayReplayResponse struct{ Payload json.RawMessage }
+type GatewaySaveRequest struct{ Payload json.RawMessage }
+type GatewaySaveResponse struct{ Payload json.RawMessage }
+type GatewayCompactRequest struct{ Payload json.RawMessage }
+type GatewayCompactResponse struct{ Payload json.RawMessage }
+type HooksIngestSourceRequest struct{ Payload json.RawMessage }
+type HooksIngestSourceResponse struct{ Payload json.RawMessage }

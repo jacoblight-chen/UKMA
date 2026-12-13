@@ -540,6 +540,21 @@ events:
   produced_by:
   - traceability.revoke_link
   family: trace.link.*
+- event_type: trace.link.stale
+  event_version: '1'
+  aggregate_kind: trace_link
+  payload_schema_id: https://schemas.ukma.dev/v1/events/trace.link.stale.payload.schema.json
+  payload_schema_path: contracts/events/trace.link.stale/trace.link.stale.payload.schema.json
+  required_scopes:
+  - trace:admin
+  producer: TraceService
+  consumers: *id005
+  ordering_key: link_id
+  dedup_key: aggregate_revision
+  privacy_class: internal
+  retention_policy: P5Y
+  produced_by: []
+  family: trace.link.*
 - event_type: trace.link.validated
   event_version: '1'
   aggregate_kind: trace_link
@@ -572,6 +587,22 @@ events:
   produced_by:
   - traceability.revalidate_stale
   family: trace.revalidation.*
+- event_type: memory.derivation.recorded
+  event_version: '1'
+  aggregate_kind: derivation
+  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.derivation.recorded.payload.schema.json
+  payload_schema_path: contracts/events/memory.derivation.recorded/memory.derivation.recorded.payload.schema.json
+  required_scopes:
+  - trace:approve
+  producer: TraceService
+  consumers: *id005
+  ordering_key: derivation_id
+  dedup_key: derivation_id
+  privacy_class: internal
+  retention_policy: P5Y
+  produced_by:
+  - traceability.derivation_record
+  family: memory.derivation.*
 - event_type: code.index.partial_committed
   event_version: '1'
   aggregate_kind: source_revision

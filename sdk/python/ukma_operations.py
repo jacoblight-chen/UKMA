@@ -17,9 +17,21 @@ OPERATIONS: List[Dict[str, Any]] = [
     {"id": "code.query_callees", "uri": "ukma.code.query_callees.v1", "mcp": "ukma_code_query_callees_v1", "scopes": ["code:read"], "idempotency": "not_required"},
     {"id": "code.query_dependencies", "uri": "ukma.code.query_dependencies.v1", "mcp": "ukma_code_query_dependencies_v1", "scopes": ["code:read"], "idempotency": "not_required"},
     {"id": "code.analyze_impact", "uri": "ukma.code.analyze_impact.v1", "mcp": "ukma_code_analyze_impact_v1", "scopes": ["code:read"], "idempotency": "not_required"},
+    {"id": "code.get_read_context", "uri": "ukma.code.get_read_context.v1", "mcp": "ukma_code_get_read_context_v1", "scopes": ["code:read"], "idempotency": "not_required"},
+    {"id": "code.affected_cross_tier", "uri": "ukma.code.affected_cross_tier.v1", "mcp": "ukma_code_affected_cross_tier_v1", "scopes": ["code:read"], "idempotency": "not_required"},
+    {"id": "code.find_by_imports", "uri": "ukma.code.find_by_imports.v1", "mcp": "ukma_code_find_by_imports_v1", "scopes": ["code:read"], "idempotency": "not_required"},
+    {"id": "code.dead_code", "uri": "ukma.code.dead_code.v1", "mcp": "ukma_code_dead_code_v1", "scopes": ["code:read"], "idempotency": "not_required"},
+    {"id": "code.parameter_flow", "uri": "ukma.code.parameter_flow.v1", "mcp": "ukma_code_parameter_flow_v1", "scopes": ["code:read"], "idempotency": "not_required"},
+    {"id": "code.change_classify", "uri": "ukma.code.change_classify.v1", "mcp": "ukma_code_change_classify_v1", "scopes": ["code:read"], "idempotency": "not_required"},
+    {"id": "code.mining_history", "uri": "ukma.code.mining_history.v1", "mcp": "ukma_code_mining_history_v1", "scopes": ["code:read"], "idempotency": "not_required"},
+    {"id": "code.mining_history_file", "uri": "ukma.code.mining_history_file.v1", "mcp": "ukma_code_mining_history_file_v1", "scopes": ["code:read"], "idempotency": "not_required"},
+    {"id": "code.search_git_history", "uri": "ukma.code.search_git_history.v1", "mcp": "ukma_code_search_git_history_v1", "scopes": ["code:read"], "idempotency": "not_required"},
+    {"id": "code.branch_rescan", "uri": "ukma.code.branch_rescan.v1", "mcp": "ukma_code_branch_rescan_v1", "scopes": ["code:index"], "idempotency": "required"},
     {"id": "code.get_edit_context", "uri": "ukma.code.get_edit_context.v1", "mcp": "ukma_code_get_edit_context_v1", "scopes": ["code:read"], "idempotency": "not_required"},
     {"id": "code.compare_revisions", "uri": "ukma.code.compare_revisions.v1", "mcp": "ukma_code_compare_revisions_v1", "scopes": ["code:read"], "idempotency": "not_required"},
     {"id": "code.invalidate_revision", "uri": "ukma.code.invalidate_revision.v1", "mcp": "ukma_code_invalidate_revision_v1", "scopes": ["code:index_admin"], "idempotency": "required"},
+    {"id": "compile.compile", "uri": "ukma.compile.compile.v1", "mcp": "ukma_compile_compile_v1", "scopes": ["compile:write"], "idempotency": "required"},
+    {"id": "compile.memory_consolidate", "uri": "ukma.compile.memory_consolidate.v1", "mcp": "ukma_compile_memory_consolidate_v1", "scopes": ["compile:write"], "idempotency": "required"},
     {"id": "document.ingest", "uri": "ukma.document.ingest.v1", "mcp": "ukma_document_ingest_v1", "scopes": ["document:index"], "idempotency": "required"},
     {"id": "document.reindex", "uri": "ukma.document.reindex.v1", "mcp": "ukma_document_reindex_v1", "scopes": ["document:index"], "idempotency": "required"},
     {"id": "document.set_tags", "uri": "ukma.document.set_tags.v1", "mcp": "ukma_document_set_tags_v1", "scopes": ["document:index"], "idempotency": "required"},
@@ -49,6 +61,13 @@ OPERATIONS: List[Dict[str, Any]] = [
     {"id": "memory.retrieve", "uri": "ukma.memory.retrieve.v1", "mcp": "ukma_memory_retrieve_v1", "scopes": ["memory:read"], "idempotency": "not_required"},
     {"id": "memory.update_revision", "uri": "ukma.memory.update_revision.v1", "mcp": "ukma_memory_update_revision_v1", "scopes": ["memory:write"], "idempotency": "required"},
     {"id": "memory.propose_fact", "uri": "ukma.memory.propose_fact.v1", "mcp": "ukma_memory_propose_fact_v1", "scopes": ["memory:write"], "idempotency": "required"},
+    {"id": "memory.code_link", "uri": "ukma.memory.code_link.v1", "mcp": "ukma_memory_code_link_v1", "scopes": ["memory:write"], "idempotency": "required"},
+    {"id": "memory.code_unlink", "uri": "ukma.memory.code_unlink.v1", "mcp": "ukma_memory_code_unlink_v1", "scopes": ["memory:forget"], "idempotency": "required"},
+    {"id": "memory.validity_set", "uri": "ukma.memory.validity_set.v1", "mcp": "ukma_memory_validity_set_v1", "scopes": ["memory:review"], "idempotency": "required"},
+    {"id": "memory.recall_policy_set", "uri": "ukma.memory.recall_policy_set.v1", "mcp": "ukma_memory_recall_policy_set_v1", "scopes": ["memory:manage"], "idempotency": "required"},
+    {"id": "memory.merge_gate", "uri": "ukma.memory.merge_gate.v1", "mcp": "ukma_memory_merge_gate_v1", "scopes": ["memory:consolidate"], "idempotency": "not_required"},
+    {"id": "memory.remember", "uri": "ukma.memory.remember.v1", "mcp": "ukma_memory_remember_v1", "scopes": ["memory:write"], "idempotency": "required"},
+    {"id": "memory.session_auto_commit_policy_set", "uri": "ukma.memory.session_auto_commit_policy_set.v1", "mcp": "ukma_memory_session_auto_commit_policy_set_v1", "scopes": ["memory:session_manage"], "idempotency": "required"},
     {"id": "memory.verify_fact", "uri": "ukma.memory.verify_fact.v1", "mcp": "ukma_memory_verify_fact_v1", "scopes": ["memory:review"], "idempotency": "required"},
     {"id": "memory.find_conflicts", "uri": "ukma.memory.find_conflicts.v1", "mcp": "ukma_memory_find_conflicts_v1", "scopes": ["memory:read"], "idempotency": "not_required"},
     {"id": "memory.fold", "uri": "ukma.memory.fold.v1", "mcp": "ukma_memory_fold_v1", "scopes": ["memory:fold"], "idempotency": "required"},
@@ -78,6 +97,10 @@ OPERATIONS: List[Dict[str, Any]] = [
     {"id": "traceability.explain_with_evidence", "uri": "ukma.traceability.explain_with_evidence.v1", "mcp": "ukma_traceability_explain_with_evidence_v1", "scopes": ["trace:read"], "idempotency": "not_required"},
     {"id": "traceability.revalidate_stale", "uri": "ukma.traceability.revalidate_stale.v1", "mcp": "ukma_traceability_revalidate_stale_v1", "scopes": ["trace:verify"], "idempotency": "required"},
     {"id": "traceability.get_revalidation_job", "uri": "ukma.traceability.get_revalidation_job.v1", "mcp": "ukma_traceability_get_revalidation_job_v1", "scopes": ["trace:read"], "idempotency": "not_required"},
+    {"id": "traceability.revalidation_policy_set", "uri": "ukma.traceability.revalidation_policy_set.v1", "mcp": "ukma_traceability_revalidation_policy_set_v1", "scopes": ["trace:approve"], "idempotency": "required"},
+    {"id": "traceability.derivation_record", "uri": "ukma.traceability.derivation_record.v1", "mcp": "ukma_traceability_derivation_record_v1", "scopes": ["trace:approve"], "idempotency": "required"},
+    {"id": "traceability.derivation_get", "uri": "ukma.traceability.derivation_get.v1", "mcp": "ukma_traceability_derivation_get_v1", "scopes": ["trace:read"], "idempotency": "not_required"},
+    {"id": "traceability.design_verify", "uri": "ukma.traceability.design_verify.v1", "mcp": "ukma_traceability_design_verify_v1", "scopes": ["trace:read"], "idempotency": "not_required"},
     {"id": "system.capabilities", "uri": "ukma.system.capabilities.v1", "mcp": "ukma_system_capabilities_v1", "scopes": ["system:read"], "idempotency": "not_required"},
     {"id": "system.get_operation", "uri": "ukma.system.get_operation.v1", "mcp": "ukma_system_get_operation_v1", "scopes": ["system:read"], "idempotency": "not_required"},
     {"id": "system.get_job", "uri": "ukma.system.get_job.v1", "mcp": "ukma_system_get_job_v1", "scopes": ["system:read"], "idempotency": "not_required"},
@@ -100,6 +123,8 @@ OPERATIONS: List[Dict[str, Any]] = [
     {"id": "code.pr_context", "uri": "ukma.code.pr_context.v1", "mcp": "ukma_code_pr_context_v1", "scopes": ["code:read"], "idempotency": "not_required"},
     {"id": "document.list_doc_sources", "uri": "ukma.document.list_doc_sources.v1", "mcp": "ukma_document_list_doc_sources_v1", "scopes": ["document:read"], "idempotency": "not_required"},
     {"id": "document.generate_architecture_doc", "uri": "ukma.document.generate_architecture_doc.v1", "mcp": "ukma_document_generate_architecture_doc_v1", "scopes": ["document:analyze"], "idempotency": "not_required"},
+    {"id": "document.design_gaps", "uri": "ukma.document.design_gaps.v1", "mcp": "ukma_document_design_gaps_v1", "scopes": ["document:analyze"], "idempotency": "not_required"},
+    {"id": "document.verify_design", "uri": "ukma.document.verify_design.v1", "mcp": "ukma_document_verify_design_v1", "scopes": ["document:analyze"], "idempotency": "not_required"},
     {"id": "pro.analyze_coupling", "uri": "ukma.pro.analyze_coupling.v1", "mcp": "ukma_pro_analyze_coupling_v1", "scopes": ["code:read"], "idempotency": "not_required"},
     {"id": "pro.find_unused_code", "uri": "ukma.pro.find_unused_code.v1", "mcp": "ukma_pro_find_unused_code_v1", "scopes": ["code:read"], "idempotency": "not_required"},
     {"id": "pro.find_duplicates", "uri": "ukma.pro.find_duplicates.v1", "mcp": "ukma_pro_find_duplicates_v1", "scopes": ["code:read"], "idempotency": "not_required"},
@@ -151,6 +176,7 @@ OPERATIONS: List[Dict[str, Any]] = [
     {"id": "memory.diff", "uri": "ukma.memory.diff.v1", "mcp": "ukma_memory_diff_v1", "scopes": ["memory:read"], "idempotency": "not_required"},
     {"id": "system.list_jobs", "uri": "ukma.system.list_jobs.v1", "mcp": "ukma_system_list_jobs_v1", "scopes": ["system:read"], "idempotency": "not_required"},
     {"id": "system.run_job", "uri": "ukma.system.run_job.v1", "mcp": "ukma_system_run_job_v1", "scopes": ["system:manage"], "idempotency": "required"},
+    {"id": "system.run_tool", "uri": "ukma.system.run_tool.v1", "mcp": "ukma_system_run_tool_v1", "scopes": ["system:manage"], "idempotency": "not_required"},
     {"id": "memory.refresh_summary", "uri": "ukma.memory.refresh_summary.v1", "mcp": "ukma_memory_refresh_summary_v1", "scopes": ["memory:write"], "idempotency": "required"},
     {"id": "memory.privacy_upsert", "uri": "ukma.memory.privacy_upsert.v1", "mcp": "ukma_memory_privacy_upsert_v1", "scopes": ["memory:write"], "idempotency": "required"},
     {"id": "memory.privacy_get", "uri": "ukma.memory.privacy_get.v1", "mcp": "ukma_memory_privacy_get_v1", "scopes": ["memory:read"], "idempotency": "not_required"},
@@ -205,6 +231,13 @@ OPERATIONS: List[Dict[str, Any]] = [
     {"id": "memory.import_history", "uri": "ukma.memory.import_history.v1", "mcp": "ukma_memory_import_history_v1", "scopes": ["memory:write"], "idempotency": "required"},
     {"id": "memory.layers", "uri": "ukma.memory.layers.v1", "mcp": "ukma_memory_layers_v1", "scopes": ["memory:read"], "idempotency": "not_required"},
     {"id": "namespace.write", "uri": "ukma.namespace.write.v1", "mcp": "ukma_namespace_write_v1", "scopes": ["namespace:write"], "idempotency": "required"},
+    {"id": "namespace.acl_get", "uri": "ukma.namespace.acl_get.v1", "mcp": "ukma_namespace_acl_get_v1", "scopes": ["namespace:read"], "idempotency": "not_required"},
+    {"id": "namespace.acl_set", "uri": "ukma.namespace.acl_set.v1", "mcp": "ukma_namespace_acl_set_v1", "scopes": ["namespace:write"], "idempotency": "required"},
+    {"id": "namespace.render_path_vars", "uri": "ukma.namespace.render_path_vars.v1", "mcp": "ukma_namespace_render_path_vars_v1", "scopes": ["namespace:read"], "idempotency": "not_required"},
+    {"id": "namespace.glob", "uri": "ukma.namespace.glob.v1", "mcp": "ukma_namespace_glob_v1", "scopes": ["namespace:read"], "idempotency": "not_required"},
+    {"id": "namespace.abstract_generate", "uri": "ukma.namespace.abstract_generate.v1", "mcp": "ukma_namespace_abstract_generate_v1", "scopes": ["namespace:write"], "idempotency": "required"},
+    {"id": "namespace.abstract_status", "uri": "ukma.namespace.abstract_status.v1", "mcp": "ukma_namespace_abstract_status_v1", "scopes": ["namespace:read"], "idempotency": "not_required"},
+    {"id": "namespace.bootstrap_inject", "uri": "ukma.namespace.bootstrap_inject.v1", "mcp": "ukma_namespace_bootstrap_inject_v1", "scopes": ["namespace:write"], "idempotency": "required"},
     {"id": "namespace.move", "uri": "ukma.namespace.move.v1", "mcp": "ukma_namespace_move_v1", "scopes": ["namespace:write"], "idempotency": "required"},
     {"id": "namespace.remove", "uri": "ukma.namespace.remove.v1", "mcp": "ukma_namespace_remove_v1", "scopes": ["namespace:write"], "idempotency": "required"},
     {"id": "namespace.copy", "uri": "ukma.namespace.copy.v1", "mcp": "ukma_namespace_copy_v1", "scopes": ["namespace:write"], "idempotency": "required"},
@@ -251,6 +284,20 @@ OPERATIONS: List[Dict[str, Any]] = [
     {"id": "oauth.authorize", "uri": "ukma.oauth.authorize.v1", "mcp": "ukma_oauth_authorize_v1", "scopes": ["memory:read"], "idempotency": "required"},
     {"id": "oauth.token", "uri": "ukma.oauth.token.v1", "mcp": "ukma_oauth_token_v1", "scopes": ["system:read"], "idempotency": "required"},
     {"id": "oauth.verify", "uri": "ukma.oauth.verify.v1", "mcp": "ukma_oauth_verify_v1", "scopes": ["gateway:read"], "idempotency": "not_required"},
+    {"id": "skill.create", "uri": "ukma.skill.create.v1", "mcp": "ukma_skill_create_v1", "scopes": ["skill:write"], "idempotency": "required"},
+    {"id": "skill.update", "uri": "ukma.skill.update.v1", "mcp": "ukma_skill_update_v1", "scopes": ["skill:write"], "idempotency": "required"},
+    {"id": "skill.remove", "uri": "ukma.skill.remove.v1", "mcp": "ukma_skill_remove_v1", "scopes": ["skill:write"], "idempotency": "required"},
+    {"id": "skill.list", "uri": "ukma.skill.list.v1", "mcp": "ukma_skill_list_v1", "scopes": ["skill:read"], "idempotency": "not_required"},
+    {"id": "skill.read", "uri": "ukma.skill.read.v1", "mcp": "ukma_skill_read_v1", "scopes": ["skill:read"], "idempotency": "not_required"},
+    {"id": "mcp_tool.register", "uri": "ukma.mcp_tool.register.v1", "mcp": "ukma_mcp_tool_register_v1", "scopes": ["mcp_tool:write"], "idempotency": "required"},
+    {"id": "mcp_tool.find", "uri": "ukma.mcp_tool.find.v1", "mcp": "ukma_mcp_tool_find_v1", "scopes": ["mcp_tool:read"], "idempotency": "not_required"},
+    {"id": "mcp_tool.invoke", "uri": "ukma.mcp_tool.invoke.v1", "mcp": "ukma_mcp_tool_invoke_v1", "scopes": ["mcp_tool:invoke"], "idempotency": "not_required"},
+    {"id": "mcp_tool.unregister", "uri": "ukma.mcp_tool.unregister.v1", "mcp": "ukma_mcp_tool_unregister_v1", "scopes": ["mcp_tool:write"], "idempotency": "required"},
+    {"id": "gateway.recall_policy_set", "uri": "ukma.gateway.recall_policy_set.v1", "mcp": "ukma_gateway_recall_policy_set_v1", "scopes": ["gateway:write"], "idempotency": "required"},
+    {"id": "gateway.replay", "uri": "ukma.gateway.replay.v1", "mcp": "ukma_gateway_replay_v1", "scopes": ["gateway:read"], "idempotency": "not_required"},
+    {"id": "gateway.save", "uri": "ukma.gateway.save.v1", "mcp": "ukma_gateway_save_v1", "scopes": ["gateway:write"], "idempotency": "required"},
+    {"id": "gateway.compact", "uri": "ukma.gateway.compact.v1", "mcp": "ukma_gateway_compact_v1", "scopes": ["gateway:write"], "idempotency": "required"},
+    {"id": "hooks.ingest_source", "uri": "ukma.hooks.ingest_source.v1", "mcp": "ukma_hooks_ingest_source_v1", "scopes": ["hook:write"], "idempotency": "required"},
 ]
 
 
@@ -416,6 +463,156 @@ class CodeAnalyzeImpactResponse:
 
 
 @dataclass
+class CodeGetReadContextRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class CodeGetReadContextResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "CodeGetReadContextResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class CodeAffectedCrossTierRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class CodeAffectedCrossTierResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "CodeAffectedCrossTierResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class CodeFindByImportsRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class CodeFindByImportsResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "CodeFindByImportsResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class CodeDeadCodeRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class CodeDeadCodeResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "CodeDeadCodeResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class CodeParameterFlowRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class CodeParameterFlowResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "CodeParameterFlowResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class CodeChangeClassifyRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class CodeChangeClassifyResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "CodeChangeClassifyResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class CodeMiningHistoryRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class CodeMiningHistoryResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "CodeMiningHistoryResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class CodeMiningHistoryFileRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class CodeMiningHistoryFileResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "CodeMiningHistoryFileResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class CodeSearchGitHistoryRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class CodeSearchGitHistoryResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "CodeSearchGitHistoryResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class CodeBranchRescanRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class CodeBranchRescanResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "CodeBranchRescanResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
 class CodeGetEditContextRequest:
     payload: Dict[str, Any] = field(default_factory=dict)
     def to_input(self) -> Dict[str, Any]:
@@ -457,6 +654,36 @@ class CodeInvalidateRevisionResponse:
     payload: Dict[str, Any] = field(default_factory=dict)
     @classmethod
     def from_data(cls, data: Dict[str, Any]) -> "CodeInvalidateRevisionResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class CompileCompileRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class CompileCompileResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "CompileCompileResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class CompileMemoryConsolidateRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class CompileMemoryConsolidateResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "CompileMemoryConsolidateResponse":
         return cls(payload=dict(data))
 
 
@@ -904,6 +1131,111 @@ class MemoryProposeFactResponse:
 
 
 @dataclass
+class MemoryCodeLinkRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class MemoryCodeLinkResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "MemoryCodeLinkResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class MemoryCodeUnlinkRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class MemoryCodeUnlinkResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "MemoryCodeUnlinkResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class MemoryValiditySetRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class MemoryValiditySetResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "MemoryValiditySetResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class MemoryRecallPolicySetRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class MemoryRecallPolicySetResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "MemoryRecallPolicySetResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class MemoryMergeGateRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class MemoryMergeGateResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "MemoryMergeGateResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class MemoryRememberRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class MemoryRememberResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "MemoryRememberResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class MemorySessionAutoCommitPolicySetRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class MemorySessionAutoCommitPolicySetResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "MemorySessionAutoCommitPolicySetResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
 class MemoryVerifyFactRequest:
     payload: Dict[str, Any] = field(default_factory=dict)
     def to_input(self) -> Dict[str, Any]:
@@ -1339,6 +1671,66 @@ class TraceabilityGetRevalidationJobResponse:
 
 
 @dataclass
+class TraceabilityRevalidationPolicySetRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class TraceabilityRevalidationPolicySetResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "TraceabilityRevalidationPolicySetResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class TraceabilityDerivationRecordRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class TraceabilityDerivationRecordResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "TraceabilityDerivationRecordResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class TraceabilityDerivationGetRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class TraceabilityDerivationGetResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "TraceabilityDerivationGetResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class TraceabilityDesignVerifyRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class TraceabilityDesignVerifyResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "TraceabilityDesignVerifyResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
 class SystemCapabilitiesRequest:
     scope: Optional[Any] = None
     def to_input(self) -> Dict[str, Any]:
@@ -1707,6 +2099,36 @@ class DocumentGenerateArchitectureDocResponse:
     payload: Dict[str, Any] = field(default_factory=dict)
     @classmethod
     def from_data(cls, data: Dict[str, Any]) -> "DocumentGenerateArchitectureDocResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class DocumentDesignGapsRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class DocumentDesignGapsResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "DocumentDesignGapsResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class DocumentVerifyDesignRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class DocumentVerifyDesignResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "DocumentVerifyDesignResponse":
         return cls(payload=dict(data))
 
 
@@ -2523,6 +2945,21 @@ class SystemRunJobResponse:
             touched=data.get("touched"),
             checkpoint=data.get("checkpoint"),
         )
+
+
+@dataclass
+class SystemRunToolRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class SystemRunToolResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "SystemRunToolResponse":
+        return cls(payload=dict(data))
 
 
 @dataclass
@@ -3682,6 +4119,111 @@ class NamespaceWriteResponse:
 
 
 @dataclass
+class NamespaceAclGetRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class NamespaceAclGetResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "NamespaceAclGetResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class NamespaceAclSetRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class NamespaceAclSetResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "NamespaceAclSetResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class NamespaceRenderPathVarsRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class NamespaceRenderPathVarsResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "NamespaceRenderPathVarsResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class NamespaceGlobRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class NamespaceGlobResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "NamespaceGlobResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class NamespaceAbstractGenerateRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class NamespaceAbstractGenerateResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "NamespaceAbstractGenerateResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class NamespaceAbstractStatusRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class NamespaceAbstractStatusResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "NamespaceAbstractStatusResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class NamespaceBootstrapInjectRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class NamespaceBootstrapInjectResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "NamespaceBootstrapInjectResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
 class NamespaceMoveRequest:
     payload: Dict[str, Any] = field(default_factory=dict)
     def to_input(self) -> Dict[str, Any]:
@@ -4371,6 +4913,216 @@ class OauthVerifyResponse:
         return cls(payload=dict(data))
 
 
+@dataclass
+class SkillCreateRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class SkillCreateResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "SkillCreateResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class SkillUpdateRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class SkillUpdateResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "SkillUpdateResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class SkillRemoveRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class SkillRemoveResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "SkillRemoveResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class SkillListRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class SkillListResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "SkillListResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class SkillReadRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class SkillReadResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "SkillReadResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class McpToolRegisterRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class McpToolRegisterResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "McpToolRegisterResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class McpToolFindRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class McpToolFindResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "McpToolFindResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class McpToolInvokeRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class McpToolInvokeResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "McpToolInvokeResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class McpToolUnregisterRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class McpToolUnregisterResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "McpToolUnregisterResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class GatewayRecallPolicySetRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class GatewayRecallPolicySetResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "GatewayRecallPolicySetResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class GatewayReplayRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class GatewayReplayResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "GatewayReplayResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class GatewaySaveRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class GatewaySaveResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "GatewaySaveResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class GatewayCompactRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class GatewayCompactResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "GatewayCompactResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class HooksIngestSourceRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class HooksIngestSourceResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "HooksIngestSourceResponse":
+        return cls(payload=dict(data))
+
+
 # One client method per operation (delegates to the client's generic
 # `call`; the typed dataclasses are registry-derived carriers).
 class UkmaOperations:
@@ -4424,6 +5176,56 @@ class UkmaOperations:
         return CodeAnalyzeImpactResponse.from_data(data)
 
 
+    def code_get_read_context(self, request: CodeGetReadContextRequest) -> CodeGetReadContextResponse:
+        data = self._call("code.get_read_context", request.to_input())
+        return CodeGetReadContextResponse.from_data(data)
+
+
+    def code_affected_cross_tier(self, request: CodeAffectedCrossTierRequest) -> CodeAffectedCrossTierResponse:
+        data = self._call("code.affected_cross_tier", request.to_input())
+        return CodeAffectedCrossTierResponse.from_data(data)
+
+
+    def code_find_by_imports(self, request: CodeFindByImportsRequest) -> CodeFindByImportsResponse:
+        data = self._call("code.find_by_imports", request.to_input())
+        return CodeFindByImportsResponse.from_data(data)
+
+
+    def code_dead_code(self, request: CodeDeadCodeRequest) -> CodeDeadCodeResponse:
+        data = self._call("code.dead_code", request.to_input())
+        return CodeDeadCodeResponse.from_data(data)
+
+
+    def code_parameter_flow(self, request: CodeParameterFlowRequest) -> CodeParameterFlowResponse:
+        data = self._call("code.parameter_flow", request.to_input())
+        return CodeParameterFlowResponse.from_data(data)
+
+
+    def code_change_classify(self, request: CodeChangeClassifyRequest) -> CodeChangeClassifyResponse:
+        data = self._call("code.change_classify", request.to_input())
+        return CodeChangeClassifyResponse.from_data(data)
+
+
+    def code_mining_history(self, request: CodeMiningHistoryRequest) -> CodeMiningHistoryResponse:
+        data = self._call("code.mining_history", request.to_input())
+        return CodeMiningHistoryResponse.from_data(data)
+
+
+    def code_mining_history_file(self, request: CodeMiningHistoryFileRequest) -> CodeMiningHistoryFileResponse:
+        data = self._call("code.mining_history_file", request.to_input())
+        return CodeMiningHistoryFileResponse.from_data(data)
+
+
+    def code_search_git_history(self, request: CodeSearchGitHistoryRequest) -> CodeSearchGitHistoryResponse:
+        data = self._call("code.search_git_history", request.to_input())
+        return CodeSearchGitHistoryResponse.from_data(data)
+
+
+    def code_branch_rescan(self, request: CodeBranchRescanRequest) -> CodeBranchRescanResponse:
+        data = self._call("code.branch_rescan", request.to_input())
+        return CodeBranchRescanResponse.from_data(data)
+
+
     def code_get_edit_context(self, request: CodeGetEditContextRequest) -> CodeGetEditContextResponse:
         data = self._call("code.get_edit_context", request.to_input())
         return CodeGetEditContextResponse.from_data(data)
@@ -4437,6 +5239,16 @@ class UkmaOperations:
     def code_invalidate_revision(self, request: CodeInvalidateRevisionRequest) -> CodeInvalidateRevisionResponse:
         data = self._call("code.invalidate_revision", request.to_input())
         return CodeInvalidateRevisionResponse.from_data(data)
+
+
+    def compile_compile(self, request: CompileCompileRequest) -> CompileCompileResponse:
+        data = self._call("compile.compile", request.to_input())
+        return CompileCompileResponse.from_data(data)
+
+
+    def compile_memory_consolidate(self, request: CompileMemoryConsolidateRequest) -> CompileMemoryConsolidateResponse:
+        data = self._call("compile.memory_consolidate", request.to_input())
+        return CompileMemoryConsolidateResponse.from_data(data)
 
 
     def document_ingest(self, request: DocumentIngestRequest) -> DocumentIngestResponse:
@@ -4584,6 +5396,41 @@ class UkmaOperations:
         return MemoryProposeFactResponse.from_data(data)
 
 
+    def memory_code_link(self, request: MemoryCodeLinkRequest) -> MemoryCodeLinkResponse:
+        data = self._call("memory.code_link", request.to_input())
+        return MemoryCodeLinkResponse.from_data(data)
+
+
+    def memory_code_unlink(self, request: MemoryCodeUnlinkRequest) -> MemoryCodeUnlinkResponse:
+        data = self._call("memory.code_unlink", request.to_input())
+        return MemoryCodeUnlinkResponse.from_data(data)
+
+
+    def memory_validity_set(self, request: MemoryValiditySetRequest) -> MemoryValiditySetResponse:
+        data = self._call("memory.validity_set", request.to_input())
+        return MemoryValiditySetResponse.from_data(data)
+
+
+    def memory_recall_policy_set(self, request: MemoryRecallPolicySetRequest) -> MemoryRecallPolicySetResponse:
+        data = self._call("memory.recall_policy_set", request.to_input())
+        return MemoryRecallPolicySetResponse.from_data(data)
+
+
+    def memory_merge_gate(self, request: MemoryMergeGateRequest) -> MemoryMergeGateResponse:
+        data = self._call("memory.merge_gate", request.to_input())
+        return MemoryMergeGateResponse.from_data(data)
+
+
+    def memory_remember(self, request: MemoryRememberRequest) -> MemoryRememberResponse:
+        data = self._call("memory.remember", request.to_input())
+        return MemoryRememberResponse.from_data(data)
+
+
+    def memory_session_auto_commit_policy_set(self, request: MemorySessionAutoCommitPolicySetRequest) -> MemorySessionAutoCommitPolicySetResponse:
+        data = self._call("memory.session_auto_commit_policy_set", request.to_input())
+        return MemorySessionAutoCommitPolicySetResponse.from_data(data)
+
+
     def memory_verify_fact(self, request: MemoryVerifyFactRequest) -> MemoryVerifyFactResponse:
         data = self._call("memory.verify_fact", request.to_input())
         return MemoryVerifyFactResponse.from_data(data)
@@ -4729,6 +5576,26 @@ class UkmaOperations:
         return TraceabilityGetRevalidationJobResponse.from_data(data)
 
 
+    def traceability_revalidation_policy_set(self, request: TraceabilityRevalidationPolicySetRequest) -> TraceabilityRevalidationPolicySetResponse:
+        data = self._call("traceability.revalidation_policy_set", request.to_input())
+        return TraceabilityRevalidationPolicySetResponse.from_data(data)
+
+
+    def traceability_derivation_record(self, request: TraceabilityDerivationRecordRequest) -> TraceabilityDerivationRecordResponse:
+        data = self._call("traceability.derivation_record", request.to_input())
+        return TraceabilityDerivationRecordResponse.from_data(data)
+
+
+    def traceability_derivation_get(self, request: TraceabilityDerivationGetRequest) -> TraceabilityDerivationGetResponse:
+        data = self._call("traceability.derivation_get", request.to_input())
+        return TraceabilityDerivationGetResponse.from_data(data)
+
+
+    def traceability_design_verify(self, request: TraceabilityDesignVerifyRequest) -> TraceabilityDesignVerifyResponse:
+        data = self._call("traceability.design_verify", request.to_input())
+        return TraceabilityDesignVerifyResponse.from_data(data)
+
+
     def system_capabilities(self, request: SystemCapabilitiesRequest) -> SystemCapabilitiesResponse:
         data = self._call("system.capabilities", request.to_input())
         return SystemCapabilitiesResponse.from_data(data)
@@ -4837,6 +5704,16 @@ class UkmaOperations:
     def document_generate_architecture_doc(self, request: DocumentGenerateArchitectureDocRequest) -> DocumentGenerateArchitectureDocResponse:
         data = self._call("document.generate_architecture_doc", request.to_input())
         return DocumentGenerateArchitectureDocResponse.from_data(data)
+
+
+    def document_design_gaps(self, request: DocumentDesignGapsRequest) -> DocumentDesignGapsResponse:
+        data = self._call("document.design_gaps", request.to_input())
+        return DocumentDesignGapsResponse.from_data(data)
+
+
+    def document_verify_design(self, request: DocumentVerifyDesignRequest) -> DocumentVerifyDesignResponse:
+        data = self._call("document.verify_design", request.to_input())
+        return DocumentVerifyDesignResponse.from_data(data)
 
 
     def pro_analyze_coupling(self, request: ProAnalyzeCouplingRequest) -> ProAnalyzeCouplingResponse:
@@ -5092,6 +5969,11 @@ class UkmaOperations:
     def system_run_job(self, request: SystemRunJobRequest) -> SystemRunJobResponse:
         data = self._call("system.run_job", request.to_input())
         return SystemRunJobResponse.from_data(data)
+
+
+    def system_run_tool(self, request: SystemRunToolRequest) -> SystemRunToolResponse:
+        data = self._call("system.run_tool", request.to_input())
+        return SystemRunToolResponse.from_data(data)
 
 
     def memory_refresh_summary(self, request: MemoryRefreshSummaryRequest) -> MemoryRefreshSummaryResponse:
@@ -5364,6 +6246,41 @@ class UkmaOperations:
         return NamespaceWriteResponse.from_data(data)
 
 
+    def namespace_acl_get(self, request: NamespaceAclGetRequest) -> NamespaceAclGetResponse:
+        data = self._call("namespace.acl_get", request.to_input())
+        return NamespaceAclGetResponse.from_data(data)
+
+
+    def namespace_acl_set(self, request: NamespaceAclSetRequest) -> NamespaceAclSetResponse:
+        data = self._call("namespace.acl_set", request.to_input())
+        return NamespaceAclSetResponse.from_data(data)
+
+
+    def namespace_render_path_vars(self, request: NamespaceRenderPathVarsRequest) -> NamespaceRenderPathVarsResponse:
+        data = self._call("namespace.render_path_vars", request.to_input())
+        return NamespaceRenderPathVarsResponse.from_data(data)
+
+
+    def namespace_glob(self, request: NamespaceGlobRequest) -> NamespaceGlobResponse:
+        data = self._call("namespace.glob", request.to_input())
+        return NamespaceGlobResponse.from_data(data)
+
+
+    def namespace_abstract_generate(self, request: NamespaceAbstractGenerateRequest) -> NamespaceAbstractGenerateResponse:
+        data = self._call("namespace.abstract_generate", request.to_input())
+        return NamespaceAbstractGenerateResponse.from_data(data)
+
+
+    def namespace_abstract_status(self, request: NamespaceAbstractStatusRequest) -> NamespaceAbstractStatusResponse:
+        data = self._call("namespace.abstract_status", request.to_input())
+        return NamespaceAbstractStatusResponse.from_data(data)
+
+
+    def namespace_bootstrap_inject(self, request: NamespaceBootstrapInjectRequest) -> NamespaceBootstrapInjectResponse:
+        data = self._call("namespace.bootstrap_inject", request.to_input())
+        return NamespaceBootstrapInjectResponse.from_data(data)
+
+
     def namespace_move(self, request: NamespaceMoveRequest) -> NamespaceMoveResponse:
         data = self._call("namespace.move", request.to_input())
         return NamespaceMoveResponse.from_data(data)
@@ -5592,4 +6509,74 @@ class UkmaOperations:
     def oauth_verify(self, request: OauthVerifyRequest) -> OauthVerifyResponse:
         data = self._call("oauth.verify", request.to_input())
         return OauthVerifyResponse.from_data(data)
+
+
+    def skill_create(self, request: SkillCreateRequest) -> SkillCreateResponse:
+        data = self._call("skill.create", request.to_input())
+        return SkillCreateResponse.from_data(data)
+
+
+    def skill_update(self, request: SkillUpdateRequest) -> SkillUpdateResponse:
+        data = self._call("skill.update", request.to_input())
+        return SkillUpdateResponse.from_data(data)
+
+
+    def skill_remove(self, request: SkillRemoveRequest) -> SkillRemoveResponse:
+        data = self._call("skill.remove", request.to_input())
+        return SkillRemoveResponse.from_data(data)
+
+
+    def skill_list(self, request: SkillListRequest) -> SkillListResponse:
+        data = self._call("skill.list", request.to_input())
+        return SkillListResponse.from_data(data)
+
+
+    def skill_read(self, request: SkillReadRequest) -> SkillReadResponse:
+        data = self._call("skill.read", request.to_input())
+        return SkillReadResponse.from_data(data)
+
+
+    def mcp_tool_register(self, request: McpToolRegisterRequest) -> McpToolRegisterResponse:
+        data = self._call("mcp_tool.register", request.to_input())
+        return McpToolRegisterResponse.from_data(data)
+
+
+    def mcp_tool_find(self, request: McpToolFindRequest) -> McpToolFindResponse:
+        data = self._call("mcp_tool.find", request.to_input())
+        return McpToolFindResponse.from_data(data)
+
+
+    def mcp_tool_invoke(self, request: McpToolInvokeRequest) -> McpToolInvokeResponse:
+        data = self._call("mcp_tool.invoke", request.to_input())
+        return McpToolInvokeResponse.from_data(data)
+
+
+    def mcp_tool_unregister(self, request: McpToolUnregisterRequest) -> McpToolUnregisterResponse:
+        data = self._call("mcp_tool.unregister", request.to_input())
+        return McpToolUnregisterResponse.from_data(data)
+
+
+    def gateway_recall_policy_set(self, request: GatewayRecallPolicySetRequest) -> GatewayRecallPolicySetResponse:
+        data = self._call("gateway.recall_policy_set", request.to_input())
+        return GatewayRecallPolicySetResponse.from_data(data)
+
+
+    def gateway_replay(self, request: GatewayReplayRequest) -> GatewayReplayResponse:
+        data = self._call("gateway.replay", request.to_input())
+        return GatewayReplayResponse.from_data(data)
+
+
+    def gateway_save(self, request: GatewaySaveRequest) -> GatewaySaveResponse:
+        data = self._call("gateway.save", request.to_input())
+        return GatewaySaveResponse.from_data(data)
+
+
+    def gateway_compact(self, request: GatewayCompactRequest) -> GatewayCompactResponse:
+        data = self._call("gateway.compact", request.to_input())
+        return GatewayCompactResponse.from_data(data)
+
+
+    def hooks_ingest_source(self, request: HooksIngestSourceRequest) -> HooksIngestSourceResponse:
+        data = self._call("hooks.ingest_source", request.to_input())
+        return HooksIngestSourceResponse.from_data(data)
 

@@ -1,0 +1,20 @@
+{
+  "api_version": "1",
+  "operation": "ukma.compile.memory_consolidate.v1",
+  "context": {
+    "request_id": "x",
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "scope": "x",
+    "strategy": "merge_duplicates",
+    "in_place": true
+  }
+}

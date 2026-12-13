@@ -13,9 +13,21 @@ export type OperationId =
   | 'code.query_callees' |
   | 'code.query_dependencies' |
   | 'code.analyze_impact' |
+  | 'code.get_read_context' |
+  | 'code.affected_cross_tier' |
+  | 'code.find_by_imports' |
+  | 'code.dead_code' |
+  | 'code.parameter_flow' |
+  | 'code.change_classify' |
+  | 'code.mining_history' |
+  | 'code.mining_history_file' |
+  | 'code.search_git_history' |
+  | 'code.branch_rescan' |
   | 'code.get_edit_context' |
   | 'code.compare_revisions' |
   | 'code.invalidate_revision' |
+  | 'compile.compile' |
+  | 'compile.memory_consolidate' |
   | 'document.ingest' |
   | 'document.reindex' |
   | 'document.set_tags' |
@@ -45,6 +57,13 @@ export type OperationId =
   | 'memory.retrieve' |
   | 'memory.update_revision' |
   | 'memory.propose_fact' |
+  | 'memory.code_link' |
+  | 'memory.code_unlink' |
+  | 'memory.validity_set' |
+  | 'memory.recall_policy_set' |
+  | 'memory.merge_gate' |
+  | 'memory.remember' |
+  | 'memory.session_auto_commit_policy_set' |
   | 'memory.verify_fact' |
   | 'memory.find_conflicts' |
   | 'memory.fold' |
@@ -74,6 +93,10 @@ export type OperationId =
   | 'traceability.explain_with_evidence' |
   | 'traceability.revalidate_stale' |
   | 'traceability.get_revalidation_job' |
+  | 'traceability.revalidation_policy_set' |
+  | 'traceability.derivation_record' |
+  | 'traceability.derivation_get' |
+  | 'traceability.design_verify' |
   | 'system.capabilities' |
   | 'system.get_operation' |
   | 'system.get_job' |
@@ -96,6 +119,8 @@ export type OperationId =
   | 'code.pr_context' |
   | 'document.list_doc_sources' |
   | 'document.generate_architecture_doc' |
+  | 'document.design_gaps' |
+  | 'document.verify_design' |
   | 'pro.analyze_coupling' |
   | 'pro.find_unused_code' |
   | 'pro.find_duplicates' |
@@ -147,6 +172,7 @@ export type OperationId =
   | 'memory.diff' |
   | 'system.list_jobs' |
   | 'system.run_job' |
+  | 'system.run_tool' |
   | 'memory.refresh_summary' |
   | 'memory.privacy_upsert' |
   | 'memory.privacy_get' |
@@ -201,6 +227,13 @@ export type OperationId =
   | 'memory.import_history' |
   | 'memory.layers' |
   | 'namespace.write' |
+  | 'namespace.acl_get' |
+  | 'namespace.acl_set' |
+  | 'namespace.render_path_vars' |
+  | 'namespace.glob' |
+  | 'namespace.abstract_generate' |
+  | 'namespace.abstract_status' |
+  | 'namespace.bootstrap_inject' |
   | 'namespace.move' |
   | 'namespace.remove' |
   | 'namespace.copy' |
@@ -246,7 +279,21 @@ export type OperationId =
   | 'oauth.client_list' |
   | 'oauth.authorize' |
   | 'oauth.token' |
-  | 'oauth.verify';
+  | 'oauth.verify' |
+  | 'skill.create' |
+  | 'skill.update' |
+  | 'skill.remove' |
+  | 'skill.list' |
+  | 'skill.read' |
+  | 'mcp_tool.register' |
+  | 'mcp_tool.find' |
+  | 'mcp_tool.invoke' |
+  | 'mcp_tool.unregister' |
+  | 'gateway.recall_policy_set' |
+  | 'gateway.replay' |
+  | 'gateway.save' |
+  | 'gateway.compact' |
+  | 'hooks.ingest_source';
 
 export interface OperationSpec {
   readonly id: OperationId;
@@ -267,9 +314,21 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'code.query_callees', uri: 'ukma.code.query_callees.v1', mcp: 'ukma_code_query_callees_v1', scopes: ['code:read'], idempotency: 'not_required' },
   { id: 'code.query_dependencies', uri: 'ukma.code.query_dependencies.v1', mcp: 'ukma_code_query_dependencies_v1', scopes: ['code:read'], idempotency: 'not_required' },
   { id: 'code.analyze_impact', uri: 'ukma.code.analyze_impact.v1', mcp: 'ukma_code_analyze_impact_v1', scopes: ['code:read'], idempotency: 'not_required' },
+  { id: 'code.get_read_context', uri: 'ukma.code.get_read_context.v1', mcp: 'ukma_code_get_read_context_v1', scopes: ['code:read'], idempotency: 'not_required' },
+  { id: 'code.affected_cross_tier', uri: 'ukma.code.affected_cross_tier.v1', mcp: 'ukma_code_affected_cross_tier_v1', scopes: ['code:read'], idempotency: 'not_required' },
+  { id: 'code.find_by_imports', uri: 'ukma.code.find_by_imports.v1', mcp: 'ukma_code_find_by_imports_v1', scopes: ['code:read'], idempotency: 'not_required' },
+  { id: 'code.dead_code', uri: 'ukma.code.dead_code.v1', mcp: 'ukma_code_dead_code_v1', scopes: ['code:read'], idempotency: 'not_required' },
+  { id: 'code.parameter_flow', uri: 'ukma.code.parameter_flow.v1', mcp: 'ukma_code_parameter_flow_v1', scopes: ['code:read'], idempotency: 'not_required' },
+  { id: 'code.change_classify', uri: 'ukma.code.change_classify.v1', mcp: 'ukma_code_change_classify_v1', scopes: ['code:read'], idempotency: 'not_required' },
+  { id: 'code.mining_history', uri: 'ukma.code.mining_history.v1', mcp: 'ukma_code_mining_history_v1', scopes: ['code:read'], idempotency: 'not_required' },
+  { id: 'code.mining_history_file', uri: 'ukma.code.mining_history_file.v1', mcp: 'ukma_code_mining_history_file_v1', scopes: ['code:read'], idempotency: 'not_required' },
+  { id: 'code.search_git_history', uri: 'ukma.code.search_git_history.v1', mcp: 'ukma_code_search_git_history_v1', scopes: ['code:read'], idempotency: 'not_required' },
+  { id: 'code.branch_rescan', uri: 'ukma.code.branch_rescan.v1', mcp: 'ukma_code_branch_rescan_v1', scopes: ['code:index'], idempotency: 'required' },
   { id: 'code.get_edit_context', uri: 'ukma.code.get_edit_context.v1', mcp: 'ukma_code_get_edit_context_v1', scopes: ['code:read'], idempotency: 'not_required' },
   { id: 'code.compare_revisions', uri: 'ukma.code.compare_revisions.v1', mcp: 'ukma_code_compare_revisions_v1', scopes: ['code:read'], idempotency: 'not_required' },
   { id: 'code.invalidate_revision', uri: 'ukma.code.invalidate_revision.v1', mcp: 'ukma_code_invalidate_revision_v1', scopes: ['code:index_admin'], idempotency: 'required' },
+  { id: 'compile.compile', uri: 'ukma.compile.compile.v1', mcp: 'ukma_compile_compile_v1', scopes: ['compile:write'], idempotency: 'required' },
+  { id: 'compile.memory_consolidate', uri: 'ukma.compile.memory_consolidate.v1', mcp: 'ukma_compile_memory_consolidate_v1', scopes: ['compile:write'], idempotency: 'required' },
   { id: 'document.ingest', uri: 'ukma.document.ingest.v1', mcp: 'ukma_document_ingest_v1', scopes: ['document:index'], idempotency: 'required' },
   { id: 'document.reindex', uri: 'ukma.document.reindex.v1', mcp: 'ukma_document_reindex_v1', scopes: ['document:index'], idempotency: 'required' },
   { id: 'document.set_tags', uri: 'ukma.document.set_tags.v1', mcp: 'ukma_document_set_tags_v1', scopes: ['document:index'], idempotency: 'required' },
@@ -299,6 +358,13 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'memory.retrieve', uri: 'ukma.memory.retrieve.v1', mcp: 'ukma_memory_retrieve_v1', scopes: ['memory:read'], idempotency: 'not_required' },
   { id: 'memory.update_revision', uri: 'ukma.memory.update_revision.v1', mcp: 'ukma_memory_update_revision_v1', scopes: ['memory:write'], idempotency: 'required' },
   { id: 'memory.propose_fact', uri: 'ukma.memory.propose_fact.v1', mcp: 'ukma_memory_propose_fact_v1', scopes: ['memory:write'], idempotency: 'required' },
+  { id: 'memory.code_link', uri: 'ukma.memory.code_link.v1', mcp: 'ukma_memory_code_link_v1', scopes: ['memory:write'], idempotency: 'required' },
+  { id: 'memory.code_unlink', uri: 'ukma.memory.code_unlink.v1', mcp: 'ukma_memory_code_unlink_v1', scopes: ['memory:forget'], idempotency: 'required' },
+  { id: 'memory.validity_set', uri: 'ukma.memory.validity_set.v1', mcp: 'ukma_memory_validity_set_v1', scopes: ['memory:review'], idempotency: 'required' },
+  { id: 'memory.recall_policy_set', uri: 'ukma.memory.recall_policy_set.v1', mcp: 'ukma_memory_recall_policy_set_v1', scopes: ['memory:manage'], idempotency: 'required' },
+  { id: 'memory.merge_gate', uri: 'ukma.memory.merge_gate.v1', mcp: 'ukma_memory_merge_gate_v1', scopes: ['memory:consolidate'], idempotency: 'not_required' },
+  { id: 'memory.remember', uri: 'ukma.memory.remember.v1', mcp: 'ukma_memory_remember_v1', scopes: ['memory:write'], idempotency: 'required' },
+  { id: 'memory.session_auto_commit_policy_set', uri: 'ukma.memory.session_auto_commit_policy_set.v1', mcp: 'ukma_memory_session_auto_commit_policy_set_v1', scopes: ['memory:session_manage'], idempotency: 'required' },
   { id: 'memory.verify_fact', uri: 'ukma.memory.verify_fact.v1', mcp: 'ukma_memory_verify_fact_v1', scopes: ['memory:review'], idempotency: 'required' },
   { id: 'memory.find_conflicts', uri: 'ukma.memory.find_conflicts.v1', mcp: 'ukma_memory_find_conflicts_v1', scopes: ['memory:read'], idempotency: 'not_required' },
   { id: 'memory.fold', uri: 'ukma.memory.fold.v1', mcp: 'ukma_memory_fold_v1', scopes: ['memory:fold'], idempotency: 'required' },
@@ -328,6 +394,10 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'traceability.explain_with_evidence', uri: 'ukma.traceability.explain_with_evidence.v1', mcp: 'ukma_traceability_explain_with_evidence_v1', scopes: ['trace:read'], idempotency: 'not_required' },
   { id: 'traceability.revalidate_stale', uri: 'ukma.traceability.revalidate_stale.v1', mcp: 'ukma_traceability_revalidate_stale_v1', scopes: ['trace:verify'], idempotency: 'required' },
   { id: 'traceability.get_revalidation_job', uri: 'ukma.traceability.get_revalidation_job.v1', mcp: 'ukma_traceability_get_revalidation_job_v1', scopes: ['trace:read'], idempotency: 'not_required' },
+  { id: 'traceability.revalidation_policy_set', uri: 'ukma.traceability.revalidation_policy_set.v1', mcp: 'ukma_traceability_revalidation_policy_set_v1', scopes: ['trace:approve'], idempotency: 'required' },
+  { id: 'traceability.derivation_record', uri: 'ukma.traceability.derivation_record.v1', mcp: 'ukma_traceability_derivation_record_v1', scopes: ['trace:approve'], idempotency: 'required' },
+  { id: 'traceability.derivation_get', uri: 'ukma.traceability.derivation_get.v1', mcp: 'ukma_traceability_derivation_get_v1', scopes: ['trace:read'], idempotency: 'not_required' },
+  { id: 'traceability.design_verify', uri: 'ukma.traceability.design_verify.v1', mcp: 'ukma_traceability_design_verify_v1', scopes: ['trace:read'], idempotency: 'not_required' },
   { id: 'system.capabilities', uri: 'ukma.system.capabilities.v1', mcp: 'ukma_system_capabilities_v1', scopes: ['system:read'], idempotency: 'not_required' },
   { id: 'system.get_operation', uri: 'ukma.system.get_operation.v1', mcp: 'ukma_system_get_operation_v1', scopes: ['system:read'], idempotency: 'not_required' },
   { id: 'system.get_job', uri: 'ukma.system.get_job.v1', mcp: 'ukma_system_get_job_v1', scopes: ['system:read'], idempotency: 'not_required' },
@@ -350,6 +420,8 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'code.pr_context', uri: 'ukma.code.pr_context.v1', mcp: 'ukma_code_pr_context_v1', scopes: ['code:read'], idempotency: 'not_required' },
   { id: 'document.list_doc_sources', uri: 'ukma.document.list_doc_sources.v1', mcp: 'ukma_document_list_doc_sources_v1', scopes: ['document:read'], idempotency: 'not_required' },
   { id: 'document.generate_architecture_doc', uri: 'ukma.document.generate_architecture_doc.v1', mcp: 'ukma_document_generate_architecture_doc_v1', scopes: ['document:analyze'], idempotency: 'not_required' },
+  { id: 'document.design_gaps', uri: 'ukma.document.design_gaps.v1', mcp: 'ukma_document_design_gaps_v1', scopes: ['document:analyze'], idempotency: 'not_required' },
+  { id: 'document.verify_design', uri: 'ukma.document.verify_design.v1', mcp: 'ukma_document_verify_design_v1', scopes: ['document:analyze'], idempotency: 'not_required' },
   { id: 'pro.analyze_coupling', uri: 'ukma.pro.analyze_coupling.v1', mcp: 'ukma_pro_analyze_coupling_v1', scopes: ['code:read'], idempotency: 'not_required' },
   { id: 'pro.find_unused_code', uri: 'ukma.pro.find_unused_code.v1', mcp: 'ukma_pro_find_unused_code_v1', scopes: ['code:read'], idempotency: 'not_required' },
   { id: 'pro.find_duplicates', uri: 'ukma.pro.find_duplicates.v1', mcp: 'ukma_pro_find_duplicates_v1', scopes: ['code:read'], idempotency: 'not_required' },
@@ -401,6 +473,7 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'memory.diff', uri: 'ukma.memory.diff.v1', mcp: 'ukma_memory_diff_v1', scopes: ['memory:read'], idempotency: 'not_required' },
   { id: 'system.list_jobs', uri: 'ukma.system.list_jobs.v1', mcp: 'ukma_system_list_jobs_v1', scopes: ['system:read'], idempotency: 'not_required' },
   { id: 'system.run_job', uri: 'ukma.system.run_job.v1', mcp: 'ukma_system_run_job_v1', scopes: ['system:manage'], idempotency: 'required' },
+  { id: 'system.run_tool', uri: 'ukma.system.run_tool.v1', mcp: 'ukma_system_run_tool_v1', scopes: ['system:manage'], idempotency: 'not_required' },
   { id: 'memory.refresh_summary', uri: 'ukma.memory.refresh_summary.v1', mcp: 'ukma_memory_refresh_summary_v1', scopes: ['memory:write'], idempotency: 'required' },
   { id: 'memory.privacy_upsert', uri: 'ukma.memory.privacy_upsert.v1', mcp: 'ukma_memory_privacy_upsert_v1', scopes: ['memory:write'], idempotency: 'required' },
   { id: 'memory.privacy_get', uri: 'ukma.memory.privacy_get.v1', mcp: 'ukma_memory_privacy_get_v1', scopes: ['memory:read'], idempotency: 'not_required' },
@@ -455,6 +528,13 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'memory.import_history', uri: 'ukma.memory.import_history.v1', mcp: 'ukma_memory_import_history_v1', scopes: ['memory:write'], idempotency: 'required' },
   { id: 'memory.layers', uri: 'ukma.memory.layers.v1', mcp: 'ukma_memory_layers_v1', scopes: ['memory:read'], idempotency: 'not_required' },
   { id: 'namespace.write', uri: 'ukma.namespace.write.v1', mcp: 'ukma_namespace_write_v1', scopes: ['namespace:write'], idempotency: 'required' },
+  { id: 'namespace.acl_get', uri: 'ukma.namespace.acl_get.v1', mcp: 'ukma_namespace_acl_get_v1', scopes: ['namespace:read'], idempotency: 'not_required' },
+  { id: 'namespace.acl_set', uri: 'ukma.namespace.acl_set.v1', mcp: 'ukma_namespace_acl_set_v1', scopes: ['namespace:write'], idempotency: 'required' },
+  { id: 'namespace.render_path_vars', uri: 'ukma.namespace.render_path_vars.v1', mcp: 'ukma_namespace_render_path_vars_v1', scopes: ['namespace:read'], idempotency: 'not_required' },
+  { id: 'namespace.glob', uri: 'ukma.namespace.glob.v1', mcp: 'ukma_namespace_glob_v1', scopes: ['namespace:read'], idempotency: 'not_required' },
+  { id: 'namespace.abstract_generate', uri: 'ukma.namespace.abstract_generate.v1', mcp: 'ukma_namespace_abstract_generate_v1', scopes: ['namespace:write'], idempotency: 'required' },
+  { id: 'namespace.abstract_status', uri: 'ukma.namespace.abstract_status.v1', mcp: 'ukma_namespace_abstract_status_v1', scopes: ['namespace:read'], idempotency: 'not_required' },
+  { id: 'namespace.bootstrap_inject', uri: 'ukma.namespace.bootstrap_inject.v1', mcp: 'ukma_namespace_bootstrap_inject_v1', scopes: ['namespace:write'], idempotency: 'required' },
   { id: 'namespace.move', uri: 'ukma.namespace.move.v1', mcp: 'ukma_namespace_move_v1', scopes: ['namespace:write'], idempotency: 'required' },
   { id: 'namespace.remove', uri: 'ukma.namespace.remove.v1', mcp: 'ukma_namespace_remove_v1', scopes: ['namespace:write'], idempotency: 'required' },
   { id: 'namespace.copy', uri: 'ukma.namespace.copy.v1', mcp: 'ukma_namespace_copy_v1', scopes: ['namespace:write'], idempotency: 'required' },
@@ -501,4 +581,18 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'oauth.authorize', uri: 'ukma.oauth.authorize.v1', mcp: 'ukma_oauth_authorize_v1', scopes: ['memory:read'], idempotency: 'required' },
   { id: 'oauth.token', uri: 'ukma.oauth.token.v1', mcp: 'ukma_oauth_token_v1', scopes: ['system:read'], idempotency: 'required' },
   { id: 'oauth.verify', uri: 'ukma.oauth.verify.v1', mcp: 'ukma_oauth_verify_v1', scopes: ['gateway:read'], idempotency: 'not_required' },
+  { id: 'skill.create', uri: 'ukma.skill.create.v1', mcp: 'ukma_skill_create_v1', scopes: ['skill:write'], idempotency: 'required' },
+  { id: 'skill.update', uri: 'ukma.skill.update.v1', mcp: 'ukma_skill_update_v1', scopes: ['skill:write'], idempotency: 'required' },
+  { id: 'skill.remove', uri: 'ukma.skill.remove.v1', mcp: 'ukma_skill_remove_v1', scopes: ['skill:write'], idempotency: 'required' },
+  { id: 'skill.list', uri: 'ukma.skill.list.v1', mcp: 'ukma_skill_list_v1', scopes: ['skill:read'], idempotency: 'not_required' },
+  { id: 'skill.read', uri: 'ukma.skill.read.v1', mcp: 'ukma_skill_read_v1', scopes: ['skill:read'], idempotency: 'not_required' },
+  { id: 'mcp_tool.register', uri: 'ukma.mcp_tool.register.v1', mcp: 'ukma_mcp_tool_register_v1', scopes: ['mcp_tool:write'], idempotency: 'required' },
+  { id: 'mcp_tool.find', uri: 'ukma.mcp_tool.find.v1', mcp: 'ukma_mcp_tool_find_v1', scopes: ['mcp_tool:read'], idempotency: 'not_required' },
+  { id: 'mcp_tool.invoke', uri: 'ukma.mcp_tool.invoke.v1', mcp: 'ukma_mcp_tool_invoke_v1', scopes: ['mcp_tool:invoke'], idempotency: 'not_required' },
+  { id: 'mcp_tool.unregister', uri: 'ukma.mcp_tool.unregister.v1', mcp: 'ukma_mcp_tool_unregister_v1', scopes: ['mcp_tool:write'], idempotency: 'required' },
+  { id: 'gateway.recall_policy_set', uri: 'ukma.gateway.recall_policy_set.v1', mcp: 'ukma_gateway_recall_policy_set_v1', scopes: ['gateway:write'], idempotency: 'required' },
+  { id: 'gateway.replay', uri: 'ukma.gateway.replay.v1', mcp: 'ukma_gateway_replay_v1', scopes: ['gateway:read'], idempotency: 'not_required' },
+  { id: 'gateway.save', uri: 'ukma.gateway.save.v1', mcp: 'ukma_gateway_save_v1', scopes: ['gateway:write'], idempotency: 'required' },
+  { id: 'gateway.compact', uri: 'ukma.gateway.compact.v1', mcp: 'ukma_gateway_compact_v1', scopes: ['gateway:write'], idempotency: 'required' },
+  { id: 'hooks.ingest_source', uri: 'ukma.hooks.ingest_source.v1', mcp: 'ukma_hooks_ingest_source_v1', scopes: ['hook:write'], idempotency: 'required' },
 ];

@@ -1,0 +1,29 @@
+{
+  "api_version": "1",
+  "operation": "ukma.traceability.derivation_record.v1",
+  "context": {
+    "request_id": "x",
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "derivation": {
+      "derivation_id": "x",
+      "inputs": [
+        "x"
+      ],
+      "method": "x",
+      "confidence": 0.9,
+      "producer": "x",
+      "source_hash": "x",
+      "target_hash": "x",
+      "produced_at": "x"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "api_version": "1",
+  "operation": "ukma.code.affected_cross_tier.v1",
+  "context": {
+    "request_id": "x",
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "repository_id": "x",
+    "revision": "x",
+    "target": "x"
+  },
+  "unexpected_field": true
+}

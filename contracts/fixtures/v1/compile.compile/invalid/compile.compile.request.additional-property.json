@@ -1,0 +1,21 @@
+{
+  "api_version": "1",
+  "operation": "ukma.compile.compile.v1",
+  "context": {
+    "request_id": "x",
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "skill_ref": "x",
+    "output_mode": "llm_wiki",
+    "hash_conditional": true
+  },
+  "unexpected_field": true
+}

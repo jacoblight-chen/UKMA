@@ -1,0 +1,20 @@
+{
+  "api_version": "1",
+  "operation": "ukma.system.run_tool.v1",
+  "context": {
+    "request_id": "x",
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "tool_ref": "x",
+    "graph_only": false
+  },
+  "unexpected_field": true
+}
