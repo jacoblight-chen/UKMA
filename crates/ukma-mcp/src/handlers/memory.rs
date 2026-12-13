@@ -27,11 +27,11 @@ pub(crate) fn register_memory(
         PageIn, PageOut, PeerList, PeerRevoke, PeerShare, PeerStatus, PrivacyActivate, PrivacyGet,
         PrivacyScan, PrivacyUpsert, ProfileDelete, ProfileGet, ProfileList, ProfileUpsert,
         ProposeFact, PutWorkingBlock, RecallPolicySet, RecordProcedureOutcome, RefreshSummary,
-        RegisterProcedure, RegisterSkill, Remember, RemoveWorkingBlock, RetrieveMemory,
-        ReviewExtraction, ReviewProcedure, RuleSearch, SearchMemory, SessionAutoCommitPolicySet,
-        SkillAudit, SkillFind, SkillGet, SkillValidate, StoreEpisode, StoreExtraction,
-        UpdateMemory, UpstreamCreate, UpstreamDelete, UpstreamGet, UpstreamImportVlm, UpstreamList,
-        UpstreamTest, UpstreamUpdate, ValiditySet, VerifyFact,
+        RegisterProcedure, RegisterSkill, Remember, RemoveWorkingBlock, RenderPathVars,
+        RetrieveMemory, ReviewExtraction, ReviewProcedure, RuleSearch, SearchMemory,
+        SessionAutoCommitPolicySet, SkillAudit, SkillFind, SkillGet, SkillValidate, StoreEpisode,
+        StoreExtraction, UpdateMemory, UpstreamCreate, UpstreamDelete, UpstreamGet,
+        UpstreamImportVlm, UpstreamList, UpstreamTest, UpstreamUpdate, ValiditySet, VerifyFact,
     };
 
     bind!(
@@ -452,6 +452,15 @@ pub(crate) fn register_memory(
     // direct/inherited/effective; `viking://` → INVALID_ARGUMENT).
     bind!(gateway, "namespace.acl_get", service, acl_get, AclGet);
     bind!(gateway, "namespace.acl_set", service, acl_set, AclSet);
+    // W-2.12 (ADR-INT-002): render a path template with variables (pure
+    // read; `{name}` from vars, `{calendar:today}` server-side).
+    bind!(
+        gateway,
+        "namespace.render_path_vars",
+        service,
+        render_path_vars,
+        RenderPathVars
+    );
     bind!(
         gateway,
         "namespace.move",

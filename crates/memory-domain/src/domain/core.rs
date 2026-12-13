@@ -947,6 +947,30 @@ pub struct AclView {
     pub effective: Vec<String>,
 }
 
+/// `namespace.render_path_vars` (W-2.12, ADR-INT-002): render a path
+/// template with variables. A pure read (`state_machine: read_only`,
+/// scope `namespace:read`, no storage). `{name}` placeholders are
+/// substituted from `vars` (absent ⇒ left as-is); the built-in
+/// `{calendar:today}` is rendered server-side to the current date
+/// (`YYYY-MM-DD`).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenderPathVars {
+    /// The path template (`{name}` placeholders). Required.
+    pub template: String,
+    /// The named variables to substitute. Absent = empty.
+    #[serde(default)]
+    pub vars: std::collections::BTreeMap<String, String>,
+}
+
+/// `namespace.render_path_vars` response: the rendered path.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenderPathVarsResult {
+    /// The rendered path.
+    pub rendered: String,
+}
+
 /// `memory.layers` request (tripstream C1, ADR-090): the L0/L1/L2 layers of
 /// one memory record. `None` level returns all three layers.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

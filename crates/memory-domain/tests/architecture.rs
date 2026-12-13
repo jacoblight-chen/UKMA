@@ -40,10 +40,11 @@ const KNOWN_LARGE: [(&str, usize); 2] = [
     // `rebuild_rule_index` (Phase 12 S12) also remain here: resource
     // attributes, skill history and the rule search projection are core
     // state, not separate domains. The W-2.9 `remember` method
-    // (ADR-INT-014), the W-2.10 `session_auto_commit_policy_set` and the
+    // (ADR-INT-014), the W-2.10 `session_auto_commit_policy_set`, the
     // W-2.11 `acl_get` / `acl_set` (ADR-INT-002, the per-namespace ACL)
-    // also live here.
-    ("crates/memory-domain/src/service/mod.rs", 2_635),
+    // and the W-2.12 `render_path_vars` (ADR-INT-002, path template
+    // rendering with `{calendar:today}`) also live here.
+    ("crates/memory-domain/src/service/mod.rs", 2_731),
     // The gateway domain (Phase 12 S01-S04) lives in one module by design
     // (ADR-101..ADR-104): upstreams, profiles, keys, capture and the S04
     // proxy data plane share the sealed-key invariants (INV-18).

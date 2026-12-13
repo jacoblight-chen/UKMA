@@ -45,15 +45,15 @@ pub(crate) use crate::domain::{
     PrivacyActivate, PrivacyDetectionView, PrivacyEntry, PrivacyEntryView, PrivacyGet, PrivacyScan,
     PrivacyScanResult, PrivacyStateView, PrivacyUpsert, ProcedureState, PutWorkingBlock,
     RecallPolicySet, RecallPolicySetResult, Ref, RefreshSummary, RegisterSkill, Remember,
-    RememberResult, RemoveWorkingBlock, Result, RetrieveMemory, ReviewExtraction, ReviewReceipt,
-    RuleCondition, RuleSearch, RuleSearchHit, RuleSearchResult, RuleView, SearchMemory,
-    SessionAutoCommitPolicySet, SessionAutoCommitPolicySetResult, SessionCommit,
-    SessionDeletionReceipt, SessionSummary, SessionView, SkillAudit, SkillAuditEntry,
-    SkillAuditResult, SkillDetail, SkillFind, SkillFindHit, SkillFindResult, SkillGet,
-    SkillSummary, SkillValidate, SkillValidateResult, SkillView, StoreEpisode, StoreExtraction,
-    SummaryRefreshReceipt, SummaryView, Trust, TurnReceipt, TurnView, UpdateMemory, ValiditySet,
-    ValiditySetResult, VerificationState, WorkingState, RULE_SEARCH_MAX_RESULTS,
-    SKILL_FIND_MAX_RESULTS,
+    RememberResult, RemoveWorkingBlock, RenderPathVars, RenderPathVarsResult, Result,
+    RetrieveMemory, ReviewExtraction, ReviewReceipt, RuleCondition, RuleSearch, RuleSearchHit,
+    RuleSearchResult, RuleView, SearchMemory, SessionAutoCommitPolicySet,
+    SessionAutoCommitPolicySetResult, SessionCommit, SessionDeletionReceipt, SessionSummary,
+    SessionView, SkillAudit, SkillAuditEntry, SkillAuditResult, SkillDetail, SkillFind,
+    SkillFindHit, SkillFindResult, SkillGet, SkillSummary, SkillValidate, SkillValidateResult,
+    SkillView, StoreEpisode, StoreExtraction, SummaryRefreshReceipt, SummaryView, Trust,
+    TurnReceipt, TurnView, UpdateMemory, ValiditySet, ValiditySetResult, VerificationState,
+    WorkingState, RULE_SEARCH_MAX_RESULTS, SKILL_FIND_MAX_RESULTS,
 };
 pub(crate) use crate::episodic::{self, Episode, SweepAction, SweepDecision};
 pub(crate) use crate::fsrs::{self, FsrsState};
@@ -1995,6 +1995,112 @@ impl MemoryService {
             rule_count: request.rules.len() as u32,
             version,
         })
+    }
+
+    /// Render a Unix-second instant as a `YYYY-MM-DD` civil date
+    /// (Howard Hinnant's `civil_from_days`).
+    fn civil_date(unix_secs: i64) -> String {
+        let days = unix_secs / 86_400;
+        let z = days + 719_468;
+        let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+        let doe = (z - era * 146_097) as u64; // [0, 146096]
+        let yoe = (doe - doe / 1_461 + doe / 3_652 - doe / 14_609) / 365; // [0, 399]
+        let y = yoe as i64 + era * 400;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100); // [0, 365]
+        let mp = (5 * doy + 2) / 153; // [0, 11]
+        let d = doy - (153 * mp + 2) / 5 + 1; // [1, 31]
+        let m = if mp < 10 { mp + 3 } else { mp - 9 }; // [1, 12]
+        let y = if m <= 2 { y + 1 } else { y };
+        format!("{y:04}-{m:02}-{d:02}")
+    }
+
+    /// Render a path template (W-2.12, ADR-INT-002): replace `{name}`
+    /// placeholders with `vars[name]` (rendered recursively — a value may
+    /// itself contain placeholders), and the built-in `{calendar:today}`
+    /// with the supplied date string. An **unknown** variable is a named
+    /// refusal (`INVALID_ARGUMENT`, non-silent); a **circular** reference
+    /// is likewise refused.
+    fn render_path(
+        template: &str,
+        vars: &std::collections::BTreeMap<String, String>,
+        today: Option<&str>,
+    ) -> Result<String> {
+        let mut expanding = std::collections::HashSet::new();
+        Self::render_fragment(template, vars, today, &mut expanding)
+    }
+
+    /// Recursively render one template fragment, tracking the variables
+    /// currently being expanded (cycle detection via the `expanding` set).
+    fn render_fragment(
+        template: &str,
+        vars: &std::collections::BTreeMap<String, String>,
+        today: Option<&str>,
+        expanding: &mut std::collections::HashSet<String>,
+    ) -> Result<String> {
+        let mut out = String::new();
+        let mut in_placeholder = false;
+        let mut buf = String::new();
+        for ch in template.chars() {
+            if in_placeholder {
+                if ch == '}' {
+                    let key = buf.clone();
+                    buf.clear();
+                    in_placeholder = false;
+                    if key == "calendar:today" {
+                        match today {
+                            Some(t) => out.push_str(t),
+                            None => out.push_str("{calendar:today}"),
+                        }
+                    } else {
+                        // Unknown variable: named refusal (non-silent).
+                        let value = vars.get(&key).ok_or_else(|| MemoryError::InvalidArgument {
+                            field: format!("vars.{key}"),
+                            reason: format!("unknown path variable `{{{key}}}`"),
+                        })?;
+                        // Circular reference: `key` is already being
+                        // expanded higher on the stack.
+                        if !expanding.insert(key.clone()) {
+                            return Err(MemoryError::InvalidArgument {
+                                field: format!("vars.{key}"),
+                                reason: format!("circular path variable `{{{key}}}`"),
+                            });
+                        }
+                        let rendered = Self::render_fragment(value, vars, today, expanding)?;
+                        expanding.remove(&key);
+                        out.push_str(&rendered);
+                    }
+                } else {
+                    buf.push(ch);
+                }
+            } else if ch == '{' {
+                in_placeholder = true;
+                buf.clear();
+            } else {
+                out.push(ch);
+            }
+        }
+        // A trailing, unterminated placeholder is left as literal text.
+        if in_placeholder && !buf.is_empty() {
+            out.push_str(&format!("{{{buf}}}"));
+        }
+        Ok(out)
+    }
+
+    /// `namespace.render_path_vars` (W-2.12, ADR-INT-002): render a path
+    /// template with variables. A pure read (`state_machine: read_only`,
+    /// scope `namespace:read`, no storage). `{name}` placeholders are
+    /// substituted from `vars` (an unknown variable is a **named** refusal,
+    /// not silent; a circular reference is refused); `{calendar:today}`
+    /// is rendered server-side to the current date (`YYYY-MM-DD`).
+    pub fn render_path_vars(
+        &self,
+        ctx: &RequestContext,
+        request: &RenderPathVars,
+    ) -> Result<RenderPathVarsResult> {
+        self.authorizer.require_scope(ctx, SCOPE_NAMESPACE_READ)?;
+        let today = Self::civil_date(self.clock.now());
+        let rendered = Self::render_path(&request.template, &request.vars, Some(&today))?;
+        Ok(RenderPathVarsResult { rendered })
     }
 
     /// `memory.remember` (W-2.9, ADR-INT-014): store a new memory. A create
