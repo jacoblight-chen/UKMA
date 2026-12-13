@@ -199,6 +199,19 @@ pub fn default_synthesizers() -> Vec<Box<dyn LanguageSynthesizer>> {
         Box::new(tb3::SvelteKitPageSynthesizer),
         Box::new(tb3::AngularTemplateSynthesizer),
         Box::new(tb3::NextProxySynthesizer),
+        // B3 (P3, W-3.1) batch 6: async job / event dispatch across
+        // frameworks (celery, spring, mediatr, sidekiq, erlang, laravel)
+        // and Go bridge families (go-grpc, gin, goframe, go func-field).
+        Box::new(tb3::CeleryDispatchSynthesizer),
+        Box::new(tb3::SpringEventSynthesizer),
+        Box::new(tb3::MediatrDispatchSynthesizer),
+        Box::new(tb3::SidekiqDispatchSynthesizer),
+        Box::new(tb3::ErlangBehaviourSynthesizer),
+        Box::new(tb3::LaravelEventSynthesizer),
+        Box::new(tb3::GoGrpcStubImplSynthesizer),
+        Box::new(tb3::GinMiddlewareChainSynthesizer),
+        Box::new(tb3::GoframeRouteSynthesizer),
+        Box::new(tb3::GoFuncFieldSynthesizer),
     ]
 }
 

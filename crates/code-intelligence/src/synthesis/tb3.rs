@@ -29,7 +29,7 @@
 //! `gate` (a pass whose input is provably empty is skipped).
 
 use super::{LanguageSynthesizer, SynthesisContext, SynthesisLevel, SynthesizedEdge};
-use crate::{CodeEdgeKind, SymbolKind};
+use crate::{CodeEdgeKind, Symbol, SymbolKind};
 
 /// Extract a quoted literal attribute value (`href="..."` / `to="..."` /
 /// `:to="..."`) from a line beginning (after the tag name) at `pos`.
@@ -3590,6 +3590,2629 @@ impl LanguageSynthesizer for NextProxySynthesizer {
     }
 }
 
+// ============================================================================
+// W-3.1 batch 6 — cross-language callback / queue / event-bus / func-field
+// synthesis (TS `callback-synthesizer.ts` + `go-func-field` + `goframe`)
+//
+// Ports: celeryDispatch, springEvent, mediatrDispatch, sidekiqDispatch,
+// erlangBehaviour, laravelEvent, goGrpcStubImpl, ginMiddlewareChain,
+// goframeRoute, goFuncField. Where the upstream reads resolver edges
+// (`implements`, `instantiates`, `references`, import mappings), the port
+// uses the equivalent static facts available here: `-behaviour` directives,
+// `-export` lists, on-site `type{` literals, in-function declarations, and
+// repo-unique-name resolution.
+// ============================================================================
+
+const MAX_PER_FILE: usize = 80;
+const LARAVEL_PER_FILE: usize = 200;
+const ERLANG_FANOUT_CAP: usize = 24;
+const GIN_TOTAL_CAP: usize = 40;
+const GO_GRPC_CAP: usize = 40;
+const GOFRAME_CAP: usize = 2000;
+const GO_FUNC_FIELD_CAP: usize = 40;
+
+/// Filenames that look tool-generated (port of `generated-detection.ts`).
+fn is_generated_file(path: &str) -> bool {
+    const P: &[&str] = &[
+        r"\.pb\.go$",
+        r"\.pulsar\.go$",
+        r"_grpc\.pb\.go$",
+        r"_mock\.go$",
+        r"_mocks\.go$",
+        r"^mock_[^/]+\.go$",
+        r"\.generated\.[jt]sx?$",
+        r"\.gen\.[jt]sx?$",
+        r"\.pb\.[jt]s$",
+        r"_pb\.[jt]s$",
+        r"_grpc_pb\.[jt]s$",
+        r"[.-]min\.m?js$",
+        r"_pb2(_grpc)?\.py$",
+        r"_pb2\.pyi$",
+        r"\.pb\.(cc|h)$",
+        r"\.g\.cs$",
+        r"Grpc\.cs$",
+        r"OuterClass\.java$",
+        r"Grpc\.java$",
+        r"\.pb\.swift$",
+        r"\.g\.dart$",
+        r"\.freezed\.dart$",
+        r"\.pb\.dart$",
+        r"\.pbgrpc\.dart$",
+        r"\.chopper\.dart$",
+        r"\.generated\.rs$",
+    ];
+    P.iter().any(|p| {
+        regex::Regex::new(p)
+            .map(|re| re.is_match(path))
+            .unwrap_or(false)
+    })
+}
+
+/// mediatr: register a handler symbol under its argument type (id-deduped).
+fn mediatr_add_handler<'a>(
+    map: &mut std::collections::BTreeMap<String, Vec<&'a Symbol>>,
+    typ: &str,
+    h: &'a Symbol,
+) {
+    let v = map.entry(typ.to_string()).or_default();
+    if !v.iter().any(|x| x.id == h.id) {
+        v.push(h);
+    }
+}
+
+/// goframe: pick one handler method for a route (controller / addon tiebreak).
+fn goframe_select_handler<'a>(
+    cands: &[&'a Symbol],
+    file_of: &std::collections::HashMap<&str, &str>,
+    controller_re: &regex::Regex,
+    addon_re: &regex::Regex,
+    route_file: &str,
+) -> Option<&'a Symbol> {
+    if cands.len() == 1 {
+        return Some(cands[0]);
+    }
+    let ctrl: Vec<&'a Symbol> = cands
+        .iter()
+        .filter(|s| {
+            file_of
+                .get(s.id.as_str())
+                .is_some_and(|p| controller_re.is_match(p))
+        })
+        .copied()
+        .collect();
+    if ctrl.len() == 1 {
+        return Some(ctrl[0]);
+    }
+    let route_addon: Option<String> = addon_re.captures(route_file).map(|m| m[1].to_string());
+    let same: Vec<&'a Symbol> = cands
+        .iter()
+        .filter(|s| {
+            file_of
+                .get(s.id.as_str())
+                .and_then(|p| addon_re.captures(p).map(|m| m[1].to_string()))
+                == route_addon
+        })
+        .copied()
+        .collect();
+    if same.len() == 1 {
+        Some(same[0])
+    } else {
+        None
+    }
+}
+
+fn at_line_start(out: &[u8], i: usize) -> bool {
+    i == 0 || out.get(i.saturating_sub(1)) == Some(&b'\n')
+}
+
+fn line_starts_with(out: &[u8], i: usize, prefix: &[u8]) -> bool {
+    if !at_line_start(out, i) {
+        return false;
+    }
+    prefix
+        .iter()
+        .enumerate()
+        .all(|(k, b)| out.get(i + k) == Some(b))
+}
+
+fn blank_range(out: &mut [u8], start: usize, end: usize) {
+    let end = end.min(out.len());
+    if start < end {
+        for b in &mut out[start..end] {
+            if *b != b'\n' {
+                *b = b' ';
+            }
+        }
+    }
+}
+
+fn blank_to_eol(out: &mut [u8], i: &mut usize) {
+    let n = out.len();
+    while *i < n && out[*i] != b'\n' {
+        out[*i] = b' ';
+        *i += 1;
+    }
+}
+
+fn skip_string(out: &mut [u8], i: &mut usize, quote: u8, multi_line: bool) {
+    let n = out.len();
+    *i += 1;
+    while *i < n {
+        let c = out[*i];
+        if c == b'\\' {
+            *i += 2;
+            continue;
+        }
+        if c == quote {
+            *i += 1;
+            return;
+        }
+        if !multi_line && c == b'\n' {
+            return;
+        }
+        *i += 1;
+    }
+}
+
+/// Offset-preserving comment/string blanking (port of `stripCommentsForRegex`):
+/// blanked spans become spaces (newlines kept) so regex matches map back onto
+/// the original source.
+fn strip_comments(content: &str, lang: &str) -> String {
+    let mut out: Vec<u8> = content.as_bytes().to_vec();
+    let n = out.len();
+    let mut i = 0usize;
+    match lang {
+        "python" => {
+            while i < n {
+                let c = out[i];
+                if (c == b'"' || c == b'\'')
+                    && out.get(i + 1) == Some(&c)
+                    && out.get(i + 2) == Some(&c)
+                {
+                    i += 3;
+                    while i < n {
+                        if out[i] == c && out.get(i + 1) == Some(&c) && out.get(i + 2) == Some(&c) {
+                            i += 3;
+                            break;
+                        }
+                        if out[i] != b'\n' {
+                            out[i] = b' ';
+                        }
+                        i += 1;
+                    }
+                } else if c == b'"' || c == b'\'' {
+                    let start = i;
+                    skip_string(&mut out, &mut i, c, false);
+                    blank_range(&mut out, start, i);
+                } else if c == b'#' {
+                    blank_to_eol(&mut out, &mut i);
+                } else {
+                    i += 1;
+                }
+            }
+        }
+        "ruby" => {
+            let mut in_block = false;
+            while i < n {
+                if at_line_start(&out, i) {
+                    let is_end = line_starts_with(&out, i, b"=end");
+                    let is_begin = line_starts_with(&out, i, b"=begin");
+                    if in_block || is_begin {
+                        while i < n && out[i] != b'\n' {
+                            out[i] = b' ';
+                            i += 1;
+                        }
+                        if is_end {
+                            in_block = false;
+                        }
+                        if is_begin {
+                            in_block = true;
+                        }
+                        continue;
+                    }
+                }
+                let c = out[i];
+                if c == b'"' || c == b'\'' {
+                    let start = i;
+                    skip_string(&mut out, &mut i, c, false);
+                    blank_range(&mut out, start, i);
+                } else if c == b'#' {
+                    blank_to_eol(&mut out, &mut i);
+                } else {
+                    i += 1;
+                }
+            }
+        }
+        "erlang" => {
+            // Strings and atoms are kept intact (skipped, not blanked); only
+            // `%` line comments are blanked. `$x` char literals are skipped.
+            while i < n {
+                let c = out[i];
+                if c == b'"' || c == b'\'' {
+                    let quote = c;
+                    i += 1;
+                    while i < n && out[i] != quote {
+                        i += 1;
+                    }
+                    i += 1;
+                } else if c == b'$' {
+                    i += 2;
+                } else if c == b'%' {
+                    blank_to_eol(&mut out, &mut i);
+                } else {
+                    i += 1;
+                }
+            }
+        }
+        _ => {
+            // C-style: javascript, typescript, java, csharp, swift, go, php.
+            let go = lang == "go";
+            let php = lang == "php";
+            let single_quote = matches!(
+                lang,
+                "javascript" | "typescript" | "java" | "csharp" | "swift" | "go" | "php"
+            );
+            while i < n {
+                let c = out[i];
+                if c == b'/' && out.get(i + 1) == Some(&b'*') {
+                    let start = i;
+                    i += 2;
+                    if lang == "rust" {
+                        // nested block comments
+                        let mut depth = 1usize;
+                        while i < n && depth > 0 {
+                            if out[i] == b'/' && out.get(i + 1) == Some(&b'*') {
+                                depth += 1;
+                                i += 2;
+                            } else if out[i] == b'*' && out.get(i + 1) == Some(&b'/') {
+                                depth -= 1;
+                                i += 2;
+                            } else {
+                                i += 1;
+                            }
+                        }
+                    } else {
+                        while i < n && !(out[i] == b'*' && out.get(i + 1) == Some(&b'/')) {
+                            i += 1;
+                        }
+                        i += 2;
+                    }
+                    blank_range(&mut out, start, i);
+                } else if (c == b'/' && out.get(i + 1) == Some(&b'/')) || (php && c == b'#') {
+                    blank_to_eol(&mut out, &mut i);
+                } else if c == b'"' {
+                    let start = i;
+                    skip_string(&mut out, &mut i, b'"', false);
+                    blank_range(&mut out, start, i);
+                } else if single_quote && c == b'\'' {
+                    let start = i;
+                    skip_string(&mut out, &mut i, b'\'', false);
+                    blank_range(&mut out, start, i);
+                } else if c == b'`' {
+                    let start = i;
+                    if go {
+                        // raw strings: no escapes, may span lines
+                        i += 1;
+                        while i < n && out[i] != b'`' {
+                            i += 1;
+                        }
+                        i += 1;
+                    } else {
+                        skip_string(&mut out, &mut i, b'`', true);
+                    }
+                    blank_range(&mut out, start, i);
+                } else {
+                    i += 1;
+                }
+            }
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| content.to_string())
+}
+
+fn line_of(s: &str, idx: usize) -> usize {
+    s[..idx.min(s.len())]
+        .bytes()
+        .filter(|&b| b == b'\n')
+        .count()
+        + 1
+}
+
+/// The innermost function/method whose range contains `line` (1-based) —
+/// port of `synth-utils.enclosingFn`.
+fn enclosing_fn<'a>(ctx: &'a SynthesisContext<'_>, file: &str, line: usize) -> Option<&'a Symbol> {
+    let mut best: Option<&Symbol> = None;
+    for s in ctx.symbols.values() {
+        if s.definition.file_id != file {
+            continue;
+        }
+        if !matches!(s.kind, SymbolKind::Function | SymbolKind::Method) {
+            continue;
+        }
+        let start = s.definition.line_start as usize;
+        let end = s.definition.line_end as usize;
+        if start <= line
+            && line <= end
+            && best.is_none_or(|b: &Symbol| start >= b.definition.line_start as usize)
+        {
+            best = Some(s);
+        }
+    }
+    best
+}
+
+/// The index of the bracket matching the `(`/`[`/`{` at `open`; `None` when unbalanced.
+fn balanced_end(s: &str, open: usize) -> Option<usize> {
+    let b = s.as_bytes();
+    b.get(open)?;
+    let mut depth = 0usize;
+    let mut i = open;
+    while i < b.len() {
+        match b[i] {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Top-level (depth-0) items of a bracket body, split on `,` — port of `goSplitArgs`.
+fn split_top_level(s: &str) -> Vec<&str> {
+    let b = s.as_bytes();
+    let mut parts: Vec<&str> = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < b.len() {
+        match b[i] {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+            b',' if depth == 0 => {
+                parts.push(&s[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    parts.push(&s[start..]);
+    parts
+}
+
+/// The argument count of an erlang `fn(...)` spec/declaration at `open` —
+/// port of `erlangArityAt` (balanced, skipping strings/atoms/`$c`/`<<>>`).
+fn erlang_arity_at(s: &str, open: usize) -> Option<usize> {
+    let b = s.as_bytes();
+    if b.get(open) != Some(&b'(') {
+        return None;
+    }
+    // Top-level commas + 1, `()` → 0, unbalanced/oversized → `None`. Nested
+    // `()`/`[]`/`{}`/`<<>>`, `"strings"`, `'atoms'`, and `$c` char literals
+    // are inert.
+    let mut depth = 1usize;
+    let mut bin_depth = 0usize;
+    let mut commas = 0usize;
+    let mut saw_arg = false;
+    let limit = b.len().min(open + 4000);
+    let mut i = open + 1;
+    while i < limit {
+        let c = b[i];
+        if c == b'"' || c == b'\'' {
+            i += 1;
+            while i < limit && b[i] != c {
+                if b[i] == b'\\' {
+                    if i + 1 >= limit {
+                        break;
+                    }
+                    i += 1;
+                }
+                i += 1;
+            }
+            if i < limit {
+                i += 1;
+            }
+            saw_arg = true;
+            continue;
+        }
+        if c == b'$' {
+            i += 1;
+            if i < limit && b[i] == b'\\' {
+                i += 1;
+            }
+            saw_arg = true;
+            continue;
+        }
+        if c == b'<' && b.get(i + 1) == Some(&b'<') {
+            bin_depth += 1;
+            i += 2;
+            saw_arg = true;
+            continue;
+        }
+        if c == b'>' && b.get(i + 1) == Some(&b'>') && bin_depth > 0 {
+            bin_depth -= 1;
+            i += 2;
+            continue;
+        }
+        if c == b'(' || c == b'[' || c == b'{' {
+            depth += 1;
+            saw_arg = true;
+            i += 1;
+            continue;
+        }
+        if c == b')' || c == b']' || c == b'}' {
+            depth -= 1;
+            if depth == 0 {
+                return Some(if saw_arg { commas + 1 } else { 0 });
+            }
+            i += 1;
+            continue;
+        }
+        if c == b',' && depth == 1 && bin_depth == 0 {
+            commas += 1;
+            i += 1;
+            continue;
+        }
+        if !c.is_ascii_whitespace() {
+            saw_arg = true;
+        }
+        i += 1;
+    }
+    None
+}
+
+fn file_content<'a>(files: &'a [(String, String, String)], path: &str) -> Option<&'a str> {
+    files
+        .iter()
+        .find(|(p, _, _)| p == path)
+        .map(|(_, _, c)| c.as_str())
+}
+
+// ---------------------------------------------------------------------------
+// celery: `<name>.delay(…)` / `<name>.apply_async(…)` → the `@task`-decorated
+// function the name declares.
+// ---------------------------------------------------------------------------
+
+fn is_celery_task(ctx: &SynthesisContext<'_>, s: &Symbol) -> bool {
+    let re = regex::Regex::new(r"@\s*(?:[A-Za-z_][\w.]*\.)?(?:shared_task|task)\b")
+        .expect("celery task decorator regex");
+    let Some(content) = file_content(ctx.files, &s.definition.file_id) else {
+        return false;
+    };
+    let lines: Vec<&str> = content.split('\n').collect();
+    let def = s.definition.line_start as usize;
+    if def == 0 || def > lines.len() {
+        return false;
+    }
+    // The `def` line is 1-based; walk the lines ABOVE it (0-based `def - 2`),
+    // stopping at the previous declaration so a non-task def can never inherit
+    // the prior def's decorator.
+    let decl_re = regex::Regex::new(r"^(?:async\s+def|def|class)\b").expect("celery decl regex");
+    let stop = (def - 1).saturating_sub(12);
+    let mut i = def.saturating_sub(2);
+    while i >= stop {
+        let Some(l) = lines.get(i) else {
+            break;
+        };
+        let t = l.trim();
+        if decl_re.is_match(t) {
+            break;
+        }
+        if re.is_match(t) {
+            return true;
+        }
+        if i == 0 {
+            break;
+        }
+        i -= 1;
+    }
+    false
+}
+
+pub struct CeleryDispatchSynthesizer;
+
+impl LanguageSynthesizer for CeleryDispatchSynthesizer {
+    fn id(&self) -> &'static str {
+        "celeryDispatchEdges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        if !ctx.files.iter().any(|(p, _, _)| p.ends_with(".py")) {
+            return vec![];
+        }
+        let dispatch_re = regex::Regex::new(r"\b([A-Za-z_]\w*)\s*\.\s*(?:delay|apply_async)\s*\(")
+            .expect("celery dispatch regex");
+        let tasks: Vec<&Symbol> = ctx
+            .symbols
+            .values()
+            .filter(|s| s.language == "python" && s.kind == SymbolKind::Function)
+            .filter(|s| is_celery_task(ctx, s))
+            .collect();
+        if tasks.is_empty() {
+            return vec![];
+        }
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (path, _, content) in ctx.files {
+            if !path.ends_with(".py")
+                || !(content.contains(".delay(") || content.contains(".apply_async("))
+            {
+                continue;
+            }
+            let safe = strip_comments(content, "python");
+            let mut added = 0usize;
+            for m in dispatch_re.captures_iter(&safe) {
+                let name = &m[1];
+                let cands: Vec<&Symbol> =
+                    tasks.iter().filter(|t| t.name == name).copied().collect();
+                let target = if cands.len() == 1 {
+                    Some(cands[0].id.clone())
+                } else if cands.is_empty() {
+                    None
+                } else {
+                    cands
+                        .iter()
+                        .find(|t| t.definition.file_id == *path)
+                        .map(|t| t.id.clone())
+                };
+                let Some(target) = target else {
+                    continue;
+                };
+                let line = line_of(&safe, m.get(0).unwrap().start());
+                let Some(disp) = enclosing_fn(ctx, path, line) else {
+                    continue;
+                };
+                if disp.id == target {
+                    continue;
+                }
+                let key = (disp.id.clone(), target.clone());
+                if !seen.insert(key) {
+                    continue;
+                }
+                if added >= MAX_PER_FILE {
+                    continue;
+                }
+                added += 1;
+                edges.push(SynthesizedEdge {
+                    source: disp.id.clone(),
+                    target: Some(target),
+                    kind: CodeEdgeKind::Calls,
+                    level: SynthesisLevel::CallbackSynthesized,
+                    resolved: true,
+                });
+            }
+        }
+        edges
+    }
+}
+
+// ---------------------------------------------------------------------------
+// spring: `publishEvent(new T(…))` → the `@EventListener` / `onApplicationEvent`
+// method whose first parameter is `T`.
+// ---------------------------------------------------------------------------
+
+fn spring_first_param_type(sig: &str) -> Option<String> {
+    let inner = sig.strip_prefix('(')?.trim();
+    let inner = inner.strip_suffix(')')?;
+    let first = inner.split(',').next()?.trim();
+    let toks: Vec<&str> = first
+        .split_whitespace()
+        .filter(|t| !t.starts_with('@'))
+        .filter(|t| *t != "final")
+        .collect();
+    let typ = toks.first()?;
+    let typ = typ.split('<').next().unwrap_or(typ).trim();
+    let re = regex::Regex::new(r"\[\d*\]?$").expect("spring array suffix regex");
+    Some(re.replace(typ, "").to_string())
+}
+
+pub struct SpringEventSynthesizer;
+
+impl LanguageSynthesizer for SpringEventSynthesizer {
+    fn id(&self) -> &'static str {
+        "springEventEdges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        if !ctx.files.iter().any(|(p, _, _)| p.ends_with(".java")) {
+            return vec![];
+        }
+        let anno_type_re = regex::Regex::new(
+            r"@(?:EventListener|TransactionalEventListener)\s*\(\s*([A-Z][A-Za-z0-9_]*)\.class",
+        )
+        .expect("spring annotation type regex");
+        let publish_re = regex::Regex::new(r"\.publishEvent\s*\(\s*new\s+([A-Z][A-Za-z0-9_]*)")
+            .expect("spring publish regex");
+        // listeners: event type → handler methods
+        let mut listeners: std::collections::BTreeMap<String, Vec<&Symbol>> =
+            std::collections::BTreeMap::new();
+        for (path, _, content) in ctx.files {
+            if !path.ends_with(".java")
+                || !(content.contains("@EventListener")
+                    || content.contains("@TransactionalEventListener")
+                    || content.contains("ApplicationListener<"))
+            {
+                continue;
+            }
+            let lines: Vec<&str> = content.split('\n').collect();
+            for s in ctx.symbols.values() {
+                if s.kind != SymbolKind::Method || s.definition.file_id != *path {
+                    continue;
+                }
+                // The annotation block is scanned downward from the symbol's
+                // startLine (a Java method node includes its leading `@` lines).
+                let mut anno = String::new();
+                let mut i = s.definition.line_start as usize;
+                let top = s.definition.line_start as usize + 8;
+                while i < top && i <= lines.len() {
+                    let t = lines.get(i - 1).map(|l| l.trim_start()).unwrap_or("");
+                    if t.starts_with('@') {
+                        anno.push_str(lines[i - 1]);
+                        anno.push(' ');
+                        i += 1;
+                    } else {
+                        break;
+                    }
+                }
+                let is_anno =
+                    anno.contains("@EventListener") || anno.contains("@TransactionalEventListener");
+                if !is_anno && s.name != "onApplicationEvent" {
+                    continue;
+                }
+                let typ = s
+                    .signature
+                    .as_deref()
+                    .and_then(spring_first_param_type)
+                    .filter(|t| !t.is_empty())
+                    .or_else(|| anno_type_re.captures(&anno).map(|m| m[1].to_string()));
+                if let Some(t) = typ {
+                    listeners.entry(t).or_default().push(s);
+                }
+            }
+        }
+        if listeners.is_empty() {
+            return vec![];
+        }
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (path, _, content) in ctx.files {
+            if !path.ends_with(".java") || !content.contains(".publishEvent(") {
+                continue;
+            }
+            let safe = strip_comments(content, "java");
+            let mut added = 0usize;
+            for m in publish_re.captures_iter(&safe) {
+                let Some(targets) = listeners.get(&m[1]) else {
+                    continue;
+                };
+                let line = line_of(&safe, m.get(0).unwrap().start());
+                let Some(disp) = enclosing_fn(ctx, path, line) else {
+                    continue;
+                };
+                if added >= MAX_PER_FILE {
+                    continue;
+                }
+                for t in targets {
+                    if disp.id == t.id {
+                        continue;
+                    }
+                    let key = (disp.id.as_str(), t.id.as_str());
+                    if !seen.insert(key) {
+                        continue;
+                    }
+                    added += 1;
+                    edges.push(SynthesizedEdge {
+                        source: disp.id.clone(),
+                        target: Some(t.id.clone()),
+                        kind: CodeEdgeKind::Calls,
+                        level: SynthesisLevel::EventSynthesized,
+                        resolved: true,
+                    });
+                }
+            }
+        }
+        edges
+    }
+}
+
+// ---------------------------------------------------------------------------
+// mediatr: `_mediator.Send(new T(…))` / `Publish` → the handler class for `T`
+// (a base-clause `IRequestHandler<T, …>` or `Handle(T …)`).
+// ---------------------------------------------------------------------------
+
+fn mediatr_base_list_types(lines: &[&str], start: usize) -> Vec<String> {
+    let mut head = String::new();
+    for i in 0..16 {
+        match lines.get(start - 1 + i) {
+            Some(l) => {
+                head.push_str(l);
+                head.push(' ');
+            }
+            None => break,
+        }
+    }
+    let mut s = String::new();
+    let mut depth = 0usize;
+    for ch in head.chars() {
+        if ch == '(' {
+            depth += 1;
+        }
+        if depth > 0 {
+            if ch == ')' {
+                depth -= 1;
+            }
+            continue;
+        }
+        if ch == ')' {
+            depth = 0;
+        }
+        s.push(ch);
+    }
+    let mut out = Vec::new();
+    if let Some(idx) = s.find(':') {
+        let after = &s[idx + 1..];
+        let re = regex::Regex::new(r"([A-Z][A-Za-z0-9_]*)\s*(?:<[^>]*>)?")
+            .expect("mediatr base list regex");
+        for m in re.captures_iter(after) {
+            out.push(m[1].to_string());
+        }
+    }
+    out
+}
+
+fn mediatr_handled_type(lines: &[&str], start: usize) -> Option<String> {
+    let re =
+        regex::Regex::new(r"\bHandle\s*\(\s*(?:\[[^\]]*\]\s*)?(?:[A-Za-z_]\w*\.)*([A-Za-z_]\w*)")
+            .expect("mediatr handle first param regex");
+    let mut head = String::new();
+    for i in 0..3 {
+        match lines.get(start - 1 + i) {
+            Some(l) => head.push_str(l),
+            None => break,
+        }
+        head.push(' ');
+    }
+    re.captures(&head).map(|m| m[1].to_string())
+}
+
+fn mediatr_resolve_arg_type(
+    arg: &str,
+    lines: &[&str],
+    start: usize,
+    line: usize,
+) -> Option<String> {
+    if let Some(t) = arg.strip_prefix("new ") {
+        let t = t.trim();
+        return if t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            Some(t.to_string())
+        } else {
+            None
+        };
+    }
+    let mapped_re =
+        regex::Regex::new(r"\bmap<\s*([A-Za-z_]\w*)\s*>\s*\(|\badapt<\s*([A-Za-z_]\w*)\s*>\s*\(")
+            .expect("mediatr mapped regex");
+    let escaped = regex::escape(arg);
+    let assign_re = regex::Regex::new(&format!(r"(?:^|[\s;]){escaped}(\s*)=\s*new\s+([A-Z]\w*)\b"))
+        .expect("mediatr assign regex");
+    let decl_re = regex::Regex::new(&format!(r"(?:^|[\s;]){escaped}\s+[A-Z][A-Za-z0-9_]*"))
+        .expect("mediatr decl regex");
+    let mut assigned: Option<String> = None;
+    let mut decl: Option<String> = None;
+    let end = line.min(lines.len());
+    for l in &lines[(start - 1).min(end)..end] {
+        if assigned.is_some() {
+            break;
+        }
+        if l.trim_start().starts_with("case ") {
+            continue;
+        }
+        if let Some(m) = assign_re.captures(l) {
+            assigned = Some(m[2].to_string());
+            break;
+        }
+        if decl.is_none() {
+            let m = mapped_re.captures(l);
+            if l.split_whitespace().any(|w| w == arg) {
+                if let Some(m) = m {
+                    let t: &str = if m.get(1).map(|g| !g.as_str().is_empty()).unwrap_or(false) {
+                        &m[1]
+                    } else {
+                        &m[2]
+                    };
+                    return Some(t.to_string());
+                }
+            }
+            if let Some(m) = decl_re.captures(l) {
+                // the type token after the name
+                let after = &l[m.get(0).unwrap().end() - 1..];
+                let t = after
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("")
+                    .trim_end_matches(|c: char| c.is_ascii_digit() || c == '[' || c == ']');
+                if let Some(f) = t.chars().next() {
+                    if f.is_ascii_uppercase() {
+                        decl = Some(t.to_string());
+                    }
+                }
+            }
+        }
+    }
+    assigned.or(decl)
+}
+
+fn mediatr_shared_folders(s: &Symbol, files: &[(String, String, String)]) -> usize {
+    let Some(path) = file_content(files, &s.definition.file_id) else {
+        return 0;
+    };
+    let norm = path.replace('\\', "/");
+    let parts: Vec<String> = norm
+        .split('/')
+        .filter(|p| !p.is_empty())
+        .map(String::from)
+        .collect();
+    let mut shared = 0usize;
+    let mut i = 0usize;
+    while i + 2 <= parts.len() {
+        shared += 1;
+        i += 1;
+    }
+    shared
+}
+
+fn mediatr_reachable<'a>(
+    targets: &[&'a Symbol],
+    verb: &str,
+    files: &[(String, String, String)],
+) -> Vec<&'a Symbol> {
+    if targets.len() < 2 {
+        return targets.to_vec();
+    }
+    let shared: Vec<usize> = targets
+        .iter()
+        .map(|t| mediatr_shared_folders(t, files))
+        .collect();
+    let best = shared.iter().max().copied().unwrap_or(0);
+    if verb == "Send" {
+        targets
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| shared[*i] == best)
+            .map(|(_, t)| *t)
+            .collect()
+    } else {
+        if best > 0 {
+            targets
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| shared[*i] > 0)
+                .map(|(_, t)| *t)
+                .collect()
+        } else {
+            targets.to_vec()
+        }
+    }
+}
+
+pub struct MediatrDispatchSynthesizer;
+
+impl LanguageSynthesizer for MediatrDispatchSynthesizer {
+    fn id(&self) -> &'static str {
+        "mediatrDispatchEdges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        if !ctx.files.iter().any(|(p, _, _)| p.ends_with(".cs")) {
+            return vec![];
+        }
+        let dispatch_re = regex::Regex::new(
+            r"([A-Za-z_][\w.]*)\s*\.\s*(Send|Publish)\s*\(\s*(new\s+[A-Z]\w*|[A-Za-z_]\w*)",
+        )
+        .expect("mediatr dispatch regex");
+        let receiver_re = regex::Regex::new(r"(?i)(?:mediator|sender|publisher)")
+            .expect("mediatr receiver regex");
+        let handler_base_re =
+            regex::Regex::new(r"(?:IRequestHandler|INotificationHandler)\s*<\s*([A-Za-z_]\w*)")
+                .expect("mediatr handler base regex");
+        let mut handlers: std::collections::BTreeMap<String, Vec<&Symbol>> =
+            std::collections::BTreeMap::new();
+        for (path, _, content) in ctx.files {
+            if !path.ends_with(".cs") || !content.contains("Handle(") {
+                continue;
+            }
+            let lines: Vec<&str> = content.split('\n').collect();
+            for cls in ctx.symbols.values() {
+                if cls.kind != SymbolKind::Class || cls.definition.file_id != *path {
+                    continue;
+                }
+                let handles: Vec<&Symbol> = ctx
+                    .symbols
+                    .values()
+                    .filter(|s| {
+                        s.kind == SymbolKind::Method
+                            && s.name == "Handle"
+                            && s.definition.file_id == *path
+                            && s.definition.line_start >= cls.definition.line_start
+                            && s.definition.line_start <= cls.definition.line_end
+                    })
+                    .collect();
+                if handles.is_empty() {
+                    continue;
+                }
+                // lookahead: up to 4 lines from the class start, to the first `{`
+                let mut decl = String::new();
+                for i in 0..4 {
+                    match lines.get(cls.definition.line_start as usize - 1 + i) {
+                        Some(l) => {
+                            decl.push_str(l);
+                            if l.contains('{') {
+                                break;
+                            }
+                        }
+                        None => break,
+                    }
+                }
+                if let Some(m) = handler_base_re.captures(&decl) {
+                    mediatr_add_handler(&mut handlers, &m[1], handles[0]);
+                }
+                let base = mediatr_base_list_types(&lines, cls.definition.line_start as usize);
+                for h in &handles {
+                    if let Some(t) = mediatr_handled_type(&lines, h.definition.line_start as usize)
+                    {
+                        if base.contains(&t) {
+                            mediatr_add_handler(&mut handlers, &t, h);
+                        }
+                    }
+                }
+            }
+        }
+        if handlers.is_empty() {
+            return vec![];
+        }
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (path, _, content) in ctx.files {
+            if !path.ends_with(".cs")
+                || !(content.contains(".Send(") || content.contains(".Publish("))
+            {
+                continue;
+            }
+            let lines: Vec<&str> = content.split('\n').collect();
+            let safe = strip_comments(content, "csharp");
+            let mut added = 0usize;
+            for m in dispatch_re.captures_iter(&safe) {
+                if !receiver_re.is_match(&m[1]) {
+                    continue;
+                }
+                let line = line_of(&safe, m.get(0).unwrap().start());
+                let Some(disp) = enclosing_fn(ctx, path, line) else {
+                    continue;
+                };
+                let Some(typ) = mediatr_resolve_arg_type(
+                    &m[3],
+                    &lines,
+                    disp.definition.line_start as usize,
+                    line,
+                ) else {
+                    continue;
+                };
+                let Some(set) = handlers.get(&typ) else {
+                    continue;
+                };
+                if added >= MAX_PER_FILE {
+                    continue;
+                }
+                let targets: Vec<&Symbol> = set.as_slice().to_vec();
+                let reach = mediatr_reachable(&targets, &m[2], ctx.files);
+                for t in reach {
+                    if disp.id == t.id {
+                        continue;
+                    }
+                    let key = (disp.id.as_str(), t.id.as_str());
+                    if !seen.insert(key) {
+                        continue;
+                    }
+                    added += 1;
+                    edges.push(SynthesizedEdge {
+                        source: disp.id.clone(),
+                        target: Some(t.id.clone()),
+                        kind: CodeEdgeKind::Calls,
+                        level: SynthesisLevel::CallbackSynthesized,
+                        resolved: true,
+                    });
+                }
+            }
+        }
+        edges
+    }
+}
+
+// ---------------------------------------------------------------------------
+// sidekiq: `X.perform_async/in/at` → the `perform` method of the Sidekiq
+// worker class `X` names.
+// ---------------------------------------------------------------------------
+
+pub struct SidekiqDispatchSynthesizer;
+
+impl LanguageSynthesizer for SidekiqDispatchSynthesizer {
+    fn id(&self) -> &'static str {
+        "sidekiqDispatchEdges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        if !ctx.files.iter().any(|(p, _, _)| p.ends_with(".rb")) {
+            return vec![];
+        }
+        let dispatch_re = regex::Regex::new(
+            r"([A-Z][A-Za-z0-9_]*(?:::[A-Z][A-Za-z0-9_]*)*)\s*\.\s*perform_(?:async|in|at)\b",
+        )
+        .expect("sidekiq dispatch regex");
+        let worker_re = regex::Regex::new(r"\binclude\s+Sidekiq::(?:Job|Worker)\b")
+            .expect("sidekiq worker regex");
+        let classes: Vec<&Symbol> = ctx
+            .symbols
+            .values()
+            .filter(|s| s.language == "ruby" && s.kind == SymbolKind::Class)
+            .collect();
+        // class id → its `perform` method (the Sidekiq worker gate)
+        let mut perform_of: std::collections::HashMap<&str, Option<&Symbol>> =
+            std::collections::HashMap::new();
+        for cls in &classes {
+            let Some(content) = file_content(ctx.files, &cls.definition.file_id) else {
+                continue;
+            };
+            let lines: Vec<&str> = content.split('\n').collect();
+            let mut body = String::new();
+            for i in cls.definition.line_start as usize..=cls.definition.line_end as usize {
+                if i <= lines.len() {
+                    body.push_str(lines[i - 1]);
+                    body.push('\n');
+                }
+            }
+            if !worker_re.is_match(&body) {
+                continue;
+            }
+            let perform = ctx.symbols.values().find(|s| {
+                s.kind == SymbolKind::Method
+                    && s.name == "perform"
+                    && s.definition.file_id == cls.definition.file_id
+                    && s.definition.line_start >= cls.definition.line_start
+                    && s.definition.line_start <= cls.definition.line_end
+            });
+            perform_of.insert(cls.id.as_str(), perform);
+        }
+        if perform_of.values().all(Option::is_none) {
+            return vec![];
+        }
+        let resolve = |ref_name: &str| -> Option<&Symbol> {
+            let found = if ref_name.contains("::") {
+                classes
+                    .iter()
+                    .find(|c| c.qualified_name == ref_name)
+                    .copied()
+            } else {
+                let seg = ref_name.rsplit("::").next().unwrap_or(ref_name);
+                let workers: Vec<&Symbol> =
+                    classes.iter().filter(|c| c.name == seg).copied().collect();
+                if workers.len() == 1 {
+                    Some(workers[0])
+                } else {
+                    None
+                }
+            };
+            found.and_then(|c| perform_of.get(c.id.as_str()).copied().flatten())
+        };
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (path, _, content) in ctx.files {
+            if !path.ends_with(".rb") || !dispatch_re.is_match(&strip_comments(content, "ruby")) {
+                continue;
+            }
+            let safe = strip_comments(content, "ruby");
+            let mut added = 0usize;
+            for m in dispatch_re.captures_iter(&safe) {
+                let Some(target) = resolve(&m[1]) else {
+                    continue;
+                };
+                let line = line_of(&safe, m.get(0).unwrap().start());
+                let Some(disp) = enclosing_fn(ctx, path, line) else {
+                    continue;
+                };
+                if disp.id == target.id {
+                    continue;
+                }
+                let key = (disp.id.as_str(), target.id.as_str());
+                if !seen.insert(key) {
+                    continue;
+                }
+                if added >= MAX_PER_FILE {
+                    continue;
+                }
+                added += 1;
+                edges.push(SynthesizedEdge {
+                    source: disp.id.clone(),
+                    target: Some(target.id.clone()),
+                    kind: CodeEdgeKind::Calls,
+                    level: SynthesisLevel::CallbackSynthesized,
+                    resolved: true,
+                });
+            }
+        }
+        edges
+    }
+}
+
+// ---------------------------------------------------------------------------
+// erlang behaviour: `Mod:fn/Arity` at a `-callback` site → the modules that
+// `-behaviour` the declaring behaviour and export `fn/Arity`.
+// ---------------------------------------------------------------------------
+
+pub struct ErlangBehaviourSynthesizer;
+
+impl LanguageSynthesizer for ErlangBehaviourSynthesizer {
+    fn id(&self) -> &'static str {
+        "erlangBehaviourEdges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        if !ctx.files.iter().any(|(p, _, _)| p.ends_with(".erl")) {
+            return vec![];
+        }
+        let callback_re =
+            regex::Regex::new(r"(?m)^\s*-callback\s+('[^'\n]+'|[a-z][A-Za-z0-9_@]*)\s*\(")
+                .expect("erlang callback declaration regex");
+        let dispatch_re = regex::Regex::new(r"([A-Z][A-Za-z0-9_@]*):([a-z][A-Za-z0-9_@]*)\(")
+            .expect("erlang dispatch regex");
+        let mut declaring: std::collections::BTreeMap<String, Vec<&Symbol>> =
+            std::collections::BTreeMap::new();
+        let mut callback_names = std::collections::BTreeSet::new();
+        for (path, _, content) in ctx.files {
+            if !path.ends_with(".erl") || !content.contains("-callback") {
+                continue;
+            }
+            let Some(behaviour) = ctx
+                .symbols
+                .values()
+                .find(|s| s.kind == SymbolKind::Module && s.definition.file_id == *path)
+            else {
+                continue;
+            };
+            let safe = strip_comments(content, "erlang");
+            for m in callback_re.captures_iter(&safe) {
+                let raw = &m[1];
+                let name = raw.trim_matches('\'').to_string();
+                let Some(arity) = erlang_arity_at(&safe, m.get(0).unwrap().end() - 1) else {
+                    continue;
+                };
+                callback_names.insert(name.clone());
+                let key = format!("{name}/{arity}");
+                let v = declaring.entry(key).or_default();
+                if !v.iter().any(|b| b.id == behaviour.id) {
+                    v.push(behaviour);
+                }
+            }
+        }
+        if declaring.is_empty() {
+            return vec![];
+        }
+        // implementers: `behaviour:fn/arity` → modules that `-behaviour` the
+        // behaviour and export `fn/arity` (port of the `implements` edge).
+        // Port decision: upstream `targetsOf` reads resolved `implements` edges;
+        // here an implementer is a module that `-behaviour` the behaviour, has
+        // `-export`, and exports `fn/arity` (qn ends `/{arity}` or the file
+        // carries `fn/arity`). The edge target is the exported `fn` node.
+        let mut implementers: std::collections::BTreeMap<String, Vec<&Symbol>> =
+            std::collections::BTreeMap::new();
+        for (path, _, content) in ctx.files {
+            if !path.ends_with(".erl") {
+                continue;
+            }
+            let fns: Vec<&Symbol> = ctx
+                .symbols
+                .values()
+                .filter(|s| s.kind == SymbolKind::Function && s.definition.file_id == *path)
+                .collect();
+            if fns.is_empty() {
+                continue;
+            }
+            for (key, decls) in &declaring {
+                if decls.len() != 1 {
+                    continue;
+                }
+                let behaviour = decls[0];
+                let behaviour_re = regex::Regex::new(&format!(
+                    r"-behaviour[^\n]*\b{}\b",
+                    regex::escape(&behaviour.name)
+                ))
+                .expect("erlang behaviour directive regex");
+                if !behaviour_re.is_match(content) {
+                    continue;
+                }
+                let Some((fn_name, arity)) = key.split_once('/') else {
+                    continue;
+                };
+                let v = implementers
+                    .entry(format!("{}:{key}", behaviour.name))
+                    .or_default();
+                for f in fns.iter() {
+                    let matches = f.name == fn_name
+                        && (f.qualified_name.ends_with(&format!("/{arity}"))
+                            || content.contains(&format!("{fn_name}/{arity}")));
+                    if matches && content.contains("-export") && !v.iter().any(|x| x.id == f.id) {
+                        v.push(f);
+                    }
+                }
+            }
+        }
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (path, _, content) in ctx.files {
+            if !path.ends_with(".erl") {
+                continue;
+            }
+            let safe = strip_comments(content, "erlang");
+            for m in dispatch_re.captures_iter(&safe) {
+                // `(?<!...)` stand-in: reject a preceding `?`/word/`@`/`'`.
+                let pb = safe
+                    .as_bytes()
+                    .get(m.get(0).unwrap().start().saturating_sub(1))
+                    .copied();
+                if let Some(b) = pb {
+                    if b == b'?'
+                        || b.is_ascii_alphanumeric()
+                        || b == b'_'
+                        || b == b'@'
+                        || b == b'\''
+                    {
+                        continue;
+                    }
+                }
+                let fn_name = &m[2];
+                if !callback_names.contains(fn_name) {
+                    continue;
+                }
+                let Some(arity) = erlang_arity_at(&safe, m.get(0).unwrap().end() - 1) else {
+                    continue;
+                };
+                let key = format!("{fn_name}/{arity}");
+                let Some(decls) = declaring.get(&key) else {
+                    continue;
+                };
+                if decls.len() != 1 {
+                    continue;
+                }
+                let Some(impls) = implementers.get(&format!("{}:{}", decls[0].name, key)) else {
+                    continue;
+                };
+                if impls.is_empty() || impls.len() > ERLANG_FANOUT_CAP {
+                    continue;
+                }
+                let line = line_of(&safe, m.get(0).unwrap().start());
+                let Some(disp) = enclosing_fn(ctx, path, line) else {
+                    continue;
+                };
+                for t in impls.iter() {
+                    if disp.id == t.id {
+                        continue;
+                    }
+                    let key = (disp.id.as_str(), t.id.as_str());
+                    if !seen.insert(key) {
+                        continue;
+                    }
+                    edges.push(SynthesizedEdge {
+                        source: disp.id.clone(),
+                        target: Some(t.id.clone()),
+                        kind: CodeEdgeKind::Calls,
+                        level: SynthesisLevel::CallbackSynthesized,
+                        resolved: true,
+                    });
+                }
+            }
+        }
+        edges
+    }
+}
+
+// ---------------------------------------------------------------------------
+// laravel: `event(new T(…))` → the `handle` methods typed for `T` (a declared
+// parameter or the `$listen` map's entry).
+// ---------------------------------------------------------------------------
+
+fn php_simple_name(s: &str) -> String {
+    let s = s.trim().trim_matches('\\');
+    let seg = s.rsplit('\\').next().unwrap_or(s);
+    seg.split("::").last().unwrap_or(seg).trim().to_string()
+}
+
+pub struct LaravelEventSynthesizer;
+
+impl LanguageSynthesizer for LaravelEventSynthesizer {
+    fn id(&self) -> &'static str {
+        "laravelEventEdges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        if !ctx.files.iter().any(|(p, _, _)| p.ends_with(".php")) {
+            return vec![];
+        }
+        let handle_event_re = regex::Regex::new(
+            r"function\s+handle\s*\(\s*(?:\.\.\.\s*)?(\??[A-Za-z_\\][\w\\|]*)\s+&?\s*(?:\.\.\.\s*)?\$",
+        )
+        .expect("laravel handle event regex");
+        let dispatch_re = regex::Regex::new(r"\bevent\s*\(\s*new\s+\\?([A-Za-z_][\w\\]*)")
+            .expect("laravel dispatch regex");
+        let listen_entry_re = regex::Regex::new(
+            r#"(?:([A-Za-z_\\][\w\\]*)::class|'([^']+)'|\"([^\"]*))\s*=>\s*\[([^\]]*)\]"#,
+        )
+        .expect("laravel listen entry regex");
+        let listen_class_re =
+            regex::Regex::new(r#"([A-Za-z_\\][\w\\]*)::class|'([^']+)'|\"([^\"]*)\""#)
+                .expect("laravel listen class regex");
+        // listeners: event type → handler method ids
+        let mut listeners: std::collections::BTreeMap<String, Vec<&Symbol>> =
+            std::collections::BTreeMap::new();
+        for (path, _, content) in ctx.files {
+            if !path.ends_with(".php") {
+                continue;
+            }
+            let lines: Vec<&str> = content.split('\n').collect();
+            if content.contains("function handle") {
+                for m in ctx.symbols.values() {
+                    if m.kind != SymbolKind::Method
+                        || m.name != "handle"
+                        || m.definition.file_id != *path
+                    {
+                        continue;
+                    }
+                    let mut decl = String::new();
+                    for i in 0..3 {
+                        match lines.get(m.definition.line_start as usize - 1 + i) {
+                            Some(l) => decl.push_str(l),
+                            None => break,
+                        }
+                        decl.push(' ');
+                    }
+                    let Some(m2) = handle_event_re.captures(&decl) else {
+                        continue;
+                    };
+                    for part in m2[1].split('|') {
+                        let stripped: String =
+                            part.chars().filter(|c| *c != '\\' && *c != ':').collect();
+                        let t = stripped.trim().trim_start_matches('?').trim().to_string();
+                        if let Some(f) = t.chars().next() {
+                            if f.is_ascii_uppercase() {
+                                listeners.entry(t).or_default().push(m);
+                            }
+                        }
+                    }
+                }
+            }
+            if content.contains("$listen") {
+                let safe = strip_comments(content, "php");
+                let Some(idx) = safe.find("$listen = [") else {
+                    continue;
+                };
+                let Some(close) = balanced_end(&safe, idx + "$listen = ".len()) else {
+                    continue;
+                };
+                let body = &safe[idx + "$listen = ".len()..close];
+                for m in listen_entry_re.captures_iter(body) {
+                    let event = if !m[1].is_empty() {
+                        php_simple_name(&m[1])
+                    } else if !m[2].is_empty() {
+                        php_simple_name(&m[2])
+                    } else {
+                        php_simple_name(&m[3])
+                    };
+                    for cm in listen_class_re.captures_iter(&m[4]) {
+                        let ln = if !cm[1].is_empty() {
+                            php_simple_name(&cm[1])
+                        } else if !cm[2].is_empty() {
+                            php_simple_name(&cm[2])
+                        } else {
+                            php_simple_name(&cm[3])
+                        };
+                        let Some(cls) = ctx.symbols.values().find(|s| {
+                            s.kind == SymbolKind::Class
+                                && s.name == ln
+                                && s.definition.file_id == *path
+                        }) else {
+                            continue;
+                        };
+                        let handle = ctx.symbols.values().find(|s| {
+                            s.kind == SymbolKind::Method
+                                && s.name == "handle"
+                                && s.definition.file_id == *path
+                                && s.definition.line_start >= cls.definition.line_start
+                                && s.definition.line_start <= cls.definition.line_end
+                        });
+                        if let Some(h) = handle {
+                            listeners.entry(event.clone()).or_default().push(h);
+                        }
+                    }
+                }
+            }
+        }
+        if listeners.is_empty() {
+            return vec![];
+        }
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (path, _, content) in ctx.files {
+            if !path.ends_with(".php") || !content.contains("event(") {
+                continue;
+            }
+            let safe = strip_comments(content, "php");
+            let mut added = 0usize;
+            for m in dispatch_re.captures_iter(&safe) {
+                let event = php_simple_name(&m[1]);
+                let Some(targets) = listeners.get(&event) else {
+                    continue;
+                };
+                let line = line_of(&safe, m.get(0).unwrap().start());
+                let Some(disp) = enclosing_fn(ctx, path, line) else {
+                    continue;
+                };
+                for t in targets {
+                    if disp.id == t.id {
+                        continue;
+                    }
+                    let key = (disp.id.as_str(), t.id.as_str());
+                    if !seen.insert(key) {
+                        continue;
+                    }
+                    if added >= LARAVEL_PER_FILE {
+                        continue;
+                    }
+                    added += 1;
+                    edges.push(SynthesizedEdge {
+                        source: disp.id.clone(),
+                        target: Some(t.id.clone()),
+                        kind: CodeEdgeKind::Calls,
+                        level: SynthesisLevel::EventSynthesized,
+                        resolved: true,
+                    });
+                }
+            }
+        }
+        edges
+    }
+}
+
+// ---------------------------------------------------------------------------
+// go-grpc: `UnimplementedXServer` stub methods (generated file) → the matching
+// methods of the implementing `XServer` struct (hand-written file).
+// ---------------------------------------------------------------------------
+
+pub struct GoGrpcStubImplSynthesizer;
+
+impl LanguageSynthesizer for GoGrpcStubImplSynthesizer {
+    fn id(&self) -> &'static str {
+        "goGrpcStubImplEdges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        if !ctx.files.iter().any(|(p, _, _)| p.ends_with(".go")) {
+            return vec![];
+        }
+        let stub_re = regex::Regex::new(r"^Unimplemented.*Server$").expect("grpc stub regex");
+        let go_structs: Vec<&Symbol> = ctx
+            .symbols
+            .values()
+            .filter(|s| s.language == "go" && s.kind == SymbolKind::Struct)
+            .collect();
+        let mut methods_by_struct: std::collections::HashMap<String, Vec<&Symbol>> =
+            std::collections::HashMap::new();
+        for s in &go_structs {
+            let list: Vec<&Symbol> = ctx
+                .symbols
+                .values()
+                .filter(|m| {
+                    m.kind == SymbolKind::Method
+                        && m.definition.file_id == s.definition.file_id
+                        && m.qualified_name.starts_with(&format!("{}::", s.name))
+                })
+                .collect();
+            methods_by_struct.insert(s.name.clone(), list);
+        }
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut added = 0usize;
+        'stubs: for stub in &go_structs {
+            if !stub_re.is_match(&stub.name) {
+                continue;
+            }
+            if !is_generated_file(&stub.definition.file_id) {
+                continue;
+            }
+            let stub_list = methods_by_struct
+                .get(&stub.name)
+                .cloned()
+                .unwrap_or_default();
+            let stub_names: std::collections::BTreeSet<String> = stub_list
+                .iter()
+                .filter(|m| {
+                    !m.name.starts_with("mustEmbed") && !m.name.starts_with("testEmbeddedByValue")
+                })
+                .map(|m| m.name.clone())
+                .collect();
+            if stub_names.is_empty() {
+                continue;
+            }
+            for cand in &go_structs {
+                if is_generated_file(&cand.definition.file_id) {
+                    continue;
+                }
+                let cand_list = methods_by_struct
+                    .get(&cand.name)
+                    .cloned()
+                    .unwrap_or_default();
+                let cand_names: std::collections::BTreeSet<String> =
+                    cand_list.iter().map(|m| m.name.clone()).collect();
+                if !stub_names.is_subset(&cand_names) {
+                    continue;
+                }
+                for sm in stub_list
+                    .iter()
+                    .filter(|m| stub_names.contains(&m.name.clone()))
+                {
+                    if added >= GO_GRPC_CAP {
+                        break 'stubs;
+                    }
+                    let Some(cm) = cand_list.iter().find(|m| m.name == sm.name) else {
+                        continue;
+                    };
+                    let key = (sm.id.as_str(), cm.id.as_str());
+                    if !seen.insert(key) {
+                        continue;
+                    }
+                    added += 1;
+                    edges.push(SynthesizedEdge {
+                        source: sm.id.clone(),
+                        target: Some(cm.id.clone()),
+                        kind: CodeEdgeKind::Calls,
+                        level: SynthesisLevel::BridgeStatic,
+                        resolved: true,
+                    });
+                }
+            }
+        }
+        edges
+    }
+}
+
+// ---------------------------------------------------------------------------
+// gin: `c.handlers[...](c)` dispatch methods → the handlers registered with
+// `r.GET/POST/Use/...` — the name at the registration site.
+// ---------------------------------------------------------------------------
+
+fn go_handler_ident(arg: &str) -> Option<String> {
+    let a = arg.trim();
+    let a = a.strip_suffix("()").unwrap_or(a);
+    if a.is_empty() || a.contains('"') || a.contains('`') || a.starts_with("func ") {
+        return None;
+    }
+    let tail_start = a.rfind('.').map(|i| i + 1).unwrap_or(0);
+    let tail = &a[tail_start..];
+    let ok = !tail.is_empty()
+        && tail
+            .chars()
+            .next()
+            .map(|c| c.is_ascii_alphabetic() || c == '_')
+            .unwrap_or(false)
+        && tail.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    if !ok {
+        return None;
+    }
+    Some(tail.to_string())
+}
+
+pub struct GinMiddlewareChainSynthesizer;
+
+impl LanguageSynthesizer for GinMiddlewareChainSynthesizer {
+    fn id(&self) -> &'static str {
+        "ginMiddlewareChainEdges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        if !ctx.files.iter().any(|(p, _, _)| p.ends_with(".go")) {
+            return vec![];
+        }
+        let dispatch_re =
+            regex::Regex::new(r"\.handlers\s*\[[^\]]*\]\s*\(").expect("gin dispatch regex");
+        let reg_re =
+            regex::Regex::new(r"\.(?:Use|GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD|Any|Handle)\s*\(")
+                .expect("gin registration regex");
+        // dispatcher methods
+        let mut dispatchers: Vec<&Symbol> = Vec::new();
+        for m in ctx
+            .symbols
+            .values()
+            .filter(|s| s.kind == SymbolKind::Method && s.language == "go")
+        {
+            let Some(content) = file_content(ctx.files, &m.definition.file_id) else {
+                continue;
+            };
+            let lines: Vec<&str> = content.split('\n').collect();
+            let mut src = String::new();
+            for i in m.definition.line_start as usize..=m.definition.line_end as usize {
+                if i <= lines.len() {
+                    src.push_str(lines[i - 1]);
+                    src.push('\n');
+                }
+            }
+            if dispatch_re.is_match(&src) {
+                dispatchers.push(m);
+            }
+        }
+        if dispatchers.is_empty() {
+            return vec![];
+        }
+        // registered handlers: name → the function/method it names (first wins)
+        let find_fn = |name: &str| -> Option<&Symbol> {
+            ctx.symbols.values().find(|s| {
+                (s.kind == SymbolKind::Function || s.kind == SymbolKind::Method)
+                    && s.language == "go"
+                    && s.name == name
+            })
+        };
+        let mut registered: std::collections::BTreeMap<String, &Symbol> =
+            std::collections::BTreeMap::new();
+        for (path, _, content) in ctx.files {
+            if !path.ends_with(".go") {
+                continue;
+            }
+            let safe = strip_comments(content, "go");
+            if !reg_re.is_match(&safe) {
+                continue;
+            }
+            for m in reg_re.find_iter(&safe) {
+                let Some(close) = balanced_end(&safe, m.end() - 1) else {
+                    continue;
+                };
+                let args = &safe[m.end()..close];
+                for a in split_top_level(args) {
+                    if let Some(name) = go_handler_ident(a) {
+                        if let Some(fn_sym) = find_fn(&name) {
+                            registered.entry(name).or_insert(fn_sym);
+                        }
+                    }
+                }
+            }
+        }
+        if registered.is_empty() {
+            return vec![];
+        }
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut added = 0usize;
+        for d in &dispatchers {
+            for h in registered.values() {
+                if h.id == d.id {
+                    continue;
+                }
+                if added >= GIN_TOTAL_CAP {
+                    break;
+                }
+                let key = (d.id.as_str(), h.id.as_str());
+                if !seen.insert(key) {
+                    continue;
+                }
+                added += 1;
+                edges.push(SynthesizedEdge {
+                    source: d.id.clone(),
+                    target: Some(h.id.clone()),
+                    kind: CodeEdgeKind::Calls,
+                    level: SynthesisLevel::CallbackSynthesized,
+                    resolved: true,
+                });
+            }
+        }
+        edges
+    }
+}
+
+// ---------------------------------------------------------------------------
+// goframe: `::goframe-route:`-marked route symbols → the controller method
+// whose pointer parameter carries the route's request type (reflection route
+// table — a no-op until the resolver marks routes).
+// ---------------------------------------------------------------------------
+
+pub struct GoframeRouteSynthesizer;
+
+impl LanguageSynthesizer for GoframeRouteSynthesizer {
+    fn id(&self) -> &'static str {
+        "goframeRouteEdges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        const MARKER: &str = "::goframe-route:";
+        let routes: Vec<&Symbol> = ctx
+            .symbols
+            .values()
+            .filter(|s| s.language == "go" && s.qualified_name.contains(MARKER))
+            .collect();
+        if routes.is_empty() {
+            return vec![];
+        }
+        let pointer_re = regex::Regex::new(r"\*\s*(?:(\w+)\.)?([A-Z]\w*)\b")
+            .expect("goframe pointer param regex");
+        let controller_re =
+            regex::Regex::new(r"/\/controller(s)?\//").expect("goframe controller regex");
+        let addon_re = regex::Regex::new(r"(?:^|/)addons/([^/]+)/").expect("goframe addon regex");
+        let mut file_of = std::collections::HashMap::new();
+        for s in ctx.symbols.values() {
+            file_of.insert(s.id.as_str(), s.definition.file_id.as_str());
+        }
+        // handlers: pointer-parameter type → methods
+        let mut by_qualified: std::collections::BTreeMap<String, Vec<&Symbol>> =
+            std::collections::BTreeMap::new();
+        let mut by_bare: std::collections::BTreeMap<String, Vec<&Symbol>> =
+            std::collections::BTreeMap::new();
+        for m in ctx
+            .symbols
+            .values()
+            .filter(|s| s.kind == SymbolKind::Method && s.language == "go" && s.signature.is_some())
+        {
+            let sig = m.signature.as_ref().unwrap();
+            for pm in pointer_re.captures_iter(sig) {
+                let qual = match pm.get(1) {
+                    Some(g1) => format!("{}.{}", g1.as_str(), &pm[2]),
+                    None => pm[2].to_string(),
+                };
+                by_qualified.entry(qual).or_default().push(m);
+                by_bare.entry(pm[2].to_string()).or_default().push(m);
+            }
+        }
+        let mut keys: Vec<String> = by_qualified.keys().cloned().collect();
+        for k in by_bare.keys() {
+            if !by_qualified.contains_key(k) {
+                keys.push(k.clone());
+            }
+        }
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for key in &keys {
+            let cands = by_qualified
+                .get(key)
+                .cloned()
+                .or_else(|| by_bare.get(key).cloned());
+            let Some(cands) = cands else {
+                continue;
+            };
+            if cands.len() > GOFRAME_CAP {
+                continue;
+            }
+            for route in &routes {
+                let marker = route.qualified_name.find(MARKER).unwrap();
+                let join_key = &route.qualified_name[marker + MARKER.len()..];
+                let bare = join_key.rsplit('.').next().unwrap_or(join_key);
+                let wanted: Vec<String> = vec![join_key.to_string()]
+                    .into_iter()
+                    .chain([bare.to_string()])
+                    .collect();
+                let mut hit = false;
+                for w in &wanted {
+                    if let Some(c) = by_qualified
+                        .get(w)
+                        .cloned()
+                        .or_else(|| by_bare.get(w).cloned())
+                    {
+                        if let Some(h) = goframe_select_handler(
+                            &c,
+                            &file_of,
+                            &controller_re,
+                            &addon_re,
+                            &route.definition.file_id,
+                        ) {
+                            hit = true;
+                            if h.id == route.id {
+                                continue;
+                            }
+                            let key = (route.id.as_str(), h.id.as_str());
+                            if seen.insert(key) {
+                                edges.push(SynthesizedEdge {
+                                    source: route.id.clone(),
+                                    target: Some(h.id.clone()),
+                                    kind: CodeEdgeKind::Calls,
+                                    level: SynthesisLevel::BridgeStatic,
+                                    resolved: true,
+                                });
+                            }
+                        }
+                    }
+                }
+                if !hit {
+                    continue;
+                }
+            }
+        }
+        edges
+    }
+}
+
+// ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// go-func-field: `opts.RefreshF` — function-typed struct fields. Links call
+// sites to the functions/method values the field is given (composite
+// literals, `x.F = v` assignments, one level of field-to-field copies).
+//
+// Port decisions (documented): the upstream resolves through resolver edges
+// (`instantiates`, `references`, import maps, result typing). The port uses
+// the equivalent static facts: on-site `Type{` literals, in-function
+// declarations (receiver/param/local), and same-dir-or-repo-unique name
+// resolution. `pkg.F` values and multi-assignment rhs typing are dropped;
+// interface method values link to the interface method declaration.
+// ---------------------------------------------------------------------------
+
+fn go_dir_of(path: &str) -> String {
+    let norm = path.replace('\\', "/");
+    match norm.rfind('/') {
+        Some(i) => norm[..i].to_string(),
+        None => String::new(),
+    }
+}
+
+const GO_PREDECLARED: &[&str] = &[
+    "int",
+    "int8",
+    "int16",
+    "int32",
+    "int64",
+    "uint",
+    "uint8",
+    "uint16",
+    "uint32",
+    "uint64",
+    "uintptr",
+    "float32",
+    "float64",
+    "complex64",
+    "complex128",
+    "byte",
+    "rune",
+    "string",
+    "bool",
+    "error",
+    "comparable",
+    "any",
+    "interface{}",
+];
+
+fn go_type_like(tok: &str) -> bool {
+    match tok.chars().next() {
+        Some('*') => true,
+        Some(c) => c.is_ascii_alphabetic() || c == '_',
+        None => false,
+    }
+}
+
+/// The bare (unqualified, unstarred, non-array) type name of a type token.
+fn go_bare_type(t: &str) -> Option<String> {
+    let t = t.trim().trim_start_matches('*').trim();
+    let t = t.split('[').next().unwrap_or("").trim();
+    let bare = t.rsplit('.').next().unwrap_or(t).trim();
+    if go_type_like(bare) {
+        Some(bare.to_string())
+    } else {
+        None
+    }
+}
+
+/// A resolved Go type name for this port.
+enum GoTypeRef<'a> {
+    Struct(&'a Symbol),
+    Iface(&'a Symbol),
+    Func,
+}
+
+struct GoFieldVal {
+    target: String,
+    test: bool,
+}
+
+struct GoCopy {
+    from: String,
+}
+
+enum GoValueOutcome {
+    Direct {
+        target: String,
+        test: bool,
+    },
+    Copy {
+        holder_dir: String,
+        holder_name: String,
+        field: String,
+    },
+}
+
+/// Same-dir-first, else repo-unique; ambiguous → `None`.
+fn pick_unique<'a>(all: Vec<&'a Symbol>, dir: &str) -> Option<&'a Symbol> {
+    let in_dir: Vec<&'a Symbol> = all
+        .iter()
+        .filter(|s| go_dir_of(&s.definition.file_id) == dir)
+        .copied()
+        .collect();
+    if in_dir.len() == 1 {
+        return Some(in_dir[0]);
+    }
+    if in_dir.is_empty() && all.len() == 1 {
+        return Some(all[0]);
+    }
+    None
+}
+
+/// The `(name, type)` fields of the `struct {` block at `line_start` (1-based).
+fn go_read_fields(content: &str, line_start: usize) -> Option<Vec<(String, String)>> {
+    let named_type_re = regex::Regex::new(
+        r"^[*&\s]*([A-Za-z_]\w*)(?:\s*\.\s*([A-Za-z_]\w*)?)\s*(?:\[[\s\S]*\])?\s*$",
+    )
+    .expect("go named type regex");
+    let lines: Vec<&str> = content.split('\n').collect();
+    let mut open: Option<usize> = None;
+    for i in 0..4 {
+        let idx = line_start - 1 + i;
+        if let Some(l) = lines.get(idx) {
+            if let Some(p) = l.find("struct") {
+                if let Some(b) = l[p + "struct".len()..].find('{') {
+                    let mut abs = 0usize;
+                    for (j, line) in lines.iter().enumerate() {
+                        if j == idx {
+                            abs = p + "struct".len() + b;
+                            break;
+                        }
+                        abs += line.len() + 1;
+                    }
+                    open = Some(abs);
+                    break;
+                }
+            }
+        }
+    }
+    let open = open?;
+    let close = balanced_end(content, open)?;
+    let body = &content[open + 1..close];
+    let mut fields: Vec<(String, String)> = Vec::new();
+    for item in body.split(['\n', ';']).map(str::trim) {
+        let item = item.split('`').next().unwrap_or(item).trim();
+        if item.is_empty() {
+            continue;
+        }
+        if let Some(m) = named_type_re.captures(item) {
+            // embedded field
+            fields.push((m[1].to_string(), m[1].to_string()));
+            continue;
+        }
+        let ws: Vec<&str> = item.split_whitespace().collect();
+        if ws.len() < 2 {
+            continue;
+        }
+        let mut names = Vec::new();
+        for w in &ws {
+            let is_ident = w
+                .chars()
+                .next()
+                .map(|c| c.is_ascii_alphabetic() || c == '_')
+                .unwrap_or(false)
+                && w.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+            if is_ident {
+                names.push(*w);
+            } else {
+                break;
+            }
+        }
+        if names.is_empty() || ws.len() <= names.len() {
+            continue;
+        }
+        let typ = ws[names.len()..].join(" ");
+        for nm in &names {
+            fields.push((nm.to_string(), typ.clone()));
+        }
+    }
+    Some(fields)
+}
+
+/// Note what a value put in a func field is (direct value or a copy).
+fn go_record(
+    direct: &mut std::collections::BTreeMap<String, Vec<GoFieldVal>>,
+    copies: &mut std::collections::BTreeMap<String, Vec<GoCopy>>,
+    channel: &str,
+    outcome: Option<GoValueOutcome>,
+) {
+    let Some(outcome) = outcome else {
+        return;
+    };
+    match outcome {
+        GoValueOutcome::Copy {
+            holder_dir,
+            holder_name,
+            field,
+        } => {
+            let from = format!("{holder_dir}\0{holder_name}\0{field}");
+            if from == channel {
+                return;
+            }
+            let list = copies.entry(channel.to_string()).or_default();
+            if !list.iter().any(|c| c.from == from) {
+                list.push(GoCopy { from });
+            }
+        }
+        GoValueOutcome::Direct { target, test } => {
+            let list = direct.entry(channel.to_string()).or_default();
+            if !list.iter().any(|v| v.target == target) {
+                list.push(GoFieldVal { target, test });
+            }
+        }
+    }
+}
+
+/// go-func-field: (struct symbol, all fields, func field names).
+type GoStructInfo<'a> = (&'a Symbol, Vec<(String, String)>, Vec<String>);
+/// go-func-field: field-owner result
+/// (holder name, holder file, fields, func fields, field name).
+type GoFieldOwnerResult = (String, String, Vec<(String, String)>, Vec<String>, String);
+
+pub struct GoFuncFieldSynthesizer;
+
+impl LanguageSynthesizer for GoFuncFieldSynthesizer {
+    fn id(&self) -> &'static str {
+        "goFuncFieldEdges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        if !ctx.files.iter().any(|(p, _, _)| p.ends_with(".go")) {
+            return vec![];
+        }
+        // named func types: `type Name func(…)` / `type Name = func(…)`
+        let mut func_types = std::collections::BTreeSet::new();
+        let named_ft_re = regex::Regex::new(r"type\s+([A-Za-z_]\w*)\s*(?:=\s*)?func\(")
+            .expect("go named func type regex");
+        for (path, _, content) in ctx.files {
+            if path.ends_with(".go") {
+                for m in named_ft_re.captures_iter(content) {
+                    func_types.insert(m[1].to_string());
+                }
+            }
+        }
+        let is_func_typed = |typ: &str| -> bool {
+            let t = typ.trim();
+            if t.starts_with("func(") {
+                return true;
+            }
+            let core = t
+                .trim_start_matches(|c: char| c == '*' || c.is_whitespace())
+                .split('[')
+                .next()
+                .unwrap_or("")
+                .trim();
+            let bare = core.rsplit('.').next().unwrap_or(core).trim();
+            func_types.contains(bare)
+        };
+        // structs with func fields
+        let go_structs: Vec<&Symbol> = ctx
+            .symbols
+            .values()
+            .filter(|s| s.language == "go" && s.kind == SymbolKind::Struct)
+            .collect();
+        let mut struct_infos: Vec<GoStructInfo> = Vec::new();
+        for s in &go_structs {
+            let Some(content) = file_content(ctx.files, &s.definition.file_id) else {
+                continue;
+            };
+            let Some(fields) = go_read_fields(content, s.definition.line_start as usize) else {
+                continue;
+            };
+            let func_fields: Vec<String> = fields
+                .iter()
+                .filter(|(_, t)| is_func_typed(t))
+                .map(|(f, _)| f.clone())
+                .collect();
+            if func_fields.is_empty() {
+                continue;
+            }
+            struct_infos.push((s, fields, func_fields));
+        }
+        if struct_infos.is_empty() {
+            return vec![];
+        }
+        // name resolution: same-dir-first, else repo-unique
+        let struct_by_name = |name: &str, dir: &str| -> Option<&Symbol> {
+            pick_unique(
+                ctx.symbols
+                    .values()
+                    .filter(|s| {
+                        s.language == "go" && s.kind == SymbolKind::Struct && s.name == name
+                    })
+                    .collect(),
+                dir,
+            )
+        };
+        let iface_by_name = |name: &str, dir: &str| -> Option<&Symbol> {
+            pick_unique(
+                ctx.symbols
+                    .values()
+                    .filter(|s| {
+                        s.language == "go" && s.kind == SymbolKind::Interface && s.name == name
+                    })
+                    .collect(),
+                dir,
+            )
+        };
+        // type resolution: struct / interface / named func type (alias 1 level)
+        let resolve_type = |name: &str, dir: &str, depth: usize| -> Option<GoTypeRef> {
+            let check = |nm: &str| -> Option<GoTypeRef> {
+                if GO_PREDECLARED.contains(&nm) {
+                    return None;
+                }
+                if func_types.contains(nm) {
+                    return Some(GoTypeRef::Func);
+                }
+                if let Some(s) = struct_by_name(nm, dir) {
+                    return Some(GoTypeRef::Struct(s));
+                }
+                if let Some(i) = iface_by_name(nm, dir) {
+                    return Some(GoTypeRef::Iface(i));
+                }
+                None
+            };
+            if let Some(r) = check(name) {
+                return Some(r);
+            }
+            if depth >= 1 {
+                return None;
+            }
+            // `type Name T` / `type Name = T`
+            let re = regex::Regex::new(&format!(
+                r"type\s+{}\s*[=]?\s*([A-Za-z_][\w.]*)",
+                regex::escape(name)
+            ))
+            .expect("go type alias regex");
+            for (_, _, content) in ctx.files {
+                if let Some(m) = re.captures(content) {
+                    let t = m[1].trim_start_matches('*').trim();
+                    if t.starts_with("func(") {
+                        return Some(GoTypeRef::Func);
+                    }
+                    let bare = t.rsplit('.').next().unwrap_or(t);
+                    return check(bare);
+                }
+            }
+            None
+        };
+        // in-function name → type (receiver / param / local declaration)
+        let lookup_name = |fn_sym: Option<&Symbol>, file: &str, name: &str| -> Option<GoTypeRef> {
+            let f = fn_sym?;
+            let content = file_content(ctx.files, file)?;
+            let lines: Vec<&str> = content.split('\n').collect();
+            let mut sig = String::new();
+            for i in 0..16 {
+                match lines.get(f.definition.line_start as usize - 1 + i) {
+                    Some(l) => {
+                        sig.push_str(l);
+                        sig.push(' ');
+                        if l.contains('{') {
+                            break;
+                        }
+                    }
+                    None => break,
+                }
+            }
+            let dir = go_dir_of(file);
+            let escaped = regex::escape(name);
+            // receiver: `(name Type)`
+            let recv_re = regex::Regex::new(&format!(
+                r"\(\s*{escaped}\s+(\*?\s*[A-Za-z_][\w.]*(?:\s*\[[^\]]*\])?)"
+            ))
+            .expect("go receiver regex");
+            if let Some(m) = recv_re.captures(&sig) {
+                if let Some(b) = go_bare_type(&m[1]) {
+                    let r = resolve_type(&b, &dir, 0);
+                    if r.is_some() {
+                        return r;
+                    }
+                }
+            }
+            // param: `name Type`
+            let param_re = regex::Regex::new(&format!(
+                r"\b{escaped}\s+([*A-Za-z_][\w.]*\s*(?:\[[^\]]*\])?)"
+            ))
+            .expect("go param regex");
+            if let Some(m) = param_re.captures(&sig) {
+                if let Some(b) = go_bare_type(&m[1]) {
+                    let r = resolve_type(&b, &dir, 0);
+                    if r.is_some() {
+                        return r;
+                    }
+                }
+            }
+            // local: `name := &?T{` / `name = &?T{` / `var name T`
+            let local_re = regex::Regex::new(&format!(
+                    r"(?:\bvar\s+)?{escaped}\s*(?::=|=)\s*&?\s*([A-Za-z_][\w.]*)(?:\s*\{{|\([^)]*\)|\s*$)"
+                ))
+                .expect("go local regex");
+            let start = f.definition.line_start as usize - 1;
+            let end = (f.definition.line_end as usize - 1).min(lines.len().saturating_sub(1));
+            for l in &lines[start..=end] {
+                if let Some(m) = local_re.captures(l) {
+                    let t = m[1].trim();
+                    if t.is_empty() {
+                        continue;
+                    }
+                    if let Some(b) = go_bare_type(t) {
+                        let r = resolve_type(&b, &dir, 0);
+                        if r.is_some() {
+                            return r;
+                        }
+                    }
+                }
+            }
+            None
+        };
+        // the struct holding the func field (own / embedded one level)
+        // returns (holder name, holder file, fields, func fields, field name)
+        let field_owner = |holder: &GoStructInfo, field: &str| -> Option<GoFieldOwnerResult> {
+            let (s, fields, func_fields) = holder;
+            if func_fields.iter().any(|f| f == field) {
+                return Some((
+                    s.name.clone(),
+                    s.definition.file_id.clone(),
+                    fields.clone(),
+                    func_fields.clone(),
+                    field.to_string(),
+                ));
+            }
+            let named = fields.iter().any(|(f, _)| f == field);
+            let has_method = ctx.symbols.values().any(|m| {
+                m.kind == SymbolKind::Method
+                    && m.language == "go"
+                    && m.qualified_name == format!("{}::{}", s.name, field)
+            });
+            if named || has_method {
+                return None;
+            }
+            // embedded one level
+            let mut count = 0usize;
+            let mut single: Option<GoFieldOwnerResult> = None;
+            for (fname, ftyp) in fields.iter() {
+                if fname != ftyp {
+                    continue; // not embedded
+                }
+                let Some(bare) = go_bare_type(ftyp.as_str()) else {
+                    continue;
+                };
+                let Some(es) = struct_by_name(&bare, go_dir_of(&s.definition.file_id).as_str())
+                else {
+                    continue;
+                };
+                let Some(ec) = file_content(ctx.files, &es.definition.file_id) else {
+                    continue;
+                };
+                let Some(efields) = go_read_fields(ec, es.definition.line_start as usize) else {
+                    continue;
+                };
+                let efunc: Vec<String> = efields
+                    .iter()
+                    .filter(|(_, t)| is_func_typed(t))
+                    .map(|(f, _)| f.clone())
+                    .collect();
+                if efunc.iter().any(|f| f == field) {
+                    count += 1;
+                    if count == 1 {
+                        single = Some((
+                            es.name.clone(),
+                            es.definition.file_id.clone(),
+                            efields,
+                            efunc,
+                            field.to_string(),
+                        ));
+                    }
+                }
+            }
+            if count == 1 {
+                single
+            } else {
+                None
+            }
+        };
+        // the value a given expression denotes
+        let value_of = |fn_sym: Option<&Symbol>,
+                        file: &str,
+                        dir: &str,
+                        value: &str|
+         -> Option<GoValueOutcome> {
+            let test = file.ends_with("_test.go");
+            let mut v = value.trim();
+            // `NamedFuncType(…)` conversion — unwrap the wrapper
+            let conv_re = regex::Regex::new(r"^([A-Za-z_]\w*)\s*\(").expect("go conversion regex");
+            if let Some(m) = conv_re.captures(v) {
+                if func_types.contains(&m[1]) {
+                    let end = m.get(0).unwrap().end();
+                    if let Some(close) = balanced_end(v, end - 1) {
+                        if close == v.len() - 1 {
+                            v = v[end..close].trim();
+                        }
+                    }
+                }
+            }
+            let plain_re =
+                regex::Regex::new(r"^([A-Za-z_]\w*|\*?[A-Za-z_][\w.]*)(?:\.\s*([A-Za-z_]\w*))?$")
+                    .expect("go plain value regex");
+            let m = plain_re.captures(v)?;
+            let base = &m[1];
+            let member = m.get(2).map(|s| s.as_str().trim());
+            if let Some(mem) = member {
+                let t = lookup_name(fn_sym, file, base)?;
+                match t {
+                    GoTypeRef::Struct(s) => {
+                        let si = struct_infos.iter().find(|si| si.0.id == s.id)?;
+                        if let Some((hs_name, hs_file, _hf, _ff, f)) = field_owner(si, mem) {
+                            return Some(GoValueOutcome::Copy {
+                                holder_dir: go_dir_of(&hs_file),
+                                holder_name: hs_name.clone(),
+                                field: f,
+                            });
+                        }
+                        let mt = pick_unique(
+                            ctx.symbols
+                                .values()
+                                .filter(|x| {
+                                    x.kind == SymbolKind::Method
+                                        && x.language == "go"
+                                        && x.qualified_name == format!("{}::{}", s.name, mem)
+                                })
+                                .collect(),
+                            dir,
+                        )?;
+                        Some(GoValueOutcome::Direct {
+                            target: mt.id.clone(),
+                            test,
+                        })
+                    }
+                    GoTypeRef::Iface(i) => {
+                        let mt = pick_unique(
+                            ctx.symbols
+                                .values()
+                                .filter(|x| {
+                                    x.kind == SymbolKind::Method
+                                        && x.language == "go"
+                                        && x.qualified_name == format!("{}::{}", i.name, mem)
+                                })
+                                .collect(),
+                            dir,
+                        )?;
+                        Some(GoValueOutcome::Direct {
+                            target: mt.id.clone(),
+                            test,
+                        })
+                    }
+                    GoTypeRef::Func => None,
+                }
+            } else {
+                if base.contains('.') {
+                    return None; // `pkg.F` — no import map in this port
+                }
+                // a local in scope holds a function, not a package function
+                if lookup_name(fn_sym, file, base).is_some() {
+                    return None;
+                }
+                let f = pick_unique(
+                    ctx.symbols
+                        .values()
+                        .filter(|x| {
+                            x.kind == SymbolKind::Function && x.language == "go" && x.name == base
+                        })
+                        .collect(),
+                    dir,
+                )?;
+                Some(GoValueOutcome::Direct {
+                    target: f.id.clone(),
+                    test,
+                })
+            }
+        };
+        let mut direct: std::collections::BTreeMap<String, Vec<GoFieldVal>> =
+            std::collections::BTreeMap::new();
+        let mut copies: std::collections::BTreeMap<String, Vec<GoCopy>> =
+            std::collections::BTreeMap::new();
+        let mut dispatches: Vec<(String, String, bool)> = Vec::new(); // (fn id, channel, test)
+        let assign_re = regex::Regex::new(
+            r"([A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*)?)\s*\.\s*([A-Z][A-Za-z0-9_]*)\s*=",
+        )
+        .expect("go assignment regex");
+        let dispatch_re = regex::Regex::new(
+            r"([A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*)?)\s*\.\s*([A-Za-z_]\w*)\s*\(",
+        )
+        .expect("go dispatch regex");
+        for (path, _, content) in ctx.files.iter() {
+            if !path.ends_with(".go") || is_generated_file(path) {
+                continue;
+            }
+            let dir = go_dir_of(path);
+            let safe = strip_comments(content, "go");
+            let lines: Vec<&str> = safe.split('\n').collect();
+            // 1) composite literals
+            for (s, _fields, func_fields) in &struct_infos {
+                let lit_re = regex::Regex::new(&format!(
+                    r"(?:[A-Za-z_]\w*\s*\.\s*)?{}(?:\s*\[[^\]]*\])?\s*\{{",
+                    regex::escape(&s.name)
+                ))
+                .expect("go literal regex");
+                for m in lit_re.find_iter(&safe) {
+                    let idx = m.end() - 1; // the `{`
+                    let pb = safe.as_bytes().get(m.start().saturating_sub(1)).copied();
+                    if let Some(b) = pb {
+                        if b.is_ascii_alphanumeric() || b == b'_' || b == b'.' {
+                            continue;
+                        }
+                    }
+                    let Some(close) = balanced_end(&safe, idx) else {
+                        continue;
+                    };
+                    let args = &safe[idx + 1..close];
+                    let parts: Vec<&str> = split_top_level(args);
+                    let named: Vec<Option<(String, String)>> = parts
+                        .iter()
+                        .map(|p| {
+                            let p = p.trim();
+                            if p.contains(':') {
+                                let (k, vv) = p.split_once(':').unwrap();
+                                let k = k.trim();
+                                if go_type_like(k) {
+                                    Some((k.to_string(), vv.trim().to_string()))
+                                } else {
+                                    None
+                                }
+                            } else {
+                                None
+                            }
+                        })
+                        .collect();
+                    let n_named = named.iter().filter(|o| o.is_some()).count();
+                    let all_named = !parts.is_empty() && n_named == parts.len();
+                    let field_count = struct_infos
+                        .iter()
+                        .find(|si| si.0.id == s.id)
+                        .map(|si| si.1.len())
+                        .unwrap_or(0);
+                    let positional = !all_named && n_named == 0 && parts.len() == field_count;
+                    let line = line_of(&safe, m.start());
+                    let disp = enclosing_fn(ctx, path, line);
+                    for (pi, p) in parts.iter().enumerate() {
+                        let (field, value) = if all_named {
+                            match &named[pi] {
+                                Some(kv) => (kv.0.clone(), kv.1.clone()),
+                                None => continue,
+                            }
+                        } else if positional {
+                            let si = struct_infos.iter().find(|si| si.0.id == s.id).unwrap();
+                            if pi >= si.1.len() {
+                                continue;
+                            }
+                            (si.1[pi].0.clone(), p.trim().to_string())
+                        } else {
+                            continue;
+                        };
+                        if !func_fields.iter().any(|f| f == &field) {
+                            continue;
+                        }
+                        let channel = format!("{dir}\0{}\0{}", s.name, field);
+                        let outcome = value_of(disp, path, &dir, &value);
+                        go_record(&mut direct, &mut copies, &channel, outcome);
+                    }
+                }
+            }
+            // 2) assignments `x.F = v` / 3) dispatches `x.F(` — first match per line
+            for (li, line) in lines.iter().enumerate() {
+                let line_no = li + 1;
+                let fn_sym = enclosing_fn(ctx, path, line_no);
+                if let Some(m) = assign_re.captures(line) {
+                    let end = m.get(0).unwrap().end();
+                    let is_cmp = line.get(end..end + 1) == Some("=");
+                    if !is_cmp {
+                        let recv = &m[1];
+                        let field = &m[2];
+                        let stmt = &line[end..];
+                        let stmt = stmt.split(';').next().unwrap_or(stmt).trim();
+                        if let Some(GoTypeRef::Struct(s)) = lookup_name(fn_sym, path, recv) {
+                            if let Some(si) = struct_infos.iter().find(|si| si.0.id == s.id) {
+                                if let Some((hs_name, _hs_file, _hf, _ff, f)) =
+                                    field_owner(si, field)
+                                {
+                                    let channel = format!("{dir}\0{}\0{}", hs_name, f);
+                                    let outcome = value_of(fn_sym, path, &dir, stmt);
+                                    go_record(&mut direct, &mut copies, &channel, outcome);
+                                }
+                            }
+                        }
+                    }
+                }
+                if let Some(m) = dispatch_re.captures(line) {
+                    let pb = line
+                        .as_bytes()
+                        .get(m.get(0).unwrap().start().saturating_sub(1))
+                        .copied();
+                    if let Some(b) = pb {
+                        if b.is_ascii_alphanumeric() || b == b'_' || b == b'.' {
+                            continue;
+                        }
+                    }
+                    let recv = &m[1];
+                    let field = &m[2];
+                    let Some(GoTypeRef::Struct(s)) = lookup_name(fn_sym, path, recv) else {
+                        continue;
+                    };
+                    let Some(si) = struct_infos.iter().find(|si| si.0.id == s.id) else {
+                        continue;
+                    };
+                    let Some((hs_name, _hs_file, _hf, _ff, f)) = field_owner(si, field) else {
+                        continue;
+                    };
+                    let Some(d) = fn_sym else {
+                        continue;
+                    };
+                    dispatches.push((
+                        d.id.clone(),
+                        format!("{dir}\0{}\0{}", hs_name, f),
+                        path.ends_with("_test.go"),
+                    ));
+                }
+            }
+        }
+        // edges: dispatch → each value of its channel (copies labeled, capped)
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (fn_id, channel, test_call) in dispatches.iter() {
+            let test_call = *test_call;
+            let mut vals: Vec<(String, bool)> = Vec::new();
+            if let Some(list) = direct.get(channel) {
+                for v in list {
+                    vals.push((v.target.clone(), v.test));
+                }
+            }
+            if let Some(list) = copies.get(channel) {
+                for c in list {
+                    if let Some(fl) = direct.get(&c.from) {
+                        for v in fl {
+                            vals.push((v.target.clone(), v.test));
+                        }
+                    }
+                }
+            }
+            let mut vseen = std::collections::BTreeSet::new();
+            vals.retain(|v| vseen.insert(v.0.clone()));
+            vals.truncate(GO_FUNC_FIELD_CAP);
+            for (target, vtest) in vals {
+                if target == *fn_id {
+                    continue;
+                }
+                if test_call && !vtest {
+                    continue;
+                }
+                let key = (fn_id.clone(), target.clone());
+                if !seen.insert(key) {
+                    continue;
+                }
+                edges.push(SynthesizedEdge {
+                    source: fn_id.clone(),
+                    target: Some(target),
+                    kind: CodeEdgeKind::Calls,
+                    level: SynthesisLevel::CallbackSynthesized,
+                    resolved: true,
+                });
+            }
+        }
+        edges
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4093,6 +6716,32 @@ mod tests {
     fn symbol_in(id: &str, name: &str, language: &str, kind: SymbolKind, file_id: &str) -> Symbol {
         let mut s = symbol_kind(id, name, language, kind);
         s.definition.file_id = file_id.to_string();
+        s
+    }
+
+    /// A symbol with explicit 1-based line span (the plain helpers use 1/1).
+    fn symbol_at(
+        id: &str,
+        name: &str,
+        language: &str,
+        kind: SymbolKind,
+        file_id: &str,
+        line_start: u32,
+        line_end: u32,
+    ) -> Symbol {
+        let mut s = symbol_in(id, name, language, kind, file_id);
+        s.definition.line_start = line_start;
+        s.definition.line_end = line_end;
+        s
+    }
+
+    fn with_qn(mut s: Symbol, qn: &str) -> Symbol {
+        s.qualified_name = qn.to_string();
+        s
+    }
+
+    fn with_sig(mut s: Symbol, sig: &str) -> Symbol {
+        s.signature = Some(sig.to_string());
         s
     }
 
@@ -5448,5 +8097,947 @@ mod tests {
             ],
         );
         assert!(edges.is_empty(), "a shared entry name is a tie: {edges:?}");
+    }
+
+    // ---- W-3.1 batch 6: async / event / framework bridges --------------
+
+    #[test]
+    fn celery_delay_resolves_to_task() {
+        let edges = run(
+            &CeleryDispatchSynthesizer,
+            vec![
+                symbol_at(
+                    "task:send",
+                    "send_mail",
+                    "python",
+                    SymbolKind::Function,
+                    "t.py",
+                    3,
+                    4,
+                ),
+                symbol_at(
+                    "fn:notify",
+                    "notify",
+                    "python",
+                    SymbolKind::Function,
+                    "app.py",
+                    1,
+                    2,
+                ),
+            ],
+            vec![
+                (
+                    "t.py",
+                    "python",
+                    "from celery import shared_task\n@shared_task\ndef send_mail(x):\n    pass",
+                ),
+                ("app.py", "python", "def notify():\n    send_mail.delay(1)"),
+            ],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "fn:notify"
+                    && e.target.as_deref() == Some("task:send")
+                    && e.kind == CodeEdgeKind::Calls
+                    && e.level == SynthesisLevel::CallbackSynthesized
+                    && e.resolved
+            }),
+            "expected a celery delay edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn celery_undecorated_function_is_not_a_task() {
+        let edges = run(
+            &CeleryDispatchSynthesizer,
+            vec![
+                symbol_at(
+                    "fn:send",
+                    "send_mail",
+                    "python",
+                    SymbolKind::Function,
+                    "t.py",
+                    1,
+                    2,
+                ),
+                symbol_at(
+                    "fn:notify",
+                    "notify",
+                    "python",
+                    SymbolKind::Function,
+                    "app.py",
+                    1,
+                    2,
+                ),
+            ],
+            vec![
+                ("t.py", "python", "def send_mail(x):\n    pass"),
+                ("app.py", "python", "def notify():\n    send_mail.delay(1)"),
+            ],
+        );
+        assert!(
+            edges.is_empty(),
+            "a def without a task decorator is not a task: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn spring_event_listener_resolves() {
+        let edges = run(
+            &SpringEventSynthesizer,
+            vec![
+                with_sig(
+                    symbol_at(
+                        "m:listen",
+                        "onSaved",
+                        "java",
+                        SymbolKind::Method,
+                        "h.java",
+                        1,
+                        3,
+                    ),
+                    "(Invoice inv)",
+                ),
+                symbol_at("m:fire", "fire", "java", SymbolKind::Method, "a.java", 1, 3),
+            ],
+            vec![
+                (
+                    "h.java",
+                    "java",
+                    "@EventListener\nvoid onSaved(Invoice inv) {\n}\n",
+                ),
+                (
+                    "a.java",
+                    "java",
+                    "void fire() {\n    app.publishEvent(new Invoice());\n}\n",
+                ),
+            ],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "m:fire"
+                    && e.target.as_deref() == Some("m:listen")
+                    && e.kind == CodeEdgeKind::Calls
+                    && e.level == SynthesisLevel::EventSynthesized
+                    && e.resolved
+            }),
+            "expected a spring event edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn spring_plain_method_is_not_a_listener() {
+        let edges = run(
+            &SpringEventSynthesizer,
+            vec![
+                with_sig(
+                    symbol_at(
+                        "m:plain",
+                        "onSaved",
+                        "java",
+                        SymbolKind::Method,
+                        "h.java",
+                        1,
+                        3,
+                    ),
+                    "(Invoice inv)",
+                ),
+                symbol_at("m:fire", "fire", "java", SymbolKind::Method, "a.java", 1, 3),
+            ],
+            vec![
+                (
+                    "h.java",
+                    "java",
+                    "@Deprecated\nvoid onSaved(Invoice inv) {\n}\n",
+                ),
+                (
+                    "a.java",
+                    "java",
+                    "void fire() {\n    app.publishEvent(new Invoice());\n}\n",
+                ),
+            ],
+        );
+        assert!(
+            edges.is_empty(),
+            "without @EventListener the method is not a listener: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn mediatr_send_resolves_to_handler() {
+        let edges = run(
+            &MediatrDispatchSynthesizer,
+            vec![
+                symbol_at(
+                    "cls",
+                    "FooHandler",
+                    "csharp",
+                    SymbolKind::Class,
+                    "h.cs",
+                    1,
+                    4,
+                ),
+                symbol_at(
+                    "handle",
+                    "Handle",
+                    "csharp",
+                    SymbolKind::Method,
+                    "h.cs",
+                    3,
+                    3,
+                ),
+                symbol_at(
+                    "go",
+                    "go",
+                    "csharp",
+                    SymbolKind::Function,
+                    "a.cs",
+                    1,
+                    3,
+                ),
+            ],
+            vec![
+                (
+                    "h.cs",
+                    "csharp",
+                    "class FooHandler : IRequestHandler<Foo, Unit>\n{\n    void Handle(Foo req) { }\n}\n",
+                ),
+                (
+                    "a.cs",
+                    "csharp",
+                    "void go()\n{\n    mediator.Send(new Foo());\n}\n",
+                ),
+            ],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "go"
+                    && e.target.as_deref() == Some("handle")
+                    && e.kind == CodeEdgeKind::Calls
+                    && e.level == SynthesisLevel::CallbackSynthesized
+                    && e.resolved
+            }),
+            "expected a mediatr send edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn mediatr_send_without_handler_is_silent() {
+        let edges = run(
+            &MediatrDispatchSynthesizer,
+            vec![symbol_at(
+                "go",
+                "go",
+                "csharp",
+                SymbolKind::Function,
+                "a.cs",
+                1,
+                3,
+            )],
+            vec![(
+                "a.cs",
+                "csharp",
+                "void go()\n{\n    mediator.Send(new Bar());\n}\n",
+            )],
+        );
+        assert!(edges.is_empty(), "no handler registered for Bar: {edges:?}");
+    }
+
+    #[test]
+    fn sidekiq_perform_async_resolves_to_worker() {
+        let edges = run(
+            &SidekiqDispatchSynthesizer,
+            vec![
+                symbol_at(
+                    "cls:worker",
+                    "BillingWorker",
+                    "ruby",
+                    SymbolKind::Class,
+                    "w.rb",
+                    1,
+                    5,
+                ),
+                symbol_at(
+                    "m:perform",
+                    "perform",
+                    "ruby",
+                    SymbolKind::Method,
+                    "w.rb",
+                    3,
+                    4,
+                ),
+                symbol_at(
+                    "fn:kick",
+                    "kick",
+                    "ruby",
+                    SymbolKind::Function,
+                    "c.rb",
+                    1,
+                    3,
+                ),
+            ],
+            vec![
+                (
+                    "w.rb",
+                    "ruby",
+                    "class BillingWorker\n  include Sidekiq::Job\n  def perform\n  end\nend",
+                ),
+                (
+                    "c.rb",
+                    "ruby",
+                    "def kick\n  BillingWorker.perform_async(1)\nend",
+                ),
+            ],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "fn:kick"
+                    && e.target.as_deref() == Some("m:perform")
+                    && e.kind == CodeEdgeKind::Calls
+                    && e.level == SynthesisLevel::CallbackSynthesized
+                    && e.resolved
+            }),
+            "expected a sidekiq enqueue edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn sidekiq_class_without_mixin_is_not_a_worker() {
+        let edges = run(
+            &SidekiqDispatchSynthesizer,
+            vec![
+                symbol_at(
+                    "cls:plain",
+                    "BillingWorker",
+                    "ruby",
+                    SymbolKind::Class,
+                    "w.rb",
+                    1,
+                    5,
+                ),
+                symbol_at(
+                    "m:perform",
+                    "perform",
+                    "ruby",
+                    SymbolKind::Method,
+                    "w.rb",
+                    3,
+                    4,
+                ),
+                symbol_at(
+                    "fn:kick",
+                    "kick",
+                    "ruby",
+                    SymbolKind::Function,
+                    "c.rb",
+                    1,
+                    3,
+                ),
+            ],
+            vec![
+                (
+                    "w.rb",
+                    "ruby",
+                    "class BillingWorker\n  def perform\n  end\nend",
+                ),
+                (
+                    "c.rb",
+                    "ruby",
+                    "def kick\n  BillingWorker.perform_async(1)\nend",
+                ),
+            ],
+        );
+        assert!(
+            edges.is_empty(),
+            "no `include Sidekiq::Job` → not a worker: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn erlang_behaviour_dispatch_resolves_to_implementer() {
+        let edges = run(
+            &ErlangBehaviourSynthesizer,
+            vec![
+                symbol_at(
+                    "mod:beh",
+                    "my_beh",
+                    "erlang",
+                    SymbolKind::Module,
+                    "beh.erl",
+                    1,
+                    2,
+                ),
+                symbol_at(
+                    "mod:impl",
+                    "my_impl",
+                    "erlang",
+                    SymbolKind::Module,
+                    "impl.erl",
+                    1,
+                    4,
+                ),
+                with_qn(
+                    symbol_at(
+                        "fn:greet",
+                        "greet",
+                        "erlang",
+                        SymbolKind::Function,
+                        "impl.erl",
+                        4,
+                        4,
+                    ),
+                    "my_impl::greet/1",
+                ),
+                symbol_at(
+                    "mod:app",
+                    "app",
+                    "erlang",
+                    SymbolKind::Module,
+                    "app.erl",
+                    1,
+                    3,
+                ),
+                symbol_at(
+                    "fn:start",
+                    "start",
+                    "erlang",
+                    SymbolKind::Function,
+                    "app.erl",
+                    2,
+                    3,
+                ),
+            ],
+            vec![
+                (
+                    "beh.erl",
+                    "erlang",
+                    "-module(my_beh).\n-callback greet(X) -> ok.",
+                ),
+                (
+                    "impl.erl",
+                    "erlang",
+                    "-module(my_impl).\n-behaviour(my_beh)\n-export([greet/1]).\ngreet(X) -> ok.",
+                ),
+                (
+                    "app.erl",
+                    "erlang",
+                    "-module(app).\nstart() ->\n    Handler:greet(a).",
+                ),
+            ],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "fn:start"
+                    && e.target.as_deref() == Some("fn:greet")
+                    && e.kind == CodeEdgeKind::Calls
+                    && e.level == SynthesisLevel::CallbackSynthesized
+                    && e.resolved
+            }),
+            "expected an erlang behaviour edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn erlang_non_callback_dispatch_is_silent() {
+        let edges = run(
+            &ErlangBehaviourSynthesizer,
+            vec![
+                symbol_at(
+                    "mod:beh",
+                    "my_beh",
+                    "erlang",
+                    SymbolKind::Module,
+                    "beh.erl",
+                    1,
+                    2,
+                ),
+                symbol_at(
+                    "fn:start",
+                    "start",
+                    "erlang",
+                    SymbolKind::Function,
+                    "app.erl",
+                    2,
+                    3,
+                ),
+            ],
+            vec![
+                (
+                    "beh.erl",
+                    "erlang",
+                    "-module(my_beh).\n-callback greet(X) -> ok.",
+                ),
+                ("app.erl", "erlang", "start() ->\n    Handler:other(a)."),
+            ],
+        );
+        assert!(
+            edges.is_empty(),
+            "`other` is not a declared callback: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn laravel_event_resolves_to_listener() {
+        let edges = run(
+            &LaravelEventSynthesizer,
+            vec![
+                symbol_at(
+                    "m:handle",
+                    "handle",
+                    "php",
+                    SymbolKind::Method,
+                    "h.php",
+                    2,
+                    2,
+                ),
+                symbol_at(
+                    "fn:fire",
+                    "fire_it",
+                    "php",
+                    SymbolKind::Function,
+                    "a.php",
+                    1,
+                    3,
+                ),
+            ],
+            vec![
+                (
+                    "h.php",
+                    "php",
+                    "class H {\n    public function handle(Ping $e) {}\n}\n",
+                ),
+                (
+                    "a.php",
+                    "php",
+                    "function fire_it() {\n    event(new Ping());\n}\n",
+                ),
+            ],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "fn:fire"
+                    && e.target.as_deref() == Some("m:handle")
+                    && e.kind == CodeEdgeKind::Calls
+                    && e.level == SynthesisLevel::EventSynthesized
+                    && e.resolved
+            }),
+            "expected a laravel event edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn laravel_event_without_listener_is_silent() {
+        let edges = run(
+            &LaravelEventSynthesizer,
+            vec![symbol_at(
+                "fn:fire",
+                "fire_it",
+                "php",
+                SymbolKind::Function,
+                "a.php",
+                1,
+                3,
+            )],
+            vec![(
+                "a.php",
+                "php",
+                "function fire_it() {\n    event(new Unknown());\n}\n",
+            )],
+        );
+        assert!(
+            edges.is_empty(),
+            "no listener declared for Unknown: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn go_grpc_stub_resolves_to_impl() {
+        let edges = run(
+            &GoGrpcStubImplSynthesizer,
+            vec![
+                symbol_at(
+                    "st:unimpl",
+                    "UnimplementedFooServer",
+                    "go",
+                    SymbolKind::Struct,
+                    "x_grpc.pb.go",
+                    2,
+                    2,
+                ),
+                with_qn(
+                    symbol_at(
+                        "m:stubSayHi",
+                        "SayHi",
+                        "go",
+                        SymbolKind::Method,
+                        "x_grpc.pb.go",
+                        3,
+                        5,
+                    ),
+                    "UnimplementedFooServer::SayHi",
+                ),
+                symbol_at(
+                    "st:foo",
+                    "FooServer",
+                    "go",
+                    SymbolKind::Struct,
+                    "impl.go",
+                    2,
+                    4,
+                ),
+                with_qn(
+                    symbol_at(
+                        "m:implSayHi",
+                        "SayHi",
+                        "go",
+                        SymbolKind::Method,
+                        "impl.go",
+                        5,
+                        7,
+                    ),
+                    "FooServer::SayHi",
+                ),
+            ],
+            vec![
+                (
+                    "x_grpc.pb.go",
+                    "go",
+                    "package x\n\ntype UnimplementedFooServer struct{}\n\nfunc (U *UnimplementedFooServer) SayHi() {}\n",
+                ),
+                (
+                    "impl.go",
+                    "go",
+                    "package x\n\ntype FooServer struct {\n    UnimplementedFooServer\n}\n\nfunc (s *FooServer) SayHi() {}\n",
+                ),
+            ],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "m:stubSayHi"
+                    && e.target.as_deref() == Some("m:implSayHi")
+                    && e.kind == CodeEdgeKind::Calls
+                    && e.level == SynthesisLevel::BridgeStatic
+                    && e.resolved
+            }),
+            "expected a go-grpc stub→impl edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn go_grpc_stub_in_handwritten_file_is_silent() {
+        let edges = run(
+            &GoGrpcStubImplSynthesizer,
+            vec![
+                symbol_at(
+                    "st:unimpl",
+                    "UnimplementedFooServer",
+                    "go",
+                    SymbolKind::Struct,
+                    "foo.go",
+                    2,
+                    2,
+                ),
+                with_qn(
+                    symbol_at(
+                        "m:stubSayHi",
+                        "SayHi",
+                        "go",
+                        SymbolKind::Method,
+                        "foo.go",
+                        3,
+                        4,
+                    ),
+                    "UnimplementedFooServer::SayHi",
+                ),
+                symbol_at(
+                    "st:foo",
+                    "FooServer",
+                    "go",
+                    SymbolKind::Struct,
+                    "impl.go",
+                    2,
+                    4,
+                ),
+                with_qn(
+                    symbol_at(
+                        "m:implSayHi",
+                        "SayHi",
+                        "go",
+                        SymbolKind::Method,
+                        "impl.go",
+                    5,
+                        7,
+                    ),
+                    "FooServer::SayHi",
+                ),
+            ],
+            vec![
+                (
+                    "foo.go",
+                    "go",
+                    "package x\n\ntype UnimplementedFooServer struct{}\n\nfunc (U *UnimplementedFooServer) SayHi() {}\n",
+                ),
+                (
+                    "impl.go",
+                    "go",
+                    "package x\n\ntype FooServer struct {\n    UnimplementedFooServer\n}\n\nfunc (s *FooServer) SayHi() {}\n",
+                ),
+            ],
+        );
+        assert!(
+            edges.is_empty(),
+            "only generated stub files bridge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn gin_dispatcher_links_registered_handlers() {
+        let edges = run(
+            &GinMiddlewareChainSynthesizer,
+            vec![
+                symbol_at(
+                    "m:serve",
+                    "ServeHTTP",
+                    "go",
+                    SymbolKind::Method,
+                    "d.go",
+                    2,
+                    4,
+                ),
+                symbol_at(
+                    "fn:hello",
+                    "hello",
+                    "go",
+                    SymbolKind::Function,
+                    "r.go",
+                    2,
+                    2,
+                ),
+            ],
+            vec![
+                (
+                    "d.go",
+                    "go",
+                    "package p\n\nfunc (g *Gate) ServeHTTP() {\n    g.handlers[0](r)\n}\n",
+                ),
+                (
+                    "r.go",
+                    "go",
+                    "package p\n\nfunc hello() {}\n\nfunc main() {\n    r.GET(\"/hello\", hello)\n}\n",
+                ),
+            ],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "m:serve"
+                    && e.target.as_deref() == Some("fn:hello")
+                    && e.kind == CodeEdgeKind::Calls
+                    && e.level == SynthesisLevel::CallbackSynthesized
+                    && e.resolved
+            }),
+            "expected a gin dispatch edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn gin_registration_without_handler_is_silent() {
+        let edges = run(
+            &GinMiddlewareChainSynthesizer,
+            vec![symbol_at(
+                "m:serve",
+                "ServeHTTP",
+                "go",
+                SymbolKind::Method,
+                "d.go",
+                2,
+                4,
+            )],
+            vec![
+                (
+                    "d.go",
+                    "go",
+                    "package p\n\nfunc (g *Gate) ServeHTTP() {\n    g.handlers[0](r)\n}\n",
+                ),
+                (
+                    "r.go",
+                    "go",
+                    "package p\n\nfunc main() {\n    r.GET(\"/hello\")\n}\n",
+                ),
+            ],
+        );
+        assert!(
+            edges.is_empty(),
+            "a route with no handler argument registers nothing: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn goframe_route_links_pointer_param_handler() {
+        let edges = run(
+            &GoframeRouteSynthesizer,
+            vec![
+                with_qn(
+                    symbol_at(
+                        "route:home",
+                        "route:home",
+                        "go",
+                        SymbolKind::Function,
+                        "g/routes.go",
+                        1,
+                        1,
+                    ),
+                    "x::goframe-route:Req",
+                ),
+                with_sig(
+                    symbol_at("m:get", "Get", "go", SymbolKind::Method, "g/ctrl.go", 2, 3),
+                    "func (c *Ctrl) Get(req *Req)",
+                ),
+            ],
+            vec![
+                ("g/routes.go", "go", "package g\n"),
+                (
+                    "g/ctrl.go",
+                    "go",
+                    "package g\n\nfunc (c *Ctrl) Get(req *Req) {\n}\n",
+                ),
+            ],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "route:home"
+                    && e.target.as_deref() == Some("m:get")
+                    && e.kind == CodeEdgeKind::Calls
+                    && e.level == SynthesisLevel::BridgeStatic
+                    && e.resolved
+            }),
+            "expected a goframe route edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn goframe_without_route_marker_is_silent() {
+        let edges = run(
+            &GoframeRouteSynthesizer,
+            vec![
+                symbol_at(
+                    "route:home",
+                    "home",
+                    "go",
+                    SymbolKind::Function,
+                    "g/routes.go",
+                    1,
+                    1,
+                ),
+                with_sig(
+                    symbol_at("m:get", "Get", "go", SymbolKind::Method, "g/ctrl.go", 2, 3),
+                    "func (c *Ctrl) Get(req *Req)",
+                ),
+            ],
+            vec![
+                ("g/routes.go", "go", "package g\n"),
+                (
+                    "g/ctrl.go",
+                    "go",
+                    "package g\n\nfunc (c *Ctrl) Get(req *Req) {\n}\n",
+                ),
+            ],
+        );
+        assert!(
+            edges.is_empty(),
+            "no `::goframe-route:` marker → the pass is a no-op: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn go_func_field_links_dispatch_to_value() {
+        let edges = run(
+            &GoFuncFieldSynthesizer,
+            vec![
+                symbol_at(
+                    "st:disc",
+                    "Discovery",
+                    "go",
+                    SymbolKind::Struct,
+                    "a/disc.go",
+                    1,
+                    3,
+                ),
+                symbol_at(
+                    "fn:refresh",
+                    "refresh",
+                    "go",
+                    SymbolKind::Function,
+                    "a/run.go",
+                    3,
+                    3,
+                ),
+                symbol_at(
+                    "fn:run",
+                    "run",
+                    "go",
+                    SymbolKind::Function,
+                    "a/run.go",
+                    5,
+                    8,
+                ),
+            ],
+            vec![
+                (
+                    "a/disc.go",
+                    "go",
+                    "package a\n\ntype Discovery struct {\n    RefreshF func()\n}\n",
+                ),
+                (
+                    "a/run.go",
+                    "go",
+                    "package a\n\nfunc refresh() {}\n\nfunc run() {\n    d := Discovery{RefreshF: refresh}\n    d.RefreshF()\n}\n",
+                ),
+            ],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "fn:run"
+                    && e.target.as_deref() == Some("fn:refresh")
+                    && e.kind == CodeEdgeKind::Calls
+                    && e.level == SynthesisLevel::CallbackSynthesized
+                    && e.resolved
+            }),
+            "expected a go func-field edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn go_non_func_field_is_silent() {
+        let edges = run(
+            &GoFuncFieldSynthesizer,
+            vec![
+                symbol_at(
+                    "st:plain",
+                    "Plain",
+                    "go",
+                    SymbolKind::Struct,
+                    "a/p.go",
+                    1,
+                    3,
+                ),
+                symbol_at("fn:go", "go", "go", SymbolKind::Function, "a/run.go", 1, 3),
+            ],
+            vec![
+                (
+                    "a/p.go",
+                    "go",
+                    "package a\n\ntype Plain struct {\n    X string\n}\n",
+                ),
+                (
+                    "a/run.go",
+                    "go",
+                    "package a\n\nfunc go() {\n    d := Plain{}\n}\n",
+                ),
+            ],
+        );
+        assert!(
+            edges.is_empty(),
+            "a non-func field is never a callback: {edges:?}"
+        );
     }
 }
