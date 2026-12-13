@@ -104,8 +104,8 @@ flowchart LR
 |---|---|---|---|---|
 | P0 | ✅ | 8/8 | 2026-12-13 | MIG-01 PASS；contract-check 0 failed；6 trace 事件 emit golden 全綠 |
 | P1 | ✅ | 14/14 | W-1.14 | W-1.2 code(10)、W-1.3 traceability(4)、W-1.4 doc(2)、W-1.5 memory(7)、W-1.6 namespace(7)、W-1.7 skill(5)、W-1.8 mcp_tool(4)、W-1.9 gateway(4)、W-1.10 hooks(1)、W-1.11 system(1)、W-1.12 embedding（profile registry 擴充）、W-1.13 compile(2)、W-1.14 出口 gate 完成；累計 47 新操作，291 總操作；全 gate 綠 |
-| P2 | 🔄 | 16/16 | W-2.16 | |
-| P3 | ⬜ | 0/22 | — | 最大單項 |
+| P2 | ✅ | 16/16 | W-2.16 | |
+| P3 | 🔄 | 0/22 | W-3.1 | 最大單項（分批） |
 | P4 | ⬜ | 0/7 | — | |
 | P5 | ⬜ | 0/10 | — | |
 | P6 | ⬜ | 0/5 | — | W-6.5 可 ⏸ |
@@ -194,7 +194,7 @@ flowchart LR
 
 | W-ID | 任務 | ADR / arch | 關鍵常數 / 決策 | 驗收 | 狀態 |
 |---|---|---|---|---|---|
-| W-3.1 | **framework synthesizers 擴充**（B2 僅 tauri/expo-router → 36 resolvers＋~49 synth passes；**最大單項**；router 類優先分批） | 007, 013 / §3.1 | 成本排序（`SYNTH_PASS_COST_HINT` 對等）；batched kernel sweep（tierEdges/tauriEdges/testRequestEdges/mybatisEdges/cFnPtrEdges 對等）；每批獨立 parity gate 可增量發布 | 每批：golden fixture 對照 TS pin（edge 集合＋級別標籤）；INV-11 斷言（synthesized 永不 `static_exact`）；B3 ported list 更新 | ⬜ |
+| W-3.1 | **framework synthesizers 擴充**（B2 僅 tauri/expo-router → 36 resolvers＋~49 synth passes；**最大單項**；router 類優先分批） | 007, 013 / §3.1 | 成本排序（`SYNTH_PASS_COST_HINT` 對等）；batched kernel sweep（tierEdges/tauriEdges/testRequestEdges/mybatisEdges/cFnPtrEdges 對等）；每批獨立 parity gate 可增量發布 | 每批：golden fixture 對照 TS pin（edge 集合＋級別標籤）；INV-11 斷言（synthesized 永不 `static_exact`）；B3 ported list 更新 | 🔄 批次 1（5 router/link：next/react-router/tanstack/vue-router/sveltekit） |
 | W-3.2 | SFC 模板語言 8（vue/svelte/astro/razor/liquid/cfml/dfm/mybatis：script fold＋template regex scan 對等） | 007 / §3.1 | — | 每語言 golden（script 內符號＋template 引用）；與 W-3.1 相干批次合併驗收 | ⬜ |
 | W-3.3 | `affected_cross_tier`（client HTTP→server route 跨進程追蹤） | — / §3.1 | BFS depth 5；skipTiers 預設 | golden：跨 tier 命中/depth 截斷/skipTiers 排除 | ⬜ |
 | W-3.4 | **單一 watcher**（U4：檔案事件＋`.git/HEAD`＋git hooks 三源汇入 indexing-engine） | 012 / §4.3、§3.1 | 三級 debounce：≤2 檔 300ms／burst 窗 2000ms／>500 檔 full scan-diff 自癒；backoff ×2 上限 30s；HEAD watcher 2s（**長於**檔案 300ms——interactive rebase 重複寫 HEAD；worktree `.git` 解析）；hooks：post-commit/merge/checkout；worktree mismatch 偵測 | 三級 debounce 時序 golden（2 檔/burst/501 檔）；HEAD 連續寫 2s 內單次觸發；hook 三事件；branch 切換→差分重索引 | ⬜ |

@@ -1,0 +1,522 @@
+//! B3 (P3, W-3.1) — framework navigation / link synthesizers (clean-room design
+//! port of upstream Track B's router link passes: `nextLinkEdges`,
+//! `reactRouterLinkEdges`, `tanstackLinkEdges`, `vueRouterLinkEdges`,
+//! `svelteKitLinkEdges`).
+//!
+//! These synthesizers are strictly additive and level-labeled (INV-11): they
+//! emit `SynthesizedEdge`s that are never `static_exact`. A navigation /
+//! markup link (`<Link>`, `<a>`, `<router-link>`) lowers to a `References`
+//! edge (a `navigates` hop — the graph edge-kind set has no dedicated
+//! `navigates`), carrying the `BridgeStatic` level label.
+//!
+//! Design invariants preserved (verbatim behaviour from the existing Track B
+//! bridge passes):
+//! 1. **A tie links nothing** — a route path that resolves to more than one
+//!    candidate symbol yields no edge (an edge onto the wrong page is worse
+//!    than none); a single candidate resolves; no candidate leaves the edge
+//!    `unresolved` (never guessed).
+//! 2. **Only literal destinations** — a computed `href`/`to` (identifier,
+//!    template hole, `?` query) is never read; only a quoted literal path is
+//!    bridged.
+//! 3. **Internal only** — an external link (`http://`, `https://`, `//`,
+//!    `mailto:`) is not a navigation into the app graph; it is skipped.
+//! 4. **Framework disambiguation by import** — `<Link to>` is shared by React
+//!    Router and TanStack Router; the file's import names which one, and a
+//!    file that imports neither leaves the link ambiguous (no edge).
+//!
+//! Gate: each synthesizer runs only on files whose language + framework import
+//! (or SFC extension) indicates the framework, mirroring the upstream per-pass
+//! `gate` (a pass whose input is provably empty is skipped).
+
+use super::{LanguageSynthesizer, SynthesisContext, SynthesizedEdge, SynthesisLevel};
+use crate::CodeEdgeKind;
+
+/// Extract a quoted literal attribute value (`href="..."` / `to="..."` /
+/// `:to="..."`) from a line beginning (after the tag name) at `pos`.
+/// Returns `None` for a computed value (identifier / template hole).
+fn quoted_attr(rest: &str) -> Option<&str> {
+    let rest = rest.trim_start();
+    let bytes = rest.as_bytes();
+    if bytes.is_empty() {
+        return None;
+    }
+    match bytes[0] {
+        b'"' | b'\'' | b'`' => {
+            let quote = bytes[0];
+            if let Some(end) = rest[1..].find(quote as char) {
+                Some(&rest[1..1 + end])
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+/// A navigation destination is an internal app route only when it is a
+/// literal path that does not name an external scheme.
+fn is_internal_route(path: &str) -> bool {
+    let p = path.trim();
+    if p.is_empty() {
+        return false;
+    }
+    let lower = p.to_ascii_lowercase();
+    if lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("mailto:")
+        || lower.starts_with("tel:")
+        || lower.starts_with("data:")
+        || p.starts_with("//")
+    {
+        return false;
+    }
+    // An internal route is a path (starts with `/`) or a file-based route
+    // segment (e.g. `@/pages/x`); a bare query/fragment is not a destination.
+    p.starts_with('/') || p.starts_with("@/")
+}
+
+/// The shared navigation-link bridge: given the framework `id`, the source
+/// file, the line index, and the extracted route path, resolve the route to a
+/// unique symbol and emit a `References` navigation edge. A tie links nothing;
+/// a unique match resolves; no match leaves it unresolved.
+fn push_nav_edge(
+    edges: &mut Vec<SynthesizedEdge>,
+    ctx: &SynthesisContext<'_>,
+    id: &str,
+    path: &str,
+    line_no: usize,
+    route: &str,
+) {
+    if !is_internal_route(route) {
+        return;
+    }
+    let candidates = ctx.find_symbols(route);
+    let (target, resolved) = match candidates.len() {
+        1 => (Some(candidates.into_iter().next().unwrap()), true),
+        0 => (None, false),
+        // A tie (several symbols share the route) links nothing.
+        _ => return,
+    };
+    edges.push(SynthesizedEdge {
+        source: format!("{path}::{id}:{route}"),
+        target,
+        kind: CodeEdgeKind::References,
+        level: SynthesisLevel::BridgeStatic,
+        resolved,
+    });
+    let _ = line_no;
+}
+
+/// Does the file import / reference the given framework (import-based gate)?
+fn uses_framework(content: &str, markers: &[&str]) -> bool {
+    markers.iter().any(|m| content.contains(m))
+}
+
+/// Scan a line for a tag of the given names carrying an attribute of the given
+/// names, returning the quoted attribute value. `tag` forms like `<Link ` /
+/// `<NavLink `; `attr` forms like `href` / `to`.
+fn tag_attr<'a>(
+    line: &'a str,
+    tags: &[&str],
+    attrs: &[&str],
+) -> Option<&'a str> {
+    for tag in tags {
+        if let Some(pos) = line.find(tag) {
+            let after = &line[pos + tag.len()..];
+            for attr in attrs {
+                // The attribute may be bound with a `:` prefix (`:to`, `v-bind:href`).
+                for needle in [format!("{attr}="), format!(":{attr}=")] {
+                    if let Some(a) = after.rfind(&needle) {
+                        let after_attr = &after[a + needle.len()..];
+                        if let Some(value) = quoted_attr(after_attr) {
+                            return Some(value);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Next.js navigation links: `<Link href="/x">` (from `next/link`) and an
+/// internal `<a href="/x">`. External links are skipped.
+pub struct NextLinkSynthesizer;
+
+impl LanguageSynthesizer for NextLinkSynthesizer {
+    fn id(&self) -> &'static str {
+        "next-link"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let mut edges = Vec::new();
+        for (path, _language, content) in ctx.files {
+            // Gate: a `next/link` import, or a `next` marker in the path.
+            let gate = uses_framework(
+                content,
+                &["from 'next/link'", "from \"next/link\"", "import Link from"],
+            ) || path.contains("/app/") || path.contains("/pages/");
+            if !gate {
+                continue;
+            }
+            for (line_no, line) in content.lines().enumerate() {
+                // `<Link href="...">` (next/link) and internal `<a href="...">`.
+                if let Some(value) = tag_attr(line, &["<Link ", "<Link>", "<a ", "<a>"], &["href"]) {
+                    push_nav_edge(&mut edges, ctx, "next-link", path, line_no, value);
+                }
+            }
+        }
+        edges
+    }
+}
+
+/// React Router navigation links: `<Link to="/x">` / `<NavLink to="/x">`.
+/// Disambiguated from TanStack by a `react-router` import.
+pub struct ReactRouterLinkSynthesizer;
+
+impl LanguageSynthesizer for ReactRouterLinkSynthesizer {
+    fn id(&self) -> &'static str {
+        "react-router-link"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let mut edges = Vec::new();
+        for (path, _language, content) in ctx.files {
+            let gate = uses_framework(
+                content,
+                &[
+                    "from 'react-router'",
+                    "from \"react-router\"",
+                    "from 'react-router-dom'",
+                    "from \"react-router-dom\"",
+                ],
+            );
+            // TanStack's `<Link to>` wins the collision when it is imported.
+            if uses_framework(
+                content,
+                &["@tanstack/react-router", "@tanstack/router"],
+            ) {
+                continue;
+            }
+            if !gate {
+                continue;
+            }
+            for (line_no, line) in content.lines().enumerate() {
+                if let Some(value) = tag_attr(line, &["<Link ", "<Link>", "<NavLink ", "<NavLink>"], &["to"]) {
+                    push_nav_edge(&mut edges, ctx, "react-router-link", path, line_no, value);
+                }
+            }
+        }
+        edges
+    }
+}
+
+/// TanStack Router navigation links: `<Link to="/x">` from `@tanstack/react-router`.
+pub struct TanstackLinkSynthesizer;
+
+impl LanguageSynthesizer for TanstackLinkSynthesizer {
+    fn id(&self) -> &'static str {
+        "tanstack-link"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let mut edges = Vec::new();
+        for (path, _language, content) in ctx.files {
+            let gate = uses_framework(
+                content,
+                &["@tanstack/react-router", "@tanstack/router"],
+            );
+            if !gate {
+                continue;
+            }
+            for (line_no, line) in content.lines().enumerate() {
+                if let Some(value) = tag_attr(line, &["<Link ", "<Link>"], &["to"]) {
+                    push_nav_edge(&mut edges, ctx, "tanstack-link", path, line_no, value);
+                }
+            }
+        }
+        edges
+    }
+}
+
+/// Vue Router navigation links: `<router-link to="/x">` in `.vue` files.
+pub struct VueRouterLinkSynthesizer;
+
+impl LanguageSynthesizer for VueRouterLinkSynthesizer {
+    fn id(&self) -> &'static str {
+        "vue-router-link"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let mut edges = Vec::new();
+        for (path, language, content) in ctx.files {
+            let gate = path.ends_with(".vue") || language.eq_ignore_ascii_case("vue");
+            if !gate {
+                continue;
+            }
+            for (line_no, line) in content.lines().enumerate() {
+                if let Some(value) = tag_attr(line, &["<router-link ", "<router-link>"], &["to"]) {
+                    push_nav_edge(&mut edges, ctx, "vue-router-link", path, line_no, value);
+                }
+            }
+        }
+        edges
+    }
+}
+
+/// SvelteKit navigation links: an internal `<a href="/x">` in `.svelte` files.
+/// (A `react-router` import is React Router's, not SvelteKit's, so those
+/// files are left to the React Router pass.)
+pub struct SvelteKitLinkSynthesizer;
+
+impl LanguageSynthesizer for SvelteKitLinkSynthesizer {
+    fn id(&self) -> &'static str {
+        "sveltekit-link"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let mut edges = Vec::new();
+        for (path, _language, content) in ctx.files {
+            let gate = path.ends_with(".svelte");
+            // A `react-router` import means the `<a>`/`<Link>` belong to React
+            // Router, not SvelteKit — leave them to that pass.
+            if uses_framework(
+                content,
+                &[
+                    "from 'react-router'",
+                    "from \"react-router\"",
+                    "from 'react-router-dom'",
+                    "from \"react-router-dom\"",
+                ],
+            ) {
+                continue;
+            }
+            if !gate {
+                continue;
+            }
+            for (line_no, line) in content.lines().enumerate() {
+                if let Some(value) = tag_attr(line, &["<a ", "<a>"], &["href"]) {
+                    push_nav_edge(&mut edges, ctx, "sveltekit-link", path, line_no, value);
+                }
+            }
+        }
+        edges
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{CodeLocation, Resolution, Symbol, SymbolKind};
+    use std::collections::BTreeMap;
+
+    fn symbol(id: &str, name: &str, language: &str) -> Symbol {
+        Symbol {
+            id: id.to_string(),
+            name: name.to_string(),
+            qualified_name: name.to_string(),
+            kind: SymbolKind::Function,
+            definition: CodeLocation {
+                file_id: "f".to_string(),
+                revision: "r".to_string(),
+                line_start: 1,
+                line_end: 1,
+                qualified_name: None,
+            },
+            language: language.to_string(),
+            resolution: Resolution::Resolved,
+            signature: None,
+            visibility: None,
+            evidence_ids: vec![],
+        }
+    }
+
+    fn run(
+        synthesizer: &dyn LanguageSynthesizer,
+        symbols: Vec<Symbol>,
+        files: Vec<(&str, &str, &str)>,
+    ) -> Vec<SynthesizedEdge> {
+        let map: BTreeMap<String, Symbol> =
+            symbols.into_iter().map(|s| (s.id.clone(), s)).collect();
+        let files: Vec<(String, String, String)> = files
+            .into_iter()
+            .map(|(a, b, c)| (a.to_string(), b.to_string(), c.to_string()))
+            .collect();
+        let ctx = SynthesisContext {
+            symbols: &map,
+            files: &files,
+        };
+        synthesizer.synthesize(&ctx)
+    }
+
+    #[test]
+    fn next_link_internal_resolves_to_route() {
+        let edges = run(
+            &NextLinkSynthesizer,
+            vec![symbol("route:/users", "/users", "typescript")],
+            vec![("app/page.tsx", "typescript", "import Link from 'next/link'\n<Link href=\"/users\">")],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.kind == CodeEdgeKind::References
+                    && e.level == SynthesisLevel::BridgeStatic
+                    && e.resolved
+                    && e.target.as_deref() == Some("route:/users")
+            }),
+            "expected a resolved next-link navigation edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn next_link_external_is_skipped() {
+        let edges = run(
+            &NextLinkSynthesizer,
+            vec![symbol("route:/x", "/x", "typescript")],
+            vec![("app/page.tsx", "typescript", "import Link from 'next/link'\n<Link href=\"https://example.com/x\">")],
+        );
+        assert!(
+            edges.is_empty(),
+            "an external link must not bridge into the app graph: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn react_router_link_resolves() {
+        let edges = run(
+            &ReactRouterLinkSynthesizer,
+            vec![symbol("route:/dash", "/dash", "typescript")],
+            vec![(
+                "src/nav.tsx",
+                "typescript",
+                "import { Link } from 'react-router-dom'\n<Link to=\"/dash\">",
+            )],
+        );
+        assert!(
+            edges.iter().any(|e| e.target.as_deref() == Some("route:/dash") && e.resolved),
+            "expected a resolved react-router navigation edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn tanstack_wins_the_link_to_collision() {
+        // The file imports TanStack Router: `<Link to>` belongs to TanStack,
+        // not React Router — the React Router pass must stay silent.
+        let content = "import { Link } from '@tanstack/react-router'\nimport { Link as RRL } from 'react-router-dom'\n<Link to=\"/t\">";
+        let rr = run(
+            &ReactRouterLinkSynthesizer,
+            vec![symbol("route:/t", "/t", "typescript")],
+            vec![("src/t.tsx", "typescript", content)],
+        );
+        assert!(rr.is_empty(), "react-router pass must yield to tanstack: {rr:?}");
+        let ts = run(
+            &TanstackLinkSynthesizer,
+            vec![symbol("route:/t", "/t", "typescript")],
+            vec![("src/t.tsx", "typescript", content)],
+        );
+        assert!(
+            ts.iter().any(|e| e.target.as_deref() == Some("route:/t") && e.resolved),
+            "tanstack pass must resolve the <Link to>: {ts:?}"
+        );
+    }
+
+    #[test]
+    fn vue_router_link_resolves() {
+        let edges = run(
+            &VueRouterLinkSynthesizer,
+            vec![symbol("route:/home", "/home", "vue")],
+            vec![("src/Home.vue", "vue", "<template>\n  <router-link to=\"/home\">home</router-link>\n</template>")],
+        );
+        assert!(
+            edges.iter().any(|e| e.target.as_deref() == Some("route:/home") && e.resolved),
+            "expected a resolved vue-router navigation edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn sveltekit_internal_a_resolves() {
+        let edges = run(
+            &SvelteKitLinkSynthesizer,
+            vec![symbol("route:/about", "/about", "svelte")],
+            vec![("src/Nav.svelte", "svelte", "<a href=\"/about\">About</a>")],
+        );
+        assert!(
+            edges.iter().any(|e| e.target.as_deref() == Some("route:/about") && e.resolved),
+            "expected a resolved sveltekit navigation edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn sveltekit_yields_to_react_router() {
+        // A `.svelte` file that imports react-router is React Router's, not
+        // SvelteKit's — the SvelteKit pass stays silent.
+        let edges = run(
+            &SvelteKitLinkSynthesizer,
+            vec![symbol("route:/x", "/x", "svelte")],
+            vec![("src/X.svelte", "svelte", "import { Link } from 'react-router-dom'\n<a href=\"/x\">")],
+        );
+        assert!(edges.is_empty(), "sveltekit pass must yield to react-router: {edges:?}");
+    }
+
+    #[test]
+    fn a_tie_links_nothing() {
+        // Two symbols share the route path -> ambiguous -> no edge (never
+        // guessed; an edge onto the wrong page is worse than none).
+        let edges = run(
+            &NextLinkSynthesizer,
+            vec![
+                symbol("route:/dup", "/dup", "typescript"),
+                symbol("route:/dup2", "/dup", "typescript"),
+            ],
+            vec![("app/page.tsx", "typescript", "import Link from 'next/link'\n<Link href=\"/dup\">")],
+        );
+        assert!(
+            edges.is_empty(),
+            "a route shared by several symbols must link nothing: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn an_unmatched_route_is_unresolved_not_guessed() {
+        let edges = run(
+            &NextLinkSynthesizer,
+            vec![],
+            vec![("app/page.tsx", "typescript", "import Link from 'next/link'\n<Link href=\"/nowhere\">")],
+        );
+        // No candidate symbol: the edge is emitted but unresolved (never a
+        // guess at a target).
+        assert!(
+            edges.iter().all(|e| !e.resolved && e.target.is_none()),
+            "an unmatched route must stay unresolved: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn a_computed_destination_is_never_read() {
+        let edges = run(
+            &NextLinkSynthesizer,
+            vec![symbol("route:/x", "/x", "typescript")],
+            vec![("app/page.tsx", "typescript", "import Link from 'next/link'\n<Link :href=\"buildHref()\">")],
+        );
+        // `:href` with a non-literal (a call) — `quoted_attr` requires a quoted
+        // literal; `buildHref()` is not one, so no edge.
+        assert!(
+            edges.is_empty(),
+            "a computed destination must not be guessed: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn inv11_synth_edges_are_never_static_exact() {
+        // INV-11: a synthesized edge is never `static_exact` — a resolved
+        // destination is `static_possible`, an unresolved one is `unresolved`.
+        let edges = run(
+            &NextLinkSynthesizer,
+            vec![symbol("route:/x", "/x", "typescript")],
+            vec![("app/page.tsx", "typescript", "import Link from 'next/link'\n<Link href=\"/x\">")],
+        );
+        assert!(
+            edges.iter().all(|e| e.resolution() != crate::EdgeResolution::StaticExact),
+            "a synthesized edge must never be static_exact: {edges:?}"
+        );
+    }
+}

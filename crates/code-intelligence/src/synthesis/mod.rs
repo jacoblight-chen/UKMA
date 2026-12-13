@@ -20,6 +20,11 @@ use crate::{CodeEdge, CodeEdgeKind, EdgeResolution, Symbol};
 /// Expo Router return). See `tb2` module docs for the design invariants.
 pub mod tb2;
 
+/// B3 (P3, W-3.1): framework navigation / link synthesizers (Next.js, React
+/// Router, TanStack Router, Vue Router, SvelteKit). See `tb3` module docs for
+/// the design invariants.
+pub mod tb3;
+
 /// The honesty level of a synthesized edge (ADR-079).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -167,6 +172,12 @@ pub fn default_synthesizers() -> Vec<Box<dyn LanguageSynthesizer>> {
         Box::new(tb2::ExpoRouterReturnSynthesizer),
         Box::new(ReactReRenderSynthesizer),
         Box::new(InterfaceImplSynthesizer),
+        // B3 (P3, W-3.1): framework navigation / link synthesizers.
+        Box::new(tb3::NextLinkSynthesizer),
+        Box::new(tb3::ReactRouterLinkSynthesizer),
+        Box::new(tb3::TanstackLinkSynthesizer),
+        Box::new(tb3::VueRouterLinkSynthesizer),
+        Box::new(tb3::SvelteKitLinkSynthesizer),
     ]
 }
 
