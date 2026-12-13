@@ -22,6 +22,7 @@ embedding-engine = { path = "../embedding-engine", features = ["vector-space"] }
 flate2 = "1"
 retrieval-engine = { path = "../retrieval-engine" }
 storage-ports = { path = "../storage-ports" }
+traceability-engine = { path = "../traceability-engine" }
 ukma-contracts = { path = "../ukma-contracts" }
 ureq = { version = "2", features = ["json"] }
 

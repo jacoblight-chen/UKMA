@@ -104,7 +104,7 @@ flowchart LR
 |---|---|---|---|---|
 | P0 | ✅ | 8/8 | 2026-12-13 | MIG-01 PASS；contract-check 0 failed；6 trace 事件 emit golden 全綠 |
 | P1 | ✅ | 14/14 | W-1.14 | W-1.2 code(10)、W-1.3 traceability(4)、W-1.4 doc(2)、W-1.5 memory(7)、W-1.6 namespace(7)、W-1.7 skill(5)、W-1.8 mcp_tool(4)、W-1.9 gateway(4)、W-1.10 hooks(1)、W-1.11 system(1)、W-1.12 embedding（profile registry 擴充）、W-1.13 compile(2)、W-1.14 出口 gate 完成；累計 47 新操作，291 總操作；全 gate 綠 |
-| P2 | ⬜ | 0/16 | — | |
+| P2 | 🔄 | 1/16 | W-2.1 | |
 | P3 | ⬜ | 0/22 | — | 最大單項 |
 | P4 | ⬜ | 0/7 | — | |
 | P5 | ⬜ | 0/10 | — | |
@@ -166,7 +166,7 @@ flowchart LR
 
 | W-ID | 任務 | ADR / arch | 關鍵常數 / 決策 | 驗收 | 狀態 |
 |---|---|---|---|---|---|
-| W-2.1 | CodeLink→`TraceLink` 投影（`memory_code_link`/`memory_code_unlink`；`Implements`/`References`＋`EndpointKind::Code`；`relevance`→`confidence`；`line_range`→evidence `source_ref`；**非** memory-domain 平行型） | 004 / §4.9、§3.3 | U1 單一 link 權限 | 既有 26 doc／53 memory 操作行為不變；新操作走 TAPI-01 propose 路徑；golden：memory 讀取回 `ValidityVector` 經 §20.2 契約（`staleness`/`verification_state`） | ⬜ |
+| W-2.1 | CodeLink→`TraceLink` 投影（`memory_code_link`/`memory_code_unlink`；`Implements`/`References`＋`EndpointKind::Code`；`relevance`→`confidence`；`line_range`→evidence `source_ref`；**非** memory-domain 平行型） | 004 / §4.9、§3.3 | U1 單一 link 權限 | 既有 26 doc／53 memory 操作行為不變；新操作走 TAPI-01 propose 路徑；golden：memory 讀取回 `ValidityVector` 經 §20.2 契約（`staleness`/`verification_state`） | ✅ |
 | W-2.2 | auto-invalidation→revalidation 閉環＋`revalidation_policy_set` | 004, 011 / §4.9 | 4 觸發→`observe_endpoint`（head 移動→Stale）→`trace.link.stale` 事件＋memory 域 review flag；policy 輸入 Deleted→Invalidate/1.0、SignatureChanged→Review/0.9；**永不 auto-accept**；源不可用保持 stale＋診斷；源回退則重驗證 | 4 觸發 golden；stale→TAPI-12 佇列→重驗證三態（moved 保持 stale、reverted 重驗證、源不可用 stale＋診斷）全綠 | ⬜ |
 | W-2.3 | bi-temporal→`ValidityVector`（`memory_validity_set`） | 004 / §4.9、§3.3 | valid time→`CurrentApplicability`＋asserted revision；transaction time→link 時間戳＋revision 鏈；provenance（commit_hash/version_tag）→asserted revision＋evidence_refs；**不進 FSRS 計算** | 點查詢 `was_valid_at(t)`/`was_current_at(t)` 對等 golden；FSRS 輸入不變斷言 | ⬜ |
 | W-2.4 | `DerivationProvenance` 記錄型＋`derivation_record`/`derivation_get`＋`memory.derivation.recorded` 事件；`MediaProvenance`（ADR-073）/`ImportProvenance`（ADR-098）標記 deprecated alias（不刪） | 011 / §4.10 | U8 單一 derivation 記錄；method∈extract/compile/derive/merge；OV experience_lineage（experience↔trajectory tag）→`DerivedFrom` links＋tag | 新事件 emit golden；舊型別讀取路徑回歸全綠；`DerivedFrom` link 必附該記錄型為 evidence | ⬜ |

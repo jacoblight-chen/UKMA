@@ -15,6 +15,7 @@
 //!   crate never carries a second implementation of any of them.
 //! - Capability gaps MUST be reported, never silently degraded (ADR-022).
 
+pub mod code_link_bridge;
 pub mod compile;
 pub mod consolidation;
 pub mod deletion;
