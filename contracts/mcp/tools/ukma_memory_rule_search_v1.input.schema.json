@@ -43,6 +43,12 @@
             }
           ],
           "description": "The document to evaluate the compiled rules against."
+        },
+        "threshold": {
+          "default": 0.65,
+          "description": "Minimum recall score (W-2.14, ADR-INT-002): a rule is recalled only when its score is at or above this.",
+          "format": "double",
+          "type": "number"
         }
       },
       "required": [

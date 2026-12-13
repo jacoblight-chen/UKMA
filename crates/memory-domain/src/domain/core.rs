@@ -187,10 +187,18 @@ pub struct RuleSearch {
     /// Maximum hits to return; bounded by [`RULE_SEARCH_MAX_RESULTS`].
     #[serde(default = "default_rule_search_max_results")]
     pub max_results: u32,
+    /// Minimum recall score (W-2.14, ADR-INT-002): a rule is recalled only
+    /// when its score is at or above this. Default 0.65.
+    #[serde(default = "default_rule_search_threshold")]
+    pub threshold: f64,
 }
 
 fn default_rule_search_max_results() -> u32 {
     10
+}
+
+fn default_rule_search_threshold() -> f64 {
+    0.65
 }
 
 /// `memory.rule_compile` request (MAPI-44).

@@ -731,6 +731,15 @@ impl MemoryService {
                 reason: "must be at least 1".to_string(),
             });
         }
+        // W-2.14 (ADR-INT-002): the recall threshold is a probability; a
+        // value outside [0, 1] is a named refusal (INVALID_ARGUMENT).
+        let threshold = request.threshold;
+        if !threshold.is_finite() || threshold < 0.0 || threshold > 1.0 {
+            return Err(MemoryError::InvalidArgument {
+                field: "threshold".to_string(),
+                reason: "must be a probability in [0.0, 1.0]".to_string(),
+            });
+        }
         let max_results = request.max_results.clamp(1, RULE_SEARCH_MAX_RESULTS);
         let mut state = self.lock();
         // Rebuild the derived projection on first use or after a mutation.
@@ -773,7 +782,9 @@ impl MemoryService {
                                     continue;
                                 };
                                 let score = crate::skill::cosine(&query_vector, vector);
-                                if score > 0.0 {
+                                // W-2.14 (ADR-INT-002): a fuzzy hit is
+                                // recalled only at or above the threshold.
+                                if score >= threshold {
                                     if let Some(rule) = state.rules.get(&rule_id) {
                                         hits.push(self.rule_search_hit(rule, score));
                                     }
