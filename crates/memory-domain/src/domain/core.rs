@@ -1002,6 +1002,66 @@ pub struct NamespaceGlobResult {
     pub count: u32,
 }
 
+/// One block of the `namespace.bootstrap_inject` static injection set
+/// (W-2.15, ADR-INT-009).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BootstrapBlock {
+    /// The block name: `agents` / `soul` / `tools` / `identity` /
+    /// `profile` / `skill_catalog` / `memory_catalog`.
+    pub name: String,
+    /// The block content.
+    pub content: String,
+    /// Whether this block counts against the token budget. SOUL is
+    /// appended in full and is out-of-budget (`in_budget: false`).
+    pub in_budget: bool,
+}
+
+/// `namespace.bootstrap_inject` request (W-2.15, ADR-INT-009): assemble the
+/// static injection set for a new conversation (AGENTS/SOUL/TOOLS/IDENTITY +
+/// profile + skill catalog + memory catalog) within a 4000-token budget;
+/// SOUL is appended in full and is out-of-budget. An upsert
+/// (`state_machine: upsert_versioned`, scope `namespace:write`, idempotency
+/// required, concurrency `expected_etag`).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BootstrapInject {
+    /// The target namespace ref.
+    pub namespace_ref: String,
+    /// The token budget for profile + skill catalog + memory catalog
+    /// (default 4000).
+    #[serde(default = "default_bootstrap_budget")]
+    pub budget: u32,
+    /// CAS precondition: must match the current etag when present.
+    pub expected_etag: Option<String>,
+}
+
+fn default_bootstrap_budget() -> u32 {
+    4000
+}
+
+/// `namespace.bootstrap_inject` response (W-2.15, ADR-INT-009).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BootstrapInjectResult {
+    /// The namespace.
+    pub namespace_ref: String,
+    /// Whether an injection block was produced (at least one non-empty block).
+    pub injected: bool,
+    /// The blocks, in injection order.
+    pub blocks: Vec<BootstrapBlock>,
+    /// Tokens consumed by the in-budget blocks (profile + skill + memory).
+    pub budget_used: u32,
+    /// The content revision tag of the upserted artifact.
+    pub revision: String,
+    /// The optimistic-concurrency etag of the upserted artifact.
+    pub etag: String,
+    /// The SOUL provenance: `remote` (soul.md read within 5s) /
+    /// `local_fallback` (timeout → local) / `absent` (timeout + empty local).
+    pub soul_provenance: String,
+}
+
 /// `memory.layers` request (tripstream C1, ADR-090): the L0/L1/L2 layers of
 /// one memory record. `None` level returns all three layers.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

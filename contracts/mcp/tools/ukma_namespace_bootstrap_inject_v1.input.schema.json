@@ -26,18 +26,29 @@
   },
   "$defs": {
     "wire.BootstrapInject": {
-      "description": "Request: inject bootstrap content into a namespace (`bootstrap_inject`).",
+      "description": "`namespace.bootstrap_inject` request (W-2.15, ADR-INT-009): assemble the static injection set (AGENTS/SOUL/TOOLS/IDENTITY + profile + skill catalog + memory catalog) within a 4000-token budget; SOUL is appended in full and is out-of-budget.",
       "properties": {
         "namespace_ref": {
+          "description": "The target namespace ref.",
           "type": "string"
         },
-        "content": {
-          "type": "string"
+        "budget": {
+          "default": 4000,
+          "description": "The token budget for profile + skill catalog + memory catalog (default 4000).",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "expected_etag": {
+          "description": "CAS precondition: must match the current etag when present.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
-        "namespace_ref",
-        "content"
+        "namespace_ref"
       ],
       "type": "object"
     },

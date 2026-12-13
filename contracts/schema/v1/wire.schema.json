@@ -16008,21 +16008,92 @@
       "type": "object"
     },
     "BootstrapInject": {
-      "description": "Request: inject bootstrap content into a namespace (`bootstrap_inject`).",
+      "description": "`namespace.bootstrap_inject` request (W-2.15, ADR-INT-009): assemble the static injection set (AGENTS/SOUL/TOOLS/IDENTITY + profile + skill catalog + memory catalog) within a 4000-token budget; SOUL is appended in full and is out-of-budget.",
       "properties": {
-        "namespace_ref": { "type": "string" },
-        "content": { "type": "string" }
+        "namespace_ref": {
+          "description": "The target namespace ref.",
+          "type": "string"
+        },
+        "budget": {
+          "default": 4000,
+          "description": "The token budget for profile + skill catalog + memory catalog (default 4000).",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "expected_etag": {
+          "description": "CAS precondition: must match the current etag when present.",
+          "type": ["string", "null"]
+        }
       },
-      "required": ["namespace_ref", "content"],
+      "required": ["namespace_ref"],
+      "type": "object"
+    },
+    "BootstrapBlock": {
+      "description": "One block of the `namespace.bootstrap_inject` injection set.",
+      "properties": {
+        "name": {
+          "description": "The block name: `agents` / `soul` / `tools` / `identity` / `profile` / `skill_catalog` / `memory_catalog`.",
+          "type": "string"
+        },
+        "content": {
+          "description": "The block content.",
+          "type": "string"
+        },
+        "in_budget": {
+          "description": "Whether this block counts against the token budget. SOUL is appended in full and is out-of-budget (`in_budget: false`).",
+          "type": "boolean"
+        }
+      },
+      "required": ["name", "content", "in_budget"],
       "type": "object"
     },
     "BootstrapInjectResult": {
-      "description": "Response: bootstrap injection acknowledgement.",
+      "description": "`namespace.bootstrap_inject` response (W-2.15, ADR-INT-009).",
       "properties": {
-        "namespace_ref": { "type": "string" },
-        "injected": { "type": "boolean" }
+        "namespace_ref": {
+          "description": "The namespace.",
+          "type": "string"
+        },
+        "injected": {
+          "description": "Whether an injection block was produced (at least one non-empty block).",
+          "type": "boolean"
+        },
+        "blocks": {
+          "description": "The blocks, in injection order.",
+          "items": {
+            "$ref": "#/$defs/BootstrapBlock"
+          },
+          "type": "array"
+        },
+        "budget_used": {
+          "description": "Tokens consumed by the in-budget blocks (profile + skill + memory).",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "revision": {
+          "description": "The content revision tag of the upserted artifact.",
+          "type": "string"
+        },
+        "etag": {
+          "description": "The optimistic-concurrency etag of the upserted artifact.",
+          "type": "string"
+        },
+        "soul_provenance": {
+          "description": "The SOUL provenance: `remote` (soul.md read within 5s) / `local_fallback` (timeout to local) / `absent` (timeout + empty local).",
+          "type": "string"
+        }
       },
-      "required": ["namespace_ref", "injected"],
+      "required": [
+        "namespace_ref",
+        "injected",
+        "blocks",
+        "budget_used",
+        "revision",
+        "etag",
+        "soul_provenance"
+      ],
       "type": "object"
     },
     "SkillCreate": {

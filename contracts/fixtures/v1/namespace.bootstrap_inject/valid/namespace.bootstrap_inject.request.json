@@ -14,6 +14,6 @@
   },
   "input": {
     "namespace_ref": "x",
-    "content": "c"
+    "budget": 4000
   }
 }

@@ -216,7 +216,7 @@ type PreExisting = Option<(String, String, String, String)>;
 /// A composite map key: owning scope + canonical path. A foreign tenant builds a
 /// different key and therefore never sees another tenant's resources
 /// (cross-tenant ⇒ not found, matching the item ops).
-fn ns_key(ctx: &RequestContext, path: &str) -> String {
+pub(super) fn ns_key(ctx: &RequestContext, path: &str) -> String {
     format!("{}|{}|{}", ctx.scope.tenant_id, ctx.scope.project_id, path)
 }
 
@@ -395,7 +395,7 @@ pub const MAX_ATTR_VALUE_BYTES: usize = 4 * 1024;
 /// A resource's etag (Phase 12, ADR-109): it covers the content revision
 /// **and** the attributes revision — a metadata change (and only a metadata
 /// change) moves the revision identity, mirroring ADR-108.
-fn resource_etag(path: &str, revision: &str, attrs_revision: u64) -> String {
+pub(super) fn resource_etag(path: &str, revision: &str, attrs_revision: u64) -> String {
     format!(
         "etag:{}",
         request_fingerprint(

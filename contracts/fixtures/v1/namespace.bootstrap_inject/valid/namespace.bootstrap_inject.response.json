@@ -5,7 +5,28 @@
   "status": "ok",
   "data": {
     "namespace_ref": "x",
-    "injected": true
+    "injected": true,
+    "blocks": [
+      {
+        "name": "agents",
+        "content": "x",
+        "in_budget": false
+      },
+      {
+        "name": "profile",
+        "content": "x",
+        "in_budget": true
+      },
+      {
+        "name": "soul",
+        "content": "x",
+        "in_budget": false
+      }
+    ],
+    "budget_used": 2,
+    "revision": "x",
+    "etag": "x",
+    "soul_provenance": "remote"
   },
   "warnings": [],
   "partial_reasons": [],

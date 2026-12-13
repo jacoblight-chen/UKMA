@@ -104,7 +104,7 @@ flowchart LR
 |---|---|---|---|---|
 | P0 | ✅ | 8/8 | 2026-12-13 | MIG-01 PASS；contract-check 0 failed；6 trace 事件 emit golden 全綠 |
 | P1 | ✅ | 14/14 | W-1.14 | W-1.2 code(10)、W-1.3 traceability(4)、W-1.4 doc(2)、W-1.5 memory(7)、W-1.6 namespace(7)、W-1.7 skill(5)、W-1.8 mcp_tool(4)、W-1.9 gateway(4)、W-1.10 hooks(1)、W-1.11 system(1)、W-1.12 embedding（profile registry 擴充）、W-1.13 compile(2)、W-1.14 出口 gate 完成；累計 47 新操作，291 總操作；全 gate 綠 |
-| P2 | 🔄 | 14/16 | W-2.14 | |
+| P2 | 🔄 | 15/16 | W-2.15 | |
 | P3 | ⬜ | 0/22 | — | 最大單項 |
 | P4 | ⬜ | 0/7 | — | |
 | P5 | ⬜ | 0/10 | — | |
@@ -180,7 +180,7 @@ flowchart LR
 | W-2.12 | `render_path_vars`（server 端 API 執行時渲染，讀取面） | 002 / §3.4 | 未知變數→命名拒決（非靜默） | 渲染成功/未知變數拒決/循環引用拒決 golden | ✅ |
 | W-2.13 | `glob`（`system.namespace_glob`；確認缺則補） | — / §3.4 | — | glob 語義 golden（與既有 `system.namespace_grep` 對照） | ✅ |
 | W-2.14 | `rule_search`（active rules 召回，threshold 可配，預設 0.65） | — / §3.5 | 門檻 0.65；active-only | 門檻上/下界 golden | ✅ |
-| W-2.15 | `bootstrap_inject`（AGENTS/SOUL/TOOLS/IDENTITY 靜態注入集） | 009 / §3.7 | 4000-token 預算＝profile＋skill catalog＋memory catalog；**SOUL 整篇附加、預算外**；`soul.md` 讀取 5s timeout 回退本地 | 注入塊形狀 golden（含/不含 SOUL 兩態）；timeout 回退 golden | ⬜ |
+| W-2.15 | `bootstrap_inject`（AGENTS/SOUL/TOOLS/IDENTITY 靜態注入集） | 009 / §3.7 | 4000-token 預算＝profile＋skill catalog＋memory catalog；**SOUL 整篇附加、預算外**；`soul.md` 讀取 5s timeout 回退本地 | 注入塊形狀 golden（含/不含 SOUL 兩態）；timeout 回退 golden | ✅ |
 | W-2.16 | `design_verify`（GapReport＋coverage 單一實作；`design_gaps`＝`missing_implementation` 桶讀取；`verify_design` code 維度＝forward/reverse/both 檢視） | 011 / §4.11 | 不新增平行操作；forward＝doc chunk 識別子→graph 節點→link 存在且 `Applicable`；reverse＝public 符號是否被 doc 涵蓋；判定**propose 成 `TraceLink`**（SPECIFIES/REFERENCES＋Document→Code；evidence＝chunk id＋confidence） | 三態（forward/reverse/both）golden；判定結果可在 TAPI 覆蓋/重驗證/審計；TAPI-07 授權分母＋`unknown` 不算 covered＋零分母→`None` 維持 | ⬜ |
 
 **P2 完成判據**：W-2.1…W-2.16 全 ✅＋§1.3 出口 gate 全綠。

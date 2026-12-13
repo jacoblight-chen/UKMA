@@ -743,6 +743,9 @@ pub struct MemoryService {
     /// INV-18). When `None`, a write that would seal an API key fails
     /// closed with `GATEWAY_UNAVAILABLE` (named, never plaintext).
     encryption: Option<Arc<dyn AtRestEncryption>>,
+    /// Static injection content source for `namespace.bootstrap_inject`
+    /// (W-2.15, ADR-INT-009). When `None`, the injection set is empty.
+    bootstrap_source: Option<Arc<dyn self::bootstrap::BootstrapSource>>,
 }
 
 /// A recorded event enqueue failure (the INV-06 audit trail).
@@ -795,6 +798,7 @@ impl MemoryService {
             vector: None,
             namespace_profile: "namespace".to_string(),
             encryption: None,
+            bootstrap_source: None,
         }
     }
 
@@ -2245,9 +2249,11 @@ fn request_fingerprint(operation: &str, request: &str) -> String {
     out
 }
 
+pub use bootstrap::{BootstrapSource, SoulSource};
 pub use governance::MAX_COMPILE_ITEMS;
 pub use lifecycle::FractalMemoryPort;
 
+mod bootstrap;
 mod gateway;
 mod governance;
 mod import_history;
