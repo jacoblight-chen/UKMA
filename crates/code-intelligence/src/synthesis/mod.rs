@@ -178,6 +178,8 @@ pub fn default_synthesizers() -> Vec<Box<dyn LanguageSynthesizer>> {
         Box::new(tb3::TanstackLinkSynthesizer),
         Box::new(tb3::VueRouterLinkSynthesizer),
         Box::new(tb3::SvelteKitLinkSynthesizer),
+        // B3 (P3, W-3.1) batch 2: cross-tier channel (client http -> server route).
+        Box::new(tb3::CrossTierSynthesizer),
     ]
 }
 

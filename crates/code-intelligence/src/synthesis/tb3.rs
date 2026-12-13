@@ -304,6 +304,208 @@ impl LanguageSynthesizer for SvelteKitLinkSynthesizer {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Cross-tier channel: a client's `fetch('/api/x')` onto its own server route
+// (the `tierEdges` HTTP pass). Marker-driven, literal-only, tie-links-nothing.
+// The target is the route's handler symbol; the edge rides `Calls`
+// (`client->server`) at the `BridgeStatic` level.
+// ---------------------------------------------------------------------------
+
+/// HTTP verbs recognised in a `receiver.<verb>(path, handler)` route
+/// declaration (the frameworks' `RouteShape::MethodCall` shape).
+const HTTP_VERBS: &[&str] = &[
+    "get", "post", "put", "patch", "delete", "head", "options", "all",
+];
+
+/// A server route declaration: `(verb, path, handler_name)`.
+struct ServerRoute {
+    verb: &'static str,
+    path: String,
+    handler: String,
+}
+
+/// A client call site: `(verb, path)` — `verb` is `None` when the call does
+/// not name one (e.g. a bare `fetch('/x')` matches any verb).
+struct ClientSite {
+    verb: Option<&'static str>,
+    path: String,
+}
+
+/// Read a quoted literal, then the remaining argument (if any) from `rest`.
+fn quoted_then_next(rest: &str) -> (Option<&str>, Option<&str>) {
+    let value = quoted_attr(rest);
+    let next = value.and_then(|v| {
+        let idx = rest.find(v)?;
+        let after = rest[idx + v.len()..].trim_start();
+        // Skip the literal's closing quote.
+        let after = match after.chars().next() {
+            Some('"') | Some('\'') | Some('`') => &after[1..],
+            _ => after,
+        };
+        after.trim_start().strip_prefix(',').map(|s| s.trim_start())
+    });
+    (value, next)
+}
+
+/// Collect server route declarations across the JS-family files:
+/// `app.<verb>('path', handler)` / `router.<verb>('path', handler)` /
+/// `-><verb>('path', handler)`. Only a **literal** path and a plain
+/// identifier handler are read (a computed path / a non-identifier handler is
+/// never guessed).
+fn collect_server_routes(ctx: &SynthesisContext<'_>) -> Vec<ServerRoute> {
+    let mut routes = Vec::new();
+    for (_path, _language, content) in ctx.files {
+        for line in content.lines() {
+            for verb in HTTP_VERBS {
+                for receiver in ["app.", "router.", "route.", "->"] {
+                    let marker = format!("{receiver}{verb}(");
+                    if let Some(pos) = line.find(&marker) {
+                        let after = &line[pos + marker.len()..];
+                        let (path, next) = quoted_then_next(after);
+                        let path = match path {
+                            Some(p) if !p.is_empty() => p.to_string(),
+                            _ => continue,
+                        };
+                        // The handler is the 2nd argument: a plain identifier.
+                        let handler = match next.and_then(|n| n.split(|c: char| !c.is_alphanumeric() && c != '_').next()) {
+                            Some(h) if !h.is_empty() && h.chars().next().unwrap().is_ascii_alphabetic() => h.to_string(),
+                            _ => continue,
+                        };
+                        routes.push(ServerRoute {
+                            verb,
+                            path,
+                            handler,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    routes
+}
+
+/// A handler's candidates by name. Returns `None` for a tie (link nothing);
+/// `Some((target, resolved))` otherwise (a unique match resolves; no match
+/// leaves the edge unresolved).
+fn resolve_handler(ctx: &SynthesisContext<'_>, name: &str) -> Option<(Option<String>, bool)> {
+    let candidates = ctx.find_symbols(name);
+    match candidates.len() {
+        1 => Some((Some(candidates.into_iter().next().unwrap()), true)),
+        0 => Some((None, false)),
+        _ => None, // ambiguous: link nothing
+    }
+}
+
+/// Collect client call sites: `fetch('path')` (verb unknown), `axios.<verb>
+/// ('path')`, `$fetch('path')`, `ofetch('path')`, `.get('path')`, ...
+fn collect_client_sites(content: &str) -> Vec<ClientSite> {
+    let mut sites = Vec::new();
+    for line in content.lines() {
+        // `fetch('path')` / `$fetch('path')` / `ofetch('path')` — verb unknown.
+        for marker in ["fetch(", "$fetch(", "ofetch(", "ky(", "got(", "useFetch(", "useSWR("] {
+            if let Some(pos) = line.find(marker) {
+                if let Some(path) = quoted_attr(&line[pos + marker.len()..]) {
+                    if !path.is_empty() {
+                        sites.push(ClientSite {
+                            verb: None,
+                            path: path.to_string(),
+                        });
+                    }
+                }
+            }
+        }
+        // `<lib>.<verb>('path')` — the verb names the method. A route
+        // registration (`app.get`, `router.get`, `->get`, ...) is a server
+        // route, not a client call, so its receiver is skipped.
+        for verb in HTTP_VERBS {
+            let marker = format!(".{verb}(");
+            if let Some(pos) = line.find(&marker) {
+                let before = &line[..pos];
+                let receiver = before
+                    .rsplit(|c: char| !c.is_alphanumeric() && c != '_')
+                    .next()
+                    .unwrap_or("");
+                if before.ends_with("->")
+                    || matches!(receiver, "app" | "router" | "route" | "server" | "http" | "express")
+                {
+                    continue; // a route registration, not a client call
+                }
+                if let Some(path) = quoted_attr(&line[pos + marker.len()..]) {
+                    if !path.is_empty() {
+                        sites.push(ClientSite {
+                            verb: Some(verb),
+                            path: path.to_string(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    sites
+}
+
+/// The cross-tier HTTP channel: a client's `fetch('/api/x')` onto its own
+/// server route. A client path matches a server route by exact path; when the
+/// client names a verb it must equal the route's verb (a bare `fetch` matches
+/// any). The target is the route's handler symbol (tie links nothing).
+pub struct CrossTierSynthesizer;
+
+impl LanguageSynthesizer for CrossTierSynthesizer {
+    fn id(&self) -> &'static str {
+        "cross-tier-http"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let routes = collect_server_routes(ctx);
+        if routes.is_empty() {
+            return Vec::new();
+        }
+        let mut edges = Vec::new();
+        let mut seen: std::collections::BTreeSet<(String, String)> = std::collections::BTreeSet::new();
+        for (path, _language, content) in ctx.files {
+            for (line_no, line) in content.lines().enumerate() {
+                for site in collect_client_sites(line) {
+                    // Match a server route by path; when the client names a
+                    // verb it must equal the route's verb.
+                    let matched: Vec<&ServerRoute> = routes
+                        .iter()
+                        .filter(|r| {
+                            r.path == site.path
+                                && (site.verb.is_none() || site.verb == Some(r.verb))
+                        })
+                        .collect();
+                    // The distinct handlers the matched routes name. More than
+                    // one is a route-level tie -> link nothing.
+                    let mut handlers: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+                    for route in &matched {
+                        handlers.insert(route.handler.as_str());
+                    }
+                    if handlers.len() > 1 {
+                        continue; // ambiguous route: tie links nothing
+                    }
+                    let handler = handlers.iter().next().copied();
+                    let Some((target, resolved)) = handler.and_then(|h| resolve_handler(ctx, h)) else {
+                        continue; // no route, or a handler-symbol tie
+                    };
+                    let key = (site.path.clone(), target.clone().unwrap_or_default());
+                    if !seen.insert(key) {
+                        continue;
+                    }
+                    edges.push(SynthesizedEdge {
+                        source: format!("{path}::http-client:{}:{}", site.path, matched[0].verb),
+                        target,
+                        kind: CodeEdgeKind::Calls,
+                        level: SynthesisLevel::BridgeStatic,
+                        resolved,
+                    });
+                    let _ = line_no;
+                }
+            }
+        }
+        edges
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -517,6 +719,100 @@ mod tests {
         assert!(
             edges.iter().all(|e| e.resolution() != crate::EdgeResolution::StaticExact),
             "a synthesized edge must never be static_exact: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn cross_tier_client_fetch_bridges_to_server_route_handler() {
+        // `fetch('/api/users')` (client) onto `app.get('/api/users', getUser)`
+        // (server) -> a `Calls` edge (client->server) to the handler symbol.
+        let edges = run(
+            &CrossTierSynthesizer,
+            vec![symbol("fn:getUser", "getUser", "typescript")],
+            vec![
+                ("server.ts", "typescript", "app.get('/api/users', getUser)"),
+                ("client.ts", "typescript", "fetch('/api/users')"),
+            ],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.kind == CodeEdgeKind::Calls
+                    && e.level == SynthesisLevel::BridgeStatic
+                    && e.resolved
+                    && e.target.as_deref() == Some("fn:getUser")
+            }),
+            "expected a resolved cross-tier http edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn cross_tier_verb_must_match() {
+        // A client `axios.post('/api/users')` must not bridge to a route
+        // registered as `app.get('/api/users', ...)`.
+        let edges = run(
+            &CrossTierSynthesizer,
+            vec![symbol("fn:getUser", "getUser", "typescript")],
+            vec![
+                ("server.ts", "typescript", "app.get('/api/users', getUser)"),
+                ("client.ts", "typescript", "axios.post('/api/users')"),
+            ],
+        );
+        assert!(
+            edges.is_empty(),
+            "a client verb must match the route verb: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn cross_tier_axios_post_bridges_to_post_route() {
+        let edges = run(
+            &CrossTierSynthesizer,
+            vec![symbol("fn:createUser", "createUser", "typescript")],
+            vec![
+                ("server.ts", "typescript", "app.post('/api/users', createUser)"),
+                ("client.ts", "typescript", "axios.post('/api/users')"),
+            ],
+        );
+        assert!(
+            edges.iter().any(|e| e.target.as_deref() == Some("fn:createUser") && e.resolved),
+            "a matching-verb client call should bridge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn cross_tier_no_route_yields_nothing() {
+        // A client call with no matching server route is never guessed.
+        let edges = run(
+            &CrossTierSynthesizer,
+            vec![symbol("fn:other", "other", "typescript")],
+            vec![
+                ("server.ts", "typescript", "app.get('/api/other', other)"),
+                ("client.ts", "typescript", "fetch('/api/missing')"),
+            ],
+        );
+        assert!(
+            edges.is_empty(),
+            "no matching route must not be guessed: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn cross_tier_route_tie_links_nothing() {
+        // Two distinct handlers for the same path -> route-level tie -> no edge.
+        let edges = run(
+            &CrossTierSynthesizer,
+            vec![
+                symbol("fn:a", "a", "typescript"),
+                symbol("fn:b", "b", "typescript"),
+            ],
+            vec![
+                ("server.ts", "typescript", "app.get('/api/x', a)\nrouter.get('/api/x', b)"),
+                ("client.ts", "typescript", "fetch('/api/x')"),
+            ],
+        );
+        assert!(
+            edges.is_empty(),
+            "a route shared by several handlers must link nothing: {edges:?}"
         );
     }
 }
