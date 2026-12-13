@@ -780,6 +780,77 @@ pub struct RememberedMemory {
     pub version: u32,
 }
 
+/// When a session auto-commits (W-2.10, ADR-INT-014): the wire `trigger`
+/// enum is exactly `turn_end | session_end | explicit`.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum SessionAutoCommitTrigger {
+    /// Commit at the end of every turn.
+    TurnEnd,
+    /// Commit at the end of the session.
+    SessionEnd,
+    /// Commit only on explicit request.
+    Explicit,
+}
+
+/// `memory.session_auto_commit_policy_set` (W-2.10, ADR-INT-014): set the
+/// session auto-commit policy. A write (`state_machine: update`, scope
+/// `memory:session_manage`, `concurrency: expected_etag`, `idempotency:
+/// required`).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionAutoCommitPolicySet {
+    /// Whether auto-commit is enabled. Required.
+    pub enabled: bool,
+    /// When to commit. Required.
+    pub trigger: SessionAutoCommitTrigger,
+    /// Minimum turns before a commit is attempted (absent = no minimum).
+    pub min_turns: Option<i64>,
+}
+
+/// `memory.session_auto_commit_policy_set` response: acknowledgement of the
+/// set policy.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionAutoCommitPolicySetResult {
+    /// Whether auto-commit is now enabled.
+    pub enabled: bool,
+    /// The trigger now in force.
+    pub trigger: SessionAutoCommitTrigger,
+    /// The policy version (monotonic; 0 = never set).
+    pub version: u32,
+}
+
+/// The stored session auto-commit policy (internal state, not a wire
+/// shape).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionAutoCommitPolicyState {
+    /// Whether auto-commit is enabled.
+    pub enabled: bool,
+    /// When to commit.
+    pub trigger: SessionAutoCommitTrigger,
+    /// Minimum turns before a commit is attempted (absent = no minimum).
+    pub min_turns: Option<i64>,
+    /// Monotonic version (0 = never set).
+    pub version: u32,
+    /// The etag for CAS (empty until the first set).
+    pub etag: String,
+}
+
+impl Default for SessionAutoCommitPolicyState {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            trigger: SessionAutoCommitTrigger::SessionEnd,
+            min_turns: None,
+            version: 0,
+            etag: String::new(),
+        }
+    }
+}
+
 /// `memory.layers` request (tripstream C1, ADR-090): the L0/L1/L2 layers of
 /// one memory record. `None` level returns all three layers.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

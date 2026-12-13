@@ -41,7 +41,7 @@ const KNOWN_LARGE: [(&str, usize); 2] = [
     // attributes, skill history and the rule search projection are core
     // state, not separate domains. The W-2.9 `remember` method (ADR-INT-014,
     // the memory create + dedup/version + idempotency) also lives here.
-    ("crates/memory-domain/src/service/mod.rs", 2_365),
+    ("crates/memory-domain/src/service/mod.rs", 2_443),
     // The gateway domain (Phase 12 S01-S04) lives in one module by design
     // (ADR-101..ADR-104): upstreams, profiles, keys, capture and the S04
     // proxy data plane share the sealed-key invariants (INV-18).

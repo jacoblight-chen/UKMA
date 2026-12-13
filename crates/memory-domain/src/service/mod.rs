@@ -47,12 +47,13 @@ pub(crate) use crate::domain::{
     RecallPolicySet, RecallPolicySetResult, Ref, RefreshSummary, RegisterSkill, Remember,
     RememberResult, RemoveWorkingBlock, Result, RetrieveMemory, ReviewExtraction, ReviewReceipt,
     RuleCondition, RuleSearch, RuleSearchHit, RuleSearchResult, RuleView, SearchMemory,
-    SessionCommit, SessionDeletionReceipt, SessionSummary, SessionView, SkillAudit,
-    SkillAuditEntry, SkillAuditResult, SkillDetail, SkillFind, SkillFindHit, SkillFindResult,
-    SkillGet, SkillSummary, SkillValidate, SkillValidateResult, SkillView, StoreEpisode,
-    StoreExtraction, SummaryRefreshReceipt, SummaryView, Trust, TurnReceipt, TurnView,
-    UpdateMemory, ValiditySet, ValiditySetResult, VerificationState, WorkingState,
-    RULE_SEARCH_MAX_RESULTS, SKILL_FIND_MAX_RESULTS,
+    SessionAutoCommitPolicySet, SessionAutoCommitPolicySetResult, SessionCommit,
+    SessionDeletionReceipt, SessionSummary, SessionView, SkillAudit, SkillAuditEntry,
+    SkillAuditResult, SkillDetail, SkillFind, SkillFindHit, SkillFindResult, SkillGet,
+    SkillSummary, SkillValidate, SkillValidateResult, SkillView, StoreEpisode, StoreExtraction,
+    SummaryRefreshReceipt, SummaryView, Trust, TurnReceipt, TurnView, UpdateMemory, ValiditySet,
+    ValiditySetResult, VerificationState, WorkingState, RULE_SEARCH_MAX_RESULTS,
+    SKILL_FIND_MAX_RESULTS,
 };
 pub(crate) use crate::episodic::{self, Episode, SweepAction, SweepDecision};
 pub(crate) use crate::fsrs::{self, FsrsState};
@@ -467,6 +468,9 @@ struct ServiceState {
     /// `memory.remember` records (W-2.9, ADR-INT-014): keyed by the
     /// `(scope, kind, content)` fingerprint; one record per content (dedup).
     remembered: BTreeMap<String, crate::domain::RememberedMemory>,
+    /// The session auto-commit policy (W-2.10, ADR-INT-014): enabled +
+    /// trigger + min_turns + version/etag.
+    session_auto_commit_policy: crate::domain::SessionAutoCommitPolicyState,
     /// Privacy catalog (ADR-069): the values a masked body refers to.
     privacy: ukma_privacy::Catalog,
     /// Masking policy for this scope (M9-S08-T7): look-for, never-mask, caller rules.
@@ -1732,6 +1736,84 @@ impl MemoryService {
         }
         Ok(RecallPolicySetResult {
             mode: request.mode,
+            version,
+        })
+    }
+
+    /// `memory.session_auto_commit_policy_set` (W-2.10, ADR-INT-014): set
+    /// the session auto-commit policy. A write (`state_machine: update`,
+    /// scope `memory:session_manage`, `concurrency: expected_etag`,
+    /// `idempotency: required`). A present `expected_etag` that does not
+    /// match the current policy's etag is a lost-update guard
+    /// (ETAG_MISMATCH). A replay — same idempotency key plus the same
+    /// `(enabled, trigger, min_turns)` — returns the original version without
+    /// re-incrementing. This op's closed error set names no
+    /// `IDEMPOTENCY_CONFLICT`, so a same-key different-fingerprint request
+    /// is treated as a fresh set (the CAS still guards the write).
+    pub fn session_auto_commit_policy_set(
+        &self,
+        ctx: &RequestContext,
+        request: &SessionAutoCommitPolicySet,
+    ) -> Result<SessionAutoCommitPolicySetResult> {
+        self.authorizer.require_scope(ctx, SCOPE_SESSION_MANAGE)?;
+        let mut state = self.lock();
+        // Lost-update guard: a present `expected_etag` must match the
+        // current policy's etag.
+        if let Some(expected) = &ctx.expected_etag {
+            let actual = state.session_auto_commit_policy.etag.clone();
+            if expected.as_str() != actual.as_str() {
+                return Err(MemoryError::EtagMismatch {
+                    expected: expected.clone(),
+                    actual,
+                });
+            }
+        }
+        let fingerprint = request_fingerprint(
+            "memory.session_auto_commit_policy_set",
+            &format!(
+                "{}|{:?}|{:?}",
+                request.enabled, request.trigger, request.min_turns
+            ),
+        );
+        // Idempotent replay: same key + same (enabled, trigger, min_turns)
+        // -> the original version, without re-incrementing.
+        if let Some(key) = &ctx.idempotency_key {
+            if let Some(previous) = state.idempotency.get(key) {
+                if previous.fingerprint == fingerprint {
+                    let current_version = state.session_auto_commit_policy.version;
+                    let version = previous
+                        .resource_id
+                        .parse::<u32>()
+                        .unwrap_or(current_version);
+                    return Ok(SessionAutoCommitPolicySetResult {
+                        enabled: request.enabled,
+                        trigger: request.trigger,
+                        version,
+                    });
+                }
+            }
+        }
+        // A fresh set: bump the version, apply the policy, mint a new etag.
+        let version = state.session_auto_commit_policy.version + 1;
+        let etag = format!("session-auto-commit-policy-v{version}");
+        state.session_auto_commit_policy.enabled = request.enabled;
+        state.session_auto_commit_policy.trigger = request.trigger;
+        state.session_auto_commit_policy.min_turns = request.min_turns;
+        state.session_auto_commit_policy.version = version;
+        state.session_auto_commit_policy.etag = etag.clone();
+        if let Some(key) = &ctx.idempotency_key {
+            state.idempotency.insert(
+                key.clone(),
+                IdempotentOutcome {
+                    fingerprint,
+                    resource_id: version.to_string(),
+                    etag,
+                },
+            );
+        }
+        Ok(SessionAutoCommitPolicySetResult {
+            enabled: request.enabled,
+            trigger: request.trigger,
             version,
         })
     }
