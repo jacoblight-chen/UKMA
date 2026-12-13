@@ -182,6 +182,15 @@ pub fn default_synthesizers() -> Vec<Box<dyn LanguageSynthesizer>> {
         Box::new(tb3::CrossTierSynthesizer),
         // B3 (P3, W-3.1) batch 3: test-request channel (test -> server route).
         Box::new(tb3::TestRequestSynthesizer),
+        // B3 (P3, W-3.1) batch 4: JS/TS state & store family (8 passes).
+        Box::new(tb3::ClosureCollectionSynthesizer),
+        Box::new(tb3::ReduxThunkSynthesizer),
+        Box::new(tb3::ConstAliasSynthesizer),
+        Box::new(tb3::ObjectRegistrySynthesizer),
+        Box::new(tb3::RtkQuerySynthesizer),
+        Box::new(tb3::PiniaStoreSynthesizer),
+        Box::new(tb3::VuexDispatchSynthesizer),
+        Box::new(tb3::ReactJsxSynthesizer),
     ]
 }
 
