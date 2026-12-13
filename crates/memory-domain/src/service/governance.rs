@@ -654,6 +654,61 @@ impl MemoryService {
         Ok(receipt)
     }
 
+    /// `memory.merge_gate` (U9 merge safety, ADR-INT-014 / §4.14): gate a
+    /// proposed merge of `candidate_fact_ids` into the target claim.
+    ///
+    /// Read-only (registry `events: []`): it never mutates memory — it checks
+    /// the assertable U9 invariants and returns the verdict. A merge is
+    /// allowed only when all three hold:
+    /// - **no drop / no generalize**: the target claim stays in the merged
+    ///   set (`facts_reduced` is the violation; a generalized replacement
+    ///   necessarily removes the more-specific target, so it is the same
+    ///   assertable check);
+    /// - **no weaken**: the merged confidence is not below the target's
+    ///   (`confidence_reduced` is the violation);
+    /// - **same identity**: every candidate fact shares the target's subject
+    ///   (a cross-identity merge is refused even when the other two hold).
+    ///
+    /// A missing target or candidate fact is a `NOT_FOUND` (the gate reads
+    /// each candidate's identity from the store).
+    pub fn merge_gate(&self, ctx: &RequestContext, request: &MergeGate) -> Result<MergeGateResult> {
+        self.authorizer.require_scope(ctx, SCOPE_CONSOLIDATE)?;
+        let state = self.lock();
+        let target = state
+            .facts
+            .get(&request.target_ref)
+            .ok_or_else(|| MemoryError::NotFound {
+                resource: format!("fact {}", request.target_ref),
+            })?;
+        // Same identity: each candidate fact is read from the store (its
+        // identity is its `subject`) and must match the target's.
+        let mut cross_identity = false;
+        for id in &request.candidate_fact_ids {
+            let candidate = state.facts.get(id).ok_or_else(|| MemoryError::NotFound {
+                resource: format!("fact {id}"),
+            })?;
+            if candidate.subject != target.subject {
+                cross_identity = true;
+            }
+        }
+        // No drop / no generalize: the target claim must remain in the merged
+        // set. A generalized replacement drops the more-specific target, so it
+        // is the same assertable check.
+        let facts_reduced = !request.candidate_fact_ids.contains(&request.target_ref);
+        // No weaken: the merged confidence must not be below the target's.
+        let confidence_reduced = match request.candidate_confidence {
+            Some(confidence) => confidence < target.confidence,
+            None => false,
+        };
+        let allowed = !facts_reduced && !confidence_reduced && !cross_identity;
+        Ok(MergeGateResult {
+            target_ref: request.target_ref.clone(),
+            allowed,
+            facts_reduced,
+            confidence_reduced,
+        })
+    }
+
     /// Extraction visible to the caller.
     fn extraction_of<'a>(
         state: &'a ServiceState,

@@ -626,6 +626,38 @@ pub struct AbstractJob {
     pub created_at: i64,
 }
 
+/// `memory.merge_gate` (U9 merge safety, ADR-INT-014 / §4.14): gate a
+/// proposed merge of `candidate_fact_ids` into the target claim. Read-only
+/// (registry `events: []`); the verdict enforces the assertable U9 invariants
+/// — the target claim is preserved (a drop or a generalize-replace both
+/// remove it from the merged set), the merged confidence is not below the
+/// target's (no weaken), and every candidate fact shares the target's
+/// identity (no cross-identity merge).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MergeGate {
+    /// The target claim (its fact id) to merge into.
+    pub target_ref: String,
+    /// The proposed merged set of fact ids.
+    pub candidate_fact_ids: Vec<String>,
+    /// The proposed merged confidence, when the merge re-scores the claim.
+    pub candidate_confidence: Option<f64>,
+}
+
+/// `memory.merge_gate` response: the merge-gate verdict.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MergeGateResult {
+    /// The target that was gated.
+    pub target_ref: String,
+    /// Whether the merge is allowed (all U9 invariants hold).
+    pub allowed: bool,
+    /// Whether the merged set drops the target claim (drop / generalize).
+    pub facts_reduced: bool,
+    /// Whether the merged confidence is below the target's (weaken).
+    pub confidence_reduced: bool,
+}
+
 /// `memory.layers` request (tripstream C1, ADR-090): the L0/L1/L2 layers of
 /// one memory record. `None` level returns all three layers.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

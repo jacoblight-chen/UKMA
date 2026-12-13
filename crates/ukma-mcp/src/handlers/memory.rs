@@ -21,12 +21,12 @@ pub(crate) fn register_memory(
         KeyCaptureReset, KeyIssue, KeyList, KeyRevoke, ListMemoryQuery, ListSessions, ListSkills,
         ListWorkingBlocks, LiveFind, LiveInvoke, LiveList, LiveMount, LiveMounts, LiveRegister,
         LiveStatus, LiveSync, LiveUnmount, LiveUnregister, LogsRequest, MemoryContextQuery,
-        MemoryLayers, NamespaceClassify, NamespaceCopy, NamespaceGetAttrs, NamespaceMkdir,
-        NamespaceMove, NamespaceRelative, NamespaceRemove, NamespaceResolve, NamespaceSetAttrs,
-        NamespaceWrite, OpenAgentScope, OverviewRequest, PageIn, PageOut, PeerList, PeerRevoke,
-        PeerShare, PeerStatus, PrivacyActivate, PrivacyGet, PrivacyScan, PrivacyUpsert,
-        ProfileDelete, ProfileGet, ProfileList, ProfileUpsert, ProposeFact, PutWorkingBlock,
-        RecordProcedureOutcome, RefreshSummary, RegisterProcedure, RegisterSkill,
+        MemoryLayers, MergeGate, NamespaceClassify, NamespaceCopy, NamespaceGetAttrs,
+        NamespaceMkdir, NamespaceMove, NamespaceRelative, NamespaceRemove, NamespaceResolve,
+        NamespaceSetAttrs, NamespaceWrite, OpenAgentScope, OverviewRequest, PageIn, PageOut,
+        PeerList, PeerRevoke, PeerShare, PeerStatus, PrivacyActivate, PrivacyGet, PrivacyScan,
+        PrivacyUpsert, ProfileDelete, ProfileGet, ProfileList, ProfileUpsert, ProposeFact,
+        PutWorkingBlock, RecordProcedureOutcome, RefreshSummary, RegisterProcedure, RegisterSkill,
         RemoveWorkingBlock, RetrieveMemory, ReviewExtraction, ReviewProcedure, RuleSearch,
         SearchMemory, SkillAudit, SkillFind, SkillGet, SkillValidate, StoreEpisode,
         StoreExtraction, UpdateMemory, UpstreamCreate, UpstreamDelete, UpstreamGet,
@@ -410,6 +410,8 @@ pub(crate) fn register_memory(
         extraction_diff,
         ExtractionDiffRequest
     );
+    // U9 merge safety (W-2.7, ADR-INT-014 / §4.14): a read-only policy gate.
+    bind!(gateway, "memory.merge_gate", service, merge_gate, MergeGate);
     bind!(
         gateway,
         "memory.stats",
