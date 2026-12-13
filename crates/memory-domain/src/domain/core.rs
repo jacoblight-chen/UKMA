@@ -658,6 +658,70 @@ pub struct MergeGateResult {
     pub confidence_reduced: bool,
 }
 
+/// Recall policy mode (W-2.8, ADR-INT-014 U10).
+///
+/// `exact_identity` recalls only exact-identity memories and (absent
+/// `fallback_allowed`) never falls back to a relevance search; `relevance`
+/// recalls by BM25 / cosine / RRF.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum RecallMode {
+    /// Exact-identity recall (deterministic; no fallback by default).
+    ExactIdentity,
+    /// Relevance recall (BM25 / cosine / RRF).
+    Relevance,
+}
+
+/// `memory.recall_policy_set` (W-2.8, ADR-INT-014 U10): set the recall policy.
+///
+/// A write (`state_machine: update`, scope `memory:manage`,
+/// `concurrency: expected_etag`, `idempotency: required`).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecallPolicySet {
+    /// The recall mode. Required.
+    pub mode: RecallMode,
+    /// Whether a miss may fall back to the other mode. Absent defaults to
+    /// `false` (no fallback — `exact_identity` never falls back by default).
+    pub fallback_allowed: Option<bool>,
+}
+
+/// `memory.recall_policy_set` response: acknowledgement of the set policy.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecallPolicySetResult {
+    /// The mode now in force.
+    pub mode: RecallMode,
+    /// The policy version (monotonic; 0 = never set).
+    pub version: u32,
+}
+
+/// The stored recall policy (internal state, not a wire shape).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecallPolicyState {
+    /// The current mode.
+    pub mode: RecallMode,
+    /// Whether fallback is allowed.
+    pub fallback_allowed: bool,
+    /// Monotonic version (0 = never set).
+    pub version: u32,
+    /// The etag for CAS (empty until the first set).
+    pub etag: String,
+}
+
+impl Default for RecallPolicyState {
+    fn default() -> Self {
+        Self {
+            mode: RecallMode::ExactIdentity,
+            fallback_allowed: false,
+            version: 0,
+            etag: String::new(),
+        }
+    }
+}
+
 /// `memory.layers` request (tripstream C1, ADR-090): the L0/L1/L2 layers of
 /// one memory record. `None` level returns all three layers.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

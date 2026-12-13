@@ -26,10 +26,10 @@ pub(crate) fn register_memory(
         NamespaceSetAttrs, NamespaceWrite, OpenAgentScope, OverviewRequest, PageIn, PageOut,
         PeerList, PeerRevoke, PeerShare, PeerStatus, PrivacyActivate, PrivacyGet, PrivacyScan,
         PrivacyUpsert, ProfileDelete, ProfileGet, ProfileList, ProfileUpsert, ProposeFact,
-        PutWorkingBlock, RecordProcedureOutcome, RefreshSummary, RegisterProcedure, RegisterSkill,
-        RemoveWorkingBlock, RetrieveMemory, ReviewExtraction, ReviewProcedure, RuleSearch,
-        SearchMemory, SkillAudit, SkillFind, SkillGet, SkillValidate, StoreEpisode,
-        StoreExtraction, UpdateMemory, UpstreamCreate, UpstreamDelete, UpstreamGet,
+        PutWorkingBlock, RecallPolicySet, RecordProcedureOutcome, RefreshSummary,
+        RegisterProcedure, RegisterSkill, RemoveWorkingBlock, RetrieveMemory, ReviewExtraction,
+        ReviewProcedure, RuleSearch, SearchMemory, SkillAudit, SkillFind, SkillGet, SkillValidate,
+        StoreEpisode, StoreExtraction, UpdateMemory, UpstreamCreate, UpstreamDelete, UpstreamGet,
         UpstreamImportVlm, UpstreamList, UpstreamTest, UpstreamUpdate, ValiditySet, VerifyFact,
     };
 
@@ -412,6 +412,15 @@ pub(crate) fn register_memory(
     );
     // U9 merge safety (W-2.7, ADR-INT-014 / §4.14): a read-only policy gate.
     bind!(gateway, "memory.merge_gate", service, merge_gate, MergeGate);
+    // U10 recall policy (W-2.8, ADR-INT-014): `exact_identity` (no fallback)
+    // or `relevance`, with an optional fallback flag.
+    bind!(
+        gateway,
+        "memory.recall_policy_set",
+        service,
+        recall_policy_set,
+        RecallPolicySet
+    );
     bind!(
         gateway,
         "memory.stats",
