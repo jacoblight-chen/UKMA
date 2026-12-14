@@ -1,0 +1,40 @@
+# W-5.10 — hooks installer 20 agent targets
+slice: W-5.10
+plan_row: "hooks installer 20 agent targets（冪等"
+plan_acceptance: "重複安裝冪等 golden；目標清單聲明一致"
+upstream:
+  source: codegraph
+  commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267"
+  note: >
+    The hooks installer (M9-S13: ten agent runtimes; a re-run is a
+    no-op, not a rewrite) is confirmed present in the ukma-hooks
+    installer. What this slice adds is the **pure policy** the plan
+    row names: the 20-target parity list (a superset declaration —
+    not all are enabled; the 10 enabled targets are the existing
+    installer subset) with the superset declaration check, and the
+    idempotent re-install golden (a re-run is a no-op). Implemented
+    as a pure, deterministic policy module; nothing is copied from
+    upstream.
+ported: false
+crate: ukma-hooks
+target_files:
+  - crates/ukma-hooks/src/gateway_ingest.rs
+  - crates/ukma-hooks/src/lib.rs
+
+behavior:
+  confirmed_existing:
+    - "The hooks installer (M9-S13: ten agent runtimes; a re-run reports unchanged — a no-op, not a rewrite) — confirmed present; untouched."
+  added:
+    - "AGENT_TARGETS_PARITY (20 targets): the parity list declaration (a superset — not all are enabled)."
+    - "parity_superset_of_enabled(): the 20-target list is a superset of the 10 enabled installer targets (目標清單聲明一致)."
+    - "reinstall_is_a_no_op(): the idempotent re-install golden (a re-run is a no-op, not a rewrite)."
+
+tests:
+  module:
+    - "the_twenty_target_parity_list_is_a_superset_and_reinstall_is_idempotent"
+  integration: []
+
+verification:
+  - "cargo fmt --all -- --check: clean (exit 0)"
+  - "cargo clippy -p ukma-hooks --all-targets: clean (0 warnings)"
+  - "cargo test -p ukma-hooks --all-targets: 0 failed (20-target parity + idempotent re-install golden)"

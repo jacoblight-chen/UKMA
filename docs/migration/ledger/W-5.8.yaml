@@ -1,0 +1,43 @@
+# W-5.8 — 新對話注入 4k 預算（W-2.15 常數）
+slice: W-5.8
+plan_row: "新對話注入 4k 預算（W-2.15 常數；注入點＝新對話首 turn"
+plan_acceptance: "整合 golden（注入塊位置＋預算計數）"
+upstream:
+  source: codegraph
+  commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267"
+  note: >
+    The W-2.15 bootstrap-inject constants (the 4000-token budget over
+    profile + skill catalog + memory catalog; the four bootstrap
+    files; SOUL full, out of budget) are confirmed present in the
+    memory-domain bootstrap. What this slice adds is the **pure
+    policy** the plan row names: the injection point (the first turn
+    of a new conversation) and the injection budget check
+    (profile + skill catalog + memory catalog within 4,000 tokens) as
+    the integration golden (injection block position + budget count).
+    Implemented as a pure, deterministic policy module; nothing is
+    copied from upstream.
+ported: false
+crate: ukma-hooks
+target_files:
+  - crates/ukma-hooks/src/gateway_ingest.rs
+  - crates/ukma-hooks/src/lib.rs
+
+behavior:
+  confirmed_existing:
+    - "The W-2.15 bootstrap-inject constants (4000-token budget; bootstrap file set; SOUL full) — confirmed present in the memory-domain bootstrap; untouched."
+  added:
+    - "INJECTION_BUDGET_TOKENS=4,000: the W-2.15 constant."
+    - "SOUL_IS_OUT_OF_BUDGET (documented): SOUL is attached in full, outside the budget (the W-2.15 carve-out)."
+    - "BOOTSTRAP_FILES (AGENTS.md / SOUL.md / TOOLS.md / IDENTITY.md): the W-2.15 static injection set."
+    - "is_injection_point(): the injection point — the first turn of a new conversation."
+    - "injection_within_budget(): profile + skill catalog + memory catalog within 4,000 tokens (the budget-count golden)."
+
+tests:
+  module:
+    - "the_injection_is_the_first_turn_of_a_new_conversation_within_4k"
+  integration: []
+
+verification:
+  - "cargo fmt --all -- --check: clean (exit 0)"
+  - "cargo clippy -p ukma-hooks --all-targets: clean (0 warnings)"
+  - "cargo test -p ukma-hooks --all-targets: 0 failed (injection point + budget-count golden)"

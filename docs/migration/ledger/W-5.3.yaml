@@ -1,0 +1,41 @@
+# W-5.3 — gateway 完整循環（18 操作 wire 不變）
+slice: W-5.3
+plan_row: "gateway 完整循環（18 操作 wire 不變"
+plan_acceptance: "exact 順序 Recognize→Replay→configure_tools→capture.open→compact→Recall→remind→assemble→Forward(failover)→tool loop→Save；順序 golden（事件序列斷言）；18 操作 wire 回歸"
+upstream:
+  source: codegraph
+  commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267"
+  note: >
+    The gateway (ukma-mcp Gateway: register / registered over the
+    bind! macro handlers) and the 18 gateway-domain operations are
+    confirmed present in the contract registry (SCHEMA_CLOSED). What
+    this slice adds is the **pure policy** the plan row names: the
+    exact turn-pipeline order (Recognize -> Replay ->
+    configure_tools -> capture.open -> compact -> Recall -> remind ->
+    assemble -> Forward(failover) -> tool loop -> Save) as the order
+    golden, and the documented 18-operation wire-regression boundary
+    (the 18 operations' wire is unchanged). Implemented as a pure,
+    deterministic policy module; nothing is copied from upstream.
+ported: false
+crate: context-engine
+target_files:
+  - crates/context-engine/src/gateway_loop.rs
+  - crates/context-engine/src/lib.rs
+
+behavior:
+  confirmed_existing:
+    - "The ukma-mcp Gateway (register / registered over the bind! handlers) and the 18 gateway-domain operations — confirmed present in the contract registry; the wire is unchanged."
+  added:
+    - "LoopStep (11 steps) + loop_order(): the exact turn-pipeline order (the order golden: each step asserted exactly where it belongs)."
+    - "GATEWAY_DOMAIN_OPERATION_COUNT=18: the 18-operation wire-regression boundary (SCHEMA_CLOSED; untouched)."
+
+tests:
+  module:
+    - "the_turn_pipeline_has_the_exact_order"
+    - "the_gateway_domain_wire_is_the_eighteen_operations"
+  integration: []
+
+verification:
+  - "cargo fmt --all -- --check: clean (exit 0)"
+  - "cargo clippy -p context-engine --all-targets: clean (0 warnings)"
+  - "cargo test -p context-engine --all-targets: 0 failed (gateway_loop order golden)"

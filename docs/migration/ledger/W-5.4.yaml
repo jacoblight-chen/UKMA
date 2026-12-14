@@ -1,0 +1,37 @@
+# W-5.4 — Replay prompt-cache 保護
+slice: W-5.4
+plan_row: "Replay prompt-cache 保護（decision text 逐字在 anchor 重附；upstream_changed 則 strip thinking"
+plan_acceptance: "兩態 golden"
+upstream:
+  source: codegraph
+  commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267"
+  note: >
+    The Replay step of the gateway turn pipeline (step 2) is confirmed
+    present. What this slice adds is the **pure policy** the plan
+    row names: the two-state prompt-cache protection — the previously
+    injected decision text is re-attached **verbatim** at the anchor
+    when the upstream is unchanged (VerbatimReattach), and the
+    thinking is stripped when `upstream_changed` (StripThinking).
+    Implemented as a pure, deterministic policy module; nothing is
+    copied from upstream.
+ported: false
+crate: context-engine
+target_files:
+  - crates/context-engine/src/gateway_loop.rs
+  - crates/context-engine/src/lib.rs
+
+behavior:
+  confirmed_existing:
+    - "The Replay step (step 2) of the gateway turn pipeline — confirmed present; the wire is unchanged."
+  added:
+    - "ReplayDecision (VerbatimReattach / StripThinking) + replay_decision(): the two-state prompt-cache protection (verbatim re-attach at the anchor when unchanged; strip thinking when upstream_changed)."
+
+tests:
+  module:
+    - "the_replay_is_verbatim_when_unchanged_and_strips_when_changed"
+  integration: []
+
+verification:
+  - "cargo fmt --all -- --check: clean (exit 0)"
+  - "cargo clippy -p context-engine --all-targets: clean (0 warnings)"
+  - "cargo test -p context-engine --all-targets: 0 failed (Replay two-state golden)"

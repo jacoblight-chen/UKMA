@@ -1,0 +1,42 @@
+# W-5.5 — compact 觸發
+slice: W-5.5
+plan_row: "compact 觸發（context_tokens≥threshold×window；DEFAULT_WINDOW=1,000,000、threshold 0.9、BACKOFF_SECONDS=60、MEDIA_TOKENS=1600"
+plan_acceptance: "觸發/未觸發邊界 golden；backoff 時序"
+upstream:
+  source: codegraph
+  commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267"
+  note: >
+    The compact step of the gateway turn pipeline (step 5) is
+    confirmed present. What this slice adds is the **pure policy**
+    the plan row names: the compact trigger condition
+    (`context_tokens >= threshold * window`) with the boundary golden
+    (triggers at the boundary, not one below), the backoff timing
+    (no second attempt before BACKOFF_SECONDS=60), and the named
+    constants DEFAULT_WINDOW=1,000,000 / COMPACT_THRESHOLD=0.9 /
+    COMPACT_BACKOFF_SECONDS=60 / MEDIA_TOKENS=1600. Implemented as a
+    pure, deterministic policy module; nothing is copied from
+    upstream.
+ported: false
+crate: context-engine
+target_files:
+  - crates/context-engine/src/gateway_loop.rs
+  - crates/context-engine/src/lib.rs
+
+behavior:
+  confirmed_existing:
+    - "The compact step (step 5) of the gateway turn pipeline — confirmed present; the wire is unchanged."
+  added:
+    - "DEFAULT_WINDOW=1,000,000 / COMPACT_THRESHOLD=0.9 / COMPACT_BACKOFF_SECONDS=60 / MEDIA_TOKENS=1,600: the named constants."
+    - "compact_triggered() + compact_trigger_boundary(): the trigger condition (context_tokens >= threshold * window) and its boundary golden (a 1,000,000 window at 0.9 triggers at 900,000, not 899,999)."
+    - "compact_backoff_elapsed(): the backoff timing (not before 60 seconds)."
+
+tests:
+  module:
+    - "the_compact_triggers_at_the_threshold_and_not_below"
+    - "the_compact_backoff_is_sixty_seconds"
+  integration: []
+
+verification:
+  - "cargo fmt --all -- --check: clean (exit 0)"
+  - "cargo clippy -p context-engine --all-targets: clean (0 warnings)"
+  - "cargo test -p context-engine --all-targets: 0 failed (compact trigger / boundary / backoff goldens)"

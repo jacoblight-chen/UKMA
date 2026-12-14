@@ -1,0 +1,40 @@
+# W-5.7 — SSE streaming 升級
+slice: W-5.7
+plan_row: "SSE streaming 升級（18 操作 wire 不變；streaming 走新操作；client SDK 版本化"
+plan_acceptance: "流式中斷重連 golden；既有 client 兼容回歸"
+upstream:
+  source: codegraph
+  commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267"
+  note: >
+    The upstream OpenViking gateway already streams (UKMA is an
+    upgrade, not a catch-up). The 18 gateway-domain operations are
+    confirmed present (SCHEMA_CLOSED). What this slice adds is the
+    **pure policy** the plan row names: the SSE relay frame
+    (event / data / id), the reconnect-on-interruption contract
+    (resumption via the last event id — a replay from after it), and
+    the client SDK versioning. The 18 operations' wire is unchanged;
+    streaming goes through **new** operations. Implemented as a pure,
+    deterministic policy module; nothing is copied from upstream.
+ported: false
+crate: ukma-hooks
+target_files:
+  - crates/ukma-hooks/src/gateway_ingest.rs
+  - crates/ukma-hooks/src/lib.rs
+
+behavior:
+  confirmed_existing:
+    - "The 18 gateway-domain operations — confirmed present in the contract registry; the wire is unchanged (SCHEMA_CLOSED)."
+  added:
+    - "SseEvent (id / event / data): the SSE relay frame."
+    - "SSE_RECONNECTS_ON_INTERRUPTION (documented) + sse_resume_from(): the reconnect-on-interruption contract (resumption via the last event id; an empty id is a fresh attach)."
+    - "CLIENT_SDK_STREAMING_VERSION=1.0.0: the versioned client SDK."
+
+tests:
+  module:
+    - "sse_is_an_upgrade_with_reconnect_and_versioned_client"
+  integration: []
+
+verification:
+  - "cargo fmt --all -- --check: clean (exit 0)"
+  - "cargo clippy -p ukma-hooks --all-targets: clean (0 warnings)"
+  - "cargo test -p ukma-hooks --all-targets: 0 failed (SSE reconnect + versioned-client golden)"

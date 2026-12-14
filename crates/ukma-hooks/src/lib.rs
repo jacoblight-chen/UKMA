@@ -17,6 +17,7 @@
 //!   it changes nothing.
 
 pub mod capture;
+pub mod gateway_ingest;
 pub mod installer;
 pub mod protocol;
 pub mod runner;

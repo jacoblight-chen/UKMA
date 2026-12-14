@@ -9,6 +9,7 @@
 pub mod budget;
 pub mod eviction;
 pub mod folding;
+pub mod gateway_loop;
 pub mod paging;
 
 pub use budget::{
