@@ -1,6 +1,6 @@
 //! Dataset adapters for the memory evaluation harness (M9-S16).
 //!
-//! Two published shapes, one internal form. The internal form is deliberately
+//! The published shapes, one internal form. The internal form is deliberately
 //! small — a question, a gold answer, the turns that answer it, and the ids of
 //! the turns the dataset marks as evidence — so a metric cannot depend on which
 //! dataset produced it.
@@ -56,7 +56,7 @@ impl std::fmt::Display for DatasetError {
 
 impl std::error::Error for DatasetError {}
 
-/// The two published shapes this harness understands.
+/// The published shapes this harness understands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DatasetFormat {
     /// LoCoMo-style: a conversation split into sessions, plus QA pairs whose
@@ -64,6 +64,13 @@ pub enum DatasetFormat {
     Locomo,
     /// LongMemEval-style: a question plus flat `haystack_sessions`.
     LongMemEval,
+    /// tau2-bench-style: a tool-agent task with a user-scenario conversation
+    /// and a gold final answer. The memory-relevant subset is the task
+    /// `description` (the question), the `user_scenario` turns (the haystack),
+    /// and the gold `answer`; the tool `actions` are tau2-specific and are not
+    /// carried into the internal form (the metric scores memory recall, not
+    /// tool use).
+    Tau2,
 }
 
 impl DatasetFormat {
@@ -72,6 +79,7 @@ impl DatasetFormat {
         match token {
             "locomo" => Some(DatasetFormat::Locomo),
             "longmemeval" => Some(DatasetFormat::LongMemEval),
+            "tau2" => Some(DatasetFormat::Tau2),
             _ => None,
         }
     }
@@ -81,6 +89,7 @@ impl DatasetFormat {
         match self {
             DatasetFormat::Locomo => "locomo",
             DatasetFormat::LongMemEval => "longmemeval",
+            DatasetFormat::Tau2 => "tau2",
         }
     }
 }
@@ -107,6 +116,7 @@ pub fn parse(
         let sample = match format {
             DatasetFormat::Locomo => locomo_sample(record, &id)?,
             DatasetFormat::LongMemEval => longmemeval_sample(record, &id)?,
+            DatasetFormat::Tau2 => tau2_sample(record, &id)?,
         };
         samples.push(sample);
     }
@@ -259,6 +269,73 @@ fn normalize_answer(answer: &serde_json::Value) -> String {
     }
 }
 
+#[derive(Deserialize)]
+struct Tau2Record {
+    #[serde(default)]
+    task_id: Option<String>,
+    /// The user's task — the question the memory system must be able to
+    /// answer from the scenario. Required to be non-empty.
+    #[serde(default)]
+    description: String,
+    /// The user-scenario conversation, flattened into the haystack.
+    #[serde(default)]
+    user_scenario: Vec<Tau2Turn>,
+    // The gold final answer. A published tau2-bench record carries it as a
+    // string, a number, or a small object, so the adapter accepts any JSON
+    // answer and normalizes it (shared with LongMemEval).
+    #[serde(default)]
+    answer: serde_json::Value,
+    /// Turn indices the record marks as evidence, when it does.
+    #[serde(default)]
+    evidence: Vec<usize>,
+    #[serde(default)]
+    category: String,
+    // The tool actions are part of the tau2 shape but are not carried into
+    // the internal form: this harness scores memory recall, not tool use.
+    // Read (and thus validated as JSON) but otherwise unused.
+    #[serde(default)]
+    #[allow(dead_code)]
+    actions: Vec<serde_json::Value>,
+}
+
+#[derive(Deserialize)]
+struct Tau2Turn {
+    #[serde(default)]
+    role: String,
+    #[serde(default)]
+    content: String,
+}
+
+fn tau2_sample(record: &serde_json::Value, id: &str) -> Result<EvalSample, DatasetError> {
+    let parsed: Tau2Record =
+        serde_json::from_value(record.clone()).map_err(|error| DatasetError {
+            location: id.to_string(),
+            reason: format!("not a tau2-bench record: {error}"),
+        })?;
+    if parsed.description.trim().is_empty() {
+        return Err(DatasetError {
+            location: id.to_string(),
+            reason: "`description` is empty".to_string(),
+        });
+    }
+    let haystack: Vec<Turn> = parsed
+        .user_scenario
+        .iter()
+        .map(|turn| Turn {
+            role: turn.role.clone(),
+            text: turn.content.clone(),
+        })
+        .collect();
+    Ok(EvalSample {
+        id: format!("{id}:{}", parsed.task_id.unwrap_or_default()),
+        question: parsed.description,
+        answer: normalize_answer(&parsed.answer),
+        haystack,
+        evidence: parsed.evidence,
+        category: parsed.category,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -403,5 +480,76 @@ mod tests {
         // A document that is not a JSON array of samples is a named refusal.
         let error = parse(DatasetFormat::LongMemEval, "{}", "lme.json").expect_err("refused");
         assert!(error.reason.contains("JSON array"));
+    }
+
+    // tau2-bench adapter: a tool-agent task read as a memory-recall sample.
+    // The tool `actions` are read (and validated as JSON) but not carried; the
+    // `user_scenario` becomes the haystack and the gold `answer` is normalized.
+
+    #[test]
+    fn a_tau2_record_becomes_one_sample_with_its_scenario_haystack() {
+        let text = r#"[
+          {
+            "task_id": "t1",
+            "description": "Refund my order 4821, it arrived damaged.",
+            "user_scenario": [
+              {"role": "user", "content": "Order 4821 arrived with a crack."},
+              {"role": "assistant", "content": "I'm sorry — let me look it up."}
+            ],
+            "actions": [{"name": "get_order", "arguments": {"order_id": "4821"}}],
+            "answer": "refunded",
+            "evidence": [0],
+            "category": "retail"
+          }
+        ]"#;
+        let samples = parse(DatasetFormat::Tau2, text, "tau2.json").expect("parsed");
+        assert_eq!(samples.len(), 1);
+        assert_eq!(
+            samples[0].question,
+            "Refund my order 4821, it arrived damaged."
+        );
+        assert_eq!(samples[0].answer, "refunded");
+        assert_eq!(samples[0].haystack.len(), 2);
+        assert_eq!(samples[0].haystack[0].role, "user");
+        assert_eq!(samples[0].evidence, vec![0]);
+        assert_eq!(samples[0].category, "retail");
+        assert!(samples[0].id.contains("t1"));
+    }
+
+    #[test]
+    fn a_tau2_record_with_a_numeric_answer_is_normalized_to_its_string() {
+        // Shared with LongMemEval: a non-string gold answer reads as its text.
+        let text = r#"[
+          {
+            "task_id": "t2",
+            "description": "How many units of item 77 are in stock?",
+            "user_scenario": [{"role": "user", "content": "Check stock for item 77."}],
+            "answer": 12,
+            "category": "inventory"
+          }
+        ]"#;
+        let samples = parse(DatasetFormat::Tau2, text, "tau2.json").expect("parsed");
+        assert_eq!(samples[0].answer, "12");
+        assert_eq!(samples[0].haystack.len(), 1);
+    }
+
+    #[test]
+    fn a_tau2_record_with_no_description_is_refused_not_scored_zero() {
+        // The "failed to parse" vs "scored zero" distinction: an empty task
+        // description is a named refusal.
+        let text = r#"[{"task_id": "t3", "description": "", "user_scenario": [], "answer": "x"}]"#;
+        let error = parse(DatasetFormat::Tau2, text, "tau2.json").expect_err("refused");
+        assert!(error.reason.contains("description"));
+    }
+
+    #[test]
+    fn the_tau2_format_token_round_trips() {
+        assert_eq!(DatasetFormat::parse("tau2"), Some(DatasetFormat::Tau2));
+        assert_eq!(DatasetFormat::Tau2.as_str(), "tau2");
+        assert_eq!(
+            DatasetFormat::parse("tau"),
+            None,
+            "a near-miss token is refused"
+        );
     }
 }

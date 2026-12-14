@@ -293,6 +293,7 @@ fn parse_status(output: &str) -> (Vec<String>, Vec<String>, Vec<String>) {
 mod tests {
     use super::*;
     use std::process::Command;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
 
     /// A scratch directory that is removed when dropped.
@@ -304,10 +305,18 @@ mod tests {
     }
 
     fn temp_dir() -> TempDir {
+        // The wall clock is coarse on Windows (~100 ns to 15 ms), so two
+        // parallel test threads can read the same nanosecond and end up in the
+        // same scratch dir. A per-process sequence guarantees uniqueness (seq
+        // stays below 1e6, so no carry-over collision with the timestamp).
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
         let unique = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|elapsed| elapsed.as_nanos())
-            .unwrap_or(0);
+            .unwrap_or(0)
+            * 1_000_000
+            + u128::from(seq);
         let path = std::env::temp_dir().join(format!("ukma-git-state-{unique}"));
         std::fs::create_dir_all(&path).expect("create the scratch directory");
         TempDir(path)

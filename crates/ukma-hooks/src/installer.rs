@@ -1,10 +1,18 @@
 //! The installer (M9-S13).
 //!
-//! Three agent runtimes, one installer. It plans the files each target needs,
+//! Ten agent runtimes, one installer. It plans the files each target needs,
 //! merges its own keys into whatever is already there, and reports what it changed
 //! — so re-running it is a no-op (`unchanged`), not a rewrite. Overwriting a
 //! developer's editor configuration to install a hook is the kind of thing that
 //! gets a plugin uninstalled instead.
+//!
+//! The ten targets cover the runtimes an agent developer actually ships to: the
+//! three that predate this extension (Claude Code, VS Code Copilot, Codex) plus
+//! Cursor, Trae, Antigravity, ZCode, KimiCode, CodeBuddy and Qoder. A target
+//! with a native lifecycle hook file (Claude Code, Cursor) gets one; every
+//! target gets its MCP server registered; a target with neither a hook file nor
+//! an instruction convention gets MCP only, because the MCP server is the one
+//! mechanism every runtime shares.
 
 use serde_json::{json, Map, Value};
 
@@ -20,15 +28,50 @@ pub enum HookTarget {
     Copilot,
     /// Codex: an MCP server only.
     Codex,
+    /// Cursor: a hooks file plus an MCP server.
+    Cursor,
+    /// Trae: an MCP server only.
+    Trae,
+    /// Antigravity: an MCP server only.
+    Antigravity,
+    /// ZCode: an MCP server only.
+    ZCode,
+    /// KimiCode: an MCP server only.
+    KimiCode,
+    /// CodeBuddy: an MCP server only.
+    CodeBuddy,
+    /// Qoder: an MCP server only.
+    Qoder,
 }
 
 impl HookTarget {
+    /// The ten targets, in a stable order, for the tests and the CLI help.
+    pub const ALL: [Self; 10] = [
+        Self::ClaudeCode,
+        Self::Copilot,
+        Self::Codex,
+        Self::Cursor,
+        Self::Trae,
+        Self::Antigravity,
+        Self::ZCode,
+        Self::KimiCode,
+        Self::CodeBuddy,
+        Self::Qoder,
+    ];
+
     /// Wire token.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::ClaudeCode => "claude-code",
             Self::Copilot => "copilot",
             Self::Codex => "codex",
+            Self::Cursor => "cursor",
+            Self::Trae => "trae",
+            Self::Antigravity => "antigravity",
+            Self::ZCode => "zcode",
+            Self::KimiCode => "kimicode",
+            Self::CodeBuddy => "codebuddy",
+            Self::Qoder => "qoder",
         }
     }
 
@@ -38,21 +81,32 @@ impl HookTarget {
             "claude-code" | "claude" => Some(Self::ClaudeCode),
             "copilot" | "copilot-vscode" => Some(Self::Copilot),
             "codex" => Some(Self::Codex),
+            "cursor" => Some(Self::Cursor),
+            "trae" => Some(Self::Trae),
+            "antigravity" => Some(Self::Antigravity),
+            "zcode" | "z-code" => Some(Self::ZCode),
+            "kimicode" | "kimi" => Some(Self::KimiCode),
+            "codebuddy" | "code-buddy" => Some(Self::CodeBuddy),
+            "qoder" => Some(Self::Qoder),
             _ => None,
         }
     }
 
-    /// Whether this runtime exposes native lifecycle hooks at all.
+    /// Whether this runtime exposes a native lifecycle hook file a plugin can
+    /// register into.
     ///
-    /// Only Claude Code gives a plugin a lifecycle callback. Copilot and Codex
-    /// do not, so they are driven through an instruction file that tells the
-    /// agent when to call `ukma hook` (M9-S13-T7): `lifecycle_supported` is true
-    /// for them, `hooks_supported` (native callback) is false.
+    /// Only Claude Code and Cursor give a plugin a lifecycle callback. The rest
+    /// are driven through their MCP server (every runtime shares that) and, for
+    /// Copilot and Codex, an instruction file that tells the agent when to call
+    /// `ukma hook` (M9-S13-T7).
     pub fn hooks_supported(self) -> bool {
-        matches!(self, Self::ClaudeCode)
+        matches!(self, Self::ClaudeCode | Self::Cursor)
     }
 
     /// Whether the runtime can be driven through *some* lifecycle mechanism.
+    ///
+    /// Every target can: the ones without a hook file are driven through the
+    /// shared MCP server, so the answer is uniformly true.
     pub fn lifecycle_supported(self) -> bool {
         true
     }
@@ -63,6 +117,13 @@ impl HookTarget {
             Self::ClaudeCode => &[".claude/settings.json", ".mcp.json"],
             Self::Copilot => &[".vscode/mcp.json", ".github/copilot-instructions.md"],
             Self::Codex => &[".codex/mcp.json", "AGENTS.md"],
+            Self::Cursor => &[".cursor/hooks.json", ".cursor/mcp.json"],
+            Self::Trae => &[".trae/mcp.json"],
+            Self::Antigravity => &[".gemini/mcp_config.json"],
+            Self::ZCode => &[".zcode/mcp.json"],
+            Self::KimiCode => &[".kimi/mcp.json"],
+            Self::CodeBuddy => &[".codebuddy/mcp.json"],
+            Self::Qoder => &[".qoder/settings.json"],
         }
     }
 }
@@ -179,22 +240,22 @@ impl Workspace for FsWorkspace {
 /// into what is already in the file.
 pub fn plan_install(target: HookTarget, binary: &str) -> InstallPlan {
     let mut files = Vec::new();
-    if target.hooks_supported() {
+    // A target that has a native hook file gets one; the path and the event
+    // mapping differ per target, so the decision is one function.
+    if let Some((path, content)) = hooks_plan(target, binary) {
         files.push(PlannedFile {
-            path: ".claude/settings.json".to_string(),
+            path,
             action: FileAction::Hooks,
-            content: hooks_block(binary),
+            content,
         });
     }
-    let (path, content) = match target {
-        HookTarget::ClaudeCode => (".mcp.json", mcp_block(binary, "mcpServers")),
-        HookTarget::Copilot => (".vscode/mcp.json", mcp_block(binary, "servers")),
-        HookTarget::Codex => (".codex/mcp.json", mcp_block(binary, "mcpServers")),
-    };
+    // Every target gets its MCP server registered, under the key the runtime
+    // expects, at the path the runtime reads.
+    let (path, server_key) = mcp_target(target);
     files.push(PlannedFile {
         path: path.to_string(),
         action: FileAction::Mcp,
-        content,
+        content: mcp_block(binary, server_key),
     });
     // M9-S13-T7: Copilot and Codex have no lifecycle callback, so the installer
     // adds a fenced instruction block that tells the agent when to call the
@@ -211,7 +272,7 @@ pub fn plan_install(target: HookTarget, binary: &str) -> InstallPlan {
             action: FileAction::Instructions,
             content: Value::String(instructions_block(binary)),
         }),
-        HookTarget::ClaudeCode => {}
+        _ => {}
     }
     InstallPlan {
         target,
@@ -220,8 +281,43 @@ pub fn plan_install(target: HookTarget, binary: &str) -> InstallPlan {
     }
 }
 
-/// The lifecycle hook block.
-fn hooks_block(binary: &str) -> Value {
+/// The hook file and its content, for the targets that expose a native hook
+/// file. The rest are driven through the shared MCP server and (for Copilot
+/// and Codex) an instruction file, so they have no hook file.
+fn hooks_plan(target: HookTarget, binary: &str) -> Option<(String, Value)> {
+    match target {
+        HookTarget::ClaudeCode => Some((
+            ".claude/settings.json".to_string(),
+            claude_hooks_block(binary),
+        )),
+        HookTarget::Cursor => Some((".cursor/hooks.json".to_string(), cursor_hooks_block(binary))),
+        _ => None,
+    }
+}
+
+/// The (path, server key) of the MCP registration, per target.
+fn mcp_target(target: HookTarget) -> (&'static str, &'static str) {
+    match target {
+        HookTarget::ClaudeCode => (".mcp.json", "mcpServers"),
+        HookTarget::Cursor => (".cursor/mcp.json", "mcpServers"),
+        HookTarget::Copilot => (".vscode/mcp.json", "servers"),
+        HookTarget::Codex => (".codex/mcp.json", "mcpServers"),
+        HookTarget::Trae => (".trae/mcp.json", "mcpServers"),
+        HookTarget::Antigravity => (".gemini/mcp_config.json", "mcpServers"),
+        HookTarget::ZCode => (".zcode/mcp.json", "mcpServers"),
+        HookTarget::KimiCode => (".kimi/mcp.json", "mcpServers"),
+        HookTarget::CodeBuddy => (".codebuddy/mcp.json", "mcpServers"),
+        HookTarget::Qoder => (".qoder/settings.json", "mcpServers"),
+    }
+}
+
+/// Claude Code's lifecycle hook block.
+///
+/// The mapping is: `SessionStart` → `session_start` (inject context and the
+/// skill catalog), `UserPromptSubmit` → `prompt` (per-prompt recall — it fires
+/// before every prompt the user submits, so it is the recall point, not a
+/// turn-end), `Stop` → `session_end` (commit the transcript).
+fn claude_hooks_block(binary: &str) -> Value {
     let command = HOOK_COMMAND.replace("{{binary}}", binary);
     let entry = |event: HookEventKind| {
         json!([{
@@ -235,8 +331,31 @@ fn hooks_block(binary: &str) -> Value {
     json!({
         "hooks": {
             "SessionStart": entry(HookEventKind::SessionStart),
-            "UserPromptSubmit": entry(HookEventKind::TurnEnd),
+            "UserPromptSubmit": entry(HookEventKind::Prompt),
             "Stop": entry(HookEventKind::SessionEnd),
+        }
+    })
+}
+
+/// Cursor's lifecycle hook block.
+///
+/// Cursor exposes `beforeSubmitPrompt` (before the prompt is sent — the
+/// per-prompt recall point) and `afterAgentResponse` (after the assistant
+/// answers — a turn end). It has no dedicated session-start or session-stop
+/// hook, so the two available points map to `prompt` and `turn_end`; session
+/// start and end are served by the shared MCP server, which every runtime has.
+fn cursor_hooks_block(binary: &str) -> Value {
+    let command = HOOK_COMMAND.replace("{{binary}}", binary);
+    let entry = |event: HookEventKind| {
+        json!([{
+            "command": format!("{command} --event {}", event.as_str()),
+            "timeout": crate::HOOK_TIMEOUT_MS,
+        }])
+    };
+    json!({
+        "hooks": {
+            "beforeSubmitPrompt": entry(HookEventKind::Prompt),
+            "afterAgentResponse": entry(HookEventKind::TurnEnd),
         }
     })
 }
@@ -406,21 +525,20 @@ mod tests {
 
     #[test]
     fn every_target_is_a_known_token() {
-        for target in [
-            HookTarget::ClaudeCode,
-            HookTarget::Copilot,
-            HookTarget::Codex,
-        ] {
+        for target in HookTarget::ALL {
             assert_eq!(HookTarget::parse(target.as_str()), Some(target));
         }
+        assert_eq!(HookTarget::ALL.len(), 10);
         assert_eq!(HookTarget::parse("emacs"), None);
     }
 
     #[test]
-    fn only_claude_code_gets_a_hooks_block() {
+    fn only_claude_code_and_cursor_get_a_hooks_block() {
         assert!(HookTarget::ClaudeCode.hooks_supported());
+        assert!(HookTarget::Cursor.hooks_supported());
         assert!(!HookTarget::Copilot.hooks_supported());
         assert!(!HookTarget::Codex.hooks_supported());
+        assert!(!HookTarget::Trae.hooks_supported());
         // M9-S13-T7: Copilot and Codex are still driven by an instruction file.
         assert!(HookTarget::Copilot.lifecycle_supported());
         assert!(HookTarget::Codex.lifecycle_supported());
@@ -433,6 +551,48 @@ mod tests {
             .files
             .iter()
             .any(|file| file.action == FileAction::Instructions));
+        // Every target, hook or not, gets exactly one MCP registration.
+        for target in HookTarget::ALL {
+            let plan = plan_install(target, "ukma");
+            assert_eq!(
+                plan.files
+                    .iter()
+                    .filter(|file| file.action == FileAction::Mcp)
+                    .count(),
+                1,
+                "{:?} must register exactly one MCP server",
+                target
+            );
+        }
+    }
+
+    #[test]
+    fn the_cursor_block_maps_prompt_and_turn_end() {
+        let cursor = plan_install(HookTarget::Cursor, "bin");
+        let hooks = cursor
+            .files
+            .iter()
+            .find(|file| file.action == FileAction::Hooks)
+            .expect("cursor has a hooks file");
+        assert_eq!(hooks.path, ".cursor/hooks.json");
+        let command = hooks
+            .content
+            .pointer("/hooks/beforeSubmitPrompt/0/command")
+            .and_then(Value::as_str)
+            .expect("beforeSubmitPrompt is wired");
+        assert!(command.contains("--event prompt"), "{command}");
+        let command = hooks
+            .content
+            .pointer("/hooks/afterAgentResponse/0/command")
+            .and_then(Value::as_str)
+            .expect("afterAgentResponse is wired");
+        assert!(command.contains("--event turn_end"), "{command}");
+        let mcp = cursor
+            .files
+            .iter()
+            .find(|file| file.action == FileAction::Mcp)
+            .expect("cursor has an mcp file");
+        assert_eq!(mcp.path, ".cursor/mcp.json");
     }
 
     #[test]

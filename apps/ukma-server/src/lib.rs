@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde_json::Value;
+use ukma_composition::llm::LlmRuntime;
 use ukma_contracts::generated::OPERATIONS;
 use ukma_contracts::{Consistency, RequestContext, RequestEnvelope, ResponseStatus, ScopeRef};
 use ukma_mcp::rest::{self, Route};
@@ -196,6 +197,21 @@ impl HttpResponse {
         }
     }
 
+    /// SSE chat-completion stream. A single body carries the whole exchange:
+    /// the transport is one request/response, so the "stream" is the sequence
+    /// of `data:` frames rendered into the body, terminated by `[DONE]`.
+    fn sse(body: String) -> Self {
+        Self {
+            status: 200,
+            content_type: SSE_CONTENT_TYPE,
+            body,
+            headers: vec![
+                ("Cache-Control".to_string(), "no-cache".to_string()),
+                ("Connection".to_string(), "keep-alive".to_string()),
+            ],
+        }
+    }
+
     fn with_header(mut self, name: &str, value: &str) -> Self {
         self.headers.push((name.to_string(), value.to_string()));
         self
@@ -248,6 +264,45 @@ pub fn status_for(code: &str) -> u16 {
 
 /// Content type of an NDJSON stream (M9-S17).
 pub const NDJSON_CONTENT_TYPE: &str = "application/x-ndjson";
+/// Content type of an SSE chat-completion stream.
+pub const SSE_CONTENT_TYPE: &str = "text/event-stream";
+
+/// Render an SSE `error` frame: an `error` event carrying a JSON payload.
+fn sse_error(code: &str, message: &str) -> String {
+    let mut out = String::new();
+    out.push_str("event: error\n");
+    out.push_str("data: ");
+    out.push_str(&serde_json::json!({ "code": code, "message": message }).to_string());
+    out.push('\n');
+    out.push('\n');
+    out
+}
+
+/// Percent-decode a query value (`+` becomes a space).
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'%' && i + 2 < bytes.len() {
+            let hi = (bytes[i + 1] as char).to_digit(16);
+            let lo = (bytes[i + 2] as char).to_digit(16);
+            if let (Some(h), Some(l)) = (hi, lo) {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        if b == b'+' {
+            out.push(b' ');
+        } else {
+            out.push(b);
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
 
 /// The gateway plus its HTTP projection.
 pub struct Server {
@@ -458,6 +513,7 @@ impl Server {
             }
             Route::JobStatus { job_id } => self.job_status(&request, &job_id, identity.as_ref()),
             Route::JobStream { job_id } => self.job_stream(&request, &job_id, identity.as_ref()),
+            Route::ChatStream => self.chat_stream(&request, identity.as_ref()),
             Route::Operation { operation_id, .. } => {
                 if !request.method.eq_ignore_ascii_case("POST") {
                     return HttpResponse::error(405, "INVALID_SCHEMA", "reads are POSTed");
@@ -616,6 +672,75 @@ impl Server {
             &snapshots,
             stream::MAX_STREAM_LINES,
         ))
+    }
+
+    /// Stream a chat completion as SSE (clean-room auxiliary surface, like the
+    /// job stream). Honest degradation: with no LLM provider configured, a single
+    /// `error` frame (`llm_unavailable`) is emitted and the stream ends — no
+    /// completion is fabricated. With a provider, each incremental chunk becomes
+    /// a `data:` frame (a non-streaming provider yields exactly one, the honest
+    /// whole-completion fallback) and the stream ends with a `data: [DONE]`
+    /// frame; a transport error becomes an `error` frame and stops the stream.
+    fn chat_stream(
+        &self,
+        request: &HttpRequest,
+        _identity: Option<&ukma_security::Principal>,
+    ) -> HttpResponse {
+        let prompt = self.query_param(request, "prompt");
+        let Some(prompt) = prompt.filter(|value| !value.trim().is_empty()) else {
+            return HttpResponse::sse(sse_error(
+                "INVALID_SCHEMA",
+                "the prompt query parameter is required",
+            ));
+        };
+        let runtime = LlmRuntime::from_env();
+        let Some(frames) = runtime.chat_stream(&prompt) else {
+            return HttpResponse::sse(sse_error(
+                "LLM_UNAVAILABLE",
+                "no LLM provider is configured",
+            ));
+        };
+        let mut out = String::new();
+        for chunk in frames {
+            match chunk {
+                Ok(text) => {
+                    out.push_str("data: ");
+                    out.push_str(&serde_json::json!({ "delta": text }).to_string());
+                    out.push('\n');
+                    out.push('\n');
+                }
+                Err(error) => {
+                    out.push_str("event: error\n");
+                    out.push_str("data: ");
+                    out.push_str(
+                        &serde_json::json!({
+                            "code": "LLM_TRANSPORT",
+                            "message": error.to_string(),
+                        })
+                        .to_string(),
+                    );
+                    out.push('\n');
+                    out.push('\n');
+                    break;
+                }
+            }
+        }
+        out.push_str("data: [DONE]\n\n");
+        HttpResponse::sse(out)
+    }
+
+    /// Read a single query parameter (percent-decoded) from the path.
+    fn query_param(&self, request: &HttpRequest, name: &str) -> Option<String> {
+        let query = request.path.split('?').nth(1)?;
+        for pair in query.split('&') {
+            let mut parts = pair.splitn(2, '=');
+            let key = parts.next()?;
+            let value = parts.next().unwrap_or("");
+            if key == name {
+                return Some(percent_decode(value));
+            }
+        }
+        None
     }
 
     /// The request context a context-free route builds from a resolved identity
@@ -935,6 +1060,40 @@ mod tests {
         let addr = held.local_addr().expect("addr");
         let server = std::sync::Arc::new(Server::in_memory());
         assert!(spawn_http_thread(server, &addr.to_string()).is_err());
+    }
+
+    /// Positive: the SSE chat-stream endpoint is a clean, structured SSE
+    /// response — 200, `text/event-stream`, cache disabled — and reports
+    /// problems as in-band `error` frames. A missing `prompt` yields
+    /// `INVALID_SCHEMA` without touching any LLM, so the test is
+    /// deterministic even when a developer's `~/.ukma/llm.json` exists.
+    #[test]
+    fn positive_the_chat_stream_endpoint_streams_structured_sse() {
+        let server = Server::in_memory();
+        let response = server.handle(HttpRequest::new("GET", "/api/v1/llm/chat/stream", ""));
+        assert_eq!(
+            response.status, 200,
+            "SSE is always 200; errors are in-band: {}",
+            response.body
+        );
+        assert_eq!(response.content_type, SSE_CONTENT_TYPE);
+        assert!(
+            response
+                .headers
+                .contains(&("Cache-Control".to_string(), "no-cache".to_string())),
+            "SSE disables caching: {:?}",
+            response.headers
+        );
+        assert!(
+            response.body.contains("event: error"),
+            "got: {}",
+            response.body
+        );
+        assert!(
+            response.body.contains("\"code\":\"INVALID_SCHEMA\""),
+            "got: {}",
+            response.body
+        );
     }
 
     /// Negative: a malformed request degrades to an error body without

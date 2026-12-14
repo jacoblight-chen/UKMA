@@ -3617,6 +3617,7 @@ dependencies = [
 name = "ukma-contracts"
 version = "0.2.0"
 dependencies = [
+ "schemars",
  "serde",
  "serde_json",
 ]

@@ -23,6 +23,11 @@ tls = ["dep:rustls", "dep:rustls-pemfile"]
 # namespace ops, as an envelope client. Off by default; a deployment opts in
 # with `--features webdav` and `Server::with_webdav`.
 webdav = []
+# The OpenAI-compatible chat-stream surface: wires `LlmRuntime` (composition)
+# to the SSE endpoint. Off by default; a deployment that wants the live
+# streaming path (rather than the honest `llm_unavailable` degradation) opts
+# in with `--features openai`.
+openai = ["ukma-composition/openai"]
 
 [dependencies]
 serde_json = "1"

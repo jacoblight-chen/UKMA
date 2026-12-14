@@ -18,6 +18,9 @@ use serde::{Deserialize, Serialize};
 pub enum HookEventKind {
     /// The agent is about to start; context may be injected.
     SessionStart,
+    /// The agent is about to submit one prompt; context may be injected
+    /// (per-prompt recall, M9-S13 extension).
+    Prompt,
     /// One turn finished; the pair should be recorded.
     TurnEnd,
     /// The session is over; the transcript should be committed.
@@ -31,6 +34,7 @@ impl HookEventKind {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::SessionStart => "session_start",
+            Self::Prompt => "prompt",
             Self::TurnEnd => "turn_end",
             Self::SessionEnd => "session_end",
             Self::Error => "error",
@@ -41,6 +45,7 @@ impl HookEventKind {
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "session_start" => Some(Self::SessionStart),
+            "prompt" => Some(Self::Prompt),
             "turn_end" => Some(Self::TurnEnd),
             "session_end" => Some(Self::SessionEnd),
             "error" => Some(Self::Error),
@@ -79,6 +84,18 @@ impl HookEvent {
             session_id: session_id.to_string(),
             agent_id: None,
             user_message: Some(query.to_string()),
+            assistant_message: None,
+            error: None,
+        }
+    }
+
+    /// A prompt about to be submitted; `text` is the retrieval query.
+    pub fn prompt(session_id: &str, text: &str) -> Self {
+        Self {
+            event: HookEventKind::Prompt,
+            session_id: session_id.to_string(),
+            agent_id: None,
+            user_message: Some(text.to_string()),
             assistant_message: None,
             error: None,
         }
@@ -191,9 +208,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_four_wire_tokens_round_trip() {
+    fn the_five_wire_tokens_round_trip() {
         for kind in [
             HookEventKind::SessionStart,
+            HookEventKind::Prompt,
             HookEventKind::TurnEnd,
             HookEventKind::SessionEnd,
             HookEventKind::Error,
@@ -204,7 +222,7 @@ mod tests {
     }
 
     #[test]
-    fn a_wire_token_outside_the_four_is_refused() {
+    fn a_wire_token_outside_the_five_is_refused() {
         assert_eq!(HookEventKind::parse("teleport"), None);
         assert_eq!(
             HookEventKind::parse("SESSION_START"),

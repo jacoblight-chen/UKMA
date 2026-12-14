@@ -10,11 +10,12 @@ says so in its `disclosure` block.
 |---|---|---|
 | `locomo/sample.json` | conversations split into sessions, plus QA pairs whose `evidence` names the turn that answers them | `--format locomo` |
 | `longmemeval/sample.json` | a question plus flat `haystack_sessions` | `--format longmemeval` |
+| `tau2/sample.json` | a tool-agent task: a `description`, a `user_scenario` conversation, and a gold `answer` (the tool `actions` are read but not carried — the metric scores memory recall, not tool use) | `--format tau2` |
 
-Both files are **small, hand-written fixtures** that exercise the harness and the
-adapter, not the published benchmarks. The published LoCoMo and LongMemEval
-datasets are large third-party artefacts and are not vendored here; point
-`--input` at a local copy to run against them.
+All files are **small, hand-written fixtures** that exercise the harness and the
+adapter, not the published benchmarks. The published LoCoMo, LongMemEval, and
+tau2-bench datasets are large third-party artefacts and are not vendored here;
+point `--input` at a local copy to run against them.
 
 ## Running
 

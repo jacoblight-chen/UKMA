@@ -16,6 +16,11 @@ use std::time::{Duration, Instant};
 
 use crate::{CodeEdge, CodeEdgeKind, EdgeResolution, Symbol};
 
+/// B3 (P3, W-3.2): template-surface synthesizer for the eight template
+/// languages (vue, svelte, astro, razor-blazor, liquid, cfml, dfm,
+/// mybatis). See `sfc` module docs for the design invariants.
+pub mod sfc;
+
 /// B2 (P2): refined Track B bridge-edge synthesizers (Tauri command/event,
 /// Expo Router return). See `tb2` module docs for the design invariants.
 pub mod tb2;
@@ -212,6 +217,49 @@ pub fn default_synthesizers() -> Vec<Box<dyn LanguageSynthesizer>> {
         Box::new(tb3::GinMiddlewareChainSynthesizer),
         Box::new(tb3::GoframeRouteSynthesizer),
         Box::new(tb3::GoFuncFieldSynthesizer),
+        // B3 (P3, W-3.1) batch 7: Delphi forms, Dart/Flutter state,
+        // ArkUI state/emitter/route, C++ overrides, Kotlin expect/actual,
+        // and the interface-override family (incl. Go + Rust).
+        Box::new(tb3::PascalFormSynthesizer),
+        Box::new(tb3::FlutterBuildSynthesizer),
+        Box::new(tb3::ArkuiStateSynthesizer),
+        Box::new(tb3::ArkuiEmitterSynthesizer),
+        Box::new(tb3::ArkuiRouteSynthesizer),
+        Box::new(tb3::CppOverrideSynthesizer),
+        Box::new(tb3::KotlinExpectActualSynthesizer),
+        Box::new(tb3::IfaceOverrideSynthesizer),
+        // B3 (P3, W-3.1) batch 8: HTTP route registration -> handler
+        // (router class): express, elysia, nestjs, nuxt, django, flask,
+        // fastapi, play, vapor.
+        Box::new(tb3::ExpressRouteSynthesizer),
+        Box::new(tb3::ElysiaRouteSynthesizer),
+        Box::new(tb3::NestjsControllerSynthesizer),
+        Box::new(tb3::NuxtPageSynthesizer),
+        Box::new(tb3::DjangoRouteSynthesizer),
+        Box::new(tb3::FlaskRouteSynthesizer),
+        Box::new(tb3::FastapiRouteSynthesizer),
+        Box::new(tb3::PlayRouteSynthesizer),
+        Box::new(tb3::VaporRouteSynthesizer),
+        // B3 (P3, W-3.1) batch 9: router class (cont'd): fastify,
+        // koa-router, next.js api routes, sinatra, chi, echo, gin routes.
+        Box::new(tb3::FastifyRouteSynthesizer),
+        Box::new(tb3::KoaRouterSynthesizer),
+        Box::new(tb3::NextApiRouteSynthesizer),
+        Box::new(tb3::SinatraRouteSynthesizer),
+        Box::new(tb3::ChiRouteSynthesizer),
+        Box::new(tb3::EchoRouteSynthesizer),
+        Box::new(tb3::GinRouteSynthesizer),
+        // B3 (P3, W-3.1) batch 10: router class (cont'd): actix-web,
+        // rocket, laravel routes, spring-mvc, phoenix router.
+        Box::new(tb3::ActixWebRouteSynthesizer),
+        Box::new(tb3::RocketRouteSynthesizer),
+        Box::new(tb3::LaravelRouteSynthesizer),
+        Box::new(tb3::SpringMvcRouteSynthesizer),
+        Box::new(tb3::PhoenixRouterSynthesizer),
+        // B3 (P3, W-3.2): template-surface synthesizer — the markup
+        // bindings of the eight template languages (vue, svelte, astro,
+        // razor-blazor, liquid, cfml, dfm, mybatis).
+        Box::new(sfc::SfcTemplateSynthesizer),
     ]
 }
 

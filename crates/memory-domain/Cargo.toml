@@ -8,7 +8,7 @@ description = "Fractal Memory domain: canonical memory types, FSRS/TTL, folding,
 
 [features]
 # Emits JSON Schema for the wire types (contract closure, see ADR-058).
-schema = ["dep:schemars"]
+schema = ["dep:schemars", "ukma-contracts/schema"]
 
 [dependencies]
 ukma-privacy = { path = "../ukma-privacy" }

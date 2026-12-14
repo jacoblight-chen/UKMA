@@ -8,7 +8,7 @@
 //!   phases. A cancel or a projection failure MUST NOT undo a commit, and
 //!   `JobView.status` must never be used to infer `canonical_committed`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Lifecycle stage of an ingestion job (§7.5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -482,6 +482,204 @@ impl GenerationPointer {
     }
 }
 
+// -- U4 single watcher (W-3.4) -----------------------------------------------
+
+/// Git hook events the watcher consumes (post-commit/merge/checkout).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HookKind {
+    /// The `post-commit` hook fired.
+    PostCommit,
+    /// A merge was performed.
+    Merge,
+    /// A branch or commit was checked out (branch switch → diff re-index).
+    Checkout,
+}
+
+/// An action the single watcher fires into the indexing engine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WatchAction {
+    /// Tier 1 fast path: ≤2 distinct files, one debounce.
+    ScopedReindex { files: Vec<String> },
+    /// Tier 2: a burst window collapsed into one re-index.
+    BurstReindex { files: Vec<String> },
+    /// Tier 3: >500 distinct files — self-healing full scan-diff.
+    FullScanDiff,
+    /// `.git/HEAD` changed (2s debounce, deliberately longer than the file 300ms).
+    HeadReindex,
+    /// A git hook fired; `Checkout` is the branch-switch diff re-index.
+    HookReindex { kind: HookKind },
+}
+
+impl WatchAction {
+    /// The branch-switch diff re-index (U4: the checkout hook).
+    pub fn is_diff_reindex(&self) -> bool {
+        matches!(
+            self,
+            WatchAction::HookReindex {
+                kind: HookKind::Checkout
+            }
+        )
+    }
+}
+
+/// Tier 1 debounce: ≤2 files → scoped re-index after 300ms.
+pub const TIER1_DEBOUNCE_MS: u64 = 300;
+/// Tier 1 applies to at most this many distinct files.
+pub const TIER1_MAX_FILES: usize = 2;
+/// Tier 2 burst window: events inside 2000ms collapse to one action.
+pub const BURST_WINDOW_MS: u64 = 2000;
+/// Tier 3: more than this many distinct files → full scan-diff.
+pub const FULL_SCAN_THRESHOLD: usize = 500;
+/// `.git/HEAD` debounce — deliberately longer than the file 300ms
+/// (an interactive rebase rewrites HEAD repeatedly).
+pub const HEAD_DEBOUNCE_MS: u64 = 2000;
+/// Backoff cap: the debounce doubles per fired cycle, capped here (30s).
+pub const BACKOFF_MAX_MS: u64 = 30_000;
+
+/// The single U4 watcher: file events + `.git/HEAD` + git hooks all funnel
+/// into this one state machine, which fires [`WatchAction`]s into the
+/// indexing engine. Time is caller-supplied (virtual clock) so the debounce
+/// timing is fully deterministic in tests.
+#[derive(Debug)]
+pub struct RepoWatcher {
+    pending_files: BTreeSet<String>,
+    first_file_ms: Option<u64>,
+    last_file_ms: Option<u64>,
+    head_last_ms: Option<u64>,
+    hooks: Vec<HookKind>,
+    debounce_ms: u64,
+    last_fire_ms: Option<u64>,
+}
+
+impl Default for RepoWatcher {
+    fn default() -> Self {
+        Self {
+            pending_files: BTreeSet::new(),
+            first_file_ms: None,
+            last_file_ms: None,
+            head_last_ms: None,
+            hooks: Vec::new(),
+            debounce_ms: TIER1_DEBOUNCE_MS,
+            last_fire_ms: None,
+        }
+    }
+}
+
+impl RepoWatcher {
+    /// New watcher with the base 300ms debounce.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The debounce applied to the next file cycle (backoff ×2, capped).
+    pub fn debounce_ms(&self) -> u64 {
+        self.debounce_ms
+    }
+
+    /// Feed a batch of file-change events (fs watcher or any other source).
+    pub fn file_changed(&mut self, files: &[String], at_ms: u64) {
+        for file in files {
+            self.pending_files.insert(file.clone());
+        }
+        if self.first_file_ms.is_none() {
+            self.first_file_ms = Some(at_ms);
+        }
+        self.last_file_ms = Some(at_ms);
+    }
+
+    /// Feed a `.git/HEAD` change; coalesced over the 2s window.
+    pub fn head_changed(&mut self, at_ms: u64) {
+        self.head_last_ms = Some(at_ms);
+    }
+
+    /// Feed a git hook event; hooks fire immediately.
+    pub fn hook(&mut self, kind: HookKind, at_ms: u64) {
+        let _ = at_ms;
+        self.hooks.push(kind);
+    }
+
+    /// Advance the virtual clock and fire every action that is due.
+    pub fn tick(&mut self, at_ms: u64) -> Vec<WatchAction> {
+        let mut actions = Vec::new();
+
+        // 1. hooks fire immediately, in feed order
+        for kind in self.hooks.drain(..) {
+            actions.push(WatchAction::HookReindex { kind });
+        }
+
+        // 2. head: one action 2s after the last write (rebase coalescing)
+        if let Some(last) = self.head_last_ms {
+            if at_ms >= last + HEAD_DEBOUNCE_MS {
+                actions.push(WatchAction::HeadReindex);
+                self.head_last_ms = None;
+            }
+        }
+
+        // 3. files: tier 3 (self-healing) → tier 1 (≤2) → tier 2 (burst)
+        if !self.pending_files.is_empty() {
+            if self.pending_files.len() > FULL_SCAN_THRESHOLD {
+                actions.push(WatchAction::FullScanDiff);
+                self.clear_files();
+                self.debounce_ms = TIER1_DEBOUNCE_MS;
+            } else if let (Some(first), Some(last)) = (self.first_file_ms, self.last_file_ms) {
+                let quiet = at_ms >= last + self.debounce_ms;
+                let tier1 = self.pending_files.len() <= TIER1_MAX_FILES && quiet;
+                let burst = self.pending_files.len() > TIER1_MAX_FILES
+                    && quiet
+                    && at_ms >= first + BURST_WINDOW_MS;
+                if tier1 || burst {
+                    let files = self.pending_files.iter().cloned().collect();
+                    let action = if tier1 {
+                        WatchAction::ScopedReindex { files }
+                    } else {
+                        WatchAction::BurstReindex { files }
+                    };
+                    actions.push(action);
+                    self.clear_files();
+                    self.debounce_ms = (self.debounce_ms * 2).min(BACKOFF_MAX_MS);
+                    self.last_fire_ms = Some(at_ms);
+                }
+            }
+        }
+
+        // 4. backoff reset after a quiet period
+        if self.pending_files.is_empty() && self.head_last_ms.is_none() && self.hooks.is_empty() {
+            if let Some(fire) = self.last_fire_ms {
+                if at_ms >= fire + self.debounce_ms * 2 {
+                    self.debounce_ms = TIER1_DEBOUNCE_MS;
+                    self.last_fire_ms = None;
+                }
+            }
+        }
+
+        actions
+    }
+
+    fn clear_files(&mut self) {
+        self.pending_files.clear();
+        self.first_file_ms = None;
+        self.last_file_ms = None;
+    }
+}
+
+/// Parse a worktree `.git` entry: a linked worktree's `.git` is a *file*
+/// whose content is `gitdir: <path>`; a regular repository's `.git` is a
+/// directory (no content) and yields `None`.
+pub fn resolve_worktree_git_dir(git_entry: &str) -> Option<String> {
+    let rest = git_entry.trim().strip_prefix("gitdir:")?;
+    Some(rest.trim().to_string())
+}
+
+/// Detect a worktree mismatch: the worktree's `.git` file resolves to a
+/// git dir that does not belong to the expected repository (the session is
+/// pointing at the wrong worktree). A regular repository never mismatches.
+pub fn worktree_mismatch(git_entry: Option<&str>, expected_common_dir: &str) -> bool {
+    match git_entry.and_then(resolve_worktree_git_dir) {
+        None => false,
+        Some(dir) => !dir.starts_with(expected_common_dir),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -592,5 +790,191 @@ mod tests {
         // cancelled: nothing committed
         let (_, commit, _) = outcome_for(Stage::Cancelled);
         assert_eq!(commit, CommitPhase::NotCommitted);
+    }
+
+    // -- U4 single watcher (W-3.4) --------------------------------------------
+
+    fn f(name: &str) -> String {
+        name.to_string()
+    }
+
+    #[test]
+    fn two_file_events_fire_one_scoped_reindex_after_the_debounce() {
+        let mut watcher = RepoWatcher::new();
+        watcher.file_changed(&[f("a.rs"), f("b.rs")], 0);
+        assert!(watcher.tick(100).is_empty());
+        assert_eq!(
+            watcher.tick(300),
+            vec![WatchAction::ScopedReindex {
+                files: vec![f("a.rs"), f("b.rs")]
+            }]
+        );
+        assert!(watcher.tick(301).is_empty());
+    }
+
+    #[test]
+    fn burst_events_collapse_to_a_single_action_at_window_end() {
+        let mut watcher = RepoWatcher::new();
+        watcher.file_changed(&[f("a.rs")], 0);
+        watcher.file_changed(&[f("b.rs")], 500);
+        watcher.file_changed(&[f("c.rs")], 1500);
+        assert!(watcher.tick(1800).is_empty());
+        assert!(watcher.tick(1999).is_empty());
+        assert_eq!(
+            watcher.tick(2000),
+            vec![WatchAction::BurstReindex {
+                files: vec![f("a.rs"), f("b.rs"), f("c.rs")]
+            }]
+        );
+        assert!(watcher.tick(2500).is_empty());
+    }
+
+    #[test]
+    fn more_than_500_files_fire_a_full_scan_diff_immediately() {
+        let mut watcher = RepoWatcher::new();
+        let files: Vec<String> = (0..501).map(|index| format!("f{index}.rs")).collect();
+        watcher.file_changed(&files, 0);
+        assert_eq!(watcher.tick(1), vec![WatchAction::FullScanDiff]);
+        // the self-healing path resets the backoff
+        assert_eq!(watcher.debounce_ms(), TIER1_DEBOUNCE_MS);
+    }
+
+    #[test]
+    fn double_head_write_within_2s_fires_a_single_head_reindex() {
+        let mut watcher = RepoWatcher::new();
+        watcher.head_changed(0);
+        watcher.head_changed(1000); // interactive rebase rewriting HEAD
+        assert!(watcher.tick(1500).is_empty());
+        assert!(watcher.tick(2999).is_empty());
+        assert_eq!(watcher.tick(3000), vec![WatchAction::HeadReindex]);
+        assert!(watcher.tick(4000).is_empty());
+    }
+
+    #[test]
+    fn the_three_git_hooks_fire_their_actions() {
+        let mut watcher = RepoWatcher::new();
+        watcher.hook(HookKind::PostCommit, 0);
+        assert_eq!(
+            watcher.tick(0),
+            vec![WatchAction::HookReindex {
+                kind: HookKind::PostCommit
+            }]
+        );
+        watcher.hook(HookKind::Merge, 100);
+        assert_eq!(
+            watcher.tick(100),
+            vec![WatchAction::HookReindex {
+                kind: HookKind::Merge
+            }]
+        );
+        watcher.hook(HookKind::Checkout, 200);
+        assert_eq!(
+            watcher.tick(200),
+            vec![WatchAction::HookReindex {
+                kind: HookKind::Checkout
+            }]
+        );
+    }
+
+    #[test]
+    fn branch_switch_fires_a_diff_reindex() {
+        let mut watcher = RepoWatcher::new();
+        watcher.hook(HookKind::Checkout, 0);
+        let actions = watcher.tick(0);
+        assert_eq!(
+            actions,
+            vec![WatchAction::HookReindex {
+                kind: HookKind::Checkout
+            }]
+        );
+        assert!(actions[0].is_diff_reindex());
+    }
+
+    #[test]
+    fn backoff_doubles_per_fired_cycle_and_caps_at_30s() {
+        let mut watcher = RepoWatcher::new();
+        // cycle 1: base 300ms
+        watcher.file_changed(&[f("a.rs")], 0);
+        assert!(watcher.tick(100).is_empty());
+        assert_eq!(
+            watcher.tick(300),
+            vec![WatchAction::ScopedReindex {
+                files: vec![f("a.rs")]
+            }]
+        );
+        assert_eq!(watcher.debounce_ms(), 600);
+        // cycle 2: 600ms
+        watcher.file_changed(&[f("a.rs")], 300);
+        assert!(watcher.tick(899).is_empty());
+        assert_eq!(
+            watcher.tick(900),
+            vec![WatchAction::ScopedReindex {
+                files: vec![f("a.rs")]
+            }]
+        );
+        assert_eq!(watcher.debounce_ms(), 1200);
+        // cycle 3: 1200ms
+        watcher.file_changed(&[f("a.rs")], 900);
+        assert!(watcher.tick(2099).is_empty());
+        assert_eq!(
+            watcher.tick(2100),
+            vec![WatchAction::ScopedReindex {
+                files: vec![f("a.rs")]
+            }]
+        );
+
+        // the cap: back-to-back cycles never exceed the 30s ceiling
+        let mut capped = RepoWatcher::new();
+        let mut at = 0u64;
+        for _ in 0..8 {
+            let delay = capped.debounce_ms();
+            at += delay;
+            capped.file_changed(&[f("a.rs")], at - delay);
+            assert_eq!(capped.tick(at).len(), 1, "the cycle must fire at t={at}");
+        }
+        assert_eq!(capped.debounce_ms(), BACKOFF_MAX_MS);
+    }
+
+    #[test]
+    fn the_debounce_resets_after_a_quiet_period() {
+        let mut watcher = RepoWatcher::new();
+        watcher.file_changed(&[f("a.rs")], 0);
+        assert_eq!(
+            watcher.tick(300),
+            vec![WatchAction::ScopedReindex {
+                files: vec![f("a.rs")]
+            }]
+        );
+        assert_eq!(watcher.debounce_ms(), 600);
+        // quiet well past fire + 2 * 600
+        assert!(watcher.tick(1500).is_empty());
+        assert_eq!(watcher.debounce_ms(), 300);
+        // the next cycle runs on the base debounce again
+        watcher.file_changed(&[f("b.rs")], 1500);
+        assert_eq!(
+            watcher.tick(1800),
+            vec![WatchAction::ScopedReindex {
+                files: vec![f("b.rs")]
+            }]
+        );
+    }
+
+    #[test]
+    fn worktree_mismatch_is_detected_from_the_git_entry() {
+        assert_eq!(
+            resolve_worktree_git_dir("gitdir: /repo/.git/worktrees/feature"),
+            Some("/repo/.git/worktrees/feature".to_string())
+        );
+        // a regular repository's .git is a directory, not a worktree entry
+        assert_eq!(resolve_worktree_git_dir("/repo/.git"), None);
+        assert!(!worktree_mismatch(
+            Some("gitdir: /repo/.git/worktrees/feature"),
+            "/repo/.git"
+        ));
+        assert!(worktree_mismatch(
+            Some("gitdir: /other/.git/worktrees/feature"),
+            "/repo/.git"
+        ));
+        assert!(!worktree_mismatch(None, "/repo/.git"));
     }
 }

@@ -1,0 +1,47 @@
+[
+  {
+    "task_id": "tau2-sample-001",
+    "description": "Refund my order 4821, it arrived damaged.",
+    "user_scenario": [
+      { "role": "user", "content": "Hi, order 4821 arrived with a crack in it." },
+      { "role": "assistant", "content": "I'm sorry about that — let me look up order 4821." },
+      { "role": "user", "content": "It was a phone case, ordered last week." }
+    ],
+    "actions": [
+      { "name": "get_order", "arguments": { "order_id": "4821" } },
+      { "name": "issue_refund", "arguments": { "order_id": "4821", "reason": "damaged" } }
+    ],
+    "answer": "refunded",
+    "evidence": [0],
+    "category": "retail"
+  },
+  {
+    "task_id": "tau2-sample-002",
+    "description": "How many units of item 77 are in stock?",
+    "user_scenario": [
+      { "role": "user", "content": "Check the stock for item 77." },
+      { "role": "assistant", "content": "Looking up item 77 in inventory." }
+    ],
+    "actions": [
+      { "name": "check_stock", "arguments": { "item_id": "77" } }
+    ],
+    "answer": 12,
+    "category": "inventory"
+  },
+  {
+    "task_id": "tau2-sample-003",
+    "description": "Cancel my subscription that renews on the 1st of next month.",
+    "user_scenario": [
+      { "role": "user", "content": "I want to cancel the subscription that renews on the 1st." },
+      { "role": "assistant", "content": "Which plan is that — the monthly or the annual one?" },
+      { "role": "user", "content": "The monthly one." }
+    ],
+    "actions": [
+      { "name": "list_subscriptions", "arguments": {} },
+      { "name": "cancel_subscription", "arguments": { "plan": "monthly" } }
+    ],
+    "answer": "cancelled",
+    "evidence": [2],
+    "category": "subscriptions"
+  }
+]

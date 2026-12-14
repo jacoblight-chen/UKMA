@@ -263,6 +263,25 @@ pub struct Parsed {
     /// Parse-only import (`ukma import --import-preview`): no writes, the key
     /// is not consumed.
     pub import_preview: bool,
+    /// `doctor` / `statusline` `--probe`: probe the remote gateway (the only
+    /// network call the self-check makes).
+    pub probe: bool,
+    /// `llm-setup --list-presets`: print the provider preset table.
+    pub llm_list_presets: bool,
+    /// `llm-setup --show`: print the current config (masked) and exit.
+    pub llm_show: bool,
+    /// `llm-setup --check`: probe the endpoint after a write.
+    pub llm_check: bool,
+    /// `llm-setup --config <path>`: the config file to read/write.
+    pub llm_config: Option<String>,
+    /// `llm-setup --base-url <url>`.
+    pub llm_base_url: Option<String>,
+    /// `llm-setup --api-key <key>`.
+    pub llm_api_key: Option<String>,
+    /// `llm-setup --model <model>`.
+    pub llm_model: Option<String>,
+    /// `llm-setup --timeout-secs <n>`.
+    pub llm_timeout_secs: Option<u64>,
 }
 
 impl Parsed {
@@ -568,6 +587,9 @@ pub fn run(
         "model" => setup_model(parsed),
         "worker" => worker(parsed),
         "hook" => hook(parsed),
+        "doctor" => commands::diagnostics::doctor(parsed),
+        "statusline" => commands::diagnostics::statusline(parsed),
+        "llm-setup" => commands::llm_setup::llm_setup(parsed),
         "session-pin" => {
             let session_id = positional
                 .get(1)

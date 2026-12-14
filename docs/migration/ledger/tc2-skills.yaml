@@ -1,0 +1,18 @@
+slice_id: TC2-skills
+status:
+  ported: false
+upstream:
+  repository: https://github.com/volcengine/OpenViking
+  commit: "1ba89eaff71753cd426191c6e81bc3c2e20fd0b2"
+  paths: ["openviking/service/"]
+target:
+  repository: ukma
+  crate: document-intelligence
+  files: []
+license: { identified: true, notices_preserved: false }
+changes: []
+behavior:
+  preserved: []
+  intentional_breaking: []
+tests: { golden: pending, contract: pending, integration: pending }
+review: { owner: "ukma-p0", status: pending }

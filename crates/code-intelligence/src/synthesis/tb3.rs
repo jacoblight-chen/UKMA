@@ -6213,6 +6213,2545 @@ impl LanguageSynthesizer for GoFuncFieldSynthesizer {
     }
 }
 
+// ===========================================================================
+// B3 (P3, W-3.1) batch 7: cross-framework channel family (15 passes).
+// Ports of the upstream callback synthesizer: pascal, flutter, arkui x3,
+// cpp, iface, kotlin-expect-actual, rn-event, fabric-native, expo-xplat,
+// rn-xplat, c-fnptr, cpp-template, nix-option.
+// ===========================================================================
+
+/// Generic top-level split on `sep` (port of the upstream `splitTopLevel`
+/// with a configurable separator; the fixed `,` version above stays for
+//  existing callers).
+fn split_top_level_sep(s: &str, sep: char) -> Vec<&str> {
+    let b = s.as_bytes();
+    let mut parts: Vec<&str> = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < b.len() {
+        match b[i] {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+            c if c == sep as u8 && depth == 0 => {
+                parts.push(&s[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    parts.push(&s[start..]);
+    parts
+}
+
+/// The children of `parent` (same file, line-range containment) of the given
+/// kinds — port of the upstream `childrenOf`.
+fn children_of<'a>(
+    ctx: &'a SynthesisContext<'_>,
+    parent: &'a Symbol,
+    want: &[SymbolKind],
+) -> Vec<&'a Symbol> {
+    let file = &parent.definition.file_id;
+    let start = parent.definition.line_start as usize;
+    let end = parent.definition.line_end as usize;
+    ctx.symbols
+        .values()
+        .filter(|s| {
+            s.definition.file_id == *file
+                && want.contains(&s.kind)
+                && s.definition.line_start as usize >= start
+                && s.definition.line_end as usize <= end
+        })
+        .collect()
+}
+
+/// The `@Name` tokens on the single line preceding `line_start` (1-based) —
+/// port of the upstream `decoratorList` (decorator lines).
+fn decorator_tokens(lines: &[&str], line_start: u32) -> Vec<String> {
+    let idx = line_start.saturating_sub(2) as usize;
+    let line = lines.get(idx).copied().unwrap_or("");
+    line.split_whitespace()
+        .filter(|t| t.starts_with('@'))
+        .map(|t| {
+            // `@Get(':id')` -> `Get`: the argument list is not part of the
+            // decorator name.
+            t[1..].split('(').next().unwrap_or("").to_string()
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// 1. Pascal/Delphi form units: the `.pas` unit references its `.dfm`/`.fmx`
+//    form file. (The upstream pass links the file nodes; our model links the
+//    module symbols of the two files.)
+// ---------------------------------------------------------------------------
+
+pub struct PascalFormSynthesizer;
+
+impl LanguageSynthesizer for PascalFormSynthesizer {
+    fn id(&self) -> &'static str {
+        "pascal-form-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let mut edges = Vec::new();
+        for (dfm_path, _lang, _content) in ctx.files {
+            if !dfm_path.ends_with(".dfm") && !dfm_path.ends_with(".fmx") {
+                continue;
+            }
+            let norm = dfm_path.replace('\\', "/");
+            let base = if let Some(i) = norm.rfind('/') {
+                norm[..i + 1].to_string()
+            } else {
+                String::new()
+            };
+            let stem = norm.rsplit('/').next().unwrap_or("");
+            let stem = stem
+                .strip_suffix(".dfm")
+                .or_else(|| stem.strip_suffix(".fmx"))
+                .unwrap_or(stem);
+            let pas = format!("{base}{stem}.pas");
+            if file_content(ctx.files, &pas).is_none() {
+                continue;
+            }
+            let source = ctx
+                .symbols
+                .values()
+                .find(|s| s.kind == SymbolKind::Module && s.definition.file_id == pas);
+            let target = ctx.symbols.values().find(|s| {
+                s.kind == SymbolKind::Module && s.definition.file_id == dfm_path.as_str()
+            });
+            if let (Some(src), Some(tgt)) = (source, target) {
+                edges.push(SynthesizedEdge {
+                    source: src.id.clone(),
+                    target: Some(tgt.id.clone()),
+                    kind: CodeEdgeKind::References,
+                    level: SynthesisLevel::CallbackSynthesized,
+                    resolved: true,
+                });
+            }
+        }
+        edges
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 2. Flutter: a stateful widget's `setState(...)` re-runs `build` — every
+//    method that mutates state links to `build`.
+// ---------------------------------------------------------------------------
+
+const MAX_CALLBACKS_PER_CHANNEL: usize = 40;
+
+pub struct FlutterBuildSynthesizer;
+
+impl LanguageSynthesizer for FlutterBuildSynthesizer {
+    fn id(&self) -> &'static str {
+        "flutter-build-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        if !ctx.symbols.values().any(|s| s.language == "dart") {
+            return Vec::new();
+        }
+        let set_re = regex::Regex::new(r"\bsetState\s*\(").expect("flutter setState regex");
+        let mut edges = Vec::new();
+        for s in ctx.symbols.values() {
+            if s.kind != SymbolKind::Class || s.language != "dart" {
+                continue;
+            }
+            let Some(content) = file_content(ctx.files, &s.definition.file_id) else {
+                continue;
+            };
+            let lines: Vec<&str> = content.lines().collect();
+            let methods = children_of(ctx, s, &[SymbolKind::Method]);
+            let Some(build) = methods.iter().find(|m| m.name == "build") else {
+                continue;
+            };
+            let mut added = 0usize;
+            for m in &methods {
+                if m.id == build.id {
+                    continue;
+                }
+                let start = m.definition.line_start as usize;
+                let end = m.definition.line_end as usize;
+                let body = lines.get(start - 1..end).map(|sl| sl.join("\n"));
+                let Some(body) = body else { continue };
+                if !set_re.is_match(&body) {
+                    continue;
+                }
+                if m.id <= build.id {
+                    continue;
+                }
+                if added >= MAX_CALLBACKS_PER_CHANNEL {
+                    break;
+                }
+                edges.push(SynthesizedEdge {
+                    source: m.id.clone(),
+                    target: Some(build.id.clone()),
+                    kind: CodeEdgeKind::References,
+                    level: SynthesisLevel::CallbackSynthesized,
+                    resolved: true,
+                });
+                added += 1;
+            }
+        }
+        edges
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 3-4. ArkUI (HarmonyOS ArkTS): state mutation re-runs `build`; the
+//    `emitter` pub/sub channel links emitters to listeners.
+// ---------------------------------------------------------------------------
+
+/// `@State @Prop @Link ...` — the reactive property decorators.
+const ARKUI_REACTIVE_DECORATORS: &[&str] = &[
+    "State",
+    "Prop",
+    "Link",
+    "Provide",
+    "Consume",
+    "StorageLink",
+    "StorageProp",
+    "LocalStorageLink",
+    "LocalStorageProp",
+    "ObjectLink",
+    "Local",
+    "Provider",
+    "Consumer",
+];
+
+pub struct ArkuiStateSynthesizer;
+
+impl LanguageSynthesizer for ArkuiStateSynthesizer {
+    fn id(&self) -> &'static str {
+        "arkui-state-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        if !ctx.symbols.values().any(|s| s.language == "arkts") {
+            return Vec::new();
+        }
+        let mut edges = Vec::new();
+        for s in ctx.symbols.values() {
+            if s.kind != SymbolKind::Struct || s.language != "arkts" {
+                continue;
+            }
+            let Some(content) = file_content(ctx.files, &s.definition.file_id) else {
+                continue;
+            };
+            let lines: Vec<&str> = content.lines().collect();
+            let methods = children_of(ctx, s, &[SymbolKind::Method]);
+            let Some(build) = methods.iter().find(|m| m.name == "build") else {
+                continue;
+            };
+            let props: Vec<String> = children_of(ctx, s, &[SymbolKind::Field])
+                .iter()
+                .filter(|f| {
+                    decorator_tokens(&lines, f.definition.line_start)
+                        .iter()
+                        .any(|d| ARKUI_REACTIVE_DECORATORS.contains(&d.as_str()))
+                })
+                .map(|f| regex::escape(&f.name))
+                .collect();
+            if props.is_empty() {
+                continue;
+            }
+            let prop_alt = props.join("|");
+            // `this.<prop> = x` — a bare `=` that must not be `==` (the
+            // look-ahead is emulated with a manual byte check; the Rust regex
+            // crate rejects look-arounds).
+            let assign_re = regex::Regex::new(&format!(r"this\.(?:{prop_alt})\s*="))
+                .expect("arkui assign regex");
+            let mut_re = regex::Regex::new(&format!(
+                r"this\.(?:{prop_alt})\s*(\+\+|--|[+\-*/%&|^]=|\.(push|pop|shift|unshift|splice|sort|reverse|fill)\s*\()"
+            ))
+            .expect("arkui mutation regex");
+            let mut added = 0usize;
+            for m in &methods {
+                if m.id == build.id {
+                    continue;
+                }
+                let start = m.definition.line_start as usize;
+                let end = m.definition.line_end as usize;
+                let Some(seg) = lines.get(start - 1..end) else {
+                    continue;
+                };
+                let mut hit = false;
+                for line in seg {
+                    if mut_re.is_match(line) {
+                        hit = true;
+                        break;
+                    }
+                    for pm in assign_re.find_iter(line) {
+                        let follows_eq = line
+                            .chars()
+                            .nth(pm.start() + pm.as_str().len())
+                            .is_some_and(|c| c == '=');
+                        if !follows_eq {
+                            hit = true;
+                            break;
+                        }
+                    }
+                    if hit {
+                        break;
+                    }
+                }
+                if !hit {
+                    continue;
+                }
+                if m.id <= build.id {
+                    continue;
+                }
+                if added >= MAX_CALLBACKS_PER_CHANNEL {
+                    break;
+                }
+                edges.push(SynthesizedEdge {
+                    source: m.id.clone(),
+                    target: Some(build.id.clone()),
+                    kind: CodeEdgeKind::References,
+                    level: SynthesisLevel::CallbackSynthesized,
+                    resolved: true,
+                });
+                added += 1;
+            }
+        }
+        edges
+    }
+}
+
+const ARKUI_EMITTER_FANOUT_CAP: usize = 8;
+
+pub struct ArkuiEmitterSynthesizer;
+
+impl LanguageSynthesizer for ArkuiEmitterSynthesizer {
+    fn id(&self) -> &'static str {
+        "arkui-emitter-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        if !ctx.files.iter().any(|(_, lang, _)| lang == "arkts")
+            && !ctx.symbols.values().any(|s| s.language == "arkts")
+        {
+            return Vec::new();
+        }
+        let emitter_re = regex::Regex::new(
+            r"emitter\s*\.\s*(emit|on|once)\s*\(\s*([A-Za-z_$][\w$.]*|\{[^)]{0,120}?\beventId\s*:\s*[^,}]+[^)]*?\})",
+        )
+        .expect("arkui emitter regex");
+        let mut edges = Vec::new();
+        let mut buckets: std::collections::BTreeMap<String, (Vec<String>, Vec<String>)> =
+            std::collections::BTreeMap::new();
+        for (path, _lang, content) in ctx.files {
+            if !path.ends_with(".ets") || !content.contains("emitter.") {
+                continue;
+            }
+            let stripped = strip_comments(content, "arkts");
+            for pm in emitter_re.captures_iter(&stripped) {
+                let kind = pm.get(1).map(|m| m.as_str()).unwrap_or("");
+                let token = pm.get(2).map(|m| m.as_str()).unwrap_or("");
+                // Key recovery: numeric keys scope to the file; named keys to the
+                // project (no workspace-package table in our model); local vars
+                // are chased one level (a `new EventsId(K)` or `= K` declaration).
+                let key = if token.chars().all(|c| c.is_ascii_digit()) && !token.is_empty() {
+                    Some(format!("num:{path}:{token}"))
+                } else if token.starts_with("new EventsId(") {
+                    let inner = token
+                        .trim_start_matches("new EventsId(")
+                        .trim_end()
+                        .trim_end_matches(')');
+                    if inner.chars().all(|c| c.is_ascii_digit()) && !inner.is_empty() {
+                        Some(format!("num:{path}:{inner}"))
+                    } else {
+                        None
+                    }
+                } else if token.contains('.') {
+                    Some(format!("name:::{token}"))
+                } else {
+                    let name_re = regex::Regex::new(&format!(
+                        r"(?:(?:let|var|const)\s*)?{}\s*=\s*(new\s+EventsId\()?\s*(\w+)\s*",
+                        regex::escape(token)
+                    ))
+                    .expect("arkui emitter local decl regex");
+                    match name_re.captures(&stripped) {
+                        Some(m) => {
+                            let decl = m.get(2).map(|g| g.as_str()).unwrap_or("");
+                            if m.get(1).is_some() {
+                                // A `= new EventsId(...)` declaration — its value
+                                // is a computed key; do not bridge.
+                                None
+                            } else if decl.chars().all(|c| c.is_ascii_digit()) && !decl.is_empty() {
+                                Some(format!("num:{path}:{decl}"))
+                            } else {
+                                Some(format!("name:::{decl}"))
+                            }
+                        }
+                        None => None,
+                    }
+                };
+                let Some(key) = key else { continue };
+                let pos = pm.get(0).map(|m| m.start()).unwrap_or(0);
+                let line = line_of(&stripped, pos);
+                let Some(enc) = enclosing_fn(ctx, path, line) else {
+                    continue;
+                };
+                let b = buckets.entry(key).or_insert((Vec::new(), Vec::new()));
+                if kind == "emit" {
+                    b.0.push(enc.id.clone());
+                } else {
+                    b.1.push(enc.id.clone());
+                }
+            }
+        }
+        let mut seen: std::collections::BTreeSet<(String, String)> =
+            std::collections::BTreeSet::new();
+        for (_key, (emitters, handlers)) in buckets {
+            let e = emitters
+                .into_iter()
+                .take(ARKUI_EMITTER_FANOUT_CAP)
+                .collect::<Vec<_>>();
+            let h = handlers
+                .into_iter()
+                .take(ARKUI_EMITTER_FANOUT_CAP)
+                .collect::<Vec<_>>();
+            for e_id in &e {
+                for h_id in &h {
+                    if e_id == h_id {
+                        continue;
+                    }
+                    if !seen.insert((e_id.clone(), h_id.clone())) {
+                        continue;
+                    }
+                    edges.push(SynthesizedEdge {
+                        source: e_id.clone(),
+                        target: Some(h_id.clone()),
+                        kind: CodeEdgeKind::References,
+                        level: SynthesisLevel::CallbackSynthesized,
+                        resolved: true,
+                    });
+                }
+            }
+        }
+        edges
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 5. ArkUI router: `router.pushUrl({ url: '...' })` navigates to the page
+//    struct (must carry `@Entry`).
+// ---------------------------------------------------------------------------
+
+pub struct ArkuiRouteSynthesizer;
+
+impl LanguageSynthesizer for ArkuiRouteSynthesizer {
+    fn id(&self) -> &'static str {
+        "arkui-route-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        if !ctx.files.iter().any(|(_, lang, _)| lang == "arkts")
+            && !ctx.symbols.values().any(|s| s.language == "arkts")
+        {
+            return Vec::new();
+        }
+        let route_re = regex::Regex::new(
+            r#"router\s*\.\s*(?:pushUrl|replaceUrl)\s*\(\s*\{[^)]{0,200}?\burl\s*:\s*['"]([\w\-./]+)['"]"#,
+        )
+        .expect("arkui route regex");
+        let mut edges = Vec::new();
+        for (path, _lang, content) in ctx.files {
+            if !path.ends_with(".ets") || !content.contains("router.") {
+                continue;
+            }
+            let stripped = strip_comments(content, "arkts");
+            for pm in route_re.captures_iter(&stripped) {
+                let url = pm.get(1).map(|m| m.as_str()).unwrap_or("");
+                let target_path = format!("/src/main/ets/{url}.ets");
+                let cands = ctx
+                    .files
+                    .iter()
+                    .filter(|(p, _, _)| p.as_str() == target_path || p.ends_with(&target_path))
+                    .count();
+                if cands != 1 {
+                    continue;
+                }
+                let Some(target) = ctx.symbols.values().find(|s| {
+                    s.kind == SymbolKind::Struct
+                        && s.language == "arkts"
+                        && s.definition.file_id == target_path
+                        && ctx
+                            .files
+                            .iter()
+                            .find(|(p, _, _)| p == &target_path)
+                            .map(|(_, _, c)| {
+                                decorator_tokens(
+                                    &c.lines().collect::<Vec<_>>(),
+                                    s.definition.line_start,
+                                )
+                                .iter()
+                                .any(|d| d == "Entry")
+                            })
+                            .unwrap_or(false)
+                }) else {
+                    continue;
+                };
+                let pos = pm.get(0).map(|m| m.start()).unwrap_or(0);
+                let line = line_of(&stripped, pos);
+                let Some(source) = enclosing_fn(ctx, path, line) else {
+                    continue;
+                };
+                edges.push(SynthesizedEdge {
+                    source: source.id.clone(),
+                    target: Some(target.id.clone()),
+                    kind: CodeEdgeKind::Calls,
+                    level: SynthesisLevel::CallbackSynthesized,
+                    resolved: true,
+                });
+            }
+        }
+        edges
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 6. C++ polymorphism by name: a subclass method overriding a base method.
+//    Supertypes come from the declaration's base clause (`class X : Base`).
+// ---------------------------------------------------------------------------
+
+/// The base class names written in a C++ class/struct declaration region —
+/// port of the upstream supertype read (base-clause parse; access
+/// specifiers and template arguments skipped).
+fn cpp_base_names(lines: &[&str], line_start: u32, name: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    // The declaration may start a couple of lines above (attributes).
+    let lo = line_start.saturating_sub(4) as usize;
+    let hi = (line_start as usize).min(lines.len());
+    let region = lines
+        .get(lo..hi)
+        .map(|sl| sl.join("\n"))
+        .unwrap_or_default();
+    // Locate the head: `class Name` / `struct Name` / `union Name`.
+    let re = regex::Regex::new(&format!(
+        r"\b(?:class|struct|union)\s+{}\s*(<[^{{}};]*>)?",
+        regex::escape(name)
+    ))
+    .expect("cpp class head regex");
+    let Some(pm) = re.find(&region) else {
+        return out;
+    };
+    // From after the head (and its template args) to the `{` / `;` / end.
+    let rest = &region[pm.end()..];
+    let cut = rest
+        .find('{')
+        .or_else(|| rest.find(';'))
+        .unwrap_or(rest.len());
+    let tail = rest[..cut].trim_start();
+    if !tail.starts_with(':') {
+        return out;
+    }
+    // Split the base list at top level (template args keep commas together).
+    for part in split_top_level_sep(&tail[1..], ',') {
+        let part = part.trim();
+        let part = part
+            .replace("public", " ")
+            .replace("protected", " ")
+            .replace("private", " ");
+        // The base is the last identifier-like token (skip `template<...>`).
+        let cleaned: String = part
+            .chars()
+            .filter(|c| !matches!(c, '<' | '>' | ',' | ':'))
+            .collect();
+        let tok = cleaned.split_whitespace().last().map(|t| {
+            // Strip a leading qualified path down to the last segment.
+            t.rsplit("::").next().unwrap_or(t)
+        });
+        if let Some(t) = tok {
+            if is_plain_ident(t) {
+                out.push(t.to_string());
+            }
+        }
+    }
+    out
+}
+
+pub struct CppOverrideSynthesizer;
+
+impl LanguageSynthesizer for CppOverrideSynthesizer {
+    fn id(&self) -> &'static str {
+        "cpp-override-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        if !ctx.symbols.values().any(|s| s.language == "cpp") {
+            return Vec::new();
+        }
+        let mut edges = Vec::new();
+        for s in ctx.symbols.values() {
+            if s.kind != SymbolKind::Class || s.language != "cpp" {
+                continue;
+            }
+            let Some(content) = file_content(ctx.files, &s.definition.file_id) else {
+                continue;
+            };
+            let lines: Vec<&str> = content.lines().collect();
+            let methods = children_of(ctx, s, &[SymbolKind::Method]);
+            if methods.is_empty() {
+                continue;
+            }
+            let bases = cpp_base_names(&lines, s.definition.line_start, &s.name);
+            for base_name in &bases {
+                let base_cands: Vec<&Symbol> = ctx
+                    .symbols
+                    .values()
+                    .filter(|b| b.name == *base_name && b.language == "cpp")
+                    .collect();
+                let Some(base) = base_cands.first() else {
+                    continue;
+                };
+                if base.id == s.id {
+                    continue;
+                }
+                let base_methods = children_of(ctx, base, &[SymbolKind::Method]);
+                let mut added = 0usize;
+                for bm in &base_methods {
+                    for m in &methods {
+                        if m.name != bm.name {
+                            continue;
+                        }
+                        if m.id == bm.id {
+                            continue;
+                        }
+                        if added >= MAX_CALLBACKS_PER_CHANNEL {
+                            break;
+                        }
+                        edges.push(SynthesizedEdge {
+                            source: bm.id.clone(),
+                            target: Some(m.id.clone()),
+                            kind: CodeEdgeKind::References,
+                            level: SynthesisLevel::CallbackSynthesized,
+                            resolved: true,
+                        });
+                        added += 1;
+                    }
+                }
+            }
+        }
+        edges
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 7. Kotlin multiplatform: an `actual` declaration implements its `expect`
+//    twin (same qualified name, compatible kind, other file).
+// ---------------------------------------------------------------------------
+
+fn kmp_kind_compatible(a: &SymbolKind, b: &SymbolKind) -> bool {
+    a == b
+        || matches!(
+            (a, b),
+            (
+                SymbolKind::Class
+                    | SymbolKind::Interface
+                    | SymbolKind::Struct
+                    | SymbolKind::Enum
+                    | SymbolKind::Other,
+                SymbolKind::Class
+                    | SymbolKind::Interface
+                    | SymbolKind::Struct
+                    | SymbolKind::Enum
+                    | SymbolKind::Other
+            )
+        )
+}
+
+fn has_actual_keyword(content: &str, line_start: u32, line_end: u32) -> bool {
+    let re = regex::Regex::new(r"\bactual\b").expect("kotlin actual regex");
+    let lines: Vec<&str> = content.lines().collect();
+    let lo = line_start.saturating_sub(1) as usize;
+    let hi = (line_end as usize).min(lines.len());
+    lines
+        .get(lo..hi)
+        .map(|sl| sl.join("\n"))
+        .is_some_and(|seg| re.is_match(&seg))
+}
+
+pub struct KotlinExpectActualSynthesizer;
+
+impl LanguageSynthesizer for KotlinExpectActualSynthesizer {
+    fn id(&self) -> &'static str {
+        "kotlin-expect-actual-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        if !ctx.symbols.values().any(|s| s.language == "kotlin") {
+            return Vec::new();
+        }
+        let mut edges = Vec::new();
+        for node in ctx.symbols.values() {
+            if node.language != "kotlin" {
+                continue;
+            }
+            let Some(content) = file_content(ctx.files, &node.definition.file_id) else {
+                continue;
+            };
+            if !has_actual_keyword(
+                content,
+                node.definition.line_start,
+                node.definition.line_end,
+            ) {
+                continue;
+            }
+            let candidates: Vec<&Symbol> = ctx
+                .symbols
+                .values()
+                .filter(|c| {
+                    c.language == "kotlin"
+                        && c.id != node.id
+                        && c.qualified_name == node.qualified_name
+                        && c.definition.file_id != node.definition.file_id
+                        && kmp_kind_compatible(&c.kind, &node.kind)
+                })
+                .collect();
+            for cand in candidates.into_iter().take(MAX_CALLBACKS_PER_CHANNEL) {
+                edges.push(SynthesizedEdge {
+                    source: cand.id.clone(),
+                    target: Some(node.id.clone()),
+                    kind: CodeEdgeKind::Implements,
+                    level: SynthesisLevel::CallbackSynthesized,
+                    resolved: true,
+                });
+            }
+        }
+        edges
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 8. Interface overrides: a concrete type's method implements the interface's
+//    (supertypes detected from source per language; Go by promotion).
+// ---------------------------------------------------------------------------
+
+const IFACE_OVERRIDE_LANGS: &[&str] = &[
+    "java",
+    "kotlin",
+    "csharp",
+    "typescript",
+    "tsx",
+    "javascript",
+    "jsx",
+    "swift",
+    "scala",
+    "go",
+    "rust",
+    "arkts",
+];
+
+/// The supertype names a class/struct declaration writes — port of the
+/// upstream per-language supertype read (extends / implements / swift colon
+/// list / go embedded fields).
+fn supertype_names_of(lines: &[&str], line_start: u32, name: &str, language: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let lo = line_start.saturating_sub(4) as usize;
+    let hi = (line_start as usize).min(lines.len());
+    let region = lines
+        .get(lo..hi)
+        .map(|sl| sl.join("\n"))
+        .unwrap_or_default();
+    let head_re = regex::Regex::new(&format!(
+        r"\b(?:class|struct)\s+{}\s*(<[^{{}};]*>)?(?:\s*(?:final|open|abstract)\s*)*",
+        regex::escape(name)
+    ))
+    .expect("supertype head regex");
+    // Go: the embeddings are the struct body's field list — a lone
+    // capitalized identifier on a field line is an embedded type. The body
+    // follows the declaration's `{`, so scan from the declaration line on.
+    if language == "go" {
+        for l in lines
+            .iter()
+            .skip((line_start as usize).min(lines.len()))
+            .take(40)
+        {
+            let t = l.trim();
+            if t.is_empty() {
+                continue;
+            }
+            if t == "}" {
+                break;
+            }
+            // An inline body on the declaration line (`type X struct { A }`):
+            // take the single capitalized identifiers before the `}` (skipping
+            // X itself, which is the type being defined).
+            if let Some(c) = t.find('}') {
+                for w in t[..c].split_whitespace() {
+                    let bare = w.trim().trim_end_matches(',');
+                    if !bare.is_empty()
+                        && bare != name
+                        && is_plain_ident(bare)
+                        && bare.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                    {
+                        out.push(bare.to_string());
+                    }
+                }
+                break;
+            }
+            let ws: Vec<&str> = t.split_whitespace().collect();
+            if ws.len() == 1
+                && ws[0] != name
+                && is_plain_ident(ws[0])
+                && ws[0].chars().next().is_some_and(|c| c.is_ascii_uppercase())
+            {
+                out.push(ws[0].to_string());
+            }
+        }
+        return out;
+    }
+    let Some(pm) = head_re.find(&region) else {
+        return out;
+    };
+    let rest = &region[pm.end()..];
+    let cut = rest
+        .find('{')
+        .or_else(|| rest.find(';'))
+        .unwrap_or(rest.len());
+    let tail: &str = &rest[..cut];
+    let is_ts = matches!(
+        language,
+        "typescript" | "tsx" | "javascript" | "jsx" | "arkts"
+    );
+    // `implements A, B` / `extends C`
+    for kw in ["implements", "extends"] {
+        if let Some(i) = tail.find(kw) {
+            let after = &tail[i + kw.len()..];
+            let seg = after
+                .find(|c: char| c == '{' || c == ';')
+                .map(|j| &after[..j])
+                .unwrap_or(after);
+            for part in split_top_level_sep(seg, ',') {
+                let part = part.trim();
+                // Skip a leading `<...>` (a TS extends clause starts with the
+                // template args, which were already consumed by the head).
+                let part = part.trim_start_matches(|c| matches!(c, '<' | '>' | ','));
+                let tok = part
+                    .split_whitespace()
+                    .next()
+                    .map(|t| {
+                        let t = t.rsplit("::").next().unwrap_or(t);
+                        t.rsplit('.').next().unwrap_or(t)
+                    })
+                    .unwrap_or("");
+                if is_plain_ident(tok) {
+                    out.push(tok.to_string());
+                }
+            }
+        }
+    }
+    // swift / ts: a `: A, B` list after the head (ts uses `extends`/`implements`
+    // above; swift uses a plain colon list).
+    if language == "swift" || is_ts {
+        // Only for swift does a bare `:` carry the supertype list.
+        if language == "swift" {
+            if let Some(i) = tail.find(':') {
+                let after = &tail[i + 1..];
+                let seg = after
+                    .find(|c: char| c == '{' || c == ';')
+                    .map(|j| &after[..j])
+                    .unwrap_or(after);
+                for part in split_top_level_sep(seg, ',') {
+                    let tok = part.trim().split_whitespace().next().unwrap_or("");
+                    if is_plain_ident(tok) {
+                        out.push(tok.to_string());
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The parameter type list of a signature (`(...)` part), for the overloaded-
+/// method filter of java/kotlin/csharp/scala — port of the upstream
+/// `paramTypes`.
+fn param_type_list(sig: &str) -> Vec<String> {
+    let Some(open) = sig.find('(') else {
+        return Vec::new();
+    };
+    let Some(close) = sig.rfind(')') else {
+        return Vec::new();
+    };
+    if close <= open {
+        return Vec::new();
+    }
+    let inner = &sig[open + 1..close];
+    let mut out = Vec::new();
+    for part in split_top_level_sep(inner, ',') {
+        let part = part.trim();
+        if part.is_empty() {
+            continue;
+        }
+        let part = part.replace("final", "").trim().to_string();
+        // A `Type name` pair: the type is everything but the last identifier.
+        let ws: Vec<&str> = part.split_whitespace().collect();
+        let ty = if ws.len() >= 2 {
+            ws[..ws.len() - 1].join(" ")
+        } else {
+            part.clone()
+        };
+        let ty = ty.trim().trim_end_matches(['&', '*']).trim().to_string();
+        if !ty.is_empty() {
+            out.push(ty);
+        }
+    }
+    out
+}
+
+/// The method keys of a Go interface/struct's methods: exported methods key
+/// by name alone; unexported ones key by `{dir-of-the-method-file}\0{name}`
+/// (port of the upstream `goMethodKey`).
+fn go_method_key(m: &Symbol) -> String {
+    let exported = m.name.chars().next().is_some_and(|c| c.is_uppercase());
+    if exported {
+        m.name.clone()
+    } else {
+        format!("{}\0{}", go_dir_of(&m.definition.file_id), m.name)
+    }
+}
+
+/// The Go interface satisfaction: a struct implements the interface when its
+/// own + promoted (embedding-BFS) method set covers every interface method
+/// key, and no key is ambiguously promoted. Returns the per-interface-method
+/// provider (shallowest unique provider) when satisfied.
+fn go_implements<'a, 'b: 'a>(
+    iface: &'a Symbol,
+    st: &'a Symbol,
+    ctx: &'b SynthesisContext<'a>,
+    go_structs: &[&'a Symbol],
+) -> Option<Vec<(&'a Symbol, String)>> {
+    let iface_keys: Vec<(String, &Symbol)> = children_of(ctx, iface, &[SymbolKind::Method])
+        .into_iter()
+        .map(|m| (go_method_key(m), m))
+        .collect();
+    if iface_keys.is_empty() {
+        return None;
+    }
+    // The structs reachable from `st` through embeddings, BFS (name ->
+    // (depth, path)). An interface embedding counts as its whole method set;
+    // a double path at the same depth is ambiguous (nothing).
+    let mut visited: std::collections::BTreeMap<
+        String,
+        (usize, std::collections::BTreeSet<String>),
+    > = std::collections::BTreeMap::new();
+    visited.insert(
+        st.name.clone(),
+        (0, std::collections::BTreeSet::from([st.id.clone()])),
+    );
+    let mut queue: Vec<(&Symbol, usize)> = vec![(st, 0)];
+    while let Some((cur, depth)) = queue.pop() {
+        let Some(content) = file_content(ctx.files, &cur.definition.file_id) else {
+            continue;
+        };
+        let lines: Vec<&str> = content.lines().collect();
+        let embeds = supertype_names_of(&lines, cur.definition.line_start, &cur.name, "go");
+        for name in embeds {
+            if visited.contains_key(&name) {
+                continue;
+            }
+            let cand: Vec<&Symbol> = go_structs
+                .iter()
+                .copied()
+                .filter(|c| c.name == name)
+                .collect();
+            if cand.is_empty() {
+                continue;
+            }
+            let c = cand[0];
+            visited
+                .entry(name.clone())
+                .or_insert((depth + 1, std::collections::BTreeSet::new()))
+                .1
+                .insert(cur.id.clone());
+            queue.push((c, depth + 1));
+        }
+    }
+    // For each interface method key: the providers (own + promoted), the
+    // shallowest single one wins; a tie at the shallowest depth = ambiguous.
+    let mut links: Vec<(&Symbol, String)> = Vec::new();
+    for (key, _im) in &iface_keys {
+        let mut best: Option<(&Symbol, usize)> = None;
+        let mut ambiguous = false;
+        for (name, (depth, _path)) in &visited {
+            let members: Vec<&Symbol> = go_structs
+                .iter()
+                .copied()
+                .filter(|c| c.name == *name)
+                .flat_map(|c| children_of(ctx, c, &[SymbolKind::Method]).into_iter())
+                .collect();
+            for m in members {
+                if &go_method_key(m) == key {
+                    match best {
+                        Some((_, d)) if d == *depth => ambiguous = true,
+                        Some((_, d)) if *depth < d => {
+                            best = Some((m, *depth));
+                        }
+                        None => best = Some((m, *depth)),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        if ambiguous || best.is_none() {
+            return None;
+        }
+        links.push((best.unwrap().0, key.clone()));
+    }
+    Some(links)
+}
+
+pub struct IfaceOverrideSynthesizer;
+
+impl LanguageSynthesizer for IfaceOverrideSynthesizer {
+    fn id(&self) -> &'static str {
+        "iface-override-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let lang_set: std::collections::BTreeSet<&str> =
+            ctx.symbols.values().map(|s| s.language.as_str()).collect();
+        let Some(lang) = IFACE_OVERRIDE_LANGS
+            .iter()
+            .find(|l| lang_set.contains(**l))
+            .map(|l| *l)
+        else {
+            return Vec::new();
+        };
+        let concrete_kinds: [SymbolKind; 2] = [SymbolKind::Class, SymbolKind::Struct];
+        let concrete: Vec<&Symbol> = ctx
+            .symbols
+            .values()
+            .filter(|s| {
+                (concrete_kinds.contains(&s.kind) || s.kind == SymbolKind::Enum)
+                    && lang_set.contains(s.language.as_str())
+            })
+            .collect();
+        let interfaces: Vec<&Symbol> = ctx
+            .symbols
+            .values()
+            .filter(|s| {
+                (s.kind == SymbolKind::Interface || (lang == "rust" && s.kind == SymbolKind::Trait))
+                    && lang_set.contains(s.language.as_str())
+            })
+            .collect();
+        if concrete.is_empty() || interfaces.is_empty() {
+            return Vec::new();
+        }
+        let mut edges = Vec::new();
+        let mut seen: std::collections::BTreeSet<(String, String)> =
+            std::collections::BTreeSet::new();
+        let mut linked: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        // (1) name links (a concrete type with the interface's name) +
+        // (2a) supertype links (source-detected extends/implements).
+        let mut sup_links: std::collections::BTreeMap<String, Vec<String>> =
+            std::collections::BTreeMap::new();
+        for i in &interfaces {
+            let mut cap = 0usize;
+            // Name match.
+            for c in &concrete {
+                if c.name != i.name {
+                    continue;
+                }
+                if cap >= MAX_CALLBACKS_PER_CHANNEL {
+                    break;
+                }
+                if seen.insert((c.id.clone(), i.id.clone())) {
+                    edges.push(SynthesizedEdge {
+                        source: c.id.clone(),
+                        target: Some(i.id.clone()),
+                        kind: CodeEdgeKind::Implements,
+                        level: SynthesisLevel::CallbackSynthesized,
+                        resolved: true,
+                    });
+                    cap += 1;
+                }
+            }
+            // Supertype match (per language; go structs' supertypes are
+            // embeddings, not interfaces — skipped for go).
+            if lang == "go" {
+                continue;
+            }
+            for c in &concrete {
+                let Some(content) = file_content(ctx.files, &c.definition.file_id) else {
+                    continue;
+                };
+                let lines: Vec<&str> = content.lines().collect();
+                let supers =
+                    supertype_names_of(&lines, c.definition.line_start, &c.name, &c.language);
+                for sup in &supers {
+                    let i2 = match interfaces
+                        .iter()
+                        .find(|x| x.name == *sup && x.language == c.language)
+                    {
+                        Some(x) => x,
+                        None => continue,
+                    };
+                    if !seen.insert((c.id.clone(), i2.id.clone())) {
+                        continue;
+                    }
+                    sup_links
+                        .entry(c.id.clone())
+                        .or_default()
+                        .push(i2.id.clone());
+                    edges.push(SynthesizedEdge {
+                        source: c.id.clone(),
+                        target: Some(i2.id.clone()),
+                        kind: CodeEdgeKind::Implements,
+                        level: SynthesisLevel::CallbackSynthesized,
+                        resolved: true,
+                    });
+                }
+            }
+        }
+        // (2b) Go: heuristic implements via method-set promotion.
+        let go_structs: Vec<&Symbol> = if lang == "go" {
+            concrete.clone()
+        } else {
+            Vec::new()
+        };
+        let go_interfaces: Vec<&Symbol> = if lang == "go" {
+            interfaces.clone()
+        } else {
+            Vec::new()
+        };
+        for i in &go_interfaces {
+            for c in &go_structs {
+                if c.name == i.name {
+                    continue; // the name branch already linked it
+                }
+                if let Some(links) = go_implements(i, c, ctx, &go_structs) {
+                    if seen.insert((c.id.clone(), i.id.clone())) {
+                        edges.push(SynthesizedEdge {
+                            source: c.id.clone(),
+                            target: Some(i.id.clone()),
+                            kind: CodeEdgeKind::Implements,
+                            level: SynthesisLevel::CallbackSynthesized,
+                            resolved: true,
+                        });
+                    }
+                    linked.insert(c.id.clone());
+                    // The promoted method links use the leftover budget.
+                    let i_methods = children_of(ctx, i, &[SymbolKind::Method]);
+                    for (provider, key) in &links {
+                        let im = i_methods.iter().find(|m| go_method_key(m) == *key);
+                        let Some(im) = im else {
+                            continue;
+                        };
+                        if provider.id == c.id && im.name == c.name {
+                            continue;
+                        }
+                        if seen.insert((provider.id.clone(), im.id.clone())) {
+                            edges.push(SynthesizedEdge {
+                                source: provider.id.clone(),
+                                target: Some(im.id.clone()),
+                                kind: CodeEdgeKind::Implements,
+                                level: SynthesisLevel::CallbackSynthesized,
+                                resolved: true,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        // (3) method bridge links: for each interface method, the linked
+        //     concrete type's same-named method implements it.
+        let linked_concrete: Vec<&&Symbol> = if lang == "go" {
+            go_structs
+                .iter()
+                .filter(|c| linked.contains(&c.id))
+                .collect()
+        } else {
+            concrete
+                .iter()
+                .filter(|c| sup_links.get(&c.id).is_some())
+                .collect()
+        };
+        for i in &interfaces {
+            let iface_methods = children_of(ctx, i, &[SymbolKind::Method]);
+            for im in &iface_methods {
+                for c in &linked_concrete {
+                    let cmethods = children_of(ctx, c, &[SymbolKind::Method]);
+                    let Some(sup) = cmethods.iter().find(|m| m.name == im.name) else {
+                        continue;
+                    };
+                    // The overloaded-method filter (java/kotlin/csharp/scala):
+                    // a same-named overload links only when the parameter type
+                    // lists disagree.
+                    if matches!(lang, "java" | "kotlin" | "csharp" | "scala") {
+                        let a = sup
+                            .signature
+                            .as_deref()
+                            .map(param_type_list)
+                            .unwrap_or_default();
+                        let b = im
+                            .signature
+                            .as_deref()
+                            .map(param_type_list)
+                            .unwrap_or_default();
+                        if !a.is_empty()
+                            && !b.is_empty()
+                            && a.len() == b.len()
+                            && a.len() > 1
+                            && a != b
+                        {
+                            continue;
+                        }
+                    }
+                    if sup.id == im.id {
+                        continue;
+                    }
+                    if seen.insert((sup.id.clone(), im.id.clone())) {
+                        edges.push(SynthesizedEdge {
+                            source: sup.id.clone(),
+                            target: Some(im.id.clone()),
+                            kind: CodeEdgeKind::Implements,
+                            level: SynthesisLevel::CallbackSynthesized,
+                            resolved: true,
+                        });
+                    }
+                }
+            }
+        }
+        // (4) Rust: `impl Trait for Type` — the type implements the trait.
+        if lang == "rust" {
+            let impl_re = regex::Regex::new(
+                r"\bimpl\s+([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s+for\s+([A-Za-z_]\w*)",
+            )
+            .expect("rust impl for regex");
+            for (_, _lang, content) in ctx.files {
+                for line in content.lines() {
+                    for pm in impl_re.captures_iter(line) {
+                        let traits = pm.get(1).map(|m| m.as_str()).unwrap_or("");
+                        let ty = pm.get(2).map(|m| m.as_str()).unwrap_or("");
+                        for part in traits.split(',') {
+                            let t = part.trim().split_whitespace().next().unwrap_or("");
+                            if !is_plain_ident(t) {
+                                continue;
+                            }
+                            let Some(trait_node) = interfaces.iter().find(|x| x.name == t) else {
+                                continue;
+                            };
+                            let Some(type_node) = ctx.symbols.values().find(|s| {
+                                s.language == "rust"
+                                    && s.name == ty
+                                    && (s.kind == SymbolKind::Struct || s.kind == SymbolKind::Class)
+                            }) else {
+                                continue;
+                            };
+                            if seen.insert((type_node.id.clone(), trait_node.id.clone())) {
+                                edges.push(SynthesizedEdge {
+                                    source: type_node.id.clone(),
+                                    target: Some(trait_node.id.clone()),
+                                    kind: CodeEdgeKind::Implements,
+                                    level: SynthesisLevel::CallbackSynthesized,
+                                    resolved: true,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        edges
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Batch 8: HTTP route registration -> handler (router class). The route node
+// is a virtual source id (`{path}::{id}:{METHOD} {url}`); the handler is
+// resolved by name (same-file Function/Method first, dotted reference next,
+// globally-unique fallback — a tie links nothing). A route dispatches to its
+// handler (`Calls`); the registration goes through the framework's routing
+// callback (`CallbackSynthesized`). An unreadable or ambiguous handler leaves
+// the edge unresolved (honesty, INV-11: never guessed).
+// ---------------------------------------------------------------------------
+
+/// Resolve a handler name to a symbol id. Order: same-file Function/Method,
+/// then a dotted full-name reference, then a globally-unique Function/Method.
+/// A tie at any level links nothing.
+fn route_handler(ctx: &SynthesisContext<'_>, file_id: &str, name: &str) -> Option<String> {
+    let bare = name.split('.').last().unwrap_or(name);
+    if bare.is_empty() || name.is_empty() {
+        return None;
+    }
+    let fn_or_method = |s: &Symbol| s.kind == SymbolKind::Function || s.kind == SymbolKind::Method;
+    let same_file: Vec<&Symbol> = ctx
+        .symbols
+        .values()
+        .filter(|s| s.definition.file_id == file_id && s.name == bare && fn_or_method(s))
+        .collect();
+    if let [only] = same_file.as_slice() {
+        return Some(only.id.clone());
+    }
+    if name.contains('.') {
+        let dotted: Vec<&Symbol> = ctx
+            .symbols
+            .values()
+            .filter(|s| s.name == name && fn_or_method(s))
+            .collect();
+        if let [only] = dotted.as_slice() {
+            return Some(only.id.clone());
+        }
+    }
+    let global: Vec<&Symbol> = ctx
+        .symbols
+        .values()
+        .filter(|s| s.name == bare && fn_or_method(s))
+        .collect();
+    match global.as_slice() {
+        [only] => Some(only.id.clone()),
+        _ => None,
+    }
+}
+
+/// Push a route-node -> handler edge (the route node is virtual).
+fn route_edge(
+    edges: &mut Vec<SynthesizedEdge>,
+    seen: &mut std::collections::BTreeSet<String>,
+    path: &str,
+    id: &str,
+    method: &str,
+    url: &str,
+    target: Option<String>,
+) {
+    let source = format!("{path}::{id}:{method} {url}");
+    if !seen.insert(source.clone()) {
+        return;
+    }
+    let resolved = target.is_some();
+    edges.push(SynthesizedEdge {
+        source,
+        target,
+        kind: CodeEdgeKind::Calls,
+        level: SynthesisLevel::CallbackSynthesized,
+        resolved,
+    });
+}
+
+/// Express: `app.get('/users/:id', getUser)` / `router.post(...)`.
+pub struct ExpressRouteSynthesizer;
+
+impl LanguageSynthesizer for ExpressRouteSynthesizer {
+    fn id(&self) -> &'static str {
+        "express-route-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let re = regex::Regex::new(
+            r#"\b(app|router)\.(get|post|put|delete|patch|all)\s*\(\s*['"]([^'"]+)['"]\s*,\s*([A-Za-z_$][\w$]*)"#,
+        )
+        .expect("express route regex");
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (path, language, content) in ctx.files {
+            if !matches!(language.as_str(), "javascript" | "typescript") {
+                continue;
+            }
+            if !uses_framework(
+                content,
+                &[
+                    "require('express')",
+                    "require(\"express\")",
+                    "from 'express'",
+                    "from \"express\"",
+                    "import express",
+                ],
+            ) {
+                continue;
+            }
+            for line in content.lines() {
+                for pm in re.captures_iter(line) {
+                    let method = pm.get(2).map(|m| m.as_str()).unwrap_or("");
+                    let url = pm.get(3).map(|m| m.as_str()).unwrap_or("");
+                    let handler = pm.get(4).map(|m| m.as_str()).unwrap_or("");
+                    let target = route_handler(ctx, path, handler);
+                    route_edge(
+                        &mut edges,
+                        &mut seen,
+                        path,
+                        "express",
+                        method.to_uppercase().as_str(),
+                        url,
+                        target,
+                    );
+                }
+            }
+        }
+        edges
+    }
+}
+
+/// Elysia (Bun): `app.get('/path', handler)` — chained on `new Elysia(...)`.
+pub struct ElysiaRouteSynthesizer;
+
+impl LanguageSynthesizer for ElysiaRouteSynthesizer {
+    fn id(&self) -> &'static str {
+        "elysia-route-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let re = regex::Regex::new(
+            r#"\b(app|server)\.(get|post|put|delete|patch)\s*\(\s*['"]([^'"]+)['"]\s*,\s*([A-Za-z_$][\w$]*)"#,
+        )
+        .expect("elysia route regex");
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (path, language, content) in ctx.files {
+            if !matches!(language.as_str(), "javascript" | "typescript") {
+                continue;
+            }
+            if !uses_framework(
+                content,
+                &["new Elysia(", "from 'elysia'", "from \"elysia\""],
+            ) {
+                continue;
+            }
+            for line in content.lines() {
+                for pm in re.captures_iter(line) {
+                    let method = pm.get(2).map(|m| m.as_str()).unwrap_or("");
+                    let url = pm.get(3).map(|m| m.as_str()).unwrap_or("");
+                    let handler = pm.get(4).map(|m| m.as_str()).unwrap_or("");
+                    let target = route_handler(ctx, path, handler);
+                    route_edge(
+                        &mut edges,
+                        &mut seen,
+                        path,
+                        "elysia",
+                        method.to_uppercase().as_str(),
+                        url,
+                        target,
+                    );
+                }
+            }
+        }
+        edges
+    }
+}
+
+/// NestJS: `@Controller(...)` classes whose methods carry an HTTP
+/// decorator (`@Get('sub')`, ...). The decorated method is the route handler.
+pub struct NestjsControllerSynthesizer;
+
+impl LanguageSynthesizer for NestjsControllerSynthesizer {
+    fn id(&self) -> &'static str {
+        "nestjs-controller-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        const HTTP_DECORATORS: &[&str] = &[
+            "Get",
+            "Post",
+            "Put",
+            "Delete",
+            "Patch",
+            "Head",
+            "Options",
+            "RequestMapping",
+        ];
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (path, language, content) in ctx.files {
+            if !matches!(language.as_str(), "javascript" | "typescript") {
+                continue;
+            }
+            if !uses_framework(content, &["@nestjs/common", "@Controller("]) {
+                continue;
+            }
+            let lines: Vec<&str> = content.lines().collect();
+            for class in ctx.symbols.values() {
+                if class.kind != SymbolKind::Class || class.definition.file_id != *path {
+                    continue;
+                }
+                let class_decorators = decorator_tokens(&lines, class.definition.line_start);
+                if !class_decorators.iter().any(|t| t == "Controller") {
+                    continue;
+                }
+                let methods = children_of(ctx, class, &[SymbolKind::Method]);
+                for m in methods {
+                    let method_decorators = decorator_tokens(&lines, m.definition.line_start);
+                    let decorator = method_decorators
+                        .iter()
+                        .find(|t| HTTP_DECORATORS.contains(&t.as_str()));
+                    let Some(decorator) = decorator else {
+                        continue;
+                    };
+                    let method = if decorator == "RequestMapping" {
+                        "*".to_string()
+                    } else {
+                        decorator.to_uppercase()
+                    };
+                    route_edge(
+                        &mut edges,
+                        &mut seen,
+                        path,
+                        "nestjs",
+                        &method,
+                        m.name.as_str(),
+                        Some(m.id.clone()),
+                    );
+                }
+            }
+        }
+        edges
+    }
+}
+
+/// Nuxt: `pages/**` screen files and `server/api/**` endpoint files are the
+/// route (derived from the file path); the route links to the file's module
+/// symbol (or, for an endpoint, its exported handler function).
+pub struct NuxtPageSynthesizer;
+
+impl LanguageSynthesizer for NuxtPageSynthesizer {
+    fn id(&self) -> &'static str {
+        "nuxt-page-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        const MARKERS: &[&str] = &[
+            "from '#imports'",
+            "defineNuxtComponent",
+            "from 'nuxt'",
+            "useNuxt(",
+        ];
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (path, language, content) in ctx.files {
+            let norm0 = path.replace('\\', "/");
+            // The route segment may be rooted (`pages/...`) or relative
+            // (`pages/...` without a leading slash).
+            let is_page = (norm0.contains("/pages/") || norm0.starts_with("pages/"))
+                && path.ends_with(".vue");
+            let is_api = (norm0.contains("/server/api/") || norm0.starts_with("server/api/"))
+                && (path.ends_with(".ts") || path.ends_with(".js"));
+            if !is_page && !is_api {
+                continue;
+            }
+            if !matches!(language.as_str(), "vue" | "javascript" | "typescript") {
+                continue;
+            }
+            // Gate: a page file needs a Nuxt marker; an endpoint file is
+            // recognized by its path alone.
+            if !is_api && !uses_framework(content, MARKERS) {
+                continue;
+            }
+            // The route, derived from the file path.
+            let norm = norm0;
+            let url = if is_api {
+                let rest = norm
+                    .strip_prefix("server/api/")
+                    .or_else(|| {
+                        norm.find("server/api/")
+                            .map(|i| &norm[i + "server/api/".len()..])
+                    })
+                    .unwrap_or(&norm);
+                let rest = rest
+                    .strip_suffix(".ts")
+                    .or_else(|| rest.strip_suffix(".js"))
+                    .unwrap_or(rest);
+                format!("/api/{}", rest)
+            } else {
+                let rest = norm
+                    .strip_prefix("pages/")
+                    .or_else(|| norm.find("pages/").map(|i| &norm[i + "pages/".len()..]))
+                    .unwrap_or(&norm);
+                let rest = rest.strip_suffix(".vue").unwrap_or(rest);
+                let rest = rest.strip_suffix("index").unwrap_or(rest);
+                if rest.is_empty() {
+                    "/".to_string()
+                } else {
+                    format!("/{}", rest)
+                }
+            };
+            // The handler: the file's module symbol, else its first
+            // Function (an endpoint) / Class (a page component), by id order.
+            let target = ctx
+                .symbols
+                .values()
+                .filter(|s| s.definition.file_id == *path)
+                .min_by(|a, b| a.id.cmp(&b.id))
+                .filter(|s| {
+                    s.kind == SymbolKind::Module
+                        || s.kind == SymbolKind::Function
+                        || s.kind == SymbolKind::Class
+                })
+                .map(|s| s.id.clone());
+            route_edge(&mut edges, &mut seen, path, "nuxt", "*", &url, target);
+        }
+        edges
+    }
+}
+
+/// Django: `path('users/', views.user_list)` / `re_path(...)` in a
+/// `urls.py` — the view callable is the route handler.
+pub struct DjangoRouteSynthesizer;
+
+impl LanguageSynthesizer for DjangoRouteSynthesizer {
+    fn id(&self) -> &'static str {
+        "django-route-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let re = regex::Regex::new(
+            r#"\b(path|re_path)\s*\(\s*['"]([^'"]+)['"]\s*,\s*([A-Za-z_][\w.]*)"#,
+        )
+        .expect("django route regex");
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (path, language, content) in ctx.files {
+            if language != "python" {
+                continue;
+            }
+            let gate = path.ends_with("urls.py")
+                || uses_framework(
+                    content,
+                    &[
+                        "from django.urls import",
+                        "from django.conf.urls",
+                        "django.urls",
+                    ],
+                );
+            if !gate {
+                continue;
+            }
+            for line in content.lines() {
+                for pm in re.captures_iter(line) {
+                    let url = pm.get(2).map(|m| m.as_str()).unwrap_or("");
+                    let handler = pm.get(3).map(|m| m.as_str()).unwrap_or("");
+                    let target = route_handler(ctx, path, handler);
+                    route_edge(&mut edges, &mut seen, path, "django", "*", url, target);
+                }
+            }
+        }
+        edges
+    }
+}
+
+/// Shared shape for Flask / FastAPI: `@<recv>.route(<path>)` /
+/// `@<recv>.<http>(<path>)` on a function — the decorated function (the next
+/// `def` below the decorator line) is the route handler.
+fn decorator_http_routes(
+    ctx: &SynthesisContext<'_>,
+    gate: &[&str],
+    id: &str,
+) -> Vec<SynthesizedEdge> {
+    let re =
+        regex::Regex::new(r#"@\w+\.(route|get|post|put|delete|patch)\s*\(\s*['"]([^'"]+)['"]"#)
+            .expect("decorator http route regex");
+    let mut edges = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for (path, language, content) in ctx.files {
+        if language != "python" {
+            continue;
+        }
+        if !uses_framework(content, gate) {
+            continue;
+        }
+        let lines: Vec<&str> = content.lines().collect();
+        for (index, line) in lines.iter().enumerate() {
+            let line_no = (index + 1) as u32;
+            for pm in re.captures_iter(line) {
+                let method = if pm.get(1).map(|m| m.as_str()) == Some("route") {
+                    "*"
+                } else {
+                    pm.get(1).map(|m| m.as_str()).unwrap_or("")
+                };
+                let url = pm.get(2).map(|m| m.as_str()).unwrap_or("");
+                // The decorated function: the next Function/Method in the
+                // same file below the decorator line (decorator stacks sit
+                // directly above the `def`).
+                let target = ctx
+                    .symbols
+                    .values()
+                    .filter(|s| {
+                        s.definition.file_id == *path
+                            && (s.kind == SymbolKind::Function || s.kind == SymbolKind::Method)
+                            && s.definition.line_start > line_no
+                    })
+                    .min_by_key(|s| s.definition.line_start)
+                    .map(|s| s.id.clone());
+                route_edge(
+                    &mut edges,
+                    &mut seen,
+                    path,
+                    id,
+                    method.to_uppercase().as_str(),
+                    url,
+                    target,
+                );
+            }
+        }
+    }
+    edges
+}
+
+/// Flask: `@app.route('/users', methods=['GET'])` / `@app.get(...)`.
+pub struct FlaskRouteSynthesizer;
+
+impl LanguageSynthesizer for FlaskRouteSynthesizer {
+    fn id(&self) -> &'static str {
+        "flask-route-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        decorator_http_routes(
+            ctx,
+            &["from flask import", "import flask", "Flask("],
+            "flask",
+        )
+    }
+}
+
+/// FastAPI: `@app.get('/users')` / `@router.post(...)`.
+pub struct FastapiRouteSynthesizer;
+
+impl LanguageSynthesizer for FastapiRouteSynthesizer {
+    fn id(&self) -> &'static str {
+        "fastapi-route-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        decorator_http_routes(
+            ctx,
+            &["from fastapi import", "import fastapi", "FastAPI("],
+            "fastapi",
+        )
+    }
+}
+
+/// Play: `GET /users => controllers.Application.index` in `conf/routes` —
+/// one route per line; the trailing identifier is the controller action.
+pub struct PlayRouteSynthesizer;
+
+impl LanguageSynthesizer for PlayRouteSynthesizer {
+    fn id(&self) -> &'static str {
+        "play-route-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let re = regex::Regex::new(
+            r"^\s*(GET|POST|PUT|DELETE|PATCH)\s+(\S+)\s+(?:=>\s+)?([A-Za-z_][\w.]*)",
+        )
+        .expect("play route regex");
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (path, _language, content) in ctx.files {
+            if !path.replace('\\', "/").contains("conf/routes") {
+                continue;
+            }
+            for line in content.lines() {
+                let trimmed = line.trim_start();
+                if trimmed.is_empty() || trimmed.starts_with('#') {
+                    continue;
+                }
+                let Some(pm) = re.captures(line) else {
+                    continue;
+                };
+                let method = pm.get(1).map(|m| m.as_str()).unwrap_or("");
+                let url = pm.get(2).map(|m| m.as_str()).unwrap_or("");
+                let handler = pm.get(3).map(|m| m.as_str()).unwrap_or("");
+                let target = route_handler(ctx, path, handler);
+                route_edge(&mut edges, &mut seen, path, "play", method, url, target);
+            }
+        }
+        edges
+    }
+}
+
+/// Vapor: `app.get("users", handler)` (a trailing-closure handler is not a
+/// readable name — the route stays unresolved then).
+pub struct VaporRouteSynthesizer;
+
+impl LanguageSynthesizer for VaporRouteSynthesizer {
+    fn id(&self) -> &'static str {
+        "vapor-route-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let call_re = regex::Regex::new(
+            r#"\b(app|routes)\.(get|post|put|delete|patch)\s*\(\s*["']([^"']*)["']"#,
+        )
+        .expect("vapor call regex");
+        let handler_re = regex::Regex::new(r",\s*([A-Za-z_]\w*)").expect("vapor handler regex");
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (path, language, content) in ctx.files {
+            if language != "swift" {
+                continue;
+            }
+            if !uses_framework(content, &["import Vapor", "app.routes", "routes.get"]) {
+                continue;
+            }
+            for line in content.lines() {
+                for pm in call_re.captures_iter(line) {
+                    let method = pm.get(2).map(|m| m.as_str()).unwrap_or("");
+                    let url = pm.get(3).map(|m| m.as_str()).unwrap_or("");
+                    // A named second argument (`app.get("x", handler)`); a
+                    // trailing closure has no readable handler name, and the
+                    // route node stays unresolved (never guessed).
+                    let rest = &line[pm.get(0).map(|m| m.end()).unwrap_or(0)..];
+                    let target = handler_re
+                        .captures(rest)
+                        .map(|h| h.get(1).map(|m| m.as_str()).unwrap_or(""))
+                        .filter(|name| !name.is_empty())
+                        .and_then(|name| route_handler(ctx, path, name));
+                    route_edge(
+                        &mut edges,
+                        &mut seen,
+                        path,
+                        "vapor",
+                        method.to_uppercase().as_str(),
+                        url,
+                        target,
+                    );
+                }
+            }
+        }
+        edges
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Batch 9: router family (cont'd) — fastify, koa-router, next.js api
+// routes, sinatra, chi, echo, gin route registration. Same conventions as
+// batch 8: virtual route-node source ids, name-resolved handlers, honest
+// unresolved edges for anonymous handlers (INV-11: never guessed).
+// ---------------------------------------------------------------------------
+
+/// Fastify: `app.get('/users', handler)` plus the object form
+/// `app.route({ method, url, handler })`. An object-form handler that is a
+/// closure (`(req, res) => ...`) has no readable name and stays unresolved.
+pub struct FastifyRouteSynthesizer;
+
+impl LanguageSynthesizer for FastifyRouteSynthesizer {
+    fn id(&self) -> &'static str {
+        "fastify-route-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let chain_re = regex::Regex::new(
+            r#"\b(app|fastify|server)\.(get|post|put|delete|patch)\s*\(\s*['"]([^'"]+)['"]\s*,\s*([A-Za-z_$][\w$]*)"#,
+        )
+        .expect("fastify chain regex");
+        let method_re =
+            regex::Regex::new(r#"\bmethod:\s*['"](\w+)['"]"#).expect("fastify method regex");
+        let url_re = regex::Regex::new(r#"\burl:\s*['"]([^'"]+)['"]"#).expect("fastify url regex");
+        // A leading `(`/closure never names a readable handler; `[` and
+        // `{` forms may still name one (`handler: [fn]`).
+        let handler_re = regex::Regex::new(r#"\bhandler:\s*(?:\[\s*|\{\s*)?([A-Za-z_$][\w$]*)"#)
+            .expect("fastify handler regex");
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (path, language, content) in ctx.files {
+            if !matches!(language.as_str(), "javascript" | "typescript") {
+                continue;
+            }
+            if !uses_framework(
+                content,
+                &[
+                    "require('fastify')",
+                    "require(\"fastify\")",
+                    "from 'fastify'",
+                    "from \"fastify\"",
+                    "fastify(",
+                ],
+            ) {
+                continue;
+            }
+            let mut block: Option<(String, String, String)> = None;
+            for line in content.lines() {
+                for pm in chain_re.captures_iter(line) {
+                    let method = pm.get(2).map(|m| m.as_str()).unwrap_or("");
+                    let url = pm.get(3).map(|m| m.as_str()).unwrap_or("");
+                    let handler = pm.get(4).map(|m| m.as_str()).unwrap_or("");
+                    let target = route_handler(ctx, path, handler);
+                    route_edge(
+                        &mut edges,
+                        &mut seen,
+                        path,
+                        "fastify",
+                        method.to_uppercase().as_str(),
+                        url,
+                        target,
+                    );
+                }
+                if line.contains(".route(") && line.contains('{') {
+                    block = Some((String::new(), String::new(), String::new()));
+                }
+                if let Some(b) = block.as_mut() {
+                    if let Some(m) = method_re.captures(line) {
+                        b.0 = m.get(1).map(|x| x.as_str()).unwrap_or("").to_string();
+                    }
+                    if let Some(u) = url_re.captures(line) {
+                        b.1 = u.get(1).map(|x| x.as_str()).unwrap_or("").to_string();
+                    }
+                    if let Some(h) = handler_re.captures(line) {
+                        b.2 = h.get(1).map(|x| x.as_str()).unwrap_or("").to_string();
+                    }
+                    // The block closes on a line ending in `}` or `})`
+                    // (a bare closure body line finalizes it early with
+                    // an empty handler, which is the correct unresolved
+                    // outcome).
+                    let trimmed = line.trim_end();
+                    if (trimmed.ends_with('}')
+                        || trimmed.ends_with("})")
+                        || trimmed.ends_with("};"))
+                        && !line.contains(".route(")
+                    {
+                        let (m, u, h) = block.take().unwrap();
+                        if !u.is_empty() {
+                            let target = if h.is_empty() {
+                                None
+                            } else {
+                                route_handler(ctx, path, &h)
+                            };
+                            let method = m.to_uppercase();
+                            route_edge(
+                                &mut edges,
+                                &mut seen,
+                                path,
+                                "fastify",
+                                if method.is_empty() { "*" } else { &method },
+                                &u,
+                                target,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        edges
+    }
+}
+
+/// Koa (via koa-router): `router.get('/users', handler)`.
+pub struct KoaRouterSynthesizer;
+
+impl LanguageSynthesizer for KoaRouterSynthesizer {
+    fn id(&self) -> &'static str {
+        "koa-router-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let re = regex::Regex::new(
+            r#"\b(router|routes|app)\.(get|post|put|delete|patch)\s*\(\s*['"]([^'"]+)['"]\s*,\s*([A-Za-z_$][\w$]*)"#,
+        )
+        .expect("koa router regex");
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (path, language, content) in ctx.files {
+            if !matches!(language.as_str(), "javascript" | "typescript") {
+                continue;
+            }
+            if !uses_framework(
+                content,
+                &[
+                    "require('koa-router')",
+                    "require(\"koa-router\")",
+                    "from 'koa-router'",
+                    "from \"koa-router\"",
+                ],
+            ) {
+                continue;
+            }
+            for line in content.lines() {
+                for pm in re.captures_iter(line) {
+                    let method = pm.get(2).map(|m| m.as_str()).unwrap_or("");
+                    let url = pm.get(3).map(|m| m.as_str()).unwrap_or("");
+                    let handler = pm.get(4).map(|m| m.as_str()).unwrap_or("");
+                    let target = route_handler(ctx, path, handler);
+                    route_edge(
+                        &mut edges,
+                        &mut seen,
+                        path,
+                        "koa",
+                        method.to_uppercase().as_str(),
+                        url,
+                        target,
+                    );
+                }
+            }
+        }
+        edges
+    }
+}
+
+/// Next.js API routes: `app/api/<...>/route.ts` exports the HTTP verbs
+/// (`export async function GET` / `export const POST = ...`). The route
+/// node comes from the file path; an arrow-function export is anonymous
+/// and stays unresolved.
+pub struct NextApiRouteSynthesizer;
+
+impl LanguageSynthesizer for NextApiRouteSynthesizer {
+    fn id(&self) -> &'static str {
+        "next-api-route-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let fn_re =
+            regex::Regex::new(r"\bexport\s+(?:async\s+)?function\s+(GET|POST|PUT|DELETE|PATCH)\b")
+                .expect("next api function regex");
+        let const_re =
+            regex::Regex::new(r"\bexport\s+(?:async\s+)?const\s+(GET|POST|PUT|DELETE|PATCH)\s*=")
+                .expect("next api const regex");
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (path, language, content) in ctx.files {
+            let norm = path.replace('\\', "/");
+            let file = norm.rsplit('/').next().unwrap_or("");
+            if !matches!(file, "route.ts" | "route.tsx" | "route.js" | "route.jsx") {
+                continue;
+            }
+            if !norm.contains("/api/") && !norm.ends_with("/api") {
+                continue;
+            }
+            if !matches!(language.as_str(), "javascript" | "typescript") {
+                continue;
+            }
+            let mut url = norm.rsplit("/api/").next().unwrap_or("");
+            for suffix in ["/route.ts", "/route.tsx", "/route.js", "/route.jsx"] {
+                if let Some(stripped) = url.strip_suffix(suffix) {
+                    url = stripped;
+                }
+            }
+            for line in content.lines() {
+                for pm in fn_re.captures_iter(line) {
+                    let method = pm.get(1).map(|m| m.as_str()).unwrap_or("");
+                    let target = route_handler(ctx, path, method);
+                    route_edge(&mut edges, &mut seen, path, "next-api", method, url, target);
+                }
+                for pm in const_re.captures_iter(line) {
+                    let method = pm.get(1).map(|m| m.as_str()).unwrap_or("");
+                    // `export const POST = (req) => ...` is anonymous: no
+                    // readable handler name (never guessed).
+                    route_edge(&mut edges, &mut seen, path, "next-api", method, url, None);
+                }
+            }
+        }
+        edges
+    }
+}
+
+/// Sinatra: `get '/users' => 'Users#show'` (dotted) or
+/// `get '/users' do ... end` (inline block — an anonymous handler, so the
+/// route node stays unresolved).
+pub struct SinatraRouteSynthesizer;
+
+impl LanguageSynthesizer for SinatraRouteSynthesizer {
+    fn id(&self) -> &'static str {
+        "sinatra-route-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let re = regex::Regex::new(
+            r#"\b(get|post|put|delete|patch)\s+['"]([^'"]+)['"](?:\s*=>\s*['"]([A-Za-z_][\w.#]*)['"])?"#,
+        )
+        .expect("sinatra route regex");
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (path, language, content) in ctx.files {
+            if language != "ruby" {
+                continue;
+            }
+            if !uses_framework(
+                content,
+                &[
+                    "require 'sinatra'",
+                    "require \"sinatra\"",
+                    "require 'sinatra/base'",
+                    "Sinatra::Base",
+                ],
+            ) {
+                continue;
+            }
+            for line in content.lines() {
+                for pm in re.captures_iter(line) {
+                    let method = pm.get(1).map(|m| m.as_str()).unwrap_or("");
+                    let url = pm.get(2).map(|m| m.as_str()).unwrap_or("");
+                    // `Users#show` -> `Users.show` (dotted reference).
+                    let target = pm.get(3).and_then(|d| {
+                        let name = d.as_str().replace('#', ".");
+                        route_handler(ctx, path, &name)
+                    });
+                    route_edge(
+                        &mut edges,
+                        &mut seen,
+                        path,
+                        "sinatra",
+                        method.to_uppercase().as_str(),
+                        url,
+                        target,
+                    );
+                }
+            }
+        }
+        edges
+    }
+}
+
+/// Chi (Go): `r.Get("/users", handler)` /
+/// `r.Method(http.MethodGet, "/users", handler)`.
+pub struct ChiRouteSynthesizer;
+
+impl LanguageSynthesizer for ChiRouteSynthesizer {
+    fn id(&self) -> &'static str {
+        "chi-route-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let chain_re = regex::Regex::new(
+            r#"\b(r|router|mux)\.(Get|Post|Put|Delete|Patch)\s*\(\s*["']([^"']*)["']\s*,\s*(\w+)\b"#,
+        )
+        .expect("chi chain regex");
+        let method_re = regex::Regex::new(
+            r#"\b(r|router|mux)\.Method\(\s*http\.Method(Get|Post|Put|Delete|Patch)\s*,\s*["']([^"']*)["']\s*,\s*(\w+)\b"#,
+        )
+        .expect("chi method regex");
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (path, language, content) in ctx.files {
+            if language != "go" {
+                continue;
+            }
+            if !uses_framework(
+                content,
+                &["github.com/go-chi/chi", "chi.NewRouter()", "chi.NewMux()"],
+            ) {
+                continue;
+            }
+            for line in content.lines() {
+                for pm in chain_re.captures_iter(line) {
+                    let method = pm.get(2).map(|m| m.as_str()).unwrap_or("");
+                    let url = pm.get(3).map(|m| m.as_str()).unwrap_or("");
+                    let handler = pm.get(4).map(|m| m.as_str()).unwrap_or("");
+                    let target = route_handler(ctx, path, handler);
+                    let method = method.to_uppercase();
+                    route_edge(&mut edges, &mut seen, path, "chi", &method, url, target);
+                }
+                for pm in method_re.captures_iter(line) {
+                    let method = pm.get(2).map(|m| m.as_str()).unwrap_or("");
+                    let url = pm.get(3).map(|m| m.as_str()).unwrap_or("");
+                    let handler = pm.get(4).map(|m| m.as_str()).unwrap_or("");
+                    let target = route_handler(ctx, path, handler);
+                    let method = method.to_uppercase();
+                    route_edge(&mut edges, &mut seen, path, "chi", &method, url, target);
+                }
+            }
+        }
+        edges
+    }
+}
+
+/// Echo (Go): `e.GET("/users", handler)`.
+pub struct EchoRouteSynthesizer;
+
+impl LanguageSynthesizer for EchoRouteSynthesizer {
+    fn id(&self) -> &'static str {
+        "echo-route-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let re = regex::Regex::new(
+            r#"\b(e|app|router|echo)\.(GET|POST|PUT|DELETE|PATCH)\s*\(\s*["']([^"']*)["']\s*,\s*(\w+)\b"#,
+        )
+        .expect("echo route regex");
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (path, language, content) in ctx.files {
+            if language != "go" {
+                continue;
+            }
+            if !uses_framework(
+                content,
+                &["github.com/labstack/echo", "echo.New()", "echo.Start("],
+            ) {
+                continue;
+            }
+            for line in content.lines() {
+                for pm in re.captures_iter(line) {
+                    let method = pm.get(2).map(|m| m.as_str()).unwrap_or("");
+                    let url = pm.get(3).map(|m| m.as_str()).unwrap_or("");
+                    let handler = pm.get(4).map(|m| m.as_str()).unwrap_or("");
+                    let target = route_handler(ctx, path, handler);
+                    route_edge(&mut edges, &mut seen, path, "echo", method, url, target);
+                }
+            }
+        }
+        edges
+    }
+}
+
+/// Gin (Go) route registration: `r.GET("/users", handler)` — the
+/// middleware-chain pass (batch 6) covers `r.Use(...)`; this pass covers
+/// the route table.
+pub struct GinRouteSynthesizer;
+
+impl LanguageSynthesizer for GinRouteSynthesizer {
+    fn id(&self) -> &'static str {
+        "gin-route-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let re = regex::Regex::new(
+            r#"\b(r|c|router)\.(GET|POST|PUT|DELETE|PATCH)\s*\(\s*["']([^"']*)["']\s*,\s*(\w+)\b"#,
+        )
+        .expect("gin route regex");
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (path, language, content) in ctx.files {
+            if language != "go" {
+                continue;
+            }
+            if !uses_framework(
+                content,
+                &["github.com/gin-gonic/gin", "gin.Default()", "gin.New()"],
+            ) {
+                continue;
+            }
+            for line in content.lines() {
+                for pm in re.captures_iter(line) {
+                    let method = pm.get(2).map(|m| m.as_str()).unwrap_or("");
+                    let url = pm.get(3).map(|m| m.as_str()).unwrap_or("");
+                    let handler = pm.get(4).map(|m| m.as_str()).unwrap_or("");
+                    let target = route_handler(ctx, path, handler);
+                    route_edge(&mut edges, &mut seen, path, "gin", method, url, target);
+                }
+            }
+        }
+        edges
+    }
+}
+
+/// Actix Web (Rust): `web::scope("/api").route("/users", web::post().to(users::create))`
+/// — the `scope` and `resource` forms share the `.route(...)` shape. The
+/// handler path's `::` is normalized to `.` for `route_handler`.
+pub struct ActixWebRouteSynthesizer;
+
+impl LanguageSynthesizer for ActixWebRouteSynthesizer {
+    fn id(&self) -> &'static str {
+        "actix-web-route-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let scope_re = regex::Regex::new(r#"web::scope\(\s*["']([^"']*)["']\s*\)"#)
+            .expect("actix scope regex");
+        let resource_re = regex::Regex::new(r#"web::resource\(\s*["']([^"']*)["']\s*\)"#)
+            .expect("actix resource regex");
+        let url_route_re = regex::Regex::new(
+            r#"\.route\(\s*["']([^"']*)["']\s*,\s*web::(get|post|put|delete|patch)\(\)\s*\.to\(\s*([\w:]+)"#,
+        )
+        .expect("actix url route regex");
+        let verb_route_re = regex::Regex::new(
+            r#"\.route\(\s*web::(get|post|put|delete|patch)\(\)\s*\.to\(\s*([\w:]+)"#,
+        )
+        .expect("actix verb route regex");
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (path, language, content) in ctx.files {
+            if language != "rust" {
+                continue;
+            }
+            if !uses_framework(content, &["actix_web", "actix-web"]) {
+                continue;
+            }
+            for line in content.lines() {
+                let scope = scope_re
+                    .captures(line)
+                    .and_then(|m| m.get(1))
+                    .map(|m| m.as_str().to_string());
+                let resource = resource_re
+                    .captures(line)
+                    .and_then(|m| m.get(1))
+                    .map(|m| m.as_str().to_string());
+                if let Some(pm) = url_route_re.captures(line) {
+                    let mut url = String::new();
+                    if let Some(s) = &scope {
+                        url.push_str(s);
+                    }
+                    url.push_str(pm.get(1).unwrap().as_str());
+                    let method = pm.get(2).unwrap().as_str().to_uppercase();
+                    let handler = pm.get(3).unwrap().as_str().replace("::", ".");
+                    let target = route_handler(ctx, path, &handler);
+                    route_edge(&mut edges, &mut seen, path, "actix", &method, &url, target);
+                } else if let Some(pm) = verb_route_re.captures(line) {
+                    // `web::resource("/x").route(web::post().to(h))` — the URL
+                    // comes from the resource registration on the same line.
+                    let url = resource.unwrap_or_default();
+                    if url.is_empty() {
+                        continue;
+                    }
+                    let method = pm.get(1).unwrap().as_str().to_uppercase();
+                    let handler = pm.get(2).unwrap().as_str().replace("::", ".");
+                    let target = route_handler(ctx, path, &handler);
+                    route_edge(&mut edges, &mut seen, path, "actix", &method, &url, target);
+                }
+            }
+        }
+        edges
+    }
+}
+
+/// Rocket (Rust): `#[get("/users")]` above `fn list_users(...)`. The route
+/// node comes from the attribute; the handler is the function on the next
+/// significant line if that is a function, otherwise the route stays
+/// unresolved (never guessed).
+pub struct RocketRouteSynthesizer;
+
+impl LanguageSynthesizer for RocketRouteSynthesizer {
+    fn id(&self) -> &'static str {
+        "rocket-route-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let re = regex::Regex::new(
+            r#"#\[(get|post|put|patch|delete|link|options|head)\(\s*["']([^"']*)["']\s*\)\]"#,
+        )
+        .expect("rocket route regex");
+        let fn_re = regex::Regex::new(r"^\s*(?:pub\s+)?fn\s+(\w+)").expect("rocket fn regex");
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (path, language, content) in ctx.files {
+            if language != "rust" {
+                continue;
+            }
+            if !uses_framework(content, &["use rocket", "rocket::"]) {
+                continue;
+            }
+            let lines: Vec<&str> = content.lines().collect();
+            for (i, line) in lines.iter().enumerate() {
+                if let Some(pm) = re.captures(line) {
+                    let method = pm.get(1).map(|m| m.as_str()).unwrap_or("").to_uppercase();
+                    let url = pm.get(2).map(|m| m.as_str()).unwrap_or("");
+                    let mut target = None;
+                    for next in lines.iter().skip(i + 1) {
+                        let trimmed = next.trim();
+                        if trimmed.is_empty() || trimmed.starts_with('#') {
+                            continue;
+                        }
+                        if let Some(fm) = fn_re.captures(trimmed) {
+                            let handler = fm.get(1).unwrap().as_str();
+                            target = route_handler(ctx, path, handler);
+                        }
+                        break;
+                    }
+                    route_edge(&mut edges, &mut seen, path, "rocket", &method, url, target);
+                }
+            }
+        }
+        edges
+    }
+}
+
+/// Laravel (PHP) route registration: `Route::get('/users', [UserController::class, 'show'])`
+/// and the string form `Route::get('/users', 'UserController@show')`. A
+/// `function ()` closure is an anonymous handler — the route stays
+/// unresolved (never guessed).
+pub struct LaravelRouteSynthesizer;
+
+impl LanguageSynthesizer for LaravelRouteSynthesizer {
+    fn id(&self) -> &'static str {
+        "laravel-route-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let re = regex::Regex::new(
+            r#"Route::(get|post|put|delete|patch)\(\s*["']([^"']*)["']\s*,\s*(\[[^\]]*\]|["'][^"']*["']|function\b)"#,
+        )
+        .expect("laravel route regex");
+        let array_re = regex::Regex::new(r#"["']?([\w\\]+)::class["']?\s*,\s*["'](\w+)["']"#)
+            .expect("laravel array handler regex");
+        let string_re =
+            regex::Regex::new(r#"["']([\w\\]+)@(\w+)["']"#).expect("laravel string handler regex");
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (path, language, content) in ctx.files {
+            if language != "php" {
+                continue;
+            }
+            if !uses_framework(
+                content,
+                &[
+                    "Illuminate\\",
+                    "Route::get(",
+                    "Route::post(",
+                    "Route::put(",
+                    "Route::delete(",
+                    "Route::patch(",
+                ],
+            ) {
+                continue;
+            }
+            for line in content.lines() {
+                for pm in re.captures_iter(line) {
+                    let method = pm.get(1).map(|m| m.as_str()).unwrap_or("").to_uppercase();
+                    let url = pm.get(2).map(|m| m.as_str()).unwrap_or("");
+                    let handler_arg = pm.get(3).map(|m| m.as_str()).unwrap_or("");
+                    let target = if handler_arg.starts_with('[') {
+                        array_re.captures(handler_arg).and_then(|m| {
+                            let name = format!("{}.{}", m.get(1)?.as_str(), m.get(2)?.as_str());
+                            route_handler(ctx, path, &name)
+                        })
+                    } else if handler_arg.starts_with("function") {
+                        // anonymous closure
+                        None
+                    } else {
+                        string_re.captures(handler_arg).and_then(|m| {
+                            let name = format!("{}.{}", m.get(1)?.as_str(), m.get(2)?.as_str());
+                            route_handler(ctx, path, &name)
+                        })
+                    };
+                    route_edge(&mut edges, &mut seen, path, "laravel", &method, url, target);
+                }
+            }
+        }
+        edges
+    }
+}
+
+/// Spring MVC (Java): `@Controller`/`@RestController` classes whose methods
+/// carry `@GetMapping`/`@PostMapping`/`@PutMapping`/`@DeleteMapping`/
+/// `@PatchMapping`/`@RequestMapping`. As with the NestJS pass, the route
+/// node's URL is the handler method name and the route links to the
+/// method symbol itself.
+pub struct SpringMvcRouteSynthesizer;
+
+impl LanguageSynthesizer for SpringMvcRouteSynthesizer {
+    fn id(&self) -> &'static str {
+        "spring-mvc-route-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        const HTTP_DECORATORS: &[&str] = &[
+            "GetMapping",
+            "PostMapping",
+            "PutMapping",
+            "DeleteMapping",
+            "PatchMapping",
+            "RequestMapping",
+        ];
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (path, language, content) in ctx.files {
+            if language != "java" {
+                continue;
+            }
+            if !uses_framework(
+                content,
+                &["@RestController", "@Controller", "org.springframework"],
+            ) {
+                continue;
+            }
+            let lines: Vec<&str> = content.lines().collect();
+            for class in ctx.symbols.values() {
+                if class.kind != SymbolKind::Class || class.definition.file_id != *path {
+                    continue;
+                }
+                let class_decorators = decorator_tokens(&lines, class.definition.line_start);
+                let is_controller = class_decorators
+                    .iter()
+                    .any(|t| t == "Controller" || t == "RestController");
+                if !is_controller {
+                    continue;
+                }
+                let methods = children_of(ctx, class, &[SymbolKind::Method]);
+                for m in methods {
+                    let method_decorators = decorator_tokens(&lines, m.definition.line_start);
+                    let decorator = method_decorators
+                        .iter()
+                        .find(|t| HTTP_DECORATORS.contains(&t.as_str()));
+                    let Some(decorator) = decorator else {
+                        continue;
+                    };
+                    let method = if decorator == "RequestMapping" {
+                        "*".to_string()
+                    } else {
+                        decorator.trim_end_matches("Mapping").to_uppercase()
+                    };
+                    route_edge(
+                        &mut edges,
+                        &mut seen,
+                        path,
+                        "spring-mvc",
+                        &method,
+                        m.name.as_str(),
+                        Some(m.id.clone()),
+                    );
+                }
+            }
+        }
+        edges
+    }
+}
+
+/// Phoenix (Elixir) router: `get "/users", UserController, :index`,
+/// optionally inside `scope "/api" do ... end`. `resources "/users", X`
+/// (and `resource`) expand to many routes with no single readable
+/// handler — the node stays unresolved (never guessed).
+pub struct PhoenixRouterSynthesizer;
+
+impl LanguageSynthesizer for PhoenixRouterSynthesizer {
+    fn id(&self) -> &'static str {
+        "phoenix-router-edges"
+    }
+
+    fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {
+        let re = regex::Regex::new(
+            r#"\b(get|post|put|delete|patch|options|head)\s+["']([^"']*)["']\s*,\s*(\w+)\s*,\s*:(\w+)"#,
+        )
+        .expect("phoenix route regex");
+        let resources_re = regex::Regex::new(r#"\bresources?\s+["']([^"']*)["']\s*,\s*(\w+)"#)
+            .expect("phoenix resources regex");
+        let scope_re =
+            regex::Regex::new(r#"\bscope\s+["']([^"']*)["']\s+do\b"#).expect("phoenix scope regex");
+        let mut edges = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (path, language, content) in ctx.files {
+            if language != "elixir" {
+                continue;
+            }
+            if !uses_framework(content, &["use Phoenix.Router", "Phoenix.Router"]) {
+                continue;
+            }
+            let mut scopes: Vec<String> = Vec::new();
+            for line in content.lines() {
+                if let Some(sm) = scope_re.captures(line) {
+                    scopes.push(sm.get(1).map(|m| m.as_str()).unwrap_or("").to_string());
+                    continue;
+                }
+                if line.trim() == "end" {
+                    scopes.pop();
+                    continue;
+                }
+                let prefix: String = scopes.concat();
+                for pm in re.captures_iter(line) {
+                    let method = pm.get(1).map(|m| m.as_str()).unwrap_or("").to_uppercase();
+                    let url = format!("{}{}", prefix, pm.get(2).map(|m| m.as_str()).unwrap_or(""));
+                    let handler = format!(
+                        "{}.{}",
+                        pm.get(3).map(|m| m.as_str()).unwrap_or(""),
+                        pm.get(4).map(|m| m.as_str()).unwrap_or("")
+                    );
+                    let target = route_handler(ctx, path, &handler);
+                    route_edge(
+                        &mut edges, &mut seen, path, "phoenix", &method, &url, target,
+                    );
+                }
+                for pm in resources_re.captures_iter(line) {
+                    let url = format!("{}{}", prefix, pm.get(1).map(|m| m.as_str()).unwrap_or(""));
+                    route_edge(&mut edges, &mut seen, path, "phoenix", "*", &url, None);
+                }
+            }
+        }
+        edges
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -7344,6 +9883,495 @@ mod tests {
             vec![("x.js", "javascript", "store.dispatch('removeItem', id)")],
         );
         assert!(edges.is_empty(), "no vuex signal: no edges: {edges:?}");
+    }
+
+    fn symk(
+        id: &str,
+        name: &str,
+        language: &str,
+        kind: SymbolKind,
+        file: &str,
+        start: u32,
+        end: u32,
+        signature: Option<&str>,
+    ) -> Symbol {
+        Symbol {
+            id: id.to_string(),
+            name: name.to_string(),
+            qualified_name: format!("{file}::{name}"),
+            kind,
+            definition: CodeLocation {
+                file_id: file.to_string(),
+                revision: "r".to_string(),
+                line_start: start,
+                line_end: end,
+                qualified_name: None,
+            },
+            language: language.to_string(),
+            resolution: Resolution::Resolved,
+            signature: signature.map(|s| s.to_string()),
+            visibility: None,
+            evidence_ids: vec![],
+        }
+    }
+
+    #[test]
+    fn pascal_form_links_unit_to_form_file() {
+        let edges = run(
+            &PascalFormSynthesizer,
+            vec![
+                symk(
+                    "mod:pas",
+                    "Form1",
+                    "pascal",
+                    SymbolKind::Module,
+                    "Form1.pas",
+                    1,
+                    1,
+                    None,
+                ),
+                symk(
+                    "mod:dfm",
+                    "Form1Dfm",
+                    "pascal",
+                    SymbolKind::Module,
+                    "Form1.dfm",
+                    1,
+                    1,
+                    None,
+                ),
+            ],
+            vec![
+                ("Form1.dfm", "pascal", "object Form1\n  Left = 0\nend"),
+                ("Form1.pas", "pascal", "unit Form1;\n"),
+            ],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.kind == CodeEdgeKind::References
+                    && e.level == SynthesisLevel::CallbackSynthesized
+                    && e.resolved
+                    && e.source == "mod:pas"
+                    && e.target.as_deref() == Some("mod:dfm")
+            }),
+            "expected a .pas -> .dfm form link: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn flutter_setstate_method_links_build() {
+        let edges = run(
+            &FlutterBuildSynthesizer,
+            vec![
+                symk("cls:home", "Home", "dart", SymbolKind::Class, "home.dart", 1, 6, None),
+                symk("m:build", "build", "dart", SymbolKind::Method, "home.dart", 2, 2, None),
+                symk("m:tap", "tap", "dart", SymbolKind::Method, "home.dart", 3, 5, None),
+            ],
+            vec![(
+                "home.dart",
+                "dart",
+                "class Home extends StatefulWidget {\n  Widget build() => Container();\n  void tap() {\n    setState(() {});\n  }\n}",
+            )],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.kind == CodeEdgeKind::References
+                    && e.level == SynthesisLevel::CallbackSynthesized
+                    && e.resolved
+                    && e.source == "m:tap"
+                    && e.target.as_deref() == Some("m:build")
+            }),
+            "a setState mutator must link to build: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn arkui_state_mutation_links_build() {
+        let edges = run(
+            &ArkuiStateSynthesizer,
+            vec![
+                symk(
+                    "st:index",
+                    "Index",
+                    "arkts",
+                    SymbolKind::Struct,
+                    "pages/index.ets",
+                    2,
+                    7,
+                    None,
+                ),
+                symk(
+                    "f:count",
+                    "count",
+                    "arkts",
+                    SymbolKind::Field,
+                    "pages/index.ets",
+                    3,
+                    3,
+                    None,
+                ),
+                symk(
+                    "m:build",
+                    "build",
+                    "arkts",
+                    SymbolKind::Method,
+                    "pages/index.ets",
+                    4,
+                    4,
+                    None,
+                ),
+                symk(
+                    "m:inc",
+                    "inc",
+                    "arkts",
+                    SymbolKind::Method,
+                    "pages/index.ets",
+                    5,
+                    6,
+                    None,
+                ),
+            ],
+            vec![(
+                "pages/index.ets",
+                "arkts",
+                "@Entry\n@State\ncount: number = 0\nbuild() {}\ninc() {\n  this.count++\n}",
+            )],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.kind == CodeEdgeKind::References
+                    && e.level == SynthesisLevel::CallbackSynthesized
+                    && e.resolved
+                    && e.source == "m:inc"
+                    && e.target.as_deref() == Some("m:build")
+            }),
+            "a reactive property mutator must link to build: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn arkui_emitter_links_emit_to_on() {
+        let edges = run(
+            &ArkuiEmitterSynthesizer,
+            vec![
+                symk("fn:tap", "onTap", "arkts", SymbolKind::Function, "pages/index.ets", 3, 5, None),
+                symk("fn:send", "send", "arkts", SymbolKind::Function, "pages/index.ets", 6, 8, None),
+            ],
+            vec![(
+                "pages/index.ets",
+                "arkts",
+                "import { emitter } from '@ohos.events.emitter'\nconst ID = 101\nfunction onTap() {\n  emitter.on(ID)\n}\nfunction send() {\n  emitter.emit(ID)\n}",
+            )],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.kind == CodeEdgeKind::References
+                    && e.level == SynthesisLevel::CallbackSynthesized
+                    && e.resolved
+                    && e.source == "fn:send"
+                    && e.target.as_deref() == Some("fn:tap")
+            }),
+            "the emitter channel must link the emit site to the on listener: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn arkui_route_links_pushurl_to_entry_page() {
+        let edges = run(
+            &ArkuiRouteSynthesizer,
+            vec![
+                symk(
+                    "fn:open",
+                    "open",
+                    "arkts",
+                    SymbolKind::Function,
+                    "pages/index.ets",
+                    1,
+                    3,
+                    None,
+                ),
+                symk(
+                    "st:detail",
+                    "Detail",
+                    "arkts",
+                    SymbolKind::Struct,
+                    "/src/main/ets/detail.ets",
+                    2,
+                    2,
+                    None,
+                ),
+            ],
+            vec![
+                (
+                    "pages/index.ets",
+                    "arkts",
+                    "function open() {\n  router.pushUrl({ url: 'detail' })\n}",
+                ),
+                (
+                    "/src/main/ets/detail.ets",
+                    "arkts",
+                    "@Entry\nstruct Detail {}",
+                ),
+            ],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.kind == CodeEdgeKind::Calls
+                    && e.level == SynthesisLevel::CallbackSynthesized
+                    && e.resolved
+                    && e.source == "fn:open"
+                    && e.target.as_deref() == Some("st:detail")
+            }),
+            "router.pushUrl must navigate to the @Entry page: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn cpp_subclass_method_overrides_base() {
+        let edges = run(
+            &CppOverrideSynthesizer,
+            vec![
+                symk("cls:animal", "Animal", "cpp", SymbolKind::Class, "animal.cpp", 1, 4, None),
+                symk("m:bark_base", "bark", "cpp", SymbolKind::Method, "animal.cpp", 2, 2, None),
+                symk("m:sleep_base", "sleep", "cpp", SymbolKind::Method, "animal.cpp", 3, 3, None),
+                symk("cls:dog", "Dog", "cpp", SymbolKind::Class, "dog.cpp", 1, 4, None),
+                symk("m:bark_dog", "bark", "cpp", SymbolKind::Method, "dog.cpp", 2, 2, None),
+                symk("m:sleep_dog", "sleep", "cpp", SymbolKind::Method, "dog.cpp", 3, 3, None),
+            ],
+            vec![
+                ("animal.cpp", "cpp", "class Animal {\n  virtual void bark();\n  virtual void sleep();\n};"),
+                ("dog.cpp", "cpp", "class Dog : public Animal {\n  virtual void bark() override;\n  virtual void sleep() override;\n};"),
+            ],
+        );
+        assert!(
+            edges
+                .iter()
+                .any(|e| e.source == "m:bark_base" && e.target.as_deref() == Some("m:bark_dog"))
+                && edges
+                    .iter()
+                    .any(|e| e.source == "m:sleep_base"
+                        && e.target.as_deref() == Some("m:sleep_dog")),
+            "the base methods must link to the overriding subclass methods: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn kotlin_actual_implements_expect_twin() {
+        let mut expect = symk(
+            "cls:expect_net",
+            "Network",
+            "kotlin",
+            SymbolKind::Class,
+            "common.kt",
+            1,
+            1,
+            None,
+        );
+        let mut actual = symk(
+            "cls:actual_net",
+            "Network",
+            "kotlin",
+            SymbolKind::Class,
+            "jvm.kt",
+            1,
+            1,
+            None,
+        );
+        // KMP twins share the qualified name across source sets.
+        expect.qualified_name = "Network".to_string();
+        actual.qualified_name = "Network".to_string();
+        let edges = run(
+            &KotlinExpectActualSynthesizer,
+            vec![expect, actual],
+            vec![
+                (
+                    "common.kt",
+                    "kotlin",
+                    "expect class Network { fun fetch(): String = \"\" }",
+                ),
+                (
+                    "jvm.kt",
+                    "kotlin",
+                    "actual class Network { actual fun fetch(): String = \"jvm\" }",
+                ),
+            ],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.kind == CodeEdgeKind::Implements
+                    && e.level == SynthesisLevel::CallbackSynthesized
+                    && e.resolved
+                    && e.source == "cls:expect_net"
+                    && e.target.as_deref() == Some("cls:actual_net")
+            }),
+            "the actual declaration must implement its expect twin: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn java_implements_links_interface_and_methods() {
+        let edges = run(
+            &IfaceOverrideSynthesizer,
+            vec![
+                symk("if:orderable", "Orderable", "java", SymbolKind::Interface, "Order.java", 1, 4, None),
+                symk("m:pay_i", "pay", "java", SymbolKind::Method, "Order.java", 2, 2, Some("void pay(int amount, String currency)")),
+                symk("m:cancel_i", "cancel", "java", SymbolKind::Method, "Order.java", 3, 3, Some("void cancel()")),
+                symk("cls:card", "CardOrder", "java", SymbolKind::Class, "CardOrder.java", 1, 5, None),
+                symk("m:pay1", "pay", "java", SymbolKind::Method, "CardOrder.java", 2, 2, Some("void pay(int amount, String currency)")),
+                symk("m:cancel1", "cancel", "java", SymbolKind::Method, "CardOrder.java", 3, 3, Some("void cancel()")),
+                symk("m:pay2", "pay", "java", SymbolKind::Method, "CardOrder.java", 4, 4, Some("void pay(long amount, double rate)")),
+            ],
+            vec![
+                ("Order.java", "java", "interface Orderable {\n  void pay(int amount, String currency);\n  void cancel();\n}"),
+                ("CardOrder.java", "java", "class CardOrder implements Orderable {\n  public void pay(int amount, String currency) {}\n  public void cancel() {}\n  public void pay(long amount, double rate) {}\n}"),
+            ],
+        );
+        assert!(
+            edges
+                .iter()
+                .any(|e| e.source == "cls:card" && e.target.as_deref() == Some("if:orderable")),
+            "the supertype clause must link the class to the interface: {edges:?}"
+        );
+        assert!(
+            edges
+                .iter()
+                .any(|e| e.source == "m:pay1" && e.target.as_deref() == Some("m:pay_i"))
+                && edges
+                    .iter()
+                    .any(|e| e.source == "m:cancel1" && e.target.as_deref() == Some("m:cancel_i")),
+            "same-signature methods must bridge to the interface methods: {edges:?}"
+        );
+        assert!(
+            !edges.iter().any(|e| e.source == "m:pay2"),
+            "the 2-arg overload with different param types must not bridge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn go_embedding_satisfies_interface() {
+        let content = "type Service struct {\n  Repo\n}\nfunc (s *Service) Create() {}\ntype Repo struct {\n}\nfunc (r *Repo) Save() {}\ntype Creator interface {\n  Create()\n}";
+        let edges = run(
+            &IfaceOverrideSynthesizer,
+            vec![
+                symk(
+                    "st:service",
+                    "Service",
+                    "go",
+                    SymbolKind::Struct,
+                    "orders.go",
+                    1,
+                    4,
+                    None,
+                ),
+                symk(
+                    "st:repo",
+                    "Repo",
+                    "go",
+                    SymbolKind::Struct,
+                    "orders.go",
+                    5,
+                    7,
+                    None,
+                ),
+                symk(
+                    "if:creator",
+                    "Creator",
+                    "go",
+                    SymbolKind::Interface,
+                    "orders.go",
+                    8,
+                    10,
+                    None,
+                ),
+                symk(
+                    "m:create_svc",
+                    "Create",
+                    "go",
+                    SymbolKind::Method,
+                    "orders.go",
+                    4,
+                    4,
+                    None,
+                ),
+                symk(
+                    "m:save_repo",
+                    "Save",
+                    "go",
+                    SymbolKind::Method,
+                    "orders.go",
+                    7,
+                    7,
+                    None,
+                ),
+                symk(
+                    "m:create_if",
+                    "Create",
+                    "go",
+                    SymbolKind::Method,
+                    "orders.go",
+                    9,
+                    9,
+                    None,
+                ),
+            ],
+            vec![("orders.go", "go", content)],
+        );
+        assert!(
+            edges
+                .iter()
+                .any(|e| e.source == "st:service" && e.target.as_deref() == Some("if:creator")),
+            "the promoted method set must satisfy the interface: {edges:?}"
+        );
+        assert!(
+            edges
+                .iter()
+                .any(|e| e.source == "m:create_svc" && e.target.as_deref() == Some("m:create_if")),
+            "the interface method must link to its provider: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn rust_impl_for_links_type_to_trait() {
+        let edges = run(
+            &IfaceOverrideSynthesizer,
+            vec![
+                symk(
+                    "tr:greet",
+                    "Greet",
+                    "rust",
+                    SymbolKind::Trait,
+                    "lib.rs",
+                    1,
+                    1,
+                    None,
+                ),
+                symk(
+                    "st:bot",
+                    "Bot",
+                    "rust",
+                    SymbolKind::Struct,
+                    "lib.rs",
+                    2,
+                    2,
+                    None,
+                ),
+            ],
+            vec![(
+                "lib.rs",
+                "rust",
+                "trait Greet { fn hello(&self); }\nstruct Bot;\nimpl Greet for Bot {}",
+            )],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.kind == CodeEdgeKind::Implements
+                    && e.level == SynthesisLevel::CallbackSynthesized
+                    && e.resolved
+                    && e.source == "st:bot"
+                    && e.target.as_deref() == Some("tr:greet")
+            }),
+            "impl Trait for Type must link the type to the trait: {edges:?}"
+        );
     }
 
     #[test]
@@ -9038,6 +12066,877 @@ mod tests {
         assert!(
             edges.is_empty(),
             "a non-func field is never a callback: {edges:?}"
+        );
+    }
+
+    // -- batch 8: HTTP route registration -> handler ----------------------
+
+    #[test]
+    fn express_route_links_to_handler() {
+        let edges = run(
+            &ExpressRouteSynthesizer,
+            vec![
+                symk("fn:getUser", "getUser", "typescript", SymbolKind::Function, "routes.ts", 5, 9, None),
+                symk("fn:unknown", "unknown", "typescript", SymbolKind::Function, "other.ts", 1, 2, None),
+            ],
+            vec![(
+                "routes.ts",
+                "typescript",
+                "import express from 'express'\nconst app = express()\n\nfunction getUser() {}\napp.get('/users/:id', getUser)\n",
+            )],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "routes.ts::express:GET /users/:id"
+                    && e.target.as_deref() == Some("fn:getUser")
+                    && e.kind == CodeEdgeKind::Calls
+                    && e.level == SynthesisLevel::CallbackSynthesized
+                    && e.resolved
+            }),
+            "expected an express route edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn express_route_without_import_is_silent() {
+        let edges = run(
+            &ExpressRouteSynthesizer,
+            vec![symk(
+                "fn:getUser",
+                "getUser",
+                "typescript",
+                SymbolKind::Function,
+                "x.ts",
+                1,
+                2,
+                None,
+            )],
+            vec![(
+                "x.ts",
+                "typescript",
+                "const app = something()\napp.get('/users', getUser)\n",
+            )],
+        );
+        assert!(
+            edges.is_empty(),
+            "no express import -> no express routes: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn elysia_route_links_to_handler() {
+        let edges = run(
+            &ElysiaRouteSynthesizer,
+            vec![symk(
+                "fn:list",
+                "list",
+                "typescript",
+                SymbolKind::Function,
+                "app.ts",
+                3,
+                4,
+                None,
+            )],
+            vec![(
+                "app.ts",
+                "typescript",
+                "import { Elysia } from 'elysia'\nconst app = new Elysia()\nfunction list() {}\napp.get('/items', list)\n",
+            )],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "app.ts::elysia:GET /items"
+                    && e.target.as_deref() == Some("fn:list")
+                    && e.resolved
+            }),
+            "expected an elysia route edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn nestjs_decorated_method_is_a_route() {
+        let edges = run(
+            &NestjsControllerSynthesizer,
+            vec![
+                symk("cls:ctrl", "UserCtrl", "typescript", SymbolKind::Class, "c.ts", 3, 7, None),
+                symk("m:find", "find", "typescript", SymbolKind::Method, "c.ts", 5, 5, None),
+                symk("m:plain", "plain", "typescript", SymbolKind::Method, "c.ts", 6, 6, None),
+            ],
+            vec![(
+                "c.ts",
+                "typescript",
+                "import { Controller, Get } from '@nestjs/common'\n@Controller('users')\nclass UserCtrl {\n  @Get(':id')\n  find() {}\n  plain() {}\n}\n",
+            )],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "c.ts::nestjs:GET find"
+                    && e.target.as_deref() == Some("m:find")
+                    && e.kind == CodeEdgeKind::Calls
+                    && e.level == SynthesisLevel::CallbackSynthesized
+                    && e.resolved
+            }),
+            "expected a nestjs route edge: {edges:?}"
+        );
+        assert!(
+            !edges.iter().any(|e| e.target.as_deref() == Some("m:plain")),
+            "a method without an http decorator is not a route: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn nuxt_page_and_api_are_routes() {
+        let edges = run(
+            &NuxtPageSynthesizer,
+            vec![
+                symk("mod:page", "index", "vue", SymbolKind::Module, "pages/index.vue", 1, 1, None),
+                symk("fn:handler", "handler", "typescript", SymbolKind::Function, "server/api/items.ts", 2, 3, None),
+            ],
+            vec![
+                ("pages/index.vue", "vue", "<template><div/></template>\n<script>import { defineNuxtComponent } from '#imports'\n</script>"),
+                ("server/api/items.ts", "typescript", "export default async function handler() {}\n"),
+            ],
+        );
+        assert!(
+            edges
+                .iter()
+                .any(|e| e.source == "pages/index.vue::nuxt:* /"),
+            "the pages/index.vue file is the root route: {edges:?}"
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "server/api/items.ts::nuxt:* /api/items"
+                    && e.target.as_deref() == Some("fn:handler")
+            }),
+            "the server/api file is an endpoint: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn django_urls_link_to_view() {
+        let edges = run(
+            &DjangoRouteSynthesizer,
+            vec![symk(
+                "fn:user_list",
+                "user_list",
+                "python",
+                SymbolKind::Function,
+                "views.py",
+                1,
+                2,
+                None,
+            )],
+            vec![(
+                "urls.py",
+                "python",
+                "from django.urls import path\nurlpatterns = [path('users/', views.user_list)]\n",
+            )],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "urls.py::django:* users/"
+                    && e.target.as_deref() == Some("fn:user_list")
+                    && e.resolved
+            }),
+            "expected a django route edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn flask_route_links_decorated_function() {
+        let edges = run(
+            &FlaskRouteSynthesizer,
+            vec![symk(
+                "fn:index",
+                "index",
+                "python",
+                SymbolKind::Function,
+                "app.py",
+                4,
+                5,
+                None,
+            )],
+            vec![(
+                "app.py",
+                "python",
+                "from flask import Flask\napp = Flask(__name__)\n@app.route('/')\ndef index():\n    pass\n",
+            )],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "app.py::flask:* /"
+                    && e.target.as_deref() == Some("fn:index")
+                    && e.resolved
+            }),
+            "expected a flask route edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn flask_http_method_decorator_keeps_method() {
+        let edges = run(
+            &FastapiRouteSynthesizer,
+            vec![symk(
+                "fn:create",
+                "create",
+                "python",
+                SymbolKind::Function,
+                "api.py",
+                4,
+                5,
+                None,
+            )],
+            vec![(
+                "api.py",
+                "python",
+                "from fastapi import FastAPI\napp = FastAPI()\n@app.post('/items')\ndef create():\n    pass\n",
+            )],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "api.py::fastapi:POST /items"
+                    && e.target.as_deref() == Some("fn:create")
+            }),
+            "expected a fastapi route edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn play_routes_file_links_to_action() {
+        let edges = run(
+            &PlayRouteSynthesizer,
+            vec![symk(
+                "m:index",
+                "index",
+                "java",
+                SymbolKind::Method,
+                "Application.java",
+                2,
+                3,
+                None,
+            )],
+            vec![(
+                "conf/routes",
+                "scala",
+                "GET     /            controllers.Application.index\n",
+            )],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "conf/routes::play:GET /"
+                    && e.target.as_deref() == Some("m:index")
+                    && e.resolved
+            }),
+            "expected a play route edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn vapor_named_handler_resolves_and_closure_is_unresolved() {
+        let edges = run(
+            &VaporRouteSynthesizer,
+            vec![symk(
+                "fn:list",
+                "list",
+                "swift",
+                SymbolKind::Function,
+                "routes.swift",
+                2,
+                3,
+                None,
+            )],
+            vec![(
+                "routes.swift",
+                "swift",
+                "import Vapor\nfunc list() {}\napp.get(\"items\", list)\napp.get(\"home\") { _ in } // closure: no readable handler\n",
+            )],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "routes.swift::vapor:GET items"
+                    && e.target.as_deref() == Some("fn:list")
+                    && e.resolved
+            }),
+            "expected a resolved vapor route edge: {edges:?}"
+        );
+        assert!(
+            edges
+                .iter()
+                .any(|e| { e.source == "routes.swift::vapor:GET home" && !e.resolved }),
+            "a closure handler leaves the route unresolved: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn fastify_chain_and_object_routes_link_to_handlers() {
+        let edges = run(
+            &FastifyRouteSynthesizer,
+            vec![
+                symk(
+                    "fn:list",
+                    "list",
+                    "typescript",
+                    SymbolKind::Function,
+                    "routes.ts",
+                    3,
+                    4,
+                    None,
+                ),
+                symk(
+                    "fn:create",
+                    "create",
+                    "typescript",
+                    SymbolKind::Function,
+                    "routes.ts",
+                    5,
+                    6,
+                    None,
+                ),
+            ],
+            vec![(
+                "routes.ts",
+                "typescript",
+                "import fastify from 'fastify'\nconst app = fastify()\nfunction list() {}\nfunction create() {}\napp.get('/users', list)\napp.route({\n  method: 'POST',\n  url: '/users',\n  handler: create\n})\n",
+            )],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "routes.ts::fastify:GET /users"
+                    && e.target.as_deref() == Some("fn:list")
+                    && e.kind == CodeEdgeKind::Calls
+                    && e.level == SynthesisLevel::CallbackSynthesized
+                    && e.resolved
+            }),
+            "expected a resolved fastify chain route edge: {edges:?}"
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "routes.ts::fastify:POST /users"
+                    && e.target.as_deref() == Some("fn:create")
+                    && e.resolved
+            }),
+            "expected a resolved fastify object route edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn fastify_object_closure_handler_is_unresolved() {
+        let edges = run(
+            &FastifyRouteSynthesizer,
+            vec![],
+            vec![(
+                "routes.ts",
+                "typescript",
+                "import fastify from 'fastify'\nconst app = fastify()\napp.route({\n  method: 'GET',\n  url: '/anon',\n  handler: (request, reply) => {\n    reply.send()\n  }\n})\n",
+            )],
+        );
+        assert!(
+            edges
+                .iter()
+                .any(|e| { e.source == "routes.ts::fastify:GET /anon" && !e.resolved }),
+            "an arrow-function handler leaves the route unresolved: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn fastify_without_import_is_silent() {
+        let edges = run(
+            &FastifyRouteSynthesizer,
+            vec![symk(
+                "fn:list",
+                "list",
+                "typescript",
+                SymbolKind::Function,
+                "x.ts",
+                1,
+                2,
+                None,
+            )],
+            vec![(
+                "x.ts",
+                "typescript",
+                "const app = something()\napp.get('/users', list)\n",
+            )],
+        );
+        assert!(
+            edges.is_empty(),
+            "no fastify import -> no fastify routes: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn koa_router_links_to_handler() {
+        let edges = run(
+            &KoaRouterSynthesizer,
+            vec![symk(
+                "fn:show",
+                "show",
+                "typescript",
+                SymbolKind::Function,
+                "routes.ts",
+                3,
+                4,
+                None,
+            )],
+            vec![(
+                "routes.ts",
+                "typescript",
+                "import Router from 'koa-router'\nconst router = new Router()\nfunction show() {}\nrouter.get('/users', show)\n",
+            )],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "routes.ts::koa:GET /users"
+                    && e.target.as_deref() == Some("fn:show")
+                    && e.kind == CodeEdgeKind::Calls
+                    && e.level == SynthesisLevel::CallbackSynthesized
+                    && e.resolved
+            }),
+            "expected a resolved koa route edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn next_api_route_links_to_exported_handler() {
+        let edges = run(
+            &NextApiRouteSynthesizer,
+            vec![symk(
+                "fn:GET",
+                "GET",
+                "typescript",
+                SymbolKind::Function,
+                "app/api/users/route.ts",
+                1,
+                3,
+                None,
+            )],
+            vec![(
+                "app/api/users/route.ts",
+                "typescript",
+                "export async function GET(request: Request) {\n  return Response.json([])\n}\n",
+            )],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "app/api/users/route.ts::next-api:GET users"
+                    && e.target.as_deref() == Some("fn:GET")
+                    && e.resolved
+            }),
+            "expected a resolved next-api route edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn next_api_const_export_is_unresolved_and_non_api_is_silent() {
+        let edges = run(
+            &NextApiRouteSynthesizer,
+            vec![],
+            vec![
+                (
+                    "app/api/users/route.ts",
+                    "typescript",
+                    "export const POST = (req: Request) => {\n  return Response.json({})\n}\n",
+                ),
+                ("app/page.tsx", "typescript", "export function GET() {}\n"),
+            ],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "app/api/users/route.ts::next-api:POST users" && !e.resolved
+            }),
+            "an arrow-function export leaves the route unresolved: {edges:?}"
+        );
+        assert!(
+            !edges.iter().any(|e| e.source.contains("page.tsx")),
+            "a non-api route file produces no edges: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn sinatra_dotted_route_links_to_handler() {
+        let edges = run(
+            &SinatraRouteSynthesizer,
+            vec![symk(
+                "fn:show",
+                "show",
+                "ruby",
+                SymbolKind::Method,
+                "app.rb",
+                3,
+                4,
+                None,
+            )],
+            vec![(
+                "app.rb",
+                "ruby",
+                "require 'sinatra'\nclass Users\n  def show; end\nend\nget '/users' => 'Users#show'\n",
+            )],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "app.rb::sinatra:GET /users"
+                    && e.target.as_deref() == Some("fn:show")
+                    && e.kind == CodeEdgeKind::Calls
+                    && e.level == SynthesisLevel::CallbackSynthesized
+                    && e.resolved
+            }),
+            "expected a resolved sinatra dotted route edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn sinatra_inline_block_is_unresolved() {
+        let edges = run(
+            &SinatraRouteSynthesizer,
+            vec![],
+            vec![(
+                "app.rb",
+                "ruby",
+                "require 'sinatra'\nget '/users' do\n  'hi'\nend\n",
+            )],
+        );
+        assert!(
+            edges
+                .iter()
+                .any(|e| { e.source == "app.rb::sinatra:GET /users" && !e.resolved }),
+            "an inline block handler leaves the route unresolved: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn chi_routes_link_to_handlers() {
+        let edges = run(
+            &ChiRouteSynthesizer,
+            vec![symk(
+                "fn:listUsers",
+                "listUsers",
+                "go",
+                SymbolKind::Function,
+                "main.go",
+                3,
+                4,
+                None,
+            )],
+            vec![(
+                "main.go",
+                "go",
+                "package main\nimport \"github.com/go-chi/chi\"\nfunc listUsers() {}\nr.Get(\"/users\", listUsers)\nr.Method(http.MethodGet, \"/users\", listUsers)\n",
+            )],
+        );
+        // Both forms name the same route node; the `seen` set dedups.
+        let matching: Vec<&SynthesizedEdge> = edges
+            .iter()
+            .filter(|e| e.source == "main.go::chi:GET /users")
+            .collect();
+        assert_eq!(
+            matching.len(),
+            1,
+            "the chain and Method forms share one route node: {edges:?}"
+        );
+        assert!(
+            matching[0].target.as_deref() == Some("fn:listUsers")
+                && matching[0].resolved
+                && matching[0].kind == CodeEdgeKind::Calls
+                && matching[0].level == SynthesisLevel::CallbackSynthesized,
+            "expected a resolved chi route edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn echo_route_links_to_handler() {
+        let edges = run(
+            &EchoRouteSynthesizer,
+            vec![symk(
+                "fn:listUsers",
+                "listUsers",
+                "go",
+                SymbolKind::Function,
+                "main.go",
+                3,
+                4,
+                None,
+            )],
+            vec![(
+                "main.go",
+                "go",
+                "package main\nimport \"github.com/labstack/echo\"\nfunc listUsers() {}\ne.GET(\"/users\", listUsers)\n",
+            )],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "main.go::echo:GET /users"
+                    && e.target.as_deref() == Some("fn:listUsers")
+                    && e.kind == CodeEdgeKind::Calls
+                    && e.level == SynthesisLevel::CallbackSynthesized
+                    && e.resolved
+            }),
+            "expected a resolved echo route edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn gin_route_links_to_handler() {
+        let edges = run(
+            &GinRouteSynthesizer,
+            vec![symk(
+                "fn:listUsers",
+                "listUsers",
+                "go",
+                SymbolKind::Function,
+                "main.go",
+                3,
+                4,
+                None,
+            )],
+            vec![(
+                "main.go",
+                "go",
+                "package main\nimport \"github.com/gin-gonic/gin\"\nfunc listUsers() {}\nr.GET(\"/users\", listUsers)\n",
+            )],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "main.go::gin:GET /users"
+                    && e.target.as_deref() == Some("fn:listUsers")
+                    && e.kind == CodeEdgeKind::Calls
+                    && e.level == SynthesisLevel::CallbackSynthesized
+                    && e.resolved
+            }),
+            "expected a resolved gin route edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn actix_web_routes_link_to_handlers() {
+        let edges = run(
+            &ActixWebRouteSynthesizer,
+            vec![
+                symk("fn:create", "create", "rust", SymbolKind::Function, "main.rs", 3, 4, None),
+                symk("fn:list", "list", "rust", SymbolKind::Function, "main.rs", 5, 6, None),
+            ],
+            vec![(
+                "main.rs",
+                "rust",
+                "use actix_web::{App, web};\nasync fn main() {\n  let app = App::new().service(\n    web::scope(\"/api\").route(\"/users\", web::get().to(list))\n  ).service(\n    web::resource(\"/users\").route(web::post().to(users::create))\n  );\n}\n",
+            )],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "main.rs::actix:GET /api/users"
+                    && e.target.as_deref() == Some("fn:list")
+                    && e.kind == CodeEdgeKind::Calls
+                    && e.level == SynthesisLevel::CallbackSynthesized
+                    && e.resolved
+            }),
+            "expected a resolved actix scope route edge: {edges:?}"
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "main.rs::actix:POST /users"
+                    && e.target.as_deref() == Some("fn:create")
+                    && e.resolved
+            }),
+            "expected a resolved actix resource route edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn rocket_attribute_routes_link_to_functions() {
+        let edges = run(
+            &RocketRouteSynthesizer,
+            vec![symk(
+                "fn:listUsers",
+                "listUsers",
+                "rust",
+                SymbolKind::Function,
+                "main.rs",
+                3,
+                4,
+                None,
+            )],
+            vec![(
+                "main.rs",
+                "rust",
+                "use rocket::Request;\n#[get(\"/users\")]\npub fn listUsers(req: &Request) -> &'static str { \"ok\" }\n",
+            )],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "main.rs::rocket:GET /users"
+                    && e.target.as_deref() == Some("fn:listUsers")
+                    && e.kind == CodeEdgeKind::Calls
+                    && e.level == SynthesisLevel::CallbackSynthesized
+                    && e.resolved
+            }),
+            "expected a resolved rocket route edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn rocket_attribute_without_function_is_unresolved() {
+        let edges = run(
+            &RocketRouteSynthesizer,
+            vec![],
+            vec![(
+                "main.rs",
+                "rust",
+                "use rocket::Request;\n#[delete(\"/users\")]\nstruct DeleteMarker;\n",
+            )],
+        );
+        assert!(
+            edges
+                .iter()
+                .any(|e| e.source == "main.rs::rocket:DELETE /users" && !e.resolved),
+            "a route attribute not followed by a function stays unresolved: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn laravel_routes_link_to_controller_methods() {
+        let edges = run(
+            &LaravelRouteSynthesizer,
+            vec![
+                symk(
+                    "m:show",
+                    "show",
+                    "php",
+                    SymbolKind::Method,
+                    "routes.php",
+                    3,
+                    4,
+                    None,
+                ),
+                symk(
+                    "m:store",
+                    "store",
+                    "php",
+                    SymbolKind::Method,
+                    "routes.php",
+                    5,
+                    6,
+                    None,
+                ),
+            ],
+            vec![(
+                "routes.php",
+                "php",
+                "<?php\nuse Illuminate\\Support\\Facades\\Route;\nRoute::get('/users', [UserController::class, 'show']);\nRoute::post('/users', 'UserController@store');\nRoute::delete('/users/{id}', function ($request) { return $request; });\n",
+            )],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "routes.php::laravel:GET /users"
+                    && e.target.as_deref() == Some("m:show")
+                    && e.kind == CodeEdgeKind::Calls
+                    && e.level == SynthesisLevel::CallbackSynthesized
+                    && e.resolved
+            }),
+            "expected a resolved laravel array-form route edge: {edges:?}"
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "routes.php::laravel:POST /users"
+                    && e.target.as_deref() == Some("m:store")
+                    && e.resolved
+            }),
+            "expected a resolved laravel string-form route edge: {edges:?}"
+        );
+        assert!(
+            edges
+                .iter()
+                .any(|e| { e.source == "routes.php::laravel:DELETE /users/{id}" && !e.resolved }),
+            "a closure handler leaves the route unresolved: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn spring_mvc_controller_methods_are_routes() {
+        let edges = run(
+            &SpringMvcRouteSynthesizer,
+            vec![
+                symk(
+                    "cls:ctrl",
+                    "UserController",
+                    "java",
+                    SymbolKind::Class,
+                    "c.java",
+                    3,
+                    8,
+                    None,
+                ),
+                symk("m:list", "list", "java", SymbolKind::Method, "c.java", 5, 5, None),
+                symk(
+                    "m:remove",
+                    "remove",
+                    "java",
+                    SymbolKind::Method,
+                    "c.java",
+                    7,
+                    7,
+                    None,
+                ),
+            ],
+            vec![(
+                "c.java",
+                "java",
+                "import org.springframework.web.bind.annotation.*;\n@RestController\nclass UserController {\n  @GetMapping\n  public void list() {}\n  @DeleteMapping\n  public void remove() {}\n}\n",
+            )],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "c.java::spring-mvc:GET list"
+                    && e.target.as_deref() == Some("m:list")
+                    && e.kind == CodeEdgeKind::Calls
+                    && e.level == SynthesisLevel::CallbackSynthesized
+                    && e.resolved
+            }),
+            "expected a resolved spring-mvc route edge: {edges:?}"
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "c.java::spring-mvc:DELETE remove"
+                    && e.target.as_deref() == Some("m:remove")
+                    && e.resolved
+            }),
+            "expected a resolved spring-mvc delete route edge: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn phoenix_router_routes_link_to_actions() {
+        let edges = run(
+            &PhoenixRouterSynthesizer,
+            vec![symk(
+                "fn:index",
+                "index",
+                "elixir",
+                SymbolKind::Function,
+                "router.ex",
+                4,
+                4,
+                None,
+            )],
+            vec![(
+                "router.ex",
+                "elixir",
+                "defmodule Web.Router do\n  use Phoenix.Router\n  scope \"/api\" do\n    get \"/users\", UserController, :index\n    resources \"/users\", UserController\n  end\nend\n",
+            )],
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.source == "router.ex::phoenix:GET /api/users"
+                    && e.target.as_deref() == Some("fn:index")
+                    && e.kind == CodeEdgeKind::Calls
+                    && e.level == SynthesisLevel::CallbackSynthesized
+                    && e.resolved
+            }),
+            "expected a resolved phoenix route edge with scope prefix: {edges:?}"
+        );
+        assert!(
+            edges
+                .iter()
+                .any(|e| e.source == "router.ex::phoenix:* /api/users" && !e.resolved),
+            "resources expansion has no single readable handler: {edges:?}"
         );
     }
 }

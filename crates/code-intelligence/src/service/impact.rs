@@ -552,72 +552,6 @@ impl CodeIntelligenceService {
         Page::of(items, &request.page)
     }
 
-    /// `code.find_implementors` (CAPI-14): the symbols that implement
-    /// `target` — `implements` edges, plus class/interface `references`
-    /// (the extractor's fallback for languages without a dedicated
-    /// implements construct).
-    pub fn find_implementors(
-        &self,
-        ctx: &RequestContext,
-        request: &FindImplementorsQuery,
-    ) -> CodeResult<Page<ImplementorMatch>> {
-        self.authorizer.require_scope(ctx, SCOPE_READ)?;
-        request.page.validate()?;
-        let mut state = self.lock();
-        self.ensure_revision(ctx, &mut state, &request.repository_id, &request.revision)?;
-        let index = self.index_for(ctx, &state, &request.repository_id, &request.revision)?;
-        let target = index
-            .symbols
-            .get(&request.target_symbol_id)
-            .ok_or_else(|| CodeError::NotFound {
-                resource: format!("symbol {}", request.target_symbol_id),
-            })?;
-        self.authorizer.check_symbol(ctx, target)?;
-
-        let mut matches: BTreeMap<String, (Symbol, Vec<String>)> = BTreeMap::new();
-        for edge in &index.edges {
-            let Some(edge_target) = &edge.target else {
-                continue;
-            };
-            if edge_target != &request.target_symbol_id {
-                continue;
-            }
-            let is_implements = edge.kind == CodeEdgeKind::Implements;
-            let is_reference = edge.kind == CodeEdgeKind::References;
-            if !is_implements && !is_reference {
-                continue;
-            }
-            let Some(symbol) = index.symbols.get(&edge.source) else {
-                continue;
-            };
-            // The reference fallback only counts class-like symbols.
-            if is_reference && !matches!(symbol.kind, SymbolKind::Class | SymbolKind::Interface) {
-                continue;
-            }
-            if self.authorizer.check_symbol(ctx, symbol).is_err() {
-                continue;
-            }
-            let entry = matches
-                .entry(symbol.id.clone())
-                .or_insert((symbol.clone(), Vec::new()));
-            for evidence in &edge.evidence_ids {
-                if !entry.1.contains(evidence) {
-                    entry.1.push(evidence.clone());
-                }
-            }
-        }
-        let items: Vec<ImplementorMatch> = matches
-            .into_iter()
-            .map(|(_, (symbol, evidence))| ImplementorMatch {
-                symbol_id: symbol.id,
-                name: symbol.name,
-                language: symbol.language,
-                evidence,
-            })
-            .collect();
-        Page::of(items, &request.page)
-    }
-
     /// `code.find_importers` (CAPI-33): reverse import lookup by module
     /// name. An unknown module name is a valid empty page, not an error
     /// (upstream `find_by_imports` parity).
@@ -688,5 +622,321 @@ impl CodeIntelligenceService {
                 .then_with(|| left.line.cmp(&right.line))
         });
         Page::of(items, &request.page)
+    }
+
+    /// `code.find_by_imports` (CAPI-42): find the modules that import the
+    /// given module/symbol. An unknown target is a valid empty page, not
+    /// an error (parity with `find_importers`).
+    pub fn find_by_imports(
+        &self,
+        ctx: &RequestContext,
+        request: &FindByImportsQuery,
+    ) -> CodeResult<Page<ImportSource>> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        let limit = request.limit.unwrap_or(50).clamp(1, PageRequest::MAX_LIMIT);
+        let page = PageRequest::new(limit);
+        page.validate()?;
+        if request.imported.trim().is_empty() {
+            return Err(CodeError::InvalidArgument {
+                field: "imported",
+                reason: "must be non-empty".into(),
+            });
+        }
+        let mut state = self.lock();
+        self.ensure_revision(ctx, &mut state, &request.repository_id, &request.revision)?;
+        let index = self.index_for(ctx, &state, &request.repository_id, &request.revision)?;
+        let needle = request.imported.trim();
+        let mut seen: BTreeSet<(String, String, u32)> = BTreeSet::new();
+        let mut items: Vec<ImportSource> = Vec::new();
+        for edge in &index.edges {
+            if edge.kind != CodeEdgeKind::Imports {
+                continue;
+            }
+            let Some(imported_module) = &edge.import_path else {
+                continue;
+            };
+            if !imported_module.contains(needle) {
+                continue;
+            }
+            let Some(source_symbol) = index.symbols.get(&edge.source) else {
+                continue;
+            };
+            let file = path_of(&source_symbol.definition).to_string();
+            if self.authorizer.check_path(ctx, &file).is_err() {
+                continue;
+            }
+            let line = edge
+                .evidence_ids
+                .first()
+                .and_then(|evidence| evidence.rsplit(':').next())
+                .and_then(|value| value.parse::<u32>().ok())
+                .unwrap_or(0);
+            if !seen.insert((file.clone(), imported_module.clone(), line)) {
+                continue;
+            }
+            items.push(ImportSource {
+                file,
+                line,
+                imported: imported_module.clone(),
+            });
+        }
+        items.sort_by(|left, right| {
+            left.file
+                .cmp(&right.file)
+                .then_with(|| left.imported.cmp(&right.imported))
+                .then_with(|| left.line.cmp(&right.line))
+        });
+        Page::of(items, &page)
+    }
+}
+
+// -- code.affected_cross_tier (W-3.3) ------------------------------------------
+
+/// Hard cap of the cross-tier BFS depth (W-3.3: depth 5).
+pub const CROSS_TIER_MAX_DEPTH: u32 = 5;
+
+/// Edge kinds the cross-tier BFS follows.
+fn cross_tier_follows(kind: CodeEdgeKind) -> bool {
+    matches!(
+        kind,
+        CodeEdgeKind::Calls
+            | CodeEdgeKind::References
+            | CodeEdgeKind::Implements
+            | CodeEdgeKind::DependsOn
+    )
+}
+
+/// Classify the architecture tier of a symbol from its file path, language
+/// and name (no stored metadata required).
+///
+/// Priority: infra -> persistence -> ui -> service -> domain (default).
+pub fn classify_tier(symbol: &Symbol) -> Tier {
+    let path = path_of(&symbol.definition)
+        .to_ascii_lowercase()
+        .replace('\\', "/");
+    let name = symbol.name.to_ascii_lowercase();
+    let lang = symbol.language.to_ascii_lowercase();
+
+    let infra = lang == "dockerfile"
+        || path.contains("dockerfile")
+        || path.contains("docker-compose")
+        || path.contains("/k8s/")
+        || path.starts_with("k8s/")
+        || path.contains("kubernetes")
+        || path.contains("/helm/")
+        || path.starts_with("helm/")
+        || path.contains("/deploy/")
+        || path.starts_with("deploy/")
+        || path.contains("/ci/")
+        || path.starts_with("ci/")
+        || path.contains(".github/workflows")
+        || path.contains("jenkinsfile")
+        || path.contains("ansible");
+    if infra {
+        return Tier::Infra;
+    }
+
+    let persistence = lang == "sql"
+        || lang == "mybatis"
+        || path.contains("/db/")
+        || path.starts_with("db/")
+        || path.contains("database")
+        || path.contains("/persistence/")
+        || path.starts_with("persistence/")
+        || path.contains("/migrations/")
+        || path.starts_with("migrations/")
+        || path.contains("/sql/")
+        || path.starts_with("sql/")
+        || name.contains("mapper")
+        || name.contains("repository")
+        || name.contains("repositories")
+        || name.contains("dao");
+    if persistence {
+        return Tier::Persistence;
+    }
+
+    const UI_EXTENSIONS: &[&str] = &[
+        ".vue",
+        ".svelte",
+        ".astro",
+        ".razor",
+        ".jsx",
+        ".tsx",
+        ".html",
+        ".htm",
+        ".twig",
+        ".hbs",
+        ".mustache",
+        ".liquid",
+    ];
+    let ui = UI_EXTENSIONS
+        .iter()
+        .any(|extension| path.ends_with(extension))
+        || path.contains("/ui/")
+        || path.starts_with("ui/")
+        || path.contains("/frontend/")
+        || path.starts_with("frontend/")
+        || path.contains("/web/")
+        || path.starts_with("web/")
+        || path.contains("/views/")
+        || path.starts_with("views/")
+        || path.contains("/components/")
+        || path.starts_with("components/")
+        || path.contains("/client/")
+        || path.starts_with("client/");
+    if ui {
+        return Tier::Ui;
+    }
+
+    let service = path.contains("/services/")
+        || path.starts_with("services/")
+        || path.contains("/service/")
+        || path.starts_with("service/")
+        || path.contains("/api/")
+        || path.starts_with("api/")
+        || path.contains("/routes/")
+        || path.starts_with("routes/")
+        || path.contains("/handlers/")
+        || path.starts_with("handlers/")
+        || path.contains("/handler/")
+        || path.starts_with("handler/")
+        || path.contains("/controllers/")
+        || path.starts_with("controllers/")
+        || path.contains("/controller/")
+        || path.starts_with("controller/")
+        || path.contains("/grpc/")
+        || path.starts_with("grpc/")
+        || path.contains("/rest/")
+        || path.starts_with("rest/")
+        || name.contains("handler")
+        || name.contains("controller")
+        || name.contains("endpoint")
+        || name.contains("route");
+    if service {
+        return Tier::Service;
+    }
+
+    Tier::Domain
+}
+
+impl CodeIntelligenceService {
+    /// `code.affected_cross_tier` (W-3.3): which symbols in OTHER tiers
+    /// are affected when `target` changes. A single cross-tier BFS over
+    /// the upstream (incoming) edges with a hard depth cap of
+    /// `CROSS_TIER_MAX_DEPTH`; tiers are classified from path/language
+    /// name. Skipped tiers are not reported but the walk still expands
+    /// through them so the effect keeps propagating.
+    pub fn affected_cross_tier(
+        &self,
+        ctx: &RequestContext,
+        request: &CrossTierQuery,
+    ) -> CodeResult<CrossTierResult> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        let mut state = self.lock();
+        self.ensure_revision(ctx, &mut state, &request.repository_id, &request.revision)?;
+        let index = self.index_for(ctx, &state, &request.repository_id, &request.revision)?;
+
+        // Target resolution: symbol id first, then a unique name match.
+        let target = if let Some(by_id) = index.symbols.get(&request.target) {
+            Some(by_id.clone())
+        } else {
+            let name_matches: Vec<&Symbol> = index
+                .symbols
+                .values()
+                .filter(|symbol| {
+                    symbol.name == request.target || symbol.qualified_name == request.target
+                })
+                .collect();
+            if name_matches.is_empty() {
+                None
+            } else if name_matches.len() == 1 {
+                Some(name_matches[0].clone())
+            } else {
+                return Err(CodeError::InvalidArgument {
+                    field: "target",
+                    reason: format!(
+                        "target {} matches {} symbols; use a symbol id",
+                        request.target,
+                        name_matches.len()
+                    ),
+                });
+            }
+        };
+        let Some(target) = target else {
+            return Err(CodeError::NotFound {
+                resource: format!("symbol {}", request.target),
+            });
+        };
+
+        let target_tier = classify_tier(&target);
+
+        // BFS over the upstream (incoming) edges, hard depth cap; each
+        // symbol is recorded once, at its shallowest depth and with the
+        // edge kind that reaches it first.
+        let mut shallowest: BTreeMap<String, (u32, CodeEdgeKind)> = BTreeMap::new();
+        let mut queue: Vec<(String, u32)> = vec![(target.id.clone(), 0)];
+        while let Some((symbol_id, depth)) = queue.pop() {
+            if depth >= CROSS_TIER_MAX_DEPTH {
+                continue;
+            }
+            if shallowest.len() > MAX_TRAVERSAL_NODES as usize {
+                break;
+            }
+            let Some(positions) = index.incoming.get(&symbol_id) else {
+                continue;
+            };
+            for &position in positions {
+                let edge = &index.edges[position];
+                if !cross_tier_follows(edge.kind) {
+                    continue;
+                }
+                if edge.source == target.id || shallowest.contains_key(&edge.source) {
+                    continue;
+                }
+                shallowest.insert(edge.source.clone(), (depth + 1, edge.kind));
+                queue.push((edge.source.clone(), depth + 1));
+            }
+        }
+
+        let mut affected: Vec<CrossTierImpact> = Vec::new();
+        for (symbol_id, (depth, kind)) in &shallowest {
+            if symbol_id == &target.id {
+                continue;
+            }
+            let Some(symbol) = index.symbols.get(symbol_id) else {
+                continue;
+            };
+            let tier = classify_tier(symbol);
+            if tier == target_tier || request.skip_tiers.contains(&tier) {
+                continue;
+            }
+            let impact = if *kind == CodeEdgeKind::DependsOn {
+                TierImpact::Breaking
+            } else if *depth == 1 {
+                TierImpact::Direct
+            } else {
+                TierImpact::Indirect
+            };
+            affected.push(CrossTierImpact {
+                tier,
+                symbol: Some(symbol.id.clone()),
+                file: Some(path_of(&symbol.definition).to_string()),
+                impact,
+            });
+        }
+        affected.sort_by(|left, right| {
+            left.tier
+                .cmp(&right.tier)
+                .then_with(|| left.symbol.cmp(&right.symbol))
+        });
+        let mut tiers_affected: Vec<Tier> = affected.iter().map(|item| item.tier).collect();
+        tiers_affected.sort();
+        tiers_affected.dedup();
+
+        Ok(CrossTierResult {
+            target: target.id,
+            affected,
+            tiers_affected,
+        })
     }
 }

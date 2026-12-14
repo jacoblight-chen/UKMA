@@ -43,7 +43,9 @@ fn real_main() -> Result<(), String> {
             "--format" => {
                 let value = args.next().ok_or("--format needs a value")?;
                 format = Some(DatasetFormat::parse(&value).ok_or_else(|| {
-                    format!("unknown --format `{value}`; expected `locomo` or `longmemeval`")
+                    format!(
+                        "unknown --format `{value}`; expected `locomo`, `longmemeval`, or `tau2`"
+                    )
                 })?);
             }
             "--input" => input = Some(args.next().ok_or("--input needs a value")?),
@@ -94,7 +96,7 @@ fn real_main() -> Result<(), String> {
 }
 
 const USAGE: &str = "\
-usage: ukma-memory-eval --format <locomo|longmemeval> --input <dataset.json> [--top-k N] [--output report.json] [--judge]
+usage: ukma-memory-eval --format <locomo|longmemeval|tau2> --input <dataset.json> [--top-k N] [--output report.json] [--judge]
 
   --format   dataset shape
   --input    dataset file

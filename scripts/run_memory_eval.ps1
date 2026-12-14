@@ -67,7 +67,8 @@ try {
 
     $cases = @(
         @{ Format = "locomo"; Input = "benchmark/locomo/sample.json" },
-        @{ Format = "longmemeval"; Input = "benchmark/longmemeval/sample.json" }
+        @{ Format = "longmemeval"; Input = "benchmark/longmemeval/sample.json" },
+        @{ Format = "tau2"; Input = "benchmark/tau2/sample.json" }
     )
     foreach ($case in $cases) {
         # Corpus selection (T2 / ADR-087): a license-gated, SHA-256-pinned

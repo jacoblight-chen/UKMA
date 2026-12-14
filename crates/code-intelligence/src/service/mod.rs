@@ -27,18 +27,21 @@ use ukma_contracts::{RequestContext, ScopeRef};
 use crate::domain::{
     AiContextQuery, AiContextResult, AiContextSection, AnalyzeRepository, CancelJob, ChangeKind,
     ChangeReceipt, CircularDependency, CircularDepsQuery, CodeChange, CodeRevisionDiff,
-    ComplexityQuery, ComplexityReport, ContextBlock, ContextIntent, CuratedContext,
-    CuratedContextQuery, CuratedMatch, DeadImport, DeadImportsQuery, DetailedSymbol, Direction,
-    DirtyPolicy, EditContextQuery, EditContextResult, EntryPoint, EntryPointsQuery, ErrorMatch,
-    ErrorSearchQuery, ExportGraphQuery, FindImplementorsQuery, FindImportersQuery,
-    GetDetailedSymbolQuery, GetJob, GetSymbol, GraphExport, GraphStatusQuery, GraphStatusView,
-    HotPath, HotPathsQuery, ImpactQuery, ImpactReport, ImplementorMatch, ImportMatchMode,
-    ImporterMatch, IndexDirectory, IndexFile, IndexFiles, IndexedRevision, InvalidateCodeRevision,
-    JobHandle, JobView, ListRoutesQuery, ModuleSummary, ModuleSummaryQuery, Page, ParseFile,
-    PatternMatch, PatternScope, PatternSearchQuery, PrContextFormat, PrContextQuery,
-    PrContextReport, ReferenceLocation, ReferenceQuery, RelatedTest, RelatedTestsQuery,
-    RepoRevision, RouteBinding, SignatureQuery, SourceFile, SourceSnapshot, SymbolQuery, SymbolRef,
-    TraversalQuery, TraverseQuery, TraverseResult,
+    ComplexityQuery, ComplexityReport, ContextBlock, ContextIntent, CrossTierImpact,
+    CrossTierQuery, CrossTierResult, CuratedContext, CuratedContextQuery, CuratedMatch,
+    DeadCodeItem, DeadCodeKind, DeadCodeQuery, DeadImport, DeadImportsQuery, DetailedSymbol,
+    Direction, DirtyPolicy, EditContextQuery, EditContextResult, EntryPoint, EntryPointsQuery,
+    ErrorMatch, ErrorSearchQuery, ExportGraphQuery, FindByImportsQuery, FindImplementorsQuery,
+    FindImportersQuery, FlowDirection, FlowStep, GetDetailedSymbolQuery, GetJob, GetSymbol,
+    GraphExport, GraphStatusQuery, GraphStatusView, HotPath, HotPathsQuery, ImpactQuery,
+    ImpactReport, ImplementorMatch, ImportMatchMode, ImportSource, ImporterMatch, IndexDirectory,
+    IndexFile, IndexFiles, IndexedRevision, InvalidateCodeRevision, JobHandle, JobView,
+    ListRoutesQuery, ModuleSummary, ModuleSummaryQuery, Page, PageRequest, ParameterFlowQuery,
+    ParameterFlowResult, ParseFile, PatternMatch, PatternScope, PatternSearchQuery,
+    PrContextFormat, PrContextQuery, PrContextReport, ReferenceLocation, ReferenceQuery,
+    RelatedTest, RelatedTestsQuery, RepoRevision, RouteBinding, SignatureQuery, SourceFile,
+    SourceSnapshot, SymbolQuery, SymbolRef, Tier, TierImpact, TraversalQuery, TraverseQuery,
+    TraverseResult,
 };
 use crate::persistence::{CodeGraphStore, PersistedCodeRevision, PERSISTED_REVISION_SCHEMA};
 use crate::synthesis::SynthesizedEdge;
@@ -61,6 +64,7 @@ pub const SCOPE_INDEX: &str = "code:index";
 /// Index administration scope.
 pub const SCOPE_INDEX_ADMIN: &str = "code:index_admin";
 
+mod advanced;
 mod analysis;
 mod complexity;
 mod context;
@@ -72,6 +76,8 @@ mod queries;
 mod revisions;
 mod symbols;
 
+pub use advanced::{FLOW_MAX_DEPTH, FLOW_MAX_NODES, MAX_DESCENDANTS};
+pub use impact::{classify_tier, CROSS_TIER_MAX_DEPTH};
 pub use inmemory_sources::{CodeAuthorizer, InMemorySources, ScopeAuthorizer, SwappableSources};
 
 // ---------------------------------------------------------------------------

@@ -920,6 +920,15 @@ impl ParserPort for UnifiedParser {
         if language == "liquid" {
             return crate::liquid_extractor::extract(path, source);
         }
+        // P3 (W-3.2): Delphi forms (.dfm) and MyBatis mapper XML have no
+        // grammar either; use the bespoke extractors (declarative document
+        // surfaces — form components / named SQL statements).
+        if language == "dfm" {
+            return crate::dfm_extractor::extract(path, source);
+        }
+        if language == "mybatis" {
+            return crate::mybatis_extractor::extract(path, source);
+        }
         // P1 (gap closure): the template languages (vue/svelte/astro/razor-
         // blazor) are mixed documents. Extract the embedded code block first,
         // parse it with the downstream grammar (JS/TS or C#), then shift the

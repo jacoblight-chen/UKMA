@@ -1,8 +1,8 @@
 //! Agent lifecycle hooks (M9-S13, REQ-MC-16, ADR-067 namespace).
 //!
-//! Four lifecycle points — `session_start`, `turn_end`, `session_end`, `error` —
-//! are exposed as one JSON protocol so any agent runtime can call them from a
-//! small plugin:
+//! Five lifecycle points — `session_start`, `prompt`, `turn_end`, `session_end`,
+//! `error` — are exposed as one JSON protocol so any agent runtime can call
+//! them from a small plugin:
 //!
 //! ```text
 //! ukma hook --event turn_end   < event.json   # one JSON object in, one out

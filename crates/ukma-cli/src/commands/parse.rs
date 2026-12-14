@@ -54,6 +54,15 @@ pub fn parse(args: &[String]) -> Result<Parsed, CliError> {
         cwd: None,
         import_key: None,
         import_preview: false,
+        probe: false,
+        llm_list_presets: false,
+        llm_show: false,
+        llm_check: false,
+        llm_config: None,
+        llm_base_url: None,
+        llm_api_key: None,
+        llm_model: None,
+        llm_timeout_secs: None,
     };
     let mut index = 0;
     while index < args.len() {
@@ -336,6 +345,56 @@ pub fn parse(args: &[String]) -> Result<Parsed, CliError> {
             }
             "--import-preview" => {
                 parsed.import_preview = true;
+            }
+            "--probe" => {
+                parsed.probe = true;
+            }
+            "--list-presets" => {
+                parsed.llm_list_presets = true;
+            }
+            "--show" => {
+                parsed.llm_show = true;
+            }
+            "--llm-check" => {
+                parsed.llm_check = true;
+            }
+            "--config" => {
+                let config = take(args, &mut index, "--config")?;
+                if parsed.llm_config.is_some() {
+                    return Err(CliError::Usage("only one --config is allowed".into()));
+                }
+                parsed.llm_config = Some(config);
+            }
+            "--base-url" => {
+                let base_url = take(args, &mut index, "--base-url")?;
+                if parsed.llm_base_url.is_some() {
+                    return Err(CliError::Usage("only one --base-url is allowed".into()));
+                }
+                parsed.llm_base_url = Some(base_url);
+            }
+            "--api-key" => {
+                let api_key = take(args, &mut index, "--api-key")?;
+                if parsed.llm_api_key.is_some() {
+                    return Err(CliError::Usage("only one --api-key is allowed".into()));
+                }
+                parsed.llm_api_key = Some(api_key);
+            }
+            "--model" => {
+                let model = take(args, &mut index, "--model")?;
+                if parsed.llm_model.is_some() {
+                    return Err(CliError::Usage("only one --model is allowed".into()));
+                }
+                parsed.llm_model = Some(model);
+            }
+            "--timeout-secs" => {
+                let raw = take(args, &mut index, "--timeout-secs")?;
+                let timeout: u64 = raw.parse().map_err(|_| {
+                    CliError::Usage(format!("--timeout-secs: `{raw}` is not a number"))
+                })?;
+                if parsed.llm_timeout_secs.is_some() {
+                    return Err(CliError::Usage("only one --timeout-secs is allowed".into()));
+                }
+                parsed.llm_timeout_secs = Some(timeout);
             }
             other => parsed.positional.push(other.to_string()),
         }

@@ -5,6 +5,9 @@
 //! - `LocalLlm`: placeholder for local inference (candle/llama.cpp).
 //! - `NullLlm`: test double that returns a fixed response.
 
+#[cfg(feature = "openai")]
+use std::io::BufRead as _;
+
 use serde::{Deserialize, Serialize};
 
 /// A single message in a conversation.
@@ -117,6 +120,25 @@ pub trait LlmProvider: Send + Sync {
 
     /// The provider's stable identifier.
     fn id(&self) -> &str;
+
+    /// Stream a chat completion as incremental content chunks.
+    ///
+    /// The default is an honest fallback: providers that cannot stream produce
+    /// a single chunk carrying the whole completion (from [`LlmProvider::chat`]),
+    /// and an error surfaces as a single `Err` item. The caller learns the
+    /// stream is finished when the iterator is exhausted (no sentinel chunk).
+    fn chat_stream(
+        &self,
+        messages: &[ChatMessage],
+        tools: &[ToolDefinition],
+        max_tokens: Option<u32>,
+        temperature: Option<f32>,
+    ) -> LlmResult<Box<dyn Iterator<Item = LlmResult<String>> + Send>> {
+        match self.chat(messages, tools, max_tokens, temperature) {
+            Ok(response) => Ok(Box::new(std::iter::once(Ok(response.content)))),
+            Err(error) => Ok(Box::new(std::iter::once(Err(error)))),
+        }
+    }
 }
 
 /// Test double: always returns a fixed response.
@@ -305,12 +327,108 @@ impl LlmProvider for OpenAiLlm {
         })
     }
 
+    fn chat_stream(
+        &self,
+        messages: &[ChatMessage],
+        tools: &[ToolDefinition],
+        max_tokens: Option<u32>,
+        temperature: Option<f32>,
+    ) -> LlmResult<Box<dyn Iterator<Item = LlmResult<String>> + Send>> {
+        let mut body = serde_json::json!({
+            "model": self.model,
+            "messages": messages,
+            "stream": true,
+        });
+        if !tools.is_empty() {
+            body["tools"] = serde_json::json!(tools);
+        }
+        if let Some(t) = max_tokens {
+            body["max_tokens"] = serde_json::json!(t);
+        }
+        if let Some(temp) = temperature {
+            body["temperature"] = serde_json::json!(temp);
+        }
+
+        let url = format!("{}/chat/completions", self.base_url);
+        let mut request = ureq::post(&url)
+            .set("Authorization", &format!("Bearer {}", self.api_key))
+            .set("Content-Type", "application/json")
+            .set("Accept", "text/event-stream");
+        request = match self.timeout {
+            Some(timeout) => request.timeout(timeout),
+            None => request.timeout(std::time::Duration::from_secs(120)),
+        };
+        let response = request
+            .send_string(&body.to_string())
+            .map_err(|e| LlmError::Transport {
+                reason: e.to_string(),
+            })?;
+        Ok(Box::new(SseStream::new(response)))
+    }
+
     fn available(&self) -> bool {
         !self.base_url.is_empty()
     }
 
     fn id(&self) -> &str {
         &self.model
+    }
+}
+
+/// An OpenAI-compatible `text/event-stream` reader: yields each non-empty
+/// `delta.content` from the `data:` payloads and stops at `data: [DONE]`.
+/// A malformed delta is skipped (the stream continues); a transport error is
+/// surfaced as a single `Err` item.
+#[cfg(feature = "openai")]
+struct SseStream {
+    reader: std::io::BufReader<Box<dyn std::io::Read + Send>>,
+}
+
+#[cfg(feature = "openai")]
+impl SseStream {
+    fn new(response: ureq::Response) -> Self {
+        let body: Box<dyn std::io::Read + Send> = Box::new(response.into_reader());
+        Self {
+            reader: std::io::BufReader::new(body),
+        }
+    }
+}
+
+#[cfg(feature = "openai")]
+impl Iterator for SseStream {
+    type Item = LlmResult<String>;
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            let mut line = String::new();
+            match self.reader.read_line(&mut line) {
+                Ok(0) => return None, // EOF
+                Ok(_) => {
+                    let line = line.trim_end();
+                    let Some(payload) = line.strip_prefix("data:") else {
+                        continue;
+                    };
+                    let payload = payload.trim();
+                    if payload == "[DONE]" {
+                        return None;
+                    }
+                    let Ok(json) = serde_json::from_str::<serde_json::Value>(payload) else {
+                        continue;
+                    };
+                    let Some(delta) = json["choices"][0]["delta"]["content"].as_str() else {
+                        continue;
+                    };
+                    if delta.is_empty() {
+                        continue;
+                    }
+                    return Some(Ok(delta.to_string()));
+                }
+                Err(e) => {
+                    return Some(Err(LlmError::Transport {
+                        reason: e.to_string(),
+                    }))
+                }
+            }
+        }
     }
 }
 
@@ -375,5 +493,24 @@ mod tests {
         let msg = ChatMessage::system("You are helpful.");
         assert_eq!(msg.role, "system");
         assert_eq!(msg.content, "You are helpful.");
+    }
+
+    #[test]
+    fn the_stream_fallback_yields_one_chunk() {
+        let llm = NullLlm::new("streamed body");
+        let stream = llm
+            .chat_stream(&[ChatMessage::user("hi")], &[], None, None)
+            .unwrap();
+        let chunks: Vec<String> = stream.map(|chunk| chunk.unwrap()).collect();
+        assert_eq!(chunks, vec!["streamed body".to_string()]);
+    }
+
+    #[test]
+    fn an_unavailable_provider_streams_a_single_error() {
+        let llm = LocalLlm;
+        let stream = llm.chat_stream(&[], &[], None, None).unwrap();
+        let items: Vec<_> = stream.collect::<Vec<_>>();
+        assert_eq!(items.len(), 1);
+        assert!(items[0].is_err());
     }
 }

@@ -101,11 +101,19 @@ pub(crate) fn hook_install(parsed: &Parsed) -> Result<String, CliError> {
         .clone()
         .or_else(|| parsed.targets.first().cloned())
         .ok_or_else(|| {
-            CliError::Usage("hook install needs --hook-target <claude-code|copilot|codex>".into())
+            CliError::Usage(
+                "hook install needs --hook-target <claude-code|copilot|codex|cursor|trae|antigravity|zcode|kimicode|codebuddy|qoder>"
+                    .into(),
+            )
         })?;
     let target = ukma_hooks::HookTarget::parse(&token).ok_or_else(|| {
         CliError::Usage(format!(
-            "unknown hook target `{token}`; expected claude-code, copilot or codex"
+            "unknown hook target `{token}`; expected one of {}",
+            ukma_hooks::HookTarget::ALL
+                .iter()
+                .map(|target| target.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
         ))
     })?;
     let root = parsed.cwd.clone().unwrap_or_else(|| ".".to_string());

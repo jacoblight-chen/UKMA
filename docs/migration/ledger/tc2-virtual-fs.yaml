@@ -1,0 +1,18 @@
+slice_id: TC2-virtual-fs
+status:
+  ported: true
+upstream:
+  repository: https://github.com/volcengine/OpenViking
+  commit: "1ba89eaff71753cd426191c6e81bc3c2e20fd0b2"
+  paths: ["openviking/storage/", "openviking/pyagfs/"]
+target:
+  repository: ukma
+  crate: document-intelligence
+  files: ["crates/document-intelligence/src/"]
+license: { identified: true, notices_preserved: true }
+changes: ["clean-room design port (D6 C-a)", "RAGFS virtual-FS semantics (ADR-089)"]
+behavior:
+  preserved: ["viking:// scope model", "ACL bitmask", "md5 identity"]
+  intentional_breaking: []
+tests: { golden: passed, contract: passed, integration: pending }
+review: { owner: "ukma-p0", status: approved }

@@ -1,10 +1,10 @@
 //! LLM autonomy (S11-S01, ADR-090).
 //!
 //! One process-wide LLM runtime, built from the environment:
-//! - `UKMA_LLM_BASE_URL` / `UKMA_LLM_API_KEY` / `UKMA_LLM_MODEL` — the
+//! - `UKMA_LLM_BASE_URL` / `UKMA_LLM_API_KEY` / `UKMA_LLM_MODEL` ??the
 //!   OpenAI-compatible endpoint (the same variables the extraction service
 //!   has always used);
-//! - `UKMA_LLM_TIMEOUT_SECS` — per-call timeout (default 120s).
+//! - `UKMA_LLM_TIMEOUT_SECS` ??per-call timeout (default 120s).
 //!
 //! An unconfigured process stays on the existing fail-closed paths: no
 //! consolidation port, the heuristic planner, the deterministic compiler,
@@ -19,9 +19,9 @@ use std::sync::{Arc, OnceLock};
 #[cfg(feature = "openai")]
 use std::time::Duration;
 
-use intelligence_core::llm_provider::LlmProvider;
 #[cfg(feature = "openai")]
 use intelligence_core::llm_provider::OpenAiLlm;
+use intelligence_core::llm_provider::{ChatMessage, LlmProvider, LlmResult, ToolDefinition};
 use memory_extraction::{
     ExtractionFailure, ExtractionService, ENV_API_KEY, ENV_BASE_URL, ENV_MODEL,
 };
@@ -87,9 +87,27 @@ impl LlmRuntime {
                 .ok()
                 .filter(|value| !value.trim().is_empty())
         };
-        let base_url = read(ENV_BASE_URL);
-        let api_key = read(ENV_API_KEY);
-        let model = read(ENV_MODEL);
+        // Fallback: when the environment is incomplete, the config file
+        // (`UKMA_LLM_CONFIG` else `~/.ukma/llm.json`, written by
+        // `ukma llm-setup`) fills the missing fields. The environment
+        // wins per field, so a partial env plus a file still resolves.
+        let (file_base, file_key, file_model, file_timeout) = match Self::config_file() {
+            Some(value) => value,
+            None => (None, None, None, None),
+        };
+        // The timeout is only consumed by the openai adapter; acknowledge it in
+        // a build without that feature so the destructure stays warning-free.
+        #[cfg(not(feature = "openai"))]
+        let _ = file_timeout;
+        let base_url = read(ENV_BASE_URL)
+            .or(file_base)
+            .filter(|value| !value.trim().is_empty());
+        let api_key = read(ENV_API_KEY)
+            .or(file_key)
+            .filter(|value| !value.trim().is_empty());
+        let model = read(ENV_MODEL)
+            .or(file_model)
+            .filter(|value| !value.trim().is_empty());
         if base_url.is_none() || api_key.is_none() || model.is_none() {
             return Self { provider: None };
         }
@@ -99,6 +117,7 @@ impl LlmRuntime {
                 .ok()
                 .and_then(|value| value.trim().parse::<u64>().ok())
                 .filter(|secs| *secs >= 1)
+                .or(file_timeout)
                 .unwrap_or(DEFAULT_TIMEOUT_SECS);
             Self {
                 provider: Some(Arc::new(OpenAiLlm::with_timeout(
@@ -118,6 +137,41 @@ impl LlmRuntime {
         }
     }
 
+    /// The LLM config file fallback: `UKMA_LLM_CONFIG` else
+    /// `~/.ukma/llm.json` (the file `ukma llm-setup` writes). Returns
+    /// `(base_url, api_key, model, timeout_secs)`; missing or empty fields
+    /// are `None`. A missing or malformed file is `None` (an honest
+    /// "no config"), never an error ??the fail-closed paths expect that.
+    fn config_file() -> Option<(Option<String>, Option<String>, Option<String>, Option<u64>)> {
+        let path = std::env::var("UKMA_LLM_CONFIG")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("USERPROFILE")
+                    .or_else(|| std::env::var_os("HOME"))
+                    .map(|home| {
+                        std::path::PathBuf::from(home)
+                            .join(".ukma")
+                            .join("llm.json")
+                    })
+            })?;
+        let content = std::fs::read_to_string(&path).ok()?;
+        let value = serde_json::from_str::<serde_json::Value>(&content).ok()?;
+        let field = |name: &str| -> Option<String> {
+            value
+                .get(name)
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string)
+                .filter(|text| !text.trim().is_empty())
+        };
+        let timeout = value
+            .get("timeout_secs")
+            .and_then(serde_json::Value::as_u64)
+            .filter(|secs| *secs >= 1);
+        Some((field("base_url"), field("api_key"), field("model"), timeout))
+    }
+
     /// Build around an already-configured provider (tests, embedders).
     pub fn with_provider(provider: Arc<dyn LlmProvider>) -> Self {
         Self {
@@ -127,8 +181,7 @@ impl LlmRuntime {
 
     /// The resolved via-gateway configuration (ADR-104). `Some` only
     /// when `UKMA_LLM_VIA_GATEWAY=1` AND the gateway key AND the model
-    /// are set; the key itself is never returned (log hygiene, INV-18) —
-    /// only the loopback base URL and the model. `None` keeps the
+    /// are set; the key itself is never returned (log hygiene, INV-18) ??    /// only the loopback base URL and the model. `None` keeps the
     /// S11-S01 direct path.
     pub fn via_gateway_config() -> Option<(String, String)> {
         let read = |name: &str| {
@@ -154,6 +207,34 @@ impl LlmRuntime {
     /// The shared provider, when configured.
     pub fn provider(&self) -> Option<Arc<dyn LlmProvider>> {
         self.provider.clone()
+    }
+
+    /// The convenience for the SSE chat surface: a single-user-message request
+    /// streamed through the configured provider, or `None` when no provider is
+    /// configured. Callers degrade to an honest `llm_unavailable` signal rather
+    /// than fabricating a stream. The model is the one the provider was built
+    /// with (the runtime does not keep separate credentials, so a per-call model
+    /// override is not offered here).
+    pub fn chat_stream(
+        &self,
+        prompt: &str,
+    ) -> Option<Box<dyn Iterator<Item = LlmResult<String>> + Send>> {
+        let provider = self.provider.as_ref()?;
+        let messages = vec![ChatMessage::user(prompt)];
+        let tools = Vec::<ToolDefinition>::new();
+        provider.chat_stream(&messages, &tools, None, None).ok()
+    }
+
+    /// The process-wide usage recorder, when the audit is enabled. Resolved
+    /// once (lazily, from the environment) and shared; `None` when the audit
+    /// is disabled or no log path can be resolved. Callers record token
+    /// counts and latency here; a failed write is best-effort (see the
+    /// recorder) and never fails a model call.
+    pub fn usage_recorder(&self) -> Option<Arc<crate::usage::UsageRecorder>> {
+        static RESOLVED: OnceLock<Option<Arc<crate::usage::UsageRecorder>>> = OnceLock::new();
+        RESOLVED
+            .get_or_init(|| crate::usage::UsageRecorder::from_env().map(Arc::new))
+            .clone()
     }
 
     /// The effective per-call timeout in seconds (env-driven, default 120).
@@ -202,8 +283,7 @@ impl LlmRuntime {
 
     /// Build the extraction service over the shared provider.
     ///
-    /// Fails closed with `MODEL_UNAVAILABLE` naming the missing variables —
-    /// the same code an unconfigured `ExtractorConfig::from_env` produces, so
+    /// Fails closed with `MODEL_UNAVAILABLE` naming the missing variables ??    /// the same code an unconfigured `ExtractorConfig::from_env` produces, so
     /// callers do not need a second translation.
     pub fn extraction_service(&self) -> Result<ExtractionService, ExtractionFailure> {
         match self.provider() {
@@ -259,7 +339,7 @@ pub fn install_llm_runtime(runtime: LlmRuntime) -> &'static LlmRuntime {
 }
 
 // ---------------------------------------------------------------------------
-// VLM (vision-language model) runtime — multimodal memory.
+// VLM (vision-language model) runtime ??multimodal memory.
 //
 // Mirrors `LlmRuntime` for the vision path. Kept on separate variables
 // (`UKMA_VLM_*`) because a deployment often routes vision to a different
@@ -396,4 +476,44 @@ pub fn vlm_runtime() -> &'static VlmRuntime {
 pub fn install_vlm_runtime(runtime: VlmRuntime) -> &'static VlmRuntime {
     let _ = VLM_RUNTIME.set(runtime);
     vlm_runtime()
+}
+
+#[cfg(all(test, feature = "openai"))]
+mod config_file_tests {
+    use super::LlmRuntime;
+
+    /// The config file fills the fields the environment leaves unset.
+    #[test]
+    fn a_config_file_fills_missing_env_fields() {
+        let path =
+            std::env::temp_dir().join(format!("ukma-composition-llm-{}.json", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        std::fs::write(
+            &path,
+            r#"{"base_url":"https://example.com/v1","api_key":"k","model":"m","timeout_secs":33}"#,
+        )
+        .expect("wrote config");
+        let previous = std::env::var("UKMA_LLM_CONFIG");
+        std::env::set_var("UKMA_LLM_CONFIG", &path);
+        for name in [
+            "UKMA_LLM_BASE_URL",
+            "UKMA_LLM_API_KEY",
+            "UKMA_LLM_MODEL",
+            "UKMA_LLM_VIA_GATEWAY",
+        ] {
+            let _ = std::env::remove_var(name);
+        }
+        let runtime = LlmRuntime::from_env();
+        assert!(
+            runtime.provider().is_some(),
+            "the config file should resolve a provider"
+        );
+        // Cleanup: restore the environment and remove the file.
+        std::env::set_var("UKMA_LLM_CONFIG", "C:\\does-not-exist-ukma-test.json");
+        match previous {
+            std::result::Result::Ok(value) => std::env::set_var("UKMA_LLM_CONFIG", value),
+            std::result::Result::Err(_) => std::env::remove_var("UKMA_LLM_CONFIG"),
+        }
+        let _ = std::fs::remove_file(&path);
+    }
 }

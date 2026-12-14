@@ -13,12 +13,14 @@
 
 pub mod compile;
 pub mod copy_detection;
+pub mod dfm_extractor;
 pub mod domain;
 pub mod federation;
 pub mod frameworks;
 pub mod fts5;
 pub mod liquid_extractor;
 pub mod models;
+pub mod mybatis_extractor;
 pub mod parsers;
 pub mod persistence;
 pub mod pro;

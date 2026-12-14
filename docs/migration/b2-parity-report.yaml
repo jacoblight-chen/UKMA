@@ -1,0 +1,32 @@
+# B2 parity report — 與 tristream.rs `B2_PORTED_SLICES` 三方一致之一方。
+spec_version: 1.2.3
+track: B
+upstream:
+  repository: https://github.com/colbymchenry/codegraph
+  commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267"
+total_slices: 19
+ported_count: 18
+ported:
+  - TB2-framework-routes
+  - TB2-javascript
+  - TB2-arkts
+  - TB2-pascal
+  - TB2-luau
+  - TB2-metal
+  - TB2-cuda
+  - TB2-terraform
+  - TB2-nix
+  - TB2-vbnet
+  - TB2-cfml
+  - TB2-vue
+  - TB2-svelte
+  - TB2-astro
+  - TB2-razor-blazor
+  - TB2-liquid
+  - TB2-bridging-edges
+  - TB2-fts5-retrieval
+not_ported:
+  - TB2-resolution-engine
+golden: passed
+contract: passed
+integration: pending

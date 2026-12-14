@@ -325,11 +325,7 @@ fn mc_hook_06_a_second_install_is_a_noop() {
 
 #[test]
 fn mc_hook_06_every_target_installs_idempotently() {
-    for target in [
-        HookTarget::ClaudeCode,
-        HookTarget::Copilot,
-        HookTarget::Codex,
-    ] {
+    for target in HookTarget::ALL {
         let plan = plan_install(target, "ukma");
         let mut workspace = VirtualWorkspace::default();
         assert!(install(&plan, &mut workspace).ok());

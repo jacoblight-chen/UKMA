@@ -15,12 +15,13 @@ pub(crate) fn register_code(
 ) -> Result<(), String> {
     use code_intelligence::domain::{
         AiContextQuery, AnalyzeRepository, CancelJob, CircularDepsQuery, CodeRevisionDiff,
-        ComplexityQuery, CuratedContextQuery, DeadImportsQuery, EditContextQuery, EntryPointsQuery,
-        ErrorSearchQuery, ExportGraphQuery, FindImplementorsQuery, FindImportersQuery,
-        GetDetailedSymbolQuery, GetJob, GetSymbol, GraphStatusQuery, HotPathsQuery, ImpactQuery,
-        IndexDirectory, IndexFiles, InvalidateCodeRevision, ListRoutesQuery, ModuleSummaryQuery,
-        ParseFile, PatternSearchQuery, PrContextQuery, ReferenceQuery, RelatedTestsQuery,
-        SignatureQuery, SymbolQuery, TraversalQuery, TraverseQuery,
+        ComplexityQuery, CrossTierQuery, CuratedContextQuery, DeadCodeQuery, DeadImportsQuery,
+        EditContextQuery, EntryPointsQuery, ErrorSearchQuery, ExportGraphQuery, FindByImportsQuery,
+        FindImplementorsQuery, FindImportersQuery, GetDetailedSymbolQuery, GetJob, GetSymbol,
+        GraphStatusQuery, HotPathsQuery, ImpactQuery, IndexDirectory, IndexFiles,
+        InvalidateCodeRevision, ListRoutesQuery, ModuleSummaryQuery, ParameterFlowQuery, ParseFile,
+        PatternSearchQuery, PrContextQuery, ReferenceQuery, RelatedTestsQuery, SignatureQuery,
+        SymbolQuery, TraversalQuery, TraverseQuery,
     };
 
     {
@@ -96,6 +97,13 @@ pub(crate) fn register_code(
         service,
         analyze_impact,
         ImpactQuery
+    );
+    bind!(
+        gateway,
+        "code.affected_cross_tier",
+        service,
+        affected_cross_tier,
+        CrossTierQuery
     );
     bind!(
         gateway,
@@ -225,6 +233,14 @@ pub(crate) fn register_code(
         find_implementors,
         FindImplementorsQuery
     );
+    bind!(gateway, "code.dead_code", service, dead_code, DeadCodeQuery);
+    bind!(
+        gateway,
+        "code.parameter_flow",
+        service,
+        parameter_flow,
+        ParameterFlowQuery
+    );
     bind!(
         gateway,
         "code.traverse",
@@ -259,6 +275,13 @@ pub(crate) fn register_code(
         service,
         find_importers,
         FindImportersQuery
+    );
+    bind!(
+        gateway,
+        "code.find_by_imports",
+        service,
+        find_by_imports,
+        FindByImportsQuery
     );
     // S11 / S03 (ADR-078 / ADR-092).
     bind!(

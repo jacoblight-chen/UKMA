@@ -32,6 +32,9 @@ pub use memory_domain::persistence::{AdapterProfileConfig, AdapterProfileKind};
 /// The process-wide LLM runtime (S11-S01, ADR-090).
 pub mod llm;
 
+/// The append-only LLM usage audit (ADR-090 follow-on).
+pub mod usage;
+
 /// The scope a profile reads and writes.
 ///
 /// A process that builds two ports of the same profile (the worker keeps the

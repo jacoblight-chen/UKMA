@@ -444,6 +444,84 @@ pub struct ImpactReport {
     pub evidence_ids: Vec<String>,
 }
 
+/// Architecture tier of a symbol, derived from its file path, language and
+/// name (no stored metadata is required).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tier {
+    /// UI layer (`.vue`, `.razor`, `ui/`, `components/`, …).
+    Ui,
+    /// Service layer (`services/`, `api/`, handlers, controllers, routes).
+    Service,
+    /// Domain layer (default: business logic not matched by a rule above).
+    Domain,
+    /// Persistence layer (`db/`, `migrations/`, SQL, MyBatis mappers, DAOs).
+    Persistence,
+    /// Infrastructure (Dockerfiles, `k8s/`, `helm/`, CI, deploy).
+    Infra,
+}
+
+/// Classification of how a cross-tier symbol is affected.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TierImpact {
+    /// Directly depends on the changed symbol.
+    Direct,
+    /// Depends through a chain of two or more hops.
+    Indirect,
+    /// Depends via a hard dependency edge (a breaking change propagates).
+    Breaking,
+}
+
+/// `code.affected_cross_tier` request (W-3.3): which symbols in OTHER
+/// tiers are affected when `target` changes, as a single cross-tier BFS.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CrossTierQuery {
+    /// Repository the query runs against.
+    pub repository_id: String,
+    /// Revision to query.
+    pub revision: String,
+    /// The changed symbol: an id first, then a unique name match.
+    pub target: String,
+    /// Tiers to exclude from the report (wire name `tiers`; the walk
+    /// still expands through them so the effect keeps propagating).
+    #[serde(default, rename = "tiers", skip_serializing_if = "Vec::is_empty")]
+    pub skip_tiers: Vec<Tier>,
+}
+
+/// One affected symbol in another tier.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CrossTierImpact {
+    /// The tier of the affected symbol (always different from the target's).
+    pub tier: Tier,
+    /// The affected symbol's id (when resolution is exact).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<String>,
+    /// The affected symbol's file path.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// How the symbol is affected.
+    pub impact: TierImpact,
+}
+
+/// `code.affected_cross_tier` result.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CrossTierResult {
+    /// The changed symbol that was resolved (id when resolvable, else the
+    /// name that was queried).
+    pub target: String,
+    /// Affected symbols in other tiers (deduplicated, deterministic order).
+    pub affected: Vec<CrossTierImpact>,
+    /// The distinct tiers that are affected (sorted).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tiers_affected: Vec<Tier>,
+}
+
 /// Request: assemble edit context (`CAPI-11`).
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1126,6 +1204,111 @@ pub struct ImplementorMatch {
     pub evidence: Vec<String>,
 }
 
+/// Kind filter for dead-code detection (CAPI-43).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeadCodeKind {
+    /// Free functions and methods.
+    Function,
+    /// Classes, structs, traits, interfaces and enums.
+    Class,
+    /// Variables, constants and fields.
+    Variable,
+    /// Import declarations whose target is never used.
+    Import,
+}
+
+/// Request: dead-code detection (CAPI-43).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeadCodeQuery {
+    /// Repository the query is bound to.
+    pub repository_id: String,
+    /// Revision (commit SHA or a registered alias).
+    pub revision: String,
+    /// Kind filter; `None` means every kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<DeadCodeKind>,
+    /// Page.
+    pub page: PageRequest,
+}
+
+/// One dead-code finding (CAPI-43).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeadCodeItem {
+    /// The kind of the dead item.
+    pub kind: DeadCodeKind,
+    /// Simple name (module path for dead imports).
+    pub symbol: String,
+    /// File where the symbol is defined (or the import lives).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// 1-based line of the definition (or import).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
+}
+
+/// Direction of a parameter data-flow trace (CAPI-44).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FlowDirection {
+    /// Follow calls away from the start symbol (callee to its callees).
+    Forward,
+    /// Follow calls toward the start symbol (callee to its callers).
+    Backward,
+}
+
+/// Request: parameter data-flow tracing (CAPI-44).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParameterFlowQuery {
+    /// Repository the query is bound to.
+    pub repository_id: String,
+    /// Revision (commit SHA or a registered alias).
+    pub revision: String,
+    /// Start symbol (id or unique name).
+    pub symbol: String,
+    /// The parameter name to trace.
+    pub parameter: String,
+    /// Trace direction; `None` means forward.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direction: Option<FlowDirection>,
+}
+
+/// One flow hop (CAPI-44).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlowStep {
+    /// The symbol the flow leaves.
+    pub from_symbol: String,
+    /// The symbol the flow enters.
+    pub to_symbol: String,
+    /// The call site file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// The 1-based call site line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
+}
+
+/// Response: parameter data-flow report (CAPI-44).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParameterFlowResult {
+    /// The start symbol, as queried.
+    pub symbol: String,
+    /// The parameter, as queried.
+    pub parameter: String,
+    /// The flow hops in traversal order.
+    pub flows: Vec<FlowStep>,
+    /// The chain leaves where the flow ends.
+    #[serde(default)]
+    pub sinks: Vec<String>,
+}
+
 /// Request: bounded free traversal (`traverse_graph` parity, CAPI-15).
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1297,6 +1480,34 @@ pub struct ImporterMatch {
     pub line: u32,
     /// Evidence ids of the import edge.
     pub evidence: Vec<String>,
+}
+
+/// Request: find modules by what they import (`code.find_by_imports`,
+/// CAPI-42).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FindByImportsQuery {
+    /// Repository the query is bound to.
+    pub repository_id: String,
+    /// Revision (commit SHA or a registered alias).
+    pub revision: String,
+    /// Module/symbol that importers are matched against.
+    pub imported: String,
+    /// Maximum items to return (defaults to 50).
+    #[serde(default)]
+    pub limit: Option<u32>,
+}
+
+/// One importing module (`code.find_by_imports`, CAPI-42).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportSource {
+    /// File that imports the module (repository-relative path).
+    pub file: String,
+    /// 1-based line of the import declaration.
+    pub line: u32,
+    /// Module name as written in the import declaration.
+    pub imported: String,
 }
 
 /// `code.graph_status` (CAPI-35, S03, ADR-092).

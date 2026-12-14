@@ -1,0 +1,18 @@
+slice_id: TC2-scoped-search
+status:
+  ported: true
+upstream:
+  repository: https://github.com/volcengine/OpenViking
+  commit: "1ba89eaff71753cd426191c6e81bc3c2e20fd0b2"
+  paths: ["openviking/retrieve/", "openviking/ingest/"]
+target:
+  repository: ukma
+  crate: document-intelligence
+  files: ["crates/document-intelligence/src/retrieval.rs"]
+license: { identified: true, notices_preserved: true }
+changes: ["clean-room design port (D6 C-a)", "directory-scoped retrieval + planner"]
+behavior:
+  preserved: ["intent analyzer (MAX_PLANNED_QUERIES=3)", "mode=context budgets", "fail-closed to raw"]
+  intentional_breaking: []
+tests: { golden: passed, contract: passed, integration: pending }
+review: { owner: "ukma-p0", status: approved }

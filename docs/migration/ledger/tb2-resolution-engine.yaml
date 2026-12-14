@@ -1,0 +1,18 @@
+slice_id: TB2-resolution-engine
+status:
+  ported: false
+upstream:
+  repository: https://github.com/colbymchenry/codegraph
+  commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267"
+  paths: ["src/resolution/"]
+target:
+  repository: ukma
+  crate: code-intelligence
+  files: []
+license: { identified: true, notices_preserved: false }
+changes: []
+behavior:
+  preserved: []
+  intentional_breaking: []
+tests: { golden: pending, contract: pending, integration: pending }
+review: { owner: "ukma-p0", status: pending }

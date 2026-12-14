@@ -132,6 +132,7 @@ const GRAPH_OPERATIONS: &[&str] = &[
     "code.query_callees",
     "code.query_dependencies",
     "code.analyze_impact",
+    "code.affected_cross_tier",
     "code.compare_revisions",
     "code.find_circular_deps",
     "code.find_hot_paths",

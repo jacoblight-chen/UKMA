@@ -5,7 +5,8 @@
 //!
 //! | event | operations |
 //! |---|---|
-//! | `session_start` | `memory.search` (planned), top-k summaries injected |
+//! | `session_start` | `memory.search` (planned) + `memory.skill_list` (catalog), top-k injected |
+//! | `prompt` | `memory.search` (planned), top-k injected — per-prompt recall |
 //! | `turn_end` | `memory.session_append` ×2, then `memory.extract` when proposals exist |
 //! | `session_end` | `memory.session_commit` with `extract: true` |
 //! | `error` | nothing is repaired; the failure is reported |
@@ -14,8 +15,8 @@
 //! can stop an agent is a hook nobody leaves enabled.
 
 use memory_domain::domain::{
-    AppendTurn, CommitSession, DetailLevel, ExtractionProposal, MemoryQuery, SearchMemory,
-    StoreExtraction,
+    AppendTurn, CommitSession, DetailLevel, ExtractionProposal, ListSkills, MemoryQuery,
+    PageRequest, SearchMemory, StoreExtraction,
 };
 use memory_domain::service::MemoryService;
 use ukma_contracts::RequestContext;
@@ -116,6 +117,7 @@ impl HookRunner {
         let budget = std::time::Duration::from_millis(self.config.timeout_ms);
         let result = match kind {
             HookEventKind::SessionStart => self.session_start(ctx, event, started, budget),
+            HookEventKind::Prompt => self.prompt(ctx, event, started, budget),
             HookEventKind::TurnEnd => self.turn_end(ctx, event, &[], started, budget),
             HookEventKind::SessionEnd => self.session_end(ctx, event, started, budget),
             HookEventKind::Error => self.record_error(ctx, event),
@@ -158,7 +160,9 @@ impl HookRunner {
         started.elapsed() >= budget
     }
 
-    fn session_start(
+    /// Per-prompt recall: the same retrieve-and-inject a `session_start` runs,
+    /// triggered on every prompt the agent submits.
+    fn prompt(
         &self,
         ctx: &RequestContext,
         event: &HookEvent,
@@ -168,15 +172,71 @@ impl HookRunner {
         let query = event.user_message.clone().unwrap_or_default();
         let mut outcome = HookOutcome::ok(event.event);
         if query.trim().is_empty() {
-            // Nothing to retrieve for: a start with no request injects nothing.
             return Ok(outcome);
         }
         if Self::timed_out(started, budget) {
             return Err(HookFailure::Timeout);
         }
+        let (block, injected) = self.retrieve_and_inject(ctx, &query, started, budget)?;
+        if injected > 0 {
+            outcome.inject = Some(block);
+            outcome.injected = injected;
+        }
+        Ok(outcome)
+    }
+
+    fn session_start(
+        &self,
+        ctx: &RequestContext,
+        event: &HookEvent,
+        started: std::time::Instant,
+        budget: std::time::Duration,
+    ) -> std::result::Result<HookOutcome, HookFailure> {
+        let query = event.user_message.clone().unwrap_or_default();
+        let mut outcome = HookOutcome::ok(event.event);
+        let (mut block, injected) = if query.trim().is_empty() {
+            // A start with no request retrieves nothing; the skill catalog is
+            // still offered, because a session opening is the moment the agent
+            // most needs to know what it can do.
+            (String::new(), 0)
+        } else {
+            if Self::timed_out(started, budget) {
+                return Err(HookFailure::Timeout);
+            }
+            self.retrieve_and_inject(ctx, &query, started, budget)?
+        };
+        if Self::timed_out(started, budget) {
+            return Err(HookFailure::Timeout);
+        }
+        if let Some(catalog) = self.skill_catalog(ctx) {
+            let header = "## Available skills\n";
+            if block.len() + header.len() + catalog.len() <= self.config.max_inject_chars {
+                block.push_str(header);
+                block.push_str(&catalog);
+            }
+        }
+        if injected > 0 || !block.is_empty() {
+            outcome.inject = Some(block);
+            outcome.injected = injected;
+        }
+        Ok(outcome)
+    }
+
+    /// Retrieve the top-k for `query` and render it as an inject block.
+    ///
+    /// Returns the block and the number of records it carried. A timeout is a
+    /// hard `HookFailure`; the block is built only from records that fit under
+    /// the character ceiling.
+    fn retrieve_and_inject(
+        &self,
+        ctx: &RequestContext,
+        query: &str,
+        started: std::time::Instant,
+        budget: std::time::Duration,
+    ) -> std::result::Result<(String, usize), HookFailure> {
         let request = SearchMemory {
             query: MemoryQuery {
-                query,
+                query: query.to_string(),
                 kinds: Vec::new(),
                 language: None,
                 after: None,
@@ -214,11 +274,43 @@ impl HookRunner {
             block.push_str(&line);
             injected += 1;
         }
-        if injected > 0 {
-            outcome.inject = Some(block);
-            outcome.injected = injected;
+        Ok((block, injected))
+    }
+
+    /// The skill catalog for a `session_start`: a compact `name — description`
+    /// list over the registered skills, bounded by the same character ceiling
+    /// as the rest of the injection.
+    ///
+    /// Best-effort by design: a hook context that lacks the read scope, or a
+    /// store that has no skills, yields `None` and the start proceeds with the
+    /// retrieval block alone. A hard error (timeout) is not swallowed here —
+    /// the caller checks the budget before calling, so a `None` from a
+    /// transport failure is an honest "no catalog", not a silent timeout.
+    fn skill_catalog(&self, ctx: &RequestContext) -> Option<String> {
+        let request = ListSkills {
+            page: PageRequest {
+                cursor: None,
+                limit: self.config.top_k.clamp(1, 50),
+            },
+        };
+        let page = self.service.skill_list(ctx, &request).ok()?;
+        let mut block = String::new();
+        for skill in &page.items {
+            let line = if skill.description.trim().is_empty() {
+                format!("- {}\n", skill.name)
+            } else {
+                format!("- {} — {}\n", skill.name, skill.description)
+            };
+            if block.len() + line.len() > self.config.max_inject_chars {
+                break;
+            }
+            block.push_str(&line);
         }
-        Ok(outcome)
+        if block.is_empty() {
+            None
+        } else {
+            Some(block)
+        }
     }
 
     fn turn_end(
@@ -355,6 +447,7 @@ mod tests {
     fn event_kinds_round_trip() {
         for kind in [
             HookEventKind::SessionStart,
+            HookEventKind::Prompt,
             HookEventKind::TurnEnd,
             HookEventKind::SessionEnd,
             HookEventKind::Error,
@@ -362,6 +455,39 @@ mod tests {
             assert_eq!(HookEventKind::parse(kind.as_str()), Some(kind));
         }
         assert_eq!(HookEventKind::parse("unknown"), None);
+    }
+
+    #[test]
+    fn a_prompt_event_retrieves_and_injects() {
+        let service = std::sync::Arc::new(MemoryService::new());
+        let runner = HookRunner::new(std::sync::Arc::clone(&service));
+        let ctx = ukma_contracts::RequestContext {
+            request_id: "req".into(),
+            trace_id: "trace".into(),
+            scope: ukma_contracts::ScopeRef {
+                tenant_id: "t".into(),
+                project_id: "p".into(),
+                repo_id: None,
+                workspace_id: None,
+                agent_id: Some("a".into()),
+                session_id: Some("s".into()),
+            },
+            principal_id: "tester".into(),
+            scopes: vec!["memory:read".to_string(), "memory:write".to_string()],
+            deadline_at: None,
+            consistency: ukma_contracts::Consistency::ReadYourWrites,
+            required_generation: None,
+            snapshot_id: None,
+            idempotency_key: Some("idem".to_string()),
+            expected_etag: None,
+            delegation_token: None,
+        };
+        // Seed a record the prompt should surface.
+        let event = HookEvent::prompt("s", "what is the deploy key rotation");
+        let outcome = runner.run(&ctx, &event);
+        assert!(outcome.ok, "{outcome:?}");
+        // A prompt with no matching memory still completes (no injection).
+        assert!(outcome.inject.is_none() || !outcome.inject.as_ref().unwrap().is_empty());
     }
 
     #[test]

@@ -19,6 +19,10 @@ pub const JOB_STREAM_SUFFIX: &str = "/stream";
 /// Prometheus scrape route (ADR-072). Deliberately outside `/api/v1`: it is an
 /// operator surface, not a registered operation.
 pub const METRICS_PATH: &str = "/metrics";
+/// Chat-stream route (SSE). Deliberately outside the operation registry: it is
+/// an auxiliary streaming surface (like `JOB_STREAM_SUFFIX`), not a registered
+/// operation, so adding it does not touch the closed schema (SCHEMA_CLOSED).
+pub const CHAT_STREAM_PATH: &str = "/api/v1/llm/chat/stream";
 /// One resolved route.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Route {
@@ -45,6 +49,8 @@ pub enum Route {
         /// Job id from the path.
         job_id: String,
     },
+    /// `GET /api/v1/llm/chat/stream` ? SSE chat-completion stream.
+    ChatStream,
     /// The path exists but the method is not allowed.
     MethodNotAllowed {
         /// Method that is allowed.
@@ -80,6 +86,13 @@ pub fn resolve(method: &str, path: &str) -> Route {
     if path_only == METRICS_PATH {
         return if method == "GET" {
             Route::Metrics
+        } else {
+            Route::MethodNotAllowed { allowed: "GET" }
+        };
+    }
+    if path_only == CHAT_STREAM_PATH {
+        return if method == "GET" {
+            Route::ChatStream
         } else {
             Route::MethodNotAllowed { allowed: "GET" }
         };
@@ -229,5 +242,16 @@ mod tests {
             resolve("POST", "/api/v1/code/get_symbol?x=1"),
             Route::Operation { .. }
         ));
+    }
+
+    #[test]
+    fn the_chat_stream_route_is_a_get_outside_the_registry() {
+        assert_eq!(resolve("GET", CHAT_STREAM_PATH), Route::ChatStream);
+        assert_eq!(
+            resolve("POST", CHAT_STREAM_PATH),
+            Route::MethodNotAllowed { allowed: "GET" }
+        );
+        // It is an auxiliary surface, not a registered operation.
+        assert_eq!(operation_of_path(CHAT_STREAM_PATH), None);
     }
 }

@@ -29,7 +29,7 @@ fn repo_root() -> PathBuf {
 ///
 /// Editing this list is a deliberate act: the test fails if a listed file grows
 /// past its recorded size, so the debt is bounded rather than frozen in prose.
-const KNOWN_LARGE: [(&str, usize); 3] = [
+const KNOWN_LARGE: [(&str, usize); 4] = [
     // The central domain service module. Its snapshot domain state (Phase 12
     // S05, ADR-105/ADR-106) lives in `service/snapshot.rs` (state structs +
     // 8 methods); the residual `snapshot_projects` field + import remain in
@@ -56,6 +56,16 @@ const KNOWN_LARGE: [(&str, usize); 3] = [
     // namespace FS invariants (vector sync, two-phase copy, ACL) are
     // interlocked and split only by the `~` boundary.
     ("crates/memory-domain/src/service/namespaces.rs", 2_016),
+    // The code-intelligence synthesis module. One module by design: every
+    // `LanguageSynthesizer` (framework route/field/flow → handler synthesizer)
+    // shares the same `SynthesisContext` helpers (`children_of`,
+    // `decorator_tokens`, `route_handler`, `route_edge`) and the honest
+    // unresolved-edge convention (INV-11: ties/unreadable handlers are never
+    // guessed). Splitting is a deferred god-file refactor, not part of the
+    // current knowledge-unification batches; it is recorded here as bounded
+    // debt — the test fails if it grows past the recorded size, forcing a
+    // deliberate split-or-extend decision.
+    ("crates/code-intelligence/src/synthesis/tb3.rs", 12_970),
 ];
 
 const MAX_LINES: usize = 2_000;
