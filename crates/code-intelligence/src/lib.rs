@@ -16,6 +16,7 @@ pub mod copy_detection;
 pub mod dfm_extractor;
 pub mod domain;
 pub mod edge_identity;
+pub mod extract_gate;
 pub mod federation;
 pub mod frameworks;
 pub mod fts5;
@@ -39,6 +40,12 @@ pub mod tristream;
 pub use edge_identity::{
     kind_label, name_tail, resolve_with_lifecycle, EdgeIdentity, EdgeIdentityIndex,
     UnresolvedRefKey, UnresolvedRefLifecycle, UnresolvedRefRecord, UnresolvedRefState,
+};
+pub use extract_gate::{
+    canonical_edge_kind_table, canonical_node_kind_table, fallback_decision, gate_passes,
+    negotiate, verify_contract, verify_tables, ContractStatus, ExtractionEngine, FailureMode,
+    FallbackDecision, RouteDecision, PINNED_EDGE_KIND_TABLE, PINNED_GRAMMAR_VERSION,
+    PINNED_NODE_KIND_TABLE,
 };
 pub use index_freshness::{
     FreshnessDecision, FreshnessReport, FreshnessState, Gate, IndexFreshness,
