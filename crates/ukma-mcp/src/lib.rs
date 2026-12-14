@@ -14,6 +14,7 @@
 //!   codes are normalised to `INTERNAL` with a warning.
 
 pub mod alias;
+pub mod bot_channels;
 pub mod context;
 pub mod defaults;
 pub mod error;
@@ -33,6 +34,7 @@ pub mod rest;
 pub mod sdk;
 pub mod spans;
 pub mod stdio;
+pub mod studio_pages;
 
 #[cfg(feature = "osv")]
 pub use code_intelligence::pro::OsVulnerabilitySource;

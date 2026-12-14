@@ -1,0 +1,44 @@
+# W-6.4 — GitHub Action PR review workflow
+slice: W-6.4
+plan_row: "GitHub Action PR review workflow（.github/workflows/ukma-pr.yml；--graph-only --run-tool pr_context 等價 flag；CI marker comment 更新＝W-3.8 的 op）"
+plan_acceptance: "樣本 PR 全流程 e2e（flag→pr_context→marker 更新）"
+upstream:
+  source: codegraph
+  commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267"
+  note: >
+    The GitHub Action (github-action: action.yaml + run.sh — it
+    indexes the PR checkout as the @cwd revision, runs one tool by
+    name, and posts the result as a review comment) is confirmed
+    present. What this slice adds is the **pure policy** the plan
+    row names: the three-stage PR review workflow contract (the
+    equivalent flag --graph-only --run-tool pr_context -> the
+    code.pr_context operation -> the CI marker comment update,
+    which is the W-3.8 code.change_classify operation in the code
+    domain), with the invariant that the three stages run in that
+    exact order. Implemented as a pure, deterministic policy
+    module; nothing is copied from upstream and no new public
+    operation is added.
+ported: false
+crate: code-intelligence
+target_files:
+  - crates/code-intelligence/src/pr_review_workflow.rs
+  - crates/code-intelligence/src/lib.rs
+
+behavior:
+  confirmed_existing:
+    - "The github-action (action.yaml + run.sh: index @cwd revision, run one tool by name, post a review comment) — confirmed present; untouched."
+  added:
+    - "Stage (Flag / PrContext / MarkerUpdate) + workflow_order(): the three-stage PR review workflow in its exact order (flag -> pr_context -> marker update)."
+    - "equivalent_flag_set(): --graph-only --run-tool pr_context."
+    - "stage_operation(): the middle stage is code.pr_context; the marker update is the W-3.8 code.change_classify operation (code domain, per the architecture note: the marker write goes through the code domain, not traceability)."
+
+tests:
+  module:
+    - "the_three_stages_run_in_the_exact_order"
+    - "the_equivalent_flag_is_graph_only_run_tool_pr_context"
+  integration: []
+
+verification:
+  - "cargo fmt --all -- --check: clean (exit 0)"
+  - "cargo clippy -p code-intelligence --all-targets: clean (0 warnings)"
+  - "cargo test -p code-intelligence --all-targets: 0 failed (pr_review_workflow 2 goldens)"

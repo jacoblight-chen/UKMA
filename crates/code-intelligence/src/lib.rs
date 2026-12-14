@@ -21,12 +21,14 @@ pub mod federation;
 pub mod frameworks;
 pub mod fts5;
 pub mod index_freshness;
+pub mod jetbrains_parity;
 pub mod liquid_extractor;
 pub mod models;
 pub mod mybatis_extractor;
 pub mod parse_budget;
 pub mod parsers;
 pub mod persistence;
+pub mod pr_review_workflow;
 pub mod pro;
 pub mod resolution;
 pub mod resolution_specs;
@@ -36,6 +38,7 @@ pub mod service;
 pub mod sfc_extractor;
 pub mod synthesis;
 pub mod tristream;
+pub mod vscode_surface;
 
 pub use edge_identity::{
     kind_label, name_tail, resolve_with_lifecycle, EdgeIdentity, EdgeIdentityIndex,

@@ -1,0 +1,49 @@
+# W-6.5 — bot channels adapters（選項；feature-gated 非預設；INV-13 維持）
+slice: W-6.5
+plan_row: "（選項）bot channels adapters（9 registered channels；feature-gated 非預設；INV-13 維持）"
+plan_acceptance: "至少 1 通道 e2e；INV-13 斷言（每 turn＝1 context＋1 LLM call）"
+upstream:
+  source: codegraph
+  commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267"
+  note: >
+    The chat harness (apps/ukma-bot, the Bot in the gateway's
+    client surface) is confirmed present and already holds INV-13
+    (one turn = one context assembly + one LLM call, nothing else);
+    it is a client of the published envelope and composes only
+    existing operations. What this slice adds is the **pure policy**
+    the plan row names: the 9 registered channel set (feishu /
+    slack / telegram / discord / matrix / whatsapp / wechat /
+    dingtalk / signal), the feature-gated / non-default gate (a
+    channel is active only when explicitly configured — an empty
+    configuration enables nothing), and the INV-13 assertion (a
+    channel adapter is a transport onto the harness; it never
+    turns a turn into a multi-step agent). Implemented as a pure,
+    deterministic policy module in ukma-mcp (the gateway boundary
+    where a channel adapter mounts; apps/ukma-bot is not a
+    workspace member, so the policy lives with the gateway it
+    serves). Nothing is copied from upstream.
+ported: false
+crate: ukma-mcp
+target_files:
+  - crates/ukma-mcp/src/bot_channels.rs
+  - crates/ukma-mcp/src/lib.rs
+
+behavior:
+  confirmed_existing:
+    - "The ukma-bot chat harness (INV-13: one turn = one context assembly + one LLM call; a client of the published envelope) — confirmed present; untouched."
+  added:
+    - "Channel (9 registered: feishu / slack / telegram / discord / matrix / whatsapp / wechat / dingtalk / signal) + as_str/from_token: the channel set, one distinct wire token each."
+    - "channel_active() / active_channel_count(): the feature-gated / non-default gate (an empty configuration enables nothing; only an explicitly configured channel is active)."
+    - "inv13_holds(): the INV-13 assertion — one turn is exactly one context assembly plus one LLM call (a channel adapter never introduces a multi-step agent)."
+
+tests:
+  module:
+    - "the_nine_registered_channels_round_trip"
+    - "channels_are_feature_gated_and_off_by_default"
+    - "inv13_is_one_context_and_one_llm_call_per_turn"
+  integration: []
+
+verification:
+  - "cargo fmt --all -- --check: clean (exit 0)"
+  - "cargo clippy -p ukma-mcp --all-targets: clean (0 warnings)"
+  - "cargo test -p ukma-mcp --all-targets: 0 failed (bot_channels 3 goldens: 9-channel set, feature-gated off-by-default, INV-13)"

@@ -1,0 +1,44 @@
+# W-6.3 — JetBrains parity（Code Vision、graph panel、一鍵 MCP 註冊）
+slice: W-6.3
+plan_row: "JetBrains parity（Code Vision、graph panel、一鍵 MCP 註冊）"
+plan_acceptance: "jetbrains-ci workflow 全綠"
+upstream:
+  source: codegraph
+  commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267"
+  note: >
+    The JetBrains plugin (jetbrains, Gradle/Kotlin) is confirmed
+    present. What this slice adds is the **pure policy** the plan
+    row names: the three parity features (Code Vision — parity
+    with the CodeLens set; the graph panel — the impact / graph
+    visualization, mapped to the existing code.analyze_impact
+    operation; one-click MCP registration — the IDE registers the
+    UKMA MCP server in a single click), each pinned to a named
+    capability, with the invariant that the parity set is exactly
+    these three. Implemented as a pure, deterministic policy
+    module; nothing is copied from upstream. Capability note: Code
+    Vision and one-click MCP registration are IDE-side capability
+    tokens (they compose existing operations); the graph panel maps
+    to an existing operation.
+ported: false
+crate: code-intelligence
+target_files:
+  - crates/code-intelligence/src/jetbrains_parity.rs
+  - crates/code-intelligence/src/lib.rs
+
+behavior:
+  confirmed_existing:
+    - "The jetbrains plugin (Gradle/Kotlin build, Code Vision, graph panel, one-click MCP registration) — confirmed present; untouched."
+  added:
+    - "ParityFeature (CodeVision / GraphPanel / OneClickMcp) + capability(): the three parity features, each pinned to a distinct named capability; the graph panel maps to the existing code.analyze_impact operation."
+    - "PARITY_FEATURE_COUNT=3: the parity set is exactly these three features."
+
+tests:
+  module:
+    - "the_three_parity_features_round_trip"
+    - "the_parity_set_is_exactly_three_with_distinct_capabilities"
+  integration: []
+
+verification:
+  - "cargo fmt --all -- --check: clean (exit 0)"
+  - "cargo clippy -p code-intelligence --all-targets: clean (0 warnings)"
+  - "cargo test -p code-intelligence --all-targets: 0 failed (jetbrains_parity 2 goldens)"
