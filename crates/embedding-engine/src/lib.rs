@@ -54,6 +54,11 @@ pub use stamp::{
 };
 mod embed_text;
 pub use embed_text::{bound_full_body, split_identifier, FULL_BODY_MAX_CHARS};
+mod mem_gate;
+pub use mem_gate::{
+    embed_batch_size, gate_decision, halve_embed_batch, GateDecision, EMBED_LOW_MEM_BYTES,
+    EMBED_LOW_MEM_MB, MODEL_MIN_FREE_BYTES,
+};
 
 /// Embedding/reranker failure.
 #[derive(Debug, Clone, PartialEq, Eq)]
