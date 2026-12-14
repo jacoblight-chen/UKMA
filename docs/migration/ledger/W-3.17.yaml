@@ -1,0 +1,63 @@
+# W-3.17 — `full_body` (default true) + `split_identifiers`
+slice: W-3.17
+plan_row: "`full_body`（預設 true）＋`split_identifiers`"
+plan_acceptance: "邊界（2048 上/下）golden；split 有/無分隔符兩態"
+upstream:
+  source: codegraph
+  commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267"
+  note: >
+    The `full_body` / `split_identifiers` flags themselves are the W-1.12
+    registry extension (both default true on the `EmbeddingModelProfile`
+    wire type; the CLI already plumbs both into `SearchPolicy`). What was
+    missing — and what this slice adds — is the **embedding text
+    preparation rule** the plan row names: the `FULL_BODY_MAX_CHARS = 2048`
+    bound (~40–50 lines) applied to the full-body embed, and the
+    `split_identifiers` rule that an identifier is split into word parts
+    **only when it has no `_`/`-` remaining after trim** (state 2,
+    delimiter-free: camelCase split, `getUserById` → `get user by id`;
+    state 1, a separator remains: split on the separators alone, the parts
+    are NOT camelCase split, `get_user_by_id` → `get user by id`,
+    `get_userById` → `get userById`). Nothing is copied from upstream; this
+    slice is original UKMA mechanism code. The 2048 bound is wired into
+    the existing `full_body` corpus path (curated context search).
+ported: false
+crate: embedding-engine, code-intelligence (wiring)
+target_files:
+  - crates/embedding-engine/src/embed_text.rs
+  - crates/embedding-engine/src/lib.rs
+  - crates/embedding-engine/tests/embed_text_ops.rs
+  - crates/code-intelligence/src/service/context.rs
+
+behavior:
+  confirmed_existing:
+    - "The `full_body` / `split_identifiers` flags (W-1.12 registry extension; both default true on the wire type; CLI plumbing into `SearchPolicy`; the `split_identifiers` tokeniser state in `code-intelligence::search::tokenize_with`). Confirmed present."
+  added:
+    - "FULL_BODY_MAX_CHARS = 2048 const (the `full_body` bound, ~40–50 lines)."
+    - "`bound_full_body(body)`: a body of 2048 chars (or fewer) is returned unchanged; a longer body is truncated to exactly 2048 chars at a char boundary (never mid-codepoint; the result is always valid UTF-8). Wired into the `full_body` corpus path (curated context search)."
+    - "`split_identifier(identifier)`: trim first; a separator remains (state 1) → split on `_`/`-` alone (parts not camelCase split); no separator remains (state 2) → camelCase split (`getUserById` → `get user by id`); empty/whitespace → empty string."
+
+tests:
+  module:
+    - "the_full_body_bound_is_2048_chars"
+    - "a_body_at_or_under_the_bound_is_returned_whole"
+    - "a_body_over_the_bound_is_truncated_to_2048_chars"
+    - "the_bound_truncates_at_a_char_boundary_not_a_byte"
+    - "a_delimiter_free_identifier_is_camel_case_split"
+    - "an_identifier_with_a_separator_is_split_on_the_separator_alone"
+  integration:
+    - "the_full_body_bound_is_2048"
+    - "a_body_at_or_under_the_bound_is_returned_whole"
+    - "a_body_over_the_bound_is_truncated_to_2048_chars"
+    - "the_bound_truncates_at_a_char_boundary_not_a_byte"
+    - "a_delimiter_free_identifier_is_camel_case_split"
+    - "an_identifier_with_a_separator_is_split_on_the_separator_alone"
+
+verification:
+  - "cargo fmt --all -- --check: clean"
+  - "cargo clippy --workspace --all-targets -- -D warnings: clean"
+  - "cargo test -p embedding-engine --lib embed_text: 7 passed"
+  - "cargo test -p embedding-engine --test embed_text_ops: 6 passed"
+  - "cargo test -p code-intelligence --test capi_matrix: 45 passed (the existing `full_body` goldens are unaffected by the 2048 bound — their bodies are far under it)"
+  - "cargo test --workspace --all-targets: 0 failed (208 suites; +1 from the new `embed_text_ops` test binary)"
+  - "cargo run -p ukma-contract-check: 0 failed (21383 checks)"
+  - "cargo test -p ukma-integration --test port_parity: PASS (6)"

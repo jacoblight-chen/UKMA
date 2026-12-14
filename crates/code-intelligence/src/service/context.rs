@@ -270,8 +270,10 @@ impl CodeIntelligenceService {
                     symbol.definition.line_end,
                 );
                 if !body.is_empty() {
+                    // Bound the full body to `FULL_BODY_MAX_CHARS` (W-3.17,
+                    // ~40–50 lines); short bodies are returned unchanged.
                     text.push(' ');
-                    text.push_str(&body);
+                    text.push_str(embedding_engine::bound_full_body(&body));
                 }
             }
             corpus.push(crate::search::tokenize_with(&text, policy));

@@ -52,6 +52,8 @@ pub use stamp::{
     ReembedDecision, ReembedJobState, StoredVector, VectorLoad, EMBED_TEXT_SCHEMA,
     REEMBED_CHECKPOINT_INTERVAL,
 };
+mod embed_text;
+pub use embed_text::{bound_full_body, split_identifier, FULL_BODY_MAX_CHARS};
 
 /// Embedding/reranker failure.
 #[derive(Debug, Clone, PartialEq, Eq)]
