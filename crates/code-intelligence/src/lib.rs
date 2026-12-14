@@ -19,6 +19,7 @@ pub mod edge_identity;
 pub mod federation;
 pub mod frameworks;
 pub mod fts5;
+pub mod index_freshness;
 pub mod liquid_extractor;
 pub mod models;
 pub mod mybatis_extractor;
@@ -38,6 +39,9 @@ pub mod tristream;
 pub use edge_identity::{
     kind_label, name_tail, resolve_with_lifecycle, EdgeIdentity, EdgeIdentityIndex,
     UnresolvedRefKey, UnresolvedRefLifecycle, UnresolvedRefRecord, UnresolvedRefState,
+};
+pub use index_freshness::{
+    FreshnessDecision, FreshnessReport, FreshnessState, Gate, IndexFreshness,
 };
 pub use parse_budget::{
     ParseBudget, ParseBudgetConfig, ParseBudgetDecision, ParseBudgetState,

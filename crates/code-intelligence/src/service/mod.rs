@@ -24,7 +24,7 @@ use indexing_engine::{GenerationPointer, JobError, JobManager, Stage};
 use sha2::{Digest, Sha256};
 use ukma_contracts::{RequestContext, ScopeRef};
 
-use crate::{ParseBudget, ParseBudgetState};
+use crate::{FreshnessReport, IndexFreshness, ParseBudget, ParseBudgetState};
 
 use crate::domain::{
     AiContextQuery, AiContextResult, AiContextSection, AnalyzeRepository, CancelJob,
@@ -295,6 +295,10 @@ pub struct CodeIntelligenceService {
     /// per-file transparent fallback (a file that trips a budget is skipped for
     /// that file only; the batch is not failed).
     parse_budget: Mutex<ParseBudget>,
+    /// W-3.13 (U7): the index freshness policy — freshness classification, the
+    /// catch-up gate (a lagging index refuses new questions), and the one-shot
+    /// index-version warning. Answers carry `index_generation` + `staleness`.
+    freshness: Mutex<IndexFreshness>,
 }
 
 impl std::fmt::Debug for CodeIntelligenceService {
@@ -317,6 +321,7 @@ impl CodeIntelligenceService {
             graph_store: None,
             synthesis_budget_ms: DEFAULT_SYNTHESIS_BUDGET_MS,
             parse_budget: Mutex::new(ParseBudget::with_defaults()),
+            freshness: Mutex::new(IndexFreshness::new()),
         }
     }
 
@@ -348,6 +353,35 @@ impl CodeIntelligenceService {
             .lock()
             .expect("parse budget poisoned")
             .files_since_recycle()
+    }
+
+    /// W-3.13: replace the index freshness policy (test deployments).
+    pub fn with_freshness(mut self, freshness: IndexFreshness) -> Self {
+        self.freshness = Mutex::new(freshness);
+        self
+    }
+
+    /// W-3.13 (U7): evaluate the freshness of a registered revision's index and
+    /// return the report an answer carries (`index_generation` + `staleness`,
+    /// the §20.2 read-contract shape). The catch-up gate refuses new questions
+    /// while the index is lagging; the index-version warning is one-shot. This
+    /// is the freshness observability for a read — it does not gate the read
+    /// itself (a hard `IndexStale` refusal on a stale / mismatched generation is
+    /// the separate, pre-existing `check_fresh` behavior).
+    pub fn index_freshness_report(
+        &self,
+        ctx: &RequestContext,
+        repository_id: &str,
+        revision: &str,
+    ) -> CodeResult<FreshnessReport> {
+        let state = self.lock();
+        let index = lookup_index(ctx, &state, repository_id, revision)?;
+        let report = self.freshness.lock().expect("freshness poisoned").evaluate(
+            &index.generation,
+            ctx.required_generation.as_deref(),
+            index.stale,
+        );
+        Ok(report)
     }
 
     /// Wire the shared persistent graph (S03, ADR-092). A revision then
