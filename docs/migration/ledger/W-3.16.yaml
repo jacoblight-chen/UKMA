@@ -1,0 +1,64 @@
+# W-3.16 — embedding profile extension + model stamping
+slice: W-3.16
+plan_row: "embedding profile 擴充＋model stamping"
+plan_acceptance: "四態 golden；stamp 三參任一變動→背景重 embed 觸發；20,000 checkpoint 恢復"
+upstream:
+  source: codegraph
+  commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267"
+  note: >
+    The four-profile registry extension (bge-small 384d default / jina-code-v2
+    768d / granite-97m 384d·32K / static model2vec 256d) was already landed in
+    W-1.12 as a registry extension (`EmbeddingModelProfile` wire type +
+    `EmbeddingProfileName` enum + `full_body` / `split_identifiers` flags).
+    This slice adds the **model-stamping mechanism** the plan row names: the
+    `EMBED_TEXT_SCHEMA=3` const, the `embed_text_id` stamp
+    (`{schema}-model={model}-body={on|off}-split={on|off}`), the four
+    `VectorLoad` states, Mismatched → background re-embed (refused when a live
+    `--watch` occupies the slug), the 20,000-item re-embed checkpoint, and
+    `claim_project` as the single destructive path. The stamp is
+    model-agnostic (operates on the model string + the two flags, not the
+    dimension) so it is independent of which of the four registered profiles is
+    in use. Nothing is copied from upstream; this slice is original UKMA
+    mechanism code.
+ported: false
+crate: embedding-engine
+target_files:
+  - crates/embedding-engine/src/stamp.rs
+  - crates/embedding-engine/src/lib.rs
+  - crates/embedding-engine/tests/stamp_ops.rs
+
+behavior:
+  confirmed_existing:
+    - "The 4-profile registry extension (W-1.12): `EmbeddingModelProfile` / `EmbeddingProfileName` (uge-small / jina-code-v2 / granite-97m / static model2vec) + `full_body` / `split_identifiers` flags + model stamping fields. Confirmed present."
+  added:
+    - "EMBED_TEXT_SCHEMA=3 const (the embed-text schema version)."
+    - "EmbedStamp (model / full_body / split_identifiers) + `embed_text_id()` = `{schema}-model={model}-body={on|off}-split={on|off}`."
+    - "VectorLoad four states (Loaded / Absent / Mismatched / Unreadable) + `classify_load` with a documented precedence (absent → unreadable → loaded → mismatched)."
+    - "reembed_decision: any state that needs (re)producing the vector (Absent / Mismatched / Unreadable) triggers a background re-embed; a live `--watch` occupying the slug refuses it (`RefusedWatchHeld`); `Loaded` is `NoAction`. A change of any of the three stamp parameters is `Mismatched` → re-embed — the plan acceptance rule."
+    - "ReembedJobState checkpoint: a durable checkpoint every REEMBED_CHECKPOINT_INTERVAL=20,000 items; an interrupted re-embed resumes from the last durable checkpoint (a multiple of 20,000)."
+    - "DestructiveOp: `claim_project` is the single destructive path (`allows_destruction`); every other mutation is non-destructive."
+
+tests:
+  module:
+    - "the_embed_text_id_spells_schema_model_and_both_flags"
+    - "the_four_load_states_are_classified"
+    - "a_change_of_any_stamp_parameter_triggers_a_reembed"
+    - "a_watch_holding_the_slug_refuses_the_reembed"
+    - "a_loaded_vector_needs_no_action"
+    - "the_checkpoint_recovers_at_the_20000_stride"
+  integration:
+    - "the_vector_load_has_exactly_four_states"
+    - "the_embed_text_id_is_schema_model_and_both_flags"
+    - "a_change_of_any_of_the_three_stamp_parameters_triggers_a_background_reembed"
+    - "a_watch_holding_the_slug_refuses_the_background_reembed"
+    - "the_reembed_checkpoint_recovers_at_the_20000_stride"
+    - "claim_project_is_the_only_destructive_path"
+
+verification:
+  - "cargo fmt --all -- --check: clean"
+  - "cargo clippy --workspace --all-targets -- -D warnings: clean"
+  - "cargo test -p embedding-engine --lib stamp: 6 passed"
+  - "cargo test -p embedding-engine --test stamp_ops: 6 passed"
+  - "cargo test --workspace --all-targets: 0 failed (207 suites; +1 from the new `stamp_ops` test binary)"
+  - "cargo run -p ukma-contract-check: 0 failed (21383 checks)"
+  - "cargo test -p ukma-integration --test port_parity: PASS (6)"

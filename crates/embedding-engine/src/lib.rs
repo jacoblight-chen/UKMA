@@ -46,6 +46,12 @@ pub use vector_space::{Kind, ReembedJob, VectorSpaceManager};
 
 mod profile;
 pub use profile::{EmbeddingModelProfile, EmbeddingProfileFlags, EmbeddingProfileName};
+mod stamp;
+pub use stamp::{
+    allows_destruction, classify_load, reembed_decision, DestructiveOp, EmbedStamp,
+    ReembedDecision, ReembedJobState, StoredVector, VectorLoad, EMBED_TEXT_SCHEMA,
+    REEMBED_CHECKPOINT_INTERVAL,
+};
 
 /// Embedding/reranker failure.
 #[derive(Debug, Clone, PartialEq, Eq)]
