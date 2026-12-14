@@ -882,7 +882,6 @@ mod tests {
         // set shrinks monotonically.
         const PENDING_WID_OPS: &[&str] = &[
             "code.get_read_context",
-            "code.change_classify",
             "code.branch_rescan",
             "compile.compile",
             "compile.memory_consolidate",

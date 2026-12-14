@@ -14,15 +14,15 @@ pub(crate) fn register_code(
     jobs: &JobIndex,
 ) -> Result<(), String> {
     use code_intelligence::domain::{
-        AiContextQuery, AnalyzeRepository, CancelJob, CircularDepsQuery, CodeRevisionDiff,
-        ComplexityQuery, CrossTierQuery, CuratedContextQuery, DeadCodeQuery, DeadImportsQuery,
-        EditContextQuery, EntryPointsQuery, ErrorSearchQuery, ExportGraphQuery, FindByImportsQuery,
-        FindImplementorsQuery, FindImportersQuery, GetDetailedSymbolQuery, GetJob, GetSymbol,
-        GitHistorySearchQuery, GraphStatusQuery, HotPathsQuery, ImpactQuery, IndexDirectory,
-        IndexFiles, InvalidateCodeRevision, ListRoutesQuery, MiningHistoryFileQuery,
-        MiningHistoryQuery, ModuleSummaryQuery, ParameterFlowQuery, ParseFile, PatternSearchQuery,
-        PrContextQuery, ReferenceQuery, RelatedTestsQuery, SignatureQuery, SymbolQuery,
-        TraversalQuery, TraverseQuery,
+        AiContextQuery, AnalyzeRepository, CancelJob, ChangeClassifyQuery, CircularDepsQuery,
+        CodeRevisionDiff, ComplexityQuery, CrossTierQuery, CuratedContextQuery, DeadCodeQuery,
+        DeadImportsQuery, EditContextQuery, EntryPointsQuery, ErrorSearchQuery, ExportGraphQuery,
+        FindByImportsQuery, FindImplementorsQuery, FindImportersQuery, GetDetailedSymbolQuery,
+        GetJob, GetSymbol, GitHistorySearchQuery, GraphStatusQuery, HotPathsQuery, ImpactQuery,
+        IndexDirectory, IndexFiles, InvalidateCodeRevision, ListRoutesQuery,
+        MiningHistoryFileQuery, MiningHistoryQuery, ModuleSummaryQuery, ParameterFlowQuery,
+        ParseFile, PatternSearchQuery, PrContextQuery, ReferenceQuery, RelatedTestsQuery,
+        SignatureQuery, SymbolQuery, TraversalQuery, TraverseQuery,
     };
 
     {
@@ -226,6 +226,14 @@ pub(crate) fn register_code(
         service,
         pr_context,
         PrContextQuery
+    );
+    // W-3.8 change classification (CAPI-45).
+    bind!(
+        gateway,
+        "code.change_classify",
+        service,
+        change_classify,
+        ChangeClassifyQuery
     );
     bind!(
         gateway,

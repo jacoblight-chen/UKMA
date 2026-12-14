@@ -25,8 +25,9 @@ use sha2::{Digest, Sha256};
 use ukma_contracts::{RequestContext, ScopeRef};
 
 use crate::domain::{
-    AiContextQuery, AiContextResult, AiContextSection, AnalyzeRepository, CancelJob, ChangeKind,
-    ChangeReceipt, CircularDependency, CircularDepsQuery, CodeChange, CodeRevisionDiff,
+    AiContextQuery, AiContextResult, AiContextSection, AnalyzeRepository, CancelJob,
+    ChangeClassifyQuery, ChangeClassifyResult, ChangeEntry, ChangeKind, ChangeReceipt,
+    CircularDependency, CircularDepsQuery, ClassifyChangeKind, CodeChange, CodeRevisionDiff,
     ComplexityQuery, ComplexityReport, ContextBlock, ContextIntent, CrossTierImpact,
     CrossTierQuery, CrossTierResult, CuratedContext, CuratedContextQuery, CuratedMatch,
     DeadCodeItem, DeadCodeKind, DeadCodeQuery, DeadImport, DeadImportsQuery, DetailedSymbol,
@@ -41,9 +42,9 @@ use crate::domain::{
     MiningHistoryResult, ModuleSummary, ModuleSummaryQuery, Page, PageRequest, ParameterFlowQuery,
     ParameterFlowResult, ParseFile, PatternMatch, PatternScope, PatternSearchQuery,
     PrContextFormat, PrContextQuery, PrContextReport, ReferenceLocation, ReferenceQuery,
-    RelatedTest, RelatedTestsQuery, RepoRevision, RouteBinding, SignatureQuery, SourceFile,
-    SourceSnapshot, SymbolQuery, SymbolRef, Tier, TierImpact, TraversalQuery, TraverseQuery,
-    TraverseResult,
+    RelatedTest, RelatedTestsQuery, RepoRevision, RiskLevel, RouteBinding, SignatureQuery,
+    SourceFile, SourceSnapshot, SymbolQuery, SymbolRef, Tier, TierImpact, TraversalQuery,
+    TraverseQuery, TraverseResult,
 };
 use crate::persistence::{CodeGraphStore, PersistedCodeRevision, PERSISTED_REVISION_SCHEMA};
 use crate::synthesis::SynthesizedEdge;
@@ -68,6 +69,7 @@ pub const SCOPE_INDEX_ADMIN: &str = "code:index_admin";
 
 mod advanced;
 mod analysis;
+mod classify;
 mod complexity;
 mod context;
 mod graph_ops;

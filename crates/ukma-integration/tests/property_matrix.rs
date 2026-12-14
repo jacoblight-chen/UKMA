@@ -743,7 +743,6 @@ fn prop_10_every_artefact_is_projected_from_one_registry() {
     // Remove an entry from this set as its W-ID lands.
     const PENDING_WID_OPS: &[&str] = &[
         // code: change/context/rescan reads
-        "code.change_classify",
         "code.get_read_context",
         "code.branch_rescan",
         // skill domain lifecycle (TC2)
