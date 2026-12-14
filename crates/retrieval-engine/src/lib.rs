@@ -4,12 +4,15 @@
 //! Every constant here is a registered default of §29.2. Raw channel scores are
 //! never summed directly across channels (RE-003): fusion happens on ranks.
 
+pub mod federation;
 pub mod hnsw;
 pub mod intent_planner;
 pub mod level_filter;
+pub mod mcp_tool_registry;
 pub mod pipeline;
 pub mod planner_input;
 pub mod quick_find;
+pub mod skill_lifecycle;
 pub mod vector_port;
 
 use std::collections::BTreeMap;

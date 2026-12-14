@@ -1,0 +1,46 @@
+# W-4.5 — skill domain 生命周期（TC2）：add_skill 唯一變更入口
+slice: W-4.5
+plan_row: "skill domain 生命周期（TC2）：5 操作＋`add_skill` 唯一變更入口＋SKILL.md＋scripts/＋L0/L1 sidecar"
+plan_acceptance: "生命周期 CRUD golden；`add_skill` 四來源；**僅 `add_skill` 可改 skill**（其餘路徑拒決）"
+upstream:
+  source: codegraph
+  commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267"
+  note: >
+    The `skill.*` lifecycle operations (create / update / remove / list /
+    read) are confirmed present in the contract registry, and the gateway
+    `memory.skill_*` artifacts (register / list / find / get / validate) in
+    the memory-domain skill service. What this slice adds is the **pure
+    policy** the plan row names: the `add_skill` sole-mutation-entry policy
+    (only `add_skill` may modify a skill — every other path is refused),
+    the four-source classification (data / git URL / GitHub tree URL / local
+    one-time signed temp_upload), and the channel alignment invariant (11
+    enum / 9 registered). Agent sharing and skill sharing are the same
+    domain (`agent/skills/` lives in the skill domain). Implemented as a
+    pure, deterministic policy module; nothing is copied from upstream.
+ported: false
+crate: retrieval-engine
+target_files:
+  - crates/retrieval-engine/src/skill_lifecycle.rs
+  - crates/retrieval-engine/src/lib.rs
+
+behavior:
+  confirmed_existing:
+    - "The skill.* lifecycle operations (skill.create/update/remove/list/read) — confirmed present in the contract registry; untouched."
+    - "The gateway memory.skill_* artifacts (register/list/find/get/validate) + the L0/L1 skill sidecars (memory-domain skill service) — confirmed present; untouched."
+  added:
+    - "AddSkillSource (Data / GitUrl / GitHubTreeUrl / LocalTempUpload) + classify_add_skill_source(): the four-source classification (data / git URL / GitHub tree URL / local one-time signed temp_upload)."
+    - "can_modify_skill(): the sole-mutation-entry policy — only add_skill returns true; every other path (skill.update, skill.create, direct write, ...) is refused."
+    - "The channel alignment invariant: SKILL_CHANNEL_ENUM_COUNT=11 / SKILL_CHANNEL_REGISTERED_COUNT=9, verified by channel_alignment_holds()."
+    - "AGENT_SKILL_SHARED_DOMAIN=skill: the documented invariant that agent sharing and skill sharing are the same domain."
+
+tests:
+  module:
+    - "the_four_sources_are_classified"
+    - "only_add_skill_can_modify_a_skill"
+    - "the_channel_alignment_is_eleven_enum_nine_registered"
+  integration: []
+
+verification:
+  - "cargo fmt --all -- --check: clean (exit 0)"
+  - "cargo clippy -p retrieval-engine --all-targets: clean (0 warnings)"
+  - "cargo test -p retrieval-engine --lib: skill_lifecycle 4 passed (the four-source + sole-mutation-entry + channel-alignment goldens)"

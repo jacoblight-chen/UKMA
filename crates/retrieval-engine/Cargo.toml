@@ -9,5 +9,6 @@ description = "RRF fusion, PPR ranking, HNSW ANN, recency/language weighting, fi
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 storage-ports = { path = "../storage-ports" }
 ukma-contracts = { path = "../ukma-contracts" }

@@ -1,0 +1,42 @@
+# W-4.7 — TC2-federation：僅設計（`impact cross_project` 維持 `ModelUnavailable` 誠實拒決）
+slice: W-4.7
+plan_row: "TC2-federation：**僅設計**（不實作；federation 另案；`impact cross_project` 參數維持 `ModelUnavailable` 誠實拒決）"
+plan_acceptance: "拒決形狀 golden（不靜默降級，C-4）"
+upstream:
+  source: codegraph
+  commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267"
+  note: >
+    Federation is a **named deviation** (not implemented; it is a separate
+    case). What this slice adds is the **refusal-shape golden** the plan
+    row names: the `impact cross_project` parameter is always refused with
+    the honest `ModelUnavailable` shape (wire token `MODEL_UNAVAILABLE`) —
+    it never degrades silently and never fabricates a result (C-4).
+    Implemented as a pure, deterministic policy module that pins the refusal
+    shape; nothing is copied from upstream. Note: `pro.cross_project_search`
+    (a cross-revision search) is a different, pre-existing capability and is
+    untouched.
+ported: false
+crate: retrieval-engine
+target_files:
+  - crates/retrieval-engine/src/federation.rs
+  - crates/retrieval-engine/src/lib.rs
+
+behavior:
+  confirmed_existing:
+    - "pro.cross_project_search (cross-revision search) — confirmed present; a different capability, untouched."
+  added:
+    - "FederationOutcome (ModelUnavailable / Silent / Fabricated) + is_honest_refusal() + wire_token(); the impact_cross_project_outcome() is always ModelUnavailable (the honest refusal, wire token MODEL_UNAVAILABLE)."
+    - "FEDERATION_NAMED_DEVIATION_ID + federation_is_named_deviation(): federation is registered as a named deviation (not implemented; a separate case)."
+    - "The C-4 invariant: a Silent or Fabricated outcome is NOT an honest refusal — the golden catches a regression to silent degradation or fabrication."
+
+tests:
+  module:
+    - "the_impact_cross_project_is_an_honest_model_unavailable_refusal"
+    - "a_silent_or_fabricated_outcome_is_not_an_honest_refusal"
+    - "federation_is_a_named_deviation"
+  integration: []
+
+verification:
+  - "cargo fmt --all -- --check: clean (exit 0)"
+  - "cargo clippy -p retrieval-engine --all-targets: clean (0 warnings)"
+  - "cargo test -p retrieval-engine --lib: federation 3 passed (the honest-refusal-shape golden, C-4 no silent degradation)"
