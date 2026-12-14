@@ -39,8 +39,14 @@ impl CodeIntelligenceService {
                 .clone()
         };
 
-        // Parse every file first: a failure must not leave a half-built index.
+        // W-3.11: per-file transparent fallback — a *parse* failure (timeout /
+        // cost budget / parser error) is skipped for that file only (the batch
+        // continues). An unsupported language is still a request-level hard
+        // error (unchanged). A batch in which no file could be parsed still
+        // fails, so the index is never silently half-built.
         let mut parsed_files: Vec<(IndexFile, ParsedSource)> = Vec::new();
+        let mut skipped = 0u64;
+        let mut diagnostics: Vec<CodeDiagnostic> = Vec::new();
         for file in &request.files {
             let snapshot_file = SourceFile::new(&file.path, &file.content);
             let language =
@@ -55,8 +61,51 @@ impl CodeIntelligenceService {
             if self.parser.support(&language) != SupportLevel::Ported {
                 return Err(CodeError::CapabilityUnavailable { language });
             }
-            let parsed = self.parser.parse(&file.path, &language, &file.content)?;
+            // W-3.11: worker recycling — recycle the worker if the budget says
+            // it is due, before parsing this file.
+            {
+                let mut budget = self.parse_budget.lock().expect("parse budget poisoned");
+                if budget.should_recycle() {
+                    budget.record_recycle();
+                }
+            }
+            // W-3.11: per-file parse timeout + cost budget.
+            let start = std::time::Instant::now();
+            let parse_result = self.parser.parse(&file.path, &language, &file.content);
+            let elapsed_ms = start.elapsed().as_millis() as u64;
+            let cost = match &parse_result {
+                Ok(parsed) => parsed.symbols.len() as u64,
+                Err(_) => 0,
+            };
+            let decision = self
+                .parse_budget
+                .lock()
+                .expect("parse budget poisoned")
+                .observe_parse(elapsed_ms, cost);
+            if parse_result.is_err() || decision.fallback {
+                let code = if parse_result.is_err() {
+                    "PARSE_FAILED"
+                } else if decision.state == ParseBudgetState::TimeoutFallback {
+                    "PARSE_TIMEOUT"
+                } else {
+                    "PARSE_BUDGET"
+                };
+                skipped += 1;
+                diagnostics.push(CodeDiagnostic {
+                    severity: crate::DiagnosticSeverity::Warning,
+                    code: code.to_string(),
+                    message: format!("{}: per-file parse fallback ({code})", file.path),
+                });
+                continue;
+            }
+            let parsed = parse_result.expect("checked for Err above");
+            diagnostics.extend(parsed.diagnostics.iter().cloned());
             parsed_files.push((file.clone(), parsed));
+        }
+        if parsed_files.is_empty() {
+            return Err(CodeError::SourceParseFailed {
+                message: "no file could be parsed (all files fell back)".to_string(),
+            });
         }
 
         // Content-addressed id: sha256(base id || path/content pairs), hex40.
@@ -114,8 +163,8 @@ impl CodeIntelligenceService {
             commit_sha: new_id.clone(),
             parser_profile: request.parser_profile.clone(),
             indexed_files: index.sources.len() as u64,
-            skipped_files: 0,
-            diagnostics: Vec::new(),
+            skipped_files: skipped,
+            diagnostics,
             graph_generation: String::new(),
         };
         index.rebuild_adjacency();

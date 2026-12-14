@@ -21,6 +21,7 @@ pub mod fts5;
 pub mod liquid_extractor;
 pub mod models;
 pub mod mybatis_extractor;
+pub mod parse_budget;
 pub mod parsers;
 pub mod persistence;
 pub mod pro;
@@ -32,6 +33,11 @@ pub mod service;
 pub mod sfc_extractor;
 pub mod synthesis;
 pub mod tristream;
+
+pub use parse_budget::{
+    ParseBudget, ParseBudgetConfig, ParseBudgetDecision, ParseBudgetState,
+    DEFAULT_PER_FILE_BUDGET_COST, DEFAULT_PER_FILE_TIMEOUT_MS, DEFAULT_RECYCLE_EVERY,
+};
 
 use serde::{Deserialize, Serialize};
 

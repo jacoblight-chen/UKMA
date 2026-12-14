@@ -326,7 +326,51 @@ impl CodeIntelligenceService {
                 });
                 continue;
             }
-            let parsed: ParsedSource = self.parser.parse(&file.path, &language, &file.content)?;
+            // W-3.11: worker recycling — if the budget says a recycle is due,
+            // recycle the worker before parsing this file.
+            {
+                let mut budget = self.parse_budget.lock().expect("parse budget poisoned");
+                if budget.should_recycle() {
+                    budget.record_recycle();
+                }
+            }
+            // W-3.11: per-file parse timeout + cost budget. Measure the elapsed
+            // time and estimate the cost (the symbol count of a successful
+            // parse; a failed parse produced no symbols).
+            let start = std::time::Instant::now();
+            let parse_result = self.parser.parse(&file.path, &language, &file.content);
+            let elapsed_ms = start.elapsed().as_millis() as u64;
+            let cost = match &parse_result {
+                Ok(parsed) => parsed.symbols.len() as u64,
+                Err(_) => 0,
+            };
+            let decision = self
+                .parse_budget
+                .lock()
+                .expect("parse budget poisoned")
+                .observe_parse(elapsed_ms, cost);
+            // W-3.11: per-file transparent fallback — a parse failure, or a file
+            // that trips the timeout / cost budget, is skipped for *that file
+            // only*: the batch continues (it is not a whole-batch failure). A
+            // batch in which no symbol could be extracted at all still fails,
+            // so the index is never silently empty.
+            if parse_result.is_err() || decision.fallback {
+                let code = if parse_result.is_err() {
+                    "PARSE_FAILED"
+                } else if decision.state == ParseBudgetState::TimeoutFallback {
+                    "PARSE_TIMEOUT"
+                } else {
+                    "PARSE_BUDGET"
+                };
+                skipped += 1;
+                diagnostics.push(CodeDiagnostic {
+                    severity: crate::DiagnosticSeverity::Warning,
+                    code: code.to_string(),
+                    message: format!("{}: per-file parse fallback ({code})", file.path),
+                });
+                continue;
+            }
+            let parsed = parse_result.expect("checked for Err above");
             diagnostics.extend(parsed.diagnostics.iter().cloned());
             sources.insert(file.path.clone(), file.content.clone());
             index_parsed(&request.revision, &parsed, &mut symbols, &mut edges);

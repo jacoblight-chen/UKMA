@@ -24,6 +24,8 @@ use indexing_engine::{GenerationPointer, JobError, JobManager, Stage};
 use sha2::{Digest, Sha256};
 use ukma_contracts::{RequestContext, ScopeRef};
 
+use crate::{ParseBudget, ParseBudgetState};
+
 use crate::domain::{
     AiContextQuery, AiContextResult, AiContextSection, AnalyzeRepository, CancelJob,
     ChangeClassifyQuery, ChangeClassifyResult, ChangeEntry, ChangeKind, ChangeReceipt,
@@ -288,6 +290,11 @@ pub struct CodeIntelligenceService {
     graph_store: Option<Arc<dyn CodeGraphStore>>,
     /// Wall-clock budget for one synthesis pass (configurable per deployment).
     synthesis_budget_ms: u64,
+    /// W-3.11 (U7): the parse budget — worker recycling every
+    /// `recycle_every` files, per-file parse timeout + cost budget, and the
+    /// per-file transparent fallback (a file that trips a budget is skipped for
+    /// that file only; the batch is not failed).
+    parse_budget: Mutex<ParseBudget>,
 }
 
 impl std::fmt::Debug for CodeIntelligenceService {
@@ -309,6 +316,7 @@ impl CodeIntelligenceService {
             backend_mode: BackendMode::WithModel,
             graph_store: None,
             synthesis_budget_ms: DEFAULT_SYNTHESIS_BUDGET_MS,
+            parse_budget: Mutex::new(ParseBudget::with_defaults()),
         }
     }
 
@@ -316,6 +324,30 @@ impl CodeIntelligenceService {
     pub fn with_synthesis_budget(mut self, budget_ms: u64) -> Self {
         self.synthesis_budget_ms = budget_ms;
         self
+    }
+
+    /// W-3.11: replace the parse budget (worker recycling + per-file parse
+    /// timeout / cost budget).
+    pub fn with_parse_budget(mut self, budget: ParseBudget) -> Self {
+        self.parse_budget = Mutex::new(budget);
+        self
+    }
+
+    /// W-3.11: the worker generation — the number of worker recycles performed
+    /// (the observable recycling cycle).
+    pub fn parse_worker_generation(&self) -> u64 {
+        self.parse_budget
+            .lock()
+            .expect("parse budget poisoned")
+            .worker_generation()
+    }
+
+    /// W-3.11: files parsed since the last worker recycle.
+    pub fn parse_files_since_recycle(&self) -> u64 {
+        self.parse_budget
+            .lock()
+            .expect("parse budget poisoned")
+            .files_since_recycle()
     }
 
     /// Wire the shared persistent graph (S03, ADR-092). A revision then
