@@ -1,66 +1,5 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://schemas.ukma.dev/v1/code.mining_history.request.schema.json",
-  "title": "code.mining_history Request (Phase 4 typed candidate)",
-  "type": "object",
-  "additionalProperties": false,
-  "required": [
-    "api_version",
-    "operation",
-    "context",
-    "input"
-  ],
-  "properties": {
-    "api_version": {
-      "const": "1"
-    },
-    "operation": {
-      "const": "ukma.code.mining_history.v1"
-    },
-    "context": {
-      "$ref": "#/$defs/shared.RequestContext"
-    },
-    "input": {
-      "$ref": "#/$defs/wire.MiningHistoryQuery"
-    }
-  },
   "$defs": {
-    "wire.MiningHistoryQuery": {
-      "description": "Request: git-history mining (`mining_history`).",
-      "properties": {
-        "repository_id": {
-          "type": "string"
-        },
-        "revision": {
-          "type": "string"
-        },
-        "mine_kind": {
-          "enum": [
-            "hotspots",
-            "churn",
-            "ownership"
-          ]
-        },
-        "limit": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "repository_id",
-        "revision",
-        "mine_kind"
-      ],
-      "type": "object"
-    },
-    "shared.ID": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 256
-    },
-    "shared.ISODate": {
-      "type": "string",
-      "format": "date-time"
-    },
     "shared.Consistency": {
       "enum": [
         "eventual",
@@ -69,82 +8,62 @@
         "strict_generation"
       ]
     },
-    "shared.ScopeRef": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "tenant_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "project_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "repo_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "workspace_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "agent_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "session_id": {
-          "$ref": "#/$defs/shared.ID"
-        }
-      },
-      "required": [
-        "tenant_id",
-        "project_id"
-      ]
+    "shared.ID": {
+      "maxLength": 256,
+      "minLength": 1,
+      "type": "string"
+    },
+    "shared.ISODate": {
+      "format": "date-time",
+      "type": "string"
     },
     "shared.RequestContext": {
-      "type": "object",
       "additionalProperties": false,
       "properties": {
+        "consistency": {
+          "$ref": "#/$defs/shared.Consistency"
+        },
+        "deadline_at": {
+          "$ref": "#/$defs/shared.ISODate"
+        },
+        "delegation_token": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "expected_etag": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "idempotency_key": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "principal_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
         "request_id": {
           "$ref": "#/$defs/shared.ID"
         },
-        "trace_id": {
+        "required_generation": {
           "$ref": "#/$defs/shared.ID"
         },
         "scope": {
           "$ref": "#/$defs/shared.ScopeRef"
         },
-        "principal_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
         "scopes": {
-          "type": "array",
           "items": {
-            "type": "string",
+            "maxLength": 128,
             "minLength": 1,
-            "maxLength": 128
-          }
-        },
-        "deadline_at": {
-          "$ref": "#/$defs/shared.ISODate"
-        },
-        "consistency": {
-          "$ref": "#/$defs/shared.Consistency"
-        },
-        "required_generation": {
-          "$ref": "#/$defs/shared.ID"
+            "type": "string"
+          },
+          "type": "array"
         },
         "snapshot_id": {
           "$ref": "#/$defs/shared.ID"
         },
-        "idempotency_key": {
+        "trace_id": {
           "$ref": "#/$defs/shared.ID"
-        },
-        "expected_etag": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "delegation_token": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 4096
         }
       },
       "required": [
@@ -154,7 +73,123 @@
         "principal_id",
         "scopes",
         "consistency"
+      ],
+      "type": "object"
+    },
+    "shared.ScopeRef": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "project_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "repo_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "session_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "workspace_id": {
+          "$ref": "#/$defs/shared.ID"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "project_id"
+      ],
+      "type": "object"
+    },
+    "wire.MineKind": {
+      "description": "The kind of a git-history mining run.",
+      "oneOf": [
+        {
+          "description": "Hotspot mining (most-touched paths).",
+          "enum": [
+            "hotspots"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Churn mining (add+delete volume per path).",
+          "enum": [
+            "churn"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Ownership mining (author share per path).",
+          "enum": [
+            "ownership"
+          ],
+          "type": "string"
+        }
       ]
+    },
+    "wire.MiningHistoryQuery": {
+      "description": "Request: git-history mining (`mining_history`).",
+      "properties": {
+        "limit": {
+          "description": "Maximum entries to return.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "mine_kind": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/wire.MineKind"
+            }
+          ],
+          "description": "The mining kind."
+        },
+        "repository_id": {
+          "description": "Repository the request is bound to.",
+          "type": "string"
+        },
+        "revision": {
+          "description": "Revision (commit SHA or a registered alias).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mine_kind",
+        "repository_id",
+        "revision"
+      ],
+      "type": "object"
     }
-  }
+  },
+  "$id": "https://schemas.ukma.dev/v1/code.mining_history.request.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "api_version": {
+      "const": "1"
+    },
+    "context": {
+      "$ref": "#/$defs/shared.RequestContext"
+    },
+    "input": {
+      "$ref": "#/$defs/wire.MiningHistoryQuery"
+    },
+    "operation": {
+      "const": "ukma.code.mining_history.v1"
+    }
+  },
+  "required": [
+    "api_version",
+    "operation",
+    "context",
+    "input"
+  ],
+  "title": "code.mining_history Request (Phase 4 typed candidate)",
+  "type": "object"
 }

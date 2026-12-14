@@ -1,69 +1,5 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://schemas.ukma.dev/v1/code.parameter_flow.request.schema.json",
-  "title": "code.parameter_flow Request (Phase 4 typed candidate)",
-  "type": "object",
-  "additionalProperties": false,
-  "required": [
-    "api_version",
-    "operation",
-    "context",
-    "input"
-  ],
-  "properties": {
-    "api_version": {
-      "const": "1"
-    },
-    "operation": {
-      "const": "ukma.code.parameter_flow.v1"
-    },
-    "context": {
-      "$ref": "#/$defs/shared.RequestContext"
-    },
-    "input": {
-      "$ref": "#/$defs/wire.ParameterFlowQuery"
-    }
-  },
   "$defs": {
-    "wire.ParameterFlowQuery": {
-      "description": "Request: parameter data-flow tracing (`parameter_flow`).",
-      "properties": {
-        "repository_id": {
-          "type": "string"
-        },
-        "revision": {
-          "type": "string"
-        },
-        "symbol": {
-          "type": "string"
-        },
-        "parameter": {
-          "type": "string"
-        },
-        "direction": {
-          "enum": [
-            "forward",
-            "backward"
-          ]
-        }
-      },
-      "required": [
-        "repository_id",
-        "revision",
-        "symbol",
-        "parameter"
-      ],
-      "type": "object"
-    },
-    "shared.ID": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 256
-    },
-    "shared.ISODate": {
-      "type": "string",
-      "format": "date-time"
-    },
     "shared.Consistency": {
       "enum": [
         "eventual",
@@ -72,82 +8,62 @@
         "strict_generation"
       ]
     },
-    "shared.ScopeRef": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "tenant_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "project_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "repo_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "workspace_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "agent_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "session_id": {
-          "$ref": "#/$defs/shared.ID"
-        }
-      },
-      "required": [
-        "tenant_id",
-        "project_id"
-      ]
+    "shared.ID": {
+      "maxLength": 256,
+      "minLength": 1,
+      "type": "string"
+    },
+    "shared.ISODate": {
+      "format": "date-time",
+      "type": "string"
     },
     "shared.RequestContext": {
-      "type": "object",
       "additionalProperties": false,
       "properties": {
+        "consistency": {
+          "$ref": "#/$defs/shared.Consistency"
+        },
+        "deadline_at": {
+          "$ref": "#/$defs/shared.ISODate"
+        },
+        "delegation_token": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "expected_etag": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "idempotency_key": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "principal_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
         "request_id": {
           "$ref": "#/$defs/shared.ID"
         },
-        "trace_id": {
+        "required_generation": {
           "$ref": "#/$defs/shared.ID"
         },
         "scope": {
           "$ref": "#/$defs/shared.ScopeRef"
         },
-        "principal_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
         "scopes": {
-          "type": "array",
           "items": {
-            "type": "string",
+            "maxLength": 128,
             "minLength": 1,
-            "maxLength": 128
-          }
-        },
-        "deadline_at": {
-          "$ref": "#/$defs/shared.ISODate"
-        },
-        "consistency": {
-          "$ref": "#/$defs/shared.Consistency"
-        },
-        "required_generation": {
-          "$ref": "#/$defs/shared.ID"
+            "type": "string"
+          },
+          "type": "array"
         },
         "snapshot_id": {
           "$ref": "#/$defs/shared.ID"
         },
-        "idempotency_key": {
+        "trace_id": {
           "$ref": "#/$defs/shared.ID"
-        },
-        "expected_etag": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "delegation_token": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 4096
         }
       },
       "required": [
@@ -157,7 +73,119 @@
         "principal_id",
         "scopes",
         "consistency"
+      ],
+      "type": "object"
+    },
+    "shared.ScopeRef": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "project_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "repo_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "session_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "workspace_id": {
+          "$ref": "#/$defs/shared.ID"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "project_id"
+      ],
+      "type": "object"
+    },
+    "wire.FlowDirection": {
+      "description": "Direction of a parameter data-flow trace (CAPI-44).",
+      "oneOf": [
+        {
+          "description": "Follow calls away from the start symbol (callee to its callees).",
+          "enum": [
+            "forward"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Follow calls toward the start symbol (callee to its callers).",
+          "enum": [
+            "backward"
+          ],
+          "type": "string"
+        }
       ]
+    },
+    "wire.ParameterFlowQuery": {
+      "description": "Request: parameter data-flow tracing (CAPI-44).",
+      "properties": {
+        "direction": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/wire.FlowDirection"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Trace direction; `None` means forward."
+        },
+        "parameter": {
+          "description": "The parameter name to trace.",
+          "type": "string"
+        },
+        "repository_id": {
+          "description": "Repository the query is bound to.",
+          "type": "string"
+        },
+        "revision": {
+          "description": "Revision (commit SHA or a registered alias).",
+          "type": "string"
+        },
+        "symbol": {
+          "description": "Start symbol (id or unique name).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "parameter",
+        "repository_id",
+        "revision",
+        "symbol"
+      ],
+      "type": "object"
     }
-  }
+  },
+  "$id": "https://schemas.ukma.dev/v1/code.parameter_flow.request.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "api_version": {
+      "const": "1"
+    },
+    "context": {
+      "$ref": "#/$defs/shared.RequestContext"
+    },
+    "input": {
+      "$ref": "#/$defs/wire.ParameterFlowQuery"
+    },
+    "operation": {
+      "const": "ukma.code.parameter_flow.v1"
+    }
+  },
+  "required": [
+    "api_version",
+    "operation",
+    "context",
+    "input"
+  ],
+  "title": "code.parameter_flow Request (Phase 4 typed candidate)",
+  "type": "object"
 }

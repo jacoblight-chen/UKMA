@@ -151,7 +151,7 @@ fn a_weaken_is_refused() {
     let service = MemoryService::new();
     let target = make_fact(&service, "sky", 0.9);
     // The target is preserved (no drop), but the confidence is lowered.
-    let result = gate(&service, &target, &[target.clone()], Some(0.5));
+    let result = gate(&service, &target, std::slice::from_ref(&target), Some(0.5));
     assert!(
         !result.allowed,
         "a merge that weakens the confidence is refused"

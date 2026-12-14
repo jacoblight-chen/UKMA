@@ -1,0 +1,41 @@
+slice_id: W-3.7
+status:
+  ported: true
+upstream:
+  repository: https://github.com/colbymchenry/codegraph
+  commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267"
+  paths: ["README.md:339-367 (27 Pro tools: 10 code analysis incl. mine_git_history / mine_git_history_for_file / search_git_history)"]
+target:
+  repository: ukma
+  crate: code-intelligence
+  files: [
+    "crates/code-intelligence/src/service/mining.rs",
+    "crates/code-intelligence/src/service/mod.rs",
+    "crates/code-intelligence/src/service/inmemory_sources.rs",
+    "crates/ukma-mcp/src/handlers/code.rs",
+  ]
+license: { identified: true, notices_preserved: true }
+changes:
+  - "clean-room design port (D6): 3 code.* git-mining operations (mining_history CAPI-46 / mining_history_file CAPI-47 / search_git_history CAPI-48)"
+  - "SourceSnapshotPort::list_revisions default method (dev ports enumerate snapshots)"
+  - "MCP bind (ukma_code_mining_history_v1 / ukma_code_mining_history_file_v1 / ukma_code_search_git_history_v1)"
+  - "14 goldens (tests/mining_ops.rs: positive / unknown-target empty / limit / alias / FORBIDDEN / field-scoped honest-empty)"
+  - "pro parity verification: 3 pro mining tools already bound (pro_parity 3 passed); 缺项才补 — no 缺项 to fill"
+  - "PENDING_WID_OPS staged-rollout set shrinks by 3 (3 self-enforcing tests)"
+behavior:
+  preserved:
+    - "code:read scope gate (SCOPE_READ)"
+    - "read_only state machine (registry CAPI-46/47/48)"
+    - "limit clamp 1..=200 (PageRequest::MAX_LIMIT)"
+    - "unknown revision / file is an honest empty result, never NOT_FOUND (error set carries no NOT_FOUND)"
+    - "deterministic ordering (score desc + subject; revision sha asc)"
+    - "pro.mine_git_history parity on the per-revision file line-count signal"
+  intentional_breaking:
+    - "honest boundary: the source port exposes per-revision file content only — commit metadata (author / timestamp / message / per-commit additions / deletions) is reported as None, never fabricated"
+    - "search_git_history matches line text (case-insensitive) across exposed revisions; a commit-field (message / author / commit) query is an honest empty page"
+    - "mining_history_file `since` is a no-op (no commit timestamps are exposed)"
+tests:
+  golden: "crates/code-intelligence/tests/mining_ops.rs (14 passed)"
+  contract: "CAPI-46 / CAPI-47 / CAPI-48 (operation registry; contract-check 0 failed)"
+  integration: "pro_parity (3 passed) + property_matrix prop_10 + gateway_matrix dispatch"
+review: { owner: "ukma-p3", status: pending }

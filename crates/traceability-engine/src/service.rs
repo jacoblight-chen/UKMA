@@ -1035,9 +1035,9 @@ impl TraceabilityService {
             // The code endpoint the determination is proposed against (a gapped
             // one when divergent, otherwise any in-scope code endpoint).
             let target_code = if !gaps.is_empty() {
-                gaps.iter().cloned().next()
+                gaps.first().cloned()
             } else {
-                code_endpoints.iter().cloned().next()
+                code_endpoints.first().cloned()
             };
             (verdict, gaps, coverage, doc_registered, target_code)
         };

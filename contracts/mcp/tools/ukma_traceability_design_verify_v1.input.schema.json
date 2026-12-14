@@ -1,76 +1,5 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://schemas.ukma.dev/v1/traceability.design_verify.request.schema.json",
-  "title": "traceability.design_verify Request (Phase 4 typed candidate)",
-  "type": "object",
-  "additionalProperties": false,
-  "required": [
-    "api_version",
-    "operation",
-    "context",
-    "input"
-  ],
-  "properties": {
-    "api_version": {
-      "const": "1"
-    },
-    "operation": {
-      "const": "ukma.traceability.design_verify.v1"
-    },
-    "context": {
-      "$ref": "#/$defs/shared.RequestContext"
-    },
-    "input": {
-      "$ref": "#/$defs/wire.DesignVerify"
-    }
-  },
   "$defs": {
-    "wire.DesignVerifyDirection": {
-      "description": "Direction of the code-dimension check.",
-      "enum": [
-        "forward",
-        "reverse",
-        "both"
-      ]
-    },
-    "wire.DesignVerify": {
-      "description": "Request: verify a design's code dimension (`design_verify`); the determination is proposed as a TraceLink.",
-      "properties": {
-        "design_ref": {
-          "description": "Design object id.",
-          "type": "string"
-        },
-        "dimension": {
-          "description": "Verification dimension.",
-          "type": "string"
-        },
-        "direction": {
-          "$ref": "#/$defs/wire.DesignVerifyDirection",
-          "description": "Check direction (default `both`)."
-        },
-        "code_refs": {
-          "description": "Code objects to check (empty means every in-scope code endpoint).",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "design_ref",
-        "dimension"
-      ],
-      "type": "object"
-    },
-    "shared.ID": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 256
-    },
-    "shared.ISODate": {
-      "type": "string",
-      "format": "date-time"
-    },
     "shared.Consistency": {
       "enum": [
         "eventual",
@@ -79,82 +8,62 @@
         "strict_generation"
       ]
     },
-    "shared.ScopeRef": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "tenant_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "project_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "repo_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "workspace_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "agent_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "session_id": {
-          "$ref": "#/$defs/shared.ID"
-        }
-      },
-      "required": [
-        "tenant_id",
-        "project_id"
-      ]
+    "shared.ID": {
+      "maxLength": 256,
+      "minLength": 1,
+      "type": "string"
+    },
+    "shared.ISODate": {
+      "format": "date-time",
+      "type": "string"
     },
     "shared.RequestContext": {
-      "type": "object",
       "additionalProperties": false,
       "properties": {
+        "consistency": {
+          "$ref": "#/$defs/shared.Consistency"
+        },
+        "deadline_at": {
+          "$ref": "#/$defs/shared.ISODate"
+        },
+        "delegation_token": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "expected_etag": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "idempotency_key": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "principal_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
         "request_id": {
           "$ref": "#/$defs/shared.ID"
         },
-        "trace_id": {
+        "required_generation": {
           "$ref": "#/$defs/shared.ID"
         },
         "scope": {
           "$ref": "#/$defs/shared.ScopeRef"
         },
-        "principal_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
         "scopes": {
-          "type": "array",
           "items": {
-            "type": "string",
+            "maxLength": 128,
             "minLength": 1,
-            "maxLength": 128
-          }
-        },
-        "deadline_at": {
-          "$ref": "#/$defs/shared.ISODate"
-        },
-        "consistency": {
-          "$ref": "#/$defs/shared.Consistency"
-        },
-        "required_generation": {
-          "$ref": "#/$defs/shared.ID"
+            "type": "string"
+          },
+          "type": "array"
         },
         "snapshot_id": {
           "$ref": "#/$defs/shared.ID"
         },
-        "idempotency_key": {
+        "trace_id": {
           "$ref": "#/$defs/shared.ID"
-        },
-        "expected_etag": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "delegation_token": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 4096
         }
       },
       "required": [
@@ -164,7 +73,123 @@
         "principal_id",
         "scopes",
         "consistency"
+      ],
+      "type": "object"
+    },
+    "shared.ScopeRef": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "project_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "repo_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "session_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "workspace_id": {
+          "$ref": "#/$defs/shared.ID"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "project_id"
+      ],
+      "type": "object"
+    },
+    "wire.DesignVerify": {
+      "additionalProperties": false,
+      "description": "`traceability.design_verify` (TAPI-17, W-2.16): a single view over `GapReport` (TAPI-09) + coverage (TAPI-07). The code dimension is a forward/reverse/both check, and the determination is proposed as a `TraceLink` (SPECIFIES, Document\u2192Code, evidence = chunk id + confidence).",
+      "properties": {
+        "code_refs": {
+          "default": [],
+          "description": "Restrict the code endpoints to these ids (empty = every in-scope code).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "design_ref": {
+          "description": "The design document endpoint to verify.",
+          "type": "string"
+        },
+        "dimension": {
+          "description": "The dimension under verification (`code` for the doc\u2194code cross-check).",
+          "type": "string"
+        },
+        "direction": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/wire.DesignVerifyDirection"
+            }
+          ],
+          "default": "both",
+          "description": "The direction of the code cross-check (default `both`)."
+        }
+      },
+      "required": [
+        "design_ref",
+        "dimension"
+      ],
+      "type": "object"
+    },
+    "wire.DesignVerifyDirection": {
+      "description": "The direction of the `traceability.design_verify` code dimension (W-2.16, ADR-INT-011).",
+      "oneOf": [
+        {
+          "description": "Document to code: each doc chunk resolves to a graph node whose link must exist and be `Applicable`.",
+          "enum": [
+            "forward"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Code to document: each public symbol must be covered by the document.",
+          "enum": [
+            "reverse"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Both directions.",
+          "enum": [
+            "both"
+          ],
+          "type": "string"
+        }
       ]
     }
-  }
+  },
+  "$id": "https://schemas.ukma.dev/v1/traceability.design_verify.request.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "api_version": {
+      "const": "1"
+    },
+    "context": {
+      "$ref": "#/$defs/shared.RequestContext"
+    },
+    "input": {
+      "$ref": "#/$defs/wire.DesignVerify"
+    },
+    "operation": {
+      "const": "ukma.traceability.design_verify.v1"
+    }
+  },
+  "required": [
+    "api_version",
+    "operation",
+    "context",
+    "input"
+  ],
+  "title": "traceability.design_verify Request (Phase 4 typed candidate)",
+  "type": "object"
 }

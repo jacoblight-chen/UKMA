@@ -1543,3 +1543,296 @@ pub struct GraphStatusView {
     /// Outbox entries awaiting an ack.
     pub outbox_pending: u64,
 }
+
+// -- P3 wire shapes (W-3.7 git mining; W-1.2 contract batch) -----------------
+
+/// Request: read-context assembly for a file/symbol (`get_read_context`).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GetReadContextQuery {
+    /// Repository the request is bound to.
+    pub repository_id: String,
+    /// Revision (commit SHA or a registered alias).
+    pub revision: String,
+    /// File path to assemble context for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// Symbol to center the context on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<String>,
+    /// Expansion depth for references/imports.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_depth: Option<u32>,
+}
+
+/// Response: assembled read context.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadContextResult {
+    /// The file the context was assembled for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_path: Option<String>,
+    /// Assembled context block (rendered).
+    pub context: String,
+    /// Symbols in the assembled block.
+    #[serde(default)]
+    pub symbols: Vec<String>,
+    /// References resolved into the block.
+    #[serde(default)]
+    pub references: Vec<String>,
+    /// Imports resolved into the block.
+    #[serde(default)]
+    pub imports: Vec<String>,
+}
+
+/// Request: branch rescan (`branch_rescan`).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BranchRescanQuery {
+    /// Repository the request is bound to.
+    pub repository_id: String,
+    /// The branch to rescan.
+    pub branch: String,
+}
+
+/// Response: branch rescan report.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BranchRescanResult {
+    /// The rescanned branch.
+    pub branch: String,
+    /// Files that changed on the branch.
+    pub files_changed: Vec<String>,
+    /// Symbols added on the branch.
+    #[serde(default)]
+    pub symbols_added: Vec<String>,
+    /// Symbols removed on the branch.
+    #[serde(default)]
+    pub symbols_removed: Vec<String>,
+}
+
+/// The kind of a classified change row (`change_classify`; a distinct
+/// taxonomy from [`ChangeKind`], which classifies symbol-level diffs).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClassifyChangeKind {
+    /// The path was added.
+    Added,
+    /// The path was modified.
+    Modified,
+    /// The path was removed.
+    Removed,
+    /// The path was renamed.
+    Renamed,
+}
+
+/// The risk level of a change classification.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RiskLevel {
+    /// No risk.
+    None,
+    /// Low risk.
+    Low,
+    /// Medium risk.
+    Medium,
+    /// High risk.
+    High,
+}
+
+/// Request: change classification between two revisions (`change_classify`).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangeClassifyQuery {
+    /// Repository the request is bound to.
+    pub repository_id: String,
+    /// The base revision.
+    pub base_revision: String,
+    /// The head revision.
+    pub head_revision: String,
+    /// Optional path filter.
+    #[serde(default)]
+    pub paths: Vec<String>,
+}
+
+/// One classified change row.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangeEntry {
+    /// The changed file path.
+    pub file: String,
+    /// The change kind.
+    pub change_kind: ClassifyChangeKind,
+    /// Symbols touched by the change.
+    #[serde(default)]
+    pub symbols: Vec<String>,
+}
+
+/// Response: change classification report.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangeClassifyResult {
+    /// The classified changes.
+    pub changes: Vec<ChangeEntry>,
+    /// The overall risk level.
+    pub risk_level: RiskLevel,
+    /// Modules affected by the changes.
+    #[serde(default)]
+    pub affected_modules: Vec<String>,
+}
+
+/// The kind of a git-history mining run.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MineKind {
+    /// Hotspot mining (most-touched paths).
+    Hotspots,
+    /// Churn mining (add+delete volume per path).
+    Churn,
+    /// Ownership mining (author share per path).
+    Ownership,
+}
+
+/// Request: git-history mining (`mining_history`).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MiningHistoryQuery {
+    /// Repository the request is bound to.
+    pub repository_id: String,
+    /// Revision (commit SHA or a registered alias).
+    pub revision: String,
+    /// The mining kind.
+    pub mine_kind: MineKind,
+    /// Maximum entries to return.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
+/// One mined history row.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MiningEntry {
+    /// The mined subject (path or author).
+    pub subject: String,
+    /// The mining kind the row belongs to.
+    pub kind: MineKind,
+    /// The mined score.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub score: Option<f64>,
+}
+
+/// Response: git-history mining report.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MiningHistoryResult {
+    /// The mining kind the report was produced for.
+    pub mine_kind: MineKind,
+    /// The mined rows.
+    pub entries: Vec<MiningEntry>,
+    /// A human-readable summary.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+}
+
+/// Request: per-file history mining (`mining_history_file`).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MiningHistoryFileQuery {
+    /// Repository the request is bound to.
+    pub repository_id: String,
+    /// The file path to mine.
+    pub path: String,
+    /// Optional lower time bound (RFC 3339).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<String>,
+    /// Maximum entries to return.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
+/// One per-file history row.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileHistoryEntry {
+    /// The commit revision.
+    pub revision: String,
+    /// The commit author.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    /// The commit timestamp (RFC 3339).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timestamp: Option<String>,
+    /// The commit message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// Lines added.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub additions: Option<u64>,
+    /// Lines deleted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deletions: Option<u64>,
+}
+
+/// Response: per-file history mining report.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MiningHistoryFileResult {
+    /// The mined file path.
+    pub path: String,
+    /// Total commits touching the file.
+    pub total_commits: u64,
+    /// The per-file history rows.
+    pub entries: Vec<FileHistoryEntry>,
+}
+
+/// The field a git-history search matches against.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HistorySearchField {
+    /// Match the commit message.
+    Message,
+    /// Match the commit author.
+    Author,
+    /// Match the commit identifier.
+    Commit,
+}
+
+/// Request: git-history search (`search_git_history`).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitHistorySearchQuery {
+    /// Repository the request is bound to.
+    pub repository_id: String,
+    /// The search query.
+    pub query: String,
+    /// The field to match against; `None` means every field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<HistorySearchField>,
+    /// Maximum matches to return.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
+/// One git-history match.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitHistoryMatch {
+    /// The matched commit revision.
+    pub revision: String,
+    /// The commit author.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    /// The commit timestamp (RFC 3339).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timestamp: Option<String>,
+    /// The commit message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// The field that matched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matched_field: Option<HistorySearchField>,
+}

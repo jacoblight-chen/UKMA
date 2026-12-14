@@ -67,13 +67,7 @@ fn gateway_configured() -> Option<String> {
 /// Run the self-check. `probe` gates the only network call (the gateway
 /// probe); everything else is a local read.
 pub(super) fn run_checks(probe: bool) -> Vec<Check> {
-    let mut checks = Vec::new();
-    checks.push(engine());
-    checks.push(gateway(probe));
-    checks.push(llm());
-    checks.push(hooks());
-    checks.push(embedding());
-    checks
+    vec![engine(), gateway(probe), llm(), hooks(), embedding()]
 }
 
 /// The embedded engine is always present in-process; the health JSON carries
@@ -260,7 +254,7 @@ pub fn doctor(parsed: &Parsed) -> Result<String, crate::CliError> {
     let probe = parsed.probe;
     let checks = run_checks(probe);
     let mut out = String::new();
-    let _ = writeln!(&mut out, "{:<12} {:<8} {}", "SUBSYSTEM", "STATUS", "DETAIL");
+    let _ = writeln!(&mut out, "{:<12} {:<8} DETAIL", "SUBSYSTEM", "STATUS");
     for check in &checks {
         let _ = writeln!(
             &mut out,

@@ -605,8 +605,8 @@ mod tests {
     fn the_graph_profile_exposes_the_structural_tools() {
         assert_eq!(
             list_len(crate::manifest::ToolProfile::Graph),
-            17,
-            "graph exposes the 17 structural tools"
+            18,
+            "graph exposes the 18 structural tools"
         );
     }
 

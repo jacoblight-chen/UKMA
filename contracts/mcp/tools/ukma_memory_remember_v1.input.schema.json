@@ -1,33 +1,175 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://schemas.ukma.dev/v1/memory.remember.request.schema.json",
-  "title": "memory.remember Request (Phase 4 typed candidate)",
-  "type": "object",
-  "additionalProperties": false,
-  "required": [
-    "api_version",
-    "operation",
-    "context",
-    "input"
-  ],
-  "properties": {
-    "api_version": {
-      "const": "1"
-    },
-    "operation": {
-      "const": "ukma.memory.remember.v1"
-    },
-    "context": {
-      "$ref": "#/$defs/shared.RequestContext"
-    },
-    "input": {
-      "$ref": "#/$defs/wire.Remember"
-    }
-  },
   "$defs": {
-    "wire.Scope": {
-      "description": "Tenant/project scope (alias of `ScopeRef`).",
-      "$ref": "#/$defs/wire.ScopeRef"
+    "shared.Consistency": {
+      "enum": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ]
+    },
+    "shared.ID": {
+      "maxLength": 256,
+      "minLength": 1,
+      "type": "string"
+    },
+    "shared.ISODate": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "shared.RequestContext": {
+      "additionalProperties": false,
+      "properties": {
+        "consistency": {
+          "$ref": "#/$defs/shared.Consistency"
+        },
+        "deadline_at": {
+          "$ref": "#/$defs/shared.ISODate"
+        },
+        "delegation_token": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "expected_etag": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "idempotency_key": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "principal_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "request_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "required_generation": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "scope": {
+          "$ref": "#/$defs/shared.ScopeRef"
+        },
+        "scopes": {
+          "items": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "snapshot_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "trace_id": {
+          "$ref": "#/$defs/shared.ID"
+        }
+      },
+      "required": [
+        "request_id",
+        "trace_id",
+        "scope",
+        "principal_id",
+        "scopes",
+        "consistency"
+      ],
+      "type": "object"
+    },
+    "shared.ScopeRef": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "project_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "repo_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "session_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "workspace_id": {
+          "$ref": "#/$defs/shared.ID"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "project_id"
+      ],
+      "type": "object"
+    },
+    "wire.Remember": {
+      "description": "`memory.remember` (W-2.9, ADR-INT-014): store a new memory. A create (`state_machine: create`, scope `memory:write`, `idempotency: required`, `concurrency: not_applicable`). The same `(scope, kind, content)` maps to exactly one record (dedup); re-recording it bumps its version.",
+      "properties": {
+        "confidence": {
+          "description": "Confidence in [0,1].",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "content": {
+          "description": "The memory content. Required.",
+          "type": "string"
+        },
+        "kind": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/wire.RememberKind"
+            }
+          ],
+          "description": "The kind of memory. Required."
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/wire.ScopeRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Target scope (defaults to the caller's scope). The wire shape is the local two-field `ScopeRef` (tenant/project; the published contract shape, W-1.2), lifted to the caller's full scope by the service."
+        }
+      },
+      "required": [
+        "content",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "wire.RememberKind": {
+      "description": "The kind of a `memory.remember` record (W-2.9, ADR-INT-014): the wire `kind` enum is exactly `episodic | semantic | procedural` (no `working`).",
+      "oneOf": [
+        {
+          "description": "Episodic memory.",
+          "enum": [
+            "episodic"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Semantic memory.",
+          "enum": [
+            "semantic"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Procedural memory.",
+          "enum": [
+            "procedural"
+          ],
+          "type": "string"
+        }
+      ]
     },
     "wire.ScopeRef": {
       "description": "Tenant/project scope, kept local so the crate has no wire dependency.",
@@ -46,136 +188,31 @@
         "tenant_id"
       ],
       "type": "object"
-    },
-    "wire.Remember": {
-      "description": "Request: store a new memory (`remember`).",
-      "properties": {
-        "content": {
-          "type": "string"
-        },
-        "kind": {
-          "enum": [
-            "episodic",
-            "semantic",
-            "procedural"
-          ]
-        },
-        "confidence": {
-          "type": "number"
-        },
-        "scope": {
-          "$ref": "#/$defs/wire.Scope"
-        }
-      },
-      "required": [
-        "content",
-        "kind"
-      ],
-      "type": "object"
-    },
-    "shared.ID": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 256
-    },
-    "shared.ISODate": {
-      "type": "string",
-      "format": "date-time"
-    },
-    "shared.Consistency": {
-      "enum": [
-        "eventual",
-        "read_your_writes",
-        "snapshot",
-        "strict_generation"
-      ]
-    },
-    "shared.ScopeRef": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "tenant_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "project_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "repo_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "workspace_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "agent_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "session_id": {
-          "$ref": "#/$defs/shared.ID"
-        }
-      },
-      "required": [
-        "tenant_id",
-        "project_id"
-      ]
-    },
-    "shared.RequestContext": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "request_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "trace_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "scope": {
-          "$ref": "#/$defs/shared.ScopeRef"
-        },
-        "principal_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "scopes": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128
-          }
-        },
-        "deadline_at": {
-          "$ref": "#/$defs/shared.ISODate"
-        },
-        "consistency": {
-          "$ref": "#/$defs/shared.Consistency"
-        },
-        "required_generation": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "snapshot_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "idempotency_key": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "expected_etag": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "delegation_token": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 4096
-        }
-      },
-      "required": [
-        "request_id",
-        "trace_id",
-        "scope",
-        "principal_id",
-        "scopes",
-        "consistency"
-      ]
     }
-  }
+  },
+  "$id": "https://schemas.ukma.dev/v1/memory.remember.request.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "api_version": {
+      "const": "1"
+    },
+    "context": {
+      "$ref": "#/$defs/shared.RequestContext"
+    },
+    "input": {
+      "$ref": "#/$defs/wire.Remember"
+    },
+    "operation": {
+      "const": "ukma.memory.remember.v1"
+    }
+  },
+  "required": [
+    "api_version",
+    "operation",
+    "context",
+    "input"
+  ],
+  "title": "memory.remember Request (Phase 4 typed candidate)",
+  "type": "object"
 }

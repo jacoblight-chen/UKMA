@@ -1,62 +1,5 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://schemas.ukma.dev/v1/memory.session_auto_commit_policy_set.request.schema.json",
-  "title": "memory.session_auto_commit_policy_set Request (Phase 4 typed candidate)",
-  "type": "object",
-  "additionalProperties": false,
-  "required": [
-    "api_version",
-    "operation",
-    "context",
-    "input"
-  ],
-  "properties": {
-    "api_version": {
-      "const": "1"
-    },
-    "operation": {
-      "const": "ukma.memory.session_auto_commit_policy_set.v1"
-    },
-    "context": {
-      "$ref": "#/$defs/shared.RequestContext"
-    },
-    "input": {
-      "$ref": "#/$defs/wire.SessionAutoCommitPolicySet"
-    }
-  },
   "$defs": {
-    "wire.SessionAutoCommitPolicySet": {
-      "description": "Request: set the session auto-commit policy (`session_auto_commit_policy_set`).",
-      "properties": {
-        "enabled": {
-          "type": "boolean"
-        },
-        "trigger": {
-          "enum": [
-            "turn_end",
-            "session_end",
-            "explicit"
-          ]
-        },
-        "min_turns": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "enabled",
-        "trigger"
-      ],
-      "type": "object"
-    },
-    "shared.ID": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 256
-    },
-    "shared.ISODate": {
-      "type": "string",
-      "format": "date-time"
-    },
     "shared.Consistency": {
       "enum": [
         "eventual",
@@ -65,82 +8,62 @@
         "strict_generation"
       ]
     },
-    "shared.ScopeRef": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "tenant_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "project_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "repo_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "workspace_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "agent_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "session_id": {
-          "$ref": "#/$defs/shared.ID"
-        }
-      },
-      "required": [
-        "tenant_id",
-        "project_id"
-      ]
+    "shared.ID": {
+      "maxLength": 256,
+      "minLength": 1,
+      "type": "string"
+    },
+    "shared.ISODate": {
+      "format": "date-time",
+      "type": "string"
     },
     "shared.RequestContext": {
-      "type": "object",
       "additionalProperties": false,
       "properties": {
+        "consistency": {
+          "$ref": "#/$defs/shared.Consistency"
+        },
+        "deadline_at": {
+          "$ref": "#/$defs/shared.ISODate"
+        },
+        "delegation_token": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "expected_etag": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "idempotency_key": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "principal_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
         "request_id": {
           "$ref": "#/$defs/shared.ID"
         },
-        "trace_id": {
+        "required_generation": {
           "$ref": "#/$defs/shared.ID"
         },
         "scope": {
           "$ref": "#/$defs/shared.ScopeRef"
         },
-        "principal_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
         "scopes": {
-          "type": "array",
           "items": {
-            "type": "string",
+            "maxLength": 128,
             "minLength": 1,
-            "maxLength": 128
-          }
-        },
-        "deadline_at": {
-          "$ref": "#/$defs/shared.ISODate"
-        },
-        "consistency": {
-          "$ref": "#/$defs/shared.Consistency"
-        },
-        "required_generation": {
-          "$ref": "#/$defs/shared.ID"
+            "type": "string"
+          },
+          "type": "array"
         },
         "snapshot_id": {
           "$ref": "#/$defs/shared.ID"
         },
-        "idempotency_key": {
+        "trace_id": {
           "$ref": "#/$defs/shared.ID"
-        },
-        "expected_etag": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "delegation_token": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 4096
         }
       },
       "required": [
@@ -150,7 +73,117 @@
         "principal_id",
         "scopes",
         "consistency"
+      ],
+      "type": "object"
+    },
+    "shared.ScopeRef": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "project_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "repo_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "session_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "workspace_id": {
+          "$ref": "#/$defs/shared.ID"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "project_id"
+      ],
+      "type": "object"
+    },
+    "wire.SessionAutoCommitPolicySet": {
+      "description": "`memory.session_auto_commit_policy_set` (W-2.10, ADR-INT-014): set the session auto-commit policy. A write (`state_machine: update`, scope `memory:session_manage`, `concurrency: expected_etag`, `idempotency: required`).",
+      "properties": {
+        "enabled": {
+          "description": "Whether auto-commit is enabled. Required.",
+          "type": "boolean"
+        },
+        "min_turns": {
+          "description": "Minimum turns before a commit is attempted (absent = no minimum).",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "trigger": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/wire.SessionAutoCommitTrigger"
+            }
+          ],
+          "description": "When to commit. Required."
+        }
+      },
+      "required": [
+        "enabled",
+        "trigger"
+      ],
+      "type": "object"
+    },
+    "wire.SessionAutoCommitTrigger": {
+      "description": "When a session auto-commits (W-2.10, ADR-INT-014): the wire `trigger` enum is exactly `turn_end | session_end | explicit`.",
+      "oneOf": [
+        {
+          "description": "Commit at the end of every turn.",
+          "enum": [
+            "turn_end"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Commit at the end of the session.",
+          "enum": [
+            "session_end"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Commit only on explicit request.",
+          "enum": [
+            "explicit"
+          ],
+          "type": "string"
+        }
       ]
     }
-  }
+  },
+  "$id": "https://schemas.ukma.dev/v1/memory.session_auto_commit_policy_set.request.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "api_version": {
+      "const": "1"
+    },
+    "context": {
+      "$ref": "#/$defs/shared.RequestContext"
+    },
+    "input": {
+      "$ref": "#/$defs/wire.SessionAutoCommitPolicySet"
+    },
+    "operation": {
+      "const": "ukma.memory.session_auto_commit_policy_set.v1"
+    }
+  },
+  "required": [
+    "api_version",
+    "operation",
+    "context",
+    "input"
+  ],
+  "title": "memory.session_auto_commit_policy_set Request (Phase 4 typed candidate)",
+  "type": "object"
 }

@@ -1,61 +1,5 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://schemas.ukma.dev/v1/compile.memory_consolidate.request.schema.json",
-  "title": "compile.memory_consolidate Request (Phase 4 typed candidate)",
-  "type": "object",
-  "additionalProperties": false,
-  "required": [
-    "api_version",
-    "operation",
-    "context",
-    "input"
-  ],
-  "properties": {
-    "api_version": {
-      "const": "1"
-    },
-    "operation": {
-      "const": "ukma.compile.memory_consolidate.v1"
-    },
-    "context": {
-      "$ref": "#/$defs/shared.RequestContext"
-    },
-    "input": {
-      "$ref": "#/$defs/wire.CompileMemoryConsolidate"
-    }
-  },
   "$defs": {
-    "wire.CompileMemoryConsolidate": {
-      "description": "Request: in-place memory consolidation (compile domain, in-place mode).",
-      "properties": {
-        "scope": {
-          "type": "string"
-        },
-        "strategy": {
-          "enum": [
-            "merge_duplicates",
-            "fold_redundant",
-            "discard_stale"
-          ]
-        },
-        "in_place": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "scope"
-      ],
-      "type": "object"
-    },
-    "shared.ID": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 256
-    },
-    "shared.ISODate": {
-      "type": "string",
-      "format": "date-time"
-    },
     "shared.Consistency": {
       "enum": [
         "eventual",
@@ -64,82 +8,62 @@
         "strict_generation"
       ]
     },
-    "shared.ScopeRef": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "tenant_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "project_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "repo_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "workspace_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "agent_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "session_id": {
-          "$ref": "#/$defs/shared.ID"
-        }
-      },
-      "required": [
-        "tenant_id",
-        "project_id"
-      ]
+    "shared.ID": {
+      "maxLength": 256,
+      "minLength": 1,
+      "type": "string"
+    },
+    "shared.ISODate": {
+      "format": "date-time",
+      "type": "string"
     },
     "shared.RequestContext": {
-      "type": "object",
       "additionalProperties": false,
       "properties": {
+        "consistency": {
+          "$ref": "#/$defs/shared.Consistency"
+        },
+        "deadline_at": {
+          "$ref": "#/$defs/shared.ISODate"
+        },
+        "delegation_token": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "expected_etag": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "idempotency_key": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "principal_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
         "request_id": {
           "$ref": "#/$defs/shared.ID"
         },
-        "trace_id": {
+        "required_generation": {
           "$ref": "#/$defs/shared.ID"
         },
         "scope": {
           "$ref": "#/$defs/shared.ScopeRef"
         },
-        "principal_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
         "scopes": {
-          "type": "array",
           "items": {
-            "type": "string",
+            "maxLength": 128,
             "minLength": 1,
-            "maxLength": 128
-          }
-        },
-        "deadline_at": {
-          "$ref": "#/$defs/shared.ISODate"
-        },
-        "consistency": {
-          "$ref": "#/$defs/shared.Consistency"
-        },
-        "required_generation": {
-          "$ref": "#/$defs/shared.ID"
+            "type": "string"
+          },
+          "type": "array"
         },
         "snapshot_id": {
           "$ref": "#/$defs/shared.ID"
         },
-        "idempotency_key": {
+        "trace_id": {
           "$ref": "#/$defs/shared.ID"
-        },
-        "expected_etag": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "delegation_token": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 4096
         }
       },
       "required": [
@@ -149,7 +73,116 @@
         "principal_id",
         "scopes",
         "consistency"
+      ],
+      "type": "object"
+    },
+    "shared.ScopeRef": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "project_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "repo_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "session_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "workspace_id": {
+          "$ref": "#/$defs/shared.ID"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "project_id"
+      ],
+      "type": "object"
+    },
+    "wire.CompileMemoryConsolidate": {
+      "description": "`compile.memory_consolidate` request: in-place memory consolidation.",
+      "properties": {
+        "in_place": {
+          "default": false,
+          "description": "In-place mode (no queue re-throw; the audit is preserved).",
+          "type": "boolean"
+        },
+        "scope": {
+          "description": "The consolidation scope.",
+          "type": "string"
+        },
+        "strategy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/wire.ConsolidationStrategy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The strategy."
+        }
+      },
+      "required": [
+        "scope"
+      ],
+      "type": "object"
+    },
+    "wire.ConsolidationStrategy": {
+      "description": "The consolidation strategy (in-place memory compile).",
+      "oneOf": [
+        {
+          "description": "Merge duplicates.",
+          "enum": [
+            "merge_duplicates"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Fold redundant entries.",
+          "enum": [
+            "fold_redundant"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Discard stale entries.",
+          "enum": [
+            "discard_stale"
+          ],
+          "type": "string"
+        }
       ]
     }
-  }
+  },
+  "$id": "https://schemas.ukma.dev/v1/compile.memory_consolidate.request.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "api_version": {
+      "const": "1"
+    },
+    "context": {
+      "$ref": "#/$defs/shared.RequestContext"
+    },
+    "input": {
+      "$ref": "#/$defs/wire.CompileMemoryConsolidate"
+    },
+    "operation": {
+      "const": "ukma.compile.memory_consolidate.v1"
+    }
+  },
+  "required": [
+    "api_version",
+    "operation",
+    "context",
+    "input"
+  ],
+  "title": "compile.memory_consolidate Request (Phase 4 typed candidate)",
+  "type": "object"
 }

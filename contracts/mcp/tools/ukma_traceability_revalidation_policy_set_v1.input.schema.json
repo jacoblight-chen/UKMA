@@ -1,111 +1,5 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://schemas.ukma.dev/v1/traceability.revalidation_policy_set.request.schema.json",
-  "title": "traceability.revalidation_policy_set Request (Phase 4 typed candidate)",
-  "type": "object",
-  "additionalProperties": false,
-  "required": [
-    "api_version",
-    "operation",
-    "context",
-    "input"
-  ],
-  "properties": {
-    "api_version": {
-      "const": "1"
-    },
-    "operation": {
-      "const": "ukma.traceability.revalidation_policy_set.v1"
-    },
-    "context": {
-      "$ref": "#/$defs/shared.RequestContext"
-    },
-    "input": {
-      "$ref": "#/$defs/wire.RevalidationPolicySet"
-    }
-  },
   "$defs": {
-    "wire.Scope": {
-      "description": "Tenant/project scope (alias of `ScopeRef`).",
-      "$ref": "#/$defs/wire.ScopeRef"
-    },
-    "wire.ScopeRef": {
-      "description": "Tenant/project scope, kept local so the crate has no wire dependency.",
-      "properties": {
-        "project_id": {
-          "description": "Project.",
-          "type": "string"
-        },
-        "tenant_id": {
-          "description": "Tenant.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "project_id",
-        "tenant_id"
-      ],
-      "type": "object"
-    },
-    "wire.RevalidationPolicySet": {
-      "description": "Request: set a revalidation policy (`revalidation_policy_set`).",
-      "properties": {
-        "policy_id": {
-          "type": "string"
-        },
-        "triggers": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/wire.RevalidationTrigger"
-          }
-        },
-        "scope": {
-          "$ref": "#/$defs/wire.Scope"
-        }
-      },
-      "required": [
-        "policy_id",
-        "triggers"
-      ],
-      "type": "object"
-    },
-    "wire.RevalidationTrigger": {
-      "description": "One revalidation trigger rule.",
-      "properties": {
-        "trigger": {
-          "enum": [
-            "deleted",
-            "signature_changed",
-            "moved",
-            "revision_bumped"
-          ]
-        },
-        "action": {
-          "enum": [
-            "invalidate",
-            "review",
-            "revalidate"
-          ]
-        },
-        "confidence": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "trigger",
-        "action"
-      ],
-      "type": "object"
-    },
-    "shared.ID": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 256
-    },
-    "shared.ISODate": {
-      "type": "string",
-      "format": "date-time"
-    },
     "shared.Consistency": {
       "enum": [
         "eventual",
@@ -114,82 +8,62 @@
         "strict_generation"
       ]
     },
-    "shared.ScopeRef": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "tenant_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "project_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "repo_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "workspace_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "agent_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "session_id": {
-          "$ref": "#/$defs/shared.ID"
-        }
-      },
-      "required": [
-        "tenant_id",
-        "project_id"
-      ]
+    "shared.ID": {
+      "maxLength": 256,
+      "minLength": 1,
+      "type": "string"
+    },
+    "shared.ISODate": {
+      "format": "date-time",
+      "type": "string"
     },
     "shared.RequestContext": {
-      "type": "object",
       "additionalProperties": false,
       "properties": {
+        "consistency": {
+          "$ref": "#/$defs/shared.Consistency"
+        },
+        "deadline_at": {
+          "$ref": "#/$defs/shared.ISODate"
+        },
+        "delegation_token": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "expected_etag": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "idempotency_key": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "principal_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
         "request_id": {
           "$ref": "#/$defs/shared.ID"
         },
-        "trace_id": {
+        "required_generation": {
           "$ref": "#/$defs/shared.ID"
         },
         "scope": {
           "$ref": "#/$defs/shared.ScopeRef"
         },
-        "principal_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
         "scopes": {
-          "type": "array",
           "items": {
-            "type": "string",
+            "maxLength": 128,
             "minLength": 1,
-            "maxLength": 128
-          }
-        },
-        "deadline_at": {
-          "$ref": "#/$defs/shared.ISODate"
-        },
-        "consistency": {
-          "$ref": "#/$defs/shared.Consistency"
-        },
-        "required_generation": {
-          "$ref": "#/$defs/shared.ID"
+            "type": "string"
+          },
+          "type": "array"
         },
         "snapshot_id": {
           "$ref": "#/$defs/shared.ID"
         },
-        "idempotency_key": {
+        "trace_id": {
           "$ref": "#/$defs/shared.ID"
-        },
-        "expected_etag": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "delegation_token": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 4096
         }
       },
       "required": [
@@ -199,7 +73,175 @@
         "principal_id",
         "scopes",
         "consistency"
+      ],
+      "type": "object"
+    },
+    "shared.ScopeRef": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "project_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "repo_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "session_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "workspace_id": {
+          "$ref": "#/$defs/shared.ID"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "project_id"
+      ],
+      "type": "object"
+    },
+    "wire.RevalidationAction": {
+      "description": "The action a policy takes when a trigger fires.",
+      "oneOf": [
+        {
+          "description": "Mark the link stale and invalidate it (never re-validate silently).",
+          "enum": [
+            "invalidate"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Mark the link stale and queue it for review (requires a human or a revalidation job; never auto-accepted).",
+          "enum": [
+            "review"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Mark the link stale and queue it for revalidation (an explicit revalidation job must confirm; never auto-accepted).",
+          "enum": [
+            "revalidate"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "wire.RevalidationPolicySet": {
+      "description": "`traceability.revalidation_policy_set` (W-2.2, TAPI-14). The wire shape is flat: a policy id plus one rule per trigger. A policy **never auto-accepts** a stale link: `Invalidate` invalidates, `Review` queues for review; in both cases the link stays stale until an explicit revalidation job or a human decision (TAPI-12).",
+      "properties": {
+        "policy_id": {
+          "description": "The policy id.",
+          "type": "string"
+        },
+        "triggers": {
+          "description": "The rules (one per trigger).",
+          "items": {
+            "$ref": "#/$defs/wire.RevalidationRule"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "policy_id",
+        "triggers"
+      ],
+      "type": "object"
+    },
+    "wire.RevalidationRule": {
+      "description": "One policy rule: a trigger mapped to an action, with an optional confidence weight.",
+      "properties": {
+        "action": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/wire.RevalidationAction"
+            }
+          ],
+          "description": "The action."
+        },
+        "confidence": {
+          "description": "The confidence weight on `[0,1]` (optional; defaults to the action's inherent weight when absent).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "trigger": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/wire.RevalidationTrigger"
+            }
+          ],
+          "description": "The trigger."
+        }
+      },
+      "required": [
+        "action",
+        "trigger"
+      ],
+      "type": "object"
+    },
+    "wire.RevalidationTrigger": {
+      "description": "A trigger that can invalidate a link (an endpoint change class).",
+      "oneOf": [
+        {
+          "description": "The endpoint was deleted.",
+          "enum": [
+            "deleted"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The endpoint's signature changed.",
+          "enum": [
+            "signature_changed"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The endpoint moved (path/line changed).",
+          "enum": [
+            "moved"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The endpoint's revision was bumped (content changed, signature unchanged).",
+          "enum": [
+            "revision_bumped"
+          ],
+          "type": "string"
+        }
       ]
     }
-  }
+  },
+  "$id": "https://schemas.ukma.dev/v1/traceability.revalidation_policy_set.request.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "api_version": {
+      "const": "1"
+    },
+    "context": {
+      "$ref": "#/$defs/shared.RequestContext"
+    },
+    "input": {
+      "$ref": "#/$defs/wire.RevalidationPolicySet"
+    },
+    "operation": {
+      "const": "ukma.traceability.revalidation_policy_set.v1"
+    }
+  },
+  "required": [
+    "api_version",
+    "operation",
+    "context",
+    "input"
+  ],
+  "title": "traceability.revalidation_policy_set Request (Phase 4 typed candidate)",
+  "type": "object"
 }

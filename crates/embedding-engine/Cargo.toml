@@ -17,13 +17,19 @@ onnx = ["dep:ort", "dep:serde_json", "dep:regex"]
 openai = ["dep:ureq", "dep:serde_json"]
 # Multi-vector-space manager (per-memory-kind HNSW collections).
 vector-space = ["dep:retrieval-engine"]
+# Emits JSON Schema for the wire types (contract closure, see ADR-058).
+schema = ["dep:schemars"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 storage-ports = { path = "../storage-ports" }
 # Optional, feature-gated. `load-dynamic` defers ONNX Runtime loading to
 # runtime (no build-time native library, no build-time download).
-ort = { version = "2.0.0-rc.15", optional = true, default-features = false, features = ["std", "load-dynamic", "api-31"] }
+ort = { version = "2.0.0-rc.15", optional = true, default-features = false, features = [
+    "std",
+    "load-dynamic",
+    "api-31",
+] }
 # Only used by the HF-compatible BPE tokenizer under the `onnx` feature.
 serde_json = { version = "1", optional = true }
 # Pre-tokenization regexes (GPT-2 / LLaMA) are compiled from the deployment
@@ -34,3 +40,10 @@ regex = { version = "1", optional = true }
 ureq = { version = "2", optional = true }
 # HNSW index for the vector space manager.
 retrieval-engine = { path = "../retrieval-engine", optional = true }
+# Optional, feature-gated: JSON Schema emission for the wire types (ADR-058).
+schemars = { version = "0.8", optional = true }
+
+[dev-dependencies]
+# Test-only (the profile wire-form test); the same pre-existing workspace
+# component as the optional `serde_json` dependency.
+serde_json = "1"

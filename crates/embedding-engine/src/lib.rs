@@ -44,6 +44,9 @@ mod vector_space;
 #[cfg(feature = "vector-space")]
 pub use vector_space::{Kind, ReembedJob, VectorSpaceManager};
 
+mod profile;
+pub use profile::{EmbeddingModelProfile, EmbeddingProfileFlags, EmbeddingProfileName};
+
 /// Embedding/reranker failure.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EmbeddingError {

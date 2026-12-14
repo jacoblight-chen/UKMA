@@ -226,7 +226,12 @@ fn chat_fixture(content: &str, answers: u32) -> (u16, std::thread::JoinHandle<()
     let content = content.to_string();
     let handle = std::thread::spawn(move || {
         let _ = listener.set_nonblocking(true);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        // A generous deadline so the fixture survives heavy `--all-targets`
+        // CPU contention: the proxy's per-hop timeout is up to 1000s, so the
+        // fixture must stay ready well past the point where a starved accept
+        // loop would otherwise bail early (the root of the load-induced flake
+        // where the scripted upstream is reported unreachable).
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
         for _ in 0..answers {
             let accepted = loop {
                 match listener.accept() {
@@ -241,7 +246,7 @@ fn chat_fixture(content: &str, answers: u32) -> (u16, std::thread::JoinHandle<()
                 }
             };
             let (mut stream, _addr) = accepted;
-            let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(30)));
+            let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(120)));
             let mut buffer: Vec<u8> = Vec::new();
             let mut chunk = [0u8; 4096];
             while let std::io::Result::Ok(read) = stream.read(&mut chunk) {

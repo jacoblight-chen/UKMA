@@ -1668,3 +1668,68 @@ pub struct SetDocAttrsResult {
     /// Whether the stored metadata changed.
     pub changed: bool,
 }
+
+// -- W-2.16 design surfaces (document domain projection) --------------------
+
+/// Request: find gaps between a design and the code (`design_gaps`).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DesignGapsQuery {
+    /// Repository the request is bound to.
+    pub repository_id: String,
+    /// Revision (commit SHA or a registered alias).
+    pub revision: String,
+    /// The design reference (document id).
+    pub design_ref: String,
+}
+
+/// Response: design-vs-code gap report.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DesignGapsResult {
+    /// The design reference.
+    pub design_ref: String,
+    /// The missing implementation identifiers.
+    pub gaps: Vec<String>,
+    /// `gaps.len()`.
+    pub count: u64,
+}
+
+/// Design verification verdict (code dimension; distinct from the
+/// traceability-domain `DesignVerdict`, which carries the same values).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VerifyDesignVerdict {
+    /// The design is consistent with the code.
+    Consistent,
+    /// The design diverges from the code.
+    Divergent,
+    /// The verdict cannot be established (no links, unknown symbols).
+    Unknown,
+}
+
+/// Request: verify a design on the code dimension (`verify_design`).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerifyDesignQuery {
+    /// Repository the request is bound to.
+    pub repository_id: String,
+    /// Revision (commit SHA or a registered alias).
+    pub revision: String,
+    /// The design reference (document id).
+    pub design_ref: String,
+}
+
+/// Response: design verification (code dimension).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerifyDesignResult {
+    /// The design reference.
+    pub design_ref: String,
+    /// The verdict.
+    pub verdict: VerifyDesignVerdict,
+    /// The gap identifiers (divergent/unknown only).
+    #[serde(default)]
+    pub gaps: Vec<String>,
+}

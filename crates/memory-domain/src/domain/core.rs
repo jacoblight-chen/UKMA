@@ -1,7 +1,6 @@
 //! Memory operation request types and remaining core shapes.
 
 use super::*;
-use ukma_contracts::ScopeRef;
 
 /// The largest `max_results` a `memory.skill_find` request may return
 /// (Phase 12 S11, ADR-110). A find is a bounded shortlist, not a corpus
@@ -759,8 +758,10 @@ pub struct Remember {
     pub kind: RememberKind,
     /// Confidence in [0,1].
     pub confidence: Option<f64>,
-    /// Target scope (defaults to the caller's scope).
-    pub scope: Option<ScopeRef>,
+    /// Target scope (defaults to the caller's scope). The wire shape is the
+    /// local two-field `ScopeRef` (tenant/project; the published contract
+    /// shape, W-1.2), lifted to the caller's full scope by the service.
+    pub scope: Option<traceability_engine::domain::ScopeRef>,
 }
 
 /// `memory.remember` response: the stored memory acknowledgement.

@@ -5,7 +5,9 @@
   "status": "ok",
   "data": {
     "target_ref": "x",
-    "allowed": false
+    "allowed": false,
+    "facts_reduced": false,
+    "confidence_reduced": false
   },
   "warnings": [],
   "partial_reasons": [],

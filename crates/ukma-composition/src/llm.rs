@@ -26,6 +26,10 @@ use memory_extraction::{
     ExtractionFailure, ExtractionService, ENV_API_KEY, ENV_BASE_URL, ENV_MODEL,
 };
 
+/// The LLM config file shape: `(base_url, api_key, model, timeout_secs)`;
+/// a missing or empty field is `None`.
+type LlmConfigFile = (Option<String>, Option<String>, Option<String>, Option<u64>);
+
 /// Environment variable naming the per-call timeout in seconds.
 pub const ENV_TIMEOUT_SECS: &str = "UKMA_LLM_TIMEOUT_SECS";
 
@@ -91,10 +95,8 @@ impl LlmRuntime {
         // (`UKMA_LLM_CONFIG` else `~/.ukma/llm.json`, written by
         // `ukma llm-setup`) fills the missing fields. The environment
         // wins per field, so a partial env plus a file still resolves.
-        let (file_base, file_key, file_model, file_timeout) = match Self::config_file() {
-            Some(value) => value,
-            None => (None, None, None, None),
-        };
+        let (file_base, file_key, file_model, file_timeout) =
+            Self::config_file().unwrap_or_default();
         // The timeout is only consumed by the openai adapter; acknowledge it in
         // a build without that feature so the destructure stays warning-free.
         #[cfg(not(feature = "openai"))]
@@ -142,7 +144,7 @@ impl LlmRuntime {
     /// `(base_url, api_key, model, timeout_secs)`; missing or empty fields
     /// are `None`. A missing or malformed file is `None` (an honest
     /// "no config"), never an error ??the fail-closed paths expect that.
-    fn config_file() -> Option<(Option<String>, Option<String>, Option<String>, Option<u64>)> {
+    fn config_file() -> Option<LlmConfigFile> {
         let path = std::env::var("UKMA_LLM_CONFIG")
             .ok()
             .filter(|value| !value.trim().is_empty())
@@ -501,7 +503,7 @@ mod config_file_tests {
             "UKMA_LLM_MODEL",
             "UKMA_LLM_VIA_GATEWAY",
         ] {
-            let _ = std::env::remove_var(name);
+            std::env::remove_var(name);
         }
         let runtime = LlmRuntime::from_env();
         assert!(

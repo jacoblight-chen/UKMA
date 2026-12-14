@@ -1667,10 +1667,8 @@ impl MemoryService {
                 reason: "must be non-empty".to_string(),
             });
         }
-        let fingerprint = request_fingerprint(
-            "namespace.abstract_generate",
-            &format!("{}", request.namespace_ref),
-        );
+        let fingerprint =
+            request_fingerprint("namespace.abstract_generate", &request.namespace_ref);
         let mut state = self.lock();
         // Idempotency guard: a reused key with a different request is a
         // conflict.

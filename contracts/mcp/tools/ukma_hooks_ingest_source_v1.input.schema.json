@@ -1,77 +1,5 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://schemas.ukma.dev/v1/hooks.ingest_source.request.schema.json",
-  "title": "hooks.ingest_source Request (Phase 4 typed candidate)",
-  "type": "object",
-  "additionalProperties": false,
-  "required": [
-    "api_version",
-    "operation",
-    "context",
-    "input"
-  ],
-  "properties": {
-    "api_version": {
-      "const": "1"
-    },
-    "operation": {
-      "const": "ukma.hooks.ingest_source.v1"
-    },
-    "context": {
-      "$ref": "#/$defs/shared.RequestContext"
-    },
-    "input": {
-      "$ref": "#/$defs/wire.HookIngestSource"
-    }
-  },
   "$defs": {
-    "wire.HookIngestSource": {
-      "description": "Request: ingest a host log source through one of the 8 host adapters (`hook_ingest_source`).",
-      "properties": {
-        "host": {
-          "enum": [
-            "claude_code",
-            "codex",
-            "cursor",
-            "hermes",
-            "mimo",
-            "openclaw",
-            "opencode",
-            "workbuddy"
-          ]
-        },
-        "source_ref": {
-          "type": "string"
-        },
-        "cursor_base": {
-          "enum": [
-            "jsonl_byte_offset",
-            "sqlite_time_id"
-          ]
-        },
-        "cursor": {
-          "type": "string"
-        },
-        "read_limit": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "host",
-        "source_ref",
-        "cursor_base"
-      ],
-      "type": "object"
-    },
-    "shared.ID": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 256
-    },
-    "shared.ISODate": {
-      "type": "string",
-      "format": "date-time"
-    },
     "shared.Consistency": {
       "enum": [
         "eventual",
@@ -80,82 +8,62 @@
         "strict_generation"
       ]
     },
-    "shared.ScopeRef": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "tenant_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "project_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "repo_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "workspace_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "agent_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "session_id": {
-          "$ref": "#/$defs/shared.ID"
-        }
-      },
-      "required": [
-        "tenant_id",
-        "project_id"
-      ]
+    "shared.ID": {
+      "maxLength": 256,
+      "minLength": 1,
+      "type": "string"
+    },
+    "shared.ISODate": {
+      "format": "date-time",
+      "type": "string"
     },
     "shared.RequestContext": {
-      "type": "object",
       "additionalProperties": false,
       "properties": {
+        "consistency": {
+          "$ref": "#/$defs/shared.Consistency"
+        },
+        "deadline_at": {
+          "$ref": "#/$defs/shared.ISODate"
+        },
+        "delegation_token": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "expected_etag": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "idempotency_key": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "principal_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
         "request_id": {
           "$ref": "#/$defs/shared.ID"
         },
-        "trace_id": {
+        "required_generation": {
           "$ref": "#/$defs/shared.ID"
         },
         "scope": {
           "$ref": "#/$defs/shared.ScopeRef"
         },
-        "principal_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
         "scopes": {
-          "type": "array",
           "items": {
-            "type": "string",
+            "maxLength": 128,
             "minLength": 1,
-            "maxLength": 128
-          }
-        },
-        "deadline_at": {
-          "$ref": "#/$defs/shared.ISODate"
-        },
-        "consistency": {
-          "$ref": "#/$defs/shared.Consistency"
-        },
-        "required_generation": {
-          "$ref": "#/$defs/shared.ID"
+            "type": "string"
+          },
+          "type": "array"
         },
         "snapshot_id": {
           "$ref": "#/$defs/shared.ID"
         },
-        "idempotency_key": {
+        "trace_id": {
           "$ref": "#/$defs/shared.ID"
-        },
-        "expected_etag": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "delegation_token": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 4096
         }
       },
       "required": [
@@ -165,7 +73,188 @@
         "principal_id",
         "scopes",
         "consistency"
+      ],
+      "type": "object"
+    },
+    "shared.ScopeRef": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "project_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "repo_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "session_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "workspace_id": {
+          "$ref": "#/$defs/shared.ID"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "project_id"
+      ],
+      "type": "object"
+    },
+    "wire.CursorBase": {
+      "description": "The cursor base a log source resumes from (ADR-INT-010).",
+      "oneOf": [
+        {
+          "description": "A JSONL byte-offset cursor.",
+          "enum": [
+            "jsonl_byte_offset"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A SQLite `(time, id)` cursor (read-only).",
+          "enum": [
+            "sqlite_time_id"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "wire.HookIngestSource": {
+      "description": "`hooks.ingest_source` request: ingest a host log source (ADR-INT-010).",
+      "properties": {
+        "cursor": {
+          "description": "The cursor to resume from (opaque, base-dependent).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cursor_base": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/wire.CursorBase"
+            }
+          ],
+          "description": "The cursor base the source resumes from."
+        },
+        "host": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/wire.IngestHost"
+            }
+          ],
+          "description": "The host adapter to read."
+        },
+        "read_limit": {
+          "description": "The per-batch read limit.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "source_ref": {
+          "description": "The log source reference.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "cursor_base",
+        "host",
+        "source_ref"
+      ],
+      "type": "object"
+    },
+    "wire.IngestHost": {
+      "description": "The host an agent-log ingestion adapter reads from (ADR-INT-010).",
+      "oneOf": [
+        {
+          "description": "The Claude Code host.",
+          "enum": [
+            "claude_code"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The Codex host.",
+          "enum": [
+            "codex"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The Cursor host.",
+          "enum": [
+            "cursor"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The Hermes host.",
+          "enum": [
+            "hermes"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The Mimo host.",
+          "enum": [
+            "mimo"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The OpenClaw host.",
+          "enum": [
+            "openclaw"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The Opencode host.",
+          "enum": [
+            "opencode"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The Workbuddy host.",
+          "enum": [
+            "workbuddy"
+          ],
+          "type": "string"
+        }
       ]
     }
-  }
+  },
+  "$id": "https://schemas.ukma.dev/v1/hooks.ingest_source.request.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "api_version": {
+      "const": "1"
+    },
+    "context": {
+      "$ref": "#/$defs/shared.RequestContext"
+    },
+    "input": {
+      "$ref": "#/$defs/wire.HookIngestSource"
+    },
+    "operation": {
+      "const": "ukma.hooks.ingest_source.v1"
+    }
+  },
+  "required": [
+    "api_version",
+    "operation",
+    "context",
+    "input"
+  ],
+  "title": "hooks.ingest_source Request (Phase 4 typed candidate)",
+  "type": "object"
 }

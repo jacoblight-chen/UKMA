@@ -7024,14 +7024,14 @@ fn supertype_names_of(lines: &[&str], line_start: u32, name: &str, language: &st
         if let Some(i) = tail.find(kw) {
             let after = &tail[i + kw.len()..];
             let seg = after
-                .find(|c: char| c == '{' || c == ';')
+                .find(|c| ['{', ';'].contains(&c))
                 .map(|j| &after[..j])
                 .unwrap_or(after);
             for part in split_top_level_sep(seg, ',') {
                 let part = part.trim();
                 // Skip a leading `<...>` (a TS extends clause starts with the
                 // template args, which were already consumed by the head).
-                let part = part.trim_start_matches(|c| matches!(c, '<' | '>' | ','));
+                let part = part.trim_start_matches(['<', '>', ',']);
                 let tok = part
                     .split_whitespace()
                     .next()
@@ -7054,11 +7054,11 @@ fn supertype_names_of(lines: &[&str], line_start: u32, name: &str, language: &st
             if let Some(i) = tail.find(':') {
                 let after = &tail[i + 1..];
                 let seg = after
-                    .find(|c: char| c == '{' || c == ';')
+                    .find(|c| ['{', ';'].contains(&c))
                     .map(|j| &after[..j])
                     .unwrap_or(after);
                 for part in split_top_level_sep(seg, ',') {
-                    let tok = part.trim().split_whitespace().next().unwrap_or("");
+                    let tok = part.split_whitespace().next().unwrap_or("");
                     if is_plain_ident(tok) {
                         out.push(tok.to_string());
                     }
@@ -7220,7 +7220,7 @@ impl LanguageSynthesizer for IfaceOverrideSynthesizer {
         let Some(lang) = IFACE_OVERRIDE_LANGS
             .iter()
             .find(|l| lang_set.contains(**l))
-            .map(|l| *l)
+            .copied()
         else {
             return Vec::new();
         };
@@ -7370,7 +7370,7 @@ impl LanguageSynthesizer for IfaceOverrideSynthesizer {
         } else {
             concrete
                 .iter()
-                .filter(|c| sup_links.get(&c.id).is_some())
+                .filter(|c| sup_links.contains_key(&c.id))
                 .collect()
         };
         for i in &interfaces {
@@ -7431,7 +7431,7 @@ impl LanguageSynthesizer for IfaceOverrideSynthesizer {
                         let traits = pm.get(1).map(|m| m.as_str()).unwrap_or("");
                         let ty = pm.get(2).map(|m| m.as_str()).unwrap_or("");
                         for part in traits.split(',') {
-                            let t = part.trim().split_whitespace().next().unwrap_or("");
+                            let t = part.split_whitespace().next().unwrap_or("");
                             if !is_plain_ident(t) {
                                 continue;
                             }
@@ -7477,7 +7477,7 @@ impl LanguageSynthesizer for IfaceOverrideSynthesizer {
 /// then a dotted full-name reference, then a globally-unique Function/Method.
 /// A tie at any level links nothing.
 fn route_handler(ctx: &SynthesisContext<'_>, file_id: &str, name: &str) -> Option<String> {
-    let bare = name.split('.').last().unwrap_or(name);
+    let bare = name.split('.').next_back().unwrap_or(name);
     if bare.is_empty() || name.is_empty() {
         return None;
     }
@@ -9885,6 +9885,7 @@ mod tests {
         assert!(edges.is_empty(), "no vuex signal: no edges: {edges:?}");
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn symk(
         id: &str,
         name: &str,

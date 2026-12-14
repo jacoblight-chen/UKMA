@@ -72,6 +72,7 @@ impl CodeLink {
     /// Construct a link. Refuses an out-of-range relevance (the evidence
     /// confidence must be in `[0,1]`, §40.3).
     #[must_use]
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         id: impl Into<String>,
         memory_id: impl Into<String>,

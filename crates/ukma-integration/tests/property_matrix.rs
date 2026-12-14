@@ -730,11 +730,82 @@ fn prop_10_every_artefact_is_projected_from_one_registry() {
     // is the only feature-gated handler; the gate lives on `ukma-mcp`, and
     // workspace-wide feature unification can turn it on even when this
     // crate's pass-through feature is off — so probe the gateway instead of a
-    // local cfg. Everything else must always be present.
+    // local cfg.
+    //
+    // The P1 contract batch (W-1.2, SCHEMA_CLOSED) registered the P3–P7
+    // operations *ahead of* their implementation, so the operations whose
+    // W-ID has not yet landed are legitimately unhandled until then. That
+    // in-flight set is `PENDING_WID_OPS` below; it shrinks monotonically as
+    // W-IDs complete. The check is self-enforcing in both directions: an
+    // unhandled op outside the set fails (an unregistered handler), and a
+    // pending op that becomes handled fails until it is removed from the set.
+    // Registered in P1 (SCHEMA_CLOSED) ahead of their P3–P7 implementation.
+    // Remove an entry from this set as its W-ID lands.
+    const PENDING_WID_OPS: &[&str] = &[
+        // code: change/context/rescan reads
+        "code.change_classify",
+        "code.get_read_context",
+        "code.branch_rescan",
+        // skill domain lifecycle (TC2)
+        "skill.create",
+        "skill.update",
+        "skill.remove",
+        "skill.list",
+        "skill.read",
+        // mcp_tool surface
+        "mcp_tool.register",
+        "mcp_tool.find",
+        "mcp_tool.invoke",
+        "mcp_tool.unregister",
+        // gateway session surface
+        "gateway.recall_policy_set",
+        "gateway.replay",
+        "gateway.save",
+        "gateway.compact",
+        // hooks ingestion
+        "hooks.ingest_source",
+        // memory code-link bridge (W-2.1 bridge; handler lands in P4)
+        "memory.code_link",
+        "memory.code_unlink",
+        // traceability revalidation policy
+        "traceability.revalidation_policy_set",
+        // compile LLM layer + in-place consolidation
+        "compile.compile",
+        "compile.memory_consolidate",
+        // document design verification
+        "document.design_gaps",
+        "document.verify_design",
+        // system run_tool
+        "system.run_tool",
+    ];
     let unhandled = env.gateway.unhandled();
+    let pending: Vec<&str> = PENDING_WID_OPS.to_vec();
+    // `memory.chat` may be absent (handled, feature on) or present (unhandled,
+    // feature off); allow it in either state.
+    let mut allowed: Vec<&str> = pending.clone();
+    allowed.push("memory.chat");
+    let unexpected: Vec<&str> = unhandled
+        .iter()
+        .filter(|op| !allowed.contains(op))
+        .copied()
+        .collect();
     assert!(
-        unhandled.is_empty() || unhandled == vec!["memory.chat"],
-        "only `memory.chat` may be unhandled, got {unhandled:?}"
+        unexpected.is_empty(),
+        "unhandled ops outside the pending W-ID set: {unexpected:?}"
+    );
+    // Self-enforcing: a pending op that is now handled must be removed from
+    // PENDING_WID_OPS (the set shrinks monotonically as W-IDs complete).
+    // Self-enforcing: a pending op that is now handled must be removed from
+    // PENDING_WID_OPS (the set shrinks monotonically as W-IDs complete).
+    let mut stale: Vec<&str> = Vec::new();
+    for id in pending.iter().copied() {
+        if env.gateway.is_registered(id) {
+            stale.push(id);
+        }
+    }
+    assert!(
+        stale.is_empty(),
+        "pending W-ID ops already handled (remove from PENDING_WID_OPS): {stale:?}"
     );
     let expected = OPERATIONS.len() - unhandled.len();
     assert_eq!(

@@ -1,8 +1,8 @@
 //! W-2.15 (ADR-INT-009): `namespace.bootstrap_inject` static-injection-set
 //! golden.
 //!
-//! The injection set = the bootstrap file set (AGENTS / TOOLS / IDENTITY)
-//! + profile + skill catalog + memory catalog + SOUL. The profile, skill
+//! The injection set is the bootstrap file set (AGENTS / TOOLS / IDENTITY)
+//! plus profile, skill catalog, memory catalog and SOUL. The profile, skill
 //! catalog and memory catalog share a 4000-token budget (truncated
 //! deterministically on overflow); **SOUL is appended in full and is
 //! out-of-budget** (it never counts toward `budget_used`). The SOUL is read

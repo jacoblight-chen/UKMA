@@ -60,7 +60,7 @@ fn token_count(text: &str) -> u32 {
     if chars > u32::MAX as usize {
         u32::MAX
     } else {
-        ((chars + 3) / 4) as u32
+        (chars as u32).div_ceil(4)
     }
 }
 

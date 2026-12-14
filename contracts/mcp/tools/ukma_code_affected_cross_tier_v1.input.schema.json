@@ -1,72 +1,5 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://schemas.ukma.dev/v1/code.affected_cross_tier.request.schema.json",
-  "title": "code.affected_cross_tier Request (Phase 4 typed candidate)",
-  "type": "object",
-  "additionalProperties": false,
-  "required": [
-    "api_version",
-    "operation",
-    "context",
-    "input"
-  ],
-  "properties": {
-    "api_version": {
-      "const": "1"
-    },
-    "operation": {
-      "const": "ukma.code.affected_cross_tier.v1"
-    },
-    "context": {
-      "$ref": "#/$defs/shared.RequestContext"
-    },
-    "input": {
-      "$ref": "#/$defs/wire.CrossTierQuery"
-    }
-  },
   "$defs": {
-    "wire.CrossTierQuery": {
-      "description": "Request: cross-tier impact analysis (`affected_cross_tier`).",
-      "properties": {
-        "repository_id": {
-          "type": "string"
-        },
-        "revision": {
-          "type": "string"
-        },
-        "target": {
-          "description": "Symbol or file whose cross-tier impact is requested.",
-          "type": "string"
-        },
-        "tiers": {
-          "type": "array",
-          "items": {
-            "enum": [
-              "ui",
-              "service",
-              "domain",
-              "persistence",
-              "infra"
-            ]
-          }
-        }
-      },
-      "required": [
-        "repository_id",
-        "revision",
-        "target"
-      ],
-      "type": "object"
-    },
-    "shared.ID": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 256
-    },
-    "shared.ISODate": {
-      "type": "string",
-      "format": "date-time"
-    },
     "shared.Consistency": {
       "enum": [
         "eventual",
@@ -75,82 +8,62 @@
         "strict_generation"
       ]
     },
-    "shared.ScopeRef": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "tenant_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "project_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "repo_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "workspace_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "agent_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "session_id": {
-          "$ref": "#/$defs/shared.ID"
-        }
-      },
-      "required": [
-        "tenant_id",
-        "project_id"
-      ]
+    "shared.ID": {
+      "maxLength": 256,
+      "minLength": 1,
+      "type": "string"
+    },
+    "shared.ISODate": {
+      "format": "date-time",
+      "type": "string"
     },
     "shared.RequestContext": {
-      "type": "object",
       "additionalProperties": false,
       "properties": {
+        "consistency": {
+          "$ref": "#/$defs/shared.Consistency"
+        },
+        "deadline_at": {
+          "$ref": "#/$defs/shared.ISODate"
+        },
+        "delegation_token": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "expected_etag": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "idempotency_key": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "principal_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
         "request_id": {
           "$ref": "#/$defs/shared.ID"
         },
-        "trace_id": {
+        "required_generation": {
           "$ref": "#/$defs/shared.ID"
         },
         "scope": {
           "$ref": "#/$defs/shared.ScopeRef"
         },
-        "principal_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
         "scopes": {
-          "type": "array",
           "items": {
-            "type": "string",
+            "maxLength": 128,
             "minLength": 1,
-            "maxLength": 128
-          }
-        },
-        "deadline_at": {
-          "$ref": "#/$defs/shared.ISODate"
-        },
-        "consistency": {
-          "$ref": "#/$defs/shared.Consistency"
-        },
-        "required_generation": {
-          "$ref": "#/$defs/shared.ID"
+            "type": "string"
+          },
+          "type": "array"
         },
         "snapshot_id": {
           "$ref": "#/$defs/shared.ID"
         },
-        "idempotency_key": {
+        "trace_id": {
           "$ref": "#/$defs/shared.ID"
-        },
-        "expected_etag": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "delegation_token": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 4096
         }
       },
       "required": [
@@ -160,7 +73,131 @@
         "principal_id",
         "scopes",
         "consistency"
+      ],
+      "type": "object"
+    },
+    "shared.ScopeRef": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "project_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "repo_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "session_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "workspace_id": {
+          "$ref": "#/$defs/shared.ID"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "project_id"
+      ],
+      "type": "object"
+    },
+    "wire.CrossTierQuery": {
+      "description": "`code.affected_cross_tier` request (W-3.3): which symbols in OTHER tiers are affected when `target` changes, as a single cross-tier BFS.",
+      "properties": {
+        "repository_id": {
+          "description": "Repository the query runs against.",
+          "type": "string"
+        },
+        "revision": {
+          "description": "Revision to query.",
+          "type": "string"
+        },
+        "target": {
+          "description": "The changed symbol: an id first, then a unique name match.",
+          "type": "string"
+        },
+        "tiers": {
+          "description": "Tiers to exclude from the report (wire name `tiers`; the walk still expands through them so the effect keeps propagating).",
+          "items": {
+            "$ref": "#/$defs/wire.Tier"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "repository_id",
+        "revision",
+        "target"
+      ],
+      "type": "object"
+    },
+    "wire.Tier": {
+      "description": "Architecture tier of a symbol, derived from its file path, language and name (no stored metadata is required).",
+      "oneOf": [
+        {
+          "description": "UI layer (`.vue`, `.razor`, `ui/`, `components/`, \u2026).",
+          "enum": [
+            "ui"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Service layer (`services/`, `api/`, handlers, controllers, routes).",
+          "enum": [
+            "service"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Domain layer (default: business logic not matched by a rule above).",
+          "enum": [
+            "domain"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Persistence layer (`db/`, `migrations/`, SQL, MyBatis mappers, DAOs).",
+          "enum": [
+            "persistence"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Infrastructure (Dockerfiles, `k8s/`, `helm/`, CI, deploy).",
+          "enum": [
+            "infra"
+          ],
+          "type": "string"
+        }
       ]
     }
-  }
+  },
+  "$id": "https://schemas.ukma.dev/v1/code.affected_cross_tier.request.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "api_version": {
+      "const": "1"
+    },
+    "context": {
+      "$ref": "#/$defs/shared.RequestContext"
+    },
+    "input": {
+      "$ref": "#/$defs/wire.CrossTierQuery"
+    },
+    "operation": {
+      "const": "ukma.code.affected_cross_tier.v1"
+    }
+  },
+  "required": [
+    "api_version",
+    "operation",
+    "context",
+    "input"
+  ],
+  "title": "code.affected_cross_tier Request (Phase 4 typed candidate)",
+  "type": "object"
 }

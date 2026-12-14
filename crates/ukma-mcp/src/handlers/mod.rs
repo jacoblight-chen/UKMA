@@ -874,25 +874,77 @@ mod tests {
 
     #[test]
     fn every_registered_operation_has_a_handler() {
+        use std::collections::BTreeSet;
+
         let gateway = default_gateway();
-        #[cfg(feature = "chat")]
-        {
-            assert_eq!(gateway.unhandled(), Vec::<&str>::new());
-            assert_eq!(
-                gateway.registered().len(),
-                manifest::DOMAIN_OPERATION_COUNT + manifest::SYSTEM_OPERATION_COUNT
-            );
-        }
-        #[cfg(not(feature = "chat"))]
-        {
-            // ADR-093: without the `chat` feature the chat handler is absent
-            // by design; the registry's error set covers calls to it.
-            assert_eq!(gateway.unhandled(), vec!["memory.chat"]);
-            assert_eq!(
-                gateway.registered().len(),
-                manifest::DOMAIN_OPERATION_COUNT + manifest::SYSTEM_OPERATION_COUNT - 1
-            );
-        }
+        // Staged rollout (SCHEMA_CLOSED): these operations are registered ahead
+        // of implementation and gain their handlers as each W-ID lands. The
+        // set shrinks monotonically.
+        const PENDING_WID_OPS: &[&str] = &[
+            "code.get_read_context",
+            "code.change_classify",
+            "code.branch_rescan",
+            "compile.compile",
+            "compile.memory_consolidate",
+            "memory.code_link",
+            "memory.code_unlink",
+            "traceability.revalidation_policy_set",
+            "document.design_gaps",
+            "document.verify_design",
+            "system.run_tool",
+            "skill.create",
+            "skill.update",
+            "skill.remove",
+            "skill.list",
+            "skill.read",
+            "mcp_tool.register",
+            "mcp_tool.find",
+            "mcp_tool.invoke",
+            "mcp_tool.unregister",
+            "gateway.recall_policy_set",
+            "gateway.replay",
+            "gateway.save",
+            "gateway.compact",
+            "hooks.ingest_source",
+        ];
+        let total = manifest::DOMAIN_OPERATION_COUNT + manifest::SYSTEM_OPERATION_COUNT;
+
+        // Self-enforcing: if a pending W-ID op gains a handler, it must be
+        // removed from `PENDING_WID_OPS`.
+        let stale: Vec<&str> = PENDING_WID_OPS
+            .iter()
+            .copied()
+            .filter(|id| gateway.is_registered(id))
+            .collect();
+        assert!(
+            stale.is_empty(),
+            "a pending W-ID op already has a handler (remove it from PENDING_WID_OPS): {stale:?}"
+        );
+
+        // ADR-093: without the `chat` feature the chat handler is absent
+        // by design; the registry's error set covers calls to it. The
+        // expected set is built per-configuration so `expected` is never
+        // conditionally mutated (a `mut` + `#[cfg]` insert would trip
+        // `unused_mut` on the feature where the insert is compiled out).
+        let expected: BTreeSet<&str> = {
+            let base: BTreeSet<&str> = PENDING_WID_OPS.iter().copied().collect();
+            #[cfg(feature = "chat")]
+            {
+                assert_eq!(gateway.registered().len(), total - PENDING_WID_OPS.len());
+                base
+            }
+            #[cfg(not(feature = "chat"))]
+            {
+                let mut set = base;
+                set.insert("memory.chat");
+                assert_eq!(
+                    gateway.registered().len(),
+                    total - PENDING_WID_OPS.len() - 1
+                );
+                set
+            }
+        };
+        assert_eq!(BTreeSet::from_iter(gateway.unhandled()), expected);
     }
 
     #[test]

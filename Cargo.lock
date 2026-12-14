@@ -871,6 +871,7 @@ dependencies = [
  "ort",
  "regex",
  "retrieval-engine",
+ "schemars",
  "serde",
  "serde_json",
  "storage-ports",

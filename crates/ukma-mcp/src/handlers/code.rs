@@ -18,10 +18,11 @@ pub(crate) fn register_code(
         ComplexityQuery, CrossTierQuery, CuratedContextQuery, DeadCodeQuery, DeadImportsQuery,
         EditContextQuery, EntryPointsQuery, ErrorSearchQuery, ExportGraphQuery, FindByImportsQuery,
         FindImplementorsQuery, FindImportersQuery, GetDetailedSymbolQuery, GetJob, GetSymbol,
-        GraphStatusQuery, HotPathsQuery, ImpactQuery, IndexDirectory, IndexFiles,
-        InvalidateCodeRevision, ListRoutesQuery, ModuleSummaryQuery, ParameterFlowQuery, ParseFile,
-        PatternSearchQuery, PrContextQuery, ReferenceQuery, RelatedTestsQuery, SignatureQuery,
-        SymbolQuery, TraversalQuery, TraverseQuery,
+        GitHistorySearchQuery, GraphStatusQuery, HotPathsQuery, ImpactQuery, IndexDirectory,
+        IndexFiles, InvalidateCodeRevision, ListRoutesQuery, MiningHistoryFileQuery,
+        MiningHistoryQuery, ModuleSummaryQuery, ParameterFlowQuery, ParseFile, PatternSearchQuery,
+        PrContextQuery, ReferenceQuery, RelatedTestsQuery, SignatureQuery, SymbolQuery,
+        TraversalQuery, TraverseQuery,
     };
 
     {
@@ -282,6 +283,28 @@ pub(crate) fn register_code(
         service,
         find_by_imports,
         FindByImportsQuery
+    );
+    // W-3.7 git-history mining (CAPI-46/47/48).
+    bind!(
+        gateway,
+        "code.mining_history",
+        service,
+        mining_history,
+        MiningHistoryQuery
+    );
+    bind!(
+        gateway,
+        "code.mining_history_file",
+        service,
+        mining_history_file,
+        MiningHistoryFileQuery
+    );
+    bind!(
+        gateway,
+        "code.search_git_history",
+        service,
+        search_git_history,
+        GitHistorySearchQuery
     );
     // S11 / S03 (ADR-078 / ADR-092).
     bind!(

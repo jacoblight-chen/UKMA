@@ -231,8 +231,8 @@ fn presets_table() -> String {
     let mut out = String::new();
     let _ = writeln!(
         &mut out,
-        "{:<12} {:<40} {:<20} {}",
-        "NAME", "BASE URL", "MODEL", "KEY ENV"
+        "{:<12} {:<40} {:<20} KEY ENV",
+        "NAME", "BASE URL", "MODEL"
     );
     for preset in PRESETS {
         let _ = writeln!(

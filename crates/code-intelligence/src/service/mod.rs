@@ -31,12 +31,14 @@ use crate::domain::{
     CrossTierQuery, CrossTierResult, CuratedContext, CuratedContextQuery, CuratedMatch,
     DeadCodeItem, DeadCodeKind, DeadCodeQuery, DeadImport, DeadImportsQuery, DetailedSymbol,
     Direction, DirtyPolicy, EditContextQuery, EditContextResult, EntryPoint, EntryPointsQuery,
-    ErrorMatch, ErrorSearchQuery, ExportGraphQuery, FindByImportsQuery, FindImplementorsQuery,
-    FindImportersQuery, FlowDirection, FlowStep, GetDetailedSymbolQuery, GetJob, GetSymbol,
-    GraphExport, GraphStatusQuery, GraphStatusView, HotPath, HotPathsQuery, ImpactQuery,
-    ImpactReport, ImplementorMatch, ImportMatchMode, ImportSource, ImporterMatch, IndexDirectory,
-    IndexFile, IndexFiles, IndexedRevision, InvalidateCodeRevision, JobHandle, JobView,
-    ListRoutesQuery, ModuleSummary, ModuleSummaryQuery, Page, PageRequest, ParameterFlowQuery,
+    ErrorMatch, ErrorSearchQuery, ExportGraphQuery, FileHistoryEntry, FindByImportsQuery,
+    FindImplementorsQuery, FindImportersQuery, FlowDirection, FlowStep, GetDetailedSymbolQuery,
+    GetJob, GetSymbol, GitHistoryMatch, GitHistorySearchQuery, GraphExport, GraphStatusQuery,
+    GraphStatusView, HotPath, HotPathsQuery, ImpactQuery, ImpactReport, ImplementorMatch,
+    ImportMatchMode, ImportSource, ImporterMatch, IndexDirectory, IndexFile, IndexFiles,
+    IndexedRevision, InvalidateCodeRevision, JobHandle, JobView, ListRoutesQuery, MineKind,
+    MiningEntry, MiningHistoryFileQuery, MiningHistoryFileResult, MiningHistoryQuery,
+    MiningHistoryResult, ModuleSummary, ModuleSummaryQuery, Page, PageRequest, ParameterFlowQuery,
     ParameterFlowResult, ParseFile, PatternMatch, PatternScope, PatternSearchQuery,
     PrContextFormat, PrContextQuery, PrContextReport, ReferenceLocation, ReferenceQuery,
     RelatedTest, RelatedTestsQuery, RepoRevision, RouteBinding, SignatureQuery, SourceFile,
@@ -72,6 +74,7 @@ mod graph_ops;
 mod impact;
 mod indexing;
 mod inmemory_sources;
+mod mining;
 mod queries;
 mod revisions;
 mod symbols;
@@ -102,6 +105,14 @@ pub trait SourceSnapshotPort: Send + Sync {
     /// sources that do not expose file contents are unaffected.
     fn files_for(&self, _commit_sha: &str) -> Option<BTreeMap<String, String>> {
         None
+    }
+
+    /// Every revision id the source currently exposes (sorted), when the
+    /// source can enumerate them. Used by the git-mining operations to
+    /// walk a file's / a query's history across revisions. The default is
+    /// empty, so sources that cannot enumerate revisions are unaffected.
+    fn list_revisions(&self) -> Vec<String> {
+        Vec::new()
     }
 }
 

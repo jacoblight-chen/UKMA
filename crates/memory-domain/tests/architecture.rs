@@ -43,8 +43,10 @@ const KNOWN_LARGE: [(&str, usize); 4] = [
     // (ADR-INT-014), the W-2.10 `session_auto_commit_policy_set`, the
     // W-2.11 `acl_get` / `acl_set` (ADR-INT-002, the per-namespace ACL)
     // and the W-2.12 `render_path_vars` (ADR-INT-002, path template
-    // rendering with `{calendar:today}`) also live here.
-    ("crates/memory-domain/src/service/mod.rs", 2_734),
+    // rendering with `{calendar:today}`) also live here. The wire
+    // `Remember.scope` (the two-field published-contract scope, lifted to
+    // the caller's full scope in `remember`) also lives here.
+    ("crates/memory-domain/src/service/mod.rs", 2_744),
     // The gateway domain (Phase 12 S01-S04) lives in one module by design
     // (ADR-101..ADR-104): upstreams, profiles, keys, capture and the S04
     // proxy data plane share the sealed-key invariants (INV-18).

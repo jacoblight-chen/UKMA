@@ -1,94 +1,5 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://schemas.ukma.dev/v1/traceability.derivation_record.request.schema.json",
-  "title": "traceability.derivation_record Request (Phase 4 typed candidate)",
-  "type": "object",
-  "additionalProperties": false,
-  "required": [
-    "api_version",
-    "operation",
-    "context",
-    "input"
-  ],
-  "properties": {
-    "api_version": {
-      "const": "1"
-    },
-    "operation": {
-      "const": "ukma.traceability.derivation_record.v1"
-    },
-    "context": {
-      "$ref": "#/$defs/shared.RequestContext"
-    },
-    "input": {
-      "$ref": "#/$defs/wire.DerivationRecord"
-    }
-  },
   "$defs": {
-    "wire.DerivationProvenance": {
-      "description": "Record type: provenance of a derived artifact (U8).",
-      "properties": {
-        "derivation_id": {
-          "type": "string"
-        },
-        "inputs": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "method": {
-          "type": "string"
-        },
-        "confidence": {
-          "type": "number"
-        },
-        "producer": {
-          "type": "string"
-        },
-        "source_hash": {
-          "type": "string"
-        },
-        "target_hash": {
-          "type": "string"
-        },
-        "produced_at": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "derivation_id",
-        "inputs",
-        "method",
-        "confidence",
-        "producer",
-        "source_hash",
-        "target_hash",
-        "produced_at"
-      ],
-      "type": "object"
-    },
-    "wire.DerivationRecord": {
-      "description": "Request: record a derivation (`derivation_record`).",
-      "properties": {
-        "derivation": {
-          "$ref": "#/$defs/wire.DerivationProvenance"
-        }
-      },
-      "required": [
-        "derivation"
-      ],
-      "type": "object"
-    },
-    "shared.ID": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 256
-    },
-    "shared.ISODate": {
-      "type": "string",
-      "format": "date-time"
-    },
     "shared.Consistency": {
       "enum": [
         "eventual",
@@ -97,82 +8,62 @@
         "strict_generation"
       ]
     },
-    "shared.ScopeRef": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "tenant_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "project_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "repo_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "workspace_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "agent_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "session_id": {
-          "$ref": "#/$defs/shared.ID"
-        }
-      },
-      "required": [
-        "tenant_id",
-        "project_id"
-      ]
+    "shared.ID": {
+      "maxLength": 256,
+      "minLength": 1,
+      "type": "string"
+    },
+    "shared.ISODate": {
+      "format": "date-time",
+      "type": "string"
     },
     "shared.RequestContext": {
-      "type": "object",
       "additionalProperties": false,
       "properties": {
+        "consistency": {
+          "$ref": "#/$defs/shared.Consistency"
+        },
+        "deadline_at": {
+          "$ref": "#/$defs/shared.ISODate"
+        },
+        "delegation_token": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "expected_etag": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "idempotency_key": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "principal_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
         "request_id": {
           "$ref": "#/$defs/shared.ID"
         },
-        "trace_id": {
+        "required_generation": {
           "$ref": "#/$defs/shared.ID"
         },
         "scope": {
           "$ref": "#/$defs/shared.ScopeRef"
         },
-        "principal_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
         "scopes": {
-          "type": "array",
           "items": {
-            "type": "string",
+            "maxLength": 128,
             "minLength": 1,
-            "maxLength": 128
-          }
-        },
-        "deadline_at": {
-          "$ref": "#/$defs/shared.ISODate"
-        },
-        "consistency": {
-          "$ref": "#/$defs/shared.Consistency"
-        },
-        "required_generation": {
-          "$ref": "#/$defs/shared.ID"
+            "type": "string"
+          },
+          "type": "array"
         },
         "snapshot_id": {
           "$ref": "#/$defs/shared.ID"
         },
-        "idempotency_key": {
+        "trace_id": {
           "$ref": "#/$defs/shared.ID"
-        },
-        "expected_etag": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "delegation_token": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 4096
         }
       },
       "required": [
@@ -182,7 +73,130 @@
         "principal_id",
         "scopes",
         "consistency"
-      ]
+      ],
+      "type": "object"
+    },
+    "shared.ScopeRef": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "project_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "repo_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "session_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "tenant_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "workspace_id": {
+          "$ref": "#/$defs/shared.ID"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "project_id"
+      ],
+      "type": "object"
+    },
+    "wire.DerivationProvenance": {
+      "description": "The single derivation record (U8): provenance of a derived artifact.\n\nThis is the **only** derivation record. `MediaProvenance` (ADR-073) and `ImportProvenance` (ADR-098) converge to special cases of this type \u2014 they are kept as deprecated aliases, not deleted. A `TraceKind::DerivedFrom` link materializes by carrying this record as evidence (the link's `evidence_id` references the `derivation_id`), so a `DerivedFrom` link always names the record that justifies it.",
+      "properties": {
+        "confidence": {
+          "description": "Confidence in `[0,1]`.",
+          "format": "double",
+          "type": "number"
+        },
+        "derivation_id": {
+          "description": "The record id (a `DerivedFrom` link's `evidence_id`).",
+          "type": "string"
+        },
+        "inputs": {
+          "description": "The input artifact refs.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "method": {
+          "description": "The derivation method (`extract` / `compile` / `derive` / `merge`).",
+          "type": "string"
+        },
+        "produced_at": {
+          "description": "When the derivation was produced (RFC 3339).",
+          "type": "string"
+        },
+        "producer": {
+          "description": "Who produced it (`agent` / `host` / `compile job`).",
+          "type": "string"
+        },
+        "source_hash": {
+          "description": "`sha256:` of the input(s).",
+          "type": "string"
+        },
+        "target_hash": {
+          "description": "`sha256:` of the derived output.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "confidence",
+        "derivation_id",
+        "inputs",
+        "method",
+        "produced_at",
+        "producer",
+        "source_hash",
+        "target_hash"
+      ],
+      "type": "object"
+    },
+    "wire.DerivationRecord": {
+      "description": "`traceability.derivation_record` input (TAPI-15).",
+      "properties": {
+        "derivation": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/wire.DerivationProvenance"
+            }
+          ],
+          "description": "The derivation record to store."
+        }
+      },
+      "required": [
+        "derivation"
+      ],
+      "type": "object"
     }
-  }
+  },
+  "$id": "https://schemas.ukma.dev/v1/traceability.derivation_record.request.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "api_version": {
+      "const": "1"
+    },
+    "context": {
+      "$ref": "#/$defs/shared.RequestContext"
+    },
+    "input": {
+      "$ref": "#/$defs/wire.DerivationRecord"
+    },
+    "operation": {
+      "const": "ukma.traceability.derivation_record.v1"
+    }
+  },
+  "required": [
+    "api_version",
+    "operation",
+    "context",
+    "input"
+  ],
+  "title": "traceability.derivation_record Request (Phase 4 typed candidate)",
+  "type": "object"
 }

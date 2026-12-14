@@ -291,13 +291,17 @@ fn a_fuzzy_condition_ranks_by_similarity_when_wired() {
         "act-fuzzy",
     );
 
-    // No structured fields supplied: only the fuzzy arm can hit.
+    // No structured fields supplied: only the fuzzy arm can hit. The fuzzy
+    // arm is threshold-gated (W-2.14, ADR-INT-002): the stub's bag-of-words
+    // similarity here is ~0.47, so the request states a threshold of 0.3
+    // under which the hit is recalled.
     let data = ok(
         &gateway,
         "memory.rule_search",
         &read_ctx(),
         json!({
-            "query": { "text": "database rotation plan" }
+            "query": { "text": "database rotation plan" },
+            "threshold": 0.3
         }),
     );
     assert_eq!(data["mode"], "hybrid");
@@ -362,6 +366,10 @@ fn the_e2e_chain_compiles_then_searches_with_complete_provenance() {
         "act-fuzzy",
     );
 
+    // The fuzzy arm is threshold-gated (W-2.14, ADR-INT-002): the stub's
+    // similarity for the fuzzy fixture is ~0.32 (the miss fixture is 0), so
+    // the request states a threshold of 0.2 — it recalls the fuzzy fixture
+    // and still excludes the miss fixture.
     let data = ok(
         &gateway,
         "memory.rule_search",
@@ -372,7 +380,8 @@ fn the_e2e_chain_compiles_then_searches_with_complete_provenance() {
                 "summary": "rotate the database",
                 "trust": 0.9,
                 "text": "database plan"
-            }
+            },
+            "threshold": 0.2
         }),
     );
     assert_eq!(data["mode"], "hybrid");

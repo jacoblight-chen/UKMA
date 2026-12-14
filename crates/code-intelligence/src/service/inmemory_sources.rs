@@ -84,6 +84,12 @@ impl SourceSnapshotPort for InMemorySources {
                 .collect()
         })
     }
+
+    fn list_revisions(&self) -> Vec<String> {
+        let mut keys: Vec<String> = self.snapshots.keys().cloned().collect();
+        keys.sort();
+        keys
+    }
 }
 
 /// A [`SourceSnapshotPort`] whose snapshot set can be atomically replaced at
@@ -129,6 +135,13 @@ impl SourceSnapshotPort for SwappableSources {
             .read()
             .expect("source lock poisoned")
             .files_for(commit_sha)
+    }
+
+    fn list_revisions(&self) -> Vec<String> {
+        self.inner
+            .read()
+            .expect("source lock poisoned")
+            .list_revisions()
     }
 }
 

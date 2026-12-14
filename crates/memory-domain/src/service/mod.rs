@@ -2117,9 +2117,19 @@ impl MemoryService {
     pub fn remember(&self, ctx: &RequestContext, request: &Remember) -> Result<RememberResult> {
         self.authorizer.require_scope(ctx, SCOPE_WRITE)?;
         let mut state = self.lock();
-        // The stored record's scope: the target scope when provided, else
-        // the caller's scope.
-        let scope = request.scope.clone().unwrap_or_else(|| ctx.scope.clone());
+        // The stored record's scope: the target scope when provided
+        // (lifted from the two-field wire scope), else the caller's scope.
+        let scope = match request.scope.clone() {
+            Some(local) => ukma_contracts::ScopeRef {
+                tenant_id: local.tenant_id,
+                project_id: local.project_id,
+                repo_id: None,
+                workspace_id: None,
+                agent_id: None,
+                session_id: None,
+            },
+            None => ctx.scope.clone(),
+        };
         let scope_key = format!("{}|{}", scope.tenant_id, scope.project_id);
         let fingerprint = request_fingerprint(
             "memory.remember",
