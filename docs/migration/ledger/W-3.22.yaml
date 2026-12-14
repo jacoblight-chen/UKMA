@@ -1,0 +1,43 @@
+# W-3.22 — `generate_architecture_doc` 接線 `ArchitectureFactsPort` <- code graph 事實
+slice: W-3.22
+plan_row: "`generate_architecture_doc` 接線 `ArchitectureFactsPort`←code graph 事實"
+plan_acceptance: "接線/未接線兩態 golden"
+upstream:
+  source: codegraph
+  commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267"
+  note: >
+    The `document.generate_architecture_doc` operation (DAPI-16), the
+    `ArchitectureFactsPort` trait, and the gateway `ArchitectureFactsAdapter`
+    (the code-intelligence service fills the module-summary / entry-point /
+    hot-path rows) are confirmed pre-existing. What this slice adds is the
+    **two-state golden** the plan row names: the wired state (a
+    code-graph-shaped facts port renders an exact markdown golden) and the
+    unwired state (no port -> MODEL_UNAVAILABLE, per C-4 — the capability
+    gap is reported, never silently degraded), plus a wired port whose code
+    graph index is unavailable propagating the real error.
+ported: false
+crate: document-intelligence
+target_files:
+  - crates/document-intelligence/tests/architecture_doc_ops.rs
+
+behavior:
+  confirmed_existing:
+    - "document.generate_architecture_doc (crates/document-intelligence/src/service/architecture_doc.rs): scope check, non-empty repository_id, the unwired port is a ModelUnavailable refusal (never a fabricated or empty document), facts port errors propagate, unpaired section titles are rejected — confirmed present; untouched by this slice."
+    - "The ArchitectureFactsPort trait (crates/document-intelligence/src/service/mod.rs) and the gateway ArchitectureFactsAdapter (crates/ukma-mcp/src/handlers/mod.rs: the code service fills the module summaries, entry points, and hot paths via a neutral code:read context) — confirmed present; untouched by this slice."
+    - "The five-path parity matrix for the operation (crates/document-intelligence/tests/parity_matrix.rs) — confirmed present; untouched by this slice."
+  added:
+    - "The wired-state golden: a code-graph-shaped facts port (CodeGraphFactsPort: modules / entry points / hot paths, the same section order the gateway adapter produces) renders an EXACT markdown golden (title, the provenance line, the three sections in order) and source = code_graph."
+    - "The unwired-state golden (C-4): with no wired facts port the operation refuses with MODEL_UNAVAILABLE (the wire token asserted) — it never fabricates or silently degrades."
+    - "A wired port whose code graph index is unavailable (UnavailableCodeGraphPort) propagates the real NotFound error — never a fabricated document and never a silent empty one."
+
+tests:
+  module: []
+  integration:
+    - "the_wired_state_renders_the_code_graph_facts_golden"
+    - "the_unwired_state_refuses_with_model_unavailable"
+    - "an_unavailable_code_graph_propagates_the_real_error"
+
+verification:
+  - "cargo fmt --all -- --check: clean"
+  - "cargo clippy --workspace --all-targets -- -D warnings: clean"
+  - "cargo test -p document-intelligence --test architecture_doc_ops: 3 passed (the 接線/未接線兩態 golden + the code-graph-unavailable propagation)"
