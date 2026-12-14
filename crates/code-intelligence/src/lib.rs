@@ -15,6 +15,7 @@ pub mod compile;
 pub mod copy_detection;
 pub mod dfm_extractor;
 pub mod domain;
+pub mod edge_identity;
 pub mod federation;
 pub mod frameworks;
 pub mod fts5;
@@ -34,6 +35,10 @@ pub mod sfc_extractor;
 pub mod synthesis;
 pub mod tristream;
 
+pub use edge_identity::{
+    kind_label, name_tail, resolve_with_lifecycle, EdgeIdentity, EdgeIdentityIndex,
+    UnresolvedRefKey, UnresolvedRefLifecycle, UnresolvedRefRecord, UnresolvedRefState,
+};
 pub use parse_budget::{
     ParseBudget, ParseBudgetConfig, ParseBudgetDecision, ParseBudgetState,
     DEFAULT_PER_FILE_BUDGET_COST, DEFAULT_PER_FILE_TIMEOUT_MS, DEFAULT_RECYCLE_EVERY,

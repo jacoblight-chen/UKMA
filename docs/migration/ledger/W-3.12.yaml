@@ -1,0 +1,60 @@
+# W-3.12 — edge unique-identity index + unresolved-refs lifecycle
+slice: W-3.12
+plan_row: "edge 唯一身分索引＋unresolved_refs 生命週期"
+plan_acceptance: "兩遍掃描不重複 golden；三態生命週期＋重試"
+upstream:
+  source: codegraph
+  commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267"
+  note: >
+    The edge unique-identity index and the unresolved-refs lifecycle are a
+    UKMA service-layer feature. Upstream CodeGraph's edge minting does not
+    expose a comparable dedup index / unresolved-refs state machine, so nothing
+    is copied; the identity key `(source, target, kind, line, col)` and the
+    `Pending → Resolved / Failed` + `name_tail` retry come from the W-3.12
+    plan row.
+ported: true
+crate: code-intelligence
+target_files:
+  - crates/code-intelligence/src/edge_identity.rs
+  - crates/code-intelligence/src/lib.rs
+  - crates/code-intelligence/tests/edge_identity_ops.rs
+
+behavior:
+  implemented:
+    - "EdgeIdentity: the unique identity of one edge — (source, target, kind, line, col). The line / col are part of the identity on purpose: two distinct reference sites with the same (source, target, kind) but different positions are distinct edges and must not be collapsed."
+    - "EdgeIdentityIndex: a unique-identity index (BTreeSet). mint() returns true when newly added, false when already present (a duplicate — not minted again). contains / len / is_empty / iter (deterministic sorted order)."
+    - "UnresolvedRefLifecycle: a three-state lifecycle for an unresolved reference — Pending → Resolved / Failed — plus a name_tail retry: a qualified name that fails to resolve (pkg.FuncX) is retried with just the tail (FuncX) before the reference is parked as Failed. name_tail_retry resets to Pending, increments the retry count, and returns the tail to re-resolve with; None for a resolved reference or a bare name."
+    - "name_tail: the tail of a qualified name (the segment after the last `.` or `::`); None for a bare name or an empty tail."
+    - "resolve_with_lifecycle: wires the two together at the resolution layer (where UnresolvedRef carries line / col, so the identity is unambiguous): for each reference, track it, resolve it (falling back to a name_tail retry on a miss), mark it Resolved (minting the edge identity) or Failed; returns each reference's key and resolution outcome. Deterministic."
+  intentional_breaking:
+    - "The current parse-path extractors emit CodeEdge without line / col, so a positional edge-identity dedup on the stored edge path is not possible without a schema change (not allowed under SCHEMA_CLOSED). These mechanisms operate where the position is available (the resolution layer); the golden validates the two-pass no-duplicate and the three-state + retry."
+    - "No edge-identity / unresolved-refs op is registered in the frozen 291-op registry (SCHEMA_CLOSED) — a service-layer feature, not an operation."
+  identity_key: "(source, target, kind, line, col)"
+  lifecycle_states: "Pending → Resolved / Failed (+ name_tail retry)"
+
+tests:
+  module:
+    - "two_pass_does_not_mint_duplicate_edges"
+    - "two_edges_differing_only_in_position_are_distinct"
+    - "name_tail_strips_the_qualified_name"
+    - "the_lifecycle_is_three_state"
+    - "a_name_tail_retry_resets_to_pending_with_the_tail_name"
+    - "resolve_with_lifecycle_drives_the_lifecycle_and_the_index"
+    - "a_qualified_name_falls_back_to_the_tail_before_parking"
+  integration:
+    file: crates/code-intelligence/tests/edge_identity_ops.rs
+    - "two_pass_scan_mints_no_duplicate_edges"
+    - "two_edges_differing_only_in_position_are_distinct"
+    - "the_lifecycle_is_three_state"
+    - "a_name_tail_retry_resets_to_pending_with_the_tail_name"
+    - "name_tail_strips_the_qualified_name"
+    - "resolve_with_lifecycle_drives_the_lifecycle_and_the_index"
+    - "a_qualified_name_falls_back_to_the_tail_before_parking"
+
+verification:
+  - "cargo fmt --all -- --check: clean"
+  - "cargo clippy --workspace --all-targets -- -D warnings: clean"
+  - "cargo test -p code-intelligence --all-targets: 0 failed"
+  - "cargo test --workspace --all-targets: 0 failed"
+  - "cargo run -p ukma-contract-check: 0 failed"
+  - "cargo test -p ukma-integration --test port_parity: PASS (6)"
