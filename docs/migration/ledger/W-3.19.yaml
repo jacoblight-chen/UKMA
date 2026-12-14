@@ -1,0 +1,55 @@
+# W-3.19 — 多專案 LRU＋lock 硬化＋read-only fallback
+slice: W-3.19
+plan_row: "多專案 LRU＋lock 硬化＋read-only fallback"
+plan_acceptance: "超 8 專案淘汰 golden；雙寫者拒決；read-only 降級"
+upstream:
+  source: codegraph
+  commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267"
+  note: >
+    The per-project daemon (handle file + listener-bind lock, bearer token,
+    30 min idle clamp, stale-handle cleanup) and the warm-index watcher
+    (`watch_loop` / `watch_loop_hot`) are pre-existing UKMA mechanism. What
+    this slice adds are the **shared (multi-project) daemon policies** the
+    plan row names — the multi-project LRU cache (8 projects, 10 min idle),
+    the hardened single-writer lock (O_EXCL acquire, second-writer refusal,
+    PPID watchdog, writer handover gated on challenge + identity proof), and
+    the read-only fallback engine decision — implemented as a pure,
+    deterministic policy module (time is an explicit `u64` seconds
+    parameter) so no wire-level API changes and no new dependency are
+    needed. Nothing is copied from upstream; this slice is original UKMA
+    mechanism code.
+ported: false
+crate: ukma-cli
+target_files:
+  - crates/ukma-cli/src/setup/daemon_lru.rs
+  - crates/ukma-cli/src/setup/mod.rs
+  - crates/ukma-cli/tests/daemon_lru_ops.rs
+
+behavior:
+  confirmed_existing:
+    - "The per-project daemon (ukma-cli/src/setup/daemon.rs): one long-lived process per project, .ukma/index.db snapshot + parse cache, loopback TCP with per-project bearer token, handle file .ukma/daemon.json (0600), 30 min idle (DEFAULT_IDLE_SECS = 1800, clamped [10 s, 24 h]), stale-handle cleanup, and the second-daemon refusal (the lock is the handle file plus the listener bind). Confirmed present; untouched by this slice."
+    - "The warm-index watcher (ukma-mcp watch_loop / watch_loop_hot) driving the daemon re-index on file changes. Confirmed present; untouched by this slice."
+  added:
+    - "ProjectLru multi-project warm cache: MAX_CACHED_PROJECTS = 8, PROJECT_IDLE_SECS = 600 (10 min); touch()/get() refresh recency (LRU); tick(now) evicts idle projects first, then enforces the 8-capacity from the coldest end; a backwards clock never looks idle (saturating subtraction)."
+    - "WriterLock hardened single-writer lock state machine: LockState Free / Held / Stale; try_acquire() is an O_EXCL acquire (succeeds only while free; a second writer is refused, even against a stale lock — handover only); watchdog() makes a held lock Stale when the holder's parent process is gone (PPID parity); handover() is allowed only from Stale and only when both the challenge and the identity proofs pass."
+    - "EngineMode (Shared / ReadOnly) plus fallback_decision() — a client that cannot acquire the writer lock (another writer holds it), or whose writer is busy, degrades to the read-only fallback engine."
+
+tests:
+  module:
+    - "the_lru_bound_and_idle_constants_are_the_plan_values"
+    - "touch_updates_recency_and_inserts_new_projects"
+    - "an_idle_project_is_evicted_after_ten_minutes"
+    - "a_second_writer_is_refused_while_the_lock_is_held"
+    - "handover_requires_the_stale_state_and_both_proofs"
+    - "the_read_only_fallback_triggers_on_a_refused_or_busy_writer"
+  integration:
+    - "the_lru_evicts_beyond_eight_projects"
+    - "an_idle_project_is_evicted_after_ten_minutes"
+    - "a_second_writer_is_refused_and_handover_requires_the_proofs"
+    - "a_refused_or_busy_writer_degrades_to_read_only"
+
+verification:
+  - "cargo fmt --all -- --check: clean"
+  - "cargo clippy --workspace --all-targets -- -D warnings: clean"
+  - "cargo test -p ukma-cli --lib daemon_lru: 6 passed"
+  - "cargo test -p ukma-cli --test daemon_lru_ops: 4 passed (the 超 8 專案淘汰 / 雙寫者拒決 / read-only 降級 goldens)"
