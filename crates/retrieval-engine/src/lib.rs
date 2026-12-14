@@ -5,7 +5,11 @@
 //! never summed directly across channels (RE-003): fusion happens on ranks.
 
 pub mod hnsw;
+pub mod intent_planner;
+pub mod level_filter;
 pub mod pipeline;
+pub mod planner_input;
+pub mod quick_find;
 pub mod vector_port;
 
 use std::collections::BTreeMap;

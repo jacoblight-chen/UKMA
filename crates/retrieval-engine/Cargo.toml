@@ -7,5 +7,7 @@ publish = false
 description = "RRF fusion, PPR ranking, HNSW ANN, recency/language weighting, five-strategy planner (§7.3, §24)"
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 storage-ports = { path = "../storage-ports" }
 ukma-contracts = { path = "../ukma-contracts" }

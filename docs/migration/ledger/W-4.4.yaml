@@ -1,0 +1,43 @@
+# W-4.4 — `query_expansion` / `dedup_turns` / `rewrite`（planner 輸入側）
+slice: W-4.4
+plan_row: "`query_expansion` / `dedup_turns` / `rewrite`（planner 輸入側）"
+plan_acceptance: "三操作 golden"
+upstream:
+  source: codegraph
+  commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267"
+  note: >
+    The planner input side did not previously exist as a discrete policy.
+    What this slice adds is the **pure operations** the plan row names:
+    query_expansion (expand one raw query into the candidate queries the
+    planner should consider — the trimmed original plus its normalised
+    form, de-duplicated), rewrite (normalise a query — trim, collapse
+    internal whitespace runs to a single space, lowercase), and dedup_turns
+    (remove turns that are exact duplicates of an earlier turn, preserving
+    first-seen order). All three are total, side-effect-free functions so
+    the three-operation golden is testable without a model.
+ported: false
+crate: retrieval-engine
+target_files:
+  - crates/retrieval-engine/src/planner_input.rs
+  - crates/retrieval-engine/src/lib.rs
+
+behavior:
+  confirmed_existing: []
+  added:
+    - "query_expansion(): the trimmed original (leading/trailing only; internal runs kept) plus the normalised form (whitespace collapsed + lowercased), de-duplicated case-insensitively — an already-normalised query yields a single candidate; a blank query yields none."
+    - "rewrite(): trim, collapse internal whitespace runs to a single space, lowercase."
+    - "dedup_turns(): remove turns that are exact duplicates of an earlier turn (role + content), preserving first-seen order."
+
+tests:
+  module:
+    - "query_expansion_yields_trimmed_original_plus_normalised"
+    - "query_expansion_of_an_already_normalised_query_is_single"
+    - "query_expansion_of_blank_is_empty"
+    - "rewrite_trims_collapses_and_lowercases"
+    - "dedup_turns_removes_exact_duplicates_preserving_order"
+  integration: []
+
+verification:
+  - "cargo fmt --all -- --check: clean (exit 0)"
+  - "cargo clippy -p retrieval-engine --all-targets: clean"
+  - "cargo test -p retrieval-engine --lib: planner_input 5 passed (the three-operation golden)"
