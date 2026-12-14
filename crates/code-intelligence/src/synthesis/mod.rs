@@ -30,6 +30,16 @@ pub mod tb2;
 /// the design invariants.
 pub mod tb3;
 
+/// W-3.9 (ADR-INT-013, U5): the dynamic-boundary report — the
+/// per-synthesizer honest enumeration of the dispatch mechanisms that do
+/// not converge statically.
+pub mod boundary;
+
+pub use boundary::{
+    dynamic_boundary_run, BoundaryRun, DynamicBoundaryReport, SynthesizerBoundary,
+    UnconvergedDispatch,
+};
+
 /// The honesty level of a synthesized edge (ADR-079).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -300,6 +310,24 @@ pub trait LanguageSynthesizer {
     fn id(&self) -> &'static str;
     /// Produce synthesized edges for the context.
     fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge>;
+    /// W-3.9: territory annotation — the dispatch surface this synthesizer
+    /// owns (defaults to the id; a synthesizer may refine it).
+    fn territory(&self) -> String {
+        self.id().to_string()
+    }
+    /// W-3.9: the dispatch mechanisms this synthesizer intentionally does
+    /// not resolve statically (the honest unconverged boundary). Default:
+    /// the literal-only invariant — a computed / runtime-constructed
+    /// destination never converges statically and is never guessed
+    /// (INV-11).
+    fn unconverged(&self) -> Vec<UnconvergedDispatch> {
+        vec![UnconvergedDispatch::new(
+            "dynamic_destination",
+            "marker-driven static matching: a computed or runtime-constructed \
+             destination does not converge statically and is never guessed \
+             (INV-11)",
+        )]
+    }
 }
 
 /// Run the synthesizer set within a wall-clock budget. When the budget is hit,
@@ -500,6 +528,15 @@ pub struct EventEmitterSynthesizer;
 impl LanguageSynthesizer for EventEmitterSynthesizer {
     fn id(&self) -> &'static str {
         "event-emitter"
+    }
+
+    fn unconverged(&self) -> Vec<UnconvergedDispatch> {
+        vec![UnconvergedDispatch::new(
+            "computed_event_key",
+            "an event key that is computed (a call, a template literal, a \
+             concatenation) does not converge statically and is never \
+             guessed (INV-11)",
+        )]
     }
 
     fn synthesize(&self, ctx: &SynthesisContext<'_>) -> Vec<SynthesizedEdge> {

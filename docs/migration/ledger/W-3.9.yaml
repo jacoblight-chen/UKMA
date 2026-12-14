@@ -1,0 +1,35 @@
+slice_id: W-3.9
+status:
+  ported: true
+upstream:
+  repository: https://github.com/colbymchenry/codegraph
+  commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267"
+  paths: ["README.md (synthesis level labels / honest unconverged dispatch)"]
+target:
+  repository: ukma
+  crate: code-intelligence
+  files: [
+    "crates/code-intelligence/src/synthesis/boundary.rs",
+    "crates/code-intelligence/src/synthesis/mod.rs",
+  ]
+license: { identified: true, notices_preserved: true }
+changes:
+  - "clean-room design port (D6): the dynamic-boundary report (ADR-INT-013, U5) — the per-synthesizer honest enumeration of the dispatch mechanisms that do not converge statically"
+  - "complements INV-11 (level labels answer 'this is synthetic'; this report answers 'what is intentionally not done')"
+  - "LanguageSynthesizer gains `territory()` (default: the id) and `unconverged()` (default: the `dynamic_destination` invariant — a computed or runtime-constructed destination never converges statically and is never guessed); both are overridable per synthesizer"
+  - "EventEmitterSynthesizer overrides `unconverged()` with the `computed_event_key` mechanism"
+  - "dynamic_boundary_run(): a full (unbudgeted) pass that merges the per-synthesizer annotations with the per-run statistics (edges produced, edges unresolved on this corpus); deterministic (byte-equal re-runs)"
+  - "INV-11 cross-check (BoundaryRun::inv11_holds): a reported edge is never static_exact"
+  - "8 goldens (4 module unit tests + 4/7 integration goldens in tests/dynamic_boundary_ops.rs: report shape / not-masquerade-static_exact / unconverged-honest / unresolved-counted / idempotent / territory-overridable / plain-corpus-shape)"
+behavior:
+  preserved:
+    - "synthesis stays strictly additive (the report never rewrites a static parse result)"
+    - "the default `run()` budget path is unchanged (the report is a separate full pass)"
+    - "the default trait impls are backward-compatible (every existing synthesizer keeps its id / behavior; the new methods have defaults)"
+  intentional_breaking:
+    - "honest boundary: no synthesis / boundary-report op is registered in the frozen 291-op registry (SCHEMA_CLOSED); the report therefore lives at the synthesis layer (service-level API) and is not implemented as an operation"
+tests:
+  golden: "crates/code-intelligence/tests/dynamic_boundary_ops.rs (7 passed) + boundary.rs module tests (4 passed)"
+  contract: "CAPI registry (no new op; contract-check 0 failed)"
+  integration: "synthesis_honesty + synthesis_perf (trait defaults backward-compatible)"
+review: { owner: "ukma-p3", status: pending }
