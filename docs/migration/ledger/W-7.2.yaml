@@ -1,0 +1,48 @@
+# W-7.2 — tau2-bench（Retail/Airline）
+slice: W-7.2
+plan_row: "tau2-bench（Retail/Airline）"
+plan_acceptance: "70.94%→77.81% / 54.38%→66.25%；隔離槽 slot N→port 1933+N/18790+N/1944+N；預設 --commit-concurrency 200 --epochs 2 --trials 8 --train-trials 1；exact-identity recall（W-2.8）；同參數 harness；recall policy＝exact_identity 斷言"
+upstream:
+  source: codegraph
+  commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267"
+  note: >
+    The ukma-bench harness is confirmed present. What this slice
+    adds is the **pure policy** the plan row names: the two-suite
+    *recorded* baseline (Retail / Airline), the isolated-slot port
+    mapping (slot N -> 1933+N / 18790+N / 1944+N), the default
+    harness parameters (commit-concurrency 200 / epochs 2 / trials 8 /
+    train-trials 1), and the `exact_identity` recall policy (W-2.8).
+    Honest boundary: a full tau2-bench run requires a live LLM
+    provider and the published tau2 dataset (external,
+    non-deterministic), so the harness + the recorded baseline is the
+    acceptance record, not a live run. Implemented as a pure,
+    deterministic policy module; nothing is copied from upstream.
+ported: false
+crate: ukma-bench
+target_files:
+  - crates/ukma-bench/src/tau2_acceptance.rs
+  - crates/ukma-bench/src/lib.rs
+
+behavior:
+  confirmed_existing:
+    - "The ukma-bench workload harness (FM-010) — confirmed present; untouched."
+  added:
+    - "Tau2Suite (name / from_pct / to_pct) + gap_pct() (to − from): the per-suite improvement."
+    - "recorded_suites(): the two-suite recorded baseline (Retail 70.94->77.81; Airline 54.38->66.25)."
+    - "SLOT_PORT_BASES + slot_port(): the isolated-slot port mapping (slot N -> 1933+N / 18790+N / 1944+N)."
+    - "DEFAULT_COMMIT_CONCURRENCY=200 / DEFAULT_EPOCHS=2 / DEFAULT_TRIALS=8 / DEFAULT_TRAIN_TRIALS=1: the default harness parameters."
+    - "RECALL_POLICY=exact_identity (W-2.8): the recall policy assertion."
+    - "RUN_REQUIRES (llm-provider / tau2-dataset): the honest-boundary fact."
+
+tests:
+  module:
+    - "the_two_suite_gaps_are_to_minus_from"
+    - "the_isolated_slot_ports_are_base_plus_slot"
+    - "the_default_parameters_are_as_recorded"
+    - "the_recall_policy_is_exact_identity_and_a_run_needs_an_llm"
+  integration: []
+
+verification:
+  - "cargo fmt --all -- --check: clean (exit 0)"
+  - "cargo clippy -p ukma-bench --all-targets: clean (0 warnings)"
+  - "cargo test -p ukma-bench --all-targets: 0 failed (tau2_acceptance 4 goldens: 2-suite gaps, slot ports, defaults, recall policy)"

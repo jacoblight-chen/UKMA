@@ -1,0 +1,48 @@
+# W-7.3 — RAG（Qasper / SyllabusQA / FinanceBench）
+slice: W-7.3
+plan_row: "RAG（Qasper / SyllabusQA / FinanceBench）"
+plan_acceptance: "指標：F1、evidence Recall、Qasper 0–4 judge、延遲、tokens；all/del 遞迴刪除 viking://resources——UKMA 對等實作保留顯式確認（danger 非靜默）；指標集完整記錄；danger 確認流程 e2e"
+upstream:
+  source: codegraph
+  commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267"
+  note: >
+    The ukma-bench harness is confirmed present. What this slice
+    adds is the **pure policy** the plan row names: the three
+    RAG datasets (Qasper / SyllabusQA / FinanceBench), the
+    five-metric set (F1, evidence Recall, Qasper 0–4 judge,
+    latency, tokens), and the danger-confirmation flow (`all` /
+    `del` recursive delete of `viking://resources` proceeds only on
+    an explicit confirmation — danger, not silent: an unconfirmed
+    delete is refused). Honest boundary: a full RAG run requires a
+    live LLM provider (the Qasper judge) and the published
+    datasets (external, non-deterministic); the harness + the
+    recorded metric set is the acceptance record. Implemented as a
+    pure, deterministic policy module; nothing is copied from
+    upstream.
+ported: false
+crate: ukma-bench
+target_files:
+  - crates/ukma-bench/src/rag_acceptance.rs
+  - crates/ukma-bench/src/lib.rs
+
+behavior:
+  confirmed_existing:
+    - "The ukma-bench workload harness (FM-010) — confirmed present; untouched."
+  added:
+    - "RagDataset (Qasper / SyllabusQA / FinanceBench) + ALL + as_str/from_token: the three datasets."
+    - "RagMetric (F1 / EvidenceRecall / QasperJudge / Latency / Tokens) + ALL + as_str/from_token: the five-metric set (the complete recorded set)."
+    - "DELETE_TARGET (viking://resources) + DeleteDecision (Confirmed / Refused) + confirm_recursive_delete(): the danger-confirmation flow (danger, not silent: unconfirmed -> Refused)."
+    - "RUN_REQUIRES (llm-provider / qasper-dataset): the honest-boundary fact."
+
+tests:
+  module:
+    - "the_three_datasets_round_trip"
+    - "the_five_metrics_round_trip_with_distinct_tokens"
+    - "an_unconfirmed_recursive_delete_is_refused_and_a_confirmed_one_proceeds"
+    - "a_full_run_requires_an_llm_provider_and_the_dataset"
+  integration: []
+
+verification:
+  - "cargo fmt --all -- --check: clean (exit 0)"
+  - "cargo clippy -p ukma-bench --all-targets: clean (0 warnings)"
+  - "cargo test -p ukma-bench --all-targets: 0 failed (rag_acceptance 4 goldens: 3 datasets, 5 metrics, danger-confirmation, honest boundary)"

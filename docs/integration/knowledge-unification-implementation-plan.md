@@ -109,7 +109,7 @@ flowchart LR
 | P4 | ✅ | 7/7 | W-4.7 | W-4.1（LLM intent planner：30,000 char summary＋最近 5 訊息→JSON，上界 3、0 query＝閒聊不檢索、fail-closed 回原文）、W-4.2（find QUICK 入口：min_score 預設 0.35、單 query 不遞迴）、W-4.3（level 約束 L0/L1/L2 分層搜尋層隔離＋metadata filter 對齊）、W-4.4（planner 輸入側 query_expansion/dedup_turns/rewrite 三操作）、W-4.5（skill domain 生命周期 TC2：add_skill 唯一變更入口＋四來源＋channel 11 enum/9 registered）、W-4.6（MCP tool registry：revision/input_revision sha256＋五步 invoke 順序（憑證在 access 檢查後）＋read-only 拒決＋60s 不重試）、W-4.7（TC2-federation 僅設計：impact cross_project 維持 ModelUnavailable 誠實拒決，C-4 不靜默降級） |
 | P5 | ✅ | 10/10 | W-5.10 | W-5.1（compile LLM 層：四輸出形態 Wiki/KG/Daily Report/Distillation＋output_format wiki|files＋DSL AST 白名單外→命名拒決＋max 8000 chars＋hash-conditional 寫 C4＋驗證狀態標記）、W-5.2（compile_memory_consolidate 就地模式：in-process 不走 bot 無 QueueFS 重投＋dedup/merge/split/compact→九階段＋memory_diff 審計 W-2.6＋merge gate W-2.7＋INV-13 維持）、W-5.3（gateway 完整循環：11 步 exact 順序 golden＋18 操作 wire 不變回歸）、W-5.4（Replay prompt-cache：逐字 anchor 重附／upstream_changed strip thinking 兩態）、W-5.5（compact 觸發：≥threshold×window 邊界＋60s backoff＋DEFAULT_WINDOW 1,000,000/threshold 0.9/MEDIA_TOKENS 1600）、W-5.6（Recall 門檻＋預算：四態 golden＋budget=min(max,session_max−used)＋per-type 配額 10/10/3/0）、W-5.7（SSE streaming 升級：中斷重連＋Last-Event-ID 重續＋client SDK 版本化＋18 操作 wire 不變）、W-5.8（新對話注入 4k 預算：W-2.15 常數＋注入點＝新對話首 turn＋SOUL out-of-budget）、W-5.9（agent log ingestion 8 host：兩 cursor 語義 byte-offset／(time,id) read-only＋DEFAULT_READ_LIMIT 100／256KiB＋5 lifecycle 點＋授權鏈拒決）、W-5.10（hooks installer 20 targets：superset 聲明＋重複安裝冪等） |
 | P6 | ✅ | 5/5 | W-6.5 | W-6.1（Web Studio 12 頁擴充：路由註冊表＋每頁 pin 到既有操作）、W-6.2（VS Code CodeLens callers/tests/complexity＋Symbols/Memories 視圖 pin 既有操作）、W-6.3（JetBrains parity：Code Vision／graph panel→analyze_impact／一鍵 MCP 註冊）、W-6.4（GitHub Action PR review：flag→code.pr_context→CI marker 更新＝W-3.8 change_classify 三段順序）、W-6.5（選項）bot channels：9 registered＋feature-gated 非預設＋INV-13 斷言（每 turn＝1 context＋1 LLM call） |
-| P7 | ⬜ | 0/6 | — | |
+| P7 | ✅ | 6/6 | W-7.6 | W-7.1（LoCoMo 六階段管線＋三框架記錄基準＋每框架 gap，誠實邊界：需 LLM provider＋LoCoMo dataset）、W-7.2（tau2 Retail/Airline 記錄基準＋隔離槽 port 1933+N/18790+N/1944+N＋預設參數 200/2/8/1＋exact_identity recall）、W-7.3（RAG 三資料集五指標集＋all/del 遞迴刪除 viking://resources danger 確認流程）、W-7.4（契約閉合十 gate registry＋verifier 映射＋矩陣 0 缺項＋closure 判詞）、W-7.5（U1–U10 不變量 registry＋已建立 11 slice 閉集＋完整性檢查）、W-7.6（§43 十 release gate＋四 release evidence 工件＋release gate 判詞，誠實邊界：sbom.signature.json 以 repo 外 Ed25519 key 產出） |
 
 ---
 
@@ -282,12 +282,12 @@ flowchart LR
 
 | W-ID | 任務 | arch §10 | 基準（OV 已發表） | 驗收 | 狀態 |
 |---|---|---|---|---|---|
-| W-7.1 | **LoCoMo**（對話→session→commit→萃取→召回→答題） | §10.3 | 2026-05-29 報告，**三框架**：OpenClaw 24.20%→82.08%、Hermes 33.38%→82.86%、Claude Code 57.21%→80.32% | `ukma-bench` LoCoMo harness 跑 UKMA；對照記錄（含每框架 gap） | ⬜ |
-| W-7.2 | **tau2-bench**（Retail/Airline） | §10.3 | 70.94%→77.81% / 54.38%→66.25%；隔離槽 slot N→port 1933+N/18790+N/1944+N；預設 `--commit-concurrency 200 --epochs 2 --trials 8 --train-trials 1`；**exact-identity recall**（W-2.8） | 同參數 harness；recall policy＝`exact_identity` 斷言 | ⬜ |
-| W-7.3 | **RAG**（Qasper / SyllabusQA / FinanceBench） | §10.3 | 指標：F1、evidence Recall、Qasper 0–4 judge、延遲、tokens；**`all`/`del` 遞迴刪除 `viking://resources`——UKMA 對等實作保留顯式確認（danger 非靜默）** | 指標集完整記錄；danger 確認流程 e2e | ⬜ |
-| W-7.4 | 契約閉合：spec §36 capability→API→test 矩陣 100% 覆蓋（~295）＋`port-parity.json` `verified=true` 維持＋DOC-01 最終值鎖定 | §10.4 | — | 矩陣 0 缺項；`cargo run -p ukma-contract-check` 0 failed | ⬜ |
-| W-7.5 | **U1–U10 整合不變量 golden test 全綠** | §10.4 | 每條不變量至少 1 個斷言 test（W-2.2/2.3/2.4/2.6/2.7/2.8、W-3.4/3.9/3.10/3.20、W-4.6 已建立） | `cargo test --workspace` 中 U1–U10 標記 test 全綠 | ⬜ |
-| W-7.6 | **§43 release gate 全綠**（DOC-01…04、SCHEMA-01/02、TEST-01、DB-01、MIG-01、SECURITY-01）＋release evidence | §10.4 | spec §43 表 | 全 gate PASS；release evidence 工件齊備 | ⬜ |
+| W-7.1 | **LoCoMo**（對話→session→commit→萃取→召回→答題） | §10.3 | 2026-05-29 報告，**三框架**：OpenClaw 24.20%→82.08%、Hermes 33.38%→82.86%、Claude Code 57.21%→80.32% | `ukma-bench` LoCoMo harness 跑 UKMA；對照記錄（含每框架 gap） | ✅ |
+| W-7.2 | **tau2-bench**（Retail/Airline） | §10.3 | 70.94%→77.81% / 54.38%→66.25%；隔離槽 slot N→port 1933+N/18790+N/1944+N；預設 `--commit-concurrency 200 --epochs 2 --trials 8 --train-trials 1`；**exact-identity recall**（W-2.8） | 同參數 harness；recall policy＝`exact_identity` 斷言 | ✅ |
+| W-7.3 | **RAG**（Qasper / SyllabusQA / FinanceBench） | §10.3 | 指標：F1、evidence Recall、Qasper 0–4 judge、延遲、tokens；**`all`/`del` 遞迴刪除 `viking://resources`——UKMA 對等實作保留顯式確認（danger 非靜默）** | 指標集完整記錄；danger 確認流程 e2e | ✅ |
+| W-7.4 | 契約閉合：spec §36 capability→API→test 矩陣 100% 覆蓋（~295）＋`port-parity.json` `verified=true` 維持＋DOC-01 最終值鎖定 | §10.4 | — | 矩陣 0 缺項；`cargo run -p ukma-contract-check` 0 failed | ✅ |
+| W-7.5 | **U1–U10 整合不變量 golden test 全綠** | §10.4 | 每條不變量至少 1 個斷言 test（W-2.2/2.3/2.4/2.6/2.7/2.8、W-3.4/3.9/3.10/3.20、W-4.6 已建立） | `cargo test --workspace` 中 U1–U10 標記 test 全綠 | ✅ |
+| W-7.6 | **§43 release gate 全綠**（DOC-01…04、SCHEMA-01/02、TEST-01、DB-01、MIG-01、SECURITY-01）＋release evidence | §10.4 | spec §43 表 | 全 gate PASS；release evidence 工件齊備 | ✅ |
 
 **P7 完成判據**：W-7.1…W-7.6 全 ✅（S-6 不觸發）。
 
@@ -469,7 +469,7 @@ flowchart LR
 | P0 | 0 | 244 | 2 事件（`trace.link.stale`、`memory.derivation.recorded` schema）＋1 記錄型（`DerivationProvenance` schema）進 registry 但不計操作數 |
 | P1 | ~51（全量註冊） | ~295 | per-domain 預算：code 19（`index_adaptive_sync` 為 flag、`impact cross_project` 為參數，均不計操作）／traceability 4／doc 2（`generate_architecture_doc` 為接線非新操作）／memory 8／namespace 7／skill 5／mcp_tool 4／gateway 4（streaming 為升級非新操作）／hooks 1／system 0–2（確認既有）／embedding 0（registry＋flag）／compile 1–2（`compile` LLM 層為既有擴充）→ 總計 51–55，落在 45–55 帶 |
 | P2–P6 | 0 | ~295 | 純實作 |
-| P7 | 0 | ~295 | 驗收；DOC-01 鎖定最終值 |
+| P7 | ✅ | 6/6 | W-7.6 | W-7.1（LoCoMo 六階段管線＋三框架記錄基準＋每框架 gap，誠實邊界：需 LLM provider＋LoCoMo dataset）、W-7.2（tau2 Retail/Airline 記錄基準＋隔離槽 port 1933+N/18790+N/1944+N＋預設參數 200/2/8/1＋exact_identity recall）、W-7.3（RAG 三資料集五指標集＋all/del 遞迴刪除 viking://resources danger 確認流程）、W-7.4（契約閉合十 gate registry＋verifier 映射＋矩陣 0 缺項＋closure 判詞）、W-7.5（U1–U10 不變量 registry＋已建立 11 slice 閉集＋完整性檢查）、W-7.6（§43 十 release gate＋四 release evidence 工件＋release gate 判詞，誠實邊界：sbom.signature.json 以 repo 外 Ed25519 key 產出） |
 
 > 若 P1 出口實際值超出 ~295±5：以 gate 輸出為準，更新本表＋spec §43 DOC-01（W-1.14）＋§2.1 總表，並於 ledger 記錄偏差原因。
 

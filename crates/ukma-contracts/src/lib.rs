@@ -6,7 +6,10 @@
 //! and drift-checked by `ukma-contract-check`.
 use serde::{Deserialize, Serialize};
 
+pub mod contract_closure;
 pub mod generated;
+pub mod invariant_registry;
+pub mod release_gate;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
