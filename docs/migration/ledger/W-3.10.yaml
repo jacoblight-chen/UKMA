@@ -1,0 +1,61 @@
+# W-3.10 — WAL valve (U7: storage-adapter layer checkpoint hardening)
+slice: W-3.10
+plan_row: "WAL valve（U7：storage adapter 層 checkpoint 硬化）"
+plan_acceptance: "背壓三態 golden（soft 限流/hard 背壓/fail-closed）；trim 後 at-rest 大小"
+upstream:
+  source: codegraph
+  commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267"
+  note: >
+    The WAL valve is a UKMA storage-adapter-layer feature. Upstream CodeGraph
+    has no comparable WAL-valve / checkpoint-hardening component, so nothing is
+    copied; the thresholds (256MB soft / 2× hard / 64MB at-rest trim) come from
+    the U7 plan row (baseline: 45s checkpoint vs 19+ minutes without the valve).
+ported: true
+crate: ukma-adapter-sqlite
+target_files:
+  - crates/adapters/sqlite/src/wal_valve.rs
+  - crates/adapters/sqlite/src/lib.rs
+  - crates/adapters/sqlite/tests/wal_valve_ops.rs
+
+behavior:
+  implemented:
+    - "WalValveConfig: soft_threshold_bytes (default 256MB), hard_multiplier (default 2× → 512MB hard), at_rest_target_bytes (default 64MB)."
+    - "WalValve: a pure, deterministic, three-state policy + state machine — Nominal (wal < soft, writes flow), SoftThrottle (soft <= wal < hard: a checkpoint is scheduled, writes still flow — soft rate-limit), HardBackpressure (wal >= hard: writes blocked until a checkpoint drains the WAL)."
+    - "FailClosed: a forced checkpoint at hard that cannot drain below hard (or a checkpoint error) aborts the write path — fail closed, never silently drop data. FailClosed is sticky; only a clean (drained, below soft) observation resets it."
+    - "At-rest trim: after a checkpoint drains the WAL, if the at-rest (main) file exceeds the target, a VACUUM trim is scheduled."
+    - "SqliteStore I/O wiring: wal_size() (the {path}-wal file), at_rest_size(), wal_valve_snapshot(), and checkpoint_and_trim() — a TRUNCATE checkpoint followed by a VACUUM when the at-rest file exceeds the target, followed by a second TRUNCATE checkpoint so the shrunk on-disk image is flushed (in WAL mode a plain VACUUM reclaims pages but the main file only shrinks on the next checkpoint)."
+  intentional_breaking:
+    - "No checkpoint / WAL op is registered in the frozen 291-op registry (SCHEMA_CLOSED). The valve is therefore a storage-adapter-layer feature (a policy + state machine plus SqliteStore I/O), not an operation. No wire-level API changed."
+    - "In WAL mode a VACUUM alone does not shrink the on-disk main file; checkpoint_and_trim runs a TRUNCATE checkpoint after the VACUUM so the reclaimed size is visible in at_rest_after. This is documented behavior, not a regression."
+  thresholds:
+    soft: "256 * 1024 * 1024"
+    hard: "soft * 2 = 512MB"
+    at_rest_target: "64 * 1024 * 1024"
+    baseline: "45s checkpoint with the valve vs 19+ minutes without"
+
+tests:
+  module:
+    - "the_documented_defaults_are_256mb_2x_64mb"
+    - "three_state_transitions_nominal_soft_hard"
+    - "a_forced_checkpoint_that_cannot_drain_fails_closed"
+    - "a_checkpoint_error_fails_closed_and_a_clean_observation_resets"
+    - "a_checkpoint_that_drains_below_hard_does_not_fail_closed"
+    - "the_at_rest_trim_predicate"
+    - "the_decision_reports_should_trim"
+    - "re_observing_the_same_sizes_is_a_no_op"
+  integration:
+    file: crates/adapters/sqlite/tests/wal_valve_ops.rs
+    - "backpressure_three_state_golden"
+    - "fail_closed_when_a_forced_checkpoint_cannot_drain"
+    - "the_io_path_feeds_the_valve"
+    - "at_rest_size_after_trim_golden"
+    - "wal_valve_snapshot_reports_real_sizes"
+    - "the_documented_production_thresholds_are_256mb_2x_64mb"
+
+verification:
+  - "cargo fmt --all -- --check: clean"
+  - "cargo clippy --workspace --all-targets -- -D warnings: clean"
+  - "cargo test -p ukma-adapter-sqlite --all-targets: 25 lib + 6 integration, 0 failed"
+  - "cargo test --workspace --all-targets: 0 failed"
+  - "cargo run -p ukma-contract-check: 0 failed"
+  - "cargo test -p ukma-integration --test port_parity: PASS (6)"

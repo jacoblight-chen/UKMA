@@ -34,6 +34,12 @@ use ukma_contracts::ScopeRef;
 
 pub mod graph_persistence;
 pub mod snapshot;
+pub mod wal_valve;
+
+pub use wal_valve::{
+    ValveDecision, ValveState, WalValve, WalValveConfig, WalValveReport,
+    DEFAULT_AT_REST_TARGET_BYTES, DEFAULT_HARD_MULTIPLIER, DEFAULT_SOFT_THRESHOLD_BYTES,
+};
 
 const SCHEMA_VERSION: &str = "1";
 
@@ -203,6 +209,75 @@ impl SqliteStore {
         std::fs::metadata(&self.path)
             .map(|meta| meta.len())
             .unwrap_or(0)
+    }
+
+    /// W-3.10 (U7): size of the WAL file (`{path}-wal`) in bytes (0 if absent).
+    pub fn wal_size(&self) -> u64 {
+        let wal_path = format!("{}-wal", self.path.display());
+        std::fs::metadata(wal_path)
+            .map(|meta| meta.len())
+            .unwrap_or(0)
+    }
+
+    /// W-3.10 (U7): the at-rest (main database file) size in bytes.
+    pub fn at_rest_size(&self) -> u64 {
+        self.file_size()
+    }
+
+    /// W-3.10 (U7): a snapshot of the current WAL / at-rest sizes (no
+    /// checkpoint is run).
+    pub fn wal_valve_snapshot(&self) -> WalValveReport {
+        let wal = self.wal_size();
+        let at_rest = self.at_rest_size();
+        WalValveReport {
+            wal_before: wal,
+            wal_after: wal,
+            at_rest_before: at_rest,
+            at_rest_after: at_rest,
+            trimmed: false,
+        }
+    }
+
+    /// W-3.10 (U7): run a `TRUNCATE` checkpoint (draining the WAL back into the
+    /// main file), then, if the at-rest (main) file exceeds `target`, run a
+    /// `VACUUM` trim. Returns the before/after sizes. A `VACUUM` cannot shrink
+    /// below the live data size; it reclaims freed pages. Fails closed on any
+    /// error.
+    pub fn checkpoint_and_trim(&self, target: Option<u64>) -> PortResult<WalValveReport> {
+        let target = target.unwrap_or(DEFAULT_AT_REST_TARGET_BYTES);
+        let wal_before = self.wal_size();
+        let at_rest_before = self.at_rest_size();
+
+        // Drain the WAL back into the main file.
+        let connection = self.connection.lock().map_err(|_| lock_error())?;
+        connection
+            .pragma_update(None, "wal_checkpoint", "TRUNCATE")
+            .map_err(to_internal)?;
+        let wal_after = self.wal_size();
+
+        // If the at-rest file exceeds the target, trim it with a VACUUM. In WAL
+        // mode a `VACUUM` rebuilds the database but the on-disk main file only
+        // shrinks once a checkpoint flushes the smaller image to disk, so a
+        // `TRUNCATE` checkpoint follows the `VACUUM`.
+        let at_rest_after_checkpoint = self.at_rest_size();
+        let trimmed = at_rest_after_checkpoint > target;
+        let at_rest_after = if trimmed {
+            connection.execute_batch("VACUUM;").map_err(to_internal)?;
+            connection
+                .pragma_update(None, "wal_checkpoint", "TRUNCATE")
+                .map_err(to_internal)?;
+            self.at_rest_size()
+        } else {
+            at_rest_after_checkpoint
+        };
+
+        Ok(WalValveReport {
+            wal_before,
+            wal_after,
+            at_rest_before,
+            at_rest_after,
+            trimmed,
+        })
     }
 }
 
