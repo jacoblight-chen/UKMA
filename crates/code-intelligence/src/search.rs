@@ -429,6 +429,107 @@ mod tests {
     }
 
     #[test]
+    fn graph_only_skips_the_embedding_port_entirely() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        /// An `EmbeddingPort` that counts how many times `embed` is called.
+        struct CountingEmbedder {
+            calls: Arc<AtomicUsize>,
+        }
+        impl EmbeddingPort for CountingEmbedder {
+            fn embed(
+                &self,
+                _profile_id: &str,
+                texts: &[String],
+            ) -> embedding_engine::EmbeddingResult<Vec<Vec<f32>>> {
+                self.calls.fetch_add(1, Ordering::SeqCst);
+                Ok(texts
+                    .iter()
+                    .map(|t| StaticEmbedder::embed(std::slice::from_ref(t)))
+                    .collect())
+            }
+            fn model_available(&self, _profile_id: &str) -> bool {
+                true
+            }
+        }
+
+        let corpus = vec![
+            tokenize("authenticate user session token verification"),
+            tokenize("render template into html output"),
+        ];
+        let query = "user session token validation";
+
+        // `graph_only: true`: the corpus is embedded at build time (existing
+        // behaviour), but the flag switches the semantic channel off at rank
+        // time — the query is not embedded, so the port is not consulted
+        // again.
+        let shared_on = Arc::new(AtomicUsize::new(0));
+        let index_on = HybridIndex::build_with_embedder(
+            &corpus,
+            SearchPolicy {
+                graph_only: true,
+                ..SearchPolicy::default()
+            },
+            Some((
+                Arc::new(CountingEmbedder {
+                    calls: shared_on.clone(),
+                }),
+                "counting".to_string(),
+            )),
+            BackendMode::WithModel,
+        );
+        let built_on = shared_on.load(Ordering::SeqCst);
+        assert_eq!(
+            built_on,
+            corpus.len(),
+            "the corpus is embedded at build time"
+        );
+        let ranked_on = index_on.rank_with(
+            query,
+            SearchPolicy {
+                graph_only: true,
+                ..SearchPolicy::default()
+            },
+        );
+        assert_eq!(
+            shared_on.load(Ordering::SeqCst),
+            built_on,
+            "`graph_only` skips the query embedding at rank time"
+        );
+        assert!(
+            !ranked_on.is_empty(),
+            "keyword ranking still works under `graph_only`"
+        );
+
+        // Control: `graph_only: false` keeps the semantic channel on — the
+        // query is embedded, adding exactly one more port call.
+        let shared_off = Arc::new(AtomicUsize::new(0));
+        let index_off = HybridIndex::build_with_embedder(
+            &corpus,
+            SearchPolicy::default(),
+            Some((
+                Arc::new(CountingEmbedder {
+                    calls: shared_off.clone(),
+                }),
+                "counting".to_string(),
+            )),
+            BackendMode::WithModel,
+        );
+        let built_off = shared_off.load(Ordering::SeqCst);
+        assert_eq!(
+            built_off,
+            corpus.len(),
+            "the corpus is embedded at build time"
+        );
+        let _ = index_off.rank_with(query, SearchPolicy::default());
+        assert_eq!(
+            shared_off.load(Ordering::SeqCst),
+            built_off + 1,
+            "the query is embedded when the semantic channel is on"
+        );
+    }
+
+    #[test]
     fn embeddings_are_deterministic_and_normalised() {
         let tokens = vec!["hello".to_string(), "world".to_string()];
         let a = StaticEmbedder::embed(&tokens);

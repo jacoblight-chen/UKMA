@@ -1422,4 +1422,80 @@ mod tests {
 
         std::fs::remove_dir_all(&root).expect("clean up");
     }
+
+    #[test]
+    fn the_one_shot_ci_mode_is_repeatable() {
+        // Part A: a deterministic, index-free one-shot command, re-run on a
+        // fresh gateway — the output must be byte-identical (a CI re-run is
+        // repeatable; no accumulated state changes the answer).
+        let flags: &[&str] = &["--run-tool", "system.capabilities", "--tool-args", "null"];
+        let first = {
+            let g = ukma_mcp::default_gateway();
+            let p = parse(&args(flags)).expect("a valid command line");
+            run(&g, &p, None).expect("the tool runs")
+        };
+        let second = {
+            let g = ukma_mcp::default_gateway();
+            let p = parse(&args(flags)).expect("a valid command line");
+            run(&g, &p, None).expect("the tool runs")
+        };
+        assert_eq!(
+            first, second,
+            "the one-shot CI mode is repeatable: byte-identical output on re-run"
+        );
+        assert!(first.contains("capabilities"), "the envelope is printed");
+
+        // Part B: an indexed one-shot command, re-run on a fresh gateway —
+        // both runs succeed, and the second run still finds the symbol
+        // (no state from run 1 corrupts run 2).
+        use ukma_mcp::gateway_with_indexed_cwd;
+
+        let root = std::env::temp_dir().join(format!("ukma-cli-repeat-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src")).expect("create the tree");
+        std::fs::write(
+            root.join("src/lib.rs"),
+            "pub fn ukma_repeatable() -> u32 { 7 }\n",
+        )
+        .expect("write the source");
+
+        let (first_gw, first_index) = gateway_with_indexed_cwd(&root).expect("the tree indexes");
+        let first_line = parse(&args(&[
+            "--run-tool",
+            "ukma_code_find_symbols_v1",
+            "--tool-args",
+            &format!(
+                r#"{{"repository_id":"repeat","revision":"{}","query":"ukma_repeatable","kinds":[],"path_glob":null,"language":null,"page":{{"cursor":null,"limit":10}}}}"#,
+                first_index.commit_sha
+            ),
+        ]))
+        .expect("a valid command line");
+        let out1 = run(&first_gw, &first_line, Some(&first_index)).expect("the search runs");
+        assert!(out1.contains("ukma_repeatable"), "run 1 finds the symbol");
+        drop(first_gw);
+
+        let (second_gw, second_index) =
+            gateway_with_indexed_cwd(&root).expect("the tree indexes again");
+        assert_eq!(
+            first_index.commit_sha, second_index.commit_sha,
+            "content-addressed: the same tree scans to the same revision"
+        );
+        let second_line = parse(&args(&[
+            "--run-tool",
+            "ukma_code_find_symbols_v1",
+            "--tool-args",
+            &format!(
+                r#"{{"repository_id":"repeat","revision":"{}","query":"ukma_repeatable","kinds":[],"path_glob":null,"language":null,"page":{{"cursor":null,"limit":10}}}}"#,
+                second_index.commit_sha
+            ),
+        ]))
+        .expect("a valid command line");
+        let out2 = run(&second_gw, &second_line, Some(&second_index)).expect("the search runs");
+        assert!(
+            out2.contains("ukma_repeatable"),
+            "run 2 still finds the symbol (repeatable)"
+        );
+
+        std::fs::remove_dir_all(&root).expect("clean up");
+    }
 }
