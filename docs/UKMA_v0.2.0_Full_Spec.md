@@ -8,7 +8,7 @@
 **預期使用者**：系統架構師、Rust 開發者、AI Coding Agent、測試與維運工程師  
 **獨立性聲明**：本文件是 UKMA 唯一自足的架構及執行契約，並**依實際 Rust 實作撰寫**。實作本文件所定義的功能**不需要**取得或閱讀任何 Fractal Memory Architecture（FMA）文件、先前 UKMA 版本，或舊規格的附錄。原始 FMA 概念已成為本文件內的 **UKMA Memory Domain** 規範，其規範值、行為、例外、驗收條件均在本文重新定義。CodeGraph 原始碼與授權文件是**被移植程式碼的外部原始資產**，不是 UKMA Runtime 契約的外部依賴。
 
-**實作對應聲明**：本文件描述的是 `jacoblight-chen/UKMA` 工作區中**已存在**的 Rust 實作——30 個 workspace crates、6 個 storage adapter、244 個 registry operation（204 domain + 40 system）、53 個錯誤碼、11 個 storage port trait。章節中的 crate 名稱、operation id、port 名稱與 ADR 編號均與 `crates/`、`contracts/` 目錄一一对應；若文字與代碼牴觸，以代碼與 `contracts/api/operation-registry.yaml` 為準。
+**實作對應聲明**：本文件描述的是 `jacoblight-chen/UKMA` 工作區中**已存在**的 Rust 實作——39 個 workspace crates、6 個 storage adapter、291 個 registry operation（250 domain + 41 system）、53 個錯誤碼、11 個 storage port trait。章節中的 crate 名稱、operation id、port 名稱與 ADR 編號均與 `crates/`、`contracts/` 目錄一一对應；若文字與代碼牴觸，以代碼與 `contracts/api/operation-registry.yaml` 為準。
 
 ---
 
@@ -1359,7 +1359,7 @@ Metrics：`ingest_latency`, `parse_failures`, `index_lag`, `vector_recall_at_k`,
 
 ---
 
-**UKMA v0.2.0 狀態：依實際 Rust 實作撰寫的自足規格；30 個 workspace crates、6 個 storage adapter、244 個 registry operation（204 domain + 40 system）已存在於 `jacoblight-chen/UKMA`。CodeGraph 上游 commit 鎖定於 `590c2ca7dd7b37bd1d41caf45fac535b6522f969`，三向等效已驗證（`port-parity.json`）。**
+**UKMA v0.2.0 狀態：依實際 Rust 實作撰寫的自足規格；39 個 workspace crates、6 個 storage adapter、291 個 registry operation（250 domain + 41 system）已存在於 `jacoblight-chen/UKMA`。CodeGraph 上游 commit 鎖定於 `590c2ca7dd7b37bd1d41caf45fac535b6522f969`，三向等效已驗證（`port-parity.json`）。**
 
 ---
 
@@ -2978,8 +2978,8 @@ pub trait TraceabilityPort: Send + Sync {
 
 ## 38.3 Acceptance criteria
 
-- **R1 Schema closure**：244 個 registry operation（204 domain + 40 system）全部具 machine-readable request/response JSON Schema，必填欄位、enum、bounds 與範例測通。
-- **R2 API closure**：244 個 operation tests 全部完成 happy/negative/ACL/consistency/limit 測試矩陣；不適用須有 ADR 核准。
+- **R1 Schema closure**：291 個 registry operation（250 domain + 41 system）全部具 machine-readable request/response JSON Schema，必填欄位、enum、bounds 與範例測通。
+- **R2 API closure**：291 個 operation tests 全部完成 happy/negative/ACL/consistency/limit 測試矩陣；不適用須有 ADR 核准。
 - **R3 Runtime closure**：12 E2E、10 Property tests 通過，核心失敗矩陣可重播，備份還原成功。
 - **R4 Backend closure**：至少兩種生產候選 Backend Profile 完成 Port Tests；一個能完全不載入 RocksDB。
 - **R5 Source migration closure**：每個移植模組具 CodeGraph upstream SHA、source mapping、license note、Golden parity report。
@@ -2994,7 +2994,7 @@ pub trait TraceabilityPort: Send + Sync {
 | ADR     | Decision                                                     | Status   | Consequence                                                               |
 | ------- | ------------------------------------------------------------ | -------- | ------------------------------------------------------------------------- |
 | ADR-027 | Unified Envelope and Versioned API v1                        | Accepted | 所有 Domain 與 MCP 共用請求/回應及錯誤語意                                |
-| ADR-028 | Formal 4-Domain Port Contracts                               | Accepted | 244 項 registry operation（204 domain + 40 system），禁止無契約的公開功能 |
+| ADR-028 | Formal 4-Domain Port Contracts                               | Accepted | 291 項 registry operation（250 domain + 41 system），禁止無契約的公開功能 |
 | ADR-029 | Immutable Revision, Evidence and Stateful Trace Verification | Accepted | 所有來源、Memory/Trace 驗證版本化，不可靜默改寫                           |
 | ADR-030 | Job, Idempotency, Outbox and Generation Semantics            | Accepted | 非同步可恢復、跨 DB 明確 eventual 與 strict 邊界                          |
 | ADR-031 | Schema-as-Code and Contract Test Gate                        | Accepted | Schema、Rust Types、SDK、MCP Manifest 必須同步                            |
@@ -3040,7 +3040,7 @@ docs/adr/ADR-021.md ... ADR-032.md
 | ADR | 決策                                          | 可驗證不變條件                                                                      |
 | --- | --------------------------------------------- | ----------------------------------------------------------------------------------- |
 | 033 | Context budget 唯一算法                       | §10.2 = §22.1；不得二次扣 reserve；可用額不足拒絕                                   |
-| 034 | 唯一公開 API Registry                         | 所有 244 個 registry OperationId 均僅在 §32–§35 宣告一次；簡稱不得對外註冊          |
+| 034 | 唯一公開 API Registry                         | 所有 291 個 registry OperationId 均僅在 §32–§35 宣告一次；簡稱不得對外註冊          |
 | 035 | 封閉錯誤碼                                    | ErrorCode 一處定義，所有表格引用值必須屬其封閉集合                                  |
 | 036 | 歷史與目前適用性拆分                          | 歷史驗證與 current applicability 不共享單一狀態                                     |
 | 037 | Canonical Commit / Projection 分離            | Commit receipt 可以成功且 projection pending；不得把投影失敗當作 canonical rollback |
@@ -3203,7 +3203,7 @@ storage_ports: [GraphStore, FullTextStore, IndexManifestStore]
 tests: [CAPI-05]
 ```
 
-上述是格式示例；每項操作的完整、精確內容必須依各 Domain 操作表及全域 §31.4 限制填入。`error_codes` 應併入全域 ErrorCode，仍須依操作附上預期錯誤分支。**只靠示例、操作表或偽 TypeScript 不能宣稱 244 個 OpenAPI/JSON Schema 已交付。**
+上述是格式示例；每項操作的完整、精確內容必須依各 Domain 操作表及全域 §31.4 限制填入。`error_codes` 應併入全域 ErrorCode，仍須依操作附上預期錯誤分支。**只靠示例、操作表或偽 TypeScript 不能宣稱 291 個 OpenAPI/JSON Schema 已交付。**
 
 ## 41.2 必備 Schema 型別與約束
 
@@ -3234,7 +3234,7 @@ tests: [CAPI-05]
 | Context insufficient 錯誤碼不在 Enum   | 正式納入 `INSUFFICIENT_CONTEXT_BUDGET`                            | SDK/Error schema 更新並測負例                   |
 | 單一 stale 表示版本、索引問題          | ValidityVector 三個正交維度                                       | 保留舊 state 流程語意；回應增補 validity vector |
 | Job status 代表完整提交結果            | OperationOutcome 正交 execution/commit/projection                 | Operation receipt 與 job status 都須可查        |
-| 表格宣稱 fully closed                  | 明確區分 Catalog-Defined、Schema-Closed、Implementation-Compliant | 未有 244 個 schema 不得宣稱 Schema-Closed       |
+| 表格宣稱 fully closed                  | 明確區分 Catalog-Defined、Schema-Closed、Implementation-Compliant | 未有 291 個 schema 不得宣稱 Schema-Closed       |
 
 兼容策略：同一 Public API v1 若已對外釋出且新增必填欄位屬 breaking change，必須透過新 major 或在 v1 先做 optional+feature negotiation，不能在沒有遷移的情況下直接拒絕合法舊請求。內部 Rust Port 尚未發布者可直接調整。CodeGraph upstream MCP 的相容性仍以鎖定 Commit 的實測 manifest 為準，不做未驗證宣稱。
 
@@ -3253,4 +3253,4 @@ tests: [CAPI-05]
 | MIG-01      | 鎖定原始 CodeGraph SHA、Golden Fixtures、Migration Ledger                           | FAIL     |
 | SECURITY-01 | ACL、Deletion、Isolation、Folding safety、prompt injection negative tests 通過      | FAIL     |
 
-**文件狀態聲明**：本 v0.2.0 是依實際 Rust 實作撰寫的自足架構/操作規範；30 個 workspace crates、244 個 registry operation（204 domain + 40 system）、53 個錯誤碼、11 個 storage port trait 已存在於 `jacoblight-chen/UKMA`。`cargo test --workspace` 已通過；65/65 parity 收斂**未**宣稱（以 `port-parity.json` 為準）。所有 Gate 的合格狀態必須由實際 CI 產物證明，禁止將待交付項目表述為已實現。
+**文件狀態聲明**：本 v0.2.0 是依實際 Rust 實作撰寫的自足架構/操作規範；39 個 workspace crates、291 個 registry operation（250 domain + 41 system）、53 個錯誤碼、11 個 storage port trait 已存在於 `jacoblight-chen/UKMA`。`cargo test --workspace` 已通過；65/65 parity 收斂**未**宣稱（以 `port-parity.json` 為準）。所有 Gate 的合格狀態必須由實際 CI 產物證明，禁止將待交付項目表述為已實現。
