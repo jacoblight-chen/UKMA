@@ -1,0 +1,54 @@
+# W-3.21 — docs 攝取 prompt-injection guard（U6）＋chunk id 穩定性
+slice: W-3.21
+plan_row: "docs 攝取 prompt-injection guard（U6）＋chunk id 穩定性"
+plan_acceptance: "needle 命中→命名拒決 golden（U6 三來源同 gate）；chunk id 跨版本穩定性 golden"
+upstream:
+  source: codegraph
+  commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267"
+  note: >
+    The AI docs store's `INJECTION_NEEDLES` (canonical injection needle set,
+    e.g. "ignore previous instructions" & friends) and the stable chunk-id
+    scheme are pre-existing upstream. What this slice adds is the
+    **single untrusted-input gate** the plan row names — the same gate for
+    all three untrusted text sources (docs ingestion / MCP responses /
+    skill content), with a NAMED refusal when a needle fires, the two sides
+    of the gate (path refusal and require_read_only), and the FNV-1a
+    64-bit chunk-id golden (`doc-{FNV-1a(source_file):016x}-{counter:04}`)
+    pinned so ids stay stable across releases. Implemented as a pure,
+    deterministic policy module; nothing is copied from upstream.
+ported: false
+crate: document-intelligence
+target_files:
+  - crates/document-intelligence/src/service/untrusted_gate.rs
+  - crates/document-intelligence/src/service/mod.rs
+  - crates/document-intelligence/src/lib.rs
+  - crates/document-intelligence/tests/untrusted_gate_ops.rs
+
+behavior:
+  confirmed_existing:
+    - "The memory-domain poisoning/quarantine classifier (crates/memory-domain/src/poisoning.rs, Section 26.3) and the W-2.15 bootstrap-inject set are untouched: this slice is the untrusted-TEXT gate at the document-ingest boundary, a different layer."
+    - "The existing document.ingest job machinery (crates/document-intelligence/src/service/ingest.rs) and the FNV-1a 32-bit path-hash helper in the MCP gateway are confirmed present; this slice adds the deterministic 64-bit chunk-id policy module without touching the wire-level API."
+  added:
+    - "The single untrusted-input gate (U6): UntrustedSource (Docs / McpResponse / SkillContent) — all three sources pass the SAME gate(); INJECTION_NEEDLES (the canonical needle set in canonical order, case-insensitive, first-match wins); scan_injection() names the needle that fired."
+    - "GateDecision (AllowReadOnly / InjectionRefused{needle} / PathRefused{path}) with precedence: injection first (a refused source never touches paths), then path refusal; a clean input is allowed with require_read_only (path refusal and read-only are the two sides of the gate). A needle hit is a NAMED refusal, never a generic drop."
+    - "path_refused(): external markers (://, \\\\, //) are refused; absolute vs relative paths normalized (backslash->slash, . dropped, .. resolved left-to-right) and confined to the read root."
+    - "The stable chunk id: fnv1a_64 (FNV-1a 64-bit over UTF-8 bytes, offset 0xcbf29ce484222325, prime 0x100000001b3, wrapping multiply) and chunk_id(source_file, counter) -> doc-{digest:016x}-{counter:04}; the counter is bounded to a 4-digit width (overflow is an InvalidArgument) — a function of the source file and counter alone, never of the process, a timestamp, or the parser revision."
+
+tests:
+  module:
+    - "clean_text_is_allowed_read_only_for_all_three_sources"
+    - "a_needle_hit_is_a_named_refusal_and_is_source_independent"
+    - "the_first_canonical_needle_wins"
+    - "path_refusal_is_the_first_side_of_the_gate"
+    - "injection_refusal_precedes_path_refusal"
+    - "chunk_ids_are_stable_functions_of_source_and_counter"
+  integration:
+    - "needle_hit_is_a_named_refusal_and_the_three_sources_share_the_gate"
+    - "the_two_sides_of_the_gate_and_precedence"
+    - "chunk_ids_are_stable_across_releases"
+
+verification:
+  - "cargo fmt --all -- --check: clean"
+  - "cargo clippy --workspace --all-targets -- -D warnings: clean"
+  - "cargo test -p document-intelligence --lib untrusted_gate: 6 passed"
+  - "cargo test -p document-intelligence --test untrusted_gate_ops: 3 passed (the U6 三來源同 gate 命名拒決 golden + the chunk id 跨版本穩定 golden)"

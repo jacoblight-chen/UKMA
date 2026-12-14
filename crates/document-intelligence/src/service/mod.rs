@@ -71,6 +71,7 @@ mod requirements;
 mod revisions;
 mod search;
 mod sources;
+pub mod untrusted_gate;
 mod watches;
 
 pub use inmemory_artifacts::{DocumentAuthorizer, InMemoryDocuments, ScopeAuthorizer};

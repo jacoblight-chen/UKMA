@@ -27,4 +27,8 @@ pub use media::{
     MediaDerivation, MediaProvider, MediaSpec, DEFAULT_MAX_COST_UNITS, MAX_MEDIA_BYTES,
 };
 pub use media_provider::{media_provider_from_env, CompositeMediaProvider};
+pub use service::untrusted_gate::{
+    chunk_id, fnv1a_64, gate, path_refused, scan_injection, GateDecision, UntrustedInput,
+    UntrustedSource, CHUNK_COUNTER_WIDTH, INJECTION_NEEDLES, MAX_CHUNK_COUNTER,
+};
 pub use service::{ArchitectureFacts, ArchitectureFactsPort};
