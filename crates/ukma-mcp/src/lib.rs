@@ -17,6 +17,7 @@ pub mod alias;
 pub mod context;
 pub mod defaults;
 pub mod error;
+pub mod error_shape;
 pub mod gateway;
 pub mod handlers;
 pub mod index;

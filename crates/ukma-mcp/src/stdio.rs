@@ -193,7 +193,24 @@ impl<'a> StdioSession<'a> {
             None => self.gateway.dispatch(envelope),
         };
         match response.error {
-            Some(error) => Some(self.api_error(id, &error.code, error.safe_message)),
+            Some(error) => {
+                // W-3.14: success-shaped error shaping — a capability-missing or
+                // transient result is a *guidance* response on the success path
+                // (`isError: false`, a "what to do instead" line); only the
+                // path-refusal class surfaces as a tool error.
+                let shaped = crate::error_shape::shape(&error.code, &error.safe_message);
+                if shaped.is_error {
+                    Some(self.api_error(id, &error.code, error.safe_message))
+                } else {
+                    Some(self.ok(
+                        id,
+                        json!({
+                            "content": [{ "type": "text", "text": shaped.text }],
+                            "isError": false
+                        }),
+                    ))
+                }
+            }
             None => {
                 let envelope = serde_json::to_value(&response).unwrap_or(Value::Null);
                 let text = serde_json::to_string_pretty(&envelope).unwrap_or_default();
@@ -225,7 +242,9 @@ impl<'a> StdioSession<'a> {
     }
 
     /// A tool-level failure: the protocol succeeded, the operation did not.
-    /// The code comes from the gateway, so it is always in the closed set.
+    /// W-3.14: used only for the path-refusal class (the one `isError`);
+    /// every other closed code is success-shaped guidance. The code comes
+    /// from the gateway, so it is always in the closed set.
     fn api_error(&self, id: &Value, code: &str, message: String) -> String {
         self.ok(
             id,
@@ -682,25 +701,34 @@ mod tests {
     }
 
     #[test]
-    fn tools_call_reports_registry_errors_as_tool_errors() {
+    fn a_validation_outcome_is_a_success_shaped_guidance_not_a_tool_error() {
         // Empty input for a mutating operation: the gateway rejects it with a
-        // code from the closed set, surfaced as a tool-level (not protocol)
-        // error so the host can show it to the user.
+        // code from the closed set. W-3.14: a validation / capability-missing
+        // outcome is a *guidance* response on the success path — the protocol
+        // succeeds, `isError` is false, and the block names the code and the
+        // remedy.
         let value = call("ukma_memory_store_episode_v1", &Value::Null);
         assert!(
             value.get("error").is_none(),
             "the protocol itself succeeded"
         );
-        assert_eq!(value["result"]["isError"], true);
+        assert_eq!(
+            value["result"]["isError"], false,
+            "a validation outcome is guidance, not a tool error"
+        );
         let text = value["result"]["content"][0]["text"].as_str().unwrap();
         assert!(
             text.starts_with("INVALID_SCHEMA") || text.starts_with("FORBIDDEN"),
-            "the tool error starts with a registry code, got `{text}`"
+            "the guidance starts with a registry code, got `{text}`"
+        );
+        assert!(
+            text.contains("—"),
+            "the guidance carries a what-to-do line, got `{text}`"
         );
     }
 
     #[test]
-    fn authorization_denies_when_the_host_grants_nothing() {
+    fn authorization_denies_with_guidance_when_the_host_grants_nothing() {
         let mut gateway = crate::default_gateway();
         gateway = gateway.with_scope_resolver(Arc::new(StaticScopes::new()));
         let session = StdioSession::new(&gateway);
@@ -710,12 +738,15 @@ mod tests {
             )
             .expect("a request always gets a response");
         let value: Value = serde_json::from_str(&response).unwrap();
-        assert_eq!(value["result"]["isError"], true);
+        // W-3.14: an authorization denial is guidance (not a tool error): the
+        // principal is told which scope is missing on the success path.
+        assert_eq!(value["result"]["isError"], false);
         let text = value["result"]["content"][0]["text"].as_str().unwrap();
         assert!(
             text.starts_with("FORBIDDEN"),
             "a principal with no granted scopes is denied, got `{text}`"
         );
+        assert!(text.contains("—"), "the denial carries a what-to-do line");
     }
 
     #[test]

@@ -1,0 +1,57 @@
+# W-3.14 — success-shaped error shaping on the MCP surface
+slice: W-3.14
+plan_row: "success-shaped 錯誤整形（MCP surface）"
+plan_acceptance: "兩態 golden（guidance vs isError）"
+upstream:
+  source: codegraph
+  commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267"
+  note: >
+    The two-state error shaping (guidance by default, isError reserved for the
+    path-refusal class) is a UKMA surface-layer policy. Upstream CodeGraph has
+    no comparable success-shaped error / guidance-vs-error split — its tool
+    errors are all tool errors, so nothing is copied; the two states come from
+    the W-3.14 plan row.
+ported: true
+crate: ukma-mcp
+target_files:
+  - crates/ukma-mcp/src/error_shape.rs
+  - crates/ukma-mcp/src/lib.rs
+  - crates/ukma-mcp/src/stdio.rs
+  - crates/ukma-mcp/tests/error_shape_ops.rs
+
+behavior:
+  implemented:
+    - "ShapedError { is_error, text }: a closed gateway error shaped into exactly one of two forms — guidance (default: the JSON-RPC call succeeds, isError false, text = code + safe message + a what-to-do line) or a tool error (isError true, text = code + safe message)."
+    - "PATH_REFUSAL = \"POLICY_DENIED\" — the one outcome surfaced as a hard tool error. A refused path (the policy gate rejecting an operation on grounds of retention / protection / safety) is a path refusal, distinct from a missing capability or a transient state."
+    - "Guidance lines: a closed `&'static str` per registry code (CAPABILITY_UNAVAILABLE → fall back to the graph / retrieval path; INDEX_NOT_READY / INDEX_STALE → retry or re-index; SOURCE_* → verify and retry; ETAG_MISMATCH / IDEMPOTENCY_CONFLICT → resubmit; RESOURCE_LIMIT / CURSOR_EXPIRED / budgets → narrow and resubmit; FORBIDDEN / UNAUTHENTICATED / DELEGATION_EXPIRED / CROSS_SCOPE_DENIED → fix the principal; NOT_FOUND; CONSISTENCY_UNSUPPORTED; INVALID_SCHEMA / INVALID_ARGUMENT; UNSUPPORTED_MEDIA_TYPE; CONFLICTING_EVIDENCE / EVIDENCE_REQUIRED; LINK_STATE_CONFLICT; STORAGE_* / TIMEOUT; a default for any other code). No dynamic text, no source text or credentials leak."
+    - "Unknown codes are never elevated: a code outside the closed union is shaped as guidance, so an unrecognised code can never masquerade as a hard failure."
+    - "Wired into the stdio `tools/call` error arm: a shaped non-error is returned as a successful tool result (isError false with the guidance text); only a path-refusal-class outcome is surfaced as a tool error."
+  intentional_breaking:
+    - "No error-shaping op is registered in the frozen 291-op registry (SCHEMA_CLOSED) — a surface-layer policy over the closed error set, not a registered operation; no wire field is added to any registered operation."
+    - "The plan row names `PathRefusalError` as the sole error kind. No literal `PathRefusalError` code exists in the closed error union; its path-refusal class is `POLICY_DENIED` (\"Policy gate rejected the operation (retention, protection, safety)\"), which the shaping maps to the one `isError: true` outcome."
+    - "Two pre-existing stdio goldens asserted the *old* shape (validation / authorization outcomes as tool errors) and are rewritten for the new surface contract: a validation outcome and an authorization refusal are now success-shaped guidance (isError false with a what-to-do line)."
+
+tests:
+  module:
+    - "a_capability_missing_code_is_guidance_not_an_error"
+    - "the_path_refusal_class_is_the_only_tool_error"
+    - "the_guidance_keeps_the_code_and_message"
+    - "an_unknown_code_is_never_elevated_to_a_tool_error"
+  integration:
+    file: crates/ukma-mcp/tests/error_shape_ops.rs
+    - "a_capability_or_validation_outcome_is_a_success_shaped_guidance"
+    - "a_policy_gate_refusal_is_the_only_tool_error"
+    - "the_two_states_exhaust_the_surface"
+  rewritten_stdio:
+    - "a_validation_outcome_is_a_success_shaped_guidance_not_a_tool_error"
+    - "authorization_denies_with_guidance_when_the_host_grants_nothing"
+  notes:
+    - "The path-refusal golden triggers `memory.open_agent_scope` with a grant depth above the max depth (3): the policy gate refuses (`POLICY_DENIED`), and the spec declares that code, so the gateway surfaces it unchanged. (An `agent_depth > MAX_DEPTH` refusal on `memory.store_episode` normalizes to `INTERNAL` because that spec does not declare `POLICY_DENIED` — the golden uses the spec that declares it.)"
+
+verification:
+  - "cargo fmt --all -- --check: clean"
+  - "cargo clippy --workspace --all-targets -- -D warnings: clean"
+  - "cargo test -p ukma-mcp --all-targets: 0 failed (12 suites)"
+  - "cargo test --workspace --all-targets: 0 failed (206 suites)"
+  - "cargo run -p ukma-contract-check: 0 failed (21383 checks)"
+  - "cargo test -p ukma-integration --test port_parity: PASS (6)"
