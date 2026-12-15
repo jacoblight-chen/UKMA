@@ -84,13 +84,23 @@ pub struct SearchOutcome {
 }
 
 /// Lower-cased tokenizer: alphanumeric runs plus single CJK characters.
+///
+/// Each Latin run is passed through [`stem`], a conservative suffix stemmer,
+/// so morphological variants ("migrate"/"migrated"/"migrating", "car"/"cars")
+/// land on the same index term. The stemmer is deliberately **not** a
+/// lemmatizer: it applies at most one suffix rule per token with guards that
+/// protect short tokens and common false positives ("this", "status", "care").
+/// Known gaps stay open and are covered by tests: irregular forms ("move" vs
+/// "moved" is protected, not merged), `-ies` plurals ("cities" ≠ "city"), and
+/// doubled-consonant stems ("running" → "runn"). CJK characters are never
+/// stemmed (single-character granularity is the segmentation).
 pub fn tokenize(text: &str) -> Vec<String> {
     let mut tokens = Vec::new();
     let mut current = String::new();
     for character in text.chars() {
         if is_cjk(character) {
             if !current.is_empty() {
-                tokens.push(std::mem::take(&mut current));
+                tokens.push(stem(&std::mem::take(&mut current)));
             }
             tokens.push(character.to_string());
         } else if character.is_alphanumeric() {
@@ -98,13 +108,47 @@ pub fn tokenize(text: &str) -> Vec<String> {
                 current.push(lowered);
             }
         } else if !current.is_empty() {
-            tokens.push(std::mem::take(&mut current));
+            tokens.push(stem(&std::mem::take(&mut current)));
         }
     }
     if !current.is_empty() {
-        tokens.push(current);
+        tokens.push(stem(&current));
     }
     tokens
+}
+
+/// One-rule-at-a-time suffix stemmer for an already lower-cased Latin run.
+///
+/// Rules, in order (each applied at most once, so the mapping stays shallow):
+/// 1. plural `-s` — skipped for short tokens and `ss`/`us`/`is`/`ous` endings;
+/// 2. trailing `-e` — only on tokens of five bytes or more, which keeps
+///    "care" (≠ "car") and "code" distinct while unifying "migrate" stems;
+/// 3. past tense `-ed` — leaves a stem of at least three bytes;
+/// 4. progressive `-ing` — leaves a stem of at least three bytes.
+///
+/// Byte length (not character count) guards the rules, so multi-byte CJK or
+/// accented tokens fall through untouched.
+fn stem(token: &str) -> String {
+    let mut stemmed = token;
+    if stemmed.len() >= 4
+        && stemmed.ends_with('s')
+        && !stemmed.ends_with("ss")
+        && !stemmed.ends_with("us")
+        && !stemmed.ends_with("is")
+        && !stemmed.ends_with("ous")
+    {
+        stemmed = &stemmed[..stemmed.len() - 1];
+    }
+    if stemmed.len() >= 5 && stemmed.ends_with('e') {
+        stemmed = &stemmed[..stemmed.len() - 1];
+    }
+    if stemmed.len() >= 5 && stemmed.ends_with("ed") && stemmed.len() - 2 >= 3 {
+        stemmed = &stemmed[..stemmed.len() - 2];
+    }
+    if stemmed.len() >= 6 && stemmed.ends_with("ing") && stemmed.len() - 3 >= 3 {
+        stemmed = &stemmed[..stemmed.len() - 3];
+    }
+    stemmed.to_string()
 }
 
 fn is_cjk(character: char) -> bool {
@@ -495,6 +539,136 @@ mod tests {
         assert_eq!(tokenize("訂單 Order"), vec!["訂", "單", "order"]);
         assert_eq!(tokenize("  "), Vec::<String>::new());
         assert_eq!(tokenize("A1_b2"), vec!["a1", "b2"]);
+    }
+
+    #[test]
+    fn stemming_merges_morphological_variants() {
+        // Plurals land on the singular stem.
+        assert_eq!(tokenize("cars"), tokenize("car"));
+        assert_eq!(tokenize("teams"), tokenize("team"));
+        assert_eq!(tokenize("keys"), tokenize("key"));
+        assert_eq!(tokenize("databases"), tokenize("database"));
+        // Verb forms converge: migrate / migrated / migrating / migrate-ing.
+        let variants = ["migrate", "migrated", "migrating"];
+        let stems: Vec<Vec<String>> = variants.iter().map(|v| tokenize(v)).collect();
+        assert!(
+            stems.iter().all(|tokens| tokens == &stems[0]),
+            "verb variants must share one stem: {stems:?}"
+        );
+        assert_eq!(tokenize("parses"), tokenize("parsed"));
+        assert_eq!(tokenize("parsed"), tokenize("parsing"));
+        // A document and a query built from variants match through the index.
+        let documents = vec![document("m1", "the team migrated to postgres", 0)];
+        let outcome = rerank_and_fuse(
+            &query("which database did the team migrate to"),
+            &documents,
+            score_corpus(
+                &query("which database did the team migrate to"),
+                &documents,
+                None,
+                "p",
+            ),
+            0,
+        )
+        .unwrap();
+        assert_eq!(outcome.hits[0].id, "m1", "variant stems must retrieve");
+    }
+
+    #[test]
+    fn stemming_guards_protect_common_words() {
+        // Short tokens and ss/us/is/ous endings survive untouched.
+        for word in ["this", "status", "less", "was", "is", "as", "gas", "s"] {
+            assert_eq!(tokenize(word), vec![word], "{word} must not be stemmed");
+        }
+        // The trailing-e rule is length-guarded: "care" stays distinct from
+        // "car" (precision first), even though a lemmatizer might merge them.
+        assert_ne!(tokenize("care"), tokenize("car"));
+        // Digits are never touched.
+        assert_eq!(tokenize("1998"), vec!["1998"]);
+    }
+
+    #[test]
+    fn stemming_discloses_known_gaps() {
+        // The stemmer is not a lemmatizer: these documented gaps must stay
+        // open, so a future "improvement" that silently changes them fails.
+        assert_ne!(tokenize("move"), tokenize("moved"), "irregular gap: move");
+        assert_ne!(tokenize("city"), tokenize("cities"), "-ies gap: city");
+        assert_eq!(tokenize("running"), vec!["runn"], "double-consonant gap");
+    }
+
+    /// The retrieval-level proof of the stemmer's value: a query whose
+    /// content words match a document *only through morphology* is retrieved,
+    /// while a document that shares nothing (raw or stemmed) stays out.
+    /// Without the stemmer, "migrate server" shares no token with
+    /// "we migrated the servers ..." and the target would score 0.
+    #[test]
+    fn stemming_retrieval_flips_miss_to_hit_with_negative_control() {
+        let target = document("t1", "we migrated the servers last quarter", 0);
+        let control = document("c1", "zebra kites orbit", 0);
+        let documents = vec![control, target];
+        let q = query("migrate server");
+        let outcome =
+            rerank_and_fuse(&q, &documents, score_corpus(&q, &documents, None, "p"), 0).unwrap();
+        assert_eq!(
+            outcome.hits.len(),
+            1,
+            "only the stem-bridged target is retrieved: {outcome:?}"
+        );
+        assert_eq!(
+            outcome.hits[0].id, "t1",
+            "the stem-bridged target is rank 1"
+        );
+        // The bridge is real: the raw content words differ, the stems match.
+        assert_ne!("migrated", "migrate", "raw forms differ");
+        assert_eq!(
+            tokenize("migrated"),
+            tokenize("migrate"),
+            "the stems match (this is what retrieves the target)"
+        );
+    }
+
+    /// A second retrieval proof with a distractor: the stem-bridged document
+    /// must rank above an unrelated one, so the test cannot pass by accident
+    /// of corpus size.
+    #[test]
+    fn stemming_retrieval_ranks_the_bridged_target_above_a_distractor() {
+        let bridged = document("b1", "the team migrated the databases", 0);
+        let distractor = document("d1", "the weather forecast predicts rain", 0);
+        let documents = vec![distractor, bridged];
+        let q = query("when did the team migrate the database");
+        let outcome =
+            rerank_and_fuse(&q, &documents, score_corpus(&q, &documents, None, "p"), 0).unwrap();
+        assert!(
+            !outcome.hits.is_empty(),
+            "the bridged target must be retrieved: {outcome:?}"
+        );
+        assert_eq!(
+            outcome.hits[0].id, "b1",
+            "the stem-bridged target outranks the distractor"
+        );
+    }
+
+    /// Edge cases and over-stemming guards: case folding, hyphenation,
+    /// single/short tokens, and the length-guarded `-e` rule.
+    #[test]
+    fn stemmer_edge_cases_and_over_stemming_guards() {
+        // Case is folded before any rule runs.
+        assert_eq!(tokenize("Migrated"), tokenize("migrate"));
+        assert_eq!(tokenize("Teams"), tokenize("team"));
+        // Hyphen is a boundary; neither half is over-stemmed.
+        assert_eq!(tokenize("well-known"), vec!["well", "known"]);
+        // Single characters and very short tokens are never touched.
+        assert_eq!(tokenize("a"), vec!["a"]);
+        assert_eq!(tokenize("ab"), vec!["ab"]);
+        // The `-e` rule is length-guarded: 4-letter words keep their `e`.
+        assert_eq!(tokenize("code"), vec!["code"]);
+        assert_eq!(tokenize("make"), vec!["make"]);
+        // The conservative stemmer strips at most one `s`, so a `-es` plural
+        // of an `s`-final stem is not fully reduced (documented limitation,
+        // the same shape as the "cities" gap).
+        assert_eq!(tokenize("buses"), vec!["buse"]);
+        // A word already at its stem is unchanged.
+        assert_eq!(tokenize("car"), vec!["car"]);
     }
 
     #[test]

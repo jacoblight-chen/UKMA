@@ -445,6 +445,7 @@ dependencies = [
  "embedding-engine",
  "graph-engine",
  "indexing-engine",
+ "memory-domain",
  "regex",
  "retrieval-engine",
  "schemars",
@@ -495,6 +496,7 @@ dependencies = [
  "tree-sitter-zig",
  "ts-parser-perl",
  "ukma-contracts",
+ "ukma-types",
  "ureq",
 ]
 
@@ -814,6 +816,7 @@ dependencies = [
  "sha2 0.10.9",
  "storage-ports",
  "ukma-contracts",
+ "ukma-types",
  "ureq",
  "zip",
 ]
@@ -1738,6 +1741,7 @@ dependencies = [
  "ukma-contracts",
  "ukma-crypto",
  "ukma-privacy",
+ "ukma-types",
  "ureq",
 ]
 
@@ -3022,6 +3026,7 @@ dependencies = [
  "sha2 0.10.9",
  "storage-ports",
  "ukma-contracts",
+ "ukma-types",
 ]
 
 [[package]]
@@ -3709,6 +3714,7 @@ dependencies = [
 name = "ukma-memory-eval"
 version = "0.2.0"
 dependencies = [
+ "embedding-engine",
  "intelligence-core",
  "memory-domain",
  "serde",
@@ -3794,6 +3800,10 @@ dependencies = [
 [[package]]
 name = "ukma-types"
 version = "0.2.0"
+dependencies = [
+ "schemars",
+ "serde",
+]
 
 [[package]]
 name = "ukma-wire-schema"

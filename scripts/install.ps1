@@ -190,6 +190,12 @@ else {
     $triple = Get-TargetTriple
     $asset = "ukma-$triple.zip"
     $url = Resolve-AssetUrl $asset
+    # `-WhatIf` skips the directory creation below (native ShouldProcess), which
+    # would leave the download with nowhere to write. Preview and stop instead:
+    # a WhatIf run must never touch the network or the disk.
+    if (-not $PSCmdlet.ShouldProcess($url, 'Download and verify the release')) {
+        exit 0
+    }
     $temp = Join-Path ([System.IO.Path]::GetTempPath()) ([System.IO.Path]::GetRandomFileName())
     New-Item -ItemType Directory -Force -Path $temp | Out-Null
     $zip = Join-Path $temp $asset

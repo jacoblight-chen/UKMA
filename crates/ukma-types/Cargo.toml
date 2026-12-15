@@ -7,3 +7,5 @@ publish = false
 description = "Shared domain-neutral value types (Ref, Span, Evidence, Hash, Page, Job, ValidityVector)."
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
+schemars = { version = "0.8" }

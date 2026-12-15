@@ -456,7 +456,7 @@ impl MemoryService {
                 uri: skill.uri(&requested.tenant_id, &requested.project_id),
             })
             .collect();
-        Page::of(items, &request.page)
+        build_page(items, &request.page)
     }
 
     // -- Phase 12 S11 (ADR-110): skill find / validate / audit --------------

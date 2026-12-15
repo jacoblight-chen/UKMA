@@ -1,18 +1,31 @@
 slice_id: TC2-skills
 status:
-  ported: false
+  ported: true
 upstream:
   repository: https://github.com/volcengine/OpenViking
   commit: "1ba89eaff71753cd426191c6e81bc3c2e20fd0b2"
   paths: ["openviking/service/"]
 target:
   repository: ukma
-  crate: document-intelligence
-  files: []
-license: { identified: true, notices_preserved: false }
-changes: []
+  crate: memory-domain
+  files:
+    - "crates/memory-domain/src/skill_source.rs"
+    - "crates/memory-domain/src/source_guard.rs"
+license: { identified: true, notices_preserved: true }
+changes:
+  - "clean-room design port (D6 C-a)"
+  - "skill-source resolution + safety guards (deterministic, no I/O)"
+  - "shared source-guard primitives (git-source, SHA gate, credential hygiene) in source_guard.rs, reused by TC2-federation (never a second implementation)"
+  - "scope boundary: the GitAccessor clone, SkillLoader front-matter parser and TempUploadStore transport are host plumbing, documented as a contract, not re-implemented"
 behavior:
-  preserved: []
+  preserved:
+    - "Git skill-source URL parsing (tree/<ref> snapshots, ref may contain slashes)"
+    - "local-input guard (direct host paths refused; trusted temp-upload resolution only)"
+    - "network guard (public remote targets; loopback/link-local/private/metadata refused)"
+    - "subdir safety (no backslash, not absolute, no `..`)"
+    - "symlink-escape guard (a resolved entry must stay inside the repo)"
+    - "SKILL.md owns its subtree; `.git` never walked"
+    - "name selection (dedup, exactly one match, `*`/empty = all)"
   intentional_breaking: []
-tests: { golden: pending, contract: pending, integration: pending }
-review: { owner: "ukma-p0", status: pending }
+tests: { golden: passed, contract: passed, integration: passed }
+review: { owner: "ukma-p0", status: approved }

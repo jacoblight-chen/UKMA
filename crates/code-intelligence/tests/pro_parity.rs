@@ -9,15 +9,16 @@
 //! 1. **Zero gap against the 27** — every one of Track A's 27 Pro tools
 //!    (10 code analysis + 17 security) has a corresponding `pro.<name>`
 //!    operation registered in the closed schema.
-//! 2. **UKMA is a superset** — the `pro` domain carries 29 operations, the
-//!    27 plus two extra Track-A pro tools
+//! 2. **UKMA is a superset** — the `pro` domain carries 37 operations: the
+//!    27, plus two extra Track-A pro tools
 //!    (`security_orchestrated_scan`, `security_codeql_warmup`, present in the
-//!    Track-A harness `profiles.rs:241/243` but not in the README 27).
-//! 3. **Documented optional extension gap** — the docs' 35-tool set
-//!    (`tool-calling-guide.md:702`) adds 8 Tier-3 bounty detectors that are
-//!    *not* in the 27 and have no UKMA `pro` op. They are recorded here as an
-//!    honest, bounded gap (a later work package's acceptance matrix), not
-//!    silently treated as parity.
+//!    Track-A harness `profiles.rs:241/243` but not in the README 27), plus
+//!    the 8 Tier-3 bounty detectors of the docs' 35-tool set.
+//! 3. **The Tier-3 gap is closed** — the 8 Tier-3 bounty detectors
+//!    (`tool-calling-guide.md:702-1501`) are registered `pro.<name>` ops.
+//!    They were previously recorded here as an honest, bounded optional-
+//!    extension gap; this test now pins them as parity (the gap-flip the
+//!    original gap test promised).
 //!
 //! Registry parity only: this test asserts the operation **names/contract** are
 //! present, not detector pattern coverage (CWE pattern counts / language
@@ -65,9 +66,9 @@ const TRACK_A_PRO_TOOLS: &[&str] = &[
 ];
 
 /// The 8 Tier-3 bounty detectors in the docs' 35-tool set
-/// (`tool-calling-guide.md:702-1501`) — *not* in the README 27, and no UKMA
-/// `pro` op. Recorded as the honest, bounded optional-extension gap.
-const TIER3_OPTIONAL_GAP: &[&str] = &[
+/// (`tool-calling-guide.md:702-1501`) — *not* in the README 27, now
+/// registered as real `pro.<name>` operations (the A-r2 gap closure).
+const TIER3_BOUNTY_DETECTORS: &[&str] = &[
     "security_check_integer_overflow",
     "security_check_null_deref",
     "security_check_ssrf",
@@ -112,8 +113,14 @@ fn a_r2_every_track_a_pro_tool_has_a_ukma_pro_operation() {
 #[test]
 fn a_r2_ukma_pro_is_a_superset_of_the_27() {
     let pro_ops = pro_operation_ids();
-    // UKMA's pro domain is a strict superset: 29 >= 27, and the two extras
-    // (Track-A harness tools) are present.
+    // UKMA's pro domain is a strict superset: 37 >= 27, the two extras
+    // (Track-A harness tools) are present, and the 8 Tier-3 bounty
+    // detectors close the docs' 35-tool set.
+    assert_eq!(
+        pro_ops.len(),
+        37,
+        "the pro domain is the 27 + 2 extras + 8 Tier-3 detectors"
+    );
     assert!(
         pro_ops.len() >= 27,
         "the pro domain must cover at least the 27 (found {})",
@@ -129,17 +136,16 @@ fn a_r2_ukma_pro_is_a_superset_of_the_27() {
 }
 
 #[test]
-fn a_r2_tier3_detectors_are_a_documented_optional_gap() {
+fn a_r2_tier3_detectors_are_registered() {
     let pro_ops = pro_operation_ids();
-    // The 8 Tier-3 bounty detectors (docs 35) are NOT registered — recorded as
-    // the honest, bounded optional-extension gap (a later acceptance matrix),
-    // not silently treated as parity.
-    for detector in TIER3_OPTIONAL_GAP {
+    // The 8 Tier-3 bounty detectors (docs 35) ARE registered — the A-r2
+    // documented gap is closed; each is a real `pro.<name>` operation in the
+    // closed schema (registry entry + schemas + fixtures + wire tuple).
+    for detector in TIER3_BOUNTY_DETECTORS {
         let op = format!("pro.{detector}");
         assert!(
-            !pro_ops.iter().any(|id| id == &op),
-            "the Tier-3 detector `{detector}` must remain an unregistered \
-             optional-extension gap (a later work package), not a silent parity claim"
+            pro_ops.iter().any(|id| id == &op),
+            "the Tier-3 detector `{detector}` must be a registered pro op"
         );
     }
 }

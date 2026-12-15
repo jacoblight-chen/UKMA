@@ -171,6 +171,14 @@ var OPERATIONS = []OperationSpec{
 	{ID: "pro.security_export_sarif", URI: "ukma.pro.security_export_sarif.v1", MCP: "ukma_pro_security_export_sarif_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
 	{ID: "pro.security_orchestrated_scan", URI: "ukma.pro.security_orchestrated_scan.v1", MCP: "ukma_pro_security_orchestrated_scan_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
 	{ID: "pro.security_codeql_warmup", URI: "ukma.pro.security_codeql_warmup.v1", MCP: "ukma_pro_security_codeql_warmup_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
+	{ID: "pro.security_check_integer_overflow", URI: "ukma.pro.security_check_integer_overflow.v1", MCP: "ukma_pro_security_check_integer_overflow_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
+	{ID: "pro.security_check_null_deref", URI: "ukma.pro.security_check_null_deref.v1", MCP: "ukma_pro_security_check_null_deref_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
+	{ID: "pro.security_check_ssrf", URI: "ukma.pro.security_check_ssrf.v1", MCP: "ukma_pro_security_check_ssrf_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
+	{ID: "pro.security_check_idor", URI: "ukma.pro.security_check_idor.v1", MCP: "ukma_pro_security_check_idor_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
+	{ID: "pro.security_check_fail_open_verify", URI: "ukma.pro.security_check_fail_open_verify.v1", MCP: "ukma_pro_security_check_fail_open_verify_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
+	{ID: "pro.security_check_fd_path_asymmetry", URI: "ukma.pro.security_check_fd_path_asymmetry.v1", MCP: "ukma_pro_security_check_fd_path_asymmetry_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
+	{ID: "pro.security_check_path_join_absolute_rhs", URI: "ukma.pro.security_check_path_join_absolute_rhs.v1", MCP: "ukma_pro_security_check_path_join_absolute_rhs_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
+	{ID: "pro.security_check_rest_handler_missing_auth", URI: "ukma.pro.security_check_rest_handler_missing_auth.v1", MCP: "ukma_pro_security_check_rest_handler_missing_auth_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
 	{ID: "code.find_implementors", URI: "ukma.code.find_implementors.v1", MCP: "ukma_code_find_implementors_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
 	{ID: "code.traverse", URI: "ukma.code.traverse.v1", MCP: "ukma_code_traverse_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
 	{ID: "code.get_detailed_symbol", URI: "ukma.code.get_detailed_symbol.v1", MCP: "ukma_code_get_detailed_symbol_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
@@ -627,6 +635,22 @@ type ProSecurityOrchestratedScanRequest struct{ Payload json.RawMessage }
 type ProSecurityOrchestratedScanResponse struct{ Payload json.RawMessage }
 type ProSecurityCodeqlWarmupRequest struct{ Payload json.RawMessage }
 type ProSecurityCodeqlWarmupResponse struct{ Payload json.RawMessage }
+type ProSecurityCheckIntegerOverflowRequest struct{ Payload json.RawMessage }
+type ProSecurityCheckIntegerOverflowResponse struct{ Payload json.RawMessage }
+type ProSecurityCheckNullDerefRequest struct{ Payload json.RawMessage }
+type ProSecurityCheckNullDerefResponse struct{ Payload json.RawMessage }
+type ProSecurityCheckSsrfRequest struct{ Payload json.RawMessage }
+type ProSecurityCheckSsrfResponse struct{ Payload json.RawMessage }
+type ProSecurityCheckIdorRequest struct{ Payload json.RawMessage }
+type ProSecurityCheckIdorResponse struct{ Payload json.RawMessage }
+type ProSecurityCheckFailOpenVerifyRequest struct{ Payload json.RawMessage }
+type ProSecurityCheckFailOpenVerifyResponse struct{ Payload json.RawMessage }
+type ProSecurityCheckFdPathAsymmetryRequest struct{ Payload json.RawMessage }
+type ProSecurityCheckFdPathAsymmetryResponse struct{ Payload json.RawMessage }
+type ProSecurityCheckPathJoinAbsoluteRhsRequest struct{ Payload json.RawMessage }
+type ProSecurityCheckPathJoinAbsoluteRhsResponse struct{ Payload json.RawMessage }
+type ProSecurityCheckRestHandlerMissingAuthRequest struct{ Payload json.RawMessage }
+type ProSecurityCheckRestHandlerMissingAuthResponse struct{ Payload json.RawMessage }
 type CodeFindImplementorsRequest struct{ Payload json.RawMessage }
 type CodeFindImplementorsResponse struct{ Payload json.RawMessage }
 type CodeTraverseRequest struct{ Payload json.RawMessage }

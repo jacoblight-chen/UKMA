@@ -172,38 +172,35 @@ impl PageRequest {
     }
 }
 
-/// One page of results.
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Page<T> {
-    /// Items in this page.
-    pub items: Vec<T>,
-    /// Cursor for the next page, when more items exist.
-    pub next_cursor: Option<String>,
-}
+/// One page of results (canonical shared definition in `ukma-types`,
+/// re-exported so the public path `code_intelligence::domain::Page` is
+/// unchanged).
+pub use ukma_types::Page;
 
-impl<T> Page<T> {
-    /// Build a page from the full ordered result set plus the request.
-    pub fn of(items: Vec<T>, request: &PageRequest) -> crate::CodeResult<Self> {
-        let offset = request.offset()?;
-        if offset > items.len() {
-            return Err(crate::CodeError::CursorExpired {
-                cursor: request.cursor.clone().unwrap_or_default(),
-            });
-        }
-        let limit = request.limit as usize;
-        let mut page: Vec<T> = items.into_iter().skip(offset).take(limit + 1).collect();
-        let next_cursor = if page.len() > limit {
-            page.truncate(limit);
-            Some((offset + limit).to_string())
-        } else {
-            None
-        };
-        Ok(Self {
-            items: page,
-            next_cursor,
-        })
+/// Build a page from the full ordered result set plus the request.
+///
+/// Domain-bound: it validates against this domain's [`PageRequest`] and
+/// fails with [`crate::CodeError`], so it cannot live on the shared
+/// [`Page`] (the orphan rule forbids inherent methods on a foreign type).
+pub fn build_page<T>(items: Vec<T>, request: &PageRequest) -> crate::CodeResult<Page<T>> {
+    let offset = request.offset()?;
+    if offset > items.len() {
+        return Err(crate::CodeError::CursorExpired {
+            cursor: request.cursor.clone().unwrap_or_default(),
+        });
     }
+    let limit = request.limit as usize;
+    let mut page: Vec<T> = items.into_iter().skip(offset).take(limit + 1).collect();
+    let next_cursor = if page.len() > limit {
+        page.truncate(limit);
+        Some((offset + limit).to_string())
+    } else {
+        None
+    };
+    Ok(Page {
+        items: page,
+        next_cursor,
+    })
 }
 
 /// Honesty level of a route destination (ADR-079 / INV-11).

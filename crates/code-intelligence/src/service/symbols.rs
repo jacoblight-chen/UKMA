@@ -59,7 +59,7 @@ impl CodeIntelligenceService {
             }
             items.push(symbol.clone());
         }
-        Page::of(items, &request.page)
+        build_page(items, &request.page)
     }
 
     // -- CAPI-34 / CAPI-35 (Phase 10) -----------------------------------------
@@ -115,7 +115,7 @@ impl CodeIntelligenceService {
                         .as_deref()
                         .is_none_or(|framework| binding.framework == framework)
             });
-        Page::of(bindings.collect(), &request.page)
+        build_page(bindings.collect(), &request.page)
     }
 
     /// `code.synthesized_edges` (CAPI-35, ADR-087 / INV-11): the
@@ -223,7 +223,7 @@ impl CodeIntelligenceService {
                 ))
         });
         items.dedup_by(|left, right| left.symbol_id == right.symbol_id && left.kind == right.kind);
-        Page::of(items, &request.page)
+        build_page(items, &request.page)
     }
 
     // -- CAPI-07 / CAPI-08 / CAPI-09 ----------------------------------------
@@ -362,7 +362,7 @@ impl CodeIntelligenceService {
                 &right.target,
             ))
         });
-        Page::of(collected, &request.page)
+        build_page(collected, &request.page)
     }
 
     // -- CAPI-10 -------------------------------------------------------------

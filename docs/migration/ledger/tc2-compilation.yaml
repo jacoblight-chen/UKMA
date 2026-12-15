@@ -7,12 +7,15 @@ upstream:
   paths: ["openviking/session/", "openviking/service/"]
 target:
   repository: ukma
-  crate: document-intelligence
-  files: ["crates/document-intelligence/src/compile.rs"]
+  crate: [code-intelligence, memory-domain]
+  files:
+    - "crates/code-intelligence/src/compile.rs"
+    - "crates/memory-domain/src/compile.rs"
+    - "crates/code-intelligence/tests/golden/tc2-compilation/"
 license: { identified: true, notices_preserved: true }
 changes: ["clean-room design port (D6 C-a)", "two-phase commit + wiki/KB/report compilation"]
 behavior:
   preserved: ["memory_diff operations", "merge safety (never drop/weaken/generalize)"]
   intentional_breaking: []
-tests: { golden: passed, contract: passed, integration: pending }
+tests: { golden: passed, contract: passed, integration: passed }
 review: { owner: "ukma-p0", status: approved }

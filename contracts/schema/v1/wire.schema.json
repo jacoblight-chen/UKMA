@@ -11285,14 +11285,14 @@
       "description": "One page of results.",
       "properties": {
         "items": {
-          "description": "Items in this page.",
+          "description": "Items.",
           "items": {
             "$ref": "#/$defs/CircularDependency"
           },
           "type": "array"
         },
         "next_cursor": {
-          "description": "Cursor for the next page, when more items exist.",
+          "description": "Cursor for the next page.",
           "type": [
             "string",
             "null"
@@ -11308,14 +11308,14 @@
       "description": "One page of results.",
       "properties": {
         "items": {
-          "description": "Items in this page.",
+          "description": "Items.",
           "items": {
             "$ref": "#/$defs/CodeChange"
           },
           "type": "array"
         },
         "next_cursor": {
-          "description": "Cursor for the next page, when more items exist.",
+          "description": "Cursor for the next page.",
           "type": [
             "string",
             "null"
@@ -11331,14 +11331,14 @@
       "description": "One page of results.",
       "properties": {
         "items": {
-          "description": "Items in this page.",
+          "description": "Items.",
           "items": {
             "$ref": "#/$defs/CodeEdge"
           },
           "type": "array"
         },
         "next_cursor": {
-          "description": "Cursor for the next page, when more items exist.",
+          "description": "Cursor for the next page.",
           "type": [
             "string",
             "null"
@@ -11354,14 +11354,14 @@
       "description": "One page of results.",
       "properties": {
         "items": {
-          "description": "Items in this page.",
+          "description": "Items.",
           "items": {
             "$ref": "#/$defs/CodeSymbol"
           },
           "type": "array"
         },
         "next_cursor": {
-          "description": "Cursor for the next page, when more items exist.",
+          "description": "Cursor for the next page.",
           "type": [
             "string",
             "null"
@@ -11377,14 +11377,14 @@
       "description": "One page of results.",
       "properties": {
         "items": {
-          "description": "Items in this page.",
+          "description": "Items.",
           "items": {
             "$ref": "#/$defs/DeadCodeItem"
           },
           "type": "array"
         },
         "next_cursor": {
-          "description": "Cursor for the next page, when more items exist.",
+          "description": "Cursor for the next page.",
           "type": [
             "string",
             "null"
@@ -11400,14 +11400,14 @@
       "description": "One page of results.",
       "properties": {
         "items": {
-          "description": "Items in this page.",
+          "description": "Items.",
           "items": {
             "$ref": "#/$defs/DeadImport"
           },
           "type": "array"
         },
         "next_cursor": {
-          "description": "Cursor for the next page, when more items exist.",
+          "description": "Cursor for the next page.",
           "type": [
             "string",
             "null"
@@ -11469,14 +11469,14 @@
       "description": "One page of results.",
       "properties": {
         "items": {
-          "description": "Items in this page.",
+          "description": "Items.",
           "items": {
             "$ref": "#/$defs/EntryPoint"
           },
           "type": "array"
         },
         "next_cursor": {
-          "description": "Cursor for the next page, when more items exist.",
+          "description": "Cursor for the next page.",
           "type": [
             "string",
             "null"
@@ -11492,14 +11492,14 @@
       "description": "One page of results.",
       "properties": {
         "items": {
-          "description": "Items in this page.",
+          "description": "Items.",
           "items": {
             "$ref": "#/$defs/ErrorMatch"
           },
           "type": "array"
         },
         "next_cursor": {
-          "description": "Cursor for the next page, when more items exist.",
+          "description": "Cursor for the next page.",
           "type": [
             "string",
             "null"
@@ -11538,14 +11538,14 @@
       "description": "One page of results.",
       "properties": {
         "items": {
-          "description": "Items in this page.",
+          "description": "Items.",
           "items": {
             "$ref": "#/$defs/GitHistoryMatch"
           },
           "type": "array"
         },
         "next_cursor": {
-          "description": "Cursor for the next page, when more items exist.",
+          "description": "Cursor for the next page.",
           "type": [
             "string",
             "null"
@@ -11561,14 +11561,14 @@
       "description": "One page of results.",
       "properties": {
         "items": {
-          "description": "Items in this page.",
+          "description": "Items.",
           "items": {
             "$ref": "#/$defs/ImplementorMatch"
           },
           "type": "array"
         },
         "next_cursor": {
-          "description": "Cursor for the next page, when more items exist.",
+          "description": "Cursor for the next page.",
           "type": [
             "string",
             "null"
@@ -11584,14 +11584,14 @@
       "description": "One page of results.",
       "properties": {
         "items": {
-          "description": "Items in this page.",
+          "description": "Items.",
           "items": {
             "$ref": "#/$defs/ImportSource"
           },
           "type": "array"
         },
         "next_cursor": {
-          "description": "Cursor for the next page, when more items exist.",
+          "description": "Cursor for the next page.",
           "type": [
             "string",
             "null"
@@ -11607,14 +11607,14 @@
       "description": "One page of results.",
       "properties": {
         "items": {
-          "description": "Items in this page.",
+          "description": "Items.",
           "items": {
             "$ref": "#/$defs/ImporterMatch"
           },
           "type": "array"
         },
         "next_cursor": {
-          "description": "Cursor for the next page, when more items exist.",
+          "description": "Cursor for the next page.",
           "type": [
             "string",
             "null"
@@ -11722,14 +11722,14 @@
       "description": "One page of results.",
       "properties": {
         "items": {
-          "description": "Items in this page.",
+          "description": "Items.",
           "items": {
             "$ref": "#/$defs/ModuleSummary"
           },
           "type": "array"
         },
         "next_cursor": {
-          "description": "Cursor for the next page, when more items exist.",
+          "description": "Cursor for the next page.",
           "type": [
             "string",
             "null"
@@ -11745,14 +11745,14 @@
       "description": "One page of results.",
       "properties": {
         "items": {
-          "description": "Items in this page.",
+          "description": "Items.",
           "items": {
             "$ref": "#/$defs/PatternMatch"
           },
           "type": "array"
         },
         "next_cursor": {
-          "description": "Cursor for the next page, when more items exist.",
+          "description": "Cursor for the next page.",
           "type": [
             "string",
             "null"
@@ -11768,14 +11768,14 @@
       "description": "One page of results.",
       "properties": {
         "items": {
-          "description": "Items in this page.",
+          "description": "Items.",
           "items": {
             "$ref": "#/$defs/ReferenceLocation"
           },
           "type": "array"
         },
         "next_cursor": {
-          "description": "Cursor for the next page, when more items exist.",
+          "description": "Cursor for the next page.",
           "type": [
             "string",
             "null"
@@ -11791,14 +11791,14 @@
       "description": "One page of results.",
       "properties": {
         "items": {
-          "description": "Items in this page.",
+          "description": "Items.",
           "items": {
             "$ref": "#/$defs/RelatedTest"
           },
           "type": "array"
         },
         "next_cursor": {
-          "description": "Cursor for the next page, when more items exist.",
+          "description": "Cursor for the next page.",
           "type": [
             "string",
             "null"
@@ -11837,14 +11837,14 @@
       "description": "One page of results.",
       "properties": {
         "items": {
-          "description": "Items in this page.",
+          "description": "Items.",
           "items": {
             "$ref": "#/$defs/RouteBinding"
           },
           "type": "array"
         },
         "next_cursor": {
-          "description": "Cursor for the next page, when more items exist.",
+          "description": "Cursor for the next page.",
           "type": [
             "string",
             "null"
@@ -19777,7 +19777,23 @@
       "request": "ProRevisionRequest",
       "response": "ProReport"
     },
+    "pro.security_check_fail_open_verify": {
+      "request": "ProRevisionRequest",
+      "response": "ProReport"
+    },
+    "pro.security_check_fd_path_asymmetry": {
+      "request": "ProRevisionRequest",
+      "response": "ProReport"
+    },
+    "pro.security_check_idor": {
+      "request": "ProRevisionRequest",
+      "response": "ProReport"
+    },
     "pro.security_check_input_validation": {
+      "request": "ProRevisionRequest",
+      "response": "ProReport"
+    },
+    "pro.security_check_integer_overflow": {
       "request": "ProRevisionRequest",
       "response": "ProReport"
     },
@@ -19789,7 +19805,19 @@
       "request": "ProRevisionRequest",
       "response": "ProReport"
     },
+    "pro.security_check_null_deref": {
+      "request": "ProRevisionRequest",
+      "response": "ProReport"
+    },
+    "pro.security_check_path_join_absolute_rhs": {
+      "request": "ProRevisionRequest",
+      "response": "ProReport"
+    },
     "pro.security_check_resource_leaks": {
+      "request": "ProRevisionRequest",
+      "response": "ProReport"
+    },
+    "pro.security_check_rest_handler_missing_auth": {
       "request": "ProRevisionRequest",
       "response": "ProReport"
     },
@@ -19798,6 +19826,10 @@
       "response": "ProReport"
     },
     "pro.security_check_secrets_entropy": {
+      "request": "ProRevisionRequest",
+      "response": "ProReport"
+    },
+    "pro.security_check_ssrf": {
       "request": "ProRevisionRequest",
       "response": "ProReport"
     },

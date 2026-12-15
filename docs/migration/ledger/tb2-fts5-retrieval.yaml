@@ -14,5 +14,5 @@ changes: ["clean-room design port (D6)", "FTS5 fielded retrieval"]
 behavior:
   preserved: ["BM25 ordering", "tokenization", "analyzer versioning"]
   intentional_breaking: []
-tests: { golden: passed, contract: passed, integration: pending }
+tests: { golden: passed, contract: passed, integration: passed }
 review: { owner: "ukma-p0", status: approved }

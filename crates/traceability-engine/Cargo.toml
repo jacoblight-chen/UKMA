@@ -16,6 +16,7 @@ serde_json = "1"
 schemars = { version = "0.8", optional = true }
 sha2 = "0.10"
 storage-ports = { path = "../storage-ports" }
+ukma-types = { path = "../ukma-types" }
 ukma-contracts = { path = "../ukma-contracts" }
 
 [dev-dependencies]

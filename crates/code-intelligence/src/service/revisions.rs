@@ -93,7 +93,7 @@ impl CodeIntelligenceService {
                 _ => std::cmp::Ordering::Equal,
             }
         });
-        Page::of(changes, &request.page)
+        build_page(changes, &request.page)
     }
 
     // -- CAPI-13 -------------------------------------------------------------

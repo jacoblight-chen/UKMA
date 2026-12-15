@@ -49,14 +49,14 @@ fn health_is_a_get_and_reports_the_registry_size() {
     let body = body_of(&response);
     assert_eq!(body["spec_version"], "1.6.0");
     assert_eq!(body["operations"], OPERATIONS.len());
-    // The registry is closed at 291 operations (250 domain + 41 system,
+    // The registry is closed at 299 operations (258 domain + 41 system,
     // `SCHEMA_CLOSED` in the registry manifest): if the registry grows,
     // this is the named deviation — the spec/README counts must move with
     // it, not silently.
     assert_eq!(
         OPERATIONS.len(),
-        291,
-        "the registry is closed at 291 operations"
+        299,
+        "the registry is closed at 299 operations"
     );
 }
 

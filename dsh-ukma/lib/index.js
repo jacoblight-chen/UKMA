@@ -404,8 +404,16 @@ class McpSession {
   }
 
   // One tools/call. Returns the envelope text (the pretty-printed JSON body)
-  // and surfaces a tool-level error (isError) as a thrown Error whose message
-  // is the gateway's `<CODE>: <message>`.
+  // and surfaces a failed operation as a thrown Error whose message is the
+  // gateway's own text (the `<CODE>: <message>` guidance line for shaped
+  // errors, the raw `<CODE>: <message>` for the path-refusal class).
+  //
+  // W-3.14: the MCP surface shapes most failures as *guidance* on the success
+  // path (`isError: false`), so `isError` alone is not the authority — the
+  // envelope's own `status` field is. An error envelope must still surface as
+  // a tool failure (the guidance text rides in the thrown message so the model
+  // reads the remedy); returning it as a successful string would also starve
+  // the revision self-heal in `callOperation`, which is keyed on the throw.
   toolsCall(toolName, args, signal, timeoutMs) {
     return this.start(signal).then(() =>
       this.request('tools/call', { name: toolName, arguments: args }, timeoutMs)
@@ -418,6 +426,24 @@ class McpSession {
       if (result && result.isError) {
         // A tool-level failure: the message is `<CODE>: <message>`.
         throw new Error(text || 'ukma tool call failed')
+      }
+      // The success path always carries the response envelope as a JSON
+      // object; anything else on the success path is a W-3.14 shaped failure
+      // (`<CODE>: <message> — guidance`, plain text) and must surface as a
+      // tool failure so the model reads the remedy and the revision self-heal
+      // in `callOperation` (keyed on the throw) can run.
+      const trimmed = text.trim()
+      if (!trimmed.startsWith('{')) {
+        throw new Error(text || 'ukma tool call failed')
+      }
+      let envelope
+      try {
+        envelope = JSON.parse(trimmed)
+      } catch {
+        return text // malformed envelope: hand the raw text to the model
+      }
+      if (envelope && envelope.status === 'error' && envelope.error) {
+        throw new Error(text)
       }
       return text
     })

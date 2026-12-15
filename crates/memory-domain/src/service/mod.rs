@@ -29,9 +29,9 @@ pub(crate) use ukma_contracts::{RequestContext, ScopeRef};
 use self::snapshot::SnapshotProjectState;
 pub(crate) use crate::deletion::{self, DeletionGuards};
 pub(crate) use crate::domain::{
-    AbstractGenerate, AbstractGenerateResult, AbstractJob, AbstractJobStatus, AbstractStatus,
-    AbstractStatusResult, AclGet, AclGetResult, AclPolicy, AclSet, AclSetResult, AclView,
-    AgentScopeGrant, AgentScopeView, AgentStatus, AppendTurn, AppliedProposal,
+    build_page, AbstractGenerate, AbstractGenerateResult, AbstractJob, AbstractJobStatus,
+    AbstractStatus, AbstractStatusResult, AclGet, AclGetResult, AclPolicy, AclSet, AclSetResult,
+    AclView, AgentScopeGrant, AgentScopeView, AgentStatus, AppendTurn, AppliedProposal,
     BeginReconsolidation, BlockKind, BudgetView, ChangeReceipt, CloseAgentScope, CloseScopeResult,
     CommitReconsolidation, CommitSession, CompileContext, CompileRule, CompiledContextView,
     CompiledSectionView, CompiledSourceView, ContextLevel, DeleteSession, DeletionReceipt,

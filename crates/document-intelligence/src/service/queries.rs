@@ -14,7 +14,7 @@ impl DocumentService {
         let state = self.lock();
         let index = lookup_document(ctx, &state, &request.document_id)?;
         let blocks = if request.include_blocks {
-            Page::of(index.blocks.clone(), &request.page)?
+            build_page(index.blocks.clone(), &request.page)?
         } else {
             Page {
                 items: Vec::new(),

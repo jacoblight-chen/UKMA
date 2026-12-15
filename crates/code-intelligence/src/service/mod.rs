@@ -27,7 +27,7 @@ use ukma_contracts::{RequestContext, ScopeRef};
 use crate::{FreshnessReport, IndexFreshness, ParseBudget, ParseBudgetState};
 
 use crate::domain::{
-    AiContextQuery, AiContextResult, AiContextSection, AnalyzeRepository, CancelJob,
+    build_page, AiContextQuery, AiContextResult, AiContextSection, AnalyzeRepository, CancelJob,
     ChangeClassifyQuery, ChangeClassifyResult, ChangeEntry, ChangeKind, ChangeReceipt,
     CircularDependency, CircularDepsQuery, ClassifyChangeKind, CodeChange, CodeRevisionDiff,
     ComplexityQuery, ComplexityReport, ContextBlock, ContextIntent, CrossTierImpact,

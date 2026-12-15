@@ -95,7 +95,7 @@ impl CodeIntelligenceService {
                 &right.target,
             ))
         });
-        let edges = Page::of(collected, &request.page)?;
+        let edges = build_page(collected, &request.page)?;
         Ok(TraverseResult {
             edges,
             visited_count: visited.len() as u32,

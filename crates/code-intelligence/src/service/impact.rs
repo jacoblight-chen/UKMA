@@ -215,7 +215,7 @@ impl CodeIntelligenceService {
         }
         cycles.sort_by(|left, right| left.files.cmp(&right.files));
         cycles.dedup();
-        Page::of(cycles, &request.page)
+        build_page(cycles, &request.page)
     }
 
     /// `code.find_hot_paths`: functions ranked by distinct transitive caller
@@ -364,7 +364,7 @@ impl CodeIntelligenceService {
                 .cmp(&right.importer_file)
                 .then(left.edge_id.cmp(&right.edge_id))
         });
-        Page::of(items, &request.page)
+        build_page(items, &request.page)
     }
 
     /// `code.get_module_summary`: per-directory grouping of the symbol set.
@@ -431,7 +431,7 @@ impl CodeIntelligenceService {
                 top_complex_functions: reports,
             });
         }
-        Page::of(items, &request.page)
+        build_page(items, &request.page)
     }
 
     /// `code.find_entry_points`: `main` functions, tests, and functions with
@@ -481,7 +481,7 @@ impl CodeIntelligenceService {
             });
         }
         items.sort_by(|left, right| left.symbol_id.cmp(&right.symbol_id));
-        Page::of(items, &request.page)
+        build_page(items, &request.page)
     }
 
     /// `code.find_related_tests`: tests that reference, import, or share a
@@ -549,7 +549,7 @@ impl CodeIntelligenceService {
             });
         }
         items.sort_by(|left, right| left.symbol_id.cmp(&right.symbol_id));
-        Page::of(items, &request.page)
+        build_page(items, &request.page)
     }
 
     /// `code.find_importers` (CAPI-33): reverse import lookup by module
@@ -621,7 +621,7 @@ impl CodeIntelligenceService {
                 .then_with(|| left.imported_module.cmp(&right.imported_module))
                 .then_with(|| left.line.cmp(&right.line))
         });
-        Page::of(items, &request.page)
+        build_page(items, &request.page)
     }
 
     /// `code.find_by_imports` (CAPI-42): find the modules that import the
@@ -686,7 +686,7 @@ impl CodeIntelligenceService {
                 .then_with(|| left.imported.cmp(&right.imported))
                 .then_with(|| left.line.cmp(&right.line))
         });
-        Page::of(items, &page)
+        build_page(items, &page)
     }
 }
 

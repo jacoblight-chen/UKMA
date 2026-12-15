@@ -13,12 +13,12 @@ counts:
   gateway: 22
   traceability: 17
   system: 41
-  pro: 29
+  pro: 37
   skill: 5
   mcp_tool: 4
   hooks: 1
   oauth: 5
-  total: 291
+  total: 299
 field_contract: §41.1 — every operation MUST carry all 15 fields
 operations:
   - operation_id: code.analyze_repository
@@ -4686,6 +4686,278 @@ operations:
     operation_uri: ukma.pro.security_codeql_warmup.v1
     mcp_tool: ukma_pro_security_codeql_warmup_v1
     server_method: POST /api/v1/pro/security_codeql_warmup
+    declaration_section: "36.5"
+
+  - operation_id: pro.security_check_integer_overflow
+    api_major: 1
+    domain: pro
+    request_schema: https://schemas.ukma.dev/v1/pro.security_check_integer_overflow.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/pro.security_check_integer_overflow.response.schema.json
+    required_scopes:
+      - code:read
+    preconditions:
+      - repository_revision_exists
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes:
+      - eventual
+      - read_your_writes
+      - snapshot
+      - strict_generation
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - SOURCE_UNAVAILABLE
+      - NOT_FOUND
+    events: []
+    storage_ports: []
+    tests:
+      - PRO-30
+    operation_uri: ukma.pro.security_check_integer_overflow.v1
+    mcp_tool: ukma_pro_security_check_integer_overflow_v1
+    server_method: POST /api/v1/pro/security_check_integer_overflow
+    declaration_section: "36.5"
+
+  - operation_id: pro.security_check_null_deref
+    api_major: 1
+    domain: pro
+    request_schema: https://schemas.ukma.dev/v1/pro.security_check_null_deref.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/pro.security_check_null_deref.response.schema.json
+    required_scopes:
+      - code:read
+    preconditions:
+      - repository_revision_exists
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes:
+      - eventual
+      - read_your_writes
+      - snapshot
+      - strict_generation
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - SOURCE_UNAVAILABLE
+      - NOT_FOUND
+    events: []
+    storage_ports: []
+    tests:
+      - PRO-31
+    operation_uri: ukma.pro.security_check_null_deref.v1
+    mcp_tool: ukma_pro_security_check_null_deref_v1
+    server_method: POST /api/v1/pro/security_check_null_deref
+    declaration_section: "36.5"
+
+  - operation_id: pro.security_check_ssrf
+    api_major: 1
+    domain: pro
+    request_schema: https://schemas.ukma.dev/v1/pro.security_check_ssrf.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/pro.security_check_ssrf.response.schema.json
+    required_scopes:
+      - code:read
+    preconditions:
+      - repository_revision_exists
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes:
+      - eventual
+      - read_your_writes
+      - snapshot
+      - strict_generation
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - SOURCE_UNAVAILABLE
+      - NOT_FOUND
+    events: []
+    storage_ports: []
+    tests:
+      - PRO-32
+    operation_uri: ukma.pro.security_check_ssrf.v1
+    mcp_tool: ukma_pro_security_check_ssrf_v1
+    server_method: POST /api/v1/pro/security_check_ssrf
+    declaration_section: "36.5"
+
+  - operation_id: pro.security_check_idor
+    api_major: 1
+    domain: pro
+    request_schema: https://schemas.ukma.dev/v1/pro.security_check_idor.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/pro.security_check_idor.response.schema.json
+    required_scopes:
+      - code:read
+    preconditions:
+      - repository_revision_exists
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes:
+      - eventual
+      - read_your_writes
+      - snapshot
+      - strict_generation
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - SOURCE_UNAVAILABLE
+      - NOT_FOUND
+    events: []
+    storage_ports: []
+    tests:
+      - PRO-33
+    operation_uri: ukma.pro.security_check_idor.v1
+    mcp_tool: ukma_pro_security_check_idor_v1
+    server_method: POST /api/v1/pro/security_check_idor
+    declaration_section: "36.5"
+
+  - operation_id: pro.security_check_fail_open_verify
+    api_major: 1
+    domain: pro
+    request_schema: https://schemas.ukma.dev/v1/pro.security_check_fail_open_verify.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/pro.security_check_fail_open_verify.response.schema.json
+    required_scopes:
+      - code:read
+    preconditions:
+      - repository_revision_exists
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes:
+      - eventual
+      - read_your_writes
+      - snapshot
+      - strict_generation
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - SOURCE_UNAVAILABLE
+      - NOT_FOUND
+    events: []
+    storage_ports: []
+    tests:
+      - PRO-34
+    operation_uri: ukma.pro.security_check_fail_open_verify.v1
+    mcp_tool: ukma_pro_security_check_fail_open_verify_v1
+    server_method: POST /api/v1/pro/security_check_fail_open_verify
+    declaration_section: "36.5"
+
+  - operation_id: pro.security_check_fd_path_asymmetry
+    api_major: 1
+    domain: pro
+    request_schema: https://schemas.ukma.dev/v1/pro.security_check_fd_path_asymmetry.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/pro.security_check_fd_path_asymmetry.response.schema.json
+    required_scopes:
+      - code:read
+    preconditions:
+      - repository_revision_exists
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes:
+      - eventual
+      - read_your_writes
+      - snapshot
+      - strict_generation
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - SOURCE_UNAVAILABLE
+      - NOT_FOUND
+    events: []
+    storage_ports: []
+    tests:
+      - PRO-35
+    operation_uri: ukma.pro.security_check_fd_path_asymmetry.v1
+    mcp_tool: ukma_pro_security_check_fd_path_asymmetry_v1
+    server_method: POST /api/v1/pro/security_check_fd_path_asymmetry
+    declaration_section: "36.5"
+
+  - operation_id: pro.security_check_path_join_absolute_rhs
+    api_major: 1
+    domain: pro
+    request_schema: https://schemas.ukma.dev/v1/pro.security_check_path_join_absolute_rhs.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/pro.security_check_path_join_absolute_rhs.response.schema.json
+    required_scopes:
+      - code:read
+    preconditions:
+      - repository_revision_exists
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes:
+      - eventual
+      - read_your_writes
+      - snapshot
+      - strict_generation
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - SOURCE_UNAVAILABLE
+      - NOT_FOUND
+    events: []
+    storage_ports: []
+    tests:
+      - PRO-36
+    operation_uri: ukma.pro.security_check_path_join_absolute_rhs.v1
+    mcp_tool: ukma_pro_security_check_path_join_absolute_rhs_v1
+    server_method: POST /api/v1/pro/security_check_path_join_absolute_rhs
+    declaration_section: "36.5"
+
+  - operation_id: pro.security_check_rest_handler_missing_auth
+    api_major: 1
+    domain: pro
+    request_schema: https://schemas.ukma.dev/v1/pro.security_check_rest_handler_missing_auth.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/pro.security_check_rest_handler_missing_auth.response.schema.json
+    required_scopes:
+      - code:read
+    preconditions:
+      - repository_revision_exists
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes:
+      - eventual
+      - read_your_writes
+      - snapshot
+      - strict_generation
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - SOURCE_UNAVAILABLE
+      - NOT_FOUND
+    events: []
+    storage_ports: []
+    tests:
+      - PRO-37
+    operation_uri: ukma.pro.security_check_rest_handler_missing_auth.v1
+    mcp_tool: ukma_pro_security_check_rest_handler_missing_auth_v1
+    server_method: POST /api/v1/pro/security_check_rest_handler_missing_auth
     declaration_section: "36.5"
 
   - operation_id: code.find_implementors

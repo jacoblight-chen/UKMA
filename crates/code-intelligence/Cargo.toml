@@ -13,9 +13,15 @@ schemars = { version = "0.8", optional = true }
 sha2 = "0.10"
 regex = "1"
 retrieval-engine = { path = "../retrieval-engine" }
+# The shared remote-source / credential guards (git-source classification, SHA
+# gate, credential hygiene) live in `memory-domain` (the domain that owns skills
+# and remote-resource ingestion). The C6 connector reuses them — never a second
+# implementation (D6, "a wrong edge is worse than a missing one").
+memory-domain = { path = "../memory-domain" }
 indexing-engine = { path = "../indexing-engine" }
 embedding-engine = { path = "../embedding-engine" }
 graph-engine = { path = "../graph-engine" }
+ukma-types = { path = "../ukma-types" }
 ukma-contracts = { path = "../ukma-contracts" }
 # Pinned to the locked upstream baseline (S2-rust), so the parse substrate is the
 # same grammar version CodeGraph used.

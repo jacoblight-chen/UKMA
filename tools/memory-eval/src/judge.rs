@@ -122,7 +122,11 @@ impl JudgeArm {
             )),
         ];
         let provider = self.runtime.provider().expect("wired at construction");
-        match provider.chat(&messages, &[], Some(32), Some(0.0)) {
+        // The budget must cover a reasoning judge's thinking phase: a 32-token
+        // cap left content empty (`finish_reason: length`) on thinking models,
+        // which scored every sample `unparseable`. 2048 still bounds the call;
+        // the score is parsed from the content, never from the reasoning.
+        match provider.chat(&messages, &[], Some(2048), Some(0.0)) {
             Ok(response) => parse_score(response.content),
             Err(error) => JudgeVerdict::error(error.to_string()),
         }

@@ -150,6 +150,14 @@ export type OperationId =
   | 'pro.security_export_sarif' |
   | 'pro.security_orchestrated_scan' |
   | 'pro.security_codeql_warmup' |
+  | 'pro.security_check_integer_overflow' |
+  | 'pro.security_check_null_deref' |
+  | 'pro.security_check_ssrf' |
+  | 'pro.security_check_idor' |
+  | 'pro.security_check_fail_open_verify' |
+  | 'pro.security_check_fd_path_asymmetry' |
+  | 'pro.security_check_path_join_absolute_rhs' |
+  | 'pro.security_check_rest_handler_missing_auth' |
   | 'code.find_implementors' |
   | 'code.traverse' |
   | 'code.get_detailed_symbol' |
@@ -451,6 +459,14 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'pro.security_export_sarif', uri: 'ukma.pro.security_export_sarif.v1', mcp: 'ukma_pro_security_export_sarif_v1', scopes: ['code:read'], idempotency: 'not_required' },
   { id: 'pro.security_orchestrated_scan', uri: 'ukma.pro.security_orchestrated_scan.v1', mcp: 'ukma_pro_security_orchestrated_scan_v1', scopes: ['code:read'], idempotency: 'not_required' },
   { id: 'pro.security_codeql_warmup', uri: 'ukma.pro.security_codeql_warmup.v1', mcp: 'ukma_pro_security_codeql_warmup_v1', scopes: ['code:read'], idempotency: 'not_required' },
+  { id: 'pro.security_check_integer_overflow', uri: 'ukma.pro.security_check_integer_overflow.v1', mcp: 'ukma_pro_security_check_integer_overflow_v1', scopes: ['code:read'], idempotency: 'not_required' },
+  { id: 'pro.security_check_null_deref', uri: 'ukma.pro.security_check_null_deref.v1', mcp: 'ukma_pro_security_check_null_deref_v1', scopes: ['code:read'], idempotency: 'not_required' },
+  { id: 'pro.security_check_ssrf', uri: 'ukma.pro.security_check_ssrf.v1', mcp: 'ukma_pro_security_check_ssrf_v1', scopes: ['code:read'], idempotency: 'not_required' },
+  { id: 'pro.security_check_idor', uri: 'ukma.pro.security_check_idor.v1', mcp: 'ukma_pro_security_check_idor_v1', scopes: ['code:read'], idempotency: 'not_required' },
+  { id: 'pro.security_check_fail_open_verify', uri: 'ukma.pro.security_check_fail_open_verify.v1', mcp: 'ukma_pro_security_check_fail_open_verify_v1', scopes: ['code:read'], idempotency: 'not_required' },
+  { id: 'pro.security_check_fd_path_asymmetry', uri: 'ukma.pro.security_check_fd_path_asymmetry.v1', mcp: 'ukma_pro_security_check_fd_path_asymmetry_v1', scopes: ['code:read'], idempotency: 'not_required' },
+  { id: 'pro.security_check_path_join_absolute_rhs', uri: 'ukma.pro.security_check_path_join_absolute_rhs.v1', mcp: 'ukma_pro_security_check_path_join_absolute_rhs_v1', scopes: ['code:read'], idempotency: 'not_required' },
+  { id: 'pro.security_check_rest_handler_missing_auth', uri: 'ukma.pro.security_check_rest_handler_missing_auth.v1', mcp: 'ukma_pro_security_check_rest_handler_missing_auth_v1', scopes: ['code:read'], idempotency: 'not_required' },
   { id: 'code.find_implementors', uri: 'ukma.code.find_implementors.v1', mcp: 'ukma_code_find_implementors_v1', scopes: ['code:read'], idempotency: 'not_required' },
   { id: 'code.traverse', uri: 'ukma.code.traverse.v1', mcp: 'ukma_code_traverse_v1', scopes: ['code:read'], idempotency: 'not_required' },
   { id: 'code.get_detailed_symbol', uri: 'ukma.code.get_detailed_symbol.v1', mcp: 'ukma_code_get_detailed_symbol_v1', scopes: ['code:read'], idempotency: 'not_required' },

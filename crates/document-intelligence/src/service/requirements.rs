@@ -43,7 +43,7 @@ impl DocumentService {
                 })
             });
         }
-        Page::of(candidates, &request.page)
+        build_page(candidates, &request.page)
     }
 
     // -- DAPI-08 -------------------------------------------------------------
@@ -149,7 +149,7 @@ impl DocumentService {
             .cloned()
             .collect();
         candidates.sort_by(|left, right| left.id.cmp(&right.id));
-        Page::of(candidates, &request.page)
+        build_page(candidates, &request.page)
     }
 
     // -- DAPI-11 -------------------------------------------------------------

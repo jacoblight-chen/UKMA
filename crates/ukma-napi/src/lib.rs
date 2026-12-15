@@ -690,6 +690,79 @@ mod tests {
         );
     }
 
+    // --- lifecycle: the bridge follows an edit through a re-index ----------
+
+    #[test]
+    fn a_full_lifecycle_index_search_then_edit_reindex_finds_the_new_symbol() {
+        let root = fixture_root();
+        let (client, _handle) = live_gateway(&root);
+
+        // index → the first revision answers queries
+        let index = parse(&index_repository_impl(&client, root.to_str().unwrap()));
+        assert_eq!(index["status"], "ok");
+        let first_revision = index["commit_sha"]
+            .as_str()
+            .expect("commit_sha")
+            .to_string();
+        let search = parse(&search_symbols_impl(&client, "alpha", 10));
+        assert!(
+            search["results"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["name"] == "alpha"),
+            "alpha is queryable after the first index"
+        );
+
+        // edit: a new function appears in the source
+        std::fs::write(
+            root.join("src").join("lib.rs"),
+            "pub fn alpha() -> i32 { 1 }\npub fn beta() -> i32 { alpha() + 2 }\npub fn epsilon() -> i32 { 42 }\n",
+        )
+        .expect("the edit lands");
+
+        // The gateway's source set is bound at construction: the running
+        // gateway refuses the unseen revision by name rather than guessing.
+        let stale = parse(&index_repository_impl(&client, root.to_str().unwrap()));
+        assert_eq!(
+            stale["error"]["code"], "SOURCE_UNAVAILABLE",
+            "the stale gateway names the refusal: {stale}"
+        );
+
+        // The supported lifecycle: the host re-points the bridge at a freshly
+        // indexed tree (a new gateway over the edited root), and the edit is
+        // queryable there — with the pre-existing symbols intact.
+        let (client, _handle) = live_gateway(&root);
+        let reindex = parse(&index_repository_impl(&client, root.to_str().unwrap()));
+        assert_eq!(reindex["status"], "ok", "re-index failed: {reindex}");
+        let second_revision = reindex["commit_sha"]
+            .as_str()
+            .expect("commit_sha")
+            .to_string();
+        assert_ne!(
+            second_revision, first_revision,
+            "the edit produces a new content-addressed revision"
+        );
+        let search = parse(&search_symbols_impl(&client, "epsilon", 10));
+        assert!(
+            search["results"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["name"] == "epsilon"),
+            "the edited tree is queryable after the re-index: {search:?}"
+        );
+        let search = parse(&search_symbols_impl(&client, "alpha", 10));
+        assert!(
+            search["results"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["name"] == "alpha"),
+            "alpha survives the re-index"
+        );
+    }
+
     // --- negative ----------------------------------------------------------
 
     #[test]

@@ -24,11 +24,13 @@
       },
       {
         "command": "ukma.memory.refresh",
-        "title": "UKMA: Refresh Memory"
+        "title": "UKMA: Refresh Memory",
+        "icon": "$(refresh)"
       },
       {
         "command": "ukma.memory.search",
-        "title": "UKMA: Search Memory"
+        "title": "UKMA: Search Memory",
+        "icon": "$(search)"
       },
       {
         "command": "ukma.memory.openMemory",
@@ -36,7 +38,8 @@
       },
       {
         "command": "ukma.memory.previewContext",
-        "title": "UKMA: Preview Memory Context"
+        "title": "UKMA: Preview Memory Context",
+        "icon": "$(eye)"
       },
       {
         "command": "ukma.memory.reviewExtraction",

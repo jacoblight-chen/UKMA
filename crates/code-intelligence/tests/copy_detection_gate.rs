@@ -25,7 +25,23 @@ const CLEAN_ROOM_FILES: &[&str] = &[
     "compile.rs",    // C4
     "fts5.rs",       // B4
     "models.rs",     // A-r3
-    "federation.rs", // C6
+    "federation.rs", // C6 (bridge + connector protocol)
+];
+
+/// Cross-crate clean-room port files (relative to the UKMA workspace root).
+///
+/// C5 (skill-source resolution, `skill_source.rs`), the shared source-guard
+/// primitives (`source_guard.rs`, shared by C5 + C6), the C2 virtual-FS
+/// namespace semantics (`service/namespaces.rs`), the C1 layered-context
+/// sidecar (`summary.rs`) and the C3 planner (`intent_planner.rs`).
+const CROSS_CRATE_CLEAN_ROOM_FILES: &[&str] = &[
+    r"crates\memory-domain\src\skill_source.rs",
+    r"crates\memory-domain\src\source_guard.rs",
+    r"crates\memory-domain\src\skill.rs",
+    r"crates\memory-domain\src\summary.rs",
+    r"crates\memory-domain\src\service\namespaces.rs",
+    r"crates\memory-domain\src\compile.rs",
+    r"crates\retrieval-engine\src\intent_planner.rs",
 ];
 
 /// The upstream source roots to sample (B + C pinned checkouts),
@@ -164,7 +180,27 @@ fn c6_d_no_landed_clean_room_port_contains_a_verbatim_copy_of_upstream() {
         checked += 1;
     }
 
-    assert_eq!(checked, CLEAN_ROOM_FILES.len());
+    // Also gate the cross-crate clean-room port files (C5/C6 + the C1/C2
+    // implementation files), resolved relative to the UKMA workspace root.
+    let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
+    for file in CROSS_CRATE_CLEAN_ROOM_FILES {
+        let path = workspace_root.join(file);
+        let content = fs::read_to_string(&path)
+            .unwrap_or_else(|_| panic!("the landed clean-room file {file} must be readable"));
+        assert!(
+            copy_detection::is_clean(&content, &corpus_refs),
+            "CODE-COPY VIOLATION (C6-d / D6 C-a): the landed clean-room port \
+             `{file}` contains a verbatim block (>= {} tokens) copied from the \
+             upstream (a wrong edge is worse than a missing one)",
+            copy_detection::COPY_THRESHOLD
+        );
+        checked += 1;
+    }
+
+    assert_eq!(
+        checked,
+        CLEAN_ROOM_FILES.len() + CROSS_CRATE_CLEAN_ROOM_FILES.len()
+    );
     eprintln!(
         "C6-d gate: {checked} clean-room port files checked against a corpus of \
          {} upstream source files ({} roots sampled); zero verbatim copies (D6 C-a holds)",

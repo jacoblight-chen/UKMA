@@ -318,39 +318,36 @@ impl PageRequest {
     }
 }
 
-/// One page of results.
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Page<T> {
-    /// Items.
-    pub items: Vec<T>,
-    /// Cursor for the next page.
-    pub next_cursor: Option<String>,
-}
+/// One page of results (canonical shared definition in `ukma-types`,
+/// re-exported so the public path `traceability_engine::domain::Page` is
+/// unchanged).
+pub use ukma_types::Page;
 
-impl<T> Page<T> {
-    /// Build a page from the full ordered result set.
-    pub fn of(items: Vec<T>, request: &PageRequest) -> Result<Self> {
-        request.validate()?;
-        let offset = request.offset()?;
-        if offset > items.len() {
-            return Err(TraceError::CursorExpired {
-                cursor: request.cursor.clone().unwrap_or_default(),
-            });
-        }
-        let limit = request.limit as usize;
-        let mut page: Vec<T> = items.into_iter().skip(offset).take(limit + 1).collect();
-        let next_cursor = if page.len() > limit {
-            page.truncate(limit);
-            Some((offset + limit).to_string())
-        } else {
-            None
-        };
-        Ok(Self {
-            items: page,
-            next_cursor,
-        })
+/// Build a page from the full ordered result set.
+///
+/// Domain-bound: it validates against this domain's [`PageRequest`] and
+/// fails with [`TraceError`], so it cannot live on the shared [`Page`]
+/// (the orphan rule forbids inherent methods on a foreign type).
+pub fn build_page<T>(items: Vec<T>, request: &PageRequest) -> Result<Page<T>> {
+    request.validate()?;
+    let offset = request.offset()?;
+    if offset > items.len() {
+        return Err(TraceError::CursorExpired {
+            cursor: request.cursor.clone().unwrap_or_default(),
+        });
     }
+    let limit = request.limit as usize;
+    let mut page: Vec<T> = items.into_iter().skip(offset).take(limit + 1).collect();
+    let next_cursor = if page.len() > limit {
+        page.truncate(limit);
+        Some((offset + limit).to_string())
+    } else {
+        None
+    };
+    Ok(Page {
+        items: page,
+        next_cursor,
+    })
 }
 
 /// Handle of an accepted asynchronous job.
@@ -1171,15 +1168,17 @@ mod tests {
 
     #[test]
     fn page_pagination_and_validation() {
-        let page = Page::of(vec![1, 2, 3], &PageRequest::new(2)).unwrap();
+        let page = build_page(vec![1, 2, 3], &PageRequest::new(2)).unwrap();
         assert_eq!(page.items, vec![1, 2]);
         assert_eq!(page.next_cursor.as_deref(), Some("2"));
         assert_eq!(
-            Page::of(vec![1], &PageRequest::new(0)).unwrap_err().code(),
+            build_page(vec![1], &PageRequest::new(0))
+                .unwrap_err()
+                .code(),
             "INVALID_ARGUMENT"
         );
         assert_eq!(
-            Page::of(
+            build_page(
                 vec![1],
                 &PageRequest {
                     cursor: Some("9".into()),

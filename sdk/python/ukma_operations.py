@@ -154,6 +154,14 @@ OPERATIONS: List[Dict[str, Any]] = [
     {"id": "pro.security_export_sarif", "uri": "ukma.pro.security_export_sarif.v1", "mcp": "ukma_pro_security_export_sarif_v1", "scopes": ["code:read"], "idempotency": "not_required"},
     {"id": "pro.security_orchestrated_scan", "uri": "ukma.pro.security_orchestrated_scan.v1", "mcp": "ukma_pro_security_orchestrated_scan_v1", "scopes": ["code:read"], "idempotency": "not_required"},
     {"id": "pro.security_codeql_warmup", "uri": "ukma.pro.security_codeql_warmup.v1", "mcp": "ukma_pro_security_codeql_warmup_v1", "scopes": ["code:read"], "idempotency": "not_required"},
+    {"id": "pro.security_check_integer_overflow", "uri": "ukma.pro.security_check_integer_overflow.v1", "mcp": "ukma_pro_security_check_integer_overflow_v1", "scopes": ["code:read"], "idempotency": "not_required"},
+    {"id": "pro.security_check_null_deref", "uri": "ukma.pro.security_check_null_deref.v1", "mcp": "ukma_pro_security_check_null_deref_v1", "scopes": ["code:read"], "idempotency": "not_required"},
+    {"id": "pro.security_check_ssrf", "uri": "ukma.pro.security_check_ssrf.v1", "mcp": "ukma_pro_security_check_ssrf_v1", "scopes": ["code:read"], "idempotency": "not_required"},
+    {"id": "pro.security_check_idor", "uri": "ukma.pro.security_check_idor.v1", "mcp": "ukma_pro_security_check_idor_v1", "scopes": ["code:read"], "idempotency": "not_required"},
+    {"id": "pro.security_check_fail_open_verify", "uri": "ukma.pro.security_check_fail_open_verify.v1", "mcp": "ukma_pro_security_check_fail_open_verify_v1", "scopes": ["code:read"], "idempotency": "not_required"},
+    {"id": "pro.security_check_fd_path_asymmetry", "uri": "ukma.pro.security_check_fd_path_asymmetry.v1", "mcp": "ukma_pro_security_check_fd_path_asymmetry_v1", "scopes": ["code:read"], "idempotency": "not_required"},
+    {"id": "pro.security_check_path_join_absolute_rhs", "uri": "ukma.pro.security_check_path_join_absolute_rhs.v1", "mcp": "ukma_pro_security_check_path_join_absolute_rhs_v1", "scopes": ["code:read"], "idempotency": "not_required"},
+    {"id": "pro.security_check_rest_handler_missing_auth", "uri": "ukma.pro.security_check_rest_handler_missing_auth.v1", "mcp": "ukma_pro_security_check_rest_handler_missing_auth_v1", "scopes": ["code:read"], "idempotency": "not_required"},
     {"id": "code.find_implementors", "uri": "ukma.code.find_implementors.v1", "mcp": "ukma_code_find_implementors_v1", "scopes": ["code:read"], "idempotency": "not_required"},
     {"id": "code.traverse", "uri": "ukma.code.traverse.v1", "mcp": "ukma_code_traverse_v1", "scopes": ["code:read"], "idempotency": "not_required"},
     {"id": "code.get_detailed_symbol", "uri": "ukma.code.get_detailed_symbol.v1", "mcp": "ukma_code_get_detailed_symbol_v1", "scopes": ["code:read"], "idempotency": "not_required"},
@@ -2564,6 +2572,126 @@ class ProSecurityCodeqlWarmupResponse:
     payload: Dict[str, Any] = field(default_factory=dict)
     @classmethod
     def from_data(cls, data: Dict[str, Any]) -> "ProSecurityCodeqlWarmupResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class ProSecurityCheckIntegerOverflowRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class ProSecurityCheckIntegerOverflowResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "ProSecurityCheckIntegerOverflowResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class ProSecurityCheckNullDerefRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class ProSecurityCheckNullDerefResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "ProSecurityCheckNullDerefResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class ProSecurityCheckSsrfRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class ProSecurityCheckSsrfResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "ProSecurityCheckSsrfResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class ProSecurityCheckIdorRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class ProSecurityCheckIdorResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "ProSecurityCheckIdorResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class ProSecurityCheckFailOpenVerifyRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class ProSecurityCheckFailOpenVerifyResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "ProSecurityCheckFailOpenVerifyResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class ProSecurityCheckFdPathAsymmetryRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class ProSecurityCheckFdPathAsymmetryResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "ProSecurityCheckFdPathAsymmetryResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class ProSecurityCheckPathJoinAbsoluteRhsRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class ProSecurityCheckPathJoinAbsoluteRhsResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "ProSecurityCheckPathJoinAbsoluteRhsResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class ProSecurityCheckRestHandlerMissingAuthRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class ProSecurityCheckRestHandlerMissingAuthResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "ProSecurityCheckRestHandlerMissingAuthResponse":
         return cls(payload=dict(data))
 
 
@@ -5859,6 +5987,46 @@ class UkmaOperations:
     def pro_security_codeql_warmup(self, request: ProSecurityCodeqlWarmupRequest) -> ProSecurityCodeqlWarmupResponse:
         data = self._call("pro.security_codeql_warmup", request.to_input())
         return ProSecurityCodeqlWarmupResponse.from_data(data)
+
+
+    def pro_security_check_integer_overflow(self, request: ProSecurityCheckIntegerOverflowRequest) -> ProSecurityCheckIntegerOverflowResponse:
+        data = self._call("pro.security_check_integer_overflow", request.to_input())
+        return ProSecurityCheckIntegerOverflowResponse.from_data(data)
+
+
+    def pro_security_check_null_deref(self, request: ProSecurityCheckNullDerefRequest) -> ProSecurityCheckNullDerefResponse:
+        data = self._call("pro.security_check_null_deref", request.to_input())
+        return ProSecurityCheckNullDerefResponse.from_data(data)
+
+
+    def pro_security_check_ssrf(self, request: ProSecurityCheckSsrfRequest) -> ProSecurityCheckSsrfResponse:
+        data = self._call("pro.security_check_ssrf", request.to_input())
+        return ProSecurityCheckSsrfResponse.from_data(data)
+
+
+    def pro_security_check_idor(self, request: ProSecurityCheckIdorRequest) -> ProSecurityCheckIdorResponse:
+        data = self._call("pro.security_check_idor", request.to_input())
+        return ProSecurityCheckIdorResponse.from_data(data)
+
+
+    def pro_security_check_fail_open_verify(self, request: ProSecurityCheckFailOpenVerifyRequest) -> ProSecurityCheckFailOpenVerifyResponse:
+        data = self._call("pro.security_check_fail_open_verify", request.to_input())
+        return ProSecurityCheckFailOpenVerifyResponse.from_data(data)
+
+
+    def pro_security_check_fd_path_asymmetry(self, request: ProSecurityCheckFdPathAsymmetryRequest) -> ProSecurityCheckFdPathAsymmetryResponse:
+        data = self._call("pro.security_check_fd_path_asymmetry", request.to_input())
+        return ProSecurityCheckFdPathAsymmetryResponse.from_data(data)
+
+
+    def pro_security_check_path_join_absolute_rhs(self, request: ProSecurityCheckPathJoinAbsoluteRhsRequest) -> ProSecurityCheckPathJoinAbsoluteRhsResponse:
+        data = self._call("pro.security_check_path_join_absolute_rhs", request.to_input())
+        return ProSecurityCheckPathJoinAbsoluteRhsResponse.from_data(data)
+
+
+    def pro_security_check_rest_handler_missing_auth(self, request: ProSecurityCheckRestHandlerMissingAuthRequest) -> ProSecurityCheckRestHandlerMissingAuthResponse:
+        data = self._call("pro.security_check_rest_handler_missing_auth", request.to_input())
+        return ProSecurityCheckRestHandlerMissingAuthResponse.from_data(data)
 
 
     def code_find_implementors(self, request: CodeFindImplementorsRequest) -> CodeFindImplementorsResponse:

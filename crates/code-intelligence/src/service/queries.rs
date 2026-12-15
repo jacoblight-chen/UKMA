@@ -101,7 +101,7 @@ impl CodeIntelligenceService {
                 }
             }
         }
-        Page::of(items, &request.page)
+        build_page(items, &request.page)
     }
 
     /// `code.search_by_error`: keyword scan of function bodies for error
@@ -210,7 +210,7 @@ impl CodeIntelligenceService {
                 .then(left.line.cmp(&right.line))
                 .then(left.matched.cmp(&right.matched))
         });
-        Page::of(items, &request.page)
+        build_page(items, &request.page)
     }
 
     /// `code.find_by_signature`: signature-shape search (top-level parameter
@@ -259,7 +259,7 @@ impl CodeIntelligenceService {
             }
             items.push(symbol.clone());
         }
-        Page::of(items, &request.page)
+        build_page(items, &request.page)
     }
 
     /// `code.parse_file` (CAPI-39): parse one source file without indexing.

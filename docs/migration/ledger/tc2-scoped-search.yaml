@@ -7,12 +7,15 @@ upstream:
   paths: ["openviking/retrieve/", "openviking/ingest/"]
 target:
   repository: ukma
-  crate: document-intelligence
-  files: ["crates/document-intelligence/src/retrieval.rs"]
+  crate: code-intelligence
+  files:
+    - "crates/code-intelligence/src/retrieval.rs"
+    - "crates/retrieval-engine/src/intent_planner.rs"
+    - "crates/code-intelligence/tests/golden/tc2-scoped-search/"
 license: { identified: true, notices_preserved: true }
 changes: ["clean-room design port (D6 C-a)", "directory-scoped retrieval + planner"]
 behavior:
   preserved: ["intent analyzer (MAX_PLANNED_QUERIES=3)", "mode=context budgets", "fail-closed to raw"]
   intentional_breaking: []
-tests: { golden: passed, contract: passed, integration: pending }
+tests: { golden: passed, contract: passed, integration: passed }
 review: { owner: "ukma-p0", status: approved }

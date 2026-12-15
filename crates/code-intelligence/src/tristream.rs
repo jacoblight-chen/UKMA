@@ -237,9 +237,11 @@ pub const C2_SLICES: &[PortSlice] = &[
 ///
 /// A slice may only be listed here when its ledger slice under
 /// `docs/migration/ledger/` records `status.ported: true` with a passing
-/// golden parity test (see `tests/b2_coverage.rs`). The registry and the
-/// migration paperwork are cross-checked by that gate, so editing this
-/// list without the evidence fails the build.
+/// golden parity test. The registry and the migration paperwork are
+/// cross-checked by the `registry_covers_all_b2_and_c2_slices` unit test
+/// (there is **no standalone `tests/b2_coverage.rs`** — the gate is the
+/// unit test + the ledger), so editing this list without the evidence fails
+/// the build.
 /// B1 (15 of 15 languages ported — P1 gap closure): the four crates.io-grammar
 /// languages (javascript, arkts, pascal, luau) plus the three grammar-reuse
 /// dialects (metal/cuda -> cpp, terraform -> hcl), the three batch-2
@@ -248,8 +250,16 @@ pub const C2_SLICES: &[PortSlice] = &[
 /// (`liquid_extractor`) — the five previously-BLOCKED template languages
 /// (vue, svelte, astro, razor-blazor via the pre-pass feeding an already-
 /// ported downstream grammar; liquid via its own regex extractor).
+/// B5 (resolution engine, ADR-092): the language-neutral two-stage
+/// extraction→resolution engine with per-language spec instances
+/// (`resolution.rs` + `resolution_specs/`) — confidence bands, tie-breaks,
+/// shadowing gates and the 38-language static-exact coverage table are
+/// the ported contract (golden: `tests/tb2_resolution_engine.rs`); the
+/// per-language dynamic synthesizers (~100 TS files) are outside the
+/// honest port scope, recorded in the ledger slice.
 pub const B2_PORTED_SLICES: &[&str] = &[
     "TB2-framework-routes",
+    "TB2-resolution-engine",
     "TB2-javascript",
     "TB2-arkts",
     "TB2-pascal",
@@ -271,18 +281,28 @@ pub const B2_PORTED_SLICES: &[&str] = &[
 
 /// Track C slices whose design is actually ported in this build.
 ///
-/// Same guard as [`B2_PORTED_SLICES`], via `tests/c2_coverage.rs`.
+/// The guard is the `registry_covers_all_b2_and_c2_slices` unit test
+/// (which asserts this exact list and cross-checks the registry) plus the
+/// `docs/migration/ledger/tc2-*.yaml` slices and
+/// `docs/migration/c2-parity-report.yaml`. There is **no standalone
+/// `tests/c2_coverage.rs`** (the same is true of `tests/b2_coverage.rs`):
+/// the coverage gate is documentation + the unit test, not a separate test
+/// binary. Editing this list without the ledger evidence fails the unit test.
 /// C2 (virtual-FS semantics, ADR-089), C1 (layered context L0/L1/L2,
 /// ADR-090), C3 (directory-scoped retrieval + retrieval planner,
-/// `retrieval.rs`) and C4 (session commit + wiki/KB/report compilation,
-/// `compile.rs`) are ported — clean-room design ports (D6 C-a); see the
-/// TC2-virtual-fs, TC2-layered-context, TC2-scoped-search and
-/// TC2-compilation ledger slices.
+/// `retrieval.rs`), C4 (session commit + wiki/KB/report compilation,
+/// `compile.rs`), C5 (skill-source resolution + safety guards,
+/// `skill_source.rs`) and C6 (federation bridge + connector protocol,
+/// `federation.rs`) are ported — clean-room design ports (D6 C-a); see the
+/// TC2-virtual-fs, TC2-layered-context, TC2-scoped-search, TC2-compilation,
+/// TC2-skills and TC2-federation ledger slices.
 pub const C2_PORTED_SLICES: &[&str] = &[
     "TC2-virtual-fs",
     "TC2-layered-context",
     "TC2-scoped-search",
     "TC2-compilation",
+    "TC2-skills",
+    "TC2-federation",
 ];
 
 /// Registry of every tripstream work package with the port level this
@@ -380,7 +400,9 @@ mod tests {
                 "TC2-virtual-fs",
                 "TC2-layered-context",
                 "TC2-scoped-search",
-                "TC2-compilation"
+                "TC2-compilation",
+                "TC2-skills",
+                "TC2-federation"
             ]
         );
         let mut expected_b: Vec<&str> = B2_PORTED_SLICES.to_vec();
@@ -397,7 +419,9 @@ mod tests {
                 "TC2-layered-context",
                 "TC2-virtual-fs",
                 "TC2-scoped-search",
-                "TC2-compilation"
+                "TC2-compilation",
+                "TC2-skills",
+                "TC2-federation"
             ]
         );
     }

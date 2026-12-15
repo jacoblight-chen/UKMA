@@ -11,5 +11,6 @@
   "search.exclude": {
     "**/target": true
   },
-  "terminal.integrated.defaultProfile.windows": "PowerShell"
+  "terminal.integrated.defaultProfile.windows": "PowerShell",
+  "ukma.serverPath": "C:\\Users\\jacoblight\\AppData\\Local\\UKMA\\bin\\ukma.exe"
 }

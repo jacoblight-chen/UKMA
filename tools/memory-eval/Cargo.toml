@@ -25,3 +25,7 @@ ukma-contracts = { path = "../../crates/ukma-contracts" }
 # existing ureq transport; an unconfigured process stays fail-closed.
 ukma-composition = { path = "../../crates/ukma-composition", features = ["openai"] }
 intelligence-core = { path = "../../crates/intelligence-core" }
+# The optional vector channel (--embedding static): the model2vec static
+# lookup table lives behind the `onnx` feature of embedding-engine (no
+# native library at build time; `ort` loads the runtime dynamically).
+embedding-engine = { path = "../../crates/embedding-engine", features = ["onnx"] }

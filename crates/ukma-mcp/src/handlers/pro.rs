@@ -1,6 +1,7 @@
 //! Pro operation bindings (register_pro).
 //!
-//! The 27 CodeGraph Pro operations (10 code analysis + 17 security).
+//! The 35 CodeGraph Pro operations (10 code analysis + 17 security + 8
+//! Tier-3 bounty detectors; the 8 close the A-r2 documented gap).
 //! Each operation reads its key from the request input (`revision`, `file`, or
 //! `query`) and returns the detector's JSON payload.
 
@@ -265,6 +266,63 @@ pub(crate) fn register_pro(
         "pro.security_codeql_warmup",
         service,
         security_codeql_warmup,
+        "revision"
+    );
+    // The 8 Tier-3 bounty detectors (A-r2 gap closure).
+    bind_pro!(
+        gateway,
+        "pro.security_check_integer_overflow",
+        service,
+        security_check_integer_overflow,
+        "revision"
+    );
+    bind_pro!(
+        gateway,
+        "pro.security_check_null_deref",
+        service,
+        security_check_null_deref,
+        "revision"
+    );
+    bind_pro!(
+        gateway,
+        "pro.security_check_ssrf",
+        service,
+        security_check_ssrf,
+        "revision"
+    );
+    bind_pro!(
+        gateway,
+        "pro.security_check_idor",
+        service,
+        security_check_idor,
+        "revision"
+    );
+    bind_pro!(
+        gateway,
+        "pro.security_check_fail_open_verify",
+        service,
+        security_check_fail_open_verify,
+        "revision"
+    );
+    bind_pro!(
+        gateway,
+        "pro.security_check_fd_path_asymmetry",
+        service,
+        security_check_fd_path_asymmetry,
+        "revision"
+    );
+    bind_pro!(
+        gateway,
+        "pro.security_check_path_join_absolute_rhs",
+        service,
+        security_check_path_join_absolute_rhs,
+        "revision"
+    );
+    bind_pro!(
+        gateway,
+        "pro.security_check_rest_handler_missing_auth",
+        service,
+        security_check_rest_handler_missing_auth,
         "revision"
     );
     Ok(())

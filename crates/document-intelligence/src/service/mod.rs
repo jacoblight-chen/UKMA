@@ -21,11 +21,11 @@ use storage_ports::{OutboxEvent, OutboxPort};
 use ukma_contracts::{RequestContext, ScopeRef};
 
 use crate::domain::{
-    ArchitectureDoc, BlockKind, CancelJob, ChangeReceipt, ConsistencyCategory, ConsistencyFinding,
-    ConsistencyReport, ContextLevel, DescribeMedia, DocChange, DocChangeKind, DocCompleteness,
-    DocDeletionReceipt, DocDiff, DocSourceSummary, DocumentBlock, DocumentError, DocumentIngest,
-    DocumentLayers, DocumentLayersResult, DocumentManifest, DocumentRevisionDiff, DocumentSource,
-    DocumentView, ExtractRelations, ExtractRequirements, ExtractedRelation,
+    build_page, ArchitectureDoc, BlockKind, CancelJob, ChangeReceipt, ConsistencyCategory,
+    ConsistencyFinding, ConsistencyReport, ContextLevel, DescribeMedia, DocChange, DocChangeKind,
+    DocCompleteness, DocDeletionReceipt, DocDiff, DocSourceSummary, DocumentBlock, DocumentError,
+    DocumentIngest, DocumentLayers, DocumentLayersResult, DocumentManifest, DocumentRevisionDiff,
+    DocumentSource, DocumentView, ExtractRelations, ExtractRequirements, ExtractedRelation,
     GenerateArchitectureDoc, GetDocument, GetJob, GetSourceSpan, InvalidateDocumentRevision,
     JobHandle, JobView, ListDocSources, ListRequirements, MediaDescription, MediaFormat,
     MediaProvenance, NormativeStrength, Page, ParseDiagnostic, ParsePreview, ParseStatus,

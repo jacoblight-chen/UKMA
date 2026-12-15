@@ -644,10 +644,11 @@ mod tests {
 
     #[test]
     fn the_security_profile_exposes_the_pro_analyzers() {
+        // 17 README security analyzers + 2 extras + 8 Tier-3 bounty detectors.
         assert_eq!(
             list_len(crate::manifest::ToolProfile::Security),
-            19,
-            "the security profile exposes the 19 CodeGraph Pro analyzers"
+            27,
+            "the security profile exposes the 27 CodeGraph Pro analyzers"
         );
     }
 

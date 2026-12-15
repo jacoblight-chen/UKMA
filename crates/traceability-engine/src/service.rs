@@ -15,9 +15,9 @@ use ukma_contracts::{RequestContext, ScopeRef};
 
 use crate::analysis::{self, CoverageInputs, RequirementEntry};
 use crate::domain::{
-    AcceptDecision, AcceptLink, Completeness, Conclusion, CoverageQuery, CoverageReport,
-    CurrentApplicability, DerivationGet, DerivationProvenance, DerivationRecord, DesignVerdict,
-    DesignVerify, DesignVerifyDirection, DesignVerifyResult, EndpointKind, Evidence,
+    build_page, AcceptDecision, AcceptLink, Completeness, Conclusion, CoverageQuery,
+    CoverageReport, CurrentApplicability, DerivationGet, DerivationProvenance, DerivationRecord,
+    DesignVerdict, DesignVerify, DesignVerifyDirection, DesignVerifyResult, EndpointKind, Evidence,
     EvidenceReport, ExplainEvidence, GapQuery, GapReport, GetLink, GetTraceJob, IndexFreshness,
     JobHandle, JobView, ListLinks, Page, PageRequest, PolicySetResult, ProposeLink, Ref, Result,
     RevalidateStale, RevalidationPolicySet, RevokeLink, TraceError, TraceImpact, TraceImpactQuery,
@@ -749,7 +749,7 @@ impl TraceabilityService {
             .cloned()
             .collect();
         links.sort_by(|left, right| left.reference.id.cmp(&right.reference.id));
-        Page::of(links, &request.page)
+        build_page(links, &request.page)
     }
 
     // -- TAPI-07 -------------------------------------------------------------
@@ -830,7 +830,7 @@ impl TraceabilityService {
         let links: Vec<TraceLink> = state.links.values().cloned().collect();
         let mut impact =
             analysis::impact(&request.changed, &links, request.max_depth, &request.kinds)?;
-        let page = Page::of(impact.links.clone(), &request.page)?;
+        let page = build_page(impact.links.clone(), &request.page)?;
         impact.links = page.items;
         Ok(impact)
     }
@@ -1208,12 +1208,25 @@ impl TraceabilityService {
         let mut revalidated = 0u32;
         let mut still_stale = 0u32;
         let mut diagnostics = Vec::new();
+        let requested = Self::scope_of(ctx);
         for reference in &request.link_refs {
             let Some(link) = state.links.get(&reference.id).cloned() else {
                 still_stale += 1;
                 diagnostics.push(format!("{} is unavailable and stays stale", reference.id));
                 continue;
             };
+            // Tenant isolation: a link is only revalidatable by a caller whose
+            // scope owns its endpoints (the same check `get_link` applies).
+            for endpoint in [&link.source, &link.target] {
+                if let Some(record) = state.endpoints.get(&endpoint.id) {
+                    if record.scope != requested {
+                        return Err(TraceError::CrossScopeDenied {
+                            requested: format!("{}/{}", requested.0, requested.1),
+                            actual: format!("{}/{}", record.scope.0, record.scope.1),
+                        });
+                    }
+                }
+            }
             if link.state != TraceState::Stale {
                 diagnostics.push(format!(
                     "{} is {} and was not revalidated",

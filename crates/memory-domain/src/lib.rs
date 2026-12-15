@@ -40,6 +40,8 @@ pub mod semantic;
 pub mod service;
 pub mod session;
 pub mod skill;
+pub mod skill_source;
+pub mod source_guard;
 pub mod summary;
 pub mod time;
 pub mod trust;
@@ -67,6 +69,15 @@ pub use service::{FixedClock, FractalMemoryPort, MemoryService, SystemClock};
 pub use skill::{
     compile_rule, describe_rule, rule_matches, skill_digest, Rule, RuleClause, RuleField, RuleOp,
     RuleSubject, Skill,
+};
+pub use skill_source::{
+    deny_direct_local_skill_input, describe_skill_sources, is_git_skill_source, is_inside_repo,
+    parse_git_skill_source, resolve_skill_names, walk_skill_dirs, SkillDir, SkillGitSource,
+};
+pub use source_guard::{
+    is_full_commit_sha, is_git_repo_url, is_network_source, looks_like_local_path,
+    normalize_bearer, parse_git_source_url, validate_skill_name, validate_skill_subdir,
+    ParsedGitSource, MAX_SKILL_NAME_LENGTH,
 };
 pub use summary::{Freshness, SummarySidecar, ABSTRACT_MAX_CHARS, OVERVIEW_MAX_CHARS};
 pub use trust::{AuthzDecision, BetaState, KalmanState, TrustColumns, TrustRank};

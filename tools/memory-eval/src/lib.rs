@@ -11,8 +11,11 @@
 //! bytes. That is what makes a reported number checkable rather than asserted.
 
 pub mod dataset;
+pub mod embedding;
 pub mod judge;
 pub mod scoring;
+
+pub use embedding::EmbeddingArm;
 
 use std::collections::BTreeMap;
 
@@ -29,6 +32,22 @@ pub use scoring::{aggregate, Aggregate, SampleScore};
 
 /// How many results a sample retrieves.
 pub const DEFAULT_TOP_K: u32 = 5;
+
+/// What the embedding channel was for a run (report disclosure).
+///
+/// `None` in a `RunReport` means the run was lexical-only — the baseline the
+/// original reports were byte-identical to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EmbeddingDisclosure {
+    /// Channel name as requested (`static`).
+    pub channel: String,
+    /// Profile id the service registered the model under.
+    pub profile_id: String,
+    /// Vector dimension the model actually encodes.
+    pub dimension: usize,
+    /// Where the model was loaded from.
+    pub location: String,
+}
 
 /// The judge arm's outcome for a run (S11-S07, ADR-087).
 #[derive(Debug, Clone, PartialEq)]
@@ -78,6 +97,10 @@ pub struct RunReport {
     /// `None` keeps the report byte-identical to the retrieval-only
     /// baseline, so a reported number still diff-checks against an older run.
     pub judge: Option<JudgeSummary>,
+    /// The embedding channel, when `--embedding` was enabled. `None` keeps
+    /// the lexical-only baseline bytes; a `Some` report can never be
+    /// confused with a lexical run, because the channel is disclosed.
+    pub embedding: Option<EmbeddingDisclosure>,
 }
 
 fn context(scopes: &[&str], key: &str) -> RequestContext {
@@ -115,10 +138,41 @@ pub fn run(
     dataset_text: &str,
     top_k: u32,
 ) -> Result<RunReport, DatasetError> {
+    run_with(format, location, dataset_text, top_k, None, None)
+}
+
+/// The unified entry point: every sample against a fresh store, with the
+/// optional judge arm (S11-S07) and the optional embedding arm (vector
+/// channel). `run` and `run_with_judge` are thin wrappers over this, so a
+/// report's arms always agree with its disclosures.
+pub fn run_with(
+    format: DatasetFormat,
+    location: &str,
+    dataset_text: &str,
+    top_k: u32,
+    judge_arm: Option<&judge::JudgeArm>,
+    embedding: Option<&EmbeddingArm>,
+) -> Result<RunReport, DatasetError> {
     let samples = dataset::parse(format, dataset_text, location)?;
+    let embedding_disclosure = embedding.map(|arm| EmbeddingDisclosure {
+        channel: "static".to_string(),
+        profile_id: arm.profile_id.clone(),
+        dimension: arm.dimension,
+        location: arm.location.to_string_lossy().into_owned(),
+    });
     let mut outcomes = Vec::with_capacity(samples.len());
+    let mut per_sample = Vec::with_capacity(samples.len());
     for sample in &samples {
-        outcomes.push(run_sample(sample, top_k));
+        match judge_arm {
+            None => {
+                outcomes.push(run_sample_full(sample, top_k, embedding).0);
+            }
+            Some(arm) => {
+                let (outcome, retrieved) = run_sample_full(sample, top_k, embedding);
+                per_sample.push(arm.verdict(&sample.question, &sample.answer, &retrieved));
+                outcomes.push(outcome);
+            }
+        }
     }
     let scores: Vec<SampleScore> = outcomes
         .iter()
@@ -146,7 +200,11 @@ pub fn run(
         aggregate: aggregate(&scores),
         by_category,
         top_k,
-        judge: None,
+        judge: judge_arm.map(|arm| JudgeSummary {
+            model: arm.model().to_string(),
+            per_sample,
+        }),
+        embedding: embedding_disclosure,
     })
 }
 
@@ -161,55 +219,22 @@ pub fn run_with_judge(
     top_k: u32,
     arm: &judge::JudgeArm,
 ) -> Result<RunReport, DatasetError> {
-    let samples = dataset::parse(format, dataset_text, location)?;
-    let mut outcomes = Vec::with_capacity(samples.len());
-    let mut per_sample = Vec::with_capacity(samples.len());
-    for sample in &samples {
-        let (outcome, retrieved) = run_sample_full(sample, top_k);
-        per_sample.push(arm.verdict(&sample.question, &sample.answer, &retrieved));
-        outcomes.push(outcome);
-    }
-    let scores: Vec<SampleScore> = outcomes
-        .iter()
-        .map(|outcome| outcome.score.clone())
-        .collect();
-    let mut by_category: BTreeMap<String, Vec<SampleScore>> = BTreeMap::new();
-    for outcome in &outcomes {
-        if outcome.category.is_empty() {
-            continue;
-        }
-        by_category
-            .entry(outcome.category.clone())
-            .or_default()
-            .push(outcome.score.clone());
-    }
-    let by_category = by_category
-        .into_iter()
-        .map(|(category, scores)| (category, aggregate(&scores)))
-        .collect();
-    Ok(RunReport {
-        format,
-        location: location.to_string(),
-        dataset_digest: sha256_hex(dataset_text.as_bytes()),
-        outcomes,
-        aggregate: aggregate(&scores),
-        by_category,
-        top_k,
-        judge: Some(JudgeSummary {
-            model: arm.model(),
-            per_sample,
-        }),
-    })
+    run_with(format, location, dataset_text, top_k, Some(arm), None)
 }
 
-fn run_sample(sample: &EvalSample, top_k: u32) -> SampleOutcome {
-    run_sample_full(sample, top_k).0
-}
-
-/// The same as `run_sample`, but also returns the retrieved summaries so
-/// the judge arm can score them (S11-S07).
-fn run_sample_full(sample: &EvalSample, top_k: u32) -> (SampleOutcome, Vec<String>) {
-    let service = MemoryService::new();
+/// Run one sample against a fresh store; also returns the retrieved
+/// summaries so the judge arm can score them (S11-S07). `embedding` wires
+/// the vector channel when the caller asked for one; `None` is the
+/// lexical-only baseline (`MemoryService::new()` runs without an embedder).
+fn run_sample_full(
+    sample: &EvalSample,
+    top_k: u32,
+    embedding: Option<&EmbeddingArm>,
+) -> (SampleOutcome, Vec<String>) {
+    let service = match embedding {
+        None => MemoryService::new(),
+        Some(arm) => MemoryService::new().with_embedder(arm.embedder(), arm.profile_id.clone()),
+    };
     let mut index = 0u32;
     // M9-S16-T6: map a stored record back to the haystack turn it came from, so
     // a dataset's evidence indices can be scored directly.
@@ -310,6 +335,20 @@ pub fn render(report: &RunReport) -> Value {
         "clock".into(),
         json!("not recorded (the report has no timestamp)"),
     );
+    // The embedding block appears only when the vector channel ran, so a
+    // lexical-only report stays byte-identical to the original baseline and
+    // a vector report can never be mistaken for one.
+    if let Some(embedding) = &report.embedding {
+        config.insert(
+            "embedding".into(),
+            json!({
+                "channel": embedding.channel,
+                "profile_id": embedding.profile_id,
+                "dimension": embedding.dimension,
+                "model_dir": embedding.location,
+            }),
+        );
+    }
 
     let mut disclosure = Map::new();
     disclosure.insert("reader".into(), json!("none (retrieval-only)"));
@@ -502,6 +541,39 @@ mod tests {
         let first = render(&run(DatasetFormat::Locomo, "l.json", LOCOMO, 5).expect("ran"));
         let second = render(&run(DatasetFormat::Locomo, "l.json", LOCOMO, 5).expect("ran"));
         assert_eq!(first, second, "the report is not reproducible");
+    }
+
+    // ── the optional vector channel (wiring, not a quality claim) ────────
+
+    #[test]
+    fn the_vector_channel_runs_and_is_disclosed_when_an_arm_is_wired() {
+        // The repository's toy fixture (4 dimensions) proves the channel
+        // *executes* inside the harness: the corpus is embedded at index
+        // time, the query at search time, and the report discloses the
+        // channel. The fixture's semantics carry no meaning, so this test
+        // asserts wiring and disclosure — never a retrieval number.
+        let arm =
+            EmbeddingArm::from_options("static", Some(embedding::fixture_dir().to_str().unwrap()))
+                .expect("the fixture model must load");
+        let report =
+            run_with(DatasetFormat::Locomo, "l.json", LOCOMO, 5, None, Some(&arm)).expect("ran");
+        let disclosure = report.embedding.as_ref().expect("the channel is disclosed");
+        assert_eq!(disclosure.channel, "static");
+        assert_eq!(disclosure.dimension, 4);
+        assert_eq!(report.outcomes.len(), 1, "the sample still ran");
+        let value = render(&report);
+        assert_eq!(value["config"]["embedding"]["channel"], json!("static"));
+        assert_eq!(value["config"]["embedding"]["dimension"], json!(4));
+    }
+
+    #[test]
+    fn a_lexical_only_report_does_not_claim_a_vector_channel() {
+        // Negative path: no arm wired → no embedding block, so a baseline
+        // report can never be mistaken for a vector run.
+        let report = run(DatasetFormat::Locomo, "l.json", LOCOMO, 5).expect("ran");
+        assert!(report.embedding.is_none());
+        let value = render(&report);
+        assert!(value["config"].get("embedding").is_none());
     }
 
     // ── S11-S07: the judge arm (ADR-087), via the S11-S01 wiring ─────────

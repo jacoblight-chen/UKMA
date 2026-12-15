@@ -1,0 +1,1122 @@
+[
+  {
+    "sample_id": "synthetic-locomo-000",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "Chen moved to Quito in January."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "Which city did Chen move to in January?",
+        "answer": "Quito",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-001",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "Farid's dog is called Tempo."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "What is Farid's dog called?",
+        "answer": "Tempo",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-002",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "Bo's team migrated to mysql."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "Which database did Bo's team migrate to?",
+        "answer": "mysql",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-003",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "The staging environment runs on port 9090."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "What port does the staging environment run on?",
+        "answer": "9090",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-004",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "the TLS key rotates on Tuesday."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "Which key rotates on Tuesday?",
+        "answer": "the TLS key",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-005",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "Ana's first car was an old Suzuki."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "What was Ana's first car?",
+        "answer": "an old Suzuki",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-006",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "The ingest service is hosted in ap-southeast-1."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "Which cloud region hosts the ingest?",
+        "answer": "ap-southeast-1",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-007",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "Greta uses Jenkins for CI."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "What does Greta use for CI?",
+        "answer": "Jenkins",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-008",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "We use vrl to parse the Parquet files."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "Which library parses the Parquet files?",
+        "answer": "vrl",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-009",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "The sre team is in the AEST timezone."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "What timezone is the sre team in?",
+        "answer": "AEST",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-010",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "Farid moved to Tallinn in November."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "Which city did Farid move to in November?",
+        "answer": "Tallinn",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-011",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "Eli's dog is called Mochi."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "What is Eli's dog called?",
+        "answer": "Mochi",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-012",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "Chen's team migrated to mongodb."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "Which database did Chen's team migrate to?",
+        "answer": "mongodb",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-013",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "The preprod environment runs on port 8081."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "What port does the preprod environment run on?",
+        "answer": "8081",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-014",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "the deploy key rotates on Monday."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "Which key rotates on Monday?",
+        "answer": "the deploy key",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-015",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "Hugo's first car was a 1998 Volvo."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "What was Hugo's first car?",
+        "answer": "a 1998 Volvo",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-016",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "The export service is hosted in us-east-2."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "Which cloud region hosts the export?",
+        "answer": "us-east-2",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-017",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "Eli uses Buildkite for CI."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "What does Eli use for CI?",
+        "answer": "Buildkite",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-018",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "We use vrl to parse the CSV files."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "Which library parses the CSV files?",
+        "answer": "vrl",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-019",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "The platform team is in the EST timezone."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "What timezone is the platform team in?",
+        "answer": "EST",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-020",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "Eli moved to Oslo in July."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "Which city did Eli move to in July?",
+        "answer": "Oslo",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-021",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "Dana's dog is called Mochi."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "What is Dana's dog called?",
+        "answer": "Mochi",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-022",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "Eli's team migrated to mysql."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "Which database did Eli's team migrate to?",
+        "answer": "mysql",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-023",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "The shadow environment runs on port 8443."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "What port does the shadow environment run on?",
+        "answer": "8443",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-024",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "the deploy key rotates on Tuesday."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "Which key rotates on Tuesday?",
+        "answer": "the deploy key",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-025",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "Hugo's first car was an old Suzuki."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "What was Hugo's first car?",
+        "answer": "an old Suzuki",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-026",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "The ingest service is hosted in eu-central-1."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "Which cloud region hosts the ingest?",
+        "answer": "eu-central-1",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-027",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "Eli uses CircleCI for CI."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "What does Eli use for CI?",
+        "answer": "CircleCI",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-028",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "We use vrl to parse the CSV files."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "Which library parses the CSV files?",
+        "answer": "vrl",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-029",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "The security team is in the EST timezone."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "What timezone is the security team in?",
+        "answer": "EST",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-030",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "Chen moved to Lima in March."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "Which city did Chen move to in March?",
+        "answer": "Lima",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-031",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "Farid's dog is called Waffles."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "What is Farid's dog called?",
+        "answer": "Waffles",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-032",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "Eli's team migrated to duckdb."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "Which database did Eli's team migrate to?",
+        "answer": "duckdb",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-033",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "The sandbox environment runs on port 9090."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "What port does the sandbox environment run on?",
+        "answer": "9090",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-034",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "the deploy key rotates on Sunday."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "Which key rotates on Sunday?",
+        "answer": "the deploy key",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-035",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "Farid's first car was an old Suzuki."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "What was Farid's first car?",
+        "answer": "an old Suzuki",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-036",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "The streaming service is hosted in ap-southeast-1."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "Which cloud region hosts the streaming?",
+        "answer": "ap-southeast-1",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-037",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "Eli uses Jenkins for CI."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "What does Eli use for CI?",
+        "answer": "Jenkins",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-038",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "We use datafusion to parse the Avro files."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "Which library parses the Avro files?",
+        "answer": "datafusion",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  },
+  {
+    "sample_id": "synthetic-locomo-039",
+    "conversation": [
+      {
+        "session": "session-1",
+        "turns": [
+          {
+            "speaker": "User",
+            "text": "The sre team is in the UTC+5:30 timezone."
+          },
+          {
+            "speaker": "Assistant",
+            "text": "Noted, thanks for telling me."
+          }
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "question": "What timezone is the sre team in?",
+        "answer": "UTC+5:30",
+        "evidence": [
+          0
+        ],
+        "category": "single-hop"
+      }
+    ]
+  }
+]

@@ -29,7 +29,7 @@ fn repo_root() -> PathBuf {
 ///
 /// Editing this list is a deliberate act: the test fails if a listed file grows
 /// past its recorded size, so the debt is bounded rather than frozen in prose.
-const KNOWN_LARGE: [(&str, usize); 4] = [
+const KNOWN_LARGE: [(&str, usize); 5] = [
     // The central domain service module. Its snapshot domain state (Phase 12
     // S05, ADR-105/ADR-106) lives in `service/snapshot.rs` (state structs +
     // 8 methods); the residual `snapshot_projects` field + import remain in
@@ -68,6 +68,15 @@ const KNOWN_LARGE: [(&str, usize); 4] = [
     // debt — the test fails if it grows past the recorded size, forcing a
     // deliberate split-or-extend decision.
     ("crates/code-intelligence/src/synthesis/tb3.rs", 12_970),
+    // The Pro analysis service. One module by design: every Pro analyzer
+    // (19 baseline + the 8 Tier-3 security detectors added by the
+    // Tier-3/B5 gap close-out = 27 analyzers) shares the same
+    // `RevisionCorpus` + `Finding`/`Severity` helpers and the
+    // per-revision report assembly, so the detectors live beside the
+    // helpers they call. Splitting is a deferred god-file refactor,
+    // recorded here as bounded debt — the test fails if it grows past
+    // the recorded size, forcing a deliberate split-or-extend decision.
+    ("crates/code-intelligence/src/pro/service.rs", 2_665),
 ];
 
 const MAX_LINES: usize = 2_000;

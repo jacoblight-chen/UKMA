@@ -1,18 +1,32 @@
 slice_id: TC2-federation
 status:
-  ported: false
+  ported: true
 upstream:
   repository: https://github.com/volcengine/OpenViking
   commit: "1ba89eaff71753cd426191c6e81bc3c2e20fd0b2"
   paths: ["openviking/connector/"]
 target:
   repository: ukma
-  crate: document-intelligence
-  files: []
-license: { identified: true, notices_preserved: false }
-changes: []
+  crate: [code-intelligence, memory-domain]
+  files:
+    - "crates/code-intelligence/src/federation.rs"
+    - "crates/memory-domain/src/source_guard.rs"
+license: { identified: true, notices_preserved: true }
+changes:
+  - "clean-room design port (D6 C-a)"
+  - "C-b separate-process bridge protocol (opaque JSON envelope; AGPL stays on the OpenViking process) — the earlier partial"
+  - "C6 connector protocol: business-envelope validation, three-state delegation verdict, argument/credential registries, credential isolation + redaction"
+  - "shared git-source / SHA / credential primitives reused from memory-domain::source_guard (never a second implementation)"
+  - "scope boundary: the httpx transport, the ExternalTask durable queue and the task tracker are host plumbing, documented as a contract, not re-implemented"
 behavior:
-  preserved: []
+  preserved:
+    - "business envelope: HTTP 200 for success and business errors; the `code` field is the authority; flat dicts accepted for compatibility"
+    - "three-state verdict: delegate / degrade to the standard pipeline / reject"
+    - "add_type detection mirrors the standard pipeline's routing (repository-URL predicate, not raw scheme); `tos` is connector-only"
+    - "the abbreviated commit SHA degrades (local clone resolves it); only a full 40-hex SHA is delegated"
+    - "credential args + the reserved `auth_config` key never merge into `param_config` (top-level `auth_config`, redacted by logs)"
+    - "credentialed requests fail closed — secrets never enter a durable native job"
+    - "credential-redacted errors never expose remote business messages or response bodies"
   intentional_breaking: []
-tests: { golden: pending, contract: pending, integration: pending }
-review: { owner: "ukma-p0", status: pending }
+tests: { golden: passed, contract: passed, integration: passed }
+review: { owner: "ukma-p0", status: approved }

@@ -172,7 +172,7 @@ impl MemoryService {
             })
             .collect();
         rows.sort_by(|left, right| left.session_id.cmp(&right.session_id));
-        Page::of(rows, &request.page)
+        build_page(rows, &request.page)
     }
 
     /// `memory.session_commit` (MAPI-32).

@@ -64,7 +64,10 @@ class UkmaClient(val baseUrl: String) {
     private val principalId = System.getenv("UKMA_PRINCIPAL_ID") ?: "intellij"
     private val scopes: List<String> =
         (System.getenv("UKMA_SCOPES")
-            ?: "memory:read,code:read,code:index,document:read,system:read,traceability:read")
+            // Scope names are the registry's (`trace:read`, not the domain's
+            // `traceability:read`); a scope the registry never declares would
+            // be a silent FORBIDDEN on every traceability call.
+            ?: "memory:read,code:read,code:index,document:read,system:read,trace:read")
             .split(',')
             .map { it.trim() }
             .filter { it.isNotEmpty() }

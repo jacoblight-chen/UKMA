@@ -281,7 +281,7 @@ impl MemoryService {
             .into_iter()
             .map(|conflict| self.fact_view(conflict))
             .collect();
-        Page::of(views, &PageRequest::new(request.max_results))
+        build_page(views, &PageRequest::new(request.max_results))
     }
 
     // -- MAPI-18 -------------------------------------------------------------

@@ -89,16 +89,35 @@ fn tools_list_every_tool_and_can_be_filtered() {
 
 /// The worker needs a real profile: the `memory` profile has no durable queue,
 /// so this test runs against a throwaway SQLite file.
+///
+/// The directory is unique per *invocation* (process id plus nanoseconds),
+/// not per process id: Windows reuses process ids, and a stale
+/// `queue.sqlite-wal` from an earlier run resurfaces its committed jobs —
+/// deleting the main database file without the WAL/-shm sidecars is not a
+/// clean slate. The test removes the whole directory when it finishes.
 fn worker_db(label: &str) -> String {
-    let dir = std::env::temp_dir().join(format!("ukma-cli-worker-{}-{label}", std::process::id()));
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("the clock is after the epoch")
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!(
+        "ukma-cli-worker-{}-{label}-{unique}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).expect("temp dir");
     dir.join("queue.sqlite").to_string_lossy().into_owned()
+}
+
+fn worker_db_dir(db: &str) -> std::path::PathBuf {
+    std::path::Path::new(db)
+        .parent()
+        .expect("the db path has a directory")
+        .to_path_buf()
 }
 
 #[test]
 fn the_worker_runs_one_pass_and_reports_the_gaps() {
     let db = worker_db("pass");
-    let _ = std::fs::remove_file(&db);
     let parsed = parse(&format!("worker --once --db {db}"));
     let output = run(&default_gateway(), &parsed, None).expect("pass runs");
     let report: serde_json::Value = serde_json::from_str(&output).expect("report is JSON");
@@ -131,6 +150,10 @@ fn the_worker_runs_one_pass_and_reports_the_gaps() {
     let second: serde_json::Value = serde_json::from_str(&again).expect("report is JSON");
     assert_eq!(second["recovered"], 7, "the queue is durable: {second}");
     assert_eq!(second["completed"], 0, "same bucket, nothing new: {second}");
+
+    // Remove the database directory (main file, WAL and -shm sidecars) so a
+    // later run with a reused process id starts from nothing.
+    let _ = std::fs::remove_dir_all(worker_db_dir(&db));
 }
 
 #[test]

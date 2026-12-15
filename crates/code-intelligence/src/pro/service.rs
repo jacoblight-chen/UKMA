@@ -439,6 +439,14 @@ impl ProService {
         findings.extend(Self::detect_search_path(&scanner));
         findings.extend(Self::detect_iac(&corpus));
         findings.extend(Self::detect_licenses(&corpus));
+        findings.extend(Self::detect_integer_overflow(&corpus));
+        findings.extend(Self::detect_null_deref(&corpus));
+        findings.extend(Self::detect_ssrf(&corpus));
+        findings.extend(Self::detect_idor(&corpus));
+        findings.extend(Self::detect_fail_open_verify(&corpus));
+        findings.extend(Self::detect_fd_path_asymmetry(&corpus));
+        findings.extend(Self::detect_path_join_absolute_rhs(&corpus));
+        findings.extend(Self::detect_rest_handler_missing_auth(&corpus));
         let findings = filter_suppressed(findings, &corpus.files);
         Ok(self.report("scan_security", revision, &findings))
     }
@@ -690,6 +698,14 @@ impl ProService {
         findings.extend(Self::detect_search_path(&scanner));
         findings.extend(Self::detect_iac(&corpus));
         findings.extend(Self::detect_licenses(&corpus));
+        findings.extend(Self::detect_integer_overflow(&corpus));
+        findings.extend(Self::detect_null_deref(&corpus));
+        findings.extend(Self::detect_ssrf(&corpus));
+        findings.extend(Self::detect_idor(&corpus));
+        findings.extend(Self::detect_fail_open_verify(&corpus));
+        findings.extend(Self::detect_fd_path_asymmetry(&corpus));
+        findings.extend(Self::detect_path_join_absolute_rhs(&corpus));
+        findings.extend(Self::detect_rest_handler_missing_auth(&corpus));
         let findings = filter_suppressed(findings, &corpus.files);
         let sarif = to_sarif(&findings, "ukma-pro");
         Ok(serde_json::json!({
@@ -754,6 +770,14 @@ impl ProService {
         raw.extend(Self::detect_search_path(&scanner));
         raw.extend(Self::detect_iac(&corpus));
         raw.extend(Self::detect_licenses(&corpus));
+        raw.extend(Self::detect_integer_overflow(&corpus));
+        raw.extend(Self::detect_null_deref(&corpus));
+        raw.extend(Self::detect_ssrf(&corpus));
+        raw.extend(Self::detect_idor(&corpus));
+        raw.extend(Self::detect_fail_open_verify(&corpus));
+        raw.extend(Self::detect_fd_path_asymmetry(&corpus));
+        raw.extend(Self::detect_path_join_absolute_rhs(&corpus));
+        raw.extend(Self::detect_rest_handler_missing_auth(&corpus));
         let findings_pre_merge = raw.len();
         let merged = filter_suppressed(raw, &corpus.files);
         let findings: Vec<Finding> = merged
@@ -835,6 +859,134 @@ impl ProService {
             "line_count": line_count,
             "languages": languages,
         }))
+    }
+
+    // -- Tier-3 bounty detectors (the docs 35-tool set) ---------------------
+
+    /// `security_check_integer_overflow`: allocation-multiply and
+    /// length-copy arithmetic in C/C++ (CWE-190 → CWE-120). Heuristic;
+    /// `calloc` is never flagged (it overflow-checks itself) and
+    /// compile-time-constant / bounds-gated arithmetic is suppressed.
+    pub fn security_check_integer_overflow(
+        &self,
+        ctx: &RequestContext,
+        revision: &str,
+    ) -> CodeResult<serde_json::Value> {
+        let corpus = self.corpus(ctx, revision)?;
+        let findings = filter_suppressed(Self::detect_integer_overflow(&corpus), &corpus.files);
+        Ok(self.report("security_check_integer_overflow", revision, &findings))
+    }
+
+    /// `security_check_null_deref`: an allocation whose result is dereferenced
+    /// before any NULL check (CWE-476), C/C++ v1. The 25-line scan window
+    /// stops at a NULL-check form and resets on reassignment.
+    pub fn security_check_null_deref(
+        &self,
+        ctx: &RequestContext,
+        revision: &str,
+    ) -> CodeResult<serde_json::Value> {
+        let corpus = self.corpus(ctx, revision)?;
+        let findings = filter_suppressed(Self::detect_null_deref(&corpus), &corpus.files);
+        Ok(self.report("security_check_null_deref", revision, &findings))
+    }
+
+    /// `security_check_ssrf`: a URL extracted from request input reaching an
+    /// outbound fetch without an SSRF safeguard (CWE-918). Findings carry a
+    /// trust-tier classification (`server-admin` demotes to low; `org-admin`
+    /// retains); an admin gate downgrades one level; upstream input
+    /// validation (regex / allowlist / prefix bound followed by an abort)
+    /// suppresses.
+    pub fn security_check_ssrf(
+        &self,
+        ctx: &RequestContext,
+        revision: &str,
+    ) -> CodeResult<serde_json::Value> {
+        let corpus = self.corpus(ctx, revision)?;
+        let findings = filter_suppressed(Self::detect_ssrf(&corpus), &corpus.files);
+        Ok(self.report("security_check_ssrf", revision, &findings))
+    }
+
+    /// `security_check_idor`: an object-lookup-by-id with no body-local
+    /// authorization check (CWE-639/284). Public-token URL parameters
+    /// (`:code` / `:token` / `:invite` / `:reset_token`) and session-derived
+    /// self-references are suppressed; a route file whose registration also
+    /// carries an authz marker gates its wrapped handlers.
+    pub fn security_check_idor(
+        &self,
+        ctx: &RequestContext,
+        revision: &str,
+    ) -> CodeResult<serde_json::Value> {
+        let corpus = self.corpus(ctx, revision)?;
+        let findings = filter_suppressed(Self::detect_idor(&corpus), &corpus.files);
+        Ok(self.report("security_check_idor", revision, &findings))
+    }
+
+    /// `security_check_fail_open_verify`: a verify failure that is logged but
+    /// not exited (CWE-755 → CWE-347/CWE-295), Go v1. Aggregator propagation
+    /// (`errors.Join` / `multierr.Combine` / `AggregateError`) suppresses —
+    /// the error IS propagated, just deferred to function exit.
+    pub fn security_check_fail_open_verify(
+        &self,
+        ctx: &RequestContext,
+        revision: &str,
+    ) -> CodeResult<serde_json::Value> {
+        let corpus = self.corpus(ctx, revision)?;
+        let findings = filter_suppressed(Self::detect_fail_open_verify(&corpus), &corpus.files);
+        Ok(self.report("security_check_fail_open_verify", revision, &findings))
+    }
+
+    /// `security_check_fd_path_asymmetry`: path-resolving fs ops on a
+    /// security-boundary path in a file that also carries fd-based ops
+    /// (CWE-367, TOCTOU), Go v0. Identifier prior (high / medium / low) and
+    /// the presence of an fd signal drive the severity matrix; medium/low
+    /// without an fd signal are suppressed (operator-controlled FP class).
+    pub fn security_check_fd_path_asymmetry(
+        &self,
+        ctx: &RequestContext,
+        revision: &str,
+    ) -> CodeResult<serde_json::Value> {
+        let corpus = self.corpus(ctx, revision)?;
+        let findings = filter_suppressed(Self::detect_fd_path_asymmetry(&corpus), &corpus.files);
+        Ok(self.report("security_check_fd_path_asymmetry", revision, &findings))
+    }
+
+    /// `security_check_path_join_absolute_rhs`: a Rust `join(rhs)` where `rhs`
+    /// is archive-tainted (tar/zip entry path or derived) and no
+    /// absolute-path guard precedes a write-class sink (CWE-22), Rust v0.
+    /// `Path::join` returns the rhs verbatim when it is absolute — the
+    /// string-concat traversal detectors miss this method-call shape.
+    pub fn security_check_path_join_absolute_rhs(
+        &self,
+        ctx: &RequestContext,
+        revision: &str,
+    ) -> CodeResult<serde_json::Value> {
+        let corpus = self.corpus(ctx, revision)?;
+        let findings =
+            filter_suppressed(Self::detect_path_join_absolute_rhs(&corpus), &corpus.files);
+        Ok(self.report("security_check_path_join_absolute_rhs", revision, &findings))
+    }
+
+    /// `security_check_rest_handler_missing_auth`: a Rust REST handler lacking
+    /// an authorization check while sibling handlers in the same file have
+    /// one (CWE-862), Rust v0. Mutating verbs are high, reads are medium
+    /// when a mutating authenticated sibling exists, solo handlers are a low
+    /// audit; `// PUBLIC` markers, health-check paths, static-literal bodies
+    /// and symmetric absence are suppressed.
+    pub fn security_check_rest_handler_missing_auth(
+        &self,
+        ctx: &RequestContext,
+        revision: &str,
+    ) -> CodeResult<serde_json::Value> {
+        let corpus = self.corpus(ctx, revision)?;
+        let findings = filter_suppressed(
+            Self::detect_rest_handler_missing_auth(&corpus),
+            &corpus.files,
+        );
+        Ok(self.report(
+            "security_check_rest_handler_missing_auth",
+            revision,
+            &findings,
+        ))
     }
 
     // -- detectors ---------------------------------------------------------
@@ -1172,6 +1324,921 @@ impl ProService {
         findings
     }
 
+    // -- Tier-3 bounty detectors (the docs 35-tool set) --------------------
+
+    const INTEGER_ALLOCATORS: &[&str] = &[
+        "malloc",
+        "realloc",
+        "kmalloc",
+        "kzalloc",
+        "kvmalloc",
+        "kvzalloc",
+        "krealloc",
+        "vmalloc",
+        "vzalloc",
+        "g_malloc",
+        "g_malloc0",
+        "g_try_malloc",
+        "g_try_malloc0",
+        "aligned_alloc",
+        "heapalloc",
+        "localalloc",
+        "globalalloc",
+        "virtualalloc",
+        "mmap",
+    ];
+    const INTEGER_COPY_FNS: &[&str] = &[
+        "memcpy",
+        "memmove",
+        "memset",
+        "strncpy",
+        "strncat",
+        "bcopy",
+        "wmemcpy",
+        "wmemmove",
+        "wmemset",
+        "memcpy_s",
+        "memmove_s",
+    ];
+
+    fn detect_integer_overflow(corpus: &RevisionCorpus) -> Vec<Finding> {
+        let mut findings = Vec::new();
+        for (path, content) in &corpus.files {
+            if !is_cc_file(path) {
+                continue;
+            }
+            let lines: Vec<String> = content.lines().map(String::from).collect();
+            for (i, line) in lines.iter().enumerate() {
+                // Pattern 1: allocation multiply overflow — an allocator whose
+                // size argument is a multiplication of non-constant operands
+                // (`calloc` deliberately excluded: it overflow-checks itself).
+                for alloc in Self::INTEGER_ALLOCATORS {
+                    if let Some(args) = call_args(line, alloc) {
+                        if let Some((a, b)) = multiply_operands(&args) {
+                            if !(is_const_operand(a) && is_const_operand(b))
+                                && !has_bounds_gate(&lines, i, &[a.trim(), b.trim()])
+                            {
+                                findings.push(Finding::new(
+                                    "integer-overflow",
+                                    Severity::Error,
+                                    path,
+                                    (i + 1) as u32,
+                                    &format!("{alloc}() size argument uses multiplication — the product can overflow size_t, producing a small allocation followed by a buffer overflow on write (CWE-190 → CWE-120)"),
+                                    Some(line.trim().to_string()),
+                                ));
+                            }
+                        }
+                    }
+                }
+                // C++ `new T[expr]` with a non-constant multiplication size.
+                if let Some(pos) = line.find("new ") {
+                    let rest = &line[pos + 4..];
+                    if let Some(open) = rest.find('[') {
+                        if let Some(close) = rest[open..].find(']') {
+                            let inner = &rest[open + 1..open + close];
+                            if let Some((a, b)) = multiply_operands(inner) {
+                                if !(is_const_operand(a) && is_const_operand(b)) {
+                                    findings.push(Finding::new(
+                                        "integer-overflow",
+                                        Severity::Error,
+                                        path,
+                                        (i + 1) as u32,
+                                        "new T[expr] with a multiplication size — the element count can overflow (CWE-190 → CWE-120)",
+                                        Some(line.trim().to_string()),
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
+                // Pattern 2: length-copy arithmetic — a copy fn whose last
+                // argument is an arithmetic length expression that can wrap
+                // and write past the destination.
+                for copy in Self::INTEGER_COPY_FNS {
+                    if let Some(args) = call_args(line, copy) {
+                        if let Some(last) = args.rsplit(',').next() {
+                            let last = last.trim();
+                            if has_arith_operand(last)
+                                && !all_const_operands(last)
+                                && !has_bounds_gate(&lines, i, &[last])
+                            {
+                                findings.push(Finding::new(
+                                    "integer-overflow",
+                                    Severity::Error,
+                                    path,
+                                    (i + 1) as u32,
+                                    &format!("{copy}() length argument is a computed expression — the byte count can wrap and the destination buffer is written beyond its bounds (CWE-190 → CWE-120)"),
+                                    Some(line.trim().to_string()),
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        findings
+    }
+
+    const NULL_ALLOCATORS: &[&str] = &[
+        "malloc",
+        "calloc",
+        "realloc",
+        "aligned_alloc",
+        "valloc",
+        "reallocarray",
+        "strdup",
+        "strndup",
+        "kmalloc",
+        "kzalloc",
+        "kcalloc",
+        "kmalloc_array",
+        "kvmalloc",
+        "kvzalloc",
+        "krealloc",
+        "vmalloc",
+        "vzalloc",
+        "alloc_skb",
+        "alloc_pages",
+        "__get_free_pages",
+        "g_malloc",
+        "g_malloc0",
+        "g_try_malloc",
+        "g_try_malloc0",
+        "g_strdup",
+        "g_strndup",
+        "g_new",
+        "g_new0",
+        "g_try_new",
+        "g_try_new0",
+        "fopen",
+        "freopen",
+        "popen",
+        "tmpfile",
+        "getenv",
+        "secure_getenv",
+        "heapalloc",
+        "localalloc",
+        "globalalloc",
+        "virtualalloc",
+        "cotaskmemalloc",
+        "xstrdup",
+        "openssl_malloc",
+        "openssl_zalloc",
+        "openssl_strdup",
+        "crypto_malloc",
+        "crypto_zalloc",
+        "palloc",
+        "palloc0",
+        "repalloc",
+        "pstrdup",
+    ];
+
+    fn detect_null_deref(corpus: &RevisionCorpus) -> Vec<Finding> {
+        let mut findings = Vec::new();
+        for (path, content) in &corpus.files {
+            if !is_cc_file(path) {
+                continue;
+            }
+            let lines: Vec<String> = content.lines().map(String::from).collect();
+            for (i, line) in lines.iter().enumerate() {
+                // An assignment from an allocator: `<type> *p = alloc(` or
+                // `p = alloc(`. Member / array LHS is rejected (cannot be
+                // tracked); `if (p = alloc())` is itself a check.
+                let Some(eq) = line.find('=') else {
+                    continue;
+                };
+                let lhs = &line[..eq];
+                if lhs.contains("->") || lhs.contains('[') || lhs.trim_start().starts_with("if") {
+                    continue;
+                }
+                let var = match assigned_var(line) {
+                    Some(v) => v,
+                    None => continue,
+                };
+                if !Self::NULL_ALLOCATORS
+                    .iter()
+                    .any(|a| line.to_lowercase().contains(&format!("{a}(")))
+                {
+                    continue;
+                }
+                // Scan the next 25 lines (the window): a NULL-check form stops
+                // the scan; a deref first flags; a reassignment resets.
+                for j in (i + 1)..(i + 25) {
+                    let next = match lines.get(j) {
+                        Some(n) => n,
+                        None => break,
+                    };
+                    let trimmed = next.trim_start();
+                    if trimmed == "}" && j > i + 1 {
+                        break; // left the function body
+                    }
+                    if trimmed.contains('=')
+                        && trimmed.contains(&format!("{var} "))
+                        && !trimmed.contains("!=")
+                        && !trimmed.contains("==")
+                    {
+                        continue; // reassignment: the window resets here
+                    }
+                    if null_check_line(next, &var) {
+                        break; // checked before deref
+                    }
+                    if deref_line(next, &var) {
+                        findings.push(Finding::new(
+                            "null-deref",
+                            Severity::Error,
+                            path,
+                            (j + 1) as u32,
+                            &format!("pointer `{var}` returned by an allocator (which may return NULL on failure) is dereferenced before any NULL check — a crash at minimum, often a DoS primitive (CWE-476)"),
+                            Some(next.trim().to_string()),
+                        ));
+                        break;
+                    }
+                }
+            }
+        }
+        findings
+    }
+
+    fn detect_ssrf(corpus: &RevisionCorpus) -> Vec<Finding> {
+        const SOURCES: &[&str] = &[
+            "c.query(",
+            "req.body.url",
+            "params[:url]",
+            "@requestparam",
+            "request.args.get(",
+            "req.query",
+            "body.url",
+            ".url",
+            ".endpoint",
+            ".target_url",
+        ];
+        const SINKS: &[&str] = &[
+            "http.get(",
+            "http.post(",
+            "http.newrequest(",
+            "net.dial(",
+            "requests.get(",
+            "requests.post(",
+            "urlopen(",
+            "httpx.",
+            "aiohttp.",
+            "fetch(",
+            "axios.",
+            "http.request(",
+            "got(",
+            "url.openconnection(",
+            "url.openstream(",
+            "httpclient.send(",
+            "okhttpclient.newcall(",
+            "resttemplate.getobjectforurl(",
+            "curl_opt_url",
+            "reqwest::",
+            "hyper::client",
+            "ureq::",
+            "webrequest.create(",
+            "getasync(",
+        ];
+        const SAFEGUARDS: &[&str] = &[
+            "ssrfprotect",
+            "safeurl",
+            "newsafehttptransport",
+            "isprivateip",
+            "isloopback",
+            "allowlist",
+            "allow_list",
+            "hostallowlist",
+            "datasourceproxytransport",
+        ];
+        const VALIDATIONS: &[&str] = &[
+            "matchstring(",
+            "re.fullmatch(",
+            "pattern.matches(",
+            "regexp.test(",
+            "slices.contains(",
+            "whitelist.contains(",
+            "string.hasprefix(",
+        ];
+        const ABORTS: &[&str] = &[
+            "return",
+            "panic(",
+            "raise ",
+            "throw ",
+            "jsonapierr",
+            "abort(",
+        ];
+        const ADMIN_GATES: &[&str] = &[
+            "isgrafanaadmin",
+            "hasrole(",
+            "@preauthorize",
+            "requireadmin",
+            "secured(\"admin\")",
+            "[authorize(roles=\"admin\")]",
+        ];
+        const AUTH_MARKS: &[&str] = &[
+            "requireauth",
+            "authenticate(",
+            "@authorize",
+            "loginrequired",
+        ];
+        const SERVER_ADMIN: &[&str] = &[
+            "authparams.url",
+            "cfg.",
+            "setting.",
+            "/pluginproxy/",
+            "plugin.",
+        ];
+        const ORG_ADMIN: &[&str] = &[
+            "datasource.url",
+            "dsinfo.",
+            "webhook.",
+            "notifier.",
+            "/tsdb/",
+            "/ngalert/",
+            "/datasourceproxy/",
+        ];
+        let mut findings = Vec::new();
+        for (path, content) in &corpus.files {
+            let lowered = content.to_lowercase();
+            let has_source = SOURCES.iter().any(|s| lowered.contains(s));
+            if !has_source {
+                continue;
+            }
+            let sink_line = SINKS.iter().find(|s| lowered.contains(**s)).and_then(|_| {
+                content
+                    .lines()
+                    .enumerate()
+                    .find(|(_, l)| SINKS.iter().any(|s| l.to_lowercase().contains(s)))
+                    .map(|(i, _)| i + 1)
+            });
+            let Some(line_no) = sink_line else { continue };
+            if SAFEGUARDS.iter().any(|s| lowered.contains(s)) {
+                continue; // a safeguard is present
+            }
+            // Upstream input-validation tracing: a validation followed by an
+            // abort suppresses (the input is constrained).
+            if VALIDATIONS.iter().any(|v| lowered.contains(v))
+                && ABORTS.iter().any(|a| lowered.contains(a))
+            {
+                continue;
+            }
+            // Trust-boundary tiering.
+            let tier = if SERVER_ADMIN.iter().any(|m| lowered.contains(m)) {
+                "server-admin"
+            } else if ORG_ADMIN.iter().any(|m| lowered.contains(m)) {
+                "org-admin"
+            } else if AUTH_MARKS.iter().any(|m| lowered.contains(m)) {
+                "authenticated"
+            } else {
+                "untrusted"
+            };
+            let mut severity = if tier == "server-admin" {
+                Severity::Info // demoted: single-tenant trust
+            } else {
+                Severity::Error
+            };
+            if ADMIN_GATES.iter().any(|m| lowered.contains(m)) {
+                severity = severity_downgrade(severity);
+            }
+            findings.push(Finding::new(
+                "ssrf",
+                severity,
+                path,
+                line_no as u32,
+                &format!("URL extracted from request input reaches an outbound fetch without an SSRF safeguard (CWE-918) — Trust tier: {tier}"),
+                None,
+            ));
+        }
+        findings
+    }
+
+    fn detect_idor(corpus: &RevisionCorpus) -> Vec<Finding> {
+        const LOOKUPS: &[&str] = &[
+            ".first(",
+            ".take(",
+            "db.find",
+            "getbyid(",
+            "findbyid(",
+            "loadbyid(",
+            "lookupbyid(",
+            ".objects.get(",
+            ".query.get(",
+            ".filter_by(",
+            "repository.findbyid(",
+            "entitymanager.find(",
+            "where id =",
+        ];
+        const AUTHZ: &[&str] = &[
+            "ac.evaluate(",
+            "accesscontrol.evalpermission(",
+            "authorizeinorg",
+            "authorizer.authorize(",
+            "subjectaccessreview",
+            "@permission_required",
+            "user.has_perm(",
+            "authorize @resource",
+            "@preauthorize",
+            "@secured",
+            "@useguards",
+            "checkaccess(",
+            "haspermission(",
+            ".permit(",
+            "authorize @",
+        ];
+        const PUBLIC_TOKENS: &[&str] = &[":code", ":token", ":invite", ":reset_token"];
+        const SELF_REFS: &[&str] = &["signedinuser", "request.user.id", "user.id", "session.user"];
+        let mut findings = Vec::new();
+        for (path, content) in &corpus.files {
+            let lowered = content.to_lowercase();
+            if !LOOKUPS.iter().any(|l| lowered.contains(l)) {
+                continue;
+            }
+            // Route-level authz middleware recognition: a routes file whose
+            // registration also carries an authz marker gates the wrapped
+            // handler (the dominant FP class on Go web frameworks).
+            let is_route_file = lowered.contains("routes") || lowered.contains("router");
+            if is_route_file
+                && lowered.contains("wrap(")
+                && AUTHZ.iter().any(|a| lowered.contains(a))
+            {
+                continue;
+            }
+            if AUTHZ.iter().any(|a| lowered.contains(a)) {
+                continue; // a body-local authz exists
+            }
+            for (i, line) in content.lines().enumerate() {
+                let l = line.to_lowercase();
+                if !LOOKUPS.iter().any(|lk| l.contains(lk)) {
+                    continue;
+                }
+                // Public-token URL-param suppression: the token IS the
+                // authorization (invite / reset / verification codes).
+                if PUBLIC_TOKENS.iter().any(|t| l.contains(t))
+                    && (l.contains("code") || l.contains("token") || l.contains("invite"))
+                {
+                    continue;
+                }
+                // Session-derived ID exclusion: the lookup is on the caller's
+                // own data, not on a URL-supplied id.
+                if SELF_REFS.iter().any(|s| l.contains(s)) {
+                    continue;
+                }
+                findings.push(Finding::new(
+                    "idor",
+                    Severity::Warning,
+                    path,
+                    (i + 1) as u32,
+                    "object lookup by id with no body-local authorization check (CWE-639/284)",
+                    Some(line.trim().to_string()),
+                ));
+                break; // one candidate per file (file-level heuristic)
+            }
+        }
+        findings
+    }
+
+    fn detect_fail_open_verify(corpus: &RevisionCorpus) -> Vec<Finding> {
+        const VERIFY_WORDS: &[&str] = &[
+            "verify",
+            "validate",
+            "authenticate",
+            "checksig",
+            "checksum",
+            "authorize",
+            "checkauth",
+            "digest",
+            "hmaccheck",
+        ];
+        const LOGS: &[&str] = &[
+            "log.", "logger.", "warn(", "warning(", "slog.", "logf(", "logf(",
+        ];
+        const EXITS: &[&str] = &["return", "panic(", "os.exit(", "log.fatal", "os._exit("];
+        const AGGREGATORS: &[&str] = &[
+            "errors.join(",
+            "multierr.combine(",
+            ".errorornil(",
+            "aggregateerror(",
+            "exceptiongroup",
+        ];
+        const FLAG_WORDS: &[&str] = &[
+            "verify",
+            "validate",
+            "strict",
+            "required",
+            "mandatory",
+            "enforce",
+        ];
+        let mut findings = Vec::new();
+        for (path, content) in &corpus.files {
+            if !path.to_lowercase().ends_with(".go") {
+                continue; // v1: Go only (honest boundary)
+            }
+            let lowered = content.to_lowercase();
+            if AGGREGATORS.iter().any(|a| lowered.contains(a)) {
+                continue; // the errors ARE propagated, deferred to function exit
+            }
+            let lines: Vec<String> = content.lines().map(String::from).collect();
+            for (i, line) in lines.iter().enumerate() {
+                let l = line.to_lowercase();
+                // Shape 1: `if err := Verify*(...); err != nil {` — a branch
+                // that logs a warning and continues (no return / panic / exit).
+                let has_verify = VERIFY_WORDS.iter().any(|v| l.contains(v));
+                let err_gate = l.contains("err != nil") || l.contains("err!=nil");
+                if has_verify && err_gate {
+                    let mut branch: Vec<String> = Vec::new();
+                    for j in (i + 1)..(i + 10) {
+                        let next = match lines.get(j) {
+                            Some(n) => n,
+                            None => break,
+                        };
+                        if next.trim_start().starts_with('}') && !branch.is_empty() {
+                            break;
+                        }
+                        branch.push(next.to_lowercase());
+                    }
+                    let has_log = branch.iter().any(|b| LOGS.iter().any(|w| b.contains(w)));
+                    let has_exit = branch.iter().any(|b| EXITS.iter().any(|w| b.contains(w)));
+                    if has_log && !has_exit {
+                        findings.push(Finding::new(
+                            "fail-open-verify",
+                            Severity::Error,
+                            path,
+                            (i + 1) as u32,
+                            "verify failure is logged without exiting — unverified input continues as verified (CWE-755 → CWE-347/CWE-295)",
+                            Some(line.trim().to_string()),
+                        ));
+                    }
+                }
+                // Shape 2 (flag-conditional): an `err != nil` branch gated by a
+                // verify/validate/strict flag where the strict path errors but
+                // the default path warns and returns success-shaped.
+                if err_gate {
+                    for j in (i + 1)..(i + 7).min(lines.len()) {
+                        let b = &lines[j];
+                        let bl = b.to_lowercase();
+                        if bl.contains("if")
+                            && FLAG_WORDS.iter().any(|f| bl.contains(f))
+                            && bl.contains("==")
+                        {
+                            // The default path warns and returns success-shaped.
+                            let window: Vec<String> = lines
+                                .iter()
+                                .skip(j)
+                                .take(6)
+                                .map(|s| s.to_lowercase())
+                                .collect();
+                            let warns = window.iter().any(|w| LOGS.iter().any(|l2| w.contains(l2)));
+                            let success_shape = window
+                                .iter()
+                                .any(|w| w.contains("return") && w.contains(", nil"));
+                            if warns && success_shape {
+                                findings.push(Finding::new(
+                                    "fail-open-verify",
+                                    Severity::Error,
+                                    path,
+                                    (j + 1) as u32,
+                                    "flag-gated verify branch: the strict path errors but the default path warns and returns success — fail-open (CWE-755 → CWE-347/CWE-295)",
+                                    Some(b.trim().to_string()),
+                                ));
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        findings
+    }
+
+    fn detect_fd_path_asymmetry(corpus: &RevisionCorpus) -> Vec<Finding> {
+        const FS_OPS: &[&str] = &[
+            "os.remove(",
+            "os.symlink(",
+            "os.mkdirall(",
+            "os.openfile(",
+            "os.lstat(",
+            "os.stat(",
+            "os.rename(",
+            "os.writefile(",
+            "os.readfile(",
+            "os.readlink(",
+        ];
+        const FD_OPS: &[&str] = &[
+            "openat(",
+            "symlinkat(",
+            "o_directory",
+            "o_path",
+            "o_nofollow",
+            "pathrs.",
+            "unlinkat(",
+            "mkdirat(",
+            "readdirat(",
+        ];
+        const HIGH: &[&str] = &[
+            "Rootfs",
+            "RootFS",
+            "containerRoot",
+            "chroot",
+            "attestation_root",
+        ];
+        const MEDIUM: &[&str] = &["rootfs", "RootDir", "rootDir"];
+        const LOW: &[&str] = &[
+            "stateDir",
+            "cacheDir",
+            "dataDir",
+            "workDir",
+            "imagesDir",
+            "confDir",
+        ];
+        let mut findings = Vec::new();
+        for (path, content) in &corpus.files {
+            if !path.to_lowercase().ends_with(".go") {
+                continue; // v0: Go only (cross-file analysis deferred)
+            }
+            let lowered = content.to_lowercase();
+            if !FS_OPS.iter().any(|f| lowered.contains(f)) {
+                continue;
+            }
+            let has_fd = FD_OPS.iter().any(|f| lowered.contains(f));
+            // Identifier sub-classification (case-sensitive priors).
+            let prior = if HIGH.iter().any(|h| content.contains(h)) {
+                "high"
+            } else if MEDIUM.iter().any(|m| content.contains(m)) {
+                "medium"
+            } else if LOW.iter().any(|l| content.contains(l)) {
+                "low"
+            } else {
+                continue; // no security-boundary path identifier
+            };
+            // Severity matrix (identifier prior × fd signal).
+            let severity = match (prior, has_fd) {
+                ("high", true) => Severity::Error,
+                ("high", false) => Severity::Warning,
+                ("medium", true) => Severity::Error,
+                ("medium", false) => continue, // suppressed: operator-controlled FP
+                ("low", true) => Severity::Warning,
+                ("low", false) => continue, // suppressed: no migration signal
+                (_, _) => continue,         // unknown prior
+            };
+            let line_no = content
+                .lines()
+                .enumerate()
+                .find(|(_, l)| FS_OPS.iter().any(|f| l.to_lowercase().contains(f)))
+                .map(|(i, _)| i + 1)
+                .unwrap_or(1);
+            findings.push(Finding::new(
+                "fd-path-asymmetry",
+                severity,
+                path,
+                line_no as u32,
+                "path-resolving fs op on a security-boundary path in a file that also carries fd-based ops — incomplete migration to fd-anchored fs ops (CWE-367, TOCTOU)",
+                None,
+            ));
+        }
+        findings
+    }
+
+    fn detect_path_join_absolute_rhs(corpus: &RevisionCorpus) -> Vec<Finding> {
+        const TAINTS: &[&str] = &[
+            "tar::",
+            "entry.path()",
+            "tokio_tar",
+            "astral_tokio_tar",
+            "zip::",
+            ".path_bytes(",
+            "file.path()",
+            "entry.link_name()",
+            "linkname",
+            "tar_path",
+            "archive_path",
+            "zip_path",
+            "entry_path",
+        ];
+        const WRITE_SINKS: &[&str] = &[
+            "fs::hard_link",
+            "fs::symlink",
+            "fs::write(",
+            "xattr::set",
+            "mknod",
+        ];
+        const READ_SINKS: &[&str] = &["fs::read(", "fs::metadata(", ".exists(", "path::exists"];
+        const GUARDS: &[&str] = &[
+            ".is_absolute()",
+            ".is_relative()",
+            ".strip_prefix(\"/\")",
+            "component::rootdir",
+        ];
+        let mut findings = Vec::new();
+        for (path, content) in &corpus.files {
+            if !path.to_lowercase().ends_with(".rs") {
+                continue; // v0: Rust only (honest boundary)
+            }
+            let lowered = content.to_lowercase();
+            if !lowered.contains(".join(") {
+                continue;
+            }
+            // A guard bound anywhere in the file suppresses (file-level
+            // approximation of the per-variable guard).
+            if GUARDS.iter().any(|g| lowered.contains(g)) {
+                continue;
+            }
+            // An rhs that is a string literal is untainted; a join whose every
+            // rhs is a literal (e.g. an `Iterator::join(",")` separator) is
+            // suppressed.
+            let mut join_line = None;
+            for (i, line) in content.lines().enumerate() {
+                if !line.contains(".join(") {
+                    continue;
+                }
+                let after = line.split(".join(").last().unwrap_or("").trim_start();
+                if after.starts_with('"') {
+                    continue; // literal rhs — no taint
+                }
+                join_line = Some(i);
+                break;
+            }
+            let Some(i) = join_line else { continue };
+            if !TAINTS.iter().any(|t| lowered.contains(t)) {
+                continue; // no taint source recognized
+            }
+            let has_write = WRITE_SINKS.iter().any(|w| lowered.contains(w));
+            let has_read = READ_SINKS.iter().any(|r| lowered.contains(r));
+            if !has_write && !has_read {
+                continue;
+            }
+            // Severity bands: write + a canonicalize/starts_with downstream
+            // check is medium; a write without it is high; read-only is a low
+            // audit.
+            let severity = if has_write
+                && lowered.contains("canonicalize")
+                && lowered.contains("starts_with(")
+            {
+                Severity::Warning
+            } else if has_write {
+                Severity::Error
+            } else {
+                Severity::Info
+            };
+            findings.push(Finding::new(
+                "path-join-absolute-rhs",
+                severity,
+                path,
+                (i + 1) as u32,
+                "join() with an archive-tainted rhs and no absolute-path guard before a filesystem sink — Path::join returns the rhs verbatim when it is absolute (CWE-22)",
+                Some(content.lines().nth(i).unwrap_or("").trim().to_string()),
+            ));
+        }
+        findings
+    }
+
+    fn detect_rest_handler_missing_auth(corpus: &RevisionCorpus) -> Vec<Finding> {
+        const VERBS: &[&str] = &["get", "post", "put", "delete", "head", "patch"];
+        const MUTATING: &[&str] = &["post", "put", "delete", "patch"];
+        const AUTH: &[&str] = &[
+            "auth_agent",
+            "auth_caller",
+            "require_auth",
+            "check_auth",
+            "verify_token",
+            "is_authenticated",
+            "authenticateduser",
+            "requireauth",
+            "authbearer",
+            "authenticate(",
+            "authorization",
+            "bearer",
+            "verify_auth",
+            "check_token",
+            "auth_header",
+            "with_auth",
+        ];
+        const PUBLIC_MARKERS: &[&str] = &[
+            "// public",
+            "// unauth",
+            "intentionally unauthenticated",
+            "#[unauth]",
+        ];
+        const HEALTH: &[&str] = &[
+            "/health",
+            "/livez",
+            "/readyz",
+            "/metrics",
+            "/version",
+            "/openapi",
+            "/docs/",
+            "/swagger",
+            "health_check",
+            "readiness",
+            "liveness",
+        ];
+        let mut findings = Vec::new();
+        for (path, content) in &corpus.files {
+            if !path.to_lowercase().ends_with(".rs") {
+                continue; // v0: Rust only (honest boundary)
+            }
+            let lines: Vec<String> = content.lines().map(String::from).collect();
+            // Identify handlers: `async fn <verb>(` (including `pub`).
+            let mut handlers: Vec<(String, usize, String)> = Vec::new();
+            for (i, line) in lines.iter().enumerate() {
+                let l = line.to_lowercase();
+                if !l.contains("async fn ") {
+                    continue;
+                }
+                let verb = VERBS.iter().find(|v| l.contains(&format!("fn {v}(")));
+                let Some(verb) = verb else { continue };
+                // The body: up to 40 lines, truncated at a test-module /
+                // nested test boundary (the nested-test FP class).
+                let mut body: Vec<String> = Vec::new();
+                for j in (i + 1)..(i + 40) {
+                    let next = match lines.get(j) {
+                        Some(n) => n,
+                        None => break,
+                    };
+                    let nl = next.to_lowercase();
+                    if nl.contains("#[cfg(test)]")
+                        || nl.contains("#[tokio::test]")
+                        || nl.contains("#[test]")
+                    {
+                        break;
+                    }
+                    body.push(next.to_string());
+                }
+                handlers.push((verb.to_string(), i, body.join("\n")));
+            }
+            if handlers.is_empty() {
+                continue;
+            }
+            let body_has_auth = |body: &str| {
+                let b = body.to_lowercase();
+                AUTH.iter().any(|a| b.contains(a))
+            };
+            let authed: Vec<bool> = handlers.iter().map(|(_, _, b)| body_has_auth(b)).collect();
+            let any_authed = authed.iter().any(|a| *a);
+            // Symmetric absence: all handlers lack auth = a consistent design
+            // choice, not an oversight.
+            if !any_authed {
+                continue;
+            }
+            let authed_mutating = handlers
+                .iter()
+                .zip(authed.iter())
+                .any(|((v, _, _), has_auth)| *has_auth && MUTATING.contains(&v.as_str()));
+            for ((verb, i, body), has_auth) in handlers.iter().zip(authed.iter()) {
+                if *has_auth {
+                    continue;
+                }
+                let body_l = body.to_lowercase();
+                let handler_l = lines[*i].to_lowercase();
+                // Suppressed: an explicit public / unauthenticated marker
+                // (5-line lookback above the handler).
+                let lo = (*i).saturating_sub(5);
+                let hi = *i;
+                let lookback: Vec<String> = (lo..hi)
+                    .filter(|k| *k < lines.len())
+                    .filter_map(|k| lines.get(k).map(|l| l.to_lowercase()))
+                    .collect();
+                if PUBLIC_MARKERS
+                    .iter()
+                    .any(|m| lookback.iter().any(|l| l.contains(m)) || handler_l.contains(m))
+                {
+                    continue;
+                }
+                // Suppressed: a health-check / discovery path.
+                if HEALTH
+                    .iter()
+                    .any(|h| body_l.contains(h) || handler_l.contains(h))
+                {
+                    continue;
+                }
+                // Suppressed: a static-literal-only body (no runtime access).
+                let static_only = !body_l.contains(".await")
+                    && !body_l.contains(".lock(")
+                    && !body_l.contains(".query(")
+                    && !body_l.contains("self.runtime");
+                if static_only && body_l.len() <= 200 {
+                    continue;
+                }
+                // Severity bands.
+                let severity = if MUTATING.contains(&verb.as_str()) {
+                    Severity::Error // copy-paste signal: a mutating endpoint
+                } else if authed_mutating {
+                    Severity::Warning // a sensitive read next to an authed
+                                      // mutating sibling
+                } else {
+                    Severity::Info // audit
+                };
+                findings.push(Finding::new(
+                    "rest-handler-missing-auth",
+                    severity,
+                    path,
+                    (i + 1) as u32,
+                    &format!("{verb}() handler without an authorization check while sibling handlers have one (CWE-862)"),
+                    Some(lines[*i].trim().to_string()),
+                ));
+            }
+        }
+        findings
+    }
+
     /// Extract the dependency list from the known lockfiles (8, CodeGraph
     /// `security_generate_sbom` parity).
     fn dependencies(corpus: &RevisionCorpus) -> serde_json::Value {
@@ -1330,4 +2397,245 @@ fn shannon_entropy(s: &str) -> f64 {
         let p = count / len;
         acc - p * p.log2()
     })
+}
+
+// ---------------------------------------------------------------------------
+// Tier-3 detector helpers (heuristic, line / token based).
+// ---------------------------------------------------------------------------
+
+/// Whether the path is a C / C++ source file.
+fn is_cc_file(path: &str) -> bool {
+    let lowered = path.to_lowercase();
+    lowered.ends_with(".c")
+        || lowered.ends_with(".h")
+        || lowered.ends_with(".cpp")
+        || lowered.ends_with(".cc")
+        || lowered.ends_with(".hpp")
+}
+
+/// The argument text of the first whole-identifier `name(` call in `line`
+/// (identifier-boundary match, so `xmalloc(` does not match `malloc(`).
+fn call_args(line: &str, name: &str) -> Option<String> {
+    let lower = line.to_lowercase();
+    let needle = format!("{name}(");
+    let mut start = 0usize;
+    let pos = loop {
+        let found = lower[start..].find(&needle)?;
+        let abs = start + found;
+        let before_ok = abs == 0 || !lower.as_bytes()[abs - 1].is_ascii_alphanumeric();
+        if before_ok {
+            break abs;
+        }
+        start = abs + 1;
+    };
+    let rest = &line[pos + name.len()..];
+    let open = rest.find('(')?;
+    let mut depth = 1usize;
+    for (i, ch) in rest[open + 1..].char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(rest[open + 1..open + 1 + i].to_string());
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The two operands of a top-level `*` in an expression, if any.
+fn multiply_operands(expr: &str) -> Option<(&str, &str)> {
+    let mut depth = 0i32;
+    for (i, ch) in expr.char_indices() {
+        match ch {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            '*' if depth == 0 => return Some((&expr[..i], &expr[i + 1..])),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Whether an expression carries a top-level arithmetic operator (a `+`, a
+/// `*`, or a `<<` shift).
+fn has_arith_operand(expr: &str) -> bool {
+    let mut depth = 0i32;
+    for (i, ch) in expr.char_indices() {
+        match ch {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            '+' | '*' if depth == 0 => return true,
+            '<' if expr[i..].starts_with("<<") && depth == 0 => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Whether one operand is a compile-time constant: `sizeof(...)`, an integer
+/// literal, `strlen("literal")`, or a SCREAMING_CASE enum / define identifier.
+fn is_const_operand(op: &str) -> bool {
+    let op = op.trim();
+    op.starts_with("sizeof(")
+        || op.starts_with("strlen(\"")
+        || (op.chars().all(|c| c.is_ascii_digit()) && !op.is_empty())
+        || (op
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+            && !op.is_empty()
+            && op.chars().any(|c| c.is_ascii_uppercase()))
+}
+
+/// All top-level operands of an arithmetic expression are compile-time
+/// constants (the product is known at compile time and cannot wrap).
+fn all_const_operands(expr: &str) -> bool {
+    let mut depth = 0i32;
+    let mut parts: Vec<&str> = Vec::new();
+    let mut start = 0usize;
+    for (i, ch) in expr.char_indices() {
+        match ch {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            '+' | '*' | '<' if depth == 0 => {
+                parts.push(&expr[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&expr[start..]);
+    let trimmed: Vec<&str> = parts
+        .into_iter()
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .collect();
+    trimmed.len() >= 2 && trimmed.iter().all(|op| is_const_operand(op))
+}
+
+/// A `>=` / `>` bounds gate that exits the function, within the 50 lines
+/// preceding `idx`, covering one of `idents` (strict: `<=` / `<` are rejected
+/// — they allow the edge overflow).
+fn has_bounds_gate(lines: &[String], idx: usize, idents: &[&str]) -> bool {
+    let from = idx.saturating_sub(50);
+    for i in from..idx {
+        let l = lines[i].to_lowercase();
+        let has_gate = l.contains(">= ") || l.contains("> ") || l.contains(">=\t");
+        if l.contains("if") && has_gate && idents.iter().any(|id| !id.is_empty() && l.contains(id))
+        {
+            let exits = [
+                "return", "goto", "abort(", "exit(", "panic!", "break", "continue",
+            ];
+            let next = lines
+                .get(i + 1)
+                .map(|w| w.to_lowercase())
+                .unwrap_or_default();
+            if exits.iter().any(|e| l.contains(e) || next.contains(e)) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// The identifier assigned in `line` (the last identifier before the `=`,
+/// with type words and `*` stripped), or `None` when there is no simple
+/// identifier LHS.
+fn assigned_var(line: &str) -> Option<String> {
+    let eq = line.find('=')?;
+    if line[eq + 1..].starts_with('=') {
+        return None; // `==` comparison, not an assignment
+    }
+    let lhs = line[..eq].trim_end();
+    let lhs = lhs.trim_end_matches('*').trim_end();
+    let last = lhs.split_whitespace().last()?;
+    let id: String = last
+        .chars()
+        .filter(|c| c.is_alphanumeric() || *c == '_')
+        .collect();
+    if id.is_empty() || C_TYPE_WORDS.contains(&id.as_str()) {
+        return None;
+    }
+    Some(id)
+}
+
+/// C / GLib type words that are not variable names.
+const C_TYPE_WORDS: &[&str] = &[
+    "void",
+    "int",
+    "char",
+    "const",
+    "unsigned",
+    "signed",
+    "struct",
+    "size_t",
+    "ssize_t",
+    "long",
+    "short",
+    "float",
+    "double",
+    "bool",
+    "uint8_t",
+    "uint16_t",
+    "uint32_t",
+    "uint64_t",
+    "int8_t",
+    "int16_t",
+    "int32_t",
+    "int64_t",
+    "bool",
+    "nint",
+    "intptr_t",
+    "uintptr_t",
+];
+
+/// Whether `line` is a NULL check on `var` (stops the deref scan).
+fn null_check_line(line: &str, var: &str) -> bool {
+    let l = line.to_lowercase();
+    let forms = [
+        format!("if (!{var})"),
+        format!("if ({var})"),
+        format!("if ({var} == null)"),
+        format!("if (null == {var})"),
+        format!("if ({var} != null)"),
+        format!("if ({var} == 0)"),
+        format!("if ({var} == nullptr)"),
+        format!("bug_on(!{var})"),
+        format!("warn_on(!{var})"),
+        format!("assert({var})"),
+    ];
+    forms.iter().any(|f| l.contains(f))
+}
+
+/// Whether `line` dereferences `var` (arrow member access, star deref with
+/// an identifier boundary, array index, or a parenthesized star deref).
+fn deref_line(line: &str, var: &str) -> bool {
+    if line.contains(&format!("{var}->")) {
+        return true;
+    }
+    if let Some(pos) = line.find(&format!("*{var}")) {
+        let after = pos + 1 + var.len();
+        let boundary_ok = after >= line.len()
+            || !line[after..]
+                .chars()
+                .next()
+                .unwrap_or(' ')
+                .is_ascii_alphanumeric();
+        if boundary_ok {
+            return true;
+        }
+    }
+    line.contains(&format!("{var}["))
+}
+
+/// Downgrade a severity by one level (the admin-gate demotion).
+fn severity_downgrade(severity: Severity) -> Severity {
+    match severity {
+        Severity::Critical => Severity::Error,
+        Severity::Error => Severity::Warning,
+        Severity::Warning | Severity::Info => Severity::Info,
+    }
 }

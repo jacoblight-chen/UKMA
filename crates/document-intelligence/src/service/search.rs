@@ -87,7 +87,7 @@ impl DocumentService {
                 .then_with(|| left.document_id.cmp(&right.document_id))
                 .then_with(|| left.span.byte_start.cmp(&right.span.byte_start))
         });
-        Page::of(hits, &request.page)
+        build_page(hits, &request.page)
     }
 
     // -- DAPI-07 -------------------------------------------------------------

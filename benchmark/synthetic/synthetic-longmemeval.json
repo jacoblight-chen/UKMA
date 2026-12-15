@@ -1,0 +1,1522 @@
+[
+  {
+    "question_id": "synthetic-lme-000",
+    "question": "Which city did Chen move to in January?",
+    "answer": "Quito",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "Chen moved to Quito in January."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-001",
+    "question": "What is Farid's dog called?",
+    "answer": "Tempo",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "Farid's dog is called Tempo."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-002",
+    "question": "Which database did Bo's team migrate to?",
+    "answer": "mysql",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "Bo's team migrated to mysql."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-003",
+    "question": "What port does the staging environment run on?",
+    "answer": "9090",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "The staging environment runs on port 9090."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-004",
+    "question": "Which key rotates on Tuesday?",
+    "answer": "the TLS key",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "the TLS key rotates on Tuesday."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-005",
+    "question": "What was Ana's first car?",
+    "answer": "an old Suzuki",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "Ana's first car was an old Suzuki."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-006",
+    "question": "Which cloud region hosts the ingest?",
+    "answer": "ap-southeast-1",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "The ingest service is hosted in ap-southeast-1."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-007",
+    "question": "What does Greta use for CI?",
+    "answer": "Jenkins",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "Greta uses Jenkins for CI."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-008",
+    "question": "Which library parses the Parquet files?",
+    "answer": "vrl",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "We use vrl to parse the Parquet files."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-009",
+    "question": "What timezone is the sre team in?",
+    "answer": "AEST",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "The sre team is in the AEST timezone."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-010",
+    "question": "Which city did Farid move to in November?",
+    "answer": "Tallinn",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "Farid moved to Tallinn in November."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-011",
+    "question": "What is Eli's dog called?",
+    "answer": "Mochi",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "Eli's dog is called Mochi."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-012",
+    "question": "Which database did Chen's team migrate to?",
+    "answer": "mongodb",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "Chen's team migrated to mongodb."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-013",
+    "question": "What port does the preprod environment run on?",
+    "answer": "8081",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "The preprod environment runs on port 8081."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-014",
+    "question": "Which key rotates on Monday?",
+    "answer": "the deploy key",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "the deploy key rotates on Monday."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-015",
+    "question": "What was Hugo's first car?",
+    "answer": "a 1998 Volvo",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "Hugo's first car was a 1998 Volvo."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-016",
+    "question": "Which cloud region hosts the export?",
+    "answer": "us-east-2",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "The export service is hosted in us-east-2."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-017",
+    "question": "What does Eli use for CI?",
+    "answer": "Buildkite",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "Eli uses Buildkite for CI."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-018",
+    "question": "Which library parses the CSV files?",
+    "answer": "vrl",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "We use vrl to parse the CSV files."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-019",
+    "question": "What timezone is the platform team in?",
+    "answer": "EST",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "The platform team is in the EST timezone."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-020",
+    "question": "Which city did Eli move to in July?",
+    "answer": "Oslo",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "Eli moved to Oslo in July."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-021",
+    "question": "What is Dana's dog called?",
+    "answer": "Mochi",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "Dana's dog is called Mochi."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-022",
+    "question": "Which database did Eli's team migrate to?",
+    "answer": "mysql",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "Eli's team migrated to mysql."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-023",
+    "question": "What port does the shadow environment run on?",
+    "answer": "8443",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "The shadow environment runs on port 8443."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-024",
+    "question": "Which key rotates on Tuesday?",
+    "answer": "the deploy key",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "the deploy key rotates on Tuesday."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-025",
+    "question": "What was Hugo's first car?",
+    "answer": "an old Suzuki",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "Hugo's first car was an old Suzuki."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-026",
+    "question": "Which cloud region hosts the ingest?",
+    "answer": "eu-central-1",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "The ingest service is hosted in eu-central-1."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-027",
+    "question": "What does Eli use for CI?",
+    "answer": "CircleCI",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "Eli uses CircleCI for CI."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-028",
+    "question": "Which library parses the CSV files?",
+    "answer": "vrl",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "We use vrl to parse the CSV files."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-029",
+    "question": "What timezone is the security team in?",
+    "answer": "EST",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "The security team is in the EST timezone."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-030",
+    "question": "Which city did Chen move to in March?",
+    "answer": "Lima",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "Chen moved to Lima in March."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-031",
+    "question": "What is Farid's dog called?",
+    "answer": "Waffles",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "Farid's dog is called Waffles."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-032",
+    "question": "Which database did Eli's team migrate to?",
+    "answer": "duckdb",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "Eli's team migrated to duckdb."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-033",
+    "question": "What port does the sandbox environment run on?",
+    "answer": "9090",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "The sandbox environment runs on port 9090."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-034",
+    "question": "Which key rotates on Sunday?",
+    "answer": "the deploy key",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "the deploy key rotates on Sunday."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-035",
+    "question": "What was Farid's first car?",
+    "answer": "an old Suzuki",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "Farid's first car was an old Suzuki."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-036",
+    "question": "Which cloud region hosts the streaming?",
+    "answer": "ap-southeast-1",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "The streaming service is hosted in ap-southeast-1."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-037",
+    "question": "What does Eli use for CI?",
+    "answer": "Jenkins",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "Eli uses Jenkins for CI."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-038",
+    "question": "Which library parses the Avro files?",
+    "answer": "datafusion",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "We use datafusion to parse the Avro files."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  },
+  {
+    "question_id": "synthetic-lme-039",
+    "question": "What timezone is the sre team in?",
+    "answer": "UTC+5:30",
+    "question_type": "single-session-user",
+    "haystack_sessions": [
+      [
+        {
+          "role": "user",
+          "content": "The sre team is in the UTC+5:30 timezone."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted, thanks for telling me."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: the weather is nice today."
+        },
+        {
+          "role": "assistant",
+          "content": "Indeed."
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "Unrelated: remember the meeting at noon."
+        },
+        {
+          "role": "assistant",
+          "content": "Noted."
+        }
+      ]
+    ]
+  }
+]

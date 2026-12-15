@@ -434,7 +434,7 @@ impl MemoryService {
             .into_iter()
             .map(|block| self.block_view(block))
             .collect();
-        Page::of(views, &request.page)
+        build_page(views, &request.page)
     }
 
     /// Turn on which the block was written.
@@ -968,7 +968,7 @@ impl MemoryService {
                 })?;
             views.push(self.view(item, request.query.detail, request.query.max_tokens, false)?);
         }
-        Page::of(views, &PageRequest::new(request.query.max_results))
+        build_page(views, &PageRequest::new(request.query.max_results))
     }
 
     /// `memory.search` with the plan it ran (ADR-071).

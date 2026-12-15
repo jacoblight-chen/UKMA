@@ -13,10 +13,11 @@ use crate::rest;
 
 /// Registered domain operations (code 46 + document 28 + memory 60 (S11: skill
 /// find / validate / audit, ADR-110; S12: rule search, ADR-111; C5 tripstream
-/// `skill_get`, ADR-091) + traceability 17 + pro 29 + live 10 + namespace 17
+/// `skill_get`, ADR-091) + traceability 17 + pro 37 (A-r2 gap closure: + 8
+/// Tier-3 bounty detectors) + live 10 + namespace 17
 /// (S10: FS completion, ADR-109) + peers 4 + gateway 22 + oauth 5 (ADR-094)
 /// + skill 5 + mcp_tool 4 + compile 2 + hooks 1).
-pub const DOMAIN_OPERATION_COUNT: usize = 250;
+pub const DOMAIN_OPERATION_COUNT: usize = 258;
 /// Registered system operations (`capabilities`, `get_operation`, `get_job`,
 /// `cancel_job`, `metrics`, `storage_status`, `list_jobs`, `run_job`, the four
 /// `namespace_*` readers, the eight identity operations, the four group
@@ -148,8 +149,9 @@ const GRAPH_OPERATIONS: &[&str] = &[
     "code.find_references",
 ];
 
-/// CodeGraph Pro security analyzers (the 19 `pro.security_*` /
-/// `pro.scan_security` tools).
+/// CodeGraph Pro security analyzers (the 27 `pro.security_*` /
+/// `pro.scan_security` tools; the 8 Tier-3 bounty detectors close the A-r2
+/// documented gap).
 const PRO_SECURITY_OPERATIONS: &[&str] = &[
     "pro.scan_security",
     "pro.security_control_flow",
@@ -170,6 +172,14 @@ const PRO_SECURITY_OPERATIONS: &[&str] = &[
     "pro.security_export_sarif",
     "pro.security_orchestrated_scan",
     "pro.security_codeql_warmup",
+    "pro.security_check_integer_overflow",
+    "pro.security_check_null_deref",
+    "pro.security_check_ssrf",
+    "pro.security_check_idor",
+    "pro.security_check_fail_open_verify",
+    "pro.security_check_fd_path_asymmetry",
+    "pro.security_check_path_join_absolute_rhs",
+    "pro.security_check_rest_handler_missing_auth",
 ];
 
 /// A named subset of the tool surface (CodeGraph `--profile` parity).
@@ -184,7 +194,7 @@ pub enum ToolProfile {
     Graph,
     /// Memory + document tools.
     Memory,
-    /// Security tools only (the 19 CodeGraph Pro analyzers).
+    /// Security tools only (the 27 CodeGraph Pro analyzers).
     Security,
 }
 

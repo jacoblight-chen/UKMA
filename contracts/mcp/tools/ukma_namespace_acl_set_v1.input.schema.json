@@ -1,109 +1,30 @@
 {
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/namespace.acl_set.request.schema.json",
+  "title": "namespace.acl_set Request (Phase 4 typed candidate)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version",
+    "operation",
+    "context",
+    "input"
+  ],
+  "properties": {
+    "api_version": {
+      "const": "1"
+    },
+    "operation": {
+      "const": "ukma.namespace.acl_set.v1"
+    },
+    "context": {
+      "$ref": "#/$defs/shared.RequestContext"
+    },
+    "input": {
+      "$ref": "#/$defs/wire.AclSet"
+    }
+  },
   "$defs": {
-    "shared.Consistency": {
-      "enum": [
-        "eventual",
-        "read_your_writes",
-        "snapshot",
-        "strict_generation"
-      ]
-    },
-    "shared.ID": {
-      "maxLength": 256,
-      "minLength": 1,
-      "type": "string"
-    },
-    "shared.ISODate": {
-      "format": "date-time",
-      "type": "string"
-    },
-    "shared.RequestContext": {
-      "additionalProperties": false,
-      "properties": {
-        "consistency": {
-          "$ref": "#/$defs/shared.Consistency"
-        },
-        "deadline_at": {
-          "$ref": "#/$defs/shared.ISODate"
-        },
-        "delegation_token": {
-          "maxLength": 4096,
-          "minLength": 1,
-          "type": "string"
-        },
-        "expected_etag": {
-          "maxLength": 128,
-          "minLength": 1,
-          "type": "string"
-        },
-        "idempotency_key": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "principal_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "request_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "required_generation": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "scope": {
-          "$ref": "#/$defs/shared.ScopeRef"
-        },
-        "scopes": {
-          "items": {
-            "maxLength": 128,
-            "minLength": 1,
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "snapshot_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "trace_id": {
-          "$ref": "#/$defs/shared.ID"
-        }
-      },
-      "required": [
-        "request_id",
-        "trace_id",
-        "scope",
-        "principal_id",
-        "scopes",
-        "consistency"
-      ],
-      "type": "object"
-    },
-    "shared.ScopeRef": {
-      "additionalProperties": false,
-      "properties": {
-        "agent_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "project_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "repo_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "session_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "tenant_id": {
-          "$ref": "#/$defs/shared.ID"
-        },
-        "workspace_id": {
-          "$ref": "#/$defs/shared.ID"
-        }
-      },
-      "required": [
-        "tenant_id",
-        "project_id"
-      ],
-      "type": "object"
-    },
     "wire.AclSet": {
       "description": "`namespace.acl_set` (W-2.11, ADR-INT-002): set a namespace's direct ACL rules. A write (`state_machine: optimistic_etag`, scope `namespace:write`, `concurrency: expected_etag`, `idempotency: required`). A `viking://` ref is `INVALID_ARGUMENT`, an unknown namespace is `NOT_FOUND`, a stale `expected_etag` is `ETAG_MISMATCH`, a same-key different-rules is `IDEMPOTENCY_CONFLICT`.",
       "properties": {
@@ -124,31 +45,110 @@
         "rules"
       ],
       "type": "object"
+    },
+    "shared.ID": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "shared.ISODate": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "shared.Consistency": {
+      "enum": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ]
+    },
+    "shared.ScopeRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tenant_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "project_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "repo_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "workspace_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "agent_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "session_id": {
+          "$ref": "#/$defs/shared.ID"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "project_id"
+      ]
+    },
+    "shared.RequestContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "request_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "trace_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "scope": {
+          "$ref": "#/$defs/shared.ScopeRef"
+        },
+        "principal_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "deadline_at": {
+          "$ref": "#/$defs/shared.ISODate"
+        },
+        "consistency": {
+          "$ref": "#/$defs/shared.Consistency"
+        },
+        "required_generation": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "snapshot_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "idempotency_key": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "expected_etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "delegation_token": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "request_id",
+        "trace_id",
+        "scope",
+        "principal_id",
+        "scopes",
+        "consistency"
+      ]
     }
-  },
-  "$id": "https://schemas.ukma.dev/v1/namespace.acl_set.request.schema.json",
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "additionalProperties": false,
-  "properties": {
-    "api_version": {
-      "const": "1"
-    },
-    "context": {
-      "$ref": "#/$defs/shared.RequestContext"
-    },
-    "input": {
-      "$ref": "#/$defs/wire.AclSet"
-    },
-    "operation": {
-      "const": "ukma.namespace.acl_set.v1"
-    }
-  },
-  "required": [
-    "api_version",
-    "operation",
-    "context",
-    "input"
-  ],
-  "title": "namespace.acl_set Request (Phase 4 typed candidate)",
-  "type": "object"
+  }
 }

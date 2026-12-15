@@ -374,6 +374,80 @@ fn resolve_rust_qualified(
     })
 }
 
+/// The import-alias half of a cross-module Rust call (`c::func` after
+/// `use crate::a::b as c;`): the alias binding gives the package
+/// directory directly, so no crate model is needed. The target must be a
+/// visible, non-method declaration in the **exact** bound module,
+/// **unique** -> `confidence 0.9, resolvedBy 'qualified-name'` (static_exact).
+fn resolve_rust_qualified_alias(
+    ref_: &UnresolvedRef,
+    ctx: &ResolutionContext,
+) -> Option<ResolvedRef> {
+    let (qualifier, name) = ref_.reference_name.rsplit_once("::")?;
+    if qualifier.is_empty() || name.is_empty() {
+        return None;
+    }
+    let binding = ctx.import_by_local(qualifier)?;
+    let candidates: Vec<&SymbolNode> = ctx
+        .symbols
+        .iter()
+        .filter(|n| {
+            n.name == name && n.is_exported && !n.is_method && n.package_dir == binding.package_dir
+        })
+        .collect();
+    let [target] = candidates.as_slice() else {
+        return None;
+    };
+    Some(ResolvedRef {
+        target_node_id: target.id.clone(),
+        confidence: 0.9,
+        resolved_by: ResolvedBy::QualifiedName,
+    })
+}
+
+/// The crate-relative half of a cross-module Rust call (`a::b::func`): the
+/// crate root is not part of the minimal context contract, so the module
+/// path matches by **suffix** — `a/b` binds a symbol whose package dir is
+/// `<root>/a/b` (or exactly `a/b`). The target must be visible
+/// (`pub` / `pub(crate)`), non-method, and **unique** (two candidates in
+/// different subtrees park) -> `confidence 0.9, resolvedBy
+/// 'qualified-name'` (static_exact).
+fn resolve_rust_crate_relative(
+    ref_: &UnresolvedRef,
+    ctx: &ResolutionContext,
+) -> Option<ResolvedRef> {
+    let (qualifier, name) = ref_.reference_name.rsplit_once("::")?;
+    if qualifier.is_empty() || name.is_empty() {
+        return None;
+    }
+    // An alias (handled by resolve_rust_qualified_alias) is not
+    // crate-relative: if the qualifier is a binding, this is not the
+    // crate-relative form.
+    if ctx.import_by_local(qualifier).is_some() {
+        return None;
+    }
+    let path = qualifier.replace("::", "/");
+    let candidates: Vec<&SymbolNode> = ctx
+        .symbols
+        .iter()
+        .filter(|n| {
+            n.name == name
+                && n.is_exported
+                && !n.is_method
+                && (n.package_dir == path || n.package_dir.ends_with(&format!("/{path}")))
+        })
+        .collect();
+    // Uniqueness: exactly one (a wrong edge is worse than a missing one).
+    let [target] = candidates.as_slice() else {
+        return None;
+    };
+    Some(ResolvedRef {
+        target_node_id: target.id.clone(),
+        confidence: 0.9,
+        resolved_by: ResolvedBy::QualifiedName,
+    })
+}
+
 /// A bare Rust name `func(...)`: if it is an import binding (`use ...::func`),
 /// -> `confidence 0.9, resolvedBy 'import'` (the imported item must be visible
 /// and unique in the bound module); else a same-module declaration, **unique**
@@ -534,6 +608,21 @@ pub fn resolve_ref(ref_: &UnresolvedRef, ctx: &ResolutionContext) -> Option<Reso
             return Some(r);
         }
         return resolve_go_bare(ref_, ctx);
+    }
+    if ref_.language == "rust" {
+        // Rust is fully static dispatch (import-alias qualified,
+        // crate-relative qualified, imported-item / same-module bare). A
+        // miss is a miss — no generic name fallback (a wrong edge is worse
+        // than a missing one). The dedicated `resolve_rust` (crate model)
+        // remains the API for callers that know the crate root; the per-ref
+        // pipeline here uses the root-agnostic matchers.
+        if let Some(r) = resolve_rust_qualified_alias(ref_, ctx) {
+            return Some(r);
+        }
+        if let Some(r) = resolve_rust_crate_relative(ref_, ctx) {
+            return Some(r);
+        }
+        return resolve_rust_bare(ref_, ctx);
     }
     // Spec-driven path: look up the language in the registry. Static languages
     // use the shared spec pipeline (cross-module → imported-item → same-module

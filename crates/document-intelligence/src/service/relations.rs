@@ -63,7 +63,7 @@ impl DocumentService {
         relations.sort_by(|left, right| {
             (&left.source, &left.target).cmp(&(&right.source, &right.target))
         });
-        Page::of(relations, &request.page)
+        build_page(relations, &request.page)
     }
 
     // -- DAPI-09 -------------------------------------------------------------

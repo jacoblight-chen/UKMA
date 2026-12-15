@@ -3931,6 +3931,222 @@
       ]
     },
     {
+      "name": "ukma_pro_security_check_integer_overflow_v1",
+      "description": "pro.security_check_integer_overflow (api v1)",
+      "operation_id": "pro.security_check_integer_overflow",
+      "operation_uri": "ukma.pro.security_check_integer_overflow.v1",
+      "input_schema": "contracts/mcp/tools/ukma_pro_security_check_integer_overflow_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/pro.security_check_integer_overflow.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/pro.security_check_integer_overflow.response.schema.json",
+      "required_scopes": [
+        "code:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "SOURCE_UNAVAILABLE",
+        "NOT_FOUND"
+      ]
+    },
+    {
+      "name": "ukma_pro_security_check_null_deref_v1",
+      "description": "pro.security_check_null_deref (api v1)",
+      "operation_id": "pro.security_check_null_deref",
+      "operation_uri": "ukma.pro.security_check_null_deref.v1",
+      "input_schema": "contracts/mcp/tools/ukma_pro_security_check_null_deref_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/pro.security_check_null_deref.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/pro.security_check_null_deref.response.schema.json",
+      "required_scopes": [
+        "code:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "SOURCE_UNAVAILABLE",
+        "NOT_FOUND"
+      ]
+    },
+    {
+      "name": "ukma_pro_security_check_ssrf_v1",
+      "description": "pro.security_check_ssrf (api v1)",
+      "operation_id": "pro.security_check_ssrf",
+      "operation_uri": "ukma.pro.security_check_ssrf.v1",
+      "input_schema": "contracts/mcp/tools/ukma_pro_security_check_ssrf_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/pro.security_check_ssrf.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/pro.security_check_ssrf.response.schema.json",
+      "required_scopes": [
+        "code:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "SOURCE_UNAVAILABLE",
+        "NOT_FOUND"
+      ]
+    },
+    {
+      "name": "ukma_pro_security_check_idor_v1",
+      "description": "pro.security_check_idor (api v1)",
+      "operation_id": "pro.security_check_idor",
+      "operation_uri": "ukma.pro.security_check_idor.v1",
+      "input_schema": "contracts/mcp/tools/ukma_pro_security_check_idor_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/pro.security_check_idor.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/pro.security_check_idor.response.schema.json",
+      "required_scopes": [
+        "code:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "SOURCE_UNAVAILABLE",
+        "NOT_FOUND"
+      ]
+    },
+    {
+      "name": "ukma_pro_security_check_fail_open_verify_v1",
+      "description": "pro.security_check_fail_open_verify (api v1)",
+      "operation_id": "pro.security_check_fail_open_verify",
+      "operation_uri": "ukma.pro.security_check_fail_open_verify.v1",
+      "input_schema": "contracts/mcp/tools/ukma_pro_security_check_fail_open_verify_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/pro.security_check_fail_open_verify.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/pro.security_check_fail_open_verify.response.schema.json",
+      "required_scopes": [
+        "code:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "SOURCE_UNAVAILABLE",
+        "NOT_FOUND"
+      ]
+    },
+    {
+      "name": "ukma_pro_security_check_fd_path_asymmetry_v1",
+      "description": "pro.security_check_fd_path_asymmetry (api v1)",
+      "operation_id": "pro.security_check_fd_path_asymmetry",
+      "operation_uri": "ukma.pro.security_check_fd_path_asymmetry.v1",
+      "input_schema": "contracts/mcp/tools/ukma_pro_security_check_fd_path_asymmetry_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/pro.security_check_fd_path_asymmetry.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/pro.security_check_fd_path_asymmetry.response.schema.json",
+      "required_scopes": [
+        "code:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "SOURCE_UNAVAILABLE",
+        "NOT_FOUND"
+      ]
+    },
+    {
+      "name": "ukma_pro_security_check_path_join_absolute_rhs_v1",
+      "description": "pro.security_check_path_join_absolute_rhs (api v1)",
+      "operation_id": "pro.security_check_path_join_absolute_rhs",
+      "operation_uri": "ukma.pro.security_check_path_join_absolute_rhs.v1",
+      "input_schema": "contracts/mcp/tools/ukma_pro_security_check_path_join_absolute_rhs_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/pro.security_check_path_join_absolute_rhs.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/pro.security_check_path_join_absolute_rhs.response.schema.json",
+      "required_scopes": [
+        "code:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "SOURCE_UNAVAILABLE",
+        "NOT_FOUND"
+      ]
+    },
+    {
+      "name": "ukma_pro_security_check_rest_handler_missing_auth_v1",
+      "description": "pro.security_check_rest_handler_missing_auth (api v1)",
+      "operation_id": "pro.security_check_rest_handler_missing_auth",
+      "operation_uri": "ukma.pro.security_check_rest_handler_missing_auth.v1",
+      "input_schema": "contracts/mcp/tools/ukma_pro_security_check_rest_handler_missing_auth_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/pro.security_check_rest_handler_missing_auth.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/pro.security_check_rest_handler_missing_auth.response.schema.json",
+      "required_scopes": [
+        "code:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "SOURCE_UNAVAILABLE",
+        "NOT_FOUND"
+      ]
+    },
+    {
       "name": "ukma_code_find_implementors_v1",
       "description": "code.find_implementors (api v1)",
       "operation_id": "code.find_implementors",

@@ -31,7 +31,7 @@ impl DocumentService {
             });
         }
         items.sort_by(|left, right| left.document_id.cmp(&right.document_id));
-        Page::of(items, &request.page)
+        build_page(items, &request.page)
     }
 
     /// `document.remove_source` (DAPI-15): remove an ingested document

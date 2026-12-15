@@ -3,6 +3,18 @@
 //! [`FederationOutcome::ModelUnavailable`] refusal (C-4: never silently
 //! degrade, never fabricate).
 //!
+//! **Layering (why there are two `federation` modules):** this module is the
+//! *result-type* layer — it pins the honest refusal shape for the
+//! `impact cross_project` parameter so a regression to a silent or fabricated
+//! result is caught by the golden. The C6 **protocol** layer (the
+//! separate-process bridge envelope, the connector delegation verdicts and the
+//! invariants) lives in [`code-intelligence::federation`](../code-intelligence/src/federation.rs)
+//! and is an optional, feature-gated extension (D6 C-b); it is never the
+//! default path, and C-c (code merge) remains prohibited. The two are
+//! complementary by design, not a duplication: a lower crate (this one) cannot
+//! depend on the higher `code-intelligence` crate, so the protocol stays
+//! where it is and this module only owns the refusal shape.
+//!
 //! Honest boundary: federation is a **named deviation** (not implemented; it
 //! is a separate case). The `impact cross_project` scope therefore never
 //! degrades silently — it is refused with the honest `ModelUnavailable`

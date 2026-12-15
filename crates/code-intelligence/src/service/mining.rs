@@ -133,7 +133,7 @@ impl CodeIntelligenceService {
         let page = PageRequest::new(limit);
         page.validate()?;
         if request.query.trim().is_empty() || request.field.is_some() {
-            return Page::of(Vec::new(), &page);
+            return build_page(Vec::new(), &page);
         }
         let needle = request.query.to_lowercase();
         let mut items: Vec<GitHistoryMatch> = Vec::new();
@@ -157,6 +157,6 @@ impl CodeIntelligenceService {
             }
         }
         items.sort_by(|left, right| left.revision.cmp(&right.revision));
-        Page::of(items, &page)
+        build_page(items, &page)
     }
 }

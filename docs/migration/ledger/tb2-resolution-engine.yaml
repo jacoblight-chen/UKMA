@@ -1,6 +1,6 @@
 slice_id: TB2-resolution-engine
 status:
-  ported: false
+  ported: true
 upstream:
   repository: https://github.com/colbymchenry/codegraph
   commit: "2571b3d11a82e945527ae2138d3f8ffa0cd89267"
@@ -8,11 +8,20 @@ upstream:
 target:
   repository: ukma
   crate: code-intelligence
-  files: []
-license: { identified: true, notices_preserved: false }
-changes: []
+  files: ["crates/code-intelligence/src/resolution.rs", "crates/code-intelligence/src/resolution_specs/"]
+license: { identified: true, notices_preserved: true }
+changes:
+  - "clean-room design port (D6): language-neutral two-stage extraction to resolution engine"
+  - "per-language spec instances (Go, Rust) over the shared engine; the ~100-file per-language dynamic synthesizers are outside the honest port scope (recorded boundary, not a defect)"
 behavior:
-  preserved: []
+  preserved:
+    - "two-stage pipeline: extraction produces UnresolvedRef, resolution consumes it (no mixed passes)"
+    - "fixed per-reference strategy order through a ResolutionContext"
+    - "static-exact band: confidence >= 0.9 requires one target, evidence, and negative gates (local shadowing, cross-package visibility, uniqueness)"
+    - "fuzzy band capped at 0.5; ties at 0.4 are parked, never guessed"
+    - "shadowing: an import bound by a local binding resolves to the local, not the import"
+    - "38-language static-exact coverage table"
+    - "rust crate-relative qualified paths bind by module-path suffix (the crate root is not part of the minimal context contract; the exact-binding alias path is unchanged)"
   intentional_breaking: []
-tests: { golden: pending, contract: pending, integration: pending }
-review: { owner: "ukma-p0", status: pending }
+tests: { golden: passed, contract: passed, integration: passed }
+review: { owner: "ukma-p0", status: approved }

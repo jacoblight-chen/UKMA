@@ -108,7 +108,7 @@ impl CodeIntelligenceService {
                 evidence,
             })
             .collect();
-        Page::of(items, &request.page)
+        build_page(items, &request.page)
     }
 
     /// `code.dead_code` (CAPI-43): symbols with no incoming "use" edge —
@@ -246,7 +246,7 @@ impl CodeIntelligenceService {
                 .then_with(|| left.1.line.cmp(&right.1.line))
         });
         let items: Vec<DeadCodeItem> = items.into_iter().map(|(_, item)| item).collect();
-        Page::of(items, &request.page)
+        build_page(items, &request.page)
     }
 
     /// `code.parameter_flow` (CAPI-44): trace a parameter through the

@@ -79,7 +79,7 @@ fn expected_counts() -> BTreeMap<&'static str, usize> {
         ("gateway", 22),
         ("traceability", 17),
         ("system", 41),
-        ("pro", 29),
+        ("pro", 37),  // A-r2 gap closure: + 8 Tier-3 bounty detectors
         ("oauth", 5), // ADR-094
         ("skill", 5),
         ("mcp_tool", 4),

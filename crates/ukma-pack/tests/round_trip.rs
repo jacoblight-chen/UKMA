@@ -260,6 +260,128 @@ fn mc_pack_05_an_interrupted_import_resumes_instead_of_repeating() {
     );
 }
 
+// MC-PACK-05 (durability)
+#[test]
+fn mc_pack_05_the_resume_cursor_survives_a_restart() {
+    use std::sync::Arc;
+
+    use memory_domain::persistence::PersistedState;
+    use storage_ports::testing::InMemoryMetadata;
+    use storage_ports::MetadataPort;
+    use ukma_contracts::ScopeRef;
+
+    let source = populated_state();
+    let pack = export(&source, &request("pack-5d"), None).expect("export");
+    let entries = open_entries(&pack, None).expect("open");
+    let cut = entries.len() / 2;
+
+    let scope = ScopeRef {
+        tenant_id: "tenant-pack".into(),
+        project_id: "project-pack".into(),
+        repo_id: None,
+        workspace_id: None,
+        agent_id: None,
+        session_id: None,
+    };
+    let port: Arc<dyn MetadataPort> = Arc::new(InMemoryMetadata::default());
+
+    // The first run stops mid-pack and records its cursor on durable storage —
+    // the record a crashed import leaves behind.
+    let mut target = PersistedState::default();
+    let partial = apply_entries(
+        &mut target,
+        &entries[..cut],
+        ConflictPolicy::Overwrite,
+        None,
+        "pack-5d",
+    )
+    .expect("partial import");
+    let cursor = partial.cursor.expect("a resume cursor");
+    port.put_cas(
+        &scope,
+        "import-cursor/pack-5d",
+        serde_json::json!({ "cursor": cursor }),
+        None,
+    )
+    .expect("the cursor is durable");
+
+    // The restarted process: a fresh store over the same port reads the cursor
+    // back and continues the import where it stopped.
+    let reader = PackStore::on(scope.clone(), port.clone());
+    assert!(reader.durable(), "the store is the durable record");
+    let entry = port.get(&scope, "import-cursor/pack-5d").expect("get");
+    let restored = entry.expect("the cursor survived the restart");
+    let resumed_cursor = restored
+        .value
+        .get("cursor")
+        .and_then(serde_json::Value::as_str)
+        .expect("the cursor is a string")
+        .to_string();
+    assert_eq!(resumed_cursor, cursor);
+
+    let resumed = apply_entries(
+        &mut target,
+        &entries,
+        ConflictPolicy::Overwrite,
+        Some(&resumed_cursor),
+        "pack-5d",
+    )
+    .expect("resume from the durable cursor");
+    assert_eq!(
+        resumed.applied,
+        entries.len() - cut,
+        "the resumed run applies exactly the rest, nothing repeated"
+    );
+    assert_eq!(
+        entries_of(&target),
+        entries_of(&source),
+        "the durable-cursor resume reaches the same state"
+    );
+}
+
+// MC-PACK-05 (sealed)
+#[test]
+fn mc_pack_05_a_sealed_pack_resumes_from_its_cursor() {
+    let key = "33".repeat(32);
+    let cipher = ukma_crypto::Cipher::new("pack-resume", &key).expect("cipher");
+    let mut sealed_request = request("pack-5s");
+    sealed_request.encrypt = true;
+
+    let sealed = export(&populated_state(), &sealed_request, Some(&cipher)).expect("export");
+    let entries = open_entries(&sealed, Some(&cipher)).expect("open with the key");
+    let cut = entries.len() / 2;
+
+    let mut target = PersistedState::default();
+    let partial = apply_entries(
+        &mut target,
+        &entries[..cut],
+        ConflictPolicy::Overwrite,
+        None,
+        "pack-5s",
+    )
+    .expect("partial import of the sealed pack");
+    let cursor = partial.cursor.expect("a resume cursor");
+
+    // The resumed run re-opens the pack (the entries were only ever in memory)
+    // and continues from the cursor.
+    let reopened = open_entries(&sealed, Some(&cipher)).expect("re-open");
+    assert_eq!(reopened, entries, "re-opening is deterministic");
+    let resumed = apply_entries(
+        &mut target,
+        &reopened,
+        ConflictPolicy::Overwrite,
+        Some(&cursor),
+        "pack-5s",
+    )
+    .expect("resume");
+    assert_eq!(resumed.applied, entries.len() - cut);
+    assert_eq!(
+        entries_of(&target),
+        entries_of(&populated_state()),
+        "a resumed sealed import equals the source"
+    );
+}
+
 // MC-PACK-06
 #[test]
 fn mc_pack_06_the_digest_is_reproducible() {

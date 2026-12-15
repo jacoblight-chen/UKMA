@@ -5,15 +5,15 @@ upstream:
   repository: https://github.com/volcengine/OpenViking
   commit: "1ba89eaff71753cd426191c6e81bc3c2e20fd0b2"
 total_slices: 6
-ported_count: 4
+ported_count: 6
 ported:
   - TC2-virtual-fs
   - TC2-layered-context
   - TC2-scoped-search
   - TC2-compilation
-not_ported:
   - TC2-skills
   - TC2-federation
+not_ported: []
 golden: passed
 contract: passed
-integration: pending
+integration: passed

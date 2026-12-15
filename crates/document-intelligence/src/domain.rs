@@ -543,38 +543,35 @@ impl PageRequest {
     }
 }
 
-/// One page of results.
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Page<T> {
-    /// Items.
-    pub items: Vec<T>,
-    /// Cursor for the next page.
-    pub next_cursor: Option<String>,
-}
+/// One page of results (canonical shared definition in `ukma-types`,
+/// re-exported so the public path `document_intelligence::domain::Page` is
+/// unchanged).
+pub use ukma_types::Page;
 
-impl<T> Page<T> {
-    /// Build a page from the full ordered result set.
-    pub fn of(items: Vec<T>, request: &PageRequest) -> Result<Self> {
-        let offset = request.offset()?;
-        if offset > items.len() {
-            return Err(DocumentError::CursorExpired {
-                cursor: request.cursor.clone().unwrap_or_default(),
-            });
-        }
-        let limit = request.limit as usize;
-        let mut page: Vec<T> = items.into_iter().skip(offset).take(limit + 1).collect();
-        let next_cursor = if page.len() > limit {
-            page.truncate(limit);
-            Some((offset + limit).to_string())
-        } else {
-            None
-        };
-        Ok(Self {
-            items: page,
-            next_cursor,
-        })
+/// Build a page from the full ordered result set.
+///
+/// Domain-bound: it validates against this domain's [`PageRequest`] and
+/// fails with [`DocumentError`], so it cannot live on the shared [`Page`]
+/// (the orphan rule forbids inherent methods on a foreign type).
+pub fn build_page<T>(items: Vec<T>, request: &PageRequest) -> Result<Page<T>> {
+    let offset = request.offset()?;
+    if offset > items.len() {
+        return Err(DocumentError::CursorExpired {
+            cursor: request.cursor.clone().unwrap_or_default(),
+        });
     }
+    let limit = request.limit as usize;
+    let mut page: Vec<T> = items.into_iter().skip(offset).take(limit + 1).collect();
+    let next_cursor = if page.len() > limit {
+        page.truncate(limit);
+        Some((offset + limit).to_string())
+    } else {
+        None
+    };
+    Ok(Page {
+        items: page,
+        next_cursor,
+    })
 }
 
 /// Handle of an accepted ingest job.

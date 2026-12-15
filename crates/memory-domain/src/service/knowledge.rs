@@ -709,21 +709,24 @@ impl MemoryService {
         };
         let revision = item.revisions.head().revision;
         let kind = item.kind;
-        item.tombstoned = true;
-        if let Some(episode) = item.episode.as_mut() {
-            episode.state = crate::domain::EpisodeState::Tombstoned;
-        }
         let reference = Ref::new(
             request.memory.id.clone(),
             kind,
             request.memory.revision.clone(),
         );
+        // Build the receipt *before* mutating: a blocked deletion (legal hold,
+        // active job, regulation) must leave the record untouched, so the
+        // guards are evaluated first and the tombstone applied only on success.
         let outcome = deletion::build_receipt(
             reference,
             deletion::tombstone_revision(&request.memory.id, revision),
             &guards,
             Some(now + 30 * 86_400),
         )?;
+        item.tombstoned = true;
+        if let Some(episode) = item.episode.as_mut() {
+            episode.state = crate::domain::EpisodeState::Tombstoned;
+        }
         state.index_stale = true;
         for link in &outcome.stale_trace_links {
             state.stale_trace_links.insert(link.clone());

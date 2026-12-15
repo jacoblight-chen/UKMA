@@ -127,10 +127,10 @@ mod tests {
     #[test]
     fn page_of_paginates_and_reports_the_next_cursor() {
         let request = PageRequest::new(2);
-        let page = Page::of(vec![1, 2, 3], &request).unwrap();
+        let page = build_page(vec![1, 2, 3], &request).unwrap();
         assert_eq!(page.items, vec![1, 2]);
         assert_eq!(page.next_cursor.as_deref(), Some("2"));
-        let second = Page::of(
+        let second = build_page(
             vec![1, 2, 3],
             &PageRequest {
                 cursor: Some("2".into()),
@@ -141,7 +141,7 @@ mod tests {
         assert_eq!(second.items, vec![3]);
         assert_eq!(second.next_cursor, None);
         assert_eq!(
-            Page::of(
+            build_page(
                 vec![1],
                 &PageRequest {
                     cursor: Some("9".into()),
@@ -153,7 +153,9 @@ mod tests {
             "CURSOR_EXPIRED"
         );
         assert_eq!(
-            Page::of(vec![1], &PageRequest::new(0)).unwrap_err().code(),
+            build_page(vec![1], &PageRequest::new(0))
+                .unwrap_err()
+                .code(),
             "INVALID_ARGUMENT"
         );
     }
