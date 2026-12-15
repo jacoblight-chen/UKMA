@@ -124,6 +124,20 @@ The suite covers the tree model, the context preview, review decisions, HTML
 escaping and the request envelope — the parts that can be wrong without a
 running editor.
 
+The integration suite also runs a **live end-to-end test**: it spawns the
+real `ukma --mcp --index-cwd` binary (the exact process this extension
+launches, resolved from `UKMA_BIN` or `PATH`) and drives it over the MCP
+stdio protocol to verify the shipped binary serves all three knowledge
+surfaces — a 2-hop call-graph walk (`schedule_deploy → nightly_deploy →
+rotate_deploy_keys`), a document ingest + search, and the memory write path
+plus the honest `§26.4` sandbox boundary (an episodic record stays inside
+its sandbox and is invisible to the sandbox-less dev session; the positive
+store→retrieval hit is covered by the in-process A/B test). It skips
+honestly when no `ukma` binary is on the path.
+
+```sh
+UKMA_BIN=/path/to/ukma npm test   # run the live test against a specific binary
+```
 
 ## Honest boundaries
 

@@ -140,6 +140,7 @@ pub fn gateway_with_indexed_policy(
     let sources = std::sync::Arc::new(indexed.sources);
     let revision = indexed.index.commit_sha.clone();
     let services = Services::with_code_sources_policy(sources.clone(), policy)
+        .with_file_documents()
         .with_pro_from(sources, &revision, None);
     let gateway = build(&services)?;
     Ok((gateway, indexed.index))
@@ -166,6 +167,7 @@ pub fn gateway_with_indexed_embedding(
     let revision = indexed.index.commit_sha.clone();
     let services =
         Services::with_embedding_backend(sources.clone(), policy, embedder, backend_mode)
+            .with_file_documents()
             .with_pro_from(sources, &revision, vuln);
     let gateway = build(&services)?;
     Ok((gateway, indexed.index))
