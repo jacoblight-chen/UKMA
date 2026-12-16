@@ -52,12 +52,14 @@ const KNOWN_LARGE: [(&str, usize); 5] = [
     // proxy data plane share the sealed-key invariants (INV-18).
     ("crates/memory-domain/src/service/gateway.rs", 3_200),
     // The writable `ukma://` namespace file-system surface (Phase 10
-    // ADR-080; FS completion ADR-109): write/move/remove/copy/mkdir/
+    // ADR-080; FS completion ADR-109): write/edit/move/remove/copy/mkdir/
     // set_attrs/get_attrs/resolve/classify, plus the W-2.13 `glob` (ADR-
-    // INT-002, glob-match over the path tree). One module by design — the
+    // INT-002, glob-match over the path tree) and `namespace.edit` (the
+    // OpenViking `edit` parity: a targeted search-and-replace that lands as
+    // a new revision through `namespace_write`). One module by design — the
     // namespace FS invariants (vector sync, two-phase copy, ACL) are
     // interlocked and split only by the `~` boundary.
-    ("crates/memory-domain/src/service/namespaces.rs", 2_016),
+    ("crates/memory-domain/src/service/namespaces.rs", 2_135),
     // The code-intelligence synthesis module. One module by design: every
     // `LanguageSynthesizer` (framework route/field/flow → handler synthesizer)
     // shares the same `SynthesisContext` helpers (`children_of`,

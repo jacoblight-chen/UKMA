@@ -23,8 +23,9 @@ use ukma_contracts::{RequestContext, ScopeRef};
 use crate::domain::{
     build_page, ArchitectureDoc, BlockKind, CancelJob, ChangeReceipt, ConsistencyCategory,
     ConsistencyFinding, ConsistencyReport, ContextLevel, DescribeMedia, DocChange, DocChangeKind,
-    DocCompleteness, DocDeletionReceipt, DocDiff, DocSourceSummary, DocumentBlock, DocumentError,
-    DocumentIngest, DocumentLayers, DocumentLayersResult, DocumentManifest, DocumentRevisionDiff,
+    DocCompleteness, DocDeletionReceipt, DocDiff, DocSourceSummary, DocumentBlock, DocumentDownload,
+    DocumentDownloadView, DocumentError, DocumentIngest, DocumentLayers, DocumentLayersResult,
+    DocumentManifest, DocumentRevisionDiff,
     DocumentSource, DocumentView, ExtractRelations, ExtractRequirements, ExtractedRelation,
     GenerateArchitectureDoc, GetDocument, GetJob, GetSourceSpan, InvalidateDocumentRevision,
     JobHandle, JobView, ListDocSources, ListRequirements, MediaDescription, MediaFormat,

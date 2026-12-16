@@ -251,11 +251,13 @@ var OPERATIONS = []OperationSpec{
 	{ID: "code.graph_status", URI: "ukma.code.graph_status.v1", MCP: "ukma_code_graph_status_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},,
 	{ID: "document.watch", URI: "ukma.document.watch.v1", MCP: "ukma_document_watch_v1", Scopes: []string{"document:index"}, Idempotency: "required"},,
 	{ID: "document.unwatch", URI: "ukma.document.unwatch.v1", MCP: "ukma_document_unwatch_v1", Scopes: []string{"document:index"}, Idempotency: "required"},,
+	{ID: "document.download", URI: "ukma.document.download.v1", MCP: "ukma_document_download_v1", Scopes: []string{"document:read"}, Idempotency: "not_required"},,
 	{ID: "document.watch_list", URI: "ukma.document.watch_list.v1", MCP: "ukma_document_watch_list_v1", Scopes: []string{"document:read"}, Idempotency: "not_required"},,
 	{ID: "document.layers", URI: "ukma.document.layers.v1", MCP: "ukma_document_layers_v1", Scopes: []string{"document:read"}, Idempotency: "not_required"},,
 	{ID: "memory.import_history", URI: "ukma.memory.import_history.v1", MCP: "ukma_memory_import_history_v1", Scopes: []string{"memory:write"}, Idempotency: "required"},,
 	{ID: "memory.layers", URI: "ukma.memory.layers.v1", MCP: "ukma_memory_layers_v1", Scopes: []string{"memory:read"}, Idempotency: "not_required"},,
 	{ID: "namespace.write", URI: "ukma.namespace.write.v1", MCP: "ukma_namespace_write_v1", Scopes: []string{"namespace:write"}, Idempotency: "required"},,
+	{ID: "namespace.edit", URI: "ukma.namespace.edit.v1", MCP: "ukma_namespace_edit_v1", Scopes: []string{"namespace:write"}, Idempotency: "required"},,
 	{ID: "namespace.acl_get", URI: "ukma.namespace.acl_get.v1", MCP: "ukma_namespace_acl_get_v1", Scopes: []string{"namespace:read"}, Idempotency: "not_required"},,
 	{ID: "namespace.acl_set", URI: "ukma.namespace.acl_set.v1", MCP: "ukma_namespace_acl_set_v1", Scopes: []string{"namespace:write"}, Idempotency: "required"},,
 	{ID: "namespace.render_path_vars", URI: "ukma.namespace.render_path_vars.v1", MCP: "ukma_namespace_render_path_vars_v1", Scopes: []string{"namespace:read"}, Idempotency: "not_required"},,
@@ -795,6 +797,8 @@ type DocumentWatchRequest struct{ Payload json.RawMessage }
 type DocumentWatchResponse struct{ Payload json.RawMessage }
 type DocumentUnwatchRequest struct{ Payload json.RawMessage }
 type DocumentUnwatchResponse struct{ Payload json.RawMessage }
+type DocumentDownloadRequest struct{ Payload json.RawMessage }
+type DocumentDownloadResponse struct{ Payload json.RawMessage }
 type DocumentWatchListRequest struct{ Payload json.RawMessage }
 type DocumentWatchListResponse struct{ Payload json.RawMessage }
 type DocumentLayersRequest struct{ Payload json.RawMessage }
@@ -805,6 +809,8 @@ type MemoryLayersRequest struct{ Payload json.RawMessage }
 type MemoryLayersResponse struct{ Payload json.RawMessage }
 type NamespaceWriteRequest struct{ Payload json.RawMessage }
 type NamespaceWriteResponse struct{ Payload json.RawMessage }
+type NamespaceEditRequest struct{ Payload json.RawMessage }
+type NamespaceEditResponse struct{ Payload json.RawMessage }
 type NamespaceAclGetRequest struct{ Payload json.RawMessage }
 type NamespaceAclGetResponse struct{ Payload json.RawMessage }
 type NamespaceAclSetRequest struct{ Payload json.RawMessage }

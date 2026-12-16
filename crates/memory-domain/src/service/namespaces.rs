@@ -18,10 +18,11 @@
 use super::*;
 use crate::domain::{
     NamespaceClassify, NamespaceClassifyResult, NamespaceCopy, NamespaceCopyReceipt,
-    NamespaceGetAttrs, NamespaceGetAttrsResult, NamespaceGlob, NamespaceGlobResult, NamespaceMkdir,
-    NamespaceMkdirReceipt, NamespaceMove, NamespaceMoveReceipt, NamespaceRef, NamespaceRelative,
-    NamespaceRelativeResult, NamespaceRemove, NamespaceResolve, NamespaceResolveResult,
-    NamespaceSetAttrs, NamespaceSetAttrsResult, NamespaceWrite, NamespaceWriteReceipt,
+    NamespaceEdit, NamespaceEditReceipt, NamespaceGetAttrs, NamespaceGetAttrsResult,
+    NamespaceGlob, NamespaceGlobResult, NamespaceMkdir, NamespaceMkdirReceipt, NamespaceMove,
+    NamespaceMoveReceipt, NamespaceRef, NamespaceRelative, NamespaceRelativeResult,
+    NamespaceRemove, NamespaceResolve, NamespaceResolveResult, NamespaceSetAttrs,
+    NamespaceSetAttrsResult, NamespaceWrite, NamespaceWriteReceipt,
 };
 
 /// Writable domain segments (ADR-080 §1). `code` is read-only and never appears
@@ -605,6 +606,129 @@ impl MemoryService {
             etag,
             revision,
             idempotent_replay: false,
+        })
+    }
+
+    /// `namespace.edit` — a targeted search-and-replace edit of a resource's
+    /// text content (the OpenViking `edit` parity). `old_string` must match
+    /// the current content exactly once, or more than once with
+    /// `replace_all`; a zero-match or an ambiguous match fails the operation
+    /// and the resource is left unchanged. The patched content is stored as a
+    /// new immutable artifact and written through [`Self::namespace_write`],
+    /// so ACL, CAS (`expected_etag`), idempotency, events and vector sync all
+    /// apply, and the resource's attributes are preserved. `changed` is false
+    /// (and nothing is written) when the content already matched the result.
+    pub fn namespace_edit(
+        &self,
+        ctx: &RequestContext,
+        request: &NamespaceEdit,
+    ) -> Result<NamespaceEditReceipt> {
+        self.authorizer.require_scope(ctx, SCOPE_NAMESPACE_WRITE)?;
+        validate_ref(&request.resource)?;
+        if request.old_string.is_empty() {
+            return Err(MemoryError::InvalidArgument {
+                field: "old_string".to_string(),
+                reason: "must be non-empty".to_string(),
+            });
+        }
+        // Read the resource's current identity under the lock; every port call
+        // below happens without it held.
+        let (content_ref, etag, revision) = {
+            let state = self.lock();
+            let key = ns_key(ctx, &request.resource.path);
+            let resource = state.namespaces.get(&key).ok_or_else(|| {
+                MemoryError::NotFound {
+                    resource: request.resource.path.clone(),
+                }
+            })?;
+            if resource.content_ref == COLLECTION_MARKER {
+                return Err(MemoryError::InvalidArgument {
+                    field: "resource".to_string(),
+                    reason: "a directory node has no content to edit".to_string(),
+                });
+            }
+            (
+                resource.content_ref.clone(),
+                resource.etag.clone(),
+                resource.revision.clone(),
+            )
+        };
+        // The edit only edits text resources, so the bytes must come from the
+        // artifact store; without one the operation fails closed.
+        let artifacts = self.artifacts.as_ref().ok_or_else(|| {
+            MemoryError::SourceUnavailable {
+                reference: "artifact_store (namespace.edit needs content bytes)".to_string(),
+            }
+        })?;
+        let bytes =
+            artifacts
+                .get(&ctx.scope, &content_ref)
+                .map_err(|error| MemoryError::SourceUnavailable {
+                    reference: format!(
+                        "cannot read the content of {}: {error}",
+                        request.resource.path
+                    ),
+                })?;
+        let current = String::from_utf8(bytes).map_err(|_| MemoryError::InvalidArgument {
+            field: "resource".to_string(),
+            reason: "the resource content is not valid UTF-8; edit only edits text resources"
+                .to_string(),
+        })?;
+        let occurrences = current.matches(&request.old_string).count();
+        if occurrences == 0 {
+            return Err(MemoryError::InvalidArgument {
+                field: "old_string".to_string(),
+                reason: "not found in the resource content; re-read the resource and retry"
+                    .to_string(),
+            });
+        }
+        if occurrences > 1 && !request.replace_all {
+            return Err(MemoryError::InvalidArgument {
+                field: "old_string".to_string(),
+                reason: format!(
+                    "matches {occurrences} locations; include more surrounding context or set replace_all"
+                ),
+            });
+        }
+        let updated = current.replace(&request.old_string, &request.new_string);
+        if updated == current {
+            // The content already matches the requested result: nothing is
+            // written, the current identity is echoed.
+            return Ok(NamespaceEditReceipt {
+                resource: request.resource.clone(),
+                etag,
+                revision,
+                changed: false,
+                idempotent_replay: false,
+            });
+        }
+        let record = artifacts
+            .put_immutable(
+                &ctx.scope,
+                updated.as_bytes(),
+                "text/plain; charset=utf-8",
+                Retention::KeepForever,
+            )
+            .map_err(|error| MemoryError::InvalidArgument {
+                field: "new_string".to_string(),
+                reason: format!("cannot persist the edited content: {error}"),
+            })?;
+        // The patched content becomes the new revision through the regular
+        // write path (attributes preserved, CAS/idempotency/events applied).
+        let receipt = self.namespace_write(
+            ctx,
+            &NamespaceWrite {
+                resource: request.resource.clone(),
+                content_ref: record.hash,
+                expected_etag: request.expected_etag.clone(),
+            },
+        )?;
+        Ok(NamespaceEditReceipt {
+            resource: receipt.resource,
+            etag: receipt.etag,
+            revision: receipt.revision,
+            changed: true,
+            idempotent_replay: receipt.idempotent_replay,
         })
     }
 

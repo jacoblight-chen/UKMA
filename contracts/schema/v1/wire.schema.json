@@ -4453,6 +4453,64 @@
       ],
       "type": "object"
     },
+    "DocumentDownload": {
+      "description": "`document.download` request: the download descriptor of one ingested document's original artifact bytes (the OpenViking `download` parity: UKMA is content-addressed, so the descriptor names the content address and the byte extent rather than a presigned URL).",
+      "properties": {
+        "document_id": {
+          "description": "Document id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "document_id"
+      ],
+      "type": "object"
+    },
+    "DocumentDownloadView": {
+      "description": "Result of `document.download`: everything a caller needs to fetch (or locate) the original bytes of one document — the content address, the byte length, the media type and the filename the source carried at ingest.",
+      "properties": {
+        "artifact_ref": {
+          "description": "Artifact reference (the content-addressed fetch handle).",
+          "type": "string"
+        },
+        "content_hash": {
+          "description": "`sha256:<hex>` content address of the artifact bytes.",
+          "type": "string"
+        },
+        "document_id": {
+          "description": "Document id.",
+          "type": "string"
+        },
+        "etag": {
+          "description": "Etag of the document revision the descriptor describes.",
+          "type": "string"
+        },
+        "filename": {
+          "description": "Filename the source URI carried at ingest (falls back to the document id when the source URI has no last segment).",
+          "type": "string"
+        },
+        "media_type": {
+          "description": "Media type of the artifact.",
+          "type": "string"
+        },
+        "size_bytes": {
+          "description": "Exact byte length of the artifact.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "artifact_ref",
+        "content_hash",
+        "document_id",
+        "etag",
+        "filename",
+        "media_type",
+        "size_bytes"
+      ],
+      "type": "object"
+    },
     "DocumentGetJob": {
       "description": "`document.get_ingest_job` (DAPI-02).",
       "properties": {
@@ -10652,6 +10710,82 @@
         "idempotent_replay",
         "source",
         "target"
+      ],
+      "type": "object"
+    },
+    "NamespaceEdit": {
+      "description": "`namespace.edit` request: a targeted search-and-replace edit of a resource's text content (the OpenViking `edit` parity). `old_string` must match the current content exactly once — or more than once with `replace_all` — and the patched content becomes the resource's new revision through the same write path as `namespace.write` (ACL, CAS, idempotency, events and vector sync all apply; the resource's attributes are preserved).",
+      "properties": {
+        "expected_etag": {
+          "description": "CAS precondition: must match the current etag when present.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "new_string": {
+          "description": "The text that replaces it (empty deletes the match).",
+          "type": "string"
+        },
+        "old_string": {
+          "description": "The exact text to find (must be non-empty).",
+          "type": "string"
+        },
+        "replace_all": {
+          "description": "Replace every occurrence instead of requiring uniqueness.",
+          "type": "boolean"
+        },
+        "resource": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/NamespaceRef"
+            }
+          ],
+          "description": "Resource to edit."
+        }
+      },
+      "required": [
+        "new_string",
+        "old_string",
+        "replace_all",
+        "resource"
+      ],
+      "type": "object"
+    },
+    "NamespaceEditReceipt": {
+      "description": "`namespace.edit` response: the identity of the resource after the edit. `changed` is false when the content already matched the requested result (nothing was written; the current identity is echoed).",
+      "properties": {
+        "changed": {
+          "description": "Whether a new revision was written.",
+          "type": "boolean"
+        },
+        "etag": {
+          "description": "The etag after the edit (or the current one when unchanged).",
+          "type": "string"
+        },
+        "idempotent_replay": {
+          "description": "Whether this is an idempotent replay of an earlier edit.",
+          "type": "boolean"
+        },
+        "resource": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/NamespaceRef"
+            }
+          ],
+          "description": "The resource edited."
+        },
+        "revision": {
+          "description": "The revision after the edit (or the current one when unchanged).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "changed",
+        "etag",
+        "idempotent_replay",
+        "resource",
+        "revision"
       ],
       "type": "object"
     },
@@ -19137,6 +19271,10 @@
       "request": "DesignGapsQuery",
       "response": "DesignGapsResult"
     },
+    "document.download": {
+      "request": "DocumentDownload",
+      "response": "DocumentDownloadView"
+    },
     "document.extract_relations": {
       "request": "ExtractRelations",
       "response": "Page_for_ExtractedRelation"
@@ -19644,6 +19782,10 @@
     "namespace.copy": {
       "request": "NamespaceCopy",
       "response": "NamespaceCopyReceipt"
+    },
+    "namespace.edit": {
+      "request": "NamespaceEdit",
+      "response": "NamespaceEditReceipt"
     },
     "namespace.get_attrs": {
       "request": "NamespaceGetAttrs",

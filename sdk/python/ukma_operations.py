@@ -234,11 +234,13 @@ OPERATIONS: List[Dict[str, Any]] = [
     {"id": "code.graph_status", "uri": "ukma.code.graph_status.v1", "mcp": "ukma_code_graph_status_v1", "scopes": ["code:read"], "idempotency": "not_required"},
     {"id": "document.watch", "uri": "ukma.document.watch.v1", "mcp": "ukma_document_watch_v1", "scopes": ["document:index"], "idempotency": "required"},
     {"id": "document.unwatch", "uri": "ukma.document.unwatch.v1", "mcp": "ukma_document_unwatch_v1", "scopes": ["document:index"], "idempotency": "required"},
+    {"id": "document.download", "uri": "ukma.document.download.v1", "mcp": "ukma_document_download_v1", "scopes": ["document:read"], "idempotency": "not_required"},
     {"id": "document.watch_list", "uri": "ukma.document.watch_list.v1", "mcp": "ukma_document_watch_list_v1", "scopes": ["document:read"], "idempotency": "not_required"},
     {"id": "document.layers", "uri": "ukma.document.layers.v1", "mcp": "ukma_document_layers_v1", "scopes": ["document:read"], "idempotency": "not_required"},
     {"id": "memory.import_history", "uri": "ukma.memory.import_history.v1", "mcp": "ukma_memory_import_history_v1", "scopes": ["memory:write"], "idempotency": "required"},
     {"id": "memory.layers", "uri": "ukma.memory.layers.v1", "mcp": "ukma_memory_layers_v1", "scopes": ["memory:read"], "idempotency": "not_required"},
     {"id": "namespace.write", "uri": "ukma.namespace.write.v1", "mcp": "ukma_namespace_write_v1", "scopes": ["namespace:write"], "idempotency": "required"},
+    {"id": "namespace.edit", "uri": "ukma.namespace.edit.v1", "mcp": "ukma_namespace_edit_v1", "scopes": ["namespace:write"], "idempotency": "required"},
     {"id": "namespace.acl_get", "uri": "ukma.namespace.acl_get.v1", "mcp": "ukma_namespace_acl_get_v1", "scopes": ["namespace:read"], "idempotency": "not_required"},
     {"id": "namespace.acl_set", "uri": "ukma.namespace.acl_set.v1", "mcp": "ukma_namespace_acl_set_v1", "scopes": ["namespace:write"], "idempotency": "required"},
     {"id": "namespace.render_path_vars", "uri": "ukma.namespace.render_path_vars.v1", "mcp": "ukma_namespace_render_path_vars_v1", "scopes": ["namespace:read"], "idempotency": "not_required"},
@@ -4172,6 +4174,21 @@ class DocumentUnwatchResponse:
 
 
 @dataclass
+class DocumentDownloadRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class DocumentDownloadResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "DocumentDownloadResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
 class DocumentWatchListRequest:
     payload: Dict[str, Any] = field(default_factory=dict)
     def to_input(self) -> Dict[str, Any]:
@@ -4243,6 +4260,21 @@ class NamespaceWriteResponse:
     payload: Dict[str, Any] = field(default_factory=dict)
     @classmethod
     def from_data(cls, data: Dict[str, Any]) -> "NamespaceWriteResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class NamespaceEditRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class NamespaceEditResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "NamespaceEditResponse":
         return cls(payload=dict(data))
 
 
@@ -6389,6 +6421,11 @@ class UkmaOperations:
         return DocumentUnwatchResponse.from_data(data)
 
 
+    def document_download(self, request: DocumentDownloadRequest) -> DocumentDownloadResponse:
+        data = self._call("document.download", request.to_input())
+        return DocumentDownloadResponse.from_data(data)
+
+
     def document_watch_list(self, request: DocumentWatchListRequest) -> DocumentWatchListResponse:
         data = self._call("document.watch_list", request.to_input())
         return DocumentWatchListResponse.from_data(data)
@@ -6412,6 +6449,11 @@ class UkmaOperations:
     def namespace_write(self, request: NamespaceWriteRequest) -> NamespaceWriteResponse:
         data = self._call("namespace.write", request.to_input())
         return NamespaceWriteResponse.from_data(data)
+
+
+    def namespace_edit(self, request: NamespaceEditRequest) -> NamespaceEditResponse:
+        data = self._call("namespace.edit", request.to_input())
+        return NamespaceEditResponse.from_data(data)
 
 
     def namespace_acl_get(self, request: NamespaceAclGetRequest) -> NamespaceAclGetResponse:

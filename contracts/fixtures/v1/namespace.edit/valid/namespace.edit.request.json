@@ -1,0 +1,25 @@
+{
+  "api_version": "1",
+  "operation": "ukma.namespace.edit.v1",
+  "context": {
+    "request_id": "x",
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "resource": {
+      "path": "ukma://t/p/memory/entity-1",
+      "domain": "memory",
+      "entity_id": "entity-1"
+    },
+    "old_string": "x",
+    "new_string": "y",
+    "replace_all": false
+  }
+}

@@ -22,9 +22,10 @@ pub(crate) fn register_memory(
         KeyList, KeyRevoke, ListMemoryQuery, ListSessions, ListSkills, ListWorkingBlocks, LiveFind,
         LiveInvoke, LiveList, LiveMount, LiveMounts, LiveRegister, LiveStatus, LiveSync,
         LiveUnmount, LiveUnregister, LogsRequest, MemoryContextQuery, MemoryLayers, MergeGate,
-        NamespaceClassify, NamespaceCopy, NamespaceGetAttrs, NamespaceGlob, NamespaceMkdir,
-        NamespaceMove, NamespaceRelative, NamespaceRemove, NamespaceResolve, NamespaceSetAttrs,
-        NamespaceWrite, OpenAgentScope, OverviewRequest, PageIn, PageOut, PeerList, PeerRevoke,
+        NamespaceClassify, NamespaceCopy, NamespaceEdit, NamespaceGetAttrs, NamespaceGlob,
+        NamespaceMkdir, NamespaceMove, NamespaceRelative, NamespaceRemove, NamespaceResolve,
+        NamespaceSetAttrs, NamespaceWrite, OpenAgentScope, OverviewRequest, PageIn, PageOut,
+        PeerList, PeerRevoke,
         PeerShare, PeerStatus, PrivacyActivate, PrivacyGet, PrivacyScan, PrivacyUpsert,
         ProfileDelete, ProfileGet, ProfileList, ProfileUpsert, ProposeFact, PutWorkingBlock,
         RecallPolicySet, RecordProcedureOutcome, RefreshSummary, RegisterProcedure, RegisterSkill,
@@ -449,6 +450,9 @@ pub(crate) fn register_memory(
         namespace_write,
         NamespaceWrite
     );
+    // OpenViking parity: the targeted search-and-replace edit (the patched
+    // content lands as a new revision through `namespace.write`).
+    bind!(gateway, "namespace.edit", service, namespace_edit, NamespaceEdit);
     // W-2.11 (ADR-INT-002): fine-grained per-namespace ACL (deny-by-default,
     // direct/inherited/effective; `viking://` → INVALID_ARGUMENT).
     bind!(gateway, "namespace.acl_get", service, acl_get, AclGet);

@@ -831,6 +831,24 @@ pub struct NamespaceWriteReceipt {
     pub idempotent_replay: bool,
 }
 
+/// `namespace.edit` response: the identity of the resource after the edit.
+/// `changed` is false when the content already matched the requested result
+/// (nothing was written; the current identity is echoed).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamespaceEditReceipt {
+    /// The resource edited.
+    pub resource: NamespaceRef,
+    /// The etag after the edit (or the current one when unchanged).
+    pub etag: String,
+    /// The revision after the edit (or the current one when unchanged).
+    pub revision: String,
+    /// Whether a new revision was written.
+    pub changed: bool,
+    /// Whether this is an idempotent replay of an earlier edit.
+    pub idempotent_replay: bool,
+}
+
 /// `namespace.move` response.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

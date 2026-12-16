@@ -762,6 +762,40 @@ pub struct DocumentView {
     pub attrs: BTreeMap<String, String>,
 }
 
+/// `document.download` request: the download descriptor of one ingested
+/// document's original artifact bytes (the OpenViking `download` parity:
+/// UKMA is content-addressed, so the descriptor names the content address and
+/// the byte extent rather than a presigned URL).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocumentDownload {
+    /// Document id.
+    pub document_id: String,
+}
+
+/// Result of `document.download`: everything a caller needs to fetch (or
+/// locate) the original bytes of one document — the content address, the byte
+/// length, the media type and the filename the source carried at ingest.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocumentDownloadView {
+    /// Document id.
+    pub document_id: String,
+    /// Filename the source URI carried at ingest (falls back to the
+    /// document id when the source URI has no last segment).
+    pub filename: String,
+    /// Media type of the artifact.
+    pub media_type: String,
+    /// Exact byte length of the artifact.
+    pub size_bytes: u64,
+    /// `sha256:<hex>` content address of the artifact bytes.
+    pub content_hash: String,
+    /// Artifact reference (the content-addressed fetch handle).
+    pub artifact_ref: String,
+    /// Etag of the document revision the descriptor describes.
+    pub etag: String,
+}
+
 /// Analysis manifest of a parsed document.
 ///
 /// Not a wire operation: this is how a caller (or a test) reads what the parser

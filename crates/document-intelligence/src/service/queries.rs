@@ -33,6 +33,40 @@ impl DocumentService {
         })
     }
 
+    /// `document.download` — the download descriptor of one document's
+    /// original artifact bytes (the OpenViking `download` parity). Read-only,
+    /// `document:read`-gated. UKMA is content-addressed: the descriptor names
+    /// the content address (`content_hash` / `artifact_ref`), the exact byte
+    /// length and the media type, so a caller can fetch the bytes through
+    /// whatever content surface the deployment exposes (WebDAV GET,
+    /// `ArtifactPort::get`) instead of a presigned URL.
+    pub fn download(
+        &self,
+        ctx: &RequestContext,
+        request: &DocumentDownload,
+    ) -> Result<DocumentDownloadView> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        let state = self.lock();
+        let index = lookup_document(ctx, &state, &request.document_id)?;
+        let filename = index
+            .source
+            .source_uri
+            .rsplit('/')
+            .next()
+            .filter(|segment| !segment.is_empty())
+            .unwrap_or(index.document_id.as_str())
+            .to_string();
+        Ok(DocumentDownloadView {
+            document_id: index.document_id.clone(),
+            filename,
+            media_type: index.source.media_type.clone(),
+            size_bytes: index.artifact.len() as u64,
+            content_hash: index.source.content_hash.clone(),
+            artifact_ref: index.source.artifact_ref.clone(),
+            etag: index.etag.clone(),
+        })
+    }
+
     /// `document.layers` (tripstream C1, ADR-090): the L0/L1/L2 layers of
     /// one parsed document. L0 is the document's first heading joined with
     /// its first paragraph, bounded (200 chars, word boundary); L1 is the

@@ -4,6 +4,4 @@
 
 pub mod operations;
 
-pub use operations::{
-    Concurrency, Idempotency, OperationId, OperationSpec, StateMachine, OPERATIONS, OPERATION_ENUM,
-};
+pub use operations::{Concurrency, Idempotency, OperationId, OperationSpec, StateMachine, OPERATIONS, OPERATION_ENUM};

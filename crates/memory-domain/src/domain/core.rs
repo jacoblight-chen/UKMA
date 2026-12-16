@@ -1366,6 +1366,28 @@ pub struct NamespaceWrite {
     pub expected_etag: Option<String>,
 }
 
+/// `namespace.edit` request: a targeted search-and-replace edit of a
+/// resource's text content (the OpenViking `edit` parity). `old_string` must
+/// match the current content exactly once — or more than once with
+/// `replace_all` — and the patched content becomes the resource's new
+/// revision through the same write path as `namespace.write` (ACL, CAS,
+/// idempotency, events and vector sync all apply; the resource's attributes
+/// are preserved).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamespaceEdit {
+    /// Resource to edit.
+    pub resource: NamespaceRef,
+    /// The exact text to find (must be non-empty).
+    pub old_string: String,
+    /// The text that replaces it (empty deletes the match).
+    pub new_string: String,
+    /// Replace every occurrence instead of requiring uniqueness.
+    pub replace_all: bool,
+    /// CAS precondition: must match the current etag when present.
+    pub expected_etag: Option<String>,
+}
+
 /// `namespace.move` request (ADR-080).
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

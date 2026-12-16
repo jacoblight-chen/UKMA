@@ -71,9 +71,9 @@ const REQUIRED_EVENT_FIELDS: [&str; 11] = [
 fn expected_counts() -> BTreeMap<&'static str, usize> {
     BTreeMap::from([
         ("code", 46),
-        ("document", 28),
+        ("document", 29), // + document.download (OpenViking parity)
         ("memory", 60), // ADR-093: + memory.chat
-        ("namespace", 17),
+        ("namespace", 18), // + namespace.edit (OpenViking parity)
         ("live", 10),
         ("peers", 4),
         ("gateway", 22),

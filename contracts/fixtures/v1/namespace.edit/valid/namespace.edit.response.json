@@ -1,0 +1,20 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "resource": {
+      "path": "ukma://t/p/memory/entity-1",
+      "domain": "memory",
+      "entity_id": "entity-1"
+    },
+    "etag": "etag:abc",
+    "revision": "ns:abc",
+    "changed": true,
+    "idempotent_replay": false
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

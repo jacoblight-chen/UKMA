@@ -1,13 +1,13 @@
-spec_version: 1.6.3
+spec_version: 1.7.0
 api_major: 1
 status: SCHEMA_CLOSED
 source_file: docs/UKMA_v0.2.0_Full_Spec.md
 counts:
   code: 46
   compile: 2
-  document: 28
+  document: 29
   memory: 60
-  namespace: 17
+  namespace: 18
   live: 10
   peers: 4
   gateway: 22
@@ -18,7 +18,7 @@ counts:
   mcp_tool: 4
   hooks: 1
   oauth: 5
-  total: 299
+  total: 301
 field_contract: §41.1 — every operation MUST carry all 15 fields
 operations:
   - operation_id: code.analyze_repository
@@ -7132,6 +7132,36 @@ operations:
     mcp_tool: ukma_document_unwatch_v1
     server_method: POST /api/v1/document/unwatch
     declaration_section: "33.2"
+  - operation_id: document.download
+    api_major: 1
+    domain: document
+    request_schema: https://schemas.ukma.dev/v1/document.download.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/document.download.response.schema.json
+    required_scopes:
+      - document:read
+    preconditions:
+      - authorized_scope
+      - document_exists
+    state_machine: read_only
+    consistency_modes: *id001
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - NOT_FOUND
+    events: []
+    storage_ports:
+      - MetadataStore
+      - ArtifactStore
+    tests:
+      - DAPI-04
+    operation_uri: ukma.document.download.v1
+    mcp_tool: ukma_document_download_v1
+    server_method: POST /api/v1/document/download
+    declaration_section: "33.2"
   - operation_id: document.watch_list
     api_major: 1
     domain: document
@@ -7287,6 +7317,42 @@ operations:
     operation_uri: ukma.namespace.write.v1
     mcp_tool: ukma_namespace_write_v1
     server_method: POST /api/v1/namespace/write
+    declaration_section: "34.2"
+  - operation_id: namespace.edit
+    api_major: 1
+    domain: namespace
+    request_schema: https://schemas.ukma.dev/v1/namespace.edit.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/namespace.edit.response.schema.json
+    required_scopes:
+      - namespace:write
+    preconditions:
+      - authorized_scope
+      - resource_exists
+      - etag_matches
+    state_machine: optimistic_etag
+    consistency_modes: *id001
+    idempotency: required
+    concurrency: expected_etag
+    error_codes:
+      - INVALID_SCHEMA
+      - INVALID_ARGUMENT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - NOT_FOUND
+      - ETAG_MISMATCH
+      - IDEMPOTENCY_CONFLICT
+    events:
+      - namespace.written
+    storage_ports:
+      - MetadataStore
+      - ArtifactStore
+      - OutboxPort
+    tests:
+      - G-105
+    operation_uri: ukma.namespace.edit.v1
+    mcp_tool: ukma_namespace_edit_v1
+    server_method: POST /api/v1/namespace/edit
     declaration_section: "34.2"
   - operation_id: namespace.acl_get
     api_major: 1

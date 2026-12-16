@@ -537,6 +537,8 @@ pub enum OperationId {
     DocumentWatch,
     /// `document.unwatch`
     DocumentUnwatch,
+    /// `document.download`
+    DocumentDownload,
     /// `document.watch_list`
     DocumentWatchList,
     /// `document.layers`
@@ -547,6 +549,8 @@ pub enum OperationId {
     MemoryLayers,
     /// `namespace.write`
     NamespaceWrite,
+    /// `namespace.edit`
+    NamespaceEdit,
     /// `namespace.acl_get`
     NamespaceAclGet,
     /// `namespace.acl_set`
@@ -4999,6 +5003,25 @@ pub const OPERATIONS: &[OperationSpec] = &[
         server_method: "POST /api/v1/document/unwatch",
     },
     OperationSpec {
+        operation_id: "document.download",
+        api_major: 1,
+        operation_uri: "ukma.document.download.v1",
+        request_schema: "https://schemas.ukma.dev/v1/document.download.request.schema.json",
+        response_schema: "https://schemas.ukma.dev/v1/document.download.response.schema.json",
+        required_scopes: &["document:read"],
+        preconditions: &["authorized_scope", "document_exists"],
+        state_machine: StateMachine::ReadOnly,
+        consistency_modes: &["eventual", "read_your_writes", "snapshot", "strict_generation"],
+        idempotency: Idempotency::NotRequired,
+        concurrency: Concurrency::ImmutableSnapshot,
+        error_codes: &["INVALID_SCHEMA", "UNAUTHENTICATED", "FORBIDDEN", "INTERNAL", "NOT_FOUND"],
+        events: &[],
+        storage_ports: &["MetadataStore", "ArtifactStore"],
+        tests: &["DAPI-04"],
+        mcp_tool: "ukma_document_download_v1",
+        server_method: "POST /api/v1/document/download",
+    },
+    OperationSpec {
         operation_id: "document.watch_list",
         api_major: 1,
         operation_uri: "ukma.document.watch_list.v1",
@@ -5092,6 +5115,25 @@ pub const OPERATIONS: &[OperationSpec] = &[
         tests: &["G-105"],
         mcp_tool: "ukma_namespace_write_v1",
         server_method: "POST /api/v1/namespace/write",
+    },
+    OperationSpec {
+        operation_id: "namespace.edit",
+        api_major: 1,
+        operation_uri: "ukma.namespace.edit.v1",
+        request_schema: "https://schemas.ukma.dev/v1/namespace.edit.request.schema.json",
+        response_schema: "https://schemas.ukma.dev/v1/namespace.edit.response.schema.json",
+        required_scopes: &["namespace:write"],
+        preconditions: &["authorized_scope", "resource_exists", "etag_matches"],
+        state_machine: StateMachine::RevisionCas,
+        consistency_modes: &["eventual", "read_your_writes", "snapshot", "strict_generation"],
+        idempotency: Idempotency::Required,
+        concurrency: Concurrency::ExpectedEtag,
+        error_codes: &["INVALID_SCHEMA", "INVALID_ARGUMENT", "UNAUTHENTICATED", "FORBIDDEN", "INTERNAL", "NOT_FOUND", "ETAG_MISMATCH", "IDEMPOTENCY_CONFLICT"],
+        events: &["namespace.written"],
+        storage_ports: &["MetadataStore", "ArtifactStore", "OutboxPort"],
+        tests: &["G-105"],
+        mcp_tool: "ukma_namespace_edit_v1",
+        server_method: "POST /api/v1/namespace/edit",
     },
     OperationSpec {
         operation_id: "namespace.acl_get",
@@ -6617,11 +6659,13 @@ pub const OPERATION_ENUM: &[OperationId] = &[
     OperationId::CodeGraphStatus,
     OperationId::DocumentWatch,
     OperationId::DocumentUnwatch,
+    OperationId::DocumentDownload,
     OperationId::DocumentWatchList,
     OperationId::DocumentLayers,
     OperationId::MemoryImportHistory,
     OperationId::MemoryLayers,
     OperationId::NamespaceWrite,
+    OperationId::NamespaceEdit,
     OperationId::NamespaceAclGet,
     OperationId::NamespaceAclSet,
     OperationId::NamespaceRenderPathVars,

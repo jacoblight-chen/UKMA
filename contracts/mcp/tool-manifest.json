@@ -1,5 +1,5 @@
 {
-  "spec_version": "1.6.3",
+  "spec_version": "1.7.0",
   "api_major": 1,
   "generated_from": "contracts/api/operation-registry.yaml",
   "source": "docs/UKMA_v0.2.0_Full_Spec.md §36.4 (MCP operation mapping)",
@@ -6092,6 +6092,32 @@
       ]
     },
     {
+      "name": "ukma_document_download_v1",
+      "description": "document.download (api v1)",
+      "operation_id": "document.download",
+      "operation_uri": "ukma.document.download.v1",
+      "input_schema": "contracts/mcp/tools/ukma_document_download_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/document.download.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/document.download.response.schema.json",
+      "required_scopes": [
+        "document:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND"
+      ]
+    },
+    {
       "name": "ukma_document_watch_list_v1",
       "description": "document.watch_list (api v1)",
       "operation_id": "document.watch_list",
@@ -6223,6 +6249,35 @@
         "NOT_FOUND",
         "ETAG_MISMATCH",
         "NAMESPACE_PATH_RO",
+        "IDEMPOTENCY_CONFLICT"
+      ]
+    },
+    {
+      "name": "ukma_namespace_edit_v1",
+      "description": "namespace.edit (api v1)",
+      "operation_id": "namespace.edit",
+      "operation_uri": "ukma.namespace.edit.v1",
+      "input_schema": "contracts/mcp/tools/ukma_namespace_edit_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/namespace.edit.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/namespace.edit.response.schema.json",
+      "required_scopes": [
+        "namespace:write"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "INVALID_ARGUMENT",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND",
+        "ETAG_MISMATCH",
         "IDEMPOTENCY_CONFLICT"
       ]
     },

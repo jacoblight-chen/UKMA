@@ -230,11 +230,13 @@ export type OperationId =
   | 'code.graph_status' |
   | 'document.watch' |
   | 'document.unwatch' |
+  | 'document.download' |
   | 'document.watch_list' |
   | 'document.layers' |
   | 'memory.import_history' |
   | 'memory.layers' |
   | 'namespace.write' |
+  | 'namespace.edit' |
   | 'namespace.acl_get' |
   | 'namespace.acl_set' |
   | 'namespace.render_path_vars' |
@@ -539,11 +541,13 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'code.graph_status', uri: 'ukma.code.graph_status.v1', mcp: 'ukma_code_graph_status_v1', scopes: ['code:read'], idempotency: 'not_required' },
   { id: 'document.watch', uri: 'ukma.document.watch.v1', mcp: 'ukma_document_watch_v1', scopes: ['document:index'], idempotency: 'required' },
   { id: 'document.unwatch', uri: 'ukma.document.unwatch.v1', mcp: 'ukma_document_unwatch_v1', scopes: ['document:index'], idempotency: 'required' },
+  { id: 'document.download', uri: 'ukma.document.download.v1', mcp: 'ukma_document_download_v1', scopes: ['document:read'], idempotency: 'not_required' },
   { id: 'document.watch_list', uri: 'ukma.document.watch_list.v1', mcp: 'ukma_document_watch_list_v1', scopes: ['document:read'], idempotency: 'not_required' },
   { id: 'document.layers', uri: 'ukma.document.layers.v1', mcp: 'ukma_document_layers_v1', scopes: ['document:read'], idempotency: 'not_required' },
   { id: 'memory.import_history', uri: 'ukma.memory.import_history.v1', mcp: 'ukma_memory_import_history_v1', scopes: ['memory:write'], idempotency: 'required' },
   { id: 'memory.layers', uri: 'ukma.memory.layers.v1', mcp: 'ukma_memory_layers_v1', scopes: ['memory:read'], idempotency: 'not_required' },
   { id: 'namespace.write', uri: 'ukma.namespace.write.v1', mcp: 'ukma_namespace_write_v1', scopes: ['namespace:write'], idempotency: 'required' },
+  { id: 'namespace.edit', uri: 'ukma.namespace.edit.v1', mcp: 'ukma_namespace_edit_v1', scopes: ['namespace:write'], idempotency: 'required' },
   { id: 'namespace.acl_get', uri: 'ukma.namespace.acl_get.v1', mcp: 'ukma_namespace_acl_get_v1', scopes: ['namespace:read'], idempotency: 'not_required' },
   { id: 'namespace.acl_set', uri: 'ukma.namespace.acl_set.v1', mcp: 'ukma_namespace_acl_set_v1', scopes: ['namespace:write'], idempotency: 'required' },
   { id: 'namespace.render_path_vars', uri: 'ukma.namespace.render_path_vars.v1', mcp: 'ukma_namespace_render_path_vars_v1', scopes: ['namespace:read'], idempotency: 'not_required' },

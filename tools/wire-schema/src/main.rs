@@ -207,6 +207,8 @@ macro_rules! wire_table {
         ("document.extract_requirements", "response", di::domain::Page<di::domain::RequirementCandidate>),
         ("document.get_document", "request", di::domain::GetDocument),
         ("document.get_document", "response", di::domain::DocumentView),
+        ("document.download", "request", di::domain::DocumentDownload),
+        ("document.download", "response", di::domain::DocumentDownloadView),
         ("document.get_ingest_job", "request", di::domain::GetJob),
         ("document.get_ingest_job", "response", di::domain::JobView),
         ("document.get_source_span", "request", di::domain::GetSourceSpan),
@@ -366,6 +368,8 @@ macro_rules! wire_table {
     // ADR-080 / ADR-081 / ADR-097 (S12): namespaces, live context, peers.
     ("namespace.write", "request", mem::domain::NamespaceWrite),
     ("namespace.write", "response", mem::domain::NamespaceWriteReceipt),
+    ("namespace.edit", "request", mem::domain::NamespaceEdit),
+    ("namespace.edit", "response", mem::domain::NamespaceEditReceipt),
     ("namespace.move", "request", mem::domain::NamespaceMove),
     ("namespace.move", "response", mem::domain::NamespaceMoveReceipt),
     ("namespace.remove", "request", mem::domain::NamespaceRemove),
