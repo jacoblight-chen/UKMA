@@ -15,6 +15,9 @@
 //   5. The `ukma.serverPath` setting points at a real binary.
 //   6. The extension's own compiled `client.js` reaches a real gateway spawned
 //      on the deterministic workspace port (the memory surfaces' exact path).
+//   7. That same client retrieves real knowledge in a real host window: a
+//      seeded call chain (code), an ingested runbook fact (doc) and a stored
+//      episode (memory) — the surfaces the agent actually consumes.
 
 const fs = require("node:fs");
 const os = require("node:os");
@@ -98,10 +101,11 @@ async function run() {
     });
 
     // 6. The extension's own client reaches a real gateway on the deterministic
-    //    port — spawned here exactly as the editor spawns the MCP server.
+    //    port — spawned here exactly as the editor spawns the MCP server — and
+    //    retrieves real code, document and memory knowledge in the real host.
     await check(
         results,
-        "the client.js bundle talks to a live embedded gateway",
+        "the client.js bundle retrieves code, doc and memory knowledge from a live gateway",
         async () => {
             const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
             if (!workspaceRoot) throw new Error("no workspace folder in the host");
@@ -109,20 +113,66 @@ async function run() {
                 .getConfiguration("ukma")
                 .get("serverPath");
 
-            // Byte-for-byte mirror of extension.ts's portForWorkspace.
-            let hash = 2166136261;
-            for (const byte of new TextEncoder().encode(workspaceRoot)) {
-                hash = Math.imul(hash ^ byte, 16777619) >>> 0;
-            }
-            const port = 20000 + (hash % 10000);
+            // The scratch workspace the gateway indexes. A dedicated directory
+            // (not the user's real workspace) so the seeded corpus never
+            // touches anything the user owns.
+            const scratchDir = path.join(
+                os.tmpdir(),
+                `ukma-host-efficacy-${process.pid}`,
+            );
+            fs.mkdirSync(path.join(scratchDir, "src"), { recursive: true });
+            fs.mkdirSync(path.join(scratchDir, "docs"), { recursive: true });
+            fs.writeFileSync(
+                path.join(scratchDir, "src", "tokens.rs"),
+                [
+                    "pub fn rotate_deploy_keys(now: i64) -> bool {",
+                    "    validate_principal(now)",
+                    "}",
+                    "",
+                    "fn validate_principal(now: i64) -> bool {",
+                    "    now > 0",
+                    "}",
+                    "",
+                    "pub fn nightly_deploy() -> bool {",
+                    "    rotate_deploy_keys(1)",
+                    "}",
+                    "",
+                    "pub fn schedule_deploy() -> bool {",
+                    "    nightly_deploy()",
+                    "}",
+                    "",
+                ].join("\n"),
+            );
+            const runbookPath = path.join(scratchDir, "docs", "runbook.md");
+            fs.writeFileSync(
+                runbookPath,
+                "# Deploy runbook\n\nThe staging environment runs on port 8081.\n",
+            );
+
+            // Byte-for-byte mirror of extension.ts's portForWorkspace over the
+            // scratch root — the port the gateway this test spawns derives.
+            const portFor = (workspacePath) => {
+                let hash = 2166136261;
+                for (const byte of new TextEncoder().encode(workspacePath)) {
+                    hash = Math.imul(hash ^ byte, 16777619) >>> 0;
+                }
+                return 20000 + (hash % 10000);
+            };
+            const sha256Hex = (text) =>
+                "sha256:" +
+                require("node:crypto").createHash("sha256").update(text).digest("hex");
 
             const { spawn } = require("node:child_process");
-            const child = spawn(configured, ["--mcp", "--index-cwd", workspaceRoot], {
-                stdio: ["ignore", "ignore", "ignore"],
-                detached: true,
+            // Piped stdio (not detached): the same shape the node integration
+            // suite uses — a detached child inside the extension host proved
+            // unreliable in real windows.
+            const child = spawn(configured, ["--mcp", "--index-cwd", scratchDir], {
+                stdio: ["pipe", "pipe", "pipe"],
             });
+            child.stdin.pause();
+            child.stderr.resume();
             try {
-                const base = `http://127.0.0.1:${port}`;
+                const base = `http://127.0.0.1:${portFor(scratchDir)}`;
                 const deadline = Date.now() + 60_000;
                 let health = null;
                 while (Date.now() < deadline) {
@@ -133,13 +183,14 @@ async function run() {
                         await new Promise((resolve) => setTimeout(resolve, 500));
                     }
                 }
-                if (!health) throw new Error(`nothing answered on the derived port ${port}`);
+                if (!health) throw new Error(`nothing answered on the derived port`);
                 if (health.status !== "ok") {
                     throw new Error(`health is ${JSON.stringify(health)}`);
                 }
 
                 // Load the extension's compiled client and use it exactly as
-                // the memory surfaces do.
+                // the memory surfaces do — with the scopes the three surfaces
+                // need.
                 const clientPath = path.join(extension.extensionPath, "out", "client.js");
                 const { createClient } = require(clientPath);
                 const client = createClient({
@@ -147,20 +198,225 @@ async function run() {
                     tenantId: "default",
                     projectId: "default",
                     principalId: "vscode",
-                    scopes: ["memory:read"],
+                    scopes: [
+                        "code:index",
+                        "code:read",
+                        "document:index",
+                        "document:read",
+                        "memory:read",
+                        "memory:write",
+                    ],
                 });
-                const result = await client.call("memory.list", {
-                    kinds: [],
-                    page: { limit: 25, cursor: null },
+                const ok = async (label, result) => {
+                    if (!result.ok) {
+                        throw new Error(`${label} failed: ${JSON.stringify(result.error)}`);
+                    }
+                    return result.data;
+                };
+
+                // Seed: graph, document, memory episode.
+                await ok(
+                    "code.analyze_repository",
+                    await client.call(
+                        "code.analyze_repository",
+                        {
+                            revision: {
+                                repository_id: "host-repo",
+                                vcs: "git",
+                                commit_sha: "@cwd",
+                                tree_sha: null,
+                                dirty_policy: "snapshot",
+                            },
+                            parser_profile: "default",
+                            include_globs: [],
+                            exclude_globs: [],
+                            asynchronous: true,
+                        },
+                        { idempotencyKey: "host-analysis" },
+                    ),
+                );
+                await ok(
+                    "document.ingest",
+                    await client.call(
+                        "document.ingest",
+                        {
+                            source: {
+                                source_uri: runbookPath,
+                                media_type: "text/markdown",
+                                content_hash: sha256Hex(fs.readFileSync(runbookPath, "utf8")),
+                                revision: "r1",
+                                artifact_ref: runbookPath,
+                            },
+                            parser_profile: "plain-text/1",
+                            include_images: false,
+                            asynchronous: true,
+                        },
+                        { idempotencyKey: "host-ingest" },
+                    ),
+                );
+                // The HTTP envelope carries the sandbox identity, so the
+                // episode stores into a session the matching search can see.
+                const envelopeWithSandbox = (input, idempotencyKey) => ({
+                    api_version: "1",
+                    operation: "memory.store_episode",
+                    context: {
+                        request_id: `host-req-${Date.now().toString(36)}`,
+                        trace_id: `host-trace-${Date.now().toString(36)}`,
+                        scope: {
+                            tenant_id: "default",
+                            project_id: "default",
+                            session_id: "host-session",
+                            agent_id: "host-agent",
+                        },
+                        principal_id: "vscode",
+                        scopes: ["memory:read", "memory:write"],
+                        consistency: "read_your_writes",
+                        idempotency_key: idempotencyKey,
+                    },
+                    input,
                 });
-                if (!result.ok) {
-                    throw new Error(`memory.list failed: ${JSON.stringify(result.error)}`);
+                const storeResponse = await fetch(
+                    `${base}/api/v1/memory/store_episode`,
+                    {
+                        method: "POST",
+                        headers: { "content-type": "application/json" },
+                        body: JSON.stringify(
+                            envelopeWithSandbox(
+                                {
+                                    input: {
+                                        session_id: "host-session",
+                                        agent_id: "host-agent",
+                                        agent_depth: 0,
+                                        episode_type: "conversation_turn",
+                                        summary:
+                                            "The build passed after pinning the grammar versions.",
+                                        full_text_ref: null,
+                                        key_facts: ["grammar pinned"],
+                                        outcome: "success",
+                                        source_refs: [],
+                                        importance_score: 0.8,
+                                        language: "en",
+                                        evidence: [],
+                                    },
+                                },
+                                "host-episode",
+                            ),
+                        ),
+                    },
+                );
+                const storedBody = await storeResponse.json();
+                if (storedBody.status !== "ok" || storedBody.data?.changed !== true) {
+                    throw new Error(`memory.store_episode failed: ${JSON.stringify(storedBody)}`);
+                }
+
+                // CODE: one hop up the call chain from the seeded callee.
+                const symbolPage = await ok(
+                    "code.find_symbols",
+                    await client.call("code.find_symbols", {
+                        repository_id: "host-repo",
+                        revision: "@cwd",
+                        query: "rotate_deploy_keys",
+                        kinds: [],
+                        path_glob: null,
+                        language: null,
+                        page: { cursor: null, limit: 10 },
+                    }),
+                );
+                const callee = (symbolPage.items || []).find(
+                    (item) => item.name === "rotate_deploy_keys",
+                );
+                if (!callee) throw new Error("the seeded symbol is not found");
+                const oneHop = await ok(
+                    "code.query_callers",
+                    await client.call("code.query_callers", {
+                        symbol_id: callee.id,
+                        direction: "in",
+                        edge_kinds: [],
+                        max_depth: 1,
+                        max_nodes: 100,
+                        page: { cursor: null, limit: 10 },
+                    }),
+                );
+                const callerId = (oneHop.items || []).map((item) => item.source)[0];
+                if (!callerId) throw new Error("the call edge is missing");
+                const callerSymbol = await ok(
+                    "code.get_symbol",
+                    await client.call("code.get_symbol", { symbol_id: callerId }),
+                );
+                if (callerSymbol.name !== "nightly_deploy") {
+                    throw new Error(`unexpected caller: ${callerSymbol.name}`);
+                }
+
+                // DOC: the runbook's port fact comes back.
+                const docSearch = await ok(
+                    "document.search",
+                    await client.call("document.search", {
+                        tenant_id: "default",
+                        project_id: "default",
+                        query: "staging port",
+                        document_refs: [],
+                        languages: [],
+                        block_kinds: [],
+                        page: { cursor: null, limit: 10 },
+                    }),
+                );
+                if (!JSON.stringify(docSearch).includes("8081")) {
+                    throw new Error("the port fact is not retrieved");
+                }
+
+                // MEMORY: the episode comes back for the matching identity.
+                const searchResponse = await fetch(`${base}/api/v1/memory/search`, {
+                    method: "POST",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({
+                        api_version: "1",
+                        operation: "memory.search",
+                        context: {
+                            request_id: `host-search-${Date.now().toString(36)}`,
+                            trace_id: `host-search-trace-${Date.now().toString(36)}`,
+                            scope: {
+                                tenant_id: "default",
+                                project_id: "default",
+                                session_id: "host-session",
+                                agent_id: "host-agent",
+                            },
+                            principal_id: "vscode",
+                            scopes: ["memory:read"],
+                            consistency: "read_your_writes",
+                        },
+                        input: {
+                            query: {
+                                query: "did the build pass after the dependency change?",
+                                kinds: [],
+                                max_results: 5,
+                                detail: "summary",
+                                max_tokens: 2000,
+                                rerank: "off",
+                                namespaces: [],
+                                plan: false,
+                            },
+                        },
+                    }),
+                });
+                const searchBody = await searchResponse.json();
+                if (searchBody.status !== "ok") {
+                    throw new Error(`memory.search failed: ${JSON.stringify(searchBody.error)}`);
+                }
+                if (!JSON.stringify(searchBody.data).includes("grammar")) {
+                    throw new Error("the stored episode is not retrieved");
                 }
             } finally {
                 try {
                     child.kill();
                 } catch {
                     // the child may already be gone
+                }
+                if (
+                    scratchDir.startsWith(os.tmpdir()) &&
+                    scratchDir.includes("ukma-host-efficacy-") &&
+                    fs.existsSync(scratchDir)
+                ) {
+                    fs.rmSync(scratchDir, { recursive: true, force: true });
                 }
             }
         },

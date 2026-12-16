@@ -26,15 +26,26 @@ import Module from "node:module";
 const EXTENSION_ROOT = path.resolve(new URL(".", import.meta.url).pathname.slice(1), "..");
 const OUT = path.join(EXTENSION_ROOT, "out", "extension.js");
 
-/** Resolve the `ukma` binary: `$UKMA_BIN`, the installed CLI, or the repo build. */
+/**
+ * Resolve the `ukma` binary: `$UKMA_BIN` wins; otherwise the *newest* of the
+ * installed CLI and the repo builds. Picking the newest matters: an older
+ * globally installed CLI (missing recent gateway fixes such as
+ * `with_file_documents`) would otherwise shadow the repo build and fail tests
+ * against a binary the workspace no longer ships.
+ */
 function ukmaBinary() {
+    if (process.env.UKMA_BIN && fs.existsSync(process.env.UKMA_BIN)) {
+        return process.env.UKMA_BIN;
+    }
     const candidates = [
-        process.env.UKMA_BIN,
         path.join(os.homedir(), "AppData", "Local", "UKMA", "bin", "ukma.exe"),
         path.join(EXTENSION_ROOT, "..", "target", "debug", "ukma.exe"),
         path.join(EXTENSION_ROOT, "..", "target-gnu", "release", "ukma.exe"),
-    ].filter(Boolean);
-    return candidates.find((candidate) => fs.existsSync(candidate)) ?? null;
+    ].filter((candidate) => fs.existsSync(candidate));
+    if (candidates.length === 0) return null;
+    return candidates.reduce((newest, candidate) =>
+        fs.statSync(candidate).mtimeMs > fs.statSync(newest).mtimeMs ? candidate : newest,
+    );
 }
 
 /**

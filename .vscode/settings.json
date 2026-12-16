@@ -12,5 +12,5 @@
     "**/target": true
   },
   "terminal.integrated.defaultProfile.windows": "PowerShell",
-  "ukma.serverPath": "C:\\Users\\jacoblight\\AppData\\Local\\UKMA\\bin\\ukma.exe"
+  "ukma.serverPath": "F:\\memory\\UKMA\\target-gnu\\release\\ukma.exe"
 }
