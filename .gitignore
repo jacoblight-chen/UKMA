@@ -1,4 +1,5 @@
 target/
+target-gnu/
 .codegraph/
 .ukma/
 # 2.8 GB of onnx model binaries; downloaded, never committed.
