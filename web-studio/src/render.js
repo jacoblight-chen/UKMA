@@ -2833,7 +2833,7 @@ export function renderWatches(state) {
     })
     .join('');
   return `
-<section class="card">
+<section class="card" id="asset-watches">
   <h2>Watches</h2>
   <p class="muted">${text((state.watches ?? []).length)} registered</p>
   <ul class="rows">${rows || '<li class="muted">No watches.</li>'}</ul>
@@ -3149,6 +3149,7 @@ export function renderAssetNav(state) {
     { id: 'templates', label: 'Templates', offered: caps.canManageTemplates },
     { id: 'snapshots', label: 'Snapshots', offered: caps.canManageSnapshots },
     { id: 'kanban', label: 'Kanban', offered: caps.canManageKanban },
+    { id: 'watches', label: 'Watches', offered: caps.canBrowseDocuments },
   ];
   const links = families
     .filter((family) => family.offered)

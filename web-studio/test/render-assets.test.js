@@ -94,6 +94,17 @@ test('the asset nav shows no badge when the queue has no candidates', () => {
   assert.ok(!html.includes('badge--warn'));
 });
 
+test('the asset nav offers the watches link to a document reader', () => {
+  const html = renderAssetNav(stateWith(['document:read']));
+  assert.ok(html.includes('href="#asset-watches"'));
+  assert.ok(html.includes('Watches'));
+});
+
+test('the asset nav omits the watches link without document read', () => {
+  const html = renderAssetNav(stateWith(['memory:read']));
+  assert.ok(!html.includes('href="#asset-watches"'));
+});
+
 test('the asset nav offers the templates link to a key admin', () => {
   const html = renderAssetNav(stateWith(['system:key_admin']));
   assert.ok(html.includes('href="#asset-templates"'));
