@@ -119,6 +119,24 @@ export function createState({ scopes }) {
       /** The kind filter of the memory-asset list; empty = all kinds. */
       kindFilter: [],
       lastAction: null,
+      /** The documents console: the armed two-step confirm for `document.remove_source`. */
+      docRemoveArmed: null,
+      /** The documents console: the last ingest job, for the explicit "check again" read (R3: never polled). */
+      docIngestJob: null,
+      /** The documents console: the last `document.parse_preview` result, shown inline. */
+      docPreview: null,
+      /** The documents console: the last `document.search` page, shown inline. */
+      docSearch: null,
+      /** The skills console: the last `memory.skill_validate` result. */
+      skillValidate: null,
+      /** The skills console: the last `memory.skill_audit` result. */
+      skillAudit: null,
+      /** The skills console: the last `memory.skill_find` hits. */
+      skillFind: null,
+      /** The documents console: its own audit line (kept separate from the memory console's). */
+      docLastAction: null,
+      /** The skills console: its own audit line (kept separate from the memory console's). */
+      skillLastAction: null,
     },
     /** The connection console: issued gateway keys + one-time secrets (Track C). */
     connection: { keys: [], issuedSecret: null },

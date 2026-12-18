@@ -83,9 +83,23 @@ import {
 } from './consent.js';
 import {
   applyMemoryList,
+  canAnalyzeDocuments,
   canForgetMemory,
+  canIngestDocuments,
+  canManageSkills,
+  canRegisterSkill,
+  canRemoveSources,
   canReviewMemory,
   canUseMemoryForms,
+  docBatchSetTagsInput,
+  docIngestInput,
+  docParsePreviewInput,
+  docRemoveInput,
+  docReindexInput,
+  docSearchInput,
+  docSetAttrsInput,
+  docSetTagsInput,
+  getIngestJobInput,
   memoryCodeLinkInput,
   memoryCodeUnlinkInput,
   memoryEpisodeInput,
@@ -93,11 +107,30 @@ import {
   memoryForgetInput,
   memoryListInput,
   memoryValidityInput,
+  skillAuditInput,
+  skillCreateInput,
+  skillFindInput,
+  skillRegisterInput,
+  skillValidateInput,
+  typedIdConfirm,
+  validateDocAttrs,
+  validateDocBatchTags,
+  validateDocIngest,
+  validateDocParsePreview,
+  validateDocRemove,
+  validateDocReindex,
+  validateDocSearch,
+  validateDocTags,
   validateMemoryCodeLink,
   validateMemoryCodeUnlink,
   validateMemoryEpisode,
   validateMemoryFact,
   validateMemoryValidity,
+  validateSkillAudit,
+  validateSkillCreate,
+  validateSkillFind,
+  validateSkillRegister,
+  validateSkillValidate,
 } from './assets.js';
 import { renderStudio } from './render.js';
 
@@ -569,8 +602,30 @@ export async function start(doc, options = {}) {
     };
   };
 
+  // The documents / skills consoles report their mutations on their own
+  // audit lines, so an operator can tell which console acted last.
+  const consoleNote = (field, op, result, okMessage) => {
+    state = {
+      ...state,
+      assets: {
+        ...state.assets,
+        [field]: {
+          op,
+          message: result.ok
+            ? okMessage
+            : `${result.error?.code ?? 'error'}: ${result.error?.message ?? 'failed'}`,
+        },
+      },
+    };
+  };
+  const docNote = (op, result, okMessage) => consoleNote('docLastAction', op, result, okMessage);
+  const skillNote = (op, result, okMessage) =>
+    consoleNote('skillLastAction', op, result, okMessage);
+
   // An `ETAG_MISMATCH` on any asset mutation moves the studio to the conflict
   // UI: the selected view is kept and the operator reloads or discards.
+  // (Documents / skills mutations send no `expected_etag` — the registry
+  // marks them `Concurrency::NotApplicable` — so this path is memory-only.)
   const assetConflict = (result) => {
     if (!result.ok && result.error?.code === 'ETAG_MISMATCH') {
       state = {
@@ -872,6 +927,485 @@ export async function start(doc, options = {}) {
     if (!conflicted) {
       await loadMemoryList(null, state.assets.kindFilter);
     }
+  };
+
+  // ---- documents console (admin surface) ----
+  // The console never polls an ingest job (R3): the operator clicks the
+  // "check again" button, and a blocked deletion is reported as-is, never
+  // retried.
+  const docIngest = async (form) => {
+    if (!caps.canIngestDocuments) {
+      flash('FORBIDDEN', 'ingesting needs document:index');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      url: String(data.get('url') ?? '').trim(),
+      sourceRef: String(data.get('sourceRef') ?? '').trim(),
+      mediaType: String(data.get('mediaType') ?? '').trim(),
+      parserProfile: String(data.get('parserProfile') ?? '').trim(),
+      revision: String(data.get('revision') ?? '').trim(),
+      languageHint: String(data.get('languageHint') ?? '').trim(),
+      schedule: String(data.get('schedule') ?? '').trim(),
+    };
+    const invalid = validateDocIngest(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = docIngestInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('document.ingest', prepared.input, {
+      idempotencyKey: prepared.idempotencyKey,
+    });
+    if (result.ok) {
+      const handle = result.data ?? {};
+      state = {
+        ...state,
+        phase: 'idle',
+        assets: {
+          ...state.assets,
+          docIngestJob: {
+            jobId: handle.job_id ?? '',
+            stage: handle.stage ?? '',
+            canonicalCommitted: false,
+          },
+        },
+      };
+      // A schedule on the ingest form is a `document.watch` concern: chain
+      // it after the ingest is accepted (a separate, contained op — a
+      // refused watch never undoes the accepted ingest).
+      if (fields.schedule) {
+        const watch = watchInput(fields.url, fields.sourceRef, Number(fields.schedule));
+        if (!watch.error) await client.call('document.watch', watch.input);
+      }
+      await loadDocuments();
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    docNote('document.ingest', result, `job ${result.data?.job_id ?? ''} accepted`);
+  };
+
+  const checkDocIngestJob = async (jobId) => {
+    if (!caps.canBrowseDocuments) return;
+    const result = await client.call(
+      'document.get_ingest_job',
+      getIngestJobInput({ jobId }).input,
+    );
+    if (!result.ok) {
+      flash(result.error.code, result.error.message);
+      return;
+    }
+    const view = result.data ?? {};
+    state = {
+      ...state,
+      assets: {
+        ...state.assets,
+        docIngestJob: {
+          jobId: view.job_id ?? jobId,
+          stage: view.stage ?? '',
+          canonicalCommitted: Boolean(view.canonical_committed),
+        },
+      },
+    };
+    paint();
+  };
+
+  const docReindex = async (form) => {
+    if (!caps.canIngestDocuments) {
+      flash('FORBIDDEN', 'reindexing needs document:index');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      documentId: String(data.get('documentId') ?? '').trim(),
+      mode: String(data.get('mode') ?? '').trim(),
+    };
+    const invalid = validateDocReindex(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = docReindexInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('document.reindex', prepared.input, {
+      idempotencyKey: prepared.idempotencyKey,
+    });
+    if (result.ok) {
+      state = { ...state, phase: 'idle' };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    docNote('document.reindex', result, 'reindex accepted');
+  };
+
+  const docSetTags = async (form) => {
+    if (!caps.canIngestDocuments) {
+      flash('FORBIDDEN', 'setting tags needs document:index');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      documentId: String(data.get('documentId') ?? '').trim(),
+      tags: String(data.get('tags') ?? ''),
+    };
+    const invalid = validateDocTags(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = docSetTagsInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('document.set_tags', prepared.input, {
+      idempotencyKey: prepared.idempotencyKey,
+    });
+    if (result.ok) {
+      state = { ...state, phase: 'idle' };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    docNote('document.set_tags', result, 'tags replaced');
+  };
+
+  const docBatchSetTags = async (form) => {
+    if (!caps.canIngestDocuments) {
+      flash('FORBIDDEN', 'a batch set of tags needs document:index');
+      return;
+    }
+    const data = new win.FormData(form);
+    const lines = String(data.get('lines') ?? '');
+    const invalid = validateDocBatchTags(lines);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = docBatchSetTagsInput(lines);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('document.batch_set_tags', prepared.input, {
+      idempotencyKey: prepared.idempotencyKey,
+    });
+    if (result.ok) {
+      state = { ...state, phase: 'idle' };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    docNote('document.batch_set_tags', result, `${prepared.input.entries.length} document(s) tagged`);
+  };
+
+  const docSetAttrs = async (form) => {
+    if (!caps.canIngestDocuments) {
+      flash('FORBIDDEN', 'setting attributes needs document:index');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      documentId: String(data.get('documentId') ?? '').trim(),
+      attrs: String(data.get('attrs') ?? ''),
+    };
+    const invalid = validateDocAttrs(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = docSetAttrsInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('document.set_attrs', prepared.input, {
+      idempotencyKey: prepared.idempotencyKey,
+    });
+    if (result.ok) {
+      state = { ...state, phase: 'idle' };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    docNote('document.set_attrs', result, 'attributes replaced');
+  };
+
+  // The two-step armed confirm for `document.remove_source`: the first
+  // submit arms (30s), the second within the window sends — and only when
+  // the operator typed the id verbatim.
+  let docRemoveArmTimer = null;
+  const docRemove = async (form) => {
+    if (!caps.canRemoveSources) {
+      flash('FORBIDDEN', 'removing a source needs document:index_admin');
+      return;
+    }
+    const data = new win.FormData(form);
+    const id = String(data.get('documentId') ?? '').trim();
+    const invalid = validateDocRemove({ documentId: id });
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const armed = state.assets.docRemoveArmed;
+    if (!armed || armed.id !== id) {
+      if (docRemoveArmTimer) {
+        win.clearTimeout(docRemoveArmTimer);
+        docRemoveArmTimer = null;
+      }
+      state = {
+        ...state,
+        assets: { ...state.assets, docRemoveArmed: { id, until: Date.now() + 30000 } },
+      };
+      paint();
+      docRemoveArmTimer = win.setTimeout(() => {
+        docRemoveArmTimer = null;
+        state = { ...state, assets: { ...state.assets, docRemoveArmed: null } };
+        paint();
+      }, 30000);
+      return;
+    }
+    if (!typedIdConfirm(String(data.get('confirmId') ?? ''), id)) {
+      flash('INVALID_ARGUMENT', 'type the document id to confirm the removal');
+      return;
+    }
+    if (docRemoveArmTimer) {
+      win.clearTimeout(docRemoveArmTimer);
+      docRemoveArmTimer = null;
+    }
+    const prepared = docRemoveInput({ documentId: id });
+    state = {
+      ...state,
+      assets: { ...state.assets, docRemoveArmed: null },
+      phase: 'saving',
+    };
+    paint();
+    const result = await client.call('document.remove_source', prepared.input, {
+      idempotencyKey: prepared.idempotencyKey,
+    });
+    if (result.ok) {
+      state = { ...state, phase: 'idle' };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    docNote('document.remove_source', result, 'source removed (a tombstone remains)');
+    if (result.ok) await loadDocuments();
+  };
+
+  const docParsePreview = async (form) => {
+    if (!caps.canAnalyzeDocuments) {
+      flash('FORBIDDEN', 'a parse preview needs document:analyze');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      url: String(data.get('url') ?? '').trim(),
+      sourceRef: String(data.get('sourceRef') ?? '').trim(),
+      mediaType: String(data.get('mediaType') ?? '').trim(),
+      parserProfile: String(data.get('parserProfile') ?? '').trim(),
+      maxBytes: String(data.get('maxBytes') ?? '').trim(),
+    };
+    const invalid = validateDocParsePreview(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = docParsePreviewInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('document.parse_preview', prepared.input);
+    if (result.ok) {
+      state = {
+        ...state,
+        phase: 'idle',
+        assets: { ...state.assets, docPreview: result.data ?? null },
+      };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    docNote('document.parse_preview', result, 'preview rendered (nothing persisted)');
+  };
+
+  const docSearch = async (form) => {
+    if (!caps.canBrowseDocuments) {
+      flash('FORBIDDEN', 'searching needs document:read');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      query: String(data.get('query') ?? '').trim(),
+      documentRefs: String(data.get('documentRefs') ?? ''),
+      languages: String(data.get('languages') ?? ''),
+    };
+    const invalid = validateDocSearch(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const result = await client.call(
+      'document.search',
+      docSearchInput(fields, who).input,
+    );
+    if (result.ok) {
+      state = {
+        ...state,
+        assets: { ...state.assets, docSearch: result.data ?? null },
+      };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    docNote('document.search', result, `${result.data?.items?.length ?? 0} hit(s)`);
+  };
+
+  // ---- skills console (admin surface) ----
+  // Two create surfaces, side by side (Q1): the direct store and the
+  // procedure pipeline. There is no update or remove — the W-4.5
+  // sole-mutation-entry policy refuses both, so the console does not offer
+  // them (I-4: no button that always fails).
+  const skillCreate = async (form) => {
+    if (!caps.canManageSkills) {
+      flash('FORBIDDEN', 'creating a skill needs skill:write');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      skillId: String(data.get('skillId') ?? '').trim(),
+      name: String(data.get('name') ?? '').trim(),
+      source: String(data.get('source') ?? '').trim(),
+      content: String(data.get('content') ?? ''),
+    };
+    const invalid = validateSkillCreate(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = skillCreateInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('skill.create', prepared.input, {
+      idempotencyKey: prepared.idempotencyKey,
+    });
+    if (result.ok) {
+      state = { ...state, phase: 'idle' };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    skillNote('skill.create', result, 'skill stored (direct store)');
+    if (result.ok) await loadSkills();
+  };
+
+  const skillRegister = async (form) => {
+    if (!caps.canRegisterSkill) {
+      flash('FORBIDDEN', 'registering a skill needs memory:procedure_write');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      name: String(data.get('name') ?? '').trim(),
+      description: String(data.get('description') ?? '').trim(),
+      requires: String(data.get('requires') ?? ''),
+      body: String(data.get('body') ?? ''),
+    };
+    const invalid = validateSkillRegister(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = skillRegisterInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('memory.skill_register', prepared.input, {
+      idempotencyKey: prepared.idempotencyKey,
+    });
+    if (result.ok) {
+      state = { ...state, phase: 'idle' };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    skillNote('memory.skill_register', result, 'skill registered (procedure pipeline)');
+    if (result.ok) await loadSkills();
+  };
+
+  const skillValidate = async (form) => {
+    if (!caps.canBrowse) {
+      flash('FORBIDDEN', 'validating a skill body needs memory:read');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = { body: String(data.get('body') ?? '') };
+    const invalid = validateSkillValidate(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const result = await client.call(
+      'memory.skill_validate',
+      skillValidateInput(fields).input,
+    );
+    if (result.ok) {
+      state = {
+        ...state,
+        assets: { ...state.assets, skillValidate: result.data ?? null },
+      };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    skillNote('memory.skill_validate', result, result.data?.valid ? 'valid' : 'violations found');
+    paint();
+  };
+
+  const skillAudit = async (form) => {
+    if (!caps.canBrowse) {
+      flash('FORBIDDEN', 'auditing a skill needs memory:read');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = { name: String(data.get('name') ?? '').trim() };
+    const invalid = validateSkillAudit(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const result = await client.call(
+      'memory.skill_audit',
+      skillAuditInput(fields).input,
+    );
+    if (result.ok) {
+      state = {
+        ...state,
+        assets: { ...state.assets, skillAudit: result.data ?? null },
+      };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    skillNote('memory.skill_audit', result, 'audit shown');
+    paint();
+  };
+
+  const skillFind = async (form) => {
+    if (!caps.canBrowse) {
+      flash('FORBIDDEN', 'finding skills needs memory:read');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      query: String(data.get('query') ?? '').trim(),
+      maxResults: String(data.get('maxResults') ?? '').trim(),
+    };
+    const invalid = validateSkillFind(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const result = await client.call(
+      'memory.skill_find',
+      skillFindInput(fields).input,
+    );
+    const hits = Array.isArray(result.data?.hits) ? result.data.hits : [];
+    if (result.ok) {
+      state = {
+        ...state,
+        assets: { ...state.assets, skillFind: hits },
+      };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    skillNote('memory.skill_find', result, `${hits.length} hit(s)`);
+    paint();
   };
 
   const requireKeyAdmin = (op) => {
@@ -1510,6 +2044,8 @@ export async function start(doc, options = {}) {
       await openDocument(target.dataset.id);
     } else if (action === 'select-skill') {
       await openSkill(target.dataset.name);
+    } else if (action === 'doc-ingest-job') {
+      await checkDocIngestJob(target.dataset.id);
     } else if (action === 'select-job') {
       const job = (state.jobs ?? []).find((entry) => entry.job_id === target.dataset.id);
       state = selectJob(state, job ?? null);
@@ -1700,6 +2236,71 @@ export async function start(doc, options = {}) {
     if (form.dataset.form === 'memory-forget') {
       event.preventDefault();
       await forgetRecord(form);
+      return;
+    }
+    if (form.dataset.form === 'doc-ingest') {
+      event.preventDefault();
+      await docIngest(form);
+      return;
+    }
+    if (form.dataset.form === 'doc-reindex') {
+      event.preventDefault();
+      await docReindex(form);
+      return;
+    }
+    if (form.dataset.form === 'doc-tags') {
+      event.preventDefault();
+      await docSetTags(form);
+      return;
+    }
+    if (form.dataset.form === 'doc-tags-batch') {
+      event.preventDefault();
+      await docBatchSetTags(form);
+      return;
+    }
+    if (form.dataset.form === 'doc-attrs') {
+      event.preventDefault();
+      await docSetAttrs(form);
+      return;
+    }
+    if (form.dataset.form === 'doc-remove') {
+      event.preventDefault();
+      await docRemove(form);
+      return;
+    }
+    if (form.dataset.form === 'doc-parse-preview') {
+      event.preventDefault();
+      await docParsePreview(form);
+      return;
+    }
+    if (form.dataset.form === 'doc-search') {
+      event.preventDefault();
+      await docSearch(form);
+      return;
+    }
+    if (form.dataset.form === 'skill-create') {
+      event.preventDefault();
+      await skillCreate(form);
+      return;
+    }
+    if (form.dataset.form === 'skill-register') {
+      event.preventDefault();
+      await skillRegister(form);
+      return;
+    }
+    if (form.dataset.form === 'skill-validate') {
+      event.preventDefault();
+      await skillValidate(form);
+      return;
+    }
+    if (form.dataset.form === 'skill-audit') {
+      event.preventDefault();
+      await skillAudit(form);
+      return;
+    }
+    if (form.dataset.form === 'skill-find') {
+      event.preventDefault();
+      await skillFind(form);
       return;
     }
     if (form.dataset.form !== 'search') return;

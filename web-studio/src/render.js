@@ -10,11 +10,18 @@ import { diffStats } from './diff.js';
 import { describeProposal, isDecidable } from './review.js';
 import { isDirty, stateCapabilities } from './state.js';
 import {
+  DOC_MEDIA_TYPES,
+  DOC_REMOVE_TOMBSTONE_NOTE,
   EPISODE_OUTCOMES,
   EPISODE_TYPES,
   MEMORY_FORGET_TOMBSTONE_NOTE,
   MEMORY_FACT_REVIEW_NOTE,
   MEMORY_KINDS,
+  REINDEX_MODES,
+  SKILL_DIRECT_STORE_NOTE,
+  SKILL_FIND_MAX,
+  SKILL_IMMUTABLE_NOTE,
+  SKILL_REGISTER_PIPELINE_NOTE,
 } from './assets.js';
 import { COMPILE_KINDS, LOG_OUTCOMES, logPageBounds } from './workbench.js';
 
@@ -689,6 +696,167 @@ export function renderDocuments(state) {
 <ul class="blocks">${list || '<li class="muted">No blocks.</li>'}</ul>`;
       })()
     : '<p class="muted">Select a document to see its blocks.</p>';
+  const selectedDocId = attributeValue(state.selectedDocument?.document_id ?? '');
+  const mediaOptions = DOC_MEDIA_TYPES.map(
+    (type) => `<option value="${attributeValue(type)}">${text(type)}</option>`,
+  ).join('');
+  // ingest (document:index). The job check is an explicit "check again"
+  // button — R3: the studio never polls a job.
+  const ingestJob = state.assets?.docIngestJob;
+  const ingest = caps.canIngestDocuments
+    ? `
+<form data-form="doc-ingest" class="asset-form">
+  <h3>Ingest a source</h3>
+  <p class="muted">The source is parsed asynchronously; use the check button for the job state.</p>
+  <label for="ingest-url">Url</label>
+  <input id="ingest-url" name="url" autocomplete="off" />
+  <label for="ingest-ref">Source ref</label>
+  <input id="ingest-ref" name="sourceRef" autocomplete="off" />
+  <label for="ingest-media">Media type</label>
+  <select id="ingest-media" name="mediaType"><option value="" disabled selected>choose</option>${mediaOptions}</select>
+  <label for="ingest-profile">Parser profile</label>
+  <input id="ingest-profile" name="parserProfile" autocomplete="off" required />
+  <label for="ingest-revision">Revision label</label>
+  <input id="ingest-revision" name="revision" autocomplete="off" placeholder="v1" />
+  <label for="ingest-lang">Language hint</label>
+  <input id="ingest-lang" name="languageHint" autocomplete="off" />
+  <label for="ingest-schedule">Schedule (seconds, optional — a document watch)</label>
+  <input id="ingest-schedule" name="schedule" type="number" min="1" step="1" />
+  <button type="submit">Ingest</button>
+</form>
+${
+    ingestJob
+      ? `<p class="muted">Job <code>${text(ingestJob.jobId)}</code> — ${text(
+          ingestJob.stage ?? 'unknown stage',
+        )}${ingestJob.canonicalCommitted ? ' · committed' : ''}</p>
+<button data-action="doc-ingest-job" data-id="${attributeValue(ingestJob.jobId)}">check again</button>`
+      : ''
+  }`
+    : '<p class="badge badge--warn">You do not have <code>document:index</code>, so ingesting is unavailable.</p>';
+  // Maintenance forms (all document:index).
+  const modeOptions = REINDEX_MODES.map(
+    (mode) => `<option value="${attributeValue(mode)}">${text(mode)}</option>`,
+  ).join('');
+  const maintenance = caps.canIngestDocuments
+    ? `
+<form data-form="doc-reindex" class="asset-form">
+  <h3>Reindex</h3>
+  <label for="reindex-id">Document id</label>
+  <input id="reindex-id" name="documentId" value="${selectedDocId}" autocomplete="off" required />
+  <label for="reindex-mode">Mode</label>
+  <select id="reindex-mode" name="mode"><option value="" disabled selected>choose</option>${modeOptions}</select>
+  <button type="submit">Reindex</button>
+</form>
+<form data-form="doc-tags" class="asset-form">
+  <h3>Set tags (replace)</h3>
+  <label for="tags-id">Document id</label>
+  <input id="tags-id" name="documentId" value="${selectedDocId}" autocomplete="off" required />
+  <label for="tags-list">Tags (comma separated)</label>
+  <input id="tags-list" name="tags" autocomplete="off" required />
+  <button type="submit">Set tags</button>
+</form>
+<form data-form="doc-tags-batch" class="asset-form">
+  <h3>Set tags (batch)</h3>
+  <p class="muted">One line per document: <code>document_id=tag1,tag2</code></p>
+  <label for="tags-batch-lines">Entries</label>
+  <textarea id="tags-batch-lines" name="lines" rows="4" required></textarea>
+  <button type="submit">Apply batch</button>
+</form>
+<form data-form="doc-attrs" class="asset-form">
+  <h3>Set attributes (replace)</h3>
+  <p class="muted">One line per pair: <code>key=value</code></p>
+  <label for="attrs-id">Document id</label>
+  <input id="attrs-id" name="documentId" value="${selectedDocId}" autocomplete="off" required />
+  <label for="attrs-lines">Pairs</label>
+  <textarea id="attrs-lines" name="attrs" rows="4"></textarea>
+  <button type="submit">Set attributes</button>
+</form>`
+    : '';
+  // Remove (document:index_admin — action-level, independent of document:index).
+  const removeArmed = state.assets?.docRemoveArmed;
+  const remove = caps.canRemoveSources
+    ? `
+<form data-form="doc-remove" class="asset-form">
+  <h3>Remove a source</h3>
+  <p class="muted">${text(DOC_REMOVE_TOMBSTONE_NOTE)}</p>
+  <label for="remove-id">Document id</label>
+  <input id="remove-id" name="documentId" value="${selectedDocId}" autocomplete="off" required />
+  <label for="remove-confirm">Type the document id to confirm</label>
+  <input id="remove-confirm" name="confirmId" autocomplete="off" required />
+  ${
+    removeArmed
+      ? `<button type="submit" data-armed="true">confirm? ${text(removeArmed.id)}</button>`
+      : '<button type="submit" data-armed="false">Remove</button>'
+  }
+</form>`
+    : caps.canIngestDocuments
+      ? '<p class="badge badge--warn">You do not have <code>document:index_admin</code>, so removing a source is unavailable.</p>'
+      : '';
+  // Analysis (document:analyze).
+  const preview = caps.canAnalyzeDocuments
+    ? `
+<form data-form="doc-parse-preview" class="asset-form">
+  <h3>Parse preview</h3>
+  <p class="muted">Parsed without persisting anything.</p>
+  <label for="preview-url">Url</label>
+  <input id="preview-url" name="url" autocomplete="off" />
+  <label for="preview-ref">Source ref</label>
+  <input id="preview-ref" name="sourceRef" autocomplete="off" />
+  <label for="preview-media">Media type</label>
+  <select id="preview-media" name="mediaType"><option value="" disabled selected>choose</option>${mediaOptions}</select>
+  <label for="preview-profile">Parser profile</label>
+  <input id="preview-profile" name="parserProfile" autocomplete="off" required />
+  <label for="preview-bytes">Max bytes (optional)</label>
+  <input id="preview-bytes" name="maxBytes" type="number" min="1" step="1" />
+  <button type="submit">Preview</button>
+</form>
+${
+    state.assets?.docPreview
+      ? `<h3>Preview</h3>
+<p class="muted">parser <code>${text(state.assets.docPreview.parser_id ?? '')}</code> · completeness ${text(
+        state.assets.docPreview.completeness ?? '',
+      )}</p>
+<ul class="blocks">${(state.assets.docPreview.blocks ?? [])
+      .slice(0, 20)
+      .map((block) => `<li class="block"><span class="badge">${text(block.kind)}</span>${
+        block.text ? `<pre class="body">${text(block.text)}</pre>` : ''
+      }</li>`)
+      .join('') || '<li class="muted">No blocks.</li>'}</ul>`
+      : ''
+  }`
+    : '<p class="badge badge--warn">You do not have <code>document:analyze</code>, so a parse preview is unavailable.</p>';
+  // Search (document:read — the scope of the list itself).
+  const search = caps.canBrowseDocuments
+    ? `
+<form data-form="doc-search" class="asset-form">
+  <h3>Search blocks</h3>
+  <label for="search-query">Query</label>
+  <input id="search-query" name="query" autocomplete="off" required />
+  <label for="search-refs">Document refs (comma separated, optional)</label>
+  <input id="search-refs" name="documentRefs" autocomplete="off" />
+  <label for="search-langs">Languages (comma separated, optional)</label>
+  <input id="search-langs" name="languages" autocomplete="off" />
+  <button type="submit">Search</button>
+</form>
+${
+    state.assets?.docSearch
+      ? `<h3>Search results</h3>
+<ul class="rows">${(state.assets.docSearch.items ?? [])
+        .slice(0, 20)
+        .map((hit) => `<li class="row">
+<span class="row__kind">${text(hit.kind)}</span>
+<span class="row__summary">${text(hit.snippet ?? '')}</span>
+<span class="row__meta">${text(hit.document_id)} · ${text(hit.block_id)}</span>
+</li>`)
+        .join('') || '<li class="muted">No hits.</li>'}</ul>`
+      : ''
+  }`
+    : '';
+  const audit = state.assets?.docLastAction
+    ? `<p class="muted">Last action: <code>${text(state.assets.docLastAction.op)}</code> — ${text(
+        state.assets.docLastAction.message,
+      )}</p>`
+    : '';
   return `
 <section class="card">
   <h2>Documents</h2>
@@ -699,6 +867,12 @@ export function renderDocuments(state) {
   }
   <ul class="rows">${rows || '<li class="muted">No documents.</li>'}</ul>
   ${detail}
+  ${ingest}
+  ${maintenance}
+  ${remove}
+  ${preview}
+  ${search}
+  ${audit}
 </section>`;
 }
 
@@ -739,6 +913,117 @@ ${
 }
 <pre class="body">${text(state.selectedSkill.body ?? '')}</pre>`
     : '<p class="muted">Select a skill to read its SKILL.md.</p>';
+  // The two create surfaces, side by side, each with its honest note (Q1).
+  // No update or remove controls: they are refused by the W-4.5
+  // sole-mutation-entry policy (I-4: no button that always fails).
+  const create = caps.canManageSkills
+    ? `
+<form data-form="skill-create" class="asset-form">
+  <h3>Create a skill (direct)</h3>
+  <p class="muted">${text(SKILL_DIRECT_STORE_NOTE)}</p>
+  <label for="skill-id">Skill id (optional — generated when empty)</label>
+  <input id="skill-id" name="skillId" autocomplete="off" />
+  <label for="skill-name">Name</label>
+  <input id="skill-name" name="name" autocomplete="off" required />
+  <label for="skill-source">Source (optional)</label>
+  <input id="skill-source" name="source" autocomplete="off" />
+  <label for="skill-content">SKILL.md body</label>
+  <textarea id="skill-content" name="content" rows="4" required></textarea>
+  <button type="submit">Create</button>
+</form>`
+    : caps.canRegisterSkill || caps.canBrowse
+      ? '<p class="badge badge--warn">You do not have <code>skill:write</code>, so the direct create is unavailable.</p>'
+      : '';
+  const register = caps.canRegisterSkill
+    ? `
+<form data-form="skill-register" class="asset-form">
+  <h3>Register a skill (procedure pipeline)</h3>
+  <p class="muted">${text(SKILL_REGISTER_PIPELINE_NOTE)}</p>
+  <label for="reg-name">Name</label>
+  <input id="reg-name" name="name" autocomplete="off" required />
+  <label for="reg-desc">One-line description</label>
+  <input id="reg-desc" name="description" autocomplete="off" required />
+  <label for="reg-requires">Requires (capability tokens, comma separated, optional)</label>
+  <input id="reg-requires" name="requires" autocomplete="off" />
+  <label for="reg-body">SKILL.md body</label>
+  <textarea id="reg-body" name="body" rows="4" required></textarea>
+  <button type="submit">Register</button>
+</form>`
+    : caps.canManageSkills || caps.canBrowse
+      ? '<p class="badge badge--warn">You do not have <code>memory:procedure_write</code>, so the pipeline register is unavailable.</p>'
+      : '';
+  // Read-side ops (memory:read): validate / audit / find.
+  const readOps = caps.canBrowse
+    ? `
+<form data-form="skill-validate" class="asset-form">
+  <h3>Validate a SKILL.md body</h3>
+  <label for="validate-body">Body</label>
+  <textarea id="validate-body" name="body" rows="3" required></textarea>
+  <button type="submit">Validate</button>
+</form>
+${
+    state.assets?.skillValidate
+      ? `<p class="muted">Result: ${text(state.assets.skillValidate.valid ? 'valid' : 'invalid')}</p>
+<ul class="blocks">${(state.assets.skillValidate.violations ?? [])
+        .map((violation) => `<li class="muted">${text(violation.code)} — ${text(
+          violation.field,
+        )}: ${text(violation.message)}</li>`)
+        .join('')}</ul>`
+      : ''
+  }
+<form data-form="skill-audit" class="asset-form">
+  <h3>Audit a skill</h3>
+  <label for="audit-name">Skill name</label>
+  <input id="audit-name" name="name" value="${attributeValue(
+    state.selectedSkill?.name ?? '',
+  )}" autocomplete="off" required />
+  <button type="submit">Audit</button>
+</form>
+${
+    state.assets?.skillAudit
+      ? `<p class="muted">Audit of <code>${text(state.assets.skillAudit.name ?? '')}</code>${
+          state.assets.skillAudit.owner
+            ? ` · owner <code>${text(state.assets.skillAudit.owner)}</code>`
+            : ''
+        }</p>
+<ul class="blocks">${(state.assets.skillAudit.entries ?? [])
+        .map((entry) => `<li class="muted">v${text(entry.version)} ${text(entry.action)} by ${text(
+          entry.writer,
+        )} at ${text(entry.at)}</li>`)
+        .join('') || '<li class="muted">No entries.</li>'}</ul>`
+      : ''
+  }
+<form data-form="skill-find" class="asset-form">
+  <h3>Find skills</h3>
+  <label for="find-query">Query</label>
+  <input id="find-query" name="query" autocomplete="off" required />
+  <label for="find-max">Max results (1–${text(SKILL_FIND_MAX)}, optional)</label>
+  <input id="find-max" name="maxResults" type="number" min="1" max="${text(SKILL_FIND_MAX)}" step="1" />
+  <button type="submit">Find</button>
+</form>
+${
+    state.assets?.skillFind
+      ? `<h3>Find results</h3>
+<ul class="rows">${(state.assets.skillFind ?? [])
+        .slice(0, 20)
+        .map((hit) => `<li class="row">
+<span class="row__kind">skill</span>
+<span class="row__summary">${text(hit.name)}</span>
+<span class="row__meta">v${text(hit.version)} · ${text(hit.abstract_line ?? '')}</span>
+</li>`)
+        .join('') || '<li class="muted">No hits.</li>'}</ul>`
+      : ''
+  }`
+    : '';
+  const immutability =
+    caps.canManageSkills || caps.canRegisterSkill || caps.canBrowse
+      ? `<p class="muted">${text(SKILL_IMMUTABLE_NOTE)}</p>`
+      : '';
+  const audit = state.assets?.skillLastAction
+    ? `<p class="muted">Last action: <code>${text(state.assets.skillLastAction.op)}</code> — ${text(
+        state.assets.skillLastAction.message,
+      )}</p>`
+    : '';
   return `
 <section class="card">
   <h2>Skills</h2>
@@ -749,6 +1034,11 @@ ${
   }
   <ul class="rows">${rows || '<li class="muted">No skills.</li>'}</ul>
   ${detail}
+  ${create}
+  ${register}
+  ${readOps}
+  ${immutability}
+  ${audit}
 </section>`;
 }
 
