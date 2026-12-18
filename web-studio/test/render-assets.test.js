@@ -50,6 +50,47 @@ test('the asset nav is read-only when nothing is offered', () => {
   assert.ok(html.includes('read-only'));
 });
 
+test('the asset nav offers the requirements link to a document reviewer', () => {
+  const html = renderAssetNav(stateWith(['document:review']));
+  assert.ok(html.includes('href="#asset-requirements"'));
+  assert.ok(html.includes('Requirements review'));
+});
+
+test('the asset nav omits the requirements link when no gate is held', () => {
+  const html = renderAssetNav(stateWith(['memory:read']));
+  assert.ok(!html.includes('href="#asset-requirements"'));
+});
+
+test('the asset nav badges the pending requirements queue', () => {
+  const html = renderAssetNav(
+    stateWith(['document:review'], {
+      assets: {
+        requirements: {
+          items: [
+            { id: 'r1', status: 'candidate' },
+            { id: 'r2', status: 'candidate' },
+            { id: 'r3', status: 'approved' },
+          ],
+        },
+      },
+    }),
+  );
+  assert.ok(html.includes('badge--warn">2'));
+});
+
+test('the asset nav shows no badge when the queue has no candidates', () => {
+  const html = renderAssetNav(
+    stateWith(['document:review'], {
+      assets: {
+        requirements: {
+          items: [{ id: 'r1', status: 'approved' }],
+        },
+      },
+    }),
+  );
+  assert.ok(!html.includes('badge--warn'));
+});
+
 // ---- section: list ----
 
 test('the memory section lists the records from the tree store', () => {

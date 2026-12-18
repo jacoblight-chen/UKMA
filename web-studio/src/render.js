@@ -1264,7 +1264,7 @@ ${
     : '';
 
   return `
-<section class="card">
+<section class="card" id="asset-requirements">
   <h2>Requirements</h2>
   <p class="muted">${text(REQUIREMENTS_HONESTY_NOTE)}</p>
   ${
@@ -2452,16 +2452,36 @@ export function renderAdmin(state, who) {
  */
 export function renderAssetNav(state) {
   const caps = stateCapabilities(state);
+  // The requirements review-queue badge: candidates still awaiting a decision
+  // (status 'candidate'). Zero is not rendered — an empty queue is not a
+  // signal (I-4: the nav does not fabricate attention).
+  const pendingRequirements = (state.assets?.requirements?.items ?? [])
+    .filter((item) => item?.status === 'candidate')
+    .length;
   // Families offered by the current phase; later phases add their entries
-  // here (the structure already carries the full set).
+  // here (the structure already carries the full set). An entry's optional
+  // `badge` (a pending-count) is shown only when it is > 0.
   const families = [
     { id: 'memory', label: 'Memory assets', offered: caps.canBrowse },
+    {
+      id: 'requirements',
+      label: 'Requirements review',
+      offered:
+        caps.canListRequirements ||
+        caps.canExtractRequirements ||
+        caps.canReviewRequirements,
+      badge: pendingRequirements,
+    },
   ];
   const links = families
     .filter((family) => family.offered)
-    .map((family) =>
-      `<a href="#asset-${attributeValue(family.id)}">${text(family.label)}</a>`,
-    )
+    .map((family) => {
+      const badge =
+        family.badge > 0
+          ? ` <span class="badge badge--warn">${attributeValue(family.badge)}</span>`
+          : '';
+      return `<a href="#asset-${attributeValue(family.id)}">${text(family.label)}${badge}</a>`;
+    })
     .join('');
   return `
 <nav class="asset-nav" aria-label="Knowledge assets">
