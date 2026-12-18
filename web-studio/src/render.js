@@ -1688,6 +1688,166 @@ ${Array.isArray(dp.entries) && dp.entries.length > 0
 }
 
 /**
+ * The kanban console (Track F, §5.17): boards/cards list (read), board-create
+ * and card-create (idempotent writes), card-get (read), and card-transition
+ * (idempotent write, etag-gated). The transition target is free-text — the
+ * state machine is validated server-side (Q4). There is no delete control:
+ * the registry exposes no kanban-delete op (I-4, honesty).
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+export function renderKanbanConsole(state) {
+  const caps = stateCapabilities(state);
+  const kanban = state.assets?.kanban ?? {
+    boards: [],
+    selectedBoardId: null,
+    cards: [],
+    selectedCard: null,
+  };
+  const boards = Array.isArray(kanban.boards) ? kanban.boards : [];
+
+  if (!caps.canManageKanban) {
+    return `
+<section class="card" id="asset-kanban">
+  <h2>Kanban</h2>
+  <p class="badge badge--warn">You do not have <code>kanban:read</code> + <code>kanban:write</code>, so the kanban console is unavailable.</p>
+</section>`;
+  }
+
+  // Boards table (each board lists its cards, nested).
+  const boardRows = boards.map((board) => {
+    const cards = Array.isArray(board.cards) ? board.cards : [];
+    const selected = kanban.selectedBoardId === board.board_id;
+    const cardsTable = cards.length > 0
+      ? `<table class="asset-table asset-table--nested">
+  <thead><tr><th>card</th><th>title</th><th>status</th><th>owner</th></tr></thead>
+  <tbody>
+    ${cards
+      .map(
+        (card) => `<tr>
+  <td><code>${text(card.card_id)}</code></td>
+  <td>${text(card.title)}</td>
+  <td>${text(card.status)}</td>
+  <td>${text(card.owner ?? '—')}</td>
+</tr>`,
+      )
+      .join('')}
+  </tbody>
+</table>`
+      : '';
+    return `<tr>
+  <td>
+    <button type="button" class="row__main" data-action="select-kanban-board" data-id="${attributeValue(board.board_id)}">
+      <code>${text(board.board_id)}</code>${selected ? ' <span class="badge">selected</span>' : ''}
+    </button>
+  </td>
+  <td>${cards.length}</td>
+</tr>
+${cardsTable}`;
+  });
+
+  const boardsTable = boards.length > 0
+    ? `<h3>Boards (${boards.length})</h3>
+<table class="asset-table">
+  <thead><tr><th>board</th><th>cards</th></tr></thead>
+  <tbody>
+    ${boardRows.join('')}
+  </tbody>
+</table>`
+    : '';
+
+  // Board list (a read; no input).
+  const boardListForm = `
+<form data-form="kanban-board-list" class="asset-form">
+  <h3>List boards</h3>
+  <button type="submit">List boards</button>
+</form>`;
+
+  // Board create (a write, idempotent; no input).
+  const boardCreateForm = `
+<form data-form="kanban-board-create" class="asset-form">
+  <h3>Create a board</h3>
+  <button type="submit">Create board</button>
+</form>`;
+
+  // Card create (a write, idempotent).
+  const cardCreateForm = `
+<form data-form="kanban-card-create" class="asset-form">
+  <h3>Create a card</h3>
+  <label for="kanban-cc-board">board id</label>
+  <input id="kanban-cc-board" name="board_id" autocomplete="off" required />
+  <label for="kanban-cc-card">card id</label>
+  <input id="kanban-cc-card" name="card_id" autocomplete="off" required />
+  <label for="kanban-cc-title">title</label>
+  <input id="kanban-cc-title" name="title" autocomplete="off" required />
+  <label for="kanban-cc-status">status (optional)</label>
+  <input id="kanban-cc-status" name="status" autocomplete="off" />
+  <label for="kanban-cc-goal">goal (one item per line)</label>
+  <textarea id="kanban-cc-goal" name="goal" rows="2"></textarea>
+  <button type="submit">Create card</button>
+</form>`;
+
+  // Card get (a read).
+  const cardGetForm = `
+<form data-form="kanban-card-get" class="asset-form">
+  <h3>Read a card</h3>
+  <label for="kanban-cg-board">board id</label>
+  <input id="kanban-cg-board" name="board_id" autocomplete="off" required />
+  <label for="kanban-cg-card">card id</label>
+  <input id="kanban-cg-card" name="card_id" autocomplete="off" required />
+  <button type="submit">Read card</button>
+</form>`;
+
+  // Card transition (a write, idempotent, etag-gated). The target is free-text.
+  const cardTransitionForm = `
+<form data-form="kanban-card-transition" class="asset-form">
+  <h3>Transition a card</h3>
+  <p class="muted">The transition target is free-text — the state machine is validated by the server (Q4).</p>
+  <label for="kanban-ct-board">board id</label>
+  <input id="kanban-ct-board" name="board_id" autocomplete="off" required />
+  <label for="kanban-ct-card">card id</label>
+  <input id="kanban-ct-card" name="card_id" autocomplete="off" required />
+  <label for="kanban-ct-transition">transition (free-text; e.g. claim / handoff / needs_user / blocked / done / cancelled)</label>
+  <input id="kanban-ct-transition" name="transition" autocomplete="off" required />
+  <label for="kanban-ct-agent">agent id (optional)</label>
+  <input id="kanban-ct-agent" name="agent_id" autocomplete="off" />
+  <label for="kanban-ct-note">note (optional)</label>
+  <textarea id="kanban-ct-note" name="note" rows="2"></textarea>
+  <button type="submit">Transition</button>
+</form>`;
+
+  // Selected card detail (from card_get).
+  const selectedCard = kanban.selectedCard;
+  const cardDetail =
+    selectedCard && selectedCard.card
+      ? `<h3>Card <code>${text(selectedCard.card_id ?? '—')}</code></h3>
+<p>board <code>${text(selectedCard.board_id ?? '—')}</code> · status ${text(selectedCard.card.frontmatter?.status ?? '—')} · owner ${text(selectedCard.card.frontmatter?.owner ?? '—')}</p>
+<p>archived ${selectedCard.card.archived ? 'yes' : 'no'}</p>
+${selectedCard.card.sections && Array.isArray(selectedCard.card.sections.sections) ? `<p>sections ${selectedCard.card.sections.sections.length}</p>` : ''}`
+      : '';
+
+  // The audit line.
+  const audit = state.assets?.kanbanLastAction
+    ? `<p class="muted">Last action: <code>${text(state.assets.kanbanLastAction.op)}</code> — ${text(state.assets.kanbanLastAction.message)}</p>`
+    : '';
+
+  return `
+<section class="card" id="asset-kanban">
+  <h2>Kanban</h2>
+  <p class="muted">Boards and cards. The card-transition target is free-text — the state machine is validated by the server (Q4). There is no delete control: the registry exposes no kanban-delete op (I-4).</p>
+  ${boardsTable}
+  ${boardListForm}
+  ${boardCreateForm}
+  ${cardCreateForm}
+  ${cardGetForm}
+  ${cardTransitionForm}
+  ${cardDetail}
+  ${audit}
+</section>`;
+}
+
+/**
  * The connection console (Track C): the signed-in identity, the gateway's API
  * keys, and the OAuth client registrations. Reads need `gateway:read`;
  * issuing and revoking keys need `gateway:write`; registering OAuth clients
@@ -2869,6 +3029,7 @@ export function renderAssetNav(state) {
     },
     { id: 'templates', label: 'Templates', offered: caps.canManageTemplates },
     { id: 'snapshots', label: 'Snapshots', offered: caps.canManageSnapshots },
+    { id: 'kanban', label: 'Kanban', offered: caps.canManageKanban },
   ];
   const links = families
     .filter((family) => family.offered)
@@ -3090,6 +3251,7 @@ export function renderStudio(state, options) {
     renderRequirementsConsole(state),
     renderTemplatesConsole(state),
     renderSnapshotsConsole(state),
+    renderKanbanConsole(state),
     renderJobs(state),
     renderNamespace(state, who),
     renderMonitoring(state),
