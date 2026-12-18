@@ -30,6 +30,7 @@ const DOMAINS: &str = include_str!("../../../web-studio/src/domains.js");
 const ADMIN: &str = include_str!("../../../web-studio/src/admin.js");
 const WORKBENCH: &str = include_str!("../../../web-studio/src/workbench.js");
 const CONSENT: &str = include_str!("../../../web-studio/src/consent.js");
+const ASSETS: &str = include_str!("../../../web-studio/src/assets.js");
 
 /// Path prefix the studio is served under.
 pub const STUDIO_PREFIX: &str = "/studio";
@@ -57,13 +58,14 @@ pub fn asset(path: &str) -> Option<Asset> {
         "src/admin.js" => ("text/javascript; charset=utf-8", ADMIN),
         "src/workbench.js" => ("text/javascript; charset=utf-8", WORKBENCH),
         "src/consent.js" => ("text/javascript; charset=utf-8", CONSENT),
+        "src/assets.js" => ("text/javascript; charset=utf-8", ASSETS),
         _ => return None,
     };
     Some(Asset { content_type, body })
 }
 
 /// Every asset path the studio serves, for the route table and for tests.
-pub const ASSET_PATHS: [&str; 14] = [
+pub const ASSET_PATHS: [&str; 15] = [
     "/studio",
     "/studio/index.html",
     "/studio/styles.css",
@@ -78,6 +80,7 @@ pub const ASSET_PATHS: [&str; 14] = [
     "/studio/src/admin.js",
     "/studio/src/workbench.js",
     "/studio/src/consent.js",
+    "/studio/src/assets.js",
 ];
 
 #[cfg(test)]
