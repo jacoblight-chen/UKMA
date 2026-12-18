@@ -80,7 +80,7 @@ studio-admin(<phase>): <task-id> <短描述>
 |---|---|---|---|---|---|
 | T0.1 | permissions.js 擴充（15 scope + 24 capability）+ permissions.test.js | P0 | — | DONE 2026-07-21 | 註：能力旗標依設計 §6 實作為 24 個（計畫原估 18） |
 | T0.2 | state.js 擴充（`state.assets` 命名空間）+ state.test.js | P0 | — | DONE 2026-07-21 | 24/24 state tests 綠 |
-| T0.3 | assets.js 新建：骨架 + memory 家族純邏輯 | P0 | T0.1 | TODO | |
+| T0.3 | assets.js 新建：骨架 + memory 家族純邏輯 | P0 | T0.1 | DONE 2026-07-21 | 註：wire shape 已對照 memory-domain 請求結構體（StoreEpisode/ProposeFact 有 input 包裝；ForgetMemory 含 expected_etag 欄位）；code_unlink 需 memory:forget |
 | T0.4 | studio.rs 註冊 assets.js（ASSET_PATHS 14→15） | P0 | T0.3 | TODO | |
 | T0.5 | render.js：renderAssetNav + renderMemoryAssets（雙態） | P0 | T0.2, T0.3 | TODO | |
 | T0.6 | app.js：memory loader + form handlers + armed 兩段確認 + lazy nav | P0 | T0.5 | TODO | |
