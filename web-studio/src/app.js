@@ -647,12 +647,14 @@ export async function start(doc, options = {}) {
     const result = await client.call('memory.store_episode', prepared.input, {
       idempotencyKey: prepared.idempotencyKey,
     });
-    if (!result.ok && !assetConflict(result)) {
+    const conflicted = !result.ok && assetConflict(result);
+    if (result.ok) {
+      state = { ...state, phase: 'idle' };
+    } else if (!conflicted) {
       flash(result.error.code, result.error.message);
     }
     assetNote('memory.store_episode', result, 'episode stored');
-    state = { ...state, phase: 'idle' };
-    await loadMemoryList(null, state.assets.kindFilter);
+    if (!conflicted) await loadMemoryList(null, state.assets.kindFilter);
   };
 
   const proposeFact = async (form) => {
@@ -678,11 +680,14 @@ export async function start(doc, options = {}) {
     const result = await client.call('memory.propose_fact', prepared.input, {
       idempotencyKey: prepared.idempotencyKey,
     });
-    if (!result.ok && !assetConflict(result)) {
+    const conflicted = !result.ok && assetConflict(result);
+    if (result.ok) {
+      state = { ...state, phase: 'idle' };
+    } else if (!conflicted) {
       flash(result.error.code, result.error.message);
     }
     assetNote('memory.propose_fact', result, 'fact proposed for review');
-    state = { ...state, phase: 'idle' };
+    if (!conflicted) paint();
   };
 
   const setValidity = async (form) => {
@@ -712,12 +717,14 @@ export async function start(doc, options = {}) {
       expectedEtag: state.selected.reference.etag,
       idempotencyKey: prepared.idempotencyKey,
     });
-    if (!result.ok && !assetConflict(result)) {
+    const conflicted = !result.ok && assetConflict(result);
+    if (result.ok) {
+      state = { ...state, phase: 'idle' };
+    } else if (!conflicted) {
       flash(result.error.code, result.error.message);
     }
     assetNote('memory.validity_set', result, 'validity set');
-    state = { ...state, phase: 'idle' };
-    paint();
+    if (!conflicted) paint();
   };
 
   const linkCode = async (form) => {
@@ -743,12 +750,14 @@ export async function start(doc, options = {}) {
     const result = await client.call('memory.code_link', prepared.input, {
       idempotencyKey: prepared.idempotencyKey,
     });
-    if (!result.ok && !assetConflict(result)) {
+    const conflicted = !result.ok && assetConflict(result);
+    if (result.ok) {
+      state = { ...state, phase: 'idle' };
+    } else if (!conflicted) {
       flash(result.error.code, result.error.message);
     }
     assetNote('memory.code_link', result, 'code link recorded');
-    state = { ...state, phase: 'idle' };
-    paint();
+    if (!conflicted) paint();
   };
 
   const unlinkCode = async (form) => {
@@ -778,12 +787,14 @@ export async function start(doc, options = {}) {
       expectedEtag: state.selected.reference.etag,
       idempotencyKey: prepared.idempotencyKey,
     });
-    if (!result.ok && !assetConflict(result)) {
+    const conflicted = !result.ok && assetConflict(result);
+    if (result.ok) {
+      state = { ...state, phase: 'idle' };
+    } else if (!conflicted) {
       flash(result.error.code, result.error.message);
     }
     assetNote('memory.code_unlink', result, 'code link removed');
-    state = { ...state, phase: 'idle' };
-    paint();
+    if (!conflicted) paint();
   };
 
   // The two-step armed confirm: the first submit arms (30s), the second one
@@ -804,7 +815,7 @@ export async function start(doc, options = {}) {
       assets: { ...state.assets, forgetArmed: { id, until: Date.now() + 30000 } },
     };
     paint();
-    forgetArmTimer = setTimeout(() => {
+    forgetArmTimer = win.setTimeout(() => {
       forgetArmTimer = null;
       state = { ...state, assets: { ...state.assets, forgetArmed: null } };
       paint();
@@ -851,12 +862,16 @@ export async function start(doc, options = {}) {
     const result = await client.call('memory.forget', prepared.input, {
       idempotencyKey: prepared.idempotencyKey,
     });
-    if (!result.ok && !assetConflict(result)) {
+    const conflicted = !result.ok && assetConflict(result);
+    if (result.ok) {
+      state = { ...state, phase: 'idle', selected: null, selectedId: null };
+    } else if (!conflicted) {
       flash(result.error.code, result.error.message);
     }
     assetNote('memory.forget', result, 'record forgotten (a tombstone remains)');
-    state = { ...state, phase: 'idle', selected: null, selectedId: null };
-    await loadMemoryList(null, state.assets.kindFilter);
+    if (!conflicted) {
+      await loadMemoryList(null, state.assets.kindFilter);
+    }
   };
 
   const requireKeyAdmin = (op) => {
