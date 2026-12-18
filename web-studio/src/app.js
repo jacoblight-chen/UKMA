@@ -73,6 +73,11 @@ import {
   selectSession,
   selectWorkingBlock,
   setPendingCode,
+  applyKanban,
+  selectKanbanBoard,
+  getSelectedKanbanBoard,
+  armKanbanTransition,
+  confirmKanbanTransition,
 } from './state.js';
 import {
   pkceChallenge,
@@ -253,6 +258,16 @@ import {
   validateSnapshotCommit,
   validateSnapshotRestore,
   validateSnapshotIgnoreRules,
+  kanbanBoardListInput,
+  kanbanCardGetInput,
+  kanbanBoardCreateInput,
+  kanbanCardCreateInput,
+  kanbanCardTransitionInput,
+  validateKanbanBoardList,
+  validateKanbanCardGet,
+  validateKanbanBoardCreate,
+  validateKanbanCardCreate,
+  validateKanbanCardTransition,
 } from './assets.js';
 import { renderStudio } from './render.js';
 
@@ -2378,6 +2393,175 @@ export async function start(doc, options = {}) {
     paint();
   };
 
+  // ---- kanban console (Track F, design §5.17) ----
+  // Gate: kanban:read + kanban:write (caps.canManageKanban; I-4). Reads:
+  // board_list, card_get. Writes: board_create, card_create, card_transition
+  // (all idempotent; the transition is additionally etag-gated). The
+  // transition verb is free-text — the state machine is validated by the
+  // server and any rejection is shown as-is (V-8). There is no delete button:
+  // the registry exposes no kanban-delete op (design §5.17, honesty).
+  const kanbanNote = (op, result, okMessage) =>
+    consoleNote('kanbanLastAction', op, result, okMessage);
+
+  const kanbanBoardList = async (form) => {
+    if (!caps.canManageKanban) {
+      flash('FORBIDDEN', 'listing kanban boards needs kanban:read + kanban:write');
+      return;
+    }
+    const data = new win.FormData(form);
+    const invalid = validateKanbanBoardList();
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const input = kanbanBoardListInput();
+    const result = await client.call('kanban.board_list', input);
+    if (result.ok) {
+      state = applyKanban(state, { data: result.data ?? {} }, 'board_list');
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    kanbanNote('kanban.board_list', result, 'kanban boards listed');
+    paint();
+  };
+
+  const kanbanBoardCreate = async (form) => {
+    if (!caps.canManageKanban) {
+      flash('FORBIDDEN', 'creating a kanban board needs kanban:read + kanban:write');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = { board_id: String(data.get('board_id') ?? '').trim() };
+    const invalid = validateKanbanBoardCreate(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = kanbanBoardCreateInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call(
+      'kanban.board_create',
+      prepared.input,
+      { idempotencyKey: prepared.idempotencyKey },
+    );
+    const conflicted = !result.ok && assetConflict(result);
+    if (result.ok) {
+      state = applyKanban(state, { data: result.data ?? {} }, 'board_create');
+      state = { ...state, phase: 'idle' };
+    } else if (!conflicted) {
+      flash(result.error.code, result.error.message);
+    }
+    kanbanNote('kanban.board_create', result, 'kanban board created');
+    paint();
+  };
+
+  const kanbanCardCreate = async (form) => {
+    if (!caps.canManageKanban) {
+      flash('FORBIDDEN', 'creating a kanban card needs kanban:read + kanban:write');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      board_id: String(data.get('board_id') ?? '').trim(),
+      card_id: String(data.get('card_id') ?? '').trim(),
+      title: String(data.get('title') ?? '').trim(),
+      status: String(data.get('status') ?? '').trim(),
+      goal: String(data.get('goal') ?? ''),
+    };
+    const invalid = validateKanbanCardCreate(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = kanbanCardCreateInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call(
+      'kanban.card_create',
+      prepared.input,
+      { idempotencyKey: prepared.idempotencyKey },
+    );
+    const conflicted = !result.ok && assetConflict(result);
+    if (result.ok) {
+      state = applyKanban(state, { data: result.data ?? {} }, 'card_create');
+      state = { ...state, phase: 'idle' };
+    } else if (!conflicted) {
+      flash(result.error.code, result.error.message);
+    }
+    kanbanNote('kanban.card_create', result, 'kanban card created');
+    paint();
+  };
+
+  const kanbanCardGet = async (form) => {
+    if (!caps.canManageKanban) {
+      flash('FORBIDDEN', 'reading a kanban card needs kanban:read + kanban:write');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      board_id: String(data.get('board_id') ?? '').trim(),
+      card_id: String(data.get('card_id') ?? '').trim(),
+    };
+    const invalid = validateKanbanCardGet(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const input = kanbanCardGetInput(fields);
+    const result = await client.call('kanban.card_get', input);
+    if (result.ok) {
+      state = applyKanban(state, { data: result.data ?? {} }, 'card_get');
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    kanbanNote('kanban.card_get', result, 'kanban card read');
+    paint();
+  };
+
+  const kanbanCardTransition = async (form) => {
+    if (!caps.canManageKanban) {
+      flash('FORBIDDEN', 'transitioning a kanban card needs kanban:read + kanban:write');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      board_id: String(data.get('board_id') ?? '').trim(),
+      card_id: String(data.get('card_id') ?? '').trim(),
+      transition: String(data.get('transition') ?? '').trim(),
+      agent_id: String(data.get('agent_id') ?? '').trim(),
+      note: String(data.get('note') ?? '').trim(),
+    };
+    const invalid = validateKanbanCardTransition(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = kanbanCardTransitionInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call(
+      'kanban.card_transition',
+      prepared.input,
+      { idempotencyKey: prepared.idempotencyKey },
+    );
+    const conflicted = !result.ok && assetConflict(result);
+    if (result.ok) {
+      state = applyKanban(state, { data: result.data ?? {} }, 'card_transition');
+      state = { ...state, phase: 'idle' };
+    } else if (!conflicted) {
+      flash(result.error.code, result.error.message);
+    }
+    kanbanNote('kanban.card_transition', result, 'kanban card transitioned');
+    paint();
+  };
+
+  const kanbanSelectBoard = (boardId) => {
+    if (!caps.canManageKanban) return;
+    state = selectKanbanBoard(state, boardId);
+    paint();
+  };
+
   // ---- documents console (admin surface) ----
   // The console never polls an ingest job (R3): the operator clicks the
   // "check again" button, and a blocked deletion is reported as-is, never
@@ -3497,6 +3681,8 @@ export async function start(doc, options = {}) {
       );
       state = selectWorkingBlock(state, block ?? null);
       paint();
+    } else if (action === 'select-kanban-board') {
+      kanbanSelectBoard(target.dataset.id);
     } else if (action === 'load-more-tree') {
       await loadTreePage(target.dataset.cursor);
     } else if (action === 'reset-tree') {
@@ -3953,6 +4139,31 @@ export async function start(doc, options = {}) {
     if (form.dataset.form === 'snapshot-ignore-rules') {
       event.preventDefault();
       await snapshotIgnoreRules(form);
+      return;
+    }
+    if (form.dataset.form === 'kanban-board-list') {
+      event.preventDefault();
+      await kanbanBoardList(form);
+      return;
+    }
+    if (form.dataset.form === 'kanban-board-create') {
+      event.preventDefault();
+      await kanbanBoardCreate(form);
+      return;
+    }
+    if (form.dataset.form === 'kanban-card-create') {
+      event.preventDefault();
+      await kanbanCardCreate(form);
+      return;
+    }
+    if (form.dataset.form === 'kanban-card-get') {
+      event.preventDefault();
+      await kanbanCardGet(form);
+      return;
+    }
+    if (form.dataset.form === 'kanban-card-transition') {
+      event.preventDefault();
+      await kanbanCardTransition(form);
       return;
     }
     if (form.dataset.form !== 'search') return;

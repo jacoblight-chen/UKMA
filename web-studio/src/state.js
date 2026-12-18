@@ -132,7 +132,7 @@ export function createState({ scopes }) {
         restore: null,
         ignoreRules: null,
       },
-      kanban: { boards: [], selectedBoardId: null, cards: [] },
+      kanban: { boards: [], selectedBoardId: null, cards: [], selectedCard: null },
       gateway: { keys: [] },
       /**
        * The armed two-step confirm: `{ id, until }` after the first click;
@@ -143,6 +143,10 @@ export function createState({ scopes }) {
       /** The kind filter of the memory-asset list; empty = all kinds. */
       kindFilter: [],
       lastAction: null,
+      /** The kanban console: the last `kanban.*` op, for its own audit line. */
+      kanbanLastAction: null,
+      /** The kanban console: the two-step transition arm (typed card id + verb), 30s expiry. */
+      kanbanTransitionArmed: null,
       /** The documents console: the armed two-step confirm for `document.remove_source`. */
       docRemoveArmed: null,
       /** The sessions console: the two-step delete arm (typed session id), 30s expiry. */
@@ -618,4 +622,189 @@ export function resolveConflictByKeepingDraft(state, reloaded) {
     conflict: null,
     error: null,
   };
+}
+
+/**
+ * Apply a `kanban.*` result to the kanban console (Track F, design §5.17).
+ *
+ * The five operations, all gated by `kanban:read` / `kanban:write` (the section
+ * requires both via `canManageKanban`; I-4):
+ *
+ * - `board_list` (read): `data = { boards: [ { board_id, cards: [...] } ] }` →
+ *   `kanban.boards`; the selected board's `cards` is refreshed if present.
+ * - `board_create` (write, idempotent): `data = { board_id, card_count }` →
+ *   recorded in `kanbanLastAction`.
+ * - `card_create` (write, idempotent): `data = { board_id, card_id, status }` →
+ *   the new card summary is appended to the board (best-effort) and recorded
+ *   in `kanbanLastAction`.
+ * - `card_get` (read): `data = { board_id, card_id, card }` → `kanban.selectedCard`.
+ * - `card_transition` (write, idempotent, etag gate): `data = { board_id,
+ *   card_id, status, owner?, updated }` → the card's status is refreshed in the
+ *   board's `cards` and in `selectedCard`, and recorded in `kanbanLastAction`.
+ *
+ * There is **no delete** (registry has none): the console renders no
+ * "delete board/card" button (design §5.17, honesty). The transition target is
+ * free-text (the API has no states-list op; the state machine is validated by
+ * the server — shown as-is on failure, V-8).
+ *
+ * @param {object} state
+ * @param {object} page
+ * @param {string} op one of the `kanban.*` op names
+ * @returns {object} a new state
+ */
+export function applyKanban(state, page, op) {
+  const data = page && typeof page === "object" ? page.data : undefined;
+  const kanban = state.assets && state.assets.kanban;
+  if (!kanban) return state;
+  const next = {
+    ...state,
+    assets: { ...state.assets, kanban: { ...kanban }, kanbanLastAction: { op, data } },
+  };
+  switch (op) {
+    case "board_list": {
+      next.assets.kanban.boards = Array.isArray(data && data.boards) ? data.boards : [];
+      const sel = next.assets.kanban.boards.find((b) => b && b.board_id === kanban.selectedBoardId) || null;
+      next.assets.kanban.cards = sel ? sel.cards || [] : kanban.cards;
+      return next;
+    }
+    case "card_create": {
+      if (data && data.board_id) {
+        next.assets.kanban.boards = kanban.boards.map((board) =>
+          board && board.board_id === data.board_id
+            ? {
+                ...board,
+                cards: [
+                  ...(board.cards || []),
+                  { card_id: data.card_id, title: data.card_id, status: data.status, owner: null },
+                ],
+              }
+            : board,
+        );
+        const sel = next.assets.kanban.boards.find((b) => b && b.board_id === kanban.selectedBoardId) || null;
+        next.assets.kanban.cards = sel ? sel.cards : kanban.cards;
+      }
+      return next;
+    }
+    case "card_get": {
+      if (data && data.card_id) {
+        next.assets.kanban.selectedCard = { board_id: data.board_id, card_id: data.card_id, card: data.card || null };
+      }
+      return next;
+    }
+    case "card_transition": {
+      if (data && data.board_id && data.card_id) {
+        next.assets.kanban.boards = kanban.boards.map((board) =>
+          board && board.board_id === data.board_id
+            ? {
+                ...board,
+                cards: (board.cards || []).map((c) =>
+                  c && c.card_id === data.card_id ? { ...c, status: data.status, owner: data.owner ?? c.owner } : c,
+                ),
+              }
+            : board,
+        );
+        const sel = next.assets.kanban.boards.find((b) => b && b.board_id === kanban.selectedBoardId) || null;
+        next.assets.kanban.cards = sel ? sel.cards : kanban.cards;
+        if (kanban.selectedCard && kanban.selectedCard.card_id === data.card_id) {
+          next.assets.kanban.selectedCard = {
+            ...kanban.selectedCard,
+            card: {
+              ...(kanban.selectedCard.card || {}),
+              frontmatter: {
+                ...(kanban.selectedCard.card?.frontmatter || {}),
+                status: data.status,
+                owner: data.owner ?? kanban.selectedCard.card?.frontmatter?.owner,
+              },
+            },
+          };
+        }
+      }
+      return next;
+    }
+    case "board_create":
+    default:
+      return next;
+  }
+}
+
+/**
+ * Select a kanban board: sets `selectedBoardId`, refreshes `cards` from the
+ * board's `cards` array (from `board_list`), and clears `selectedCard`.
+ *
+ * @param {object} state
+ * @param {string} boardId the board id
+ * @returns {object} a new state
+ */
+export function selectKanbanBoard(state, boardId) {
+  const id = typeof boardId === "string" ? boardId.trim() : "";
+  if (!id) return state;
+  const kanban = state.assets && state.assets.kanban;
+  if (!kanban) return state;
+  const board = kanban.boards.find((b) => b && b.board_id === id) || null;
+  return {
+    ...state,
+    assets: {
+      ...state.assets,
+      kanban: {
+        ...kanban,
+        selectedBoardId: id,
+        cards: board ? board.cards || [] : [],
+        selectedCard: null,
+      },
+    },
+  };
+}
+
+/**
+ * The kanban console: the board entry for `selectedBoardId`, or null.
+ *
+ * @param {object} state
+ * @returns {?object}
+ */
+export function getSelectedKanbanBoard(state) {
+  const kanban = state.assets && state.assets.kanban;
+  if (!kanban || !kanban.selectedBoardId) return null;
+  return kanban.boards.find((b) => b && b.board_id === kanban.selectedBoardId) || null;
+}
+
+/**
+ * The kanban console: the two-step transition arm (V-8). A transition is a
+ * state change on an existing card (not a create), so it is armed: the caller
+ * types the card id + transition verb; a matching `confirmKanbanTransition`
+ * within 30s authorizes the dispatch. A failed transition is shown as-is (the
+ * server's state machine rejects it; never re-thrown as a client bug).
+ *
+ * @param {object} state
+ * @param {string} cardId the typed card id
+ * @param {string} transition the typed transition verb
+ * @param {number} now epoch ms
+ * @returns {object} a new state
+ */
+export function armKanbanTransition(state, cardId, transition, now) {
+  const id = typeof cardId === "string" ? cardId.trim() : "";
+  const verb = typeof transition === "string" ? transition.trim() : "";
+  if (!id || !verb) return state;
+  return {
+    ...state,
+    assets: { ...state.assets, kanbanTransitionArmed: { cardId: id, transition: verb, until: now + 30_000 } },
+  };
+}
+
+/**
+ * Validate the kanban-transition arm: present, not expired, and the typed card
+ * id + transition verb unchanged. The caller dispatches the transition only
+ * when this is true.
+ *
+ * @param {object} state
+ * @param {string} cardId the typed card id
+ * @param {string} transition the typed transition verb
+ * @param {number} now epoch ms
+ * @returns {boolean}
+ */
+export function confirmKanbanTransition(state, cardId, transition, now) {
+  const arm = state.assets?.kanbanTransitionArmed;
+  if (!arm || arm.until <= now) return false;
+  const id = typeof cardId === "string" ? cardId.trim() : "";
+  const verb = typeof transition === "string" ? transition.trim() : "";
+  return id === arm.cardId && verb === arm.transition;
 }

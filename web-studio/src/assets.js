@@ -3548,3 +3548,149 @@ export function applySnapshotIgnoreRules(state, data) {
   const snapshots = { ...state.assets.snapshots, ignoreRules: { ...data } };
   return { ...state, assets: { ...state.assets, snapshots } };
 }
+
+// ---- Kanban console (Track F, design §5.17) --------------------------------
+
+/**
+ * Parse a newline-separated goal list into `{ list, error }`.
+ *
+ * @param {string} text
+ * @returns {{list: string[], error: string|null}}
+ */
+function parseKanbanGoal(text) {
+  const list = asText(text)
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter((s) => s);
+  return { list, error: null };
+}
+
+/**
+ * Build the `kanban.board_list` input (a read: no idempotency key).
+ *
+ * @returns {object}
+ */
+export function kanbanBoardListInput() {
+  return {};
+}
+
+/**
+ * Build the `kanban.card_get` input (a read: no idempotency key).
+ *
+ * @param {{board_id?: unknown, card_id?: unknown}} fields
+ * @returns {object}
+ */
+export function kanbanCardGetInput(fields) {
+  return { board_id: asText(fields.board_id), card_id: asText(fields.card_id) };
+}
+
+/**
+ * Build the `kanban.board_create` prepared request (a write, idempotent).
+ *
+ * @param {{board_id?: unknown}} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function kanbanBoardCreateInput(fields) {
+  const boardId = asText(fields.board_id);
+  return {
+    input: { board_id: boardId },
+    idempotencyKey: idempotencyKey('kanban', 'board_create', boardId),
+  };
+}
+
+/**
+ * Build the `kanban.card_create` prepared request (a write, idempotent).
+ * `goal` is a newline-separated list; `status` is optional.
+ *
+ * @param {{board_id?: unknown, card_id?: unknown, title?: unknown, status?: unknown, goal?: unknown}} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function kanbanCardCreateInput(fields) {
+  const cardId = asText(fields.card_id);
+  const input = {
+    board_id: asText(fields.board_id),
+    card_id: cardId,
+    title: asText(fields.title),
+  };
+  const status = asText(fields.status);
+  if (status) input.status = status;
+  const { list: goal } = parseKanbanGoal(fields.goal ?? '');
+  if (goal.length) input.goal = goal;
+  return { input, idempotencyKey: idempotencyKey('kanban', 'card_create', cardId) };
+}
+
+/**
+ * Build the `kanban.card_transition` prepared request (a write, idempotent).
+ * The `transition` verb is free-text: the API has no states-list op, so the
+ * state machine is validated by the server (shown as-is on failure, V-8).
+ *
+ * @param {{board_id?: unknown, card_id?: unknown, transition?: unknown, agent_id?: unknown, note?: unknown}} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function kanbanCardTransitionInput(fields) {
+  const cardId = asText(fields.card_id);
+  const input = {
+    board_id: asText(fields.board_id),
+    card_id: cardId,
+    transition: asText(fields.transition),
+  };
+  const agentId = asText(fields.agent_id);
+  if (agentId) input.agent_id = agentId;
+  const note = asText(fields.note);
+  if (note) input.note = note;
+  return { input, idempotencyKey: idempotencyKey('kanban', 'card_transition', cardId) };
+}
+
+/**
+ * Validate a kanban board-list form (no required fields).
+ *
+ * @returns {string|null}
+ */
+export function validateKanbanBoardList() {
+  return null;
+}
+
+/**
+ * Validate a kanban card-get form (required board + card id).
+ *
+ * @param {{board_id?: unknown, card_id?: unknown}} fields
+ * @returns {string|null}
+ */
+export function validateKanbanCardGet(fields) {
+  if (!asText(fields.board_id)) return 'a board id is required';
+  return asText(fields.card_id) ? null : 'a card id is required';
+}
+
+/**
+ * Validate a kanban board-create form (required board id).
+ *
+ * @param {{board_id?: unknown}} fields
+ * @returns {string|null}
+ */
+export function validateKanbanBoardCreate(fields) {
+  return asText(fields.board_id) ? null : 'a board id is required';
+}
+
+/**
+ * Validate a kanban card-create form (required board + card id + title).
+ *
+ * @param {{board_id?: unknown, card_id?: unknown, title?: unknown}} fields
+ * @returns {string|null}
+ */
+export function validateKanbanCardCreate(fields) {
+  if (!asText(fields.board_id)) return 'a board id is required';
+  if (!asText(fields.card_id)) return 'a card id is required';
+  return asText(fields.title) ? null : 'a title is required';
+}
+
+/**
+ * Validate a kanban card-transition form (required board + card id + verb).
+ *
+ * @param {{board_id?: unknown, card_id?: unknown, transition?: unknown}} fields
+ * @returns {string|null}
+ */
+export function validateKanbanCardTransition(fields) {
+  if (!asText(fields.board_id)) return 'a board id is required';
+  if (!asText(fields.card_id)) return 'a card id is required';
+  return asText(fields.transition) ? null : 'a transition is required';
+}
