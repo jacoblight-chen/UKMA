@@ -17,8 +17,23 @@ export const SCOPES = {
   keyAdmin: 'system:key_admin',
   documentRead: 'document:read',
   documentIndex: 'document:index',
+  documentIndexAdmin: 'document:index_admin',
+  documentReview: 'document:review',
+  analyze: 'document:analyze',
+  sessionManage: 'memory:session_manage',
+  snapshot: 'system:snapshot',
+  kanbanRead: 'kanban:read',
+  kanbanWrite: 'kanban:write',
+  namespaceRead: 'namespace:read',
+  namespaceWrite: 'namespace:write',
   gatewayRead: 'gateway:read',
   gatewayWrite: 'gateway:write',
+  gatewayAdmin: 'gateway:admin',
+  procedureWrite: 'memory:procedure_write',
+  procedureReview: 'memory:procedure_review',
+  consolidate: 'memory:consolidate',
+  skillRead: 'skill:read',
+  skillWrite: 'skill:write',
 };
 
 /**
@@ -35,6 +50,30 @@ export const SCOPES = {
  * @property {boolean} canManageWatches
  * @property {boolean} canSeeLogs
  * @property {boolean} canGatewayWrite
+ * @property {boolean} canManageMemoryAssets
+ * @property {boolean} canManageSessions
+ * @property {boolean} canDeleteSessions
+ * @property {boolean} canIngestDocuments
+ * @property {boolean} canRemoveSources
+ * @property {boolean} canManageSkills
+ * @property {boolean} canRegisterSkill
+ * @property {boolean} canManageWorking
+ * @property {boolean} canManagePrivacy
+ * @property {boolean} canManageRules
+ * @property {boolean} canManageProcedures
+ * @property {boolean} canReviewProcedures
+ * @property {boolean} canTriggerConsolidation
+ * @property {boolean} canReconsolidate
+ * @property {boolean} canManageConsolidation
+ * @property {boolean} canEvaluateEviction
+ * @property {boolean} canManageNamespaceWrites
+ * @property {boolean} canManageJobs
+ * @property {boolean} canManageTemplates
+ * @property {boolean} canManageSnapshots
+ * @property {boolean} canManageKanban
+ * @property {boolean} canManageGateway
+ * @property {boolean} canPurgeGateway
+ * @property {boolean} canAnalyzeDocuments
  */
 
 /**
@@ -58,6 +97,41 @@ export function capabilities(scopes) {
     canManageWatches: has(SCOPES.documentIndex),
     canSeeLogs: has(SCOPES.gatewayRead),
     canGatewayWrite: has(SCOPES.gatewayWrite),
+    // Knowledge-asset consoles (the admin surface). Each gate is an explicit
+    // conjunction of registry `required_scopes` — never derived, so the UI
+    // cannot drift from the gateway's scope check.
+    canManageMemoryAssets: has(SCOPES.write) && has(SCOPES.read),
+    canManageSessions: has(SCOPES.write) && has(SCOPES.read),
+    // Session deletion is a separate scope from writing; a principal with
+    // write but without session_manage sees append/commit but no delete.
+    canDeleteSessions: has(SCOPES.sessionManage) && has(SCOPES.read),
+    canIngestDocuments: has(SCOPES.documentIndex),
+    canRemoveSources: has(SCOPES.documentIndexAdmin),
+    canManageSkills: has(SCOPES.skillWrite),
+    // Registering a skill enters the procedure pipeline; it is not the
+    // `skill.create` direct store (the two surfaces are shown side by side).
+    canRegisterSkill: has(SCOPES.procedureWrite),
+    canManageWorking: has(SCOPES.write) && has(SCOPES.read),
+    canManagePrivacy: has(SCOPES.write) && has(SCOPES.read),
+    canManageRules: has(SCOPES.manage) && has(SCOPES.read),
+    canManageProcedures: has(SCOPES.procedureWrite),
+    canReviewProcedures: has(SCOPES.procedureReview),
+    canTriggerConsolidation: has(SCOPES.consolidate),
+    canReconsolidate: has(SCOPES.write),
+    // The section is offered when either sub-capability exists; each button
+    // is gated by its own scope above.
+    canManageConsolidation:
+      has(SCOPES.consolidate) || has(SCOPES.write),
+    // `memory.evaluate_eviction` is a manage-level probe (registry).
+    canEvaluateEviction: has(SCOPES.manage),
+    canManageNamespaceWrites: has(SCOPES.namespaceWrite) && has(SCOPES.namespaceRead),
+    canManageJobs: has(SCOPES.systemManage) && has(SCOPES.systemRead),
+    canManageTemplates: has(SCOPES.keyAdmin),
+    canManageSnapshots: has(SCOPES.snapshot),
+    canManageKanban: has(SCOPES.kanbanWrite) && has(SCOPES.kanbanRead),
+    canManageGateway: has(SCOPES.gatewayWrite) && has(SCOPES.gatewayRead),
+    canPurgeGateway: has(SCOPES.gatewayAdmin),
+    canAnalyzeDocuments: has(SCOPES.analyze),
   };
 }
 

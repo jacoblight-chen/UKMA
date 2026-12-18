@@ -1,0 +1,461 @@
+# UKMA Web Studio 知識資產管理後台 —— 實作計畫
+
+> 上游設計：本計畫逐條對應 `ukma-web-studio-knowledge-asset-admin-design.md`（下称「設計」），章節引用格式 `設計 §x.y`。
+> 事實來源：`crates/ukma-contracts/src/generated/operations.rs`（324 registry operations，scope/etag/idempotency 單一事實來源）、`apps/ukma-server/src/studio.rs`（asset allow-list，`ASSET_PATHS: [&str; 14]` @ line 66）、`web-studio/src/*` 與 `web-studio/test/*` 現狀。
+> 本文件是**可追蹤、可檢核、中斷可續接**的執行計畫：進度以「§3 狀態主表」為單一事實來源，每個任務都有明確的驗證命令與預期結果。
+
+---
+
+## 1. 使用方式
+
+### 1.1 基本規則
+
+1. **一任務 = 一個可合併的最小單元**。每個任務完成後：驗證全綠 → 更新狀態主表 → 一個 commit（commit 規範見 §1.5）。
+2. **任何時刻倉庫必須處於健康基線**（V-0 全綠）。允許 IN_PROGRESS 任務存在未完成的工作樹，但**不允許**帶著失敗測試進入下一個任務。
+3. 任務**依 §4 依賴圖順序**執行；無依賴的任務可並行（例如 T0.1 與 T0.2 互不依賴）。
+4. 每個家族的實作固定走同一條流水線（見 §5 各任務的「實作要點」）：
+   `assets.js 純邏輯 → render.js section（含 not-offered 態）→ app.js loader/handler → 三個測試檔擴充 → 目標驗證 → 全量驗證 → 更新狀態`
+
+### 1.2 中斷後續接協議（Resume Protocol）
+
+當執行在任意點中斷（換 session / 換機器 / 長時間暫停），按以下步驟恢復：
+
+1. **讀狀態主表**（§3），找出所有 `IN_PROGRESS` 與前幾個 `TODO`。
+2. **跑基線驗證 V-0**（§2）：
+   - 全綠 → 直接跳到步驟 3。
+   - 失敗 → 檢查 `git status`：
+     - 有未 commit 的改動 → 該改動屬於某 IN_PROGRESS 任務：選擇 **a)** 續做並跑該任務的驗證，或 **b)** `git restore` 該批檔案回到健康基線、把該任務狀態改回 `TODO`。
+     - 無未 commit 改動卻失敗 → 環境問題（如 `node_modules`、cargo 快取），修復環境後重跑 V-0；**不**改狀態。
+3. **取第一個 `TODO` 任務**，核對其「前置」列的任務全部為 `DONE`；若否，先回補前置。
+4. **按該任務的「實作要點」執行**，跑「驗證」列的命令，全綠後更新狀態、commit。
+5. **每跨過一個 Phase 邊界**，跑該 Phase 的 DoD（§6）作為 checkpoint 確認。
+
+### 1.3 狀態值定義
+
+| 狀態 | 定義 |
+|---|---|
+| `TODO` | 未開始 |
+| `IN_PROGRESS` | 已開始、未完成（允許工作樹髒；不允許帶著失敗驗證開新任務） |
+| `DONE` | 該任務的「驗證」全綠且已 commit |
+| `BLOCKED` | 被外部因素阻擋（例如 Q1 未確認）；在備註寫明阻擋原因與解除條件 |
+
+### 1.4 進度記錄
+
+- 狀態主表（§3）是本文件的一部分，**隨程式碼一起 commit**——任何時候 `git log` + 主表即可完整重建進度。
+- 「已驗證」欄填驗證通過的日期（YYYY-MM-DD），作為可檢核的證據欄。
+
+### 1.5 Commit 規範
+
+```
+studio-admin(<phase>): <task-id> <短描述>
+例：studio-admin(P0): T0.4 註冊 src/assets.js 到 studio.rs allow-list
+```
+每個 commit 附 Co-authored-by trailer（依倉庫慣例）。Phase 邊界可加一個 checkpoint commit（只改本計畫文件狀態表）。
+
+---
+
+## 2. 全域不變式（任何任務完成後都必須成立）
+
+| # | 不變式 | 驗證方式 |
+|---|---|---|
+| **V-0** | 測試全綠 | `cd e:\memory\UKMA\web-studio && npm test`（= `node --test "test/*.test.js"`）退出碼 0；`cd e:\memory\UKMA && cargo test -p ukma-server` 退出碼 0（含 studio 模組測試） |
+| V-1 | One protocol：新呼叫一律經 `src/api.js` 的 `post(operation, input, ctx)`，無私有 endpoint | 目視 diff：assets.js/app.js 不直接呼叫 `fetch` |
+| V-2 | One renderer：新 markup 全部在 `render.js`，插值全經 `escapeHtml` | 目視 diff：app.js 無新增模板字串；`test/render-assets.test.js` 的 XSS 斷言綠 |
+| V-3 | 分層：assets.js 可脫離 browser 執行（純函式，無 DOM/global 依賴） | `node --test test/assets.test.js` 直接 import 成功 |
+| V-4 | Scope 誠實化：每個新 section 有兩態渲染（有 capability → console；無 → "not offered" 文案）；不渲染必敗按鈕 | `test/render-assets.test.js` 斷言 |
+| V-5 | 寫入安全：所有 mutation envelope 帶 `idempotency_key`；registry `concurrency: ExpectedEtag` 的 operation 帶 `expected_etag`；ETAG_MISMATCH 走 conflict UI 不重試；secret 顯示一次即忘 | `test/dom-assets.test.js` 對 mock client 斷言 envelope 欄位 |
+| V-6 | asset allow-list：`src/assets.js` 已註冊進 studio.rs（`include_str!` + match arm + `ASSET_PATHS` 14→15） | `cargo test -p ukma-server` 中 `every_advertised_path_resolves`、未知 path 404、CSP（`script-src 'self'`）測試綠 |
+| V-7 | boot 請求集合契約：無新 scope 時 boot 請求集合 = 舊集合 + P0 memory 類；非首屏家族 lazy load（nav 點擊才發首次 list，設計 R1） | `test/dom.test.js` 精確集合斷言 |
+| V-8 | tombstone 誠實：delete 確認文案寫明語義；gateway 拒絕（retention/legal hold/…）error 原樣顯示、不重試 | 目視 + `test/dom-assets.test.js`（拒絕 error 呈現斷言，P0 以 memory.forget 建立 pattern） |
+
+> 任務的「驗證」列 = 該任務专属命令 + 全量 V-0。任一 V-1..V-8 被破坏 = 任務未完成。
+
+---
+
+## 3. 狀態主表（單一事實來源）
+
+> 更新規則：僅在該任務的驗證全綠後把 `TODO→DONE`；開始時 `TODO→IN_PROGRESS`；日期為驗證通過日。
+
+| ID | 任務 | Phase | 前置 | 狀態 | 已驗證 |
+|---|---|---|---|---|---|
+| T0.1 | permissions.js 擴充（15 scope + 24 capability）+ permissions.test.js | P0 | — | DONE 2026-07-21 | 註：能力旗標依設計 §6 實作為 24 個（計畫原估 18） |
+| T0.2 | state.js 擴充（`state.assets` 命名空間）+ state.test.js | P0 | — | TODO | |
+| T0.3 | assets.js 新建：骨架 + memory 家族純邏輯 | P0 | T0.1 | TODO | |
+| T0.4 | studio.rs 註冊 assets.js（ASSET_PATHS 14→15） | P0 | T0.3 | TODO | |
+| T0.5 | render.js：renderAssetNav + renderMemoryAssets（雙態） | P0 | T0.2, T0.3 | TODO | |
+| T0.6 | app.js：memory loader + form handlers + armed 兩段確認 + lazy nav | P0 | T0.5 | TODO | |
+| T0.7 | test/assets.test.js 新建（memory 家族 + key builder） | P0 | T0.3 | TODO | |
+| T0.8 | test/render-assets.test.js 新建（XSS + not-offered + armed 標籤） | P0 | T0.5 | TODO | |
+| T0.9 | test/dom-assets.test.js 新建（envelope + 未 armed 零請求 + conflict UI） | P0 | T0.6 | TODO | |
+| T0.10 | test/dom.test.js 更新（boot 精確請求集合 += memory list） | P0 | T0.6 | TODO | |
+| T0.11 | P0 驗收（全量 V-0 + 三 profile 手動） | P0 | T0.1–T0.10 | TODO | |
+| T1.1 | assets.js：documents / skills 家族純邏輯 | P1 | T0.11 | TODO | |
+| T1.2 | render.js：Documents 擴充 forms（ingest/reindex/tags/batch/attrs/remove） | P1 | T1.1 | TODO | |
+| T1.3 | render.js + app.js：Skills 擴充（CRUD + validate/audit 雙 surface） | P1 | T1.1 | TODO | |
+| T1.4 | 測試擴充：P1 家族真值表 + render/dom 斷言 + boot 集合核對 | P1 | T1.2, T1.3 | TODO | |
+| T1.5 | P1 驗收 | P1 | T1.1–T1.4 | TODO | |
+| T2.1 | Sessions console（append/commit + delete gate `session_manage`） | P2 | T1.5 | TODO | |
+| T2.2 | Working blocks console（put/remove + evaluate_eviction） | P2 | T1.5 | TODO | |
+| T2.3 | Privacy rules console（get/scan/upsert/activate；無 delete 按鈕） | P2 | T1.5 | TODO | |
+| T2.4 | Rules & recall policy console（section 級 manage gate） | P2 | T1.5 | TODO | |
+| T2.5 | Procedures console（register/review/outcome + lifecycle 顯示） | P2 | T1.5 | TODO | |
+| T2.6 | Consolidation & budget console（trigger + begin/commit + 誠實註記） | P2 | T1.5 | TODO | |
+| T2.7 | Requirements console（list/extract/review） | P2 | T1.5 | TODO | |
+| T2.8 | Extractions review queue 收編 nav（badge 計數） | P2 | T2.7 | TODO | |
+| T2.9 | P2 驗收 | P2 | T2.1–T2.8 | TODO | |
+| T3.1 | Templates console（section 級 `key_admin`；publish/delete） | P3 | T2.9 | TODO | |
+| T3.2 | Snapshots console（versions/log + diff + commit + restore + ignore rules） | P3 | T2.9 | TODO | |
+| T3.3 | Kanban console（boards/cards + create + transition；無 delete） | P3 | T2.9 | TODO | |
+| T3.4 | Namespace writes（7 個 write forms，含 etag edit 與 armed remove） | P3 | T2.9 | TODO | |
+| T3.5 | Jobs run/cancel（cancel armed；precondition error 原樣顯示） | P3 | T2.9 | TODO | |
+| T3.6 | Watches 收編 nav（邏輯不改，加 nav 入口） | P3 | T2.9 | TODO | |
+| T3.7 | P3 驗收 | P3 | T3.1–T3.6 | TODO | |
+| T4.1 | Gateway read 區（overview + keys/upstreams/profiles 三 list） | P4 | T3.7 | TODO | |
+| T4.2 | Gateway actions（issue secret 一次性 + upstream/profile CRUD + 三種 armed delete） | P4 | T4.1 | TODO | |
+| T4.3 | data_purge danger zone（三段確認 + 視覺分離 + audit line） | P4 | T4.2 | TODO | |
+| T4.4 | P4 驗收（含三段確認斷言） | P4 | T4.1–T4.3 | TODO | |
+| T5.1 | README 更新（console/operation 表、nav、測試契約、MC-UI-05 對照表） | F | T4.4 | TODO | |
+| T5.2 | 最終驗收（全量 V-0 + 三 profile 手動 + 設計 §9 對照表逐行核對） | F | T5.1 | TODO | |
+| T5.3 | （可選、可延後）深連結 `?asset=<family>&id=<id>` boot 讀取 | F | T5.2 | TODO | |
+
+---
+
+## 4. 依賴圖
+
+```
+P0: T0.1 ─┬→ T0.3 → T0.4
+          │         → T0.5 → T0.6 → ┬→ T0.9 → T0.11
+          T0.2 ──┘                 ├→ T0.10 ┘
+                                  T0.7（T0.3 後可並行）
+                                  T0.8（T0.5 後可並行）
+P1: T0.11 → T1.1 → ┬→ T1.2 ─┬→ T1.4 → T1.5
+                   └→ T1.3 ─┘
+P2: T1.5 → T2.1…T2.7（互不依賴，可並行）→ T2.8 → T2.9
+P3: T2.9 → T3.1…T3.6（互不依賴，可並行）→ T3.7
+P4: T3.7 → T4.1 → T4.2 → T4.3 → T4.4
+F:  T4.4 → T5.1 → T5.2 →（T5.3 可選）
+```
+
+---
+
+## 5. 任務詳細規格
+
+> 每任務格式：**前置 / 交付物 / 實作要點 / 驗證（命令 → 預期）/ 驗收 / 續接入口**。
+> 通用约定（所有家族適用，不再逐任務重複）：
+> - 純邏輯簽名沿用既有 convention：`validateX(fields) → error|null`、`applyX(state, page) → 新 state`、`canUseX(scopes) → bool`（複合 scope 顯式合取，設計 §6.3）。
+> - idempotency key 模板：`studio-admin-<family>-<action>-<id>`；無 id 的 create 用 `studio-admin-<family>-<action>-<ts>`（`Date.now()` 基，設計 §7.2）。
+> - destructive 操作一律 armed 兩段確認（`data-armed`、30s 自動解除、未 armed 點擊零請求）；`data_purge` 三段（+ 輸入 `PURGE <tenant_id>`）。
+> - 每個 section 四段式：list → detail（含 etag 保留）→ action forms（capability gate）→ audit line（`lastAction` 含 `request_id`）。
+> - 缺 scope：section 級 gate 缺失 → 整個寫入區/section 顯示 "not offered"；action 級缺失 → 該按鈕不渲染（V-4）。
+> - gateway 錯誤（含 tombstone 拒絕）原樣顯示，不重試（V-8）。
+
+### Phase 0 —— 骨架 + Memory assets
+
+#### T0.1 permissions.js 擴充
+- **前置**：無
+- **交付物**：`src/permissions.js`、`test/permissions.test.js`（更新）
+- **實作要點**（設計 §6.1/§6.2）：
+  - `SCOPES` 新增 15 個：`documentIndexAdmin`、`sessionManage`、`snapshot`、`kanbanRead`、`kanbanWrite`、`namespaceRead`、`namespaceWrite`、`gatewayAdmin`、`procedureWrite`、`procedureReview`、`consolidate`、`skillRead`、`skillWrite`、`analyze`、`documentReview`（值為字面量 scope 字串，與 registry 一致）。
+  - `capabilities()` 新增 18 個 flag，定義照設計 §6.2 表逐條實作（注意 `canDeleteSessions = sessionManage ∧ read`、`canManageRules = manage ∧ read` 等複合 gate 寫顯式合取）。
+  - 保持既有 flag 行為不變（回歸安全）。
+- **驗證**：
+  - `node --test test/permissions.test.js` → 綠（新增：18 flag 在各 scope 組合下的真值表，含「有 write 無 session_manage → delete 不 offer」「單側 scope 不隱式推導」）。
+  - `npm test` → 綠（V-0）。
+- **驗收**：permissions.test.js 新增用例數 ≥ 18×2（有/無 scope 各一組）+ 複合 scope 2 組。
+- **續接入口**：改動只在兩個檔；`git restore src/permissions.js test/permissions.test.js` 即可回滾。
+
+#### T0.2 state.js 擴充
+- **前置**：無
+- **交付物**：`src/state.js`、`test/state.test.js`（更新）
+- **實作要點**（設計 §3.3）：`createState()` 新增 `assets` 命名空間，欄位照設計 §3.3 示意（`workingBlocks` / `privacy` / `rules` / `procedures` / `consolidation` / `requirements` / `templates` / `snapshots` / `kanban` / `gateway` / `lastAction`）。既有欄位全部不動（D1）。
+- **驗證**：`node --test test/state.test.js` → 綠（新增：createState 含 assets 且初始值正確；apply reducer 不改其他欄位）。`npm test` → 綠。
+- **續接入口**：單檔擴充，可整檔回滾。
+
+#### T0.3 assets.js 新建（骨架 + memory 家族）
+- **前置**：T0.1
+- **交付物**：`src/assets.js`（新檔）
+- **實作要點**（設計 §3.2 D2、§5.1）：
+  - 檔頭註明：純邏輯層（I-3），可 `node --test` 直接 import；按家族分節，>~1000 行才拆 `assets_*.js`（D2 拆線）。
+  - memory 家族（P0 子集）：
+    - `validateMemoryEpisode(fields)`：`session_id`（必填，預填 `studio-<ts>`）、`episode_type`（kind 集合白名單）、`summary` 必填非空、`outcome` ∈ {success, failure}。
+    - `validateMemoryFact(fields)`：`subject`/`predicate`/`object` 必填；`confidence` 數值範圍檢查。
+    - `validateMemoryValidity(fields)`：id + validity 下拉值。
+    - `applyMemoryList(state, page)` → 游標分頁（limit 50，"load more" 游標保留）。
+    - `canUseMemoryForms(scopes)`（`write ∧ read`，走 T0.1 capability）、`canForgetMemory(scopes)`（`forget`）、`canReviewMemory(scopes)`（`review`）。
+    - `idempotencyKey(family, action, id)` 公共 builder。
+  - **UI 誠實註記**（供 render 使用）：`memory-fact-create` 文案 "proposed for review"（propose 進 review 隊列，不直接落庫）；`memory.forget` 的 tombstone 語義文案（ADR-028/029，設計 §7.3）。
+- **驗證**：`node -e "import('./src/assets.js').then(m => console.log(Object.keys(m).length))"`（在 web-studio 目錄）→ 匯出函式數 > 0 且不拋錯。`npm test` → 綠。
+- **續接入口**：新檔，可整檔刪除回滾。
+
+#### T0.4 studio.rs 註冊
+- **前置**：T0.3
+- **交付物**：`apps/ukma-server/src/studio.rs`
+- **實作要點**（設計 §8）：
+  - `const ASSETS: &str = include_str!("../../../web-studio/src/assets.js");`
+  - match arm `"src/assets.js" => ("text/javascript; charset=utf-8", ASSETS)`
+  - `ASSET_PATHS: [&str; 14]` → `[&str; 15]` + `"/studio/src/assets.js"`
+- **驗證**：`cd e:\memory\UKMA && cargo test -p ukma-server studio` → 綠，特別是：
+  - `every_advertised_path_resolves`（新 path 可解析）
+  - 未知 path → 404 測試
+  - CSP 測試（`script-src 'self'` 斷言）
+  - `cargo test -p ukma-server` 全量 → 綠（V-0）。
+- **驗收**：`curl http://localhost:<port>/studio/src/assets.js`（server 執行中時）回 200 且 content-type 正確。
+- **續接入口**：3 行改動；回滾 = 還原 studio.rs。
+
+#### T0.5 render.js：nav + memory section
+- **前置**：T0.2、T0.3
+- **交付物**：`src/render.js`（更新）
+- **實作要點**（設計 §3.2 D3、§4.1/§4.2、§5.1）：
+  - `renderAssetNav(state, caps)`：topbar 之下 `<nav class="asset-nav">`，每家族一個 `<a href="#asset-<family>">`，依 capability 顯示/隱藏；全無時顯示 "read-only"。P0 只實作 memory 一個 link（其餘家族 link 在對應 Phase 加，nav 函式本身要能承載 15 項——避免 P1+ 重寫）。
+  - `renderMemoryAssets(state, caps)`：四段式（§4.2）：list（kinds filter 下拉，`[]`=全部）→ detail（選取後；**detail state 保留 etag**）→ forms（`memory-episode-create`、`memory-fact-create`、validity 下拉 `memory:review` gate、`code_link`/`code_unlink`）→ audit line。
+  - 雙態渲染：`canManageMemoryAssets` 缺 → 寫入區整段換成 "not offered (requires …)" 文案；`canForgetMemory` 缺 → forget 按鈕**不渲染**（不是 disable）。
+  - 所有插值經 `escapeHtml`（V-2）；armed 態 button 標籤 `confirm? <id>`。
+  - **不**在 render.js 以外產生 markup。
+- **驗證**：`npm test` → 綠（此階段 render 無专属測試檔，靠 T0.8 補；本任務以「不破壞既有 render 測試 + 目視兩態輸出」驗收）。
+- **續接入口**：新增函式 + renderStudio() 組裝點兩處；diff 集中。
+
+#### T0.6 app.js：loader / handlers / armed
+- **前置**：T0.5
+- **交付物**：`src/app.js`（更新）
+- **實作要點**（設計 §3.2 D3、§4.4、§5.1、§7.1/§7.2）：
+  - memory loader：**boot 時** scope-gated 載入 `memory.list`（P0 首屏唯一新增 boot 請求，V-7）；detail 用 `memory.retrieve`。
+  - form handlers：`data-form="memory-episode-create"` / `memory-fact-create` / `memory-validity-set` / `memory-code-link` / `memory-code-unlink` → 組 envelope（`idempotency_key` 必填；update 走既有 editor 的 etag 流程，本任務**不改**既有 editor，只確認其 `expected_etag` 流程不受影響）。
+  - `memory-forget`：armed 兩段（第一次點擊 `data-armed=true` + 30s `setTimeout` 自動解除；第二次點擊才發 `memory.forget`，`idem: studio-admin-memory-forget-<id>`）。**未 armed 的點擊零請求**。
+  - lazy nav：`#asset-<family>` 點擊時才發該家族首次 list（P0 只有 memory 且 memory 屬 boot 載入，故此 wiring 先建好 pattern，P1+ 家族啟用）。
+  - 雙提交防護：submit 後立即 disable 提交鈕（既有 convention）。
+- **驗證**：`npm test` → 綠（靠 T0.9/T0.10 的 dom 測試補硬斷言）。
+- **續接入口**：app.js 增量 diff 集中在 handlers 區塊。
+
+#### T0.7 test/assets.test.js 新建
+- **前置**：T0.3
+- **交付物**：`test/assets.test.js`
+- **實作要點**（設計 §9 表）：每函式合法/空/非法輸入三類；`applyMemoryList` 破損 page → 空陣列（沿用既有 reducer 測試 pattern）；`canUseX` scope 組合真值表；`idempotencyKey` 模板斷言（含有 id / 無 id 兩類）。
+- **驗證**：`node --test test/assets.test.js` → 綠；`npm test` → 綠。
+- **續接入口**：新檔。
+
+#### T0.8 test/render-assets.test.js 新建
+- **前置**：T0.5
+- **交付物**：`test/render-assets.test.js`
+- **實作要點**（設計 §9，MC-UI-05/06）：
+  - XSS：memory 資產名含 `<script>` / `onerror=` → 輸出無 raw 標籤。
+  - 缺 scope：section 輸出 "not offered" 且**不含** form 標籤。
+  - armed 態：`confirm? <id>` 標籤出現。
+- **驗證**：`node --test test/render-assets.test.js` → 綠；`npm test` → 綠。
+
+#### T0.9 test/dom-assets.test.js 新建
+- **前置**：T0.6
+- **交付物**：`test/dom-assets.test.js`
+- **實作要點**（設計 §9，MC-UI-02/I-1）：mock client 下——
+  - form submit → 斷言 envelope：`operation` id 正確、`context.idempotency_key` 存在且符合模板、（update 路徑）`expected_etag` 存在。
+  - **未 armed 的 forget 點擊 → mock client 收到 0 個請求**。
+  - armed + 第二擊 → 1 個請求。
+  - `ETAG_MISMATCH` → conflict UI（reload/rebase）出現；斷言**沒有**自動重試請求。
+  - tombstone 拒絕 error → 原樣呈現、零重試（V-8 pattern 在此建立，P1+ 複用）。
+- **驗證**：`node --test test/dom-assets.test.js` → 綠；`npm test` → 綠。
+
+#### T0.10 test/dom.test.js 更新
+- **前置**：T0.6
+- **交付物**：`test/dom.test.js`
+- **實作要點**（V-7）：headless boot 精確請求集合斷言更新——無新 scope 的 boot = 舊集合（不增）；有 `memory:read` 的 boot = 舊集合 + `memory.list` 1 個。逐行列出預期集合（沿用既有測試的斷言風格）。
+- **驗證**：`node --test test/dom.test.js` → 綠；`npm test` → 綠。
+
+#### T0.11 P0 驗收
+- **前置**：T0.1–T0.10
+- **動作**：
+  1. `npm test` 全綠 + `cargo test -p ukma-server` 全綠。
+  2. 手動三 profile（設計 §9）：read-only key / editor key（`memory:read+write`）/ admin key（+`memory:forget+review`）開 `/studio`，核對：
+     - nav 顯示集合與 §6 表一致（read-only → nav 顯示 "read-only"）。
+     - editor：memory forms 可提交、forget 不渲染；admin：forget armed 流程可走通（可用 dummy 記錄驗證 tombstone error 呈現）。
+     - 缺 scope 的 section 顯示 "not offered" 而非可點擊的必敗按鈕。
+- **DoD（P0）**：T0.1–T0.11 全 DONE；V-0/V-4/V-7/V-8 對 memory 家族成立；checkpoint commit。
+- **續接入口**：P1 從 T1.1 開始，不改 P0 已完成行為（回歸 = `npm test` 綠）。
+
+### Phase 1 —— 內容資產：Documents + Skills
+
+#### T1.1 assets.js：documents / skills 家族純邏輯
+- **前置**：T0.11
+- **交付物**：`src/assets.js`（擴充）
+- **實作要點**（設計 §5.3/§5.4）：
+  - documents：`validateDocIngest`（url/source_ref 二擇一、schedule 可選）、`validateDocTags`（逗號分隔解析 + 去空白/去空項）、`validateDocAttrs`（key/value 對非空）、`applyDocList`、`canIngestDocuments`（`documentIndex`）、`canRemoveSources`（`documentIndexAdmin`，**action 級**）、`canAnalyzeDocuments`（`analyze`）。
+  - skills：`validateSkillCreate`（name/description 必填、body 非空）、`validateSkillUpdate`（name + body）、`applySkillList`、`canManageSkills`（`skillWrite`）、register 的 `canRegisterSkill`（`procedureWrite`，走 `memory.skill_register` 進 procedure pipeline）。
+  - Q1 雙 surface 誠實文案常數：`skill.*`（直接落庫）vs `memory.skill_register`（進 review/pipeline）各自標明後果（設計 §5.4、§11 Q1）。
+- **驗證**：`node --test test/assets.test.js`（T1.4 前先以手動 `node -e` smoke）→ 綠；`npm test` → 綠。
+
+#### T1.2 render.js：Documents 擴充
+- **前置**：T1.1
+- **交付物**：`src/render.js`（更新 `renderDocuments`）
+- **實作要點**（設計 §5.3，D1 同 section 擴充）：
+  - `doc-ingest` form（`document:index` gate）+ ingest job 狀態用 `document.get_ingest_job` 的 **"check again" 按鈕**（R3：不做自動輪詢）。
+  - `doc-reindex` / `doc-tags` / `doc-tags-batch`（多選 list）/ `doc-attrs` forms。
+  - `doc-remove`：armed + **輸入 document id 才可提交**；`document:index_admin` 獨立 gate（無此 scope 時按鈕不渲染，即使有 index）。
+  - `parse_preview` 按鈕（`document:analyze` gate）+ `document.search` 表單。
+  - remove 確認文案含 tombstone + cascade 派生清除語義（§7.3）。
+- **驗證**：`npm test` → 綠。
+
+#### T1.3 render.js + app.js：Skills 擴充
+- **前置**：T1.1
+- **交付物**：`src/render.js`（`renderSkills`）、`src/app.js`（skills handlers）
+- **實作要點**（設計 §5.4）：
+  - `skill-create` / `skill-update` / `skill-remove`（armed；`skill:write` gate；CRUD 走 `skill.*`）。
+  - `skill_validate` / `skill_audit` 按鈕（`memory:read` gate，結果顯示在 detail pane）。
+  - `skill_register` 按鈕（`memory:procedure_write` gate）與 `skill.create` **並列呈現**，文案各自標明後果（Q1 honesty）。
+  - `skill_find` 作為 list 過濾。
+  - loader 沿用既有 skills console 的 boot 載入（D1 不新增重複請求；V-7 核對 boot 集合不變）。
+- **驗證**：`npm test` → 綠。
+
+#### T1.4 測試擴充（P1）
+- **前置**：T1.2、T1.3
+- **交付物**：`test/assets.test.js`、`test/render-assets.test.js`、`test/dom-assets.test.js`、（必要時）`test/dom.test.js`
+- **實作要點**：documents/skills 的 validator 真值表、XSS（document 名/skill name 含 markup）、not-offered（無 `document:index` / 無 `skill:write`）、envelope 斷言（`document.ingest` 帶 idempotency_key；`document.remove_source` 需 admin scope 且未 armed 零請求；`skill.remove` 同）、boot 集合核對（預期**不變**——既有 console loader 已 scope-gated）。
+- **驗證**：`node --test` 四個檔 → 綠；`npm test` → 綠。
+
+#### T1.5 P1 驗收
+- **前置**：T1.1–T1.4
+- **動作**：全量 V-0 + 三 profile 手動（設計 §9 對照表 P1 行：Documents 擴充 `document:index`/`document:index_admin`；Skills `skill:write`）。
+- **DoD（P1）**：P1 行全綠；checkpoint commit。
+
+### Phase 2 —— 治理類（8 個 console）
+
+> T2.1–T2.7 互不依賴，可並行；每個家族走 §5 通用流水線。以下只列家族特定要點。
+
+#### T2.1 Sessions（設計 §5.2）
+- 交付：render section + app handlers + assets.js 家族 + 測試。
+- 要點：`session_append`（role + content）、`session_commit`；`session_delete`（armed，**`memory:session_manage` 獨立 gate**）；**有 write 無 session_manage 的 principal：只 offer read + append，delete 不渲染**（V-4 關鍵用例）。
+- 驗收：真值表含「write 有 / session_manage 無 → delete 不渲染」。
+
+#### T2.2 Working blocks（設計 §5.5）
+- `memory.list_working_blocks` list；`working-put`（block_id/content/ttl，`memory:write`）；`working-remove`（armed，`memory:write`）。
+- 誠實註記：Context Budget 保護；移除候選先 `memory.evaluate_eviction` 按鈕（結果列候選）。
+
+#### T2.3 Privacy rules（設計 §5.6）
+- `privacy-get` / `privacy-scan`（read 區）；`privacy-upsert`（pattern/action/scope 欄位，`memory:write`）；`privacy-activate`。
+- **無 delete 按鈕**（registry 無；I-4 honesty——此為「不渲染」的示範案例，測試斷言輸出無任何 delete 控件）。
+
+#### T2.4 Rules & recall policy（設計 §5.7）
+- `rule-search`（read，`memory:read`）；**section 級 gate `memory:manage`**：無 manage 時整個寫入區（`rule-compile` + `recall-policy-set`）換 "not offered" 文案。
+
+#### T2.5 Procedures（設計 §5.8）
+- `procedure-register`（`memory:procedure_write`）；`procedure-review` accept/reject 雙按鈕（`memory:procedure_review`，沿用 review console "decision is explicit" 風格）；`procedure-outcome`。
+- detail 顯示 lifecycle 狀態機（LEARN→CONSOLIDATE→APPLY→REFINE/DISABLE）。
+
+#### T2.6 Consolidation & budget（設計 §5.9）
+- `get_consolidation_job` / `get_budget` 顯示；`consolidate` 觸發（`memory:consolidate`）；reconsolidation `begin` / `commit` 雙按鈕（`memory:write`）。
+- 誠實註記：背景 Job、不跳過 Verification/Promotion Gates。
+
+#### T2.7 Requirements（設計 §5.11）
+- `requirements-list`（`document:read`）；`requirements-extract`（`document:analyze`）；`requirement-review`（decision，`document:review`）。
+
+#### T2.8 Extractions 收編 nav
+- 既有 review console 邏輯**零改動**，只在 nav 加入口 + 未決候選 badge 計數（T2.7 後加，因 requirements 與 extract 共用 `document:analyze` gate 的渲染位置）。
+
+#### T2.9 P2 驗收
+- 全量 V-0 + 三 profile 手動（設計 §9 對照表 P2 各行）+ checkpoint commit。
+
+### Phase 3 —— 結構與平台（6 個 console）
+
+#### T3.1 Templates（設計 §5.14）
+- section 級 gate `system:key_admin`（無 → 整段 "not offered"）。
+- `template_list` / `template_get` + `template-publish`（`idem: studio-admin-template-<id>`）+ `template-delete`（armed）。
+
+#### T3.2 Snapshots（設計 §5.15）
+- section 級 gate `system:snapshot`。
+- versions/log 兩 tab + `snapshot-show` / `snapshot-diff`（選兩版本）+ `snapshot-commit` + **`snapshot-restore`（armed + 輸入版本 id**——跨版本寫回，高危）+ `snapshot-ignore-rules` 增刪 form。
+
+#### T3.3 Kanban（設計 §5.17）
+- `kanban:read`（boards/cards list）/ `kanban:write`（`board-create` / `card-create` / `card-transition`）。
+- `card-transition` 目標 state：**free-text + 誠實註記「狀態機由 server 驗證」**（Q4：API 無 states 清單操作）。**無 delete 按鈕**（registry 無）。
+
+#### T3.4 Namespace writes（設計 §5.12）
+- 既有 ls/tree/grep 保留；新增 7 個 write forms（全部 `namespace:write ∧ namespace:read` gate——顯式合取）：
+  - `ns-write`（uri 沿用 `validateNamespaceUri` + content）、`ns-mkdir`、`ns-edit`（**etag：** 讀取帶 etag）、`ns-attrs`、`ns-move` / `ns-copy`（雙 uri 驗證）、`ns-remove`（armed + 輸入 uri）。
+- 沿用 domains.js 的 own-scope URI 規則（R5）。
+
+#### T3.5 Jobs run/cancel（設計 §5.13）
+- 既有 list + detail；`job-run`（`system:manage ∧ system:read` gate）；`job-cancel`（armed）。
+- registry `job_not_committed` precondition mismatch → error 原樣顯示（V-8）。
+
+#### T3.6 Watches 收編 nav
+- 邏輯零改動，nav 加入口。
+
+#### T3.7 P3 驗收
+- 全量 V-0 + 三 profile 手動（§9 對照表 P3 各行）+ checkpoint commit。
+
+### Phase 4 —— 高危區：Gateway 資源
+
+#### T4.1 Gateway read 區（設計 §5.18）
+- `gateway:read` gate：`gateway.overview` + keys / upstreams / profiles 三 list。
+- 既有 connection console **保留不動**（此處是 CRUD 視圖，非取代）。
+
+#### T4.2 Gateway actions（設計 §5.18）
+- `gateway:write ∧ gateway:read` gate：
+  - `gw-key-issue`：secret **顯示一次即忘**（沿用 `rememberGatewayKeySecret` pattern + forget 鈕；不寫任何持久層，V-5）。
+  - `gw-upstream-create` / `gw-upstream-update`（`idem: studio-admin-upstream-<id>`）/ `gw-upstream-test`（probe 鈕）/ `gw-profile-upsert`。
+  - `gw-key-revoke` / `gw-upstream-delete` / `gw-profile-delete`（皆 armed）。
+
+#### T4.3 data_purge danger zone（設計 §5.18、R4）
+- **獨立 `gateway:admin` scope gate**（與 write 分離）；**三段確認**：armed + 輸入 `PURGE <tenant_id>` 才可提交。
+- 視覺分離（獨立 danger zone 區塊，與其餘 actions 分開）+ audit line 必記 `request_id`。
+- 測試斷言（加入 T4.4）：未 armed → 零請求；armed 但未輸入正確字串 → 零請求；兩段皆滿足 → 1 請求且 envelope 帶 idempotency_key。
+
+#### T4.4 P4 驗收
+- 全量 V-0 + 三 profile 手動（含無 `gateway:admin` 時 danger zone 整段 "not offered"）+ §9 對照表 P4 行 + checkpoint commit。
+
+### Phase F —— 文件與最終驗收
+
+#### T5.1 README 更新
+- console/operation 對照表補齊 15 家族（含 offer gate 列）；nav 說明；測試契約補三個新測試檔；MC-UI-05 對照表（設計 §9 格式）；「零新增 API」聲明；D2 拆線規則（assets.js >~1000 行按家族拆）。
+
+#### T5.2 最終驗收
+1. `npm test` 全綠（含 3 新檔 + 更新檔）。
+2. `cargo test -p ukma-server` 全綠（含 studio 測試）。
+3. 三 profile 手動驗收（read-only / editor / admin），逐行核對設計 §9 MC-UI-05 對照表。
+4. 核對 §2 不變式 V-1..V-8 逐條打勾。
+5. 狀態主表 T0.1–T5.2 全 DONE + 最終 commit。
+
+#### T5.3（可選、可延後）深連結
+- `?asset=<family>&id=<id>`：boot 時 `loadConfig` 讀取（與既有 `?session=` 同機制）→ 跳轉並預載該家族 list + detail。
+- 延後理由：不阻塞主線；需要時加（D3 已預留機制）。
+
+---
+
+## 6. Phase DoD 總表
+
+| Phase | DoD（全滿足才可進入下一 Phase） |
+|---|---|
+| P0 | T0.1–T0.11 DONE；`npm test` + `cargo test -p ukma-server` 綠；nav 依 scope 顯示（三 profile 手動過）；boot 集合 = 舊 + memory list（V-7 斷言綠） |
+| P1 | T1.1–T1.5 DONE；§9 對照表 P1 行全綠；Documents/Skills 雙 surface 文案在位（Q1）；boot 集合不變 |
+| P2 | T2.1–T2.9 DONE；§9 對照表 P2 行全綠；「無 delete 按鈕」案例（privacy）斷言在位 |
+| P3 | T3.1–T3.7 DONE；§9 對照表 P3 行全綠；namespace etag edit + armed remove 斷言在位 |
+| P4 | T4.1–T4.4 DONE；§9 對照表 P4 行全綠；data_purge 三段確認斷言在位；secret 一次性展示斷言在位 |
+| F | T5.1–T5.2 DONE；V-1..V-8 逐條核對；README 與實作一致 |
+
+---
+
+## 7. 已知陷阱（執行前必读）
+
+| # | 陷阱 | 防護 |
+|---|---|---|
+| G-1 | boot 精確請求集合被意外擴大（R1）→ `dom.test.js` 全紅且難定位 | 新家族 loader 一律 lazy（nav 點擊才發）；只有 P0 的 memory 進 boot；每次改 loader 先跑 `node --test test/dom.test.js` |
+| G-2 | 在 app.js 里拼了 HTML 字串（違反 V-2）→ CSP 無影響但違反分層 | render 輸出集中 review；diff 時搜 app.js 新增的模板字串 |
+| G-3 | `ASSET_PATHS` 陣列長度忘了改 → Rust 編譯錯（`[&str; 14]` 不匹配） | T0.4 的驗證直接抓到；改動 = 1 行 const + 1 行 match + 1 行陣列 |
+| G-4 | capability 隱式推導複合 scope（例如把 `manage` 推導成含 `write`）→ UI 與 gateway 漂移 | 複合 gate 一律顯式合取（V-4 + 測試真值表逐組合斷言） |
+| G-5 | 把 "必敗按鈕" 渲染出來（無 scope 但仍可點擊，點了才 FORBIDDEN） | 每加一個 form/按鈕，同步加「缺 scope 不渲染」斷言 |
+| G-6 | 自動重試 ETAG_MISMATCH 或 tombstone 拒絕 → 違反 V-5/V-8 | dom 測試斷言「拒絕後請求數 == 1」 |
+| G-7 | 把 issued secret 寫進 state/localStorage | secret 只活在 DOM（一次性顯示 + forget 鈕）；assets.js 純邏輯層不持有 secret |
+| G-8 | 一次 PR 混入多個家族 → 中斷後難回滾 | 一任務一 commit（§1.1）；IN_PROGRESS 任務的工作樹不超過該任務的交付物清單 |
+
+---
+
+## 8. 範圍排除（有意不做，與設計一致）
+
+- `code.*` / `pro.*`（IDE 端 surface 已覆蓋）、`oauth.*` / `peers.*` / `live.*` / `mcp_tool.*`（既有 connection console 或平台層 concern）、`compile.*` / `hooks.*`（編排層）——設計 §2.3 尾註。
+- 零新增 API endpoint / 零新增 server operation（設計 §8）；kanban states 清單、templates update、privacy delete 等 registry 缺位操作**不補 API**，以 honesty 呈現（free-text / 無按鈕）。
+- 不引入 hash router、不引入前端 build step、不引入 tenant 切換（R5）。
+
+---
+
+## 9. 變更記錄
+
+| 日期 | 變更 |
+|---|---|
+| 2026-12-18 | 初版：依設計文件建立 P0–P4 + F 共 31 任務的實作計畫 |
