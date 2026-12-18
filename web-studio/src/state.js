@@ -121,6 +121,10 @@ export function createState({ scopes }) {
       lastAction: null,
       /** The documents console: the armed two-step confirm for `document.remove_source`. */
       docRemoveArmed: null,
+      /** The sessions console: the two-step delete arm (typed session id), 30s expiry. */
+      sessionDeleteArmed: null,
+      /** The sessions console: the last append/commit/delete, for its own audit line. */
+      sessionLastAction: null,
       /** The documents console: the last ingest job, for the explicit "check again" read (R3: never polled). */
       docIngestJob: null,
       /** The documents console: the last `document.parse_preview` result, shown inline. */

@@ -8,6 +8,7 @@ import {
   renderAssetNav,
   renderDocuments,
   renderMemoryAssets,
+  renderSessions,
   renderSkills,
 } from '../src/render.js';
 import { createState } from '../src/state.js';
@@ -352,4 +353,83 @@ test('skill find results are capped at twenty and escaped', () => {
   assert.ok(!html.includes('h20'), 'the list is capped at twenty');
   assert.ok(!html.includes('<b>hostile</b>'));
   assert.ok(html.includes('&lt;b&gt;hostile&lt;/b&gt;'));
+});
+
+// ---- T2.1: the sessions console ----
+
+const SESSION_WRITE = ['memory:read', 'memory:write'];
+const SESSION_ALL = ['memory:read', 'memory:write', 'memory:session_manage'];
+const selectedState = (scopes, overrides = {}) =>
+  stateWith(scopes, {
+    selectedSessionId: 's-1',
+    selectedSession: {
+      session_id: 's-1',
+      state: 'active',
+      turn_count: 3,
+      etag: 'e1',
+      updated_at: 't0',
+      turns: [],
+      ...overrides,
+    },
+    ...overrides,
+  });
+
+test('the V-4 case: write without session_manage offers append/commit but no delete', () => {
+  const html = renderSessions(selectedState(SESSION_WRITE), {});
+  assert.ok(html.includes('data-form="session-append"'), 'the append form is offered');
+  assert.ok(html.includes('data-form="session-commit"'), 'the commit form is offered');
+  assert.ok(!html.includes('data-form="session-delete"'), 'the delete form is simply absent');
+});
+
+test('a session_manage principal gets all three forms', () => {
+  const html = renderSessions(selectedState(SESSION_ALL), {});
+  assert.ok(html.includes('data-form="session-append"'));
+  assert.ok(html.includes('data-form="session-commit"'));
+  assert.ok(html.includes('data-form="session-delete"'));
+  assert.ok(html.includes('tombstone'), 'the honest note is under the delete form');
+});
+
+test('the forms require a selected session', () => {
+  const html = renderSessions(stateWith(SESSION_ALL), {});
+  assert.ok(!html.includes('data-form="session-append"'));
+  assert.ok(!html.includes('data-form="session-delete"'));
+});
+
+test('a reader sees a not-offered placeholder instead of the write zone', () => {
+  const html = renderSessions(selectedState(READ), {});
+  assert.ok(!html.includes('data-form="session-append"'));
+  assert.ok(html.includes('so appending and committing are unavailable'));
+});
+
+test('the armed delete shows the typed-id confirm field', () => {
+  const state = selectedState(SESSION_ALL, {
+    assets: { ...stateWith(SESSION_ALL).assets, sessionDeleteArmed: { id: 's-1', until: 1 } },
+  });
+  const html = renderSessions(state, {});
+  assert.ok(html.includes('data-armed="true"'));
+  assert.ok(html.includes('name="confirmId"'));
+  const idle = renderSessions(selectedState(SESSION_ALL), {});
+  assert.ok(idle.includes('data-armed="false"'));
+  assert.ok(!idle.includes('name="confirmId"'));
+});
+
+test('a hostile session id stays escaped in the confirm label', () => {
+  const hostile = 's-1<script>alert(1)</script>';
+  const state = selectedState(SESSION_ALL, {
+    selectedSessionId: hostile,
+    assets: { ...stateWith(SESSION_ALL).assets, sessionDeleteArmed: { id: hostile, until: 1 } },
+  });
+  state.selectedSession.session_id = hostile;
+  const html = renderSessions(state, {});
+  assert.ok(!html.includes('<script>alert(1)</script>'));
+  assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+});
+
+test('the sessions console renders its audit line', () => {
+  const state = selectedState(SESSION_ALL, {
+    assets: { ...stateWith(SESSION_ALL).assets, sessionLastAction: { op: 'memory.session_delete', message: 'tombstoned' } },
+  });
+  const html = renderSessions(state, {});
+  assert.ok(html.includes('memory.session_delete'));
+  assert.ok(html.includes('tombstoned'));
 });

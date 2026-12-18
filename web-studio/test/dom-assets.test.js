@@ -80,7 +80,28 @@ function assetFetch(calls, overrides = {}) {
         case 'system.metrics':
           return { memory_health: { records: 1, sessions: 1, facts: 0, summaries: 0 } };
         case 'memory.session_list':
-          return { items: [], next_cursor: null };
+          return {
+            items: [{ session_id: 's-1', state: 'active', turn_count: 3, updated_at: 't0', etag: 'e1' }],
+            next_cursor: null,
+          };
+        case 'memory.session_get':
+          return {
+            session_id: 's-1',
+            state: 'active',
+            turn_count: 3,
+            archived_through: null,
+            archives: [],
+            created_at: 't0',
+            updated_at: 't0',
+            etag: 'e1',
+            turns: [],
+          };
+        case 'memory.session_append':
+          return { session_id: 's-1', index: 3, etag: 'e2', appended: true };
+        case 'memory.session_commit':
+          return { session_id: 's-1', archive_uri: 'ukma://a-1', archived_through: 3, job_id: null, etag: 'e2' };
+        case 'memory.session_delete':
+          return { session_id: 's-1', tombstoned_at: 't1', deletion_ledger_ref: 'ledger-1' };
         case 'memory.list':
           return {
             items: [
@@ -489,5 +510,90 @@ test('the_skill_find_result_is_stored_and_note_counts_it', async () => {
   assert.deepEqual(call.input, { query: 's' });
   assert.equal(studio.state.assets.skillFind?.length, 1);
   assert.match(studio.state.assets.skillLastAction?.message, /1 hit\(s\)/);
+  studio.destroy();
+});
+
+// ---- T2.1: the sessions console ----
+
+const SESSION_WRITE = ['memory:read', 'memory:write'];
+const SESSION_ALL = ['memory:read', 'memory:write', 'memory:session_manage'];
+
+test('a_write_principal_cannot_delete_a_session', async () => {
+  const calls = [];
+  const { studio, submit, click } = await bootStudio(SESSION_WRITE, calls);
+  await click('select-session', { id: 's-1' });
+  assert.ok(studio.state.selectedSession, 'a session is selected before the test');
+  await submit('session-delete', { reason: 'gone', confirmId: 's-1' });
+  assert.equal(count(calls, 'memory.session_delete'), 0, 'no request without memory:session_manage');
+  assert.match(studio.state.error.message, /session_manage/);
+  studio.destroy();
+});
+
+test('the_session_append_envelope_is_flat_and_keyed', async () => {
+  const calls = [];
+  const { studio, submit, click } = await bootStudio(SESSION_ALL, calls);
+  await click('select-session', { id: 's-1' });
+  await submit('session-append', { role: 'user', content: 'hi' });
+  const call = calls.find((entry) => entry.operation === 'memory.session_append');
+  assert.deepEqual(call.input, { session_id: 's-1', role: 'user', text: 'hi', index: null });
+  assert.equal(call.context.idempotency_key, 'studio-admin-memory-session_append-s-1');
+  assert.equal(studio.state.selectedSession.turn_count, 4, 'the count bumped');
+  assert.equal(studio.state.assets.sessionLastAction.op, 'memory.session_append');
+  studio.destroy();
+});
+
+test('an_invalid_append_role_sends_nothing', async () => {
+  const calls = [];
+  const { studio, submit, click } = await bootStudio(SESSION_ALL, calls);
+  await click('select-session', { id: 's-1' });
+  await submit('session-append', { role: 'operator', content: 'hi' });
+  assert.equal(count(calls, 'memory.session_append'), 0);
+  assert.match(studio.state.error.message, /role/);
+  studio.destroy();
+});
+
+test('the_session_commit_envelope_maps_retain_and_extract', async () => {
+  const calls = [];
+  const { studio, submit, click } = await bootStudio(SESSION_ALL, calls);
+  await click('select-session', { id: 's-1' });
+  await submit('session-commit', { retainRecentTurns: '4', extract: 'on' });
+  const call = calls.find((entry) => entry.operation === 'memory.session_commit');
+  assert.deepEqual(call.input, { session_id: 's-1', retain_recent_turns: 4, extract: true });
+  assert.equal(call.context.idempotency_key, 'studio-admin-memory-session_commit-s-1');
+  assert.equal(studio.state.selectedSession.archived_through, 3);
+  assert.deepEqual(studio.state.selectedSession.archives, ['ukma://a-1']);
+  studio.destroy();
+});
+
+test('an_unarmed_session_delete_sends_nothing_and_arms', async () => {
+  const calls = [];
+  const { studio, submit, click } = await bootStudio(SESSION_ALL, calls);
+  await click('select-session', { id: 's-1' });
+  await submit('session-delete', { reason: 'gone' });
+  assert.equal(count(calls, 'memory.session_delete'), 0, 'the first click must not send a request');
+  assert.equal(studio.state.assets.sessionDeleteArmed?.id, 's-1', 'the first click arms');
+
+  await submit('session-delete', { reason: 'gone', confirmId: 'other' });
+  assert.equal(count(calls, 'memory.session_delete'), 0, 'a mismatched confirm sends nothing');
+  assert.match(studio.state.error.message, /type the session id/);
+
+  await submit('session-delete', { reason: 'gone', confirmId: 's-1' });
+  assert.equal(count(calls, 'memory.session_delete'), 1, 'the matching confirm sends once');
+  const call = calls.find((entry) => entry.operation === 'memory.session_delete');
+  assert.deepEqual(call.input, { session_id: 's-1', reason: 'gone' });
+  assert.equal(call.context.idempotency_key, 'studio-admin-memory-session_delete-s-1');
+  assert.equal(studio.state.assets.sessionDeleteArmed, null, 'the arm is consumed');
+  assert.equal(studio.state.selectedSession.state, 'deleted');
+  assert.equal(studio.state.selectedSession.deletion_ledger_ref, 'ledger-1');
+  studio.destroy();
+});
+
+test('a_reader_cannot_append_to_a_session', async () => {
+  const calls = [];
+  const { studio, submit, click } = await bootStudio(['memory:read'], calls);
+  await click('select-session', { id: 's-1' });
+  await submit('session-append', { role: 'user', content: 'hi' });
+  assert.equal(count(calls, 'memory.session_append'), 0);
+  assert.match(studio.state.error.message, /memory:write/);
   studio.destroy();
 });

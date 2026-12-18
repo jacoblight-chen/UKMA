@@ -14,16 +14,23 @@ import {
   MEMORY_FACT_REVIEW_NOTE,
   MEMORY_KINDS,
   REINDEX_MODES,
+  SESSION_DELETE_TOMBSTONE_NOTE,
+  SESSION_TURN_ROLES,
   SKILL_DIRECT_STORE_NOTE,
   SKILL_FIND_MAX,
   SKILL_IMMUTABLE_NOTE,
   SKILL_REGISTER_PIPELINE_NOTE,
   applyDocList,
   applyMemoryList,
+  applySessionCommit,
+  applySessionDeletion,
   applySkillList,
+  applyTurnReceipt,
   canAnalyzeDocuments,
+  canDeleteSessions,
   canForgetMemory,
   canIngestDocuments,
+  canManageSessions,
   canManageSkills,
   canRegisterSkill,
   canRemoveSources,
@@ -47,6 +54,9 @@ import {
   memoryForgetInput,
   memoryListInput,
   memoryValidityInput,
+  sessionAppendInput,
+  sessionCommitInput,
+  sessionDeleteInput,
   skillAuditInput,
   skillCreateInput,
   skillFindInput,
@@ -67,6 +77,9 @@ import {
   validateMemoryEpisode,
   validateMemoryFact,
   validateMemoryValidity,
+  validateSessionAppend,
+  validateSessionCommit,
+  validateSessionDelete,
   validateSkillAudit,
   validateSkillCreate,
   validateSkillFind,
@@ -700,4 +713,109 @@ test('the p1 scope gates delegate to the permission flags', () => {
   assert.equal(canManageSkills(['document:read']), false);
   assert.equal(canRegisterSkill(['memory:procedure_write']), true);
   assert.equal(canRegisterSkill(['skill:write']), false);
+});
+
+// ---- T2.1: the sessions family ----
+
+test('the session gates split write from session_manage', () => {
+  assert.equal(canManageSessions(['memory:write', 'memory:read']), true);
+  assert.equal(canManageSessions(['memory:write']), false, 'write without read does not grant the forms');
+  assert.equal(canDeleteSessions(['memory:session_manage', 'memory:read']), true);
+  assert.equal(canDeleteSessions(['memory:write', 'memory:read']), false, 'write does not grant delete');
+  assert.equal(canDeleteSessions(['memory:session_manage']), false, 'session_manage without read does not grant delete');
+  assert.deepEqual(
+    [canManageSessions(['memory:write', 'memory:read']), canDeleteSessions(['memory:write', 'memory:read'])],
+    [true, false],
+    'the V-4 case: write without session_manage gets the forms but no delete',
+  );
+});
+
+test('append validation requires a role token and a body', () => {
+  assert.equal(validateSessionAppend({ sessionId: 's-1', role: 'user', content: 'hi' }), null);
+  for (const role of SESSION_TURN_ROLES) {
+    assert.equal(validateSessionAppend({ sessionId: 's-1', role, content: 'hi' }), null);
+  }
+  assert.match(validateSessionAppend({ sessionId: '', role: 'user', content: 'hi' }), /session/);
+  assert.match(validateSessionAppend({ sessionId: 's-1', role: 'operator', content: 'hi' }), /role must be one of/);
+  assert.match(validateSessionAppend({ sessionId: 's-1', role: 'user', content: '' }), /turn body/);
+});
+
+test('commit validation accepts an empty or non-negative integer retain', () => {
+  assert.equal(validateSessionCommit({ sessionId: 's-1', retainRecentTurns: '', extract: false }), null);
+  assert.equal(validateSessionCommit({ sessionId: 's-1', retainRecentTurns: '3', extract: true }), null);
+  assert.match(validateSessionCommit({ sessionId: '', retainRecentTurns: '', extract: false }), /session/);
+  assert.match(validateSessionCommit({ sessionId: 's-1', retainRecentTurns: 'x', extract: false }), /non-negative integer/);
+  assert.match(validateSessionCommit({ sessionId: 's-1', retainRecentTurns: '-1', extract: false }), /non-negative integer/);
+  assert.match(validateSessionCommit({ sessionId: 's-1', retainRecentTurns: '1.5', extract: false }), /non-negative integer/);
+});
+
+test('delete validation requires a session and a ledger reason', () => {
+  assert.equal(validateSessionDelete({ sessionId: 's-1', reason: 'superseded' }), null);
+  assert.match(validateSessionDelete({ sessionId: '', reason: 'x' }), /session/);
+  assert.match(validateSessionDelete({ sessionId: 's-1', reason: '' }), /reason/);
+});
+
+test('the append input is flat with a null index', () => {
+  const prepared = sessionAppendInput({ sessionId: 's-1', role: 'tool', content: 'ping' });
+  assert.deepEqual(prepared.input, { session_id: 's-1', role: 'tool', text: 'ping', index: null });
+  assert.equal(prepared.idempotencyKey, 'studio-admin-memory-session_append-s-1');
+});
+
+test('the commit input maps retain and extract', () => {
+  const empty = sessionCommitInput({ sessionId: 's-1', retainRecentTurns: '', extract: false });
+  assert.deepEqual(empty.input, { session_id: 's-1', retain_recent_turns: null, extract: false });
+  const full = sessionCommitInput({ sessionId: 's-1', retainRecentTurns: '4', extract: true });
+  assert.deepEqual(full.input, { session_id: 's-1', retain_recent_turns: 4, extract: true });
+  assert.equal(full.idempotencyKey, 'studio-admin-memory-session_commit-s-1');
+});
+
+test('the delete input is flat with the ledger reason', () => {
+  const prepared = sessionDeleteInput({ sessionId: 's-1', reason: 'superseded' });
+  assert.deepEqual(prepared.input, { session_id: 's-1', reason: 'superseded' });
+  assert.equal(prepared.idempotencyKey, 'studio-admin-memory-session_delete-s-1');
+});
+
+test('the append applier bumps the count only on a fresh turn', () => {
+  const state = {
+    selectedSession: { session_id: 's-1', turn_count: 3, etag: 'e1' },
+    selected: null,
+  };
+  const appended = applyTurnReceipt(state, { session_id: 's-1', index: 3, etag: 'e2', appended: true });
+  assert.equal(appended.selectedSession.turn_count, 4);
+  assert.equal(appended.selectedSession.etag, 'e2');
+  const retry = applyTurnReceipt(state, { session_id: 's-1', index: 3, etag: 'e2', appended: false });
+  assert.equal(retry.selectedSession.turn_count, 3, 'an idempotent retry does not bump');
+  const other = applyTurnReceipt(state, { session_id: 's-2', index: 0, etag: 'e9', appended: true });
+  assert.equal(other, state, 'a foreign session is a no-op');
+});
+
+test('the commit applier lands the archive facts', () => {
+  const state = { selectedSession: { session_id: 's-1', etag: 'e1', archives: [] } };
+  const applied = applySessionCommit(state, { session_id: 's-1', archived_through: 3, archive_uri: 'ukma://a-1', etag: 'e2' });
+  assert.equal(applied.selectedSession.archived_through, 3);
+  assert.deepEqual(applied.selectedSession.archives, ['ukma://a-1']);
+  assert.equal(applied.selectedSession.etag, 'e2');
+  const noArchive = applySessionCommit(state, { session_id: 's-1', archived_through: null, archive_uri: null, etag: 'e3' });
+  assert.equal(noArchive.selectedSession.archived_through, null);
+  assert.deepEqual(noArchive.selectedSession.archives, []);
+});
+
+test('the deletion applier tombstones the view and the list row', () => {
+  const state = {
+    selectedSession: { session_id: 's-1', state: 'active', updated_at: 't0' },
+    sessions: [
+      { session_id: 's-1', state: 'active' },
+      { session_id: 's-2', state: 'active' },
+    ],
+  };
+  const applied = applySessionDeletion(state, {
+    session_id: 's-1',
+    tombstoned_at: 't1',
+    deletion_ledger_ref: 'ledger-1',
+  });
+  assert.equal(applied.selectedSession.state, 'deleted');
+  assert.equal(applied.selectedSession.deletion_ledger_ref, 'ledger-1');
+  assert.equal(applied.selectedSession.updated_at, 't1');
+  assert.equal(applied.sessions[0].state, 'deleted');
+  assert.equal(applied.sessions[1].state, 'active', 'a foreign row is untouched');
 });

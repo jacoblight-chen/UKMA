@@ -18,6 +18,8 @@ import {
   MEMORY_FACT_REVIEW_NOTE,
   MEMORY_KINDS,
   REINDEX_MODES,
+  SESSION_DELETE_TOMBSTONE_NOTE,
+  SESSION_TURN_ROLES,
   SKILL_DIRECT_STORE_NOTE,
   SKILL_FIND_MAX,
   SKILL_IMMUTABLE_NOTE,
@@ -394,6 +396,60 @@ export function renderSessions(state, who) {
 <ul class="turns">${turns || '<li class="muted">No turns.</li>'}</ul>`;
       })()
     : '<p class="muted">Select a session to see its turns.</p>';
+  // The sessions console (admin surface): append and commit need
+  // `memory:write`; delete is a separate scope (`memory:session_manage`) and
+  // is not rendered for a principal who cannot delete (I-4: no button that
+  // always fails). All actions operate on the selected session.
+  const audit = state.assets?.sessionLastAction
+    ? `<p class="muted">Last action: <code>${text(state.assets.sessionLastAction.op)}</code> — ${text(
+        state.assets.sessionLastAction.message,
+      )}</p>`
+    : '';
+  const consoleZone = state.selectedSession
+    ? `
+${
+    caps.canManageSessions
+      ? `
+<form data-form="session-append" class="asset-form">
+  <h3>Append a turn</h3>
+  <label for="turn-role">Role</label>
+  <select id="turn-role" name="role">
+    ${SESSION_TURN_ROLES.map((role) => `<option value="${attributeValue(role)}">${text(role)}</option>`).join('')}
+  </select>
+  <label for="turn-content">Turn body</label>
+  <textarea id="turn-content" name="content" rows="3" required></textarea>
+  <button type="submit">Append</button>
+</form>
+<form data-form="session-commit" class="asset-form">
+  <h3>Commit (archive) the session</h3>
+  <label for="commit-retain">Retain recent turns (optional — archives every turn when empty)</label>
+  <input id="commit-retain" name="retainRecentTurns" type="number" min="0" step="1" autocomplete="off" />
+  <label><input type="checkbox" name="extract" /> request memory extraction for the archived range</label>
+  <button type="submit">Commit</button>
+</form>`
+      : caps.canBrowse
+        ? '<p class="badge badge--warn">You do not have <code>memory:write</code>, so appending and committing are unavailable.</p>'
+        : ''
+  }
+${
+    caps.canDeleteSessions
+      ? `
+<form data-form="session-delete" class="asset-form${state.assets?.sessionDeleteArmed ? ' armed' : ''}" data-armed="${state.assets?.sessionDeleteArmed ? 'true' : 'false'}">
+  <h3>Delete the session</h3>
+  <p class="muted">${text(SESSION_DELETE_TOMBSTONE_NOTE)}</p>
+  <label for="delete-reason">Reason (recorded in the deletion ledger)</label>
+  <input id="delete-reason" name="reason" autocomplete="off" required />
+  ${
+    state.assets?.sessionDeleteArmed
+      ? `<label for="delete-confirm">Type the session id to confirm: <code>${text(state.selectedSession.session_id)}</code></label>
+  <input id="delete-confirm" name="confirmId" autocomplete="off" />`
+      : ''
+  }
+  <button type="submit">${state.assets?.sessionDeleteArmed ? 'Confirm deletion' : 'Delete (the first click arms)'}</button>
+</form>`
+      : ''
+  }`
+    : '';
   return `
 <section class="card">
   <h2>Sessions</h2>
@@ -411,6 +467,8 @@ export function renderSessions(state, who) {
         )}">Copy session link</button>`
       : ''
   }
+  ${audit}
+  ${consoleZone}
 </section>`;
 }
 

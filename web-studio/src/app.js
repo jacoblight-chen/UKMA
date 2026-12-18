@@ -83,9 +83,14 @@ import {
 } from './consent.js';
 import {
   applyMemoryList,
+  applySessionCommit,
+  applySessionDeletion,
+  applyTurnReceipt,
   canAnalyzeDocuments,
+  canDeleteSessions,
   canForgetMemory,
   canIngestDocuments,
+  canManageSessions,
   canManageSkills,
   canRegisterSkill,
   canRemoveSources,
@@ -107,6 +112,9 @@ import {
   memoryForgetInput,
   memoryListInput,
   memoryValidityInput,
+  sessionAppendInput,
+  sessionCommitInput,
+  sessionDeleteInput,
   skillAuditInput,
   skillCreateInput,
   skillFindInput,
@@ -126,6 +134,9 @@ import {
   validateMemoryEpisode,
   validateMemoryFact,
   validateMemoryValidity,
+  validateSessionAppend,
+  validateSessionCommit,
+  validateSessionDelete,
   validateSkillAudit,
   validateSkillCreate,
   validateSkillFind,
@@ -927,6 +938,158 @@ export async function start(doc, options = {}) {
     if (!conflicted) {
       await loadMemoryList(null, state.assets.kindFilter);
     }
+  };
+
+  // ---- sessions console (admin surface) ----
+  // Appending and committing need `memory:write`; deleting is a separate
+  // scope (`memory:session_manage`) — a principal with write but without
+  // session_manage gets append/commit and no delete control (I-4).
+  // Deletion is a tombstone in the deletion ledger, confirmed with the
+  // same two-step typed-id pattern as a source removal.
+  const sessionNote = (op, result, okMessage) =>
+    consoleNote('sessionLastAction', op, result, okMessage);
+
+  const sessionAppend = async (form) => {
+    if (!caps.canManageSessions) {
+      flash('FORBIDDEN', 'appending to a session needs memory:write');
+      return;
+    }
+    if (!state.selectedSession) {
+      flash('INVALID_ARGUMENT', 'select a session to append a turn');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      sessionId: state.selectedSession.session_id,
+      role: String(data.get('role') ?? '').trim(),
+      content: String(data.get('content') ?? '').trim(),
+    };
+    const invalid = validateSessionAppend(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = sessionAppendInput(fields);
+    const result = await client.call('memory.session_append', prepared.input, {
+      idempotencyKey: prepared.idempotencyKey,
+    });
+    if (result.ok) {
+      state = applyTurnReceipt(state, result.data ?? {});
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    sessionNote(
+      'memory.session_append',
+      result,
+      (result.data ?? {}).appended === false ? 'turn already present (idempotent retry)' : 'turn appended',
+    );
+    paint();
+  };
+
+  const sessionCommit = async (form) => {
+    if (!caps.canManageSessions) {
+      flash('FORBIDDEN', 'committing a session needs memory:write');
+      return;
+    }
+    if (!state.selectedSession) {
+      flash('INVALID_ARGUMENT', 'select a session to commit');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      sessionId: state.selectedSession.session_id,
+      retainRecentTurns: String(data.get('retainRecentTurns') ?? ''),
+      extract: data.get('extract') === 'on',
+    };
+    const invalid = validateSessionCommit(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = sessionCommitInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('memory.session_commit', prepared.input, {
+      idempotencyKey: prepared.idempotencyKey,
+    });
+    if (result.ok) {
+      state = applySessionCommit(state, result.data ?? {});
+      state = { ...state, phase: 'idle' };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    sessionNote(
+      'memory.session_commit',
+      result,
+      'session committed (archived turns survive as an artifact)',
+    );
+    paint();
+  };
+
+  let sessionDeleteArmTimer = null;
+  const sessionDelete = async (form) => {
+    if (!caps.canDeleteSessions) {
+      flash('FORBIDDEN', 'deleting a session needs memory:session_manage');
+      return;
+    }
+    if (!state.selectedSession) {
+      flash('INVALID_ARGUMENT', 'select a session to delete');
+      return;
+    }
+    const data = new win.FormData(form);
+    const id = state.selectedSession.session_id;
+    const invalid = validateSessionDelete({
+      sessionId: id,
+      reason: String(data.get('reason') ?? '').trim(),
+    });
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const armed = state.assets.sessionDeleteArmed;
+    if (!armed || armed.id !== id) {
+      if (sessionDeleteArmTimer) {
+        win.clearTimeout(sessionDeleteArmTimer);
+        sessionDeleteArmTimer = null;
+      }
+      state = {
+        ...state,
+        assets: { ...state.assets, sessionDeleteArmed: { id, until: Date.now() + 30000 } },
+      };
+      paint();
+      sessionDeleteArmTimer = win.setTimeout(() => {
+        sessionDeleteArmTimer = null;
+        state = { ...state, assets: { ...state.assets, sessionDeleteArmed: null } };
+        paint();
+      }, 30000);
+      return;
+    }
+    if (!typedIdConfirm(String(data.get('confirmId') ?? ''), id)) {
+      flash('INVALID_ARGUMENT', 'type the session id to confirm the deletion');
+      return;
+    }
+    if (sessionDeleteArmTimer) {
+      win.clearTimeout(sessionDeleteArmTimer);
+      sessionDeleteArmTimer = null;
+    }
+    const prepared = sessionDeleteInput({ sessionId: id, reason: String(data.get('reason') ?? '').trim() });
+    state = {
+      ...state,
+      assets: { ...state.assets, sessionDeleteArmed: null },
+      phase: 'saving',
+    };
+    paint();
+    const result = await client.call('memory.session_delete', prepared.input, {
+      idempotencyKey: prepared.idempotencyKey,
+    });
+    if (result.ok) {
+      state = applySessionDeletion(state, result.data ?? {});
+      state = { ...state, phase: 'idle' };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    sessionNote('memory.session_delete', result, 'session tombstoned (a ledger entry remains)');
+    if (result.ok) await loadSessions();
   };
 
   // ---- documents console (admin surface) ----
@@ -2244,6 +2407,21 @@ export async function start(doc, options = {}) {
     if (form.dataset.form === 'memory-forget') {
       event.preventDefault();
       await forgetRecord(form);
+      return;
+    }
+    if (form.dataset.form === 'session-append') {
+      event.preventDefault();
+      await sessionAppend(form);
+      return;
+    }
+    if (form.dataset.form === 'session-commit') {
+      event.preventDefault();
+      await sessionCommit(form);
+      return;
+    }
+    if (form.dataset.form === 'session-delete') {
+      event.preventDefault();
+      await sessionDelete(form);
       return;
     }
     if (form.dataset.form === 'doc-ingest') {

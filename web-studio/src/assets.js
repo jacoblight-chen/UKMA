@@ -341,6 +341,216 @@ export function applyMemoryList(state, page) {
   };
 }
 
+// ---- sessions family (admin surface, design §5.2) ----
+//
+// Appending and committing need `memory:write` (they extend or archive the
+// audit trail); deleting is a separate scope (`memory:session_manage`) —
+// a principal with write but without session_manage sees append/commit and
+// no delete control (I-4: no button that always fails).
+
+/** Turn roles `memory.session_append` accepts (MAPI-29). */
+export const SESSION_TURN_ROLES = ['user', 'assistant', 'tool', 'system'];
+
+/**
+ * Honest note under the delete action: `memory.session_delete` is a
+ * tombstone recorded in the deletion ledger (MAPI-33) — the turns are not
+ * physically destroyed, the audit trail survives, and the ledger entry
+ * keeps the action traceable.
+ */
+export const SESSION_DELETE_TOMBSTONE_NOTE =
+  'Deleting a session is a tombstone recorded in the deletion ledger: the turns are not physically destroyed and the audit trail survives.';
+
+/**
+ * Append or commit to a session: `memory:write` + `memory:read`.
+ *
+ * @param {string[]} scopes
+ * @returns {boolean}
+ */
+export function canManageSessions(scopes) {
+  return capabilities(scopes).canManageSessions;
+}
+
+/** Delete a session: `memory:session_manage` + `memory:read` (a separate gate from writing). */
+export function canDeleteSessions(scopes) {
+  return capabilities(scopes).canDeleteSessions;
+}
+
+// ---- sessions family: validation ----
+
+/**
+ * Validate a session-append form.
+ *
+ * @param {object} fields
+ * @returns {string|null}
+ */
+export function validateSessionAppend(fields) {
+  if (!asText(fields.sessionId)) return 'a session is required to append a turn';
+  const role = asText(fields.role);
+  if (!SESSION_TURN_ROLES.includes(role)) {
+    return `role must be one of ${SESSION_TURN_ROLES.join(', ')}`;
+  }
+  if (!asText(fields.content)) return 'a turn body is required';
+  return null;
+}
+
+/**
+ * Validate a session-commit form.
+ *
+ * @param {object} fields
+ * @returns {string|null}
+ */
+export function validateSessionCommit(fields) {
+  if (!asText(fields.sessionId)) return 'a session is required to commit';
+  if (fields.retainRecentTurns != null && asText(fields.retainRecentTurns) !== '') {
+    const retain = Number(fields.retainRecentTurns);
+    if (!Number.isFinite(retain) || !Number.isInteger(retain) || retain < 0) {
+      return 'retain recent turns must be a non-negative integer';
+    }
+  }
+  return null;
+}
+
+/**
+ * Validate a session-delete form.
+ *
+ * @param {object} fields
+ * @returns {string|null}
+ */
+export function validateSessionDelete(fields) {
+  if (!asText(fields.sessionId)) return 'a session is required to delete';
+  if (!asText(fields.reason)) return 'a reason is required and is recorded in the deletion ledger';
+  return null;
+}
+
+// ---- sessions family: input builders (flat wire, no wrap) ----
+
+/**
+ * Build the `memory.session_append` input (MAPI-29).
+ *
+ * @param {object} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function sessionAppendInput(fields) {
+  // `index: null` appends at the end; the field is required on the wire.
+  return {
+    input: {
+      session_id: asText(fields.sessionId),
+      role: asText(fields.role),
+      text: asText(fields.content),
+      index: null,
+    },
+    idempotencyKey: idempotencyKey('memory', 'session_append', asText(fields.sessionId)),
+  };
+}
+
+/**
+ * Build the `memory.session_commit` input (MAPI-32).
+ *
+ * @param {object} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function sessionCommitInput(fields) {
+  const input = {
+    session_id: asText(fields.sessionId),
+    retain_recent_turns: null,
+    extract: fields.extract === true || asText(fields.extract) === 'true',
+  };
+  if (asText(fields.retainRecentTurns) !== '') {
+    input.retain_recent_turns = Number(fields.retainRecentTurns);
+  }
+  return {
+    input,
+    idempotencyKey: idempotencyKey('memory', 'session_commit', asText(fields.sessionId)),
+  };
+}
+
+/**
+ * Build the `memory.session_delete` input (MAPI-33).
+ *
+ * @param {object} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function sessionDeleteInput(fields) {
+  return {
+    input: {
+      session_id: asText(fields.sessionId),
+      reason: asText(fields.reason),
+    },
+    idempotencyKey: idempotencyKey('memory', 'session_delete', asText(fields.sessionId)),
+  };
+}
+
+// ---- sessions family: appliers ----
+
+/**
+ * Apply a `memory.session_append` receipt: bump the selected session's turn
+ * count and etag. A duplicate append (`appended: false`) is an idempotent
+ * retry — the count is not bumped again.
+ *
+ * @param {object} state
+ * @param {{session_id?: string, index?: number, etag?: string, appended?: boolean}} receipt
+ * @returns {object} a new state
+ */
+export function applyTurnReceipt(state, receipt) {
+  const selected = state.selectedSession;
+  if (!selected || selected.session_id !== receipt?.session_id) return state;
+  return {
+    ...state,
+    selectedSession: {
+      ...selected,
+      turn_count: receipt.appended === false ? selected.turn_count : Number(selected.turn_count ?? 0) + 1,
+      etag: String(receipt.etag ?? selected.etag),
+    },
+  };
+}
+
+/**
+ * Apply a `memory.session_commit` receipt: the session keeps its etag, and
+ * the archive facts land on the selected view.
+ *
+ * @param {object} state
+ * @param {{session_id?: string, archived_through?: number|null, archive_uri?: string|null, etag?: string}} receipt
+ * @returns {object} a new state
+ */
+export function applySessionCommit(state, receipt) {
+  const selected = state.selectedSession;
+  if (!selected || selected.session_id !== receipt?.session_id) return state;
+  return {
+    ...state,
+    selectedSession: {
+      ...selected,
+      archived_through: receipt.archived_through ?? null,
+      archives: receipt.archive_uri ? [...(selected.archives ?? []), receipt.archive_uri] : selected.archives ?? [],
+      etag: String(receipt.etag ?? selected.etag),
+    },
+  };
+}
+
+/**
+ * Apply a `memory.session_delete` receipt: the selected session becomes a
+ * tombstone (`state: deleted`) while the list row keeps its identity.
+ *
+ * @param {object} state
+ * @param {{session_id?: string, tombstoned_at?: string, deletion_ledger_ref?: string}} receipt
+ * @returns {object} a new state
+ */
+export function applySessionDeletion(state, receipt) {
+  const selected = state.selectedSession;
+  if (!selected || selected.session_id !== receipt?.session_id) return state;
+  return {
+    ...state,
+    selectedSession: {
+      ...selected,
+      state: 'deleted',
+      deletion_ledger_ref: String(receipt.deletion_ledger_ref ?? ''),
+      updated_at: String(receipt.tombstoned_at ?? selected.updated_at),
+    },
+    sessions: (state.sessions ?? []).map((session) =>
+      session.session_id === receipt?.session_id ? { ...session, state: 'deleted' } : session,
+    ),
+  };
+}
+
 // ---- documents family (admin surface, design §5.3) ----
 //
 // The `document.*` ops decode the envelope `input` *directly* into the flat
