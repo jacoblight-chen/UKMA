@@ -1938,6 +1938,107 @@ export function renderConnection(state, who) {
 }
 
 /**
+ * The gateway-resources console (P4): the overview, the three resource lists
+ * (keys, upstreams, profiles), and the `data_purge` danger zone. Independent
+ * of the connection console, which is kept as-is. The read area needs
+ * `gateway:read`; the actions need `gateway:write ∧ gateway:read`; the purge
+ * needs the separate `gateway:admin`.
+ *
+ * @param {object} state
+ * @param {object} who the caller context (tenant_id, ...)
+ * @returns {string}
+ */
+export function renderGatewayResources(state, who) {
+  const caps = stateCapabilities(state);
+  if (!caps.canSeeLogs) {
+    return `
+<section class="card">
+  <h2>Gateway resources</h2>
+  <p class="badge badge--warn">Reading gateway resources needs <code>gateway:read</code>.</p>
+</section>`;
+  }
+  const gr = state.gatewayResources ?? {
+    overview: null, upstreams: [], profiles: [], keys: [],
+    issuedSecret: null, upstreamTest: null, upstreamDeleteArmed: null,
+    profileDeleteArmed: null, keyRevokeArmed: null, purgeArmed: null,
+  };
+  const overview = gr.overview;
+  const permissions = (overview?.caller_permissions ?? [])
+    .map((p) => `<code>${text(p)}</code>`)
+    .join(' ');
+  const warnings = (overview?.deployment_warnings ?? []).length
+    ? `<ul class="list">${(overview.deployment_warnings).map((w) => `<li>${text(w)}</li>`).join('')}</ul>`
+    : '<p class="muted">No deployment warnings.</p>';
+  const sections = [];
+  sections.push(
+    `<h3>Overview</h3><p class="muted">Caller permissions: ${permissions || '—'}</p>${warnings}`,
+  );
+  // Upstreams (list + create form).
+  const upstreamRows = (gr.upstreams ?? [])
+    .map((up) => {
+      const id = attributeValue(up.identifier);
+      const aliases = (up.model_aliases ?? []).map(text).join(', ');
+      const tags = (up.capability_tags ?? []).map(text).join(', ');
+      const armed = gr.upstreamDeleteArmed?.id === up.identifier;
+      const actions = caps.canManageGateway
+        ? `<button data-action="test-gateway-upstream" data-id="${id}">probe</button><button class="${armed ? 'danger' : ''}" data-action="delete-gateway-upstream" data-id="${id}">${armed ? 'confirm delete' : 'delete'}</button>`
+        : '';
+      return `<li class="row"><span class="row__main"><span class="row__kind">upstream</span><span class="row__summary">${text(up.base_url)}</span><span class="row__meta"><code>${id}</code> key=${up.has_api_key ? 'yes' : 'no'} · aliases ${aliases} · ${tags}</span></span>${actions}</li>`;
+    })
+    .join('');
+  const createForm = caps.canManageGateway
+    ? `<form class="search" data-form="gateway-upstream-create"><label for="gw-up-identifier">Identifier</label><input id="gw-up-identifier" name="identifier" autocomplete="off" /><label for="gw-up-base">Base URL</label><input id="gw-up-base" name="base_url" autocomplete="off" /><label for="gw-up-key">API key (optional, sealed)</label><input id="gw-up-key" name="api_key" autocomplete="off" /><label for="gw-up-aliases">Model aliases (comma)</label><input id="gw-up-aliases" name="model_aliases" autocomplete="off" /><label for="gw-up-tags">Capability tags (comma)</label><input id="gw-up-tags" name="capability_tags" autocomplete="off" /><button type="submit">Create upstream</button></form>`
+    : '';
+  const testNote = gr.upstreamTest
+    ? `<p class="badge">probe ${text(gr.upstreamTest.identifier)}: ${text(gr.upstreamTest.outcome)}</p>`
+    : '';
+  const updateForm = caps.canManageGateway
+    ? `<form class="search" data-form="gateway-upstream-update"><label for="gw-upd-identifier">Identifier</label><input id="gw-upd-identifier" name="identifier" autocomplete="off" /><label for="gw-upd-aliases">Model aliases (comma)</label><input id="gw-upd-aliases" name="model_aliases" autocomplete="off" /><label for="gw-upd-tags">Capability tags (comma)</label><input id="gw-upd-tags" name="capability_tags" autocomplete="off" /><button type="submit">Update upstream</button></form>`
+    : '';
+  sections.push(`<h3>Upstreams</h3>${createForm}${updateForm}<ul class="rows">${upstreamRows || '<li class="muted">No upstreams.</li>'}</ul>${testNote}`);
+  // Profiles (list + upsert form).
+  const profileRows = (gr.profiles ?? [])
+    .map((p) => {
+      const id = attributeValue(p.identifier);
+      const fallback = (p.fallback_chain ?? []).join(', ');
+      const armed = gr.profileDeleteArmed?.id === p.identifier;
+      const action = caps.canManageGateway
+        ? `<button class="${armed ? 'danger' : ''}" data-action="delete-gateway-profile" data-id="${id}">${armed ? 'confirm delete' : 'delete'}</button>`
+        : '';
+      return `<li class="row"><span class="row__main"><span class="row__kind">profile</span><span class="row__summary">${text(p.primary_upstream || '—')}</span><span class="row__meta"><code>${id}</code> budget ${text(p.token_budget ?? '—')} · timeout ${text(p.timeout_seconds ?? '—')}s · fallback ${fallback}</span></span>${action}</li>`;
+    })
+    .join('');
+  const upsertForm = caps.canManageGateway
+    ? `<form class="search" data-form="gateway-profile-upsert"><label for="gw-pf-identifier">Identifier</label><input id="gw-pf-identifier" name="identifier" autocomplete="off" /><label for="gw-pf-primary">Primary upstream</label><input id="gw-pf-primary" name="primary_upstream" autocomplete="off" /><label for="gw-pf-fallback">Fallback chain (comma)</label><input id="gw-pf-fallback" name="fallback_chain" autocomplete="off" /><label for="gw-pf-tags">Capability tags (comma)</label><input id="gw-pf-tags" name="capability_tags" autocomplete="off" /><label for="gw-pf-budget">Token budget</label><input id="gw-pf-budget" name="token_budget" type="number" /><label for="gw-pf-timeout">Timeout seconds</label><input id="gw-pf-timeout" name="timeout_seconds" type="number" /><button type="submit">Upsert profile</button></form>`
+    : '';
+  sections.push(`<h3>Profiles</h3>${upsertForm}<ul class="rows">${profileRows || '<li class="muted">No profiles.</li>'}</ul>`);
+  // Keys (list + issue form + one-time secret).
+  const issued = gr.issuedSecret
+    ? `<div class="notice"><p>The key was issued. It is shown <strong>once</strong> — save it now:</p><pre class="body">${text(gr.issuedSecret.key_id)}  ${text(gr.issuedSecret.secret)}</pre><button data-action="forget-gateway-resource-secret">I have saved it</button></div>`
+    : '';
+  const keyRows = (gr.keys ?? [])
+    .map((key) => {
+      const id = attributeValue(key.key_id);
+      const action = caps.canManageGateway
+        ? `<button data-action="revoke-gateway-resource-key" data-id="${id}">revoke</button>`
+        : '';
+      return `<li class="row"><span class="row__main"><span class="row__kind">key</span><span class="row__summary">${text(key.label || key.key_id)}</span><span class="row__meta"><code>${id}</code> 繚 ${text(key.status || 'active')}</span></span>${action}</li>`;
+    })
+    .join('');
+  const issueForm = caps.canManageGateway
+    ? `<form class="search" data-form="gateway-resource-key-issue"><label for="gw-res-key-label">Label</label><input id="gw-res-key-label" name="label" placeholder="who/what uses this key" autocomplete="off" /><button type="submit">Issue key</button></form>`
+    : '';
+  sections.push(`<h3>Keys</h3>${issued}${issueForm}<ul class="rows">${keyRows || '<li class="muted">No keys.</li>'}</ul>`);
+  // data_purge danger zone (separate, `gateway:admin`).
+  const purgeArmed = gr.purgeArmed ? Date.now() < gr.purgeArmed.until : false;
+  const purgeZone = caps.canPurgeGateway
+    ? `<div class="card card--danger"><h3>data_purge (irreversible)</h3><p class="muted">Purges every captured record for the chosen key. This cannot be undone.</p><button data-action="arm-gateway-purge" class="${purgeArmed ? 'danger' : ''}">${purgeArmed ? 'armed' : 'arm purge'}</button><form class="search" data-form="gateway-purge"><label for="gw-purge-key">Key</label><select id="gw-purge-key" name="key_id">${(gr.keys ?? []).map((key) => `<option value="${attributeValue(key.key_id)}">${text(key.label || key.key_id)}</option>`).join('')}</select><label for="gw-purge-confirm">Type <code>PURGE ${text(who.tenantId)}</code> to confirm</label><input id="gw-purge-confirm" name="confirm" autocomplete="off" /><button type="submit">Purge</button></form></div>`
+    : '<p class="badge badge--warn">Purging captured data needs <code>gateway:admin</code>.</p>';
+  sections.push(`<h3>data_purge</h3>${purgeZone}`);
+  return `<section class="card"><h2>Gateway resources</h2>${sections.join('')}</section>`;
+}
+
+/**
  * The chat console (ADR-093): one turn against the scope's memory. The turn
  * is read-only with respect to the corpus (a chat is an additive port); the
  * honest failure mode is a missing model, which is shown as such.
@@ -3381,6 +3482,7 @@ export function renderStudio(state, options) {
     renderAcl(state, who),
     renderAdmin(state, who),
     renderConnection(state, who),
+    renderGatewayResources(state, who),
     renderChat(state),
     renderOauth(state),
     renderEditor(state, who),

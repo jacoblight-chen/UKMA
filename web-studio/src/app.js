@@ -23,6 +23,15 @@ import {
   applyDocuments,
   applyJobs,
   applyJobRun,
+  applyGatewayResources,
+  applyGatewayUpstream,
+  applyGatewayUpstreamDelete,
+  applyGatewayUpstreamTest,
+  applyGatewayProfile,
+  applyGatewayProfileDelete,
+  applyGatewayKey,
+  applyGatewayKeyRevoke,
+  markGatewayResourceAction,
   applyNamespaceGrep,
   applyNamespaceLs,
   applyNamespaceTree,
@@ -66,11 +75,13 @@ import {
   editDraft,
   editInput,
   forgetGatewayKeySecret,
+  forgetGatewayResourceSecret,
   forgetOauthSecret,
   isDirty,
   markChatBusy,
   recordChatTurn,
   rememberGatewayKeySecret,
+  rememberGatewayResourceSecret,
   rememberOauthSecret,
   resetTree,
   resolveConflictByKeepingDraft,
@@ -1000,6 +1011,231 @@ export async function start(doc, options = {}) {
     const result = await client.call('document.watch_list', {});
     if (!result.ok) return;
     state = applyWatches(state, result.data ?? {});
+  };
+
+  // P4: the gateway-resources read area (overview + the three lists). Each
+  // read is independent, so they run in parallel and a single failure degrades
+  // to an empty list rather than blocking the whole console.
+  const loadGatewayResources = async () => {
+    if (!caps.canSeeLogs) return;
+    const [ov, ups, pfs, kys] = await Promise.all([
+      client.call('gateway.overview', {}),
+      client.call('gateway.upstream_list', {}),
+      client.call('gateway.profile_list', {}),
+      client.call('gateway.key_list', {}),
+    ]);
+    state = applyGatewayResources(state, {
+      overview: ov.ok ? ov.data ?? null : null,
+      upstreams: ups.ok ? ups.data?.upstreams ?? [] : [],
+      profiles: pfs.ok ? pfs.data?.profiles ?? [] : [],
+      keys: kys.ok ? kys.data?.keys ?? [] : [],
+    });
+  };
+
+  // P4: the gateway-resources actions. Reads need gateway:read; the mutations
+  // need gateway:write ∧ gateway:read (the explicit canManageGateway); the
+  // purge needs the separate gateway:admin (canPurgeGateway). The delete and
+  // revoke actions are armed (two-step, 30s); the purge is armed + typed.
+  const gwNote = (op, result, okMessage) => {
+    state = markGatewayResourceAction(state, op, result, okMessage);
+  };
+
+  const gwArm = (key, id) => ({
+    ...state,
+    gatewayResources: {
+      ...state.gatewayResources,
+      [key]: id === undefined
+        ? { until: Date.now() + 30_000 }
+        : { id, until: Date.now() + 30_000 },
+    },
+  });
+
+  const gwSplitList = (value) =>
+    String(value ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+  const upstreamCreate = async (form) => {
+    if (!caps.canManageGateway) return;
+    const data = new win.FormData(form);
+    const identifier = String(data.get('identifier') ?? '').trim();
+    const baseUrl = String(data.get('base_url') ?? '').trim();
+    if (!identifier || !baseUrl) {
+      flash('INVALID_ARGUMENT', 'an upstream needs an identifier and a base url');
+      return;
+    }
+    const apiKey = String(data.get('api_key') ?? '').trim();
+    const result = await client.call('gateway.upstream_create', {
+      identifier,
+      base_url: baseUrl,
+      api_key: apiKey || undefined,
+      model_aliases: gwSplitList(data.get('model_aliases')),
+      capability_tags: gwSplitList(data.get('capability_tags')),
+    });
+    gwNote('gateway.upstream_create', result, `upstream ${identifier} created`);
+    if (result.ok) state = applyGatewayUpstream(state, result.data?.upstream);
+    paint();
+  };
+
+  const upstreamUpdate = async (form) => {
+    if (!caps.canManageGateway) return;
+    const data = new win.FormData(form);
+    const identifier = String(data.get('identifier') ?? '').trim();
+    if (!identifier) {
+      flash('INVALID_ARGUMENT', 'an update needs an identifier');
+      return;
+    }
+    const result = await client.call(
+      'gateway.upstream_update',
+      {
+        identifier,
+        model_aliases: gwSplitList(data.get('model_aliases')),
+        capability_tags: gwSplitList(data.get('capability_tags')),
+      },
+      { idempotencyKey: `studio-admin-upstream-${identifier}` },
+    );
+    gwNote('gateway.upstream_update', result, `upstream ${identifier} updated`);
+    if (result.ok) state = applyGatewayUpstream(state, result.data?.upstream);
+    paint();
+  };
+
+  const upstreamTest = async (id) => {
+    if (!caps.canManageGateway) return;
+    const result = await client.call('gateway.upstream_test', { identifier: id });
+    gwNote('gateway.upstream_test', result, `upstream ${id} probed`);
+    if (result.ok) state = applyGatewayUpstreamTest(state, id, result.data?.outcome ?? 'unknown');
+    paint();
+  };
+
+  const upstreamDelete = async (id) => {
+    if (!caps.canManageGateway) return;
+    const armed = state.gatewayResources?.upstreamDeleteArmed;
+    if (armed && armed.id === id && Date.now() < armed.until) {
+      const result = await client.call('gateway.upstream_delete', { identifier: id });
+      gwNote('gateway.upstream_delete', result, `upstream ${id} deleted`);
+      if (result.ok) state = applyGatewayUpstreamDelete(state, id);
+      state = { ...state, gatewayResources: { ...state.gatewayResources, upstreamDeleteArmed: null } };
+      paint();
+    } else {
+      state = gwArm('upstreamDeleteArmed', id);
+      paint();
+    }
+  };
+
+  const profileUpsert = async (form) => {
+    if (!caps.canManageGateway) return;
+    const data = new win.FormData(form);
+    const identifier = String(data.get('identifier') ?? '').trim();
+    const primary = String(data.get('primary_upstream') ?? '').trim();
+    if (!identifier || !primary) {
+      flash('INVALID_ARGUMENT', 'a profile needs an identifier and a primary upstream');
+      return;
+    }
+    const budget = Number(data.get('token_budget') ?? '');
+    const timeout = Number(data.get('timeout_seconds') ?? '');
+    const result = await client.call('gateway.profile_upsert', {
+      identifier,
+      capability_tags: gwSplitList(data.get('capability_tags')),
+      primary_upstream: primary,
+      fallback_chain: gwSplitList(data.get('fallback_chain')),
+      token_budget: Number.isFinite(budget) && budget > 0 ? budget : undefined,
+      timeout_seconds: Number.isFinite(timeout) && timeout > 0 ? timeout : undefined,
+    });
+    gwNote('gateway.profile_upsert', result, `profile ${identifier} upserted`);
+    if (result.ok) state = applyGatewayProfile(state, result.data?.profile);
+    paint();
+  };
+
+  const profileDelete = async (id) => {
+    if (!caps.canManageGateway) return;
+    const armed = state.gatewayResources?.profileDeleteArmed;
+    if (armed && armed.id === id && Date.now() < armed.until) {
+      const result = await client.call('gateway.profile_delete', { identifier: id });
+      gwNote('gateway.profile_delete', result, `profile ${id} deleted`);
+      if (result.ok) state = applyGatewayProfileDelete(state, id);
+      state = { ...state, gatewayResources: { ...state.gatewayResources, profileDeleteArmed: null } };
+      paint();
+    } else {
+      state = gwArm('profileDeleteArmed', id);
+      paint();
+    }
+  };
+
+  const gwKeyIssue = async (form) => {
+    if (!caps.canManageGateway) return;
+    const data = new win.FormData(form);
+    const label = String(data.get('label') ?? '').trim();
+    const result = await client.call('gateway.key_issue', {
+      label: label || undefined,
+      capture_enabled: false,
+    });
+    gwNote('gateway.key_issue', result, 'gateway key issued');
+    if (result.ok) {
+      state = rememberGatewayResourceSecret(state, {
+        key_id: result.data?.key_id ?? '',
+        secret: result.data?.secret ?? '',
+      });
+      state = applyGatewayKey(state, result.data);
+    }
+    paint();
+  };
+
+  const gwKeyRevoke = async (id) => {
+    if (!caps.canManageGateway) return;
+    const armed = state.gatewayResources?.keyRevokeArmed;
+    if (armed && armed.id === id && Date.now() < armed.until) {
+      const result = await client.call('gateway.key_revoke', { key_id: id });
+      gwNote('gateway.key_revoke', result, `gateway key ${id} revoked`);
+      if (result.ok) state = applyGatewayKeyRevoke(state, id);
+      state = { ...state, gatewayResources: { ...state.gatewayResources, keyRevokeArmed: null } };
+      paint();
+    } else {
+      state = gwArm('keyRevokeArmed', id);
+      paint();
+    }
+  };
+
+  const forgetGwSecret = () => {
+    state = forgetGatewayResourceSecret(state);
+    paint();
+  };
+
+  const armGatewayPurge = () => {
+    if (!caps.canPurgeGateway) return;
+    state = gwArm('purgeArmed');
+    paint();
+  };
+
+  const gwPurge = async (form) => {
+    if (!caps.canPurgeGateway) {
+      flash('FORBIDDEN', 'purging captured data needs gateway:admin');
+      return;
+    }
+    const armed = state.gatewayResources?.purgeArmed;
+    if (!armed || Date.now() >= armed.until) {
+      flash('PURGE_NOT_ARMED', 'arm the purge first');
+      return;
+    }
+    const data = new win.FormData(form);
+    const keyId = String(data.get('key_id') ?? '').trim();
+    const confirm = String(data.get('confirm') ?? '');
+    if (confirm !== `PURGE ${who.tenantId}`) {
+      flash('PURGE_CONFIRM_MISMATCH', `type the full confirmation: PURGE ${who.tenantId}`);
+      return;
+    }
+    if (!keyId) {
+      flash('INVALID_ARGUMENT', 'choose a key to purge');
+      return;
+    }
+    const result = await client.call(
+      'gateway.data_purge',
+      { key_id: keyId },
+      { idempotencyKey: `studio-admin-purge-${keyId}-t${Date.now()}` },
+    );
+    gwNote('gateway.data_purge', result, `purged captured records for ${keyId}`);
+    state = { ...state, gatewayResources: { ...state.gatewayResources, purgeArmed: null } };
+    paint();
   };
 
   // A console audit line: every mutation reports its outcome here, so the
@@ -4009,6 +4245,18 @@ export async function start(doc, options = {}) {
       await revokeGatewayKey(target.dataset.id);
     } else if (action === 'forget-gateway-key') {
       forgetGatewayKey();
+    } else if (action === 'test-gateway-upstream') {
+      await upstreamTest(target.dataset.id);
+    } else if (action === 'delete-gateway-upstream') {
+      await upstreamDelete(target.dataset.id);
+    } else if (action === 'delete-gateway-profile') {
+      await profileDelete(target.dataset.id);
+    } else if (action === 'revoke-gateway-resource-key') {
+      await gwKeyRevoke(target.dataset.id);
+    } else if (action === 'forget-gateway-resource-secret') {
+      forgetGwSecret();
+    } else if (action === 'arm-gateway-purge') {
+      armGatewayPurge();
     } else if (action === 'forget-oauth-secret') {
       forgetOauthSecret();
     } else if (action === 'share-session') {
@@ -4162,6 +4410,31 @@ export async function start(doc, options = {}) {
     if (form.dataset.form === 'gateway-key-issue') {
       event.preventDefault();
       await issueGatewayKey(form);
+      return;
+    }
+    if (form.dataset.form === 'gateway-upstream-create') {
+      event.preventDefault();
+      await upstreamCreate(form);
+      return;
+    }
+    if (form.dataset.form === 'gateway-upstream-update') {
+      event.preventDefault();
+      await upstreamUpdate(form);
+      return;
+    }
+    if (form.dataset.form === 'gateway-profile-upsert') {
+      event.preventDefault();
+      await profileUpsert(form);
+      return;
+    }
+    if (form.dataset.form === 'gateway-resource-key-issue') {
+      event.preventDefault();
+      await gwKeyIssue(form);
+      return;
+    }
+    if (form.dataset.form === 'gateway-purge') {
+      event.preventDefault();
+      await gwPurge(form);
       return;
     }
     if (form.dataset.form === 'oauth-client-register') {
@@ -4538,6 +4811,7 @@ export async function start(doc, options = {}) {
   await loadStorage();
   await loadWatches();
   await loadLogs();
+  await loadGatewayResources();
   paint();
 
   return {

@@ -303,3 +303,118 @@ export function applyJobRun(state, result) {
     error: null,
   };
 }
+
+//
+// The gateway-resources console (P4): the overview, the three resource lists
+// (keys, upstreams, profiles), and the one-time key secret. Independent of
+// the connection console, which is kept as-is.
+//
+
+function gatewayResourcesOf(state) {
+  return state.gatewayResources ?? {
+    overview: null,
+    upstreams: [],
+    profiles: [],
+    keys: [],
+    issuedSecret: null,
+    upstreamTest: null,
+    upstreamDeleteArmed: null,
+    profileDeleteArmed: null,
+    keyRevokeArmed: null,
+    purgeArmed: null,
+    lastAction: null,
+  };
+}
+
+/** Apply the `gateway.overview` + the three list reads to the console. */
+export function applyGatewayResources(state, result) {
+  const gr = gatewayResourcesOf(state);
+  return {
+    ...state,
+    gatewayResources: {
+      ...gr,
+      overview: result?.overview ?? null,
+      upstreams: Array.isArray(result?.upstreams) ? result.upstreams : [],
+      profiles: Array.isArray(result?.profiles) ? result.profiles : [],
+      keys: Array.isArray(result?.keys) ? result.keys : [],
+    },
+  };
+}
+
+/** Upsert one upstream (from a create/update response's `upstream`). */
+export function applyGatewayUpstream(state, upstream) {
+  if (!upstream?.identifier) return state;
+  const gr = gatewayResourcesOf(state);
+  const upstreams = gr.upstreams.filter((u) => u?.identifier !== upstream.identifier);
+  return { ...state, gatewayResources: { ...gr, upstreams: [...upstreams, upstream] } };
+}
+
+/** Remove an upstream from the list (after a delete). */
+export function applyGatewayUpstreamDelete(state, identifier) {
+  const gr = gatewayResourcesOf(state);
+  return {
+    ...state,
+    gatewayResources: { ...gr, upstreams: gr.upstreams.filter((u) => u?.identifier !== identifier) },
+  };
+}
+
+/** Upsert one profile (from an upsert response's `profile`). */
+export function applyGatewayProfile(state, profile) {
+  if (!profile?.identifier) return state;
+  const gr = gatewayResourcesOf(state);
+  const profiles = gr.profiles.filter((p) => p?.identifier !== profile.identifier);
+  return { ...state, gatewayResources: { ...gr, profiles: [...profiles, profile] } };
+}
+
+/** Remove a profile from the list (after a delete). */
+export function applyGatewayProfileDelete(state, identifier) {
+  const gr = gatewayResourcesOf(state);
+  return {
+    ...state,
+    gatewayResources: { ...gr, profiles: gr.profiles.filter((p) => p?.identifier !== identifier) },
+  };
+}
+
+/**
+ * Upsert one key from a `key_issue` response. The secret is stripped here
+ * (INV-18: the secret renders exactly once, at issue, and never in the list).
+ */
+export function applyGatewayKey(state, key) {
+  if (!key?.key_id) return state;
+  const { secret: _secret, ...rest } = key;
+  const gr = gatewayResourcesOf(state);
+  const keys = gr.keys.filter((k) => k?.key_id !== key.key_id);
+  return { ...state, gatewayResources: { ...gr, keys: [...keys, rest] } };
+}
+
+/** Mark a key revoked in the list (the `key_revoke` response carries no status). */
+export function applyGatewayKeyRevoke(state, keyId) {
+  const gr = gatewayResourcesOf(state);
+  return {
+    ...state,
+    gatewayResources: {
+      ...gr,
+      keys: gr.keys.map((k) =>
+        k?.key_id === keyId ? { ...k, status: 'revoked' } : k,
+      ),
+    },
+  };
+}
+
+/** Store the last `gateway.upstream_test` probe outcome. */
+export function applyGatewayUpstreamTest(state, identifier, outcome) {
+  const gr = gatewayResourcesOf(state);
+  return { ...state, gatewayResources: { ...gr, upstreamTest: { identifier, outcome } } };
+}
+
+/** Record the last `gateway.*` op for the console's own audit line. */
+export function markGatewayResourceAction(state, op, result, okMessage) {
+  const gr = gatewayResourcesOf(state);
+  return {
+    ...state,
+    gatewayResources: {
+      ...gr,
+      lastAction: { op, ok: !!result?.ok, okMessage: okMessage ?? '', ts: Date.now() },
+    },
+  };
+}
