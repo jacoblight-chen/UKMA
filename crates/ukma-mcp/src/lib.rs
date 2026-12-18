@@ -56,7 +56,11 @@ pub use embedding_engine::{
 };
 pub use error::{DomainFailure, GatewayError};
 pub use gateway::{Gateway, GatewayOutcome, Handler};
-pub use handlers::{build, default_gateway, JobIndex, JobRecord, Services};
+pub use handlers::{
+    build, default_gateway, hooks::IngestSourceStore, kanban::KanbanStore,
+    mcp_tool::McpToolRegistry, skill::SkillStore, system::SystemOpsState, JobIndex, JobRecord,
+    Services,
+};
 pub use index::{
     glob_match, index_directory, index_multi, is_skipped_dir, is_skipped_file, resolve_cwd_alias,
     revision_of, tree_signature, CwdIndex, IndexOptions, IndexedSources,

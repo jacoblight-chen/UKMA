@@ -16,7 +16,7 @@ upstream:
     64-bit chunk-id golden (`doc-{FNV-1a(source_file):016x}-{counter:04}`)
     pinned so ids stay stable across releases. Implemented as a pure,
     deterministic policy module; nothing is copied from upstream.
-ported: false
+ported: true
 crate: document-intelligence
 target_files:
   - crates/document-intelligence/src/service/untrusted_gate.rs

@@ -22,7 +22,7 @@ upstream:
     where a channel adapter mounts; apps/ukma-bot is not a
     workspace member, so the policy lives with the gateway it
     serves). Nothing is copied from upstream.
-ported: false
+ported: true
 crate: ukma-mcp
 target_files:
   - crates/ukma-mcp/src/bot_channels.rs

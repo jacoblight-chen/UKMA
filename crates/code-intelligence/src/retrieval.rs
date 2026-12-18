@@ -424,7 +424,10 @@ fn sole_or_none(context_types: &[ContextType]) -> Option<ContextType> {
 
 /// Invariants 3: single context type -> force it on every query; several -> a
 /// query whose context_type is not in the set is set to `None`.
-fn apply_context_type_policy(queries: &mut [TypedQuery], context_types: &[ContextType]) {
+///
+/// `pub(crate)`: shared by the LLM intent planner (W-4.1/W-4.4) so the
+/// planned queries honour the exact same policy as `plan_retrieval`.
+pub(crate) fn apply_context_type_policy(queries: &mut [TypedQuery], context_types: &[ContextType]) {
     if context_types.len() == 1 {
         let ct = context_types[0];
         for q in queries.iter_mut() {

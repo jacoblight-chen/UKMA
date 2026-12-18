@@ -17,12 +17,13 @@
 
 use super::*;
 use crate::domain::{
-    NamespaceClassify, NamespaceClassifyResult, NamespaceCopy, NamespaceCopyReceipt,
-    NamespaceEdit, NamespaceEditReceipt, NamespaceGetAttrs, NamespaceGetAttrsResult,
-    NamespaceGlob, NamespaceGlobResult, NamespaceMkdir, NamespaceMkdirReceipt, NamespaceMove,
-    NamespaceMoveReceipt, NamespaceRef, NamespaceRelative, NamespaceRelativeResult,
-    NamespaceRemove, NamespaceResolve, NamespaceResolveResult, NamespaceSetAttrs,
-    NamespaceSetAttrsResult, NamespaceWrite, NamespaceWriteReceipt,
+    NamespaceClassify, NamespaceClassifyResult, NamespaceCopy, NamespaceCopyReceipt, NamespaceEdit,
+    NamespaceEditReceipt, NamespaceGetAttrs, NamespaceGetAttrsResult, NamespaceGlob,
+    NamespaceGlobResult, NamespaceMkdir, NamespaceMkdirReceipt, NamespaceMove,
+    NamespaceMoveReceipt, NamespaceReadItem, NamespaceReadQuery, NamespaceReadResult, NamespaceRef,
+    NamespaceRelative, NamespaceRelativeResult, NamespaceRemove, NamespaceResolve,
+    NamespaceResolveResult, NamespaceSetAttrs, NamespaceSetAttrsResult, NamespaceWrite,
+    NamespaceWriteReceipt,
 };
 
 /// Writable domain segments (ADR-080 §1). `code` is read-only and never appears
@@ -636,11 +637,12 @@ impl MemoryService {
         let (content_ref, etag, revision) = {
             let state = self.lock();
             let key = ns_key(ctx, &request.resource.path);
-            let resource = state.namespaces.get(&key).ok_or_else(|| {
-                MemoryError::NotFound {
+            let resource = state
+                .namespaces
+                .get(&key)
+                .ok_or_else(|| MemoryError::NotFound {
                     resource: request.resource.path.clone(),
-                }
-            })?;
+                })?;
             if resource.content_ref == COLLECTION_MARKER {
                 return Err(MemoryError::InvalidArgument {
                     field: "resource".to_string(),
@@ -655,20 +657,20 @@ impl MemoryService {
         };
         // The edit only edits text resources, so the bytes must come from the
         // artifact store; without one the operation fails closed.
-        let artifacts = self.artifacts.as_ref().ok_or_else(|| {
-            MemoryError::SourceUnavailable {
+        let artifacts = self
+            .artifacts
+            .as_ref()
+            .ok_or_else(|| MemoryError::SourceUnavailable {
                 reference: "artifact_store (namespace.edit needs content bytes)".to_string(),
+            })?;
+        let bytes = artifacts.get(&ctx.scope, &content_ref).map_err(|error| {
+            MemoryError::SourceUnavailable {
+                reference: format!(
+                    "cannot read the content of {}: {error}",
+                    request.resource.path
+                ),
             }
         })?;
-        let bytes =
-            artifacts
-                .get(&ctx.scope, &content_ref)
-                .map_err(|error| MemoryError::SourceUnavailable {
-                    reference: format!(
-                        "cannot read the content of {}: {error}",
-                        request.resource.path
-                    ),
-                })?;
         let current = String::from_utf8(bytes).map_err(|_| MemoryError::InvalidArgument {
             field: "resource".to_string(),
             reason: "the resource content is not valid UTF-8; edit only edits text resources"
@@ -1773,6 +1775,72 @@ impl MemoryService {
         })
     }
 
+    /// `namespace.read` (CAPI-59): read one or more namespace nodes by
+    /// canonical `ukma://` URI (a read projection, `namespace:read`-gated;
+    /// 1..=64 URIs per call). An absent node, or a node outside the
+    /// caller's tenant/project, is a named `NOT_FOUND` (existence is never
+    /// leaked, matching the sibling namespace reads). The content body
+    /// lives behind the `content_ref` (ADR-080); the read returns the
+    /// node's identity, revision, and attributes.
+    pub fn namespace_read(
+        &self,
+        ctx: &RequestContext,
+        request: &NamespaceReadQuery,
+    ) -> Result<NamespaceReadResult> {
+        self.authorizer.require_scope(ctx, SCOPE_NAMESPACE_READ)?;
+        if request.uris.is_empty() || request.uris.len() > 64 {
+            return Err(MemoryError::InvalidArgument {
+                field: "uris".to_string(),
+                reason: "must hold 1..=64 URIs".to_string(),
+            });
+        }
+        for uri in &request.uris {
+            if uri.trim().is_empty() || !uri.starts_with(SCHEME) {
+                return Err(MemoryError::InvalidArgument {
+                    field: "uris".to_string(),
+                    reason: format!("'{uri}' must be a canonical `{SCHEME}` URI"),
+                });
+            }
+        }
+        let state = self.lock();
+        let mut items: Vec<NamespaceReadItem> = Vec::new();
+        for uri in &request.uris {
+            let key = ns_key(ctx, uri);
+            let resource = state
+                .namespaces
+                .get(&key)
+                .ok_or_else(|| MemoryError::NotFound {
+                    resource: uri.clone(),
+                })?;
+            // A foreign tenant's resource: named absence (never leaked).
+            if resource.tenant_id != ctx.scope.tenant_id
+                || resource.project_id != ctx.scope.project_id
+            {
+                return Err(MemoryError::NotFound {
+                    resource: uri.clone(),
+                });
+            }
+            // S11-S09 (ADR-097) ACL: a non-owner needs an active read grant;
+            // a refusal is a named absence (existence is never leaked).
+            if !peer_access_allowed(&state, ctx, uri, &resource.owner_agent_id, false) {
+                return Err(MemoryError::NotFound {
+                    resource: uri.clone(),
+                });
+            }
+            items.push(NamespaceReadItem {
+                uri: uri.clone(),
+                domain: resource.domain.clone(),
+                entity_id: resource.entity_id.clone(),
+                content_ref: resource.content_ref.clone(),
+                is_collection: resource.content_ref == COLLECTION_MARKER,
+                revision: resource.revision.clone(),
+                etag: resource.etag.clone(),
+                attrs: resource.attrs.clone(),
+            });
+        }
+        Ok(NamespaceReadResult { items })
+    }
+
     /// `namespace.abstract_generate` (MAPI-38): submits a namespace semantic
     /// abstract-generation job. The job runs the deterministic `semantic`
     /// processor (context budgets, deterministic sampling, freshness
@@ -2127,5 +2195,103 @@ mod tests {
             "",
             "equality is not nesting"
         );
+    }
+
+    // ---- CAPI-59: namespace.read ----
+
+    use crate::domain::{NamespaceReadQuery, NamespaceWrite};
+
+    fn ns_ctx(tenant: &str, project: &str, scopes: &[&str]) -> RequestContext {
+        RequestContext {
+            request_id: "req-nsr".into(),
+            trace_id: "trace-nsr".into(),
+            scope: ScopeRef {
+                tenant_id: tenant.into(),
+                project_id: project.into(),
+                repo_id: None,
+                workspace_id: None,
+                agent_id: None,
+                session_id: None,
+            },
+            principal_id: "principal-nsr".into(),
+            scopes: scopes.iter().map(|scope| scope.to_string()).collect(),
+            deadline_at: None,
+            consistency: ukma_contracts::Consistency::ReadYourWrites,
+            required_generation: None,
+            snapshot_id: None,
+            idempotency_key: None,
+            expected_etag: None,
+            delegation_token: None,
+        }
+    }
+
+    #[test]
+    fn namespace_read_returns_the_written_node() {
+        let service = MemoryService::new();
+        let path = "ukma://t1/p1/memory/entity-1".to_string();
+        service
+            .namespace_write(
+                &ns_ctx("t1", "p1", &[SCOPE_NAMESPACE_WRITE]),
+                &NamespaceWrite {
+                    resource: ref_for("memory"),
+                    content_ref: "ref-1".to_string(),
+                    expected_etag: None,
+                },
+            )
+            .expect("writes");
+        let result = service
+            .namespace_read(
+                &ns_ctx("t1", "p1", &[SCOPE_NAMESPACE_READ]),
+                &NamespaceReadQuery {
+                    uris: vec![path.clone()],
+                },
+            )
+            .expect("reads");
+        assert_eq!(result.items.len(), 1);
+        let item = &result.items[0];
+        assert_eq!(item.uri, path);
+        assert_eq!(item.domain, "memory");
+        assert_eq!(item.entity_id, "entity-1");
+        assert_eq!(item.content_ref, "ref-1");
+    }
+
+    #[test]
+    fn namespace_read_of_an_absent_node_is_not_found() {
+        let service = MemoryService::new();
+        let error = service
+            .namespace_read(
+                &ns_ctx("t1", "p1", &[SCOPE_NAMESPACE_READ]),
+                &NamespaceReadQuery {
+                    uris: vec!["ukma://t1/p1/memory/absent".to_string()],
+                },
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), "NOT_FOUND");
+    }
+
+    #[test]
+    fn namespace_read_of_an_empty_uri_set_is_refused() {
+        let service = MemoryService::new();
+        let error = service
+            .namespace_read(
+                &ns_ctx("t1", "p1", &[SCOPE_NAMESPACE_READ]),
+                &NamespaceReadQuery { uris: Vec::new() },
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), "INVALID_ARGUMENT");
+    }
+
+    #[test]
+    fn namespace_read_of_a_non_canonical_uri_is_refused() {
+        let service = MemoryService::new();
+        let error = service
+            .namespace_read(
+                &ns_ctx("t1", "p1", &[SCOPE_NAMESPACE_READ]),
+                &NamespaceReadQuery {
+                    uris: vec!["file:///etc/passwd".to_string()],
+                },
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), "INVALID_ARGUMENT");
     }
 }

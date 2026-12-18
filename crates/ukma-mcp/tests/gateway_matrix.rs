@@ -167,7 +167,6 @@ fn every_operation_is_dispatched_and_returns_only_declared_codes() {
     // Staged rollout (SCHEMA_CLOSED): registered ahead of implementation and
     // gain handlers as each W-ID lands. The set shrinks monotonically.
     const PENDING_WID_OPS: &[&str] = &[
-        "code.get_read_context",
         "code.branch_rescan",
         "compile.compile",
         "compile.memory_consolidate",
@@ -177,20 +176,10 @@ fn every_operation_is_dispatched_and_returns_only_declared_codes() {
         "document.design_gaps",
         "document.verify_design",
         "system.run_tool",
-        "skill.create",
-        "skill.update",
-        "skill.remove",
-        "skill.list",
-        "skill.read",
-        "mcp_tool.register",
-        "mcp_tool.find",
-        "mcp_tool.invoke",
-        "mcp_tool.unregister",
         "gateway.recall_policy_set",
         "gateway.replay",
         "gateway.save",
         "gateway.compact",
-        "hooks.ingest_source",
     ];
     // ADR-093: without the `chat` feature the chat handler is absent by
     // design; calls to it are covered by the registry's error set. The

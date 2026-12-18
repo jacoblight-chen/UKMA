@@ -41,7 +41,9 @@ code-intelligence = { path = "../code-intelligence" }
 embedding-engine = { path = "../embedding-engine" }
 document-intelligence = { path = "../document-intelligence" }
 memory-domain = { path = "../memory-domain" }
+ukma-hooks = { path = "../ukma-hooks" }
 traceability-engine = { path = "../traceability-engine" }
+retrieval-engine = { path = "../retrieval-engine" }
 
 [dependencies.ukma-composition]
 path = "../ukma-composition"

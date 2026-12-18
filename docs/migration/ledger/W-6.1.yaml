@@ -19,7 +19,7 @@ upstream:
     per page, so a page is not a dead view). Implemented as a pure,
     deterministic policy module; nothing is copied from upstream and
     no new public operation is added.
-ported: false
+ported: true
 crate: ukma-mcp
 target_files:
   - crates/ukma-mcp/src/studio_pages.rs

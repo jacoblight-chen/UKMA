@@ -24,10 +24,11 @@
 
 use super::*;
 use crate::domain::{
-    BudgetDecision, DataPurge, DataPurgeReceipt, GatewayLogView, KeyCaptureReset,
-    KeyCaptureResetReceipt, KeyIssue, KeyIssueReceipt, KeyList, KeyListResult, KeyRevoke,
-    KeyRevokeReceipt, KeyStatus, KeyView, LogsRequest, LogsResult, OverviewRequest, OverviewResult,
-    ProfileDelete, ProfileDeleteReceipt, ProfileGet, ProfileGetResult, ProfileList,
+    BudgetDecision, DataPurge, DataPurgeReceipt, GatewayContextRemaining,
+    GatewayContextRemainingRequest, GatewayLogView, GatewayNewContext, GatewayNewContextResult,
+    KeyCaptureReset, KeyCaptureResetReceipt, KeyIssue, KeyIssueReceipt, KeyList, KeyListResult,
+    KeyRevoke, KeyRevokeReceipt, KeyStatus, KeyView, LogsRequest, LogsResult, OverviewRequest,
+    OverviewResult, ProfileDelete, ProfileDeleteReceipt, ProfileGet, ProfileGetResult, ProfileList,
     ProfileListResult, ProfileUpsert, ProfileUpsertReceipt, ProfileView, ProxyChatRequest,
     ProxyChatResult, ProxyModelsResult, UpstreamCreate, UpstreamCreateReceipt, UpstreamDelete,
     UpstreamDeleteReceipt, UpstreamGet, UpstreamImportVlm, UpstreamList, UpstreamListResult,
@@ -1132,6 +1133,126 @@ impl MemoryService {
             caller_permissions: ctx.scopes.clone(),
             deployment_warnings: warnings,
             usage,
+        })
+    }
+
+    // -- CAPI-60 ------------------------------------------------------------
+
+    /// `gateway.new_context` (CAPI-60): reset the gateway context window
+    /// and record a handover note. A write (`state_machine: update`,
+    /// scope `gateway:write`, `concurrency: expected_etag`,
+    /// `idempotency: required`). A present `expected_etag` that does not
+    /// match the current context etag is a lost-update guard
+    /// (ETAG_MISMATCH). A replay — same idempotency key plus the same
+    /// handover fingerprint — returns the recorded outcome without
+    /// re-recording the note (the context is not reset twice). The
+    /// previous context is handed over, never lost silently: the note is
+    /// retained in `state.gateway_handovers`.
+    pub fn new_context(
+        &self,
+        ctx: &RequestContext,
+        request: &GatewayNewContext,
+    ) -> Result<GatewayNewContextResult> {
+        self.authorizer.require_scope(ctx, SCOPE_GATEWAY_WRITE)?;
+        if request.handover.reason.trim().is_empty() {
+            return Err(MemoryError::InvalidArgument {
+                field: "handover.reason".to_string(),
+                reason: "must be non-empty".to_string(),
+            });
+        }
+        let mut state = self.lock();
+        // Lost-update guard: a present `expected_etag` must match the
+        // current context etag (a first-time write has the empty etag).
+        if let Some(expected) = &ctx.expected_etag {
+            if expected.as_str() != state.gateway_context_etag.as_str() {
+                return Err(MemoryError::EtagMismatch {
+                    expected: expected.clone(),
+                    actual: state.gateway_context_etag.clone(),
+                });
+            }
+        }
+        let fingerprint = request_fingerprint(
+            "gateway.new_context",
+            &format!(
+                "{}|{:?}|{:?}",
+                request.handover.reason, request.handover.notes, request.window
+            ),
+        );
+        // Idempotent replay: same key + same fingerprint -> the recorded
+        // outcome, without re-recording the note.
+        if let Some(key) = &ctx.idempotency_key {
+            if let Some(previous) = state.idempotency.get(key) {
+                if previous.fingerprint == fingerprint {
+                    let window = state
+                        .gateway_context_window
+                        .unwrap_or(previous.resource_id.parse::<u32>().unwrap_or(0));
+                    return Ok(GatewayNewContextResult {
+                        window,
+                        previous_window: None,
+                        handover_recorded: true,
+                        etag: previous.etag.clone(),
+                    });
+                }
+            }
+        }
+        let previous_window = state.gateway_context_window;
+        let window = request
+            .window
+            .or(state.gateway_context_window)
+            .unwrap_or(8_192);
+        let sequence = state.next_sequence();
+        let etag = format!(
+            "gateway-context-{}-{}",
+            sequence,
+            request_fingerprint("gateway.context", &format!("{window}|{sequence}"))
+        );
+        state.gateway_context_window = Some(window);
+        state.gateway_context_etag = etag.clone();
+        state.gateway_handovers.push(request.handover.clone());
+        if let Some(key) = &ctx.idempotency_key {
+            state.idempotency.insert(
+                key.clone(),
+                IdempotentOutcome {
+                    fingerprint,
+                    resource_id: window.to_string(),
+                    etag: etag.clone(),
+                },
+            );
+        }
+        Ok(GatewayNewContextResult {
+            window,
+            previous_window,
+            handover_recorded: true,
+            etag,
+        })
+    }
+
+    // -- CAPI-61 ------------------------------------------------------------
+
+    /// `gateway.context_remaining` (CAPI-61): the remaining context
+    /// budget (a read, `gateway:read`, `immutable_snapshot`). The token
+    /// accounting is honest: `estimated_used_tokens` and the turn
+    /// counters are zero until a data plane feeds them (mirroring
+    /// `gateway.overview`), so the result never pretends to measure a
+    /// conversation that does not exist in this build.
+    pub fn context_remaining(
+        &self,
+        ctx: &RequestContext,
+        _request: &GatewayContextRemainingRequest,
+    ) -> Result<GatewayContextRemaining> {
+        self.authorizer.require_scope(ctx, SCOPE_GATEWAY_READ)?;
+        let state = self.lock();
+        let window = state.gateway_context_window;
+        let used = 0u64; // honest: no data plane feeds the turn ledger here
+        let remaining = window
+            .map(|window| (window as u64).saturating_sub(used))
+            .unwrap_or(8_192);
+        Ok(GatewayContextRemaining {
+            window,
+            estimated_used_tokens: used,
+            estimated_remaining_tokens: remaining,
+            user_message_count: 0,
+            last_message_seconds_ago: None,
         })
     }
 
@@ -3129,5 +3250,132 @@ mod tests {
             .expect("logs");
         assert_eq!(logs.total, 1);
         let _ = fixture.join();
+    }
+
+    // ---- CAPI-60 / CAPI-61: gateway.new_context / context_remaining ----
+
+    use crate::domain::{GatewayContextRemainingRequest, GatewayNewContext, HandoverNote};
+
+    #[test]
+    fn new_context_resets_the_window_and_records_a_handover() {
+        let service = service();
+        let context = ctx("t", "p", &[SCOPE_GATEWAY_WRITE]);
+        let first = service
+            .new_context(
+                &context,
+                &GatewayNewContext {
+                    handover: HandoverNote {
+                        reason: "context full".into(),
+                        notes: vec!["finished the plan".into()],
+                        next_steps: vec!["start the build".into()],
+                    },
+                    window: Some(16_384),
+                },
+            )
+            .expect("resets");
+        assert_eq!(first.window, 16_384);
+        assert_eq!(
+            first.previous_window, None,
+            "no window before the first reset"
+        );
+        assert!(first.handover_recorded);
+        // A second reset reports the previous window.
+        let second = service
+            .new_context(
+                &context,
+                &GatewayNewContext {
+                    handover: HandoverNote {
+                        reason: "task complete".into(),
+                        notes: Vec::new(),
+                        next_steps: Vec::new(),
+                    },
+                    window: Some(32_768),
+                },
+            )
+            .expect("resets again");
+        assert_eq!(second.window, 32_768);
+        assert_eq!(second.previous_window, Some(16_384));
+    }
+
+    #[test]
+    fn new_context_replay_with_the_same_key_and_params_is_idempotent() {
+        let service = service();
+        let context = ctx_keyed("t", "p", &[SCOPE_GATEWAY_WRITE], "idem-ctx-1");
+        let request = GatewayNewContext {
+            handover: HandoverNote {
+                reason: "reset".into(),
+                notes: Vec::new(),
+                next_steps: Vec::new(),
+            },
+            window: Some(20_480),
+        };
+        let first = service.new_context(&context, &request).expect("first");
+        let second = service.new_context(&context, &request).expect("replay");
+        assert_eq!(
+            first.etag, second.etag,
+            "a replay returns the recorded etag"
+        );
+        assert_eq!(first.window, second.window);
+    }
+
+    #[test]
+    fn new_context_with_a_stale_etag_is_a_lost_update() {
+        let service = service();
+        let context = ctx("t", "p", &[SCOPE_GATEWAY_WRITE]);
+        service
+            .new_context(
+                &context,
+                &GatewayNewContext {
+                    handover: HandoverNote {
+                        reason: "reset".into(),
+                        notes: Vec::new(),
+                        next_steps: Vec::new(),
+                    },
+                    window: Some(10_000),
+                },
+            )
+            .expect("first");
+        let mut stale = ctx("t", "p", &[SCOPE_GATEWAY_WRITE]);
+        stale.expected_etag = Some("\"stale-etag\"".to_string());
+        let error = service
+            .new_context(
+                &stale,
+                &GatewayNewContext {
+                    handover: HandoverNote {
+                        reason: "reset again".into(),
+                        notes: Vec::new(),
+                        next_steps: Vec::new(),
+                    },
+                    window: Some(11_000),
+                },
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), "ETAG_MISMATCH");
+    }
+
+    #[test]
+    fn context_remaining_is_honest_without_a_data_plane() {
+        let service = service();
+        let context = ctx("t", "p", &[SCOPE_GATEWAY_READ]);
+        service
+            .new_context(
+                &ctx("t", "p", &[SCOPE_GATEWAY_WRITE]),
+                &GatewayNewContext {
+                    handover: HandoverNote {
+                        reason: "reset".into(),
+                        notes: Vec::new(),
+                        next_steps: Vec::new(),
+                    },
+                    window: Some(4_096),
+                },
+            )
+            .expect("sets the window");
+        let remaining = service
+            .context_remaining(&context, &GatewayContextRemainingRequest {})
+            .expect("reads");
+        assert_eq!(remaining.window, Some(4_096));
+        assert_eq!(remaining.estimated_used_tokens, 0);
+        assert_eq!(remaining.estimated_remaining_tokens, 4_096);
+        assert_eq!(remaining.user_message_count, 0);
     }
 }

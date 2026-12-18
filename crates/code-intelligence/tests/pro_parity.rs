@@ -9,11 +9,13 @@
 //! 1. **Zero gap against the 27** — every one of Track A's 27 Pro tools
 //!    (10 code analysis + 17 security) has a corresponding `pro.<name>`
 //!    operation registered in the closed schema.
-//! 2. **UKMA is a superset** — the `pro` domain carries 37 operations: the
+//! 2. **UKMA is a superset** — the `pro` domain carries 41 operations: the
 //!    27, plus two extra Track-A pro tools
 //!    (`security_orchestrated_scan`, `security_codeql_warmup`, present in the
 //!    Track-A harness `profiles.rs:241/243` but not in the README 27), plus
-//!    the 8 Tier-3 bounty detectors of the docs' 35-tool set.
+//!    the 8 Tier-3 bounty detectors of the docs' 35-tool set, plus the 4
+//!    harness-only Tier-3 detectors (W-1.4, clean-room: no Track-A
+//!    reference implementation).
 //! 3. **The Tier-3 gap is closed** — the 8 Tier-3 bounty detectors
 //!    (`tool-calling-guide.md:702-1501`) are registered `pro.<name>` ops.
 //!    They were previously recorded here as an honest, bounded optional-
@@ -83,6 +85,17 @@ const TIER3_BOUNTY_DETECTORS: &[&str] = &[
 /// `profiles.rs:241/243`) but not in the README 27.
 const UKMA_EXTRA_PRO_OPS: &[&str] = &["security_orchestrated_scan", "security_codeql_warmup"];
 
+/// The 4 harness-only Tier-3 detectors (W-1.4): they exist in the Track-A
+/// harness only as zero-finding stub case files (CWE signal in the case
+/// name), with no Track-A reference implementation — UKMA's detection
+/// conditions are clean-room, derived from the CWE semantics.
+const TIER3_HARNESS_ONLY_DETECTORS: &[&str] = &[
+    "security_check_default_crypto",      // CWE-1188
+    "security_check_encoding_mismatch",   // CWE-345
+    "security_check_jwt_completeness",    // CWE-347
+    "security_check_trust_anchor_source", // CWE-296
+];
+
 /// The registered `pro.*` operation ids.
 fn pro_operation_ids() -> Vec<String> {
     OPERATIONS
@@ -118,8 +131,8 @@ fn a_r2_ukma_pro_is_a_superset_of_the_27() {
     // detectors close the docs' 35-tool set.
     assert_eq!(
         pro_ops.len(),
-        37,
-        "the pro domain is the 27 + 2 extras + 8 Tier-3 detectors"
+        41,
+        "the pro domain is the 27 + 2 extras + 8 Tier-3 detectors + 4 harness-only detectors"
     );
     assert!(
         pro_ops.len() >= 27,
@@ -146,6 +159,21 @@ fn a_r2_tier3_detectors_are_registered() {
         assert!(
             pro_ops.iter().any(|id| id == &op),
             "the Tier-3 detector `{detector}` must be a registered pro op"
+        );
+    }
+}
+
+#[test]
+fn w14_harness_only_tier3_detectors_are_registered() {
+    let pro_ops = pro_operation_ids();
+    // The 4 harness-only Tier-3 detectors (W-1.4, clean-room — no Track-A
+    // reference implementation) are registered `pro.<name>` operations in the
+    // closed schema (registry entry + schemas + fixtures + wire tuple).
+    for detector in TIER3_HARNESS_ONLY_DETECTORS {
+        let op = format!("pro.{detector}");
+        assert!(
+            pro_ops.iter().any(|id| id == &op),
+            "the harness-only Tier-3 detector `{detector}` must be a registered pro op"
         );
     }
 }

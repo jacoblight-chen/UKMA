@@ -1,0 +1,21 @@
+{
+  "api_version": "2",
+  "operation": "ukma.kanban.card_transition.v1",
+  "context": {
+    "request_id": "x",
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "board_id": "demo",
+    "card_id": "2026-09-18-short-slug",
+    "transition": "claim",
+    "agent_id": "agent-1"
+  }
+}

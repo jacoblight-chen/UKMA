@@ -15,10 +15,11 @@ pub(crate) fn register_code(
 ) -> Result<(), String> {
     use code_intelligence::domain::{
         AiContextQuery, AnalyzeRepository, CancelJob, ChangeClassifyQuery, CircularDepsQuery,
-        CodeRevisionDiff, ComplexityQuery, CrossTierQuery, CuratedContextQuery, DeadCodeQuery,
-        DeadImportsQuery, EditContextQuery, EntryPointsQuery, ErrorSearchQuery, ExportGraphQuery,
-        FindByImportsQuery, FindImplementorsQuery, FindImportersQuery, GetDetailedSymbolQuery,
-        GetJob, GetSymbol, GitHistorySearchQuery, GraphStatusQuery, HotPathsQuery, ImpactQuery,
+        CodeRevisionDiff, ComplexityQuery, ControlFlowQuery, CrossTierQuery, CuratedContextQuery,
+        DeadCodeQuery, DeadImportsQuery, EditContextQuery, EntryPointsQuery, ErrorSearchQuery,
+        ExportGraphQuery, FileTreeQuery, FindByImportsQuery, FindImplementorsQuery,
+        FindImportersQuery, GetDetailedSymbolQuery, GetJob, GetReadContextQuery, GetSymbol,
+        GitHistorySearchQuery, GraphStatusQuery, HookPromptInjectQuery, HotPathsQuery, ImpactQuery,
         IndexDirectory, IndexFiles, InvalidateCodeRevision, ListRoutesQuery,
         MiningHistoryFileQuery, MiningHistoryQuery, ModuleSummaryQuery, ParameterFlowQuery,
         ParseFile, PatternSearchQuery, PrContextQuery, ReferenceQuery, RelatedTestsQuery,
@@ -328,6 +329,37 @@ pub(crate) fn register_code(
         service,
         graph_status,
         GraphStatusQuery
+    );
+    // -- Gap-filling batch (cross-project agent coverage, 2026-12-17) --------
+    bind!(
+        gateway,
+        "code.list_file_tree",
+        service,
+        list_file_tree,
+        FileTreeQuery
+    );
+    bind!(
+        gateway,
+        "code.control_flow",
+        service,
+        control_flow,
+        ControlFlowQuery
+    );
+    bind!(
+        gateway,
+        "hooks.prompt_inject",
+        service,
+        prompt_inject,
+        HookPromptInjectQuery
+    );
+    // CAPI-40 (knowledge-unification 4.2): the explore parity — verbatim
+    // source + line numbers + output budget + session dedup.
+    bind!(
+        gateway,
+        "code.get_read_context",
+        service,
+        get_read_context,
+        GetReadContextQuery
     );
     Ok(())
 }

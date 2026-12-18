@@ -18,7 +18,7 @@ upstream:
     exact order. Implemented as a pure, deterministic policy
     module; nothing is copied from upstream and no new public
     operation is added.
-ported: false
+ported: true
 crate: code-intelligence
 target_files:
   - crates/code-intelligence/src/pr_review_workflow.rs

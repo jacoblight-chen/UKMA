@@ -1833,3 +1833,159 @@ pub struct GitHistoryMatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub matched_field: Option<HistorySearchField>,
 }
+
+// -- Gap-filling batch (cross-project agent coverage, 2026-12-17) -----------
+
+/// `code.list_file_tree` (CAPI-57): the indexed file tree with per-file
+/// symbol counts and per-language totals (CodeGraph `files` parity).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileTreeQuery {
+    /// The repository the request is bound to.
+    pub repository_id: String,
+    /// The revision (commit SHA or a registered alias).
+    pub revision: String,
+    /// Restrict the tree to one root directory (repository-relative).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root: Option<String>,
+    /// Maximum directory depth to expand (0 = the root level only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_depth: Option<u32>,
+}
+
+/// One file in the indexed tree (`code.list_file_tree`, CAPI-57).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileTreeEntry {
+    /// Repository-relative path.
+    pub path: String,
+    /// Language inferred from the file extension.
+    pub language: String,
+    /// Indexed symbols defined in this file.
+    pub symbol_count: u64,
+}
+
+/// Per-language file counts over the returned files (CAPI-57).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileTreeLanguageCount {
+    /// Language name.
+    pub language: String,
+    /// Indexed files of this language.
+    pub files: u64,
+}
+
+/// The indexed file tree (`code.list_file_tree`, CAPI-57).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileTreeResult {
+    /// The queried repository.
+    pub repository_id: String,
+    /// The queried revision.
+    pub revision: String,
+    /// The root the tree was restricted to (when given).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root: Option<String>,
+    /// Indexed files returned.
+    pub file_count: u64,
+    /// Whether the revision holds files the filters excluded.
+    pub truncated: bool,
+    /// Per-language counts over the returned files.
+    pub languages: Vec<FileTreeLanguageCount>,
+    /// The indexed files, path-ordered.
+    pub files: Vec<FileTreeEntry>,
+}
+
+/// `code.control_flow` (CAPI-58): the deterministic control-flow view of one
+/// function (the registered keyword heuristic family, ADR-058).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ControlFlowQuery {
+    /// The repository the request is bound to.
+    pub repository_id: String,
+    /// The revision (commit SHA or a registered alias).
+    pub revision: String,
+    /// The function or method name to trace.
+    pub symbol: String,
+    /// Cap on blocks returned (1..=1000).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_blocks: Option<u32>,
+}
+
+/// One basic block of the control-flow view (CAPI-58).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CfgBlock {
+    /// Block id (`b0`, `b1`, ...).
+    pub id: String,
+    /// Block kind (`entry` / `normal` / `branch` / `loop` / `exit`).
+    pub kind: String,
+    /// 1-based line of the first line in the block.
+    pub line_start: u32,
+    /// 1-based line of the last line in the block.
+    pub line_end: u32,
+    /// The keyword the block was minted for (branch/loop kinds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keyword: Option<String>,
+}
+
+/// One edge of the control-flow view (CAPI-58).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CfgEdge {
+    /// Source block id.
+    pub from: String,
+    /// Target block id.
+    pub to: String,
+    /// Edge kind (`sequential` / `branch_true` / `branch_false` /
+    /// `loop_back` / `exit`).
+    pub kind: String,
+}
+
+/// The deterministic control-flow view of one function (CAPI-58).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ControlFlowReport {
+    /// The traced symbol.
+    pub symbol: String,
+    /// Blocks returned.
+    pub block_count: u32,
+    /// Blocks present but not returned (the cap was reached).
+    pub truncated: bool,
+    /// Cyclomatic complexity of the traced function.
+    pub cyclomatic: u32,
+    /// `low` / `moderate` / `high`.
+    pub verdict: String,
+    /// The blocks, in program order.
+    pub blocks: Vec<CfgBlock>,
+    /// The edges between the returned blocks.
+    pub edges: Vec<CfgEdge>,
+}
+
+/// `hooks.prompt_inject` (CAPI-62): the host prompt hook's structural
+/// context (CodeGraph `prompt-hook` parity).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HookPromptInjectQuery {
+    /// The host prompt text the context is assembled for.
+    pub prompt: String,
+    /// The repository the request is bound to.
+    pub repository_id: String,
+    /// The revision (commit SHA or a registered alias).
+    pub revision: String,
+    /// Cap on the estimated context tokens (1..=8192).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_context_tokens: Option<u32>,
+}
+
+/// The structural context injected for a host prompt (CAPI-62).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HookPromptInjectResult {
+    /// Whether any context block was produced.
+    pub injected: bool,
+    /// The context blocks (signature + location, deterministic order).
+    pub context_blocks: Vec<String>,
+    /// Estimated context tokens (4 chars per token).
+    pub estimated_tokens: u64,
+}

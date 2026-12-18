@@ -83,6 +83,11 @@ fn gateway(scopes: &[&str]) -> (Arc<Mutex<Directory>>, ukma_mcp::Gateway) {
         packs: Arc::new(ukma_pack::PackStore::in_memory()),
         directory: Arc::clone(&directory),
         oauth: Arc::new(std::sync::Mutex::new(ukma_mcp::oauth::OAuthBroker::new())),
+        system_ops: Arc::new(ukma_mcp::SystemOpsState::default()),
+        mcp_tools: Arc::new(ukma_mcp::McpToolRegistry::from_manifest()),
+        kanban: Arc::new(ukma_mcp::KanbanStore::default()),
+        hooks: Arc::new(ukma_mcp::IngestSourceStore::default()),
+        skills: Arc::new(ukma_mcp::SkillStore::default()),
     };
     let gateway = build(&services)
         .expect("the gateway builds")

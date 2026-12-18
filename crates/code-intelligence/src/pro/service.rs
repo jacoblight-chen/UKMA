@@ -989,6 +989,62 @@ impl ProService {
         ))
     }
 
+    /// `security_check_jwt_completeness`: a JWT is decoded or verified with
+    /// signature verification disabled, with the `none` algorithm accepted,
+    /// or with required claims unverified (CWE-347, Tier-3 bounty).
+    pub fn security_check_jwt_completeness(
+        &self,
+        ctx: &RequestContext,
+        revision: &str,
+    ) -> CodeResult<serde_json::Value> {
+        let corpus = self.corpus(ctx, revision)?;
+        let scanner = self.scanner(&corpus, self.config(ctx));
+        let findings = filter_suppressed(Self::detect_jwt_completeness(&scanner), &corpus.files);
+        Ok(self.report("security_check_jwt_completeness", revision, &findings))
+    }
+
+    /// `security_check_trust_anchor_source`: a security decision rests on a
+    /// single / unverified trust anchor — TLS certificate verification is
+    /// disabled or self-signed anchors are accepted (CWE-296, Tier-3 bounty).
+    pub fn security_check_trust_anchor_source(
+        &self,
+        ctx: &RequestContext,
+        revision: &str,
+    ) -> CodeResult<serde_json::Value> {
+        let corpus = self.corpus(ctx, revision)?;
+        let scanner = self.scanner(&corpus, self.config(ctx));
+        let findings = filter_suppressed(Self::detect_trust_anchor_source(&scanner), &corpus.files);
+        Ok(self.report("security_check_trust_anchor_source", revision, &findings))
+    }
+
+    /// `security_check_default_crypto`: a cryptographic configuration is
+    /// left at an insecure default (unconfigured cipher / kdf / padding)
+    /// instead of an explicit selection (CWE-1188, Tier-3 bounty).
+    pub fn security_check_default_crypto(
+        &self,
+        ctx: &RequestContext,
+        revision: &str,
+    ) -> CodeResult<serde_json::Value> {
+        let corpus = self.corpus(ctx, revision)?;
+        let scanner = self.scanner(&corpus, self.config(ctx));
+        let findings = filter_suppressed(Self::detect_default_crypto(&scanner), &corpus.files);
+        Ok(self.report("security_check_default_crypto", revision, &findings))
+    }
+
+    /// `security_check_encoding_mismatch`: a value is encoded in one codec
+    /// and decoded in another (base64 vs hex, ascii vs utf-16, ...), so the
+    /// decoded payload is never what was sent (CWE-345, Tier-3 bounty).
+    pub fn security_check_encoding_mismatch(
+        &self,
+        ctx: &RequestContext,
+        revision: &str,
+    ) -> CodeResult<serde_json::Value> {
+        let corpus = self.corpus(ctx, revision)?;
+        let scanner = self.scanner(&corpus, self.config(ctx));
+        let findings = filter_suppressed(Self::detect_encoding_mismatch(&scanner), &corpus.files);
+        Ok(self.report("security_check_encoding_mismatch", revision, &findings))
+    }
+
     // -- detectors ---------------------------------------------------------
 
     fn detect_control_flow(scanner: &ProScanner) -> Vec<Finding> {
@@ -1082,6 +1138,131 @@ impl ProService {
             let lowered = line.to_lowercase();
             if weak.iter().any(|w| lowered.contains(w)) {
                 Some("weak / deprecated crypto primitive".to_string())
+            } else {
+                None
+            }
+        })
+    }
+
+    fn detect_jwt_completeness(scanner: &ProScanner) -> Vec<Finding> {
+        // CWE-347: a JWT accepted without (full) signature verification.
+        let none_alg = [
+            "algorithms: [\"none\"]",
+            "algorithms: ['none']",
+            "\"alg\": \"none\"",
+            "\"alg\":\"none\"",
+            "algorithm: \"none\"",
+            "algorithm: 'none'",
+            "allow_none",
+        ];
+        let verify_off = [
+            "verify_signature = false",
+            "verify_signature=false",
+            "verify_signature: false",
+            "skip_verify",
+            "without_signature_check",
+        ];
+        scanner.scan_lines("jwt-completeness", Severity::Error, |_, line, _| {
+            let lowered = line.to_lowercase();
+            if none_alg.iter().any(|w| lowered.contains(w)) {
+                Some("JWT accepts the `none` algorithm (no signature)".to_string())
+            } else if verify_off.iter().any(|w| lowered.contains(w)) {
+                Some("JWT signature verification explicitly disabled".to_string())
+            } else if lowered.contains("jwt")
+                && (lowered.contains("decode") || lowered.contains("parse"))
+                && !lowered.contains("verify")
+            {
+                Some("JWT decoded without signature verification".to_string())
+            } else {
+                None
+            }
+        })
+    }
+
+    fn detect_trust_anchor_source(scanner: &ProScanner) -> Vec<Finding> {
+        // CWE-296: the security decision rests on a single / unverified
+        // trust anchor (certificate checks switched off, self-signed
+        // anchors accepted).
+        let bad = [
+            "insecure_skip_verify",
+            "verify_cert = false",
+            "verify_cert=false",
+            "verify_certificate = false",
+            "verify_certificate=false",
+            "reject_invalid_certificates = false",
+            "reject_invalid_certificates=false",
+            "ssl_verify_none",
+            "verify_none",
+            "no_verification",
+            "allow_self_signed",
+            "trust_self_signed",
+            "check_hostname = false",
+            "check_hostname=false",
+        ];
+        scanner.scan_lines("trust-anchor-source", Severity::Error, |_, line, _| {
+            let lowered = line.to_lowercase();
+            if bad.iter().any(|b| lowered.contains(b)) {
+                Some("security decision rests on an unverified trust anchor".to_string())
+            } else {
+                None
+            }
+        })
+    }
+
+    fn detect_default_crypto(scanner: &ProScanner) -> Vec<Finding> {
+        // CWE-1188: a cryptographic configuration left at an insecure
+        // default instead of an explicit selection.
+        let bad = [
+            "cipher: \"default\"",
+            "cipher: 'default'",
+            "use_default_cipher",
+            "default_cipher",
+            "fallback_cipher",
+            "default_kdf",
+            "kdf_iterations = 0",
+            "kdf_iterations=0",
+            "pbkdf2_iterations = 0",
+            "pbkdf2_iterations=0",
+            "pbkdf2_iterations: 0",
+            "use_insecure_default",
+            "insecure_default",
+            "crypto_default",
+        ];
+        scanner.scan_lines("default-crypto", Severity::Error, |_, line, _| {
+            let lowered = line.to_lowercase();
+            if bad.iter().any(|b| lowered.contains(b)) {
+                Some("cryptographic configuration left at an insecure default".to_string())
+            } else {
+                None
+            }
+        })
+    }
+
+    fn detect_encoding_mismatch(scanner: &ProScanner) -> Vec<Finding> {
+        // CWE-345: a value encoded in one codec is decoded in another, so
+        // the decoded payload is never what was sent.
+        let b64 = ["base64_encode", "b64encode", "to_base64", "btoa(", "b64."];
+        let hex = ["from_hex", "hex_decode", "unhexlify", "fromhex"];
+        // (encode codec, decode codec) pairs that never agree.
+        let charset_pairs: [(&str, &str); 4] = [
+            ("utf-8", "utf-16"),
+            ("ascii", "utf-16"),
+            ("latin-1", "utf-8"),
+            ("utf-16", "ascii"),
+        ];
+        scanner.scan_lines("encoding-mismatch", Severity::Error, |_, line, _| {
+            let lowered = line.to_lowercase();
+            let has_encode = lowered.contains("encode") || lowered.contains("to_base64");
+            if !has_encode {
+                return None;
+            }
+            if b64.iter().any(|b| lowered.contains(b)) && hex.iter().any(|h| lowered.contains(h)) {
+                Some("encoded as base64 but decoded as hex".to_string())
+            } else if charset_pairs
+                .iter()
+                .any(|(a, b)| lowered.contains(a) && lowered.contains(b))
+            {
+                Some("encoded and decoded with different charsets".to_string())
             } else {
                 None
             }
@@ -2637,5 +2818,161 @@ fn severity_downgrade(severity: Severity) -> Severity {
         Severity::Critical => Severity::Error,
         Severity::Error => Severity::Warning,
         Severity::Warning | Severity::Info => Severity::Info,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ukma_contracts::{Consistency, ScopeRef};
+
+    fn ctx() -> RequestContext {
+        RequestContext {
+            request_id: "t".to_string(),
+            trace_id: "t".to_string(),
+            scope: ScopeRef {
+                tenant_id: "t".to_string(),
+                project_id: "p".to_string(),
+                repo_id: None,
+                workspace_id: None,
+                agent_id: None,
+                session_id: None,
+            },
+            principal_id: "p".to_string(),
+            scopes: vec!["code:read".to_string()],
+            deadline_at: None,
+            consistency: Consistency::Eventual,
+            required_generation: None,
+            snapshot_id: None,
+            idempotency_key: None,
+            expected_etag: None,
+            delegation_token: None,
+        }
+    }
+
+    fn corpus(files: &[(&str, &str)]) -> BTreeMap<String, String> {
+        files
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    fn run_count(
+        service: &ProService,
+        file: &str,
+        content: &str,
+        run: impl Fn(&ProService) -> CodeResult<serde_json::Value>,
+    ) -> usize {
+        service
+            .index("r1", corpus(&[(file, content)]), Vec::new())
+            .expect("index");
+        let v = run(service).expect("detector runs");
+        v["count"].as_u64().expect("count is an integer") as usize
+    }
+
+    #[test]
+    fn w14_jwt_completeness_flags_unsigned_decodes() {
+        let service = ProService::new();
+        // Positive: a decode without any verification on the line.
+        let n = run_count(
+            &service,
+            "src/auth.rs",
+            "let claims = jwt::decode(token);\n",
+            |s| s.security_check_jwt_completeness(&ctx(), "r1"),
+        );
+        assert!(n >= 1, "an unverified JWT decode must be flagged, got {n}");
+        // Positive: the `none` algorithm accepted.
+        let n = run_count(
+            &service,
+            "src/auth.rs",
+            "let opts = ValidatorOptions { algorithms: [\"none\"], ..Default::default() };\n",
+            |s| s.security_check_jwt_completeness(&ctx(), "r1"),
+        );
+        assert!(n >= 1, "the `none` algorithm must be flagged, got {n}");
+        // Negative: a decode that verifies on the same line.
+        let n = run_count(
+            &service,
+            "src/auth.rs",
+            "let claims = jwt::decode_verify(token, &key);\n",
+            |s| s.security_check_jwt_completeness(&ctx(), "r1"),
+        );
+        assert_eq!(n, 0, "a verified decode must not be flagged, got {n}");
+    }
+
+    #[test]
+    fn w14_trust_anchor_source_flags_disabled_verification() {
+        let service = ProService::new();
+        // Positive: certificate verification switched off.
+        let n = run_count(
+            &service,
+            "src/https.rs",
+            "let client = ClientBuilder::new().insecure_skip_verify(true);\n",
+            |s| s.security_check_trust_anchor_source(&ctx(), "r1"),
+        );
+        assert!(
+            n >= 1,
+            "a disabled certificate check must be flagged, got {n}"
+        );
+        // Negative: verification on.
+        let n = run_count(
+            &service,
+            "src/https.rs",
+            "let client = ClientBuilder::new().verify_certificate(true);\n",
+            |s| s.security_check_trust_anchor_source(&ctx(), "r1"),
+        );
+        assert_eq!(
+            n, 0,
+            "an enabled certificate check must not be flagged, got {n}"
+        );
+    }
+
+    #[test]
+    fn w14_default_crypto_flags_insecure_defaults() {
+        let service = ProService::new();
+        // Positive: the cipher left at its default.
+        let n = run_count(
+            &service,
+            "src/tls.rs",
+            "let cipher = CipherConfig::use_default_cipher();\n",
+            |s| s.security_check_default_crypto(&ctx(), "r1"),
+        );
+        assert!(n >= 1, "a default cipher must be flagged, got {n}");
+        // Positive: zero kdf iterations (the unconfigured default).
+        let n = run_count(
+            &service,
+            "src/kdf.rs",
+            "let params = Pbkdf2Params { pbkdf2_iterations = 0, ..Default::default() };\n",
+            |s| s.security_check_default_crypto(&ctx(), "r1"),
+        );
+        assert!(n >= 1, "zero kdf iterations must be flagged, got {n}");
+        // Negative: an explicit selection.
+        let n = run_count(
+            &service,
+            "src/tls.rs",
+            "let cipher = CipherConfig::aes_256_gcm();\n",
+            |s| s.security_check_default_crypto(&ctx(), "r1"),
+        );
+        assert_eq!(n, 0, "an explicit cipher must not be flagged, got {n}");
+    }
+
+    #[test]
+    fn w14_encoding_mismatch_flags_cross_codec_pairs() {
+        let service = ProService::new();
+        // Positive: encoded as base64, decoded as hex.
+        let n = run_count(
+            &service,
+            "src/codec.rs",
+            "let bytes = base64_encode(payload).from_hex();\n",
+            |s| s.security_check_encoding_mismatch(&ctx(), "r1"),
+        );
+        assert!(n >= 1, "a base64/hex cross pair must be flagged, got {n}");
+        // Negative: the same codec both ways.
+        let n = run_count(
+            &service,
+            "src/codec.rs",
+            "let bytes = base64_encode(payload).base64_decode();\n",
+            |s| s.security_check_encoding_mismatch(&ctx(), "r1"),
+        );
+        assert_eq!(n, 0, "a same-codec round trip must not be flagged, got {n}");
     }
 }

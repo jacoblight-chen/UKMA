@@ -17,23 +17,23 @@ pub(crate) fn register_memory(
         AbstractGenerate, AbstractStatus, AclGet, AclSet, AppendTurn, BeginReconsolidation,
         BootstrapInject, CloseAgentScope, CommitReconsolidation, CommitSession, CompileContext,
         CompileRule, Consolidate, DataPurge, DeleteSession, EvaluateEviction,
-        ExtractionDiffRequest, FindConflicts, FoldMemory, ForgetMemory, GetMemoryBudget,
-        GetMemoryJob, GetMemoryStats, GetSession, HistoryImport, KeyCaptureReset, KeyIssue,
-        KeyList, KeyRevoke, ListMemoryQuery, ListSessions, ListSkills, ListWorkingBlocks, LiveFind,
-        LiveInvoke, LiveList, LiveMount, LiveMounts, LiveRegister, LiveStatus, LiveSync,
-        LiveUnmount, LiveUnregister, LogsRequest, MemoryContextQuery, MemoryLayers, MergeGate,
+        ExtractionDiffRequest, FindConflicts, FoldMemory, ForgetMemory,
+        GatewayContextRemainingRequest, GatewayNewContext, GetMemoryBudget, GetMemoryJob,
+        GetMemoryStats, GetSession, HistoryImport, KeyCaptureReset, KeyIssue, KeyList, KeyRevoke,
+        ListMemoryQuery, ListSessions, ListSkills, ListWorkingBlocks, LiveFind, LiveInvoke,
+        LiveList, LiveMount, LiveMounts, LiveRegister, LiveStatus, LiveSync, LiveUnmount,
+        LiveUnregister, LogsRequest, MemoryContextQuery, MemoryLayers, MergeGate,
         NamespaceClassify, NamespaceCopy, NamespaceEdit, NamespaceGetAttrs, NamespaceGlob,
-        NamespaceMkdir, NamespaceMove, NamespaceRelative, NamespaceRemove, NamespaceResolve,
-        NamespaceSetAttrs, NamespaceWrite, OpenAgentScope, OverviewRequest, PageIn, PageOut,
-        PeerList, PeerRevoke,
-        PeerShare, PeerStatus, PrivacyActivate, PrivacyGet, PrivacyScan, PrivacyUpsert,
-        ProfileDelete, ProfileGet, ProfileList, ProfileUpsert, ProposeFact, PutWorkingBlock,
-        RecallPolicySet, RecordProcedureOutcome, RefreshSummary, RegisterProcedure, RegisterSkill,
-        Remember, RemoveWorkingBlock, RenderPathVars, RetrieveMemory, ReviewExtraction,
-        ReviewProcedure, RuleSearch, SearchMemory, SessionAutoCommitPolicySet, SkillAudit,
-        SkillFind, SkillGet, SkillValidate, StoreEpisode, StoreExtraction, UpdateMemory,
-        UpstreamCreate, UpstreamDelete, UpstreamGet, UpstreamImportVlm, UpstreamList, UpstreamTest,
-        UpstreamUpdate, ValiditySet, VerifyFact,
+        NamespaceMkdir, NamespaceMove, NamespaceReadQuery, NamespaceRelative, NamespaceRemove,
+        NamespaceResolve, NamespaceSetAttrs, NamespaceWrite, OpenAgentScope, OverviewRequest,
+        PageIn, PageOut, PeerList, PeerRevoke, PeerShare, PeerStatus, PrivacyActivate, PrivacyGet,
+        PrivacyScan, PrivacyUpsert, ProfileDelete, ProfileGet, ProfileList, ProfileUpsert,
+        ProposeFact, PutWorkingBlock, RecallPolicySet, RecordProcedureOutcome, RefreshSummary,
+        RegisterProcedure, RegisterSkill, Remember, RemoveWorkingBlock, RenderPathVars,
+        RetrieveMemory, ReviewExtraction, ReviewProcedure, RuleSearch, SearchMemory,
+        SessionAutoCommitPolicySet, SkillAudit, SkillFind, SkillGet, SkillValidate, StoreEpisode,
+        StoreExtraction, UpdateMemory, UpstreamCreate, UpstreamDelete, UpstreamGet,
+        UpstreamImportVlm, UpstreamList, UpstreamTest, UpstreamUpdate, ValiditySet, VerifyFact,
     };
 
     bind!(
@@ -452,7 +452,13 @@ pub(crate) fn register_memory(
     );
     // OpenViking parity: the targeted search-and-replace edit (the patched
     // content lands as a new revision through `namespace.write`).
-    bind!(gateway, "namespace.edit", service, namespace_edit, NamespaceEdit);
+    bind!(
+        gateway,
+        "namespace.edit",
+        service,
+        namespace_edit,
+        NamespaceEdit
+    );
     // W-2.11 (ADR-INT-002): fine-grained per-namespace ACL (deny-by-default,
     // direct/inherited/effective; `viking://` → INVALID_ARGUMENT).
     bind!(gateway, "namespace.acl_get", service, acl_get, AclGet);
@@ -543,6 +549,13 @@ pub(crate) fn register_memory(
         service,
         namespace_classify,
         NamespaceClassify
+    );
+    bind!(
+        gateway,
+        "namespace.read",
+        service,
+        namespace_read,
+        NamespaceReadQuery
     );
     bind!(
         gateway,
@@ -683,6 +696,21 @@ pub(crate) fn register_memory(
         service,
         overview,
         OverviewRequest
+    );
+    // -- Gap-filling batch (cross-project agent coverage, 2026-12-17) --------
+    bind!(
+        gateway,
+        "gateway.new_context",
+        service,
+        new_context,
+        GatewayNewContext
+    );
+    bind!(
+        gateway,
+        "gateway.context_remaining",
+        service,
+        context_remaining,
+        GatewayContextRemainingRequest
     );
     bind!(gateway, "gateway.key_issue", service, key_issue, KeyIssue);
     bind!(gateway, "gateway.key_list", service, key_list, KeyList);

@@ -20,7 +20,7 @@ upstream:
     dimension) so it is independent of which of the four registered profiles is
     in use. Nothing is copied from upstream; this slice is original UKMA
     mechanism code.
-ported: false
+ported: true
 crate: embedding-engine
 target_files:
   - crates/embedding-engine/src/stamp.rs

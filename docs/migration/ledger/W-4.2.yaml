@@ -12,7 +12,7 @@ upstream:
     the single-query, non-recursive contract (no sub-query expansion or
     navigation). Implemented as a pure, deterministic policy module; nothing
     is copied from upstream.
-ported: false
+ported: true
 crate: retrieval-engine
 target_files:
   - crates/retrieval-engine/src/quick_find.rs

@@ -100,6 +100,12 @@ scopes:
 - scope: mcp_tool:invoke
   domain: mcp_tool
   grants: Invoke registered MCP tools through the gateway.
+- scope: kanban:read
+  domain: kanban
+  grants: List boards and read cards (frontmatter, body sections, archive) in kanban boards.
+- scope: kanban:write
+  domain: kanban
+  grants: Create boards and cards, and drive card state transitions (claim, handoff, needs_user, blocked, done, cancelled).
 - scope: hook:write
   domain: hooks
   grants: Ingest host log sources through the 8 host adapters (cursor-backed, read-only source).

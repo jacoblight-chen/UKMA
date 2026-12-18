@@ -18,8 +18,10 @@ use ukma_mcp::{default_gateway, manifest_json, Gateway};
 
 pub mod pool;
 pub mod ratelimit;
+pub mod sse;
 pub mod stream;
 pub mod studio;
+pub mod turn;
 
 #[cfg(feature = "tls")]
 pub mod tls;

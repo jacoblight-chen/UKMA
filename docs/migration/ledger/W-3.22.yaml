@@ -15,7 +15,7 @@ upstream:
     unwired state (no port -> MODEL_UNAVAILABLE, per C-4 — the capability
     gap is reported, never silently degraded), plus a wired port whose code
     graph index is unavailable propagating the real error.
-ported: false
+ported: true
 crate: document-intelligence
 target_files:
   - crates/document-intelligence/tests/architecture_doc_ops.rs

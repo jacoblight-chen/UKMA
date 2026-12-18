@@ -28,25 +28,27 @@ use crate::{FreshnessReport, IndexFreshness, ParseBudget, ParseBudgetState};
 
 use crate::domain::{
     build_page, AiContextQuery, AiContextResult, AiContextSection, AnalyzeRepository, CancelJob,
-    ChangeClassifyQuery, ChangeClassifyResult, ChangeEntry, ChangeKind, ChangeReceipt,
-    CircularDependency, CircularDepsQuery, ClassifyChangeKind, CodeChange, CodeRevisionDiff,
-    ComplexityQuery, ComplexityReport, ContextBlock, ContextIntent, CrossTierImpact,
-    CrossTierQuery, CrossTierResult, CuratedContext, CuratedContextQuery, CuratedMatch,
-    DeadCodeItem, DeadCodeKind, DeadCodeQuery, DeadImport, DeadImportsQuery, DetailedSymbol,
-    Direction, DirtyPolicy, EditContextQuery, EditContextResult, EntryPoint, EntryPointsQuery,
-    ErrorMatch, ErrorSearchQuery, ExportGraphQuery, FileHistoryEntry, FindByImportsQuery,
-    FindImplementorsQuery, FindImportersQuery, FlowDirection, FlowStep, GetDetailedSymbolQuery,
-    GetJob, GetSymbol, GitHistoryMatch, GitHistorySearchQuery, GraphExport, GraphStatusQuery,
-    GraphStatusView, HotPath, HotPathsQuery, ImpactQuery, ImpactReport, ImplementorMatch,
+    CfgBlock, CfgEdge, ChangeClassifyQuery, ChangeClassifyResult, ChangeEntry, ChangeKind,
+    ChangeReceipt, CircularDependency, CircularDepsQuery, ClassifyChangeKind, CodeChange,
+    CodeRevisionDiff, ComplexityQuery, ComplexityReport, ContextBlock, ContextIntent,
+    ControlFlowQuery, ControlFlowReport, CrossTierImpact, CrossTierQuery, CrossTierResult,
+    CuratedContext, CuratedContextQuery, CuratedMatch, DeadCodeItem, DeadCodeKind, DeadCodeQuery,
+    DeadImport, DeadImportsQuery, DetailedSymbol, Direction, DirtyPolicy, EditContextQuery,
+    EditContextResult, EntryPoint, EntryPointsQuery, ErrorMatch, ErrorSearchQuery,
+    ExportGraphQuery, FileHistoryEntry, FileTreeEntry, FileTreeLanguageCount, FileTreeQuery,
+    FileTreeResult, FindByImportsQuery, FindImplementorsQuery, FindImportersQuery, FlowDirection,
+    FlowStep, GetDetailedSymbolQuery, GetJob, GetReadContextQuery, GetSymbol, GitHistoryMatch,
+    GitHistorySearchQuery, GraphExport, GraphStatusQuery, GraphStatusView, HookPromptInjectQuery,
+    HookPromptInjectResult, HotPath, HotPathsQuery, ImpactQuery, ImpactReport, ImplementorMatch,
     ImportMatchMode, ImportSource, ImporterMatch, IndexDirectory, IndexFile, IndexFiles,
     IndexedRevision, InvalidateCodeRevision, JobHandle, JobView, ListRoutesQuery, MineKind,
     MiningEntry, MiningHistoryFileQuery, MiningHistoryFileResult, MiningHistoryQuery,
     MiningHistoryResult, ModuleSummary, ModuleSummaryQuery, Page, PageRequest, ParameterFlowQuery,
     ParameterFlowResult, ParseFile, PatternMatch, PatternScope, PatternSearchQuery,
-    PrContextFormat, PrContextQuery, PrContextReport, ReferenceLocation, ReferenceQuery,
-    RelatedTest, RelatedTestsQuery, RepoRevision, RiskLevel, RouteBinding, SignatureQuery,
-    SourceFile, SourceSnapshot, SymbolQuery, SymbolRef, Tier, TierImpact, TraversalQuery,
-    TraverseQuery, TraverseResult,
+    PrContextFormat, PrContextQuery, PrContextReport, ReadContextResult, ReferenceLocation,
+    ReferenceQuery, RelatedTest, RelatedTestsQuery, RepoRevision, RiskLevel, RouteBinding,
+    SignatureQuery, SourceFile, SourceSnapshot, SymbolQuery, SymbolRef, Tier, TierImpact,
+    TraversalQuery, TraverseQuery, TraverseResult,
 };
 use crate::persistence::{CodeGraphStore, PersistedCodeRevision, PERSISTED_REVISION_SCHEMA};
 use crate::synthesis::SynthesizedEdge;
@@ -263,6 +265,10 @@ pub(crate) struct ServiceState {
     restored_nodes: u64,
     /// Edges restored.
     restored_edges: u64,
+    /// `code.get_read_context` (CAPI-40, knowledge-unification 4.2):
+    /// session dedup — a re-read of the same context (same principal,
+    /// revision, target) is served from this cache, not re-rendered.
+    read_context_cache: HashMap<String, ReadContextResult>,
 }
 
 impl ServiceState {

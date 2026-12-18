@@ -1,0 +1,41 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "board_id": "demo",
+    "card_id": "2026-09-18-short-slug",
+    "card": {
+      "frontmatter": {
+        "id": "2026-09-18-short-slug",
+        "title": "One-line task title",
+        "status": "open",
+        "owner": null,
+        "board": "demo",
+        "updated": "2026-09-18T12:00:00+0800"
+      },
+      "sections": {
+        "goal": [
+          {
+            "text": "the done criterion",
+            "done": false
+          }
+        ],
+        "context": "what a cold reader needs",
+        "decisions": [],
+        "progress": [],
+        "next": [
+          "the next action"
+        ],
+        "questions": [],
+        "log": []
+      },
+      "archived": false,
+      "archive": []
+    }
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

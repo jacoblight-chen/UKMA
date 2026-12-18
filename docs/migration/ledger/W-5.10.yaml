@@ -15,7 +15,7 @@ upstream:
     idempotent re-install golden (a re-run is a no-op). Implemented
     as a pure, deterministic policy module; nothing is copied from
     upstream.
-ported: false
+ported: true
 crate: ukma-hooks
 target_files:
   - crates/ukma-hooks/src/gateway_ingest.rs

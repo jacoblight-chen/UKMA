@@ -11,22 +11,27 @@ use ukma_contracts::generated::{OperationSpec, OPERATIONS};
 
 use crate::rest;
 
-/// Registered domain operations (code 46 + document 29 (+ document.download,
-/// OpenViking parity) + memory 60 (S11: skill find / validate / audit,
-/// ADR-110; S12: rule search, ADR-111; C5 tripstream `skill_get`, ADR-091)
-/// + traceability 17 + pro 37 (A-r2 gap closure: + 8 Tier-3 bounty detectors)
-/// + live 10 + namespace 18 (+ namespace.edit, OpenViking parity; S10: FS
-/// completion, ADR-109) + peers 4 + gateway 22 + oauth 5 (ADR-094) + skill 5
-/// + mcp_tool 4 + compile 2 + hooks 1).
-pub const DOMAIN_OPERATION_COUNT: usize = 260;
+/// Registered domain operations (code 48 (+ list_file_tree / control_flow,
+/// gap-fill 2026-12-17) + document 29 (+ document.download, OpenViking
+/// parity) + memory 60 (S11: skill find / validate / audit, ADR-110; S12:
+/// rule search, ADR-111; C5 tripstream `skill_get`, ADR-091) + traceability
+/// 17 + pro 41 (A-r2 gap closure: + 8 Tier-3 bounty detectors; W-1.4: + 4
+/// harness-only Tier-3 detectors) + live 10 +
+/// namespace 19 (+ namespace.edit, OpenViking parity; + namespace.read,
+/// gap-fill) + peers 4 + gateway 24 (+ new_context / context_remaining,
+/// gap-fill) + oauth 5 (ADR-094) + skill 5 + mcp_tool 4 + kanban 5 (W-1.4) +
+/// compile 2 + hooks 2 (+ prompt_inject, gap-fill)).
+pub const DOMAIN_OPERATION_COUNT: usize = 275;
 /// Registered system operations (`capabilities`, `get_operation`, `get_job`,
 /// `cancel_job`, `metrics`, `storage_status`, `list_jobs`, `run_job`, the four
 /// `namespace_*` readers, the eight identity operations, the four group
 /// operations (S13, ADR-112), the four `template_*` operations and
 /// `user_freeze` (S14, ADR-112), the eight `snapshot_*` operations (S05,
-/// ADR-105/ADR-106), the `pack_export` / `pack_import` pair, and the
-/// `system.reindex` pass (S08, ADR-107).
-pub const SYSTEM_OPERATION_COUNT: usize = 41;
+/// ADR-105/ADR-106), the `pack_export` / `pack_import` pair, the
+/// `system.reindex` pass (S08, ADR-107), and the eight gap-filling operations
+/// (2026-12-17: `health`, `daemon`, `unlock_index`, `telemetry`, `upgrade`,
+/// `uninit`, `update_configuration`, `parser_metrics`).
+pub const SYSTEM_OPERATION_COUNT: usize = 49;
 /// Prefix shared by every MCP tool name.
 pub const TOOL_PREFIX: &str = "ukma_";
 
@@ -170,6 +175,10 @@ const PRO_SECURITY_OPERATIONS: &[&str] = &[
     "pro.security_detect_injection",
     "pro.security_check_search_path",
     "pro.security_check_crypto",
+    "pro.security_check_default_crypto",
+    "pro.security_check_encoding_mismatch",
+    "pro.security_check_jwt_completeness",
+    "pro.security_check_trust_anchor_source",
     "pro.security_export_sarif",
     "pro.security_orchestrated_scan",
     "pro.security_codeql_warmup",

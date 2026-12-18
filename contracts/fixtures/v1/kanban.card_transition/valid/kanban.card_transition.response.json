@@ -1,0 +1,16 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "board_id": "demo",
+    "card_id": "2026-09-18-short-slug",
+    "status": "in_progress",
+    "owner": "agent-1",
+    "updated": "2026-09-18T12:00:00+0800"
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

@@ -45,12 +45,21 @@ const KNOWN_LARGE: [(&str, usize); 5] = [
     // and the W-2.12 `render_path_vars` (ADR-INT-002, path template
     // rendering with `{calendar:today}`) also live here. The wire
     // `Remember.scope` (the two-field published-contract scope, lifted to
-    // the caller's full scope in `remember`) also lives here.
-    ("crates/memory-domain/src/service/mod.rs", 2_744),
+    // the caller's full scope in `remember`) also lives here. The
+    // gap-filling batch (2026-12-17, CAPI-60/61) added the
+    // `gateway_context_window` / `gateway_context_etag` /
+    // `gateway_handovers` `ServiceState` fields (the gateway context
+    // window write state is core state, not a separate domain).
+    ("crates/memory-domain/src/service/mod.rs", 2_756),
     // The gateway domain (Phase 12 S01-S04) lives in one module by design
     // (ADR-101..ADR-104): upstreams, profiles, keys, capture and the S04
-    // proxy data plane share the sealed-key invariants (INV-18).
-    ("crates/memory-domain/src/service/gateway.rs", 3_200),
+    // proxy data plane share the sealed-key invariants (INV-18). The
+    // gap-filling batch (2026-12-17, CAPI-60/61) added `new_context`
+    // (the context-window write + handover note) and `context_remaining`
+    // (the remaining-budget read) here with the gateway ops by design.
+    // +1 line: the W-5.x batch `cargo fmt` reflowed the CAPI-60/61 import
+    // block (one extra line for `GatewayContextRemainingRequest`).
+    ("crates/memory-domain/src/service/gateway.rs", 3_381),
     // The writable `ukma://` namespace file-system surface (Phase 10
     // ADR-080; FS completion ADR-109): write/edit/move/remove/copy/mkdir/
     // set_attrs/get_attrs/resolve/classify, plus the W-2.13 `glob` (ADR-
@@ -58,8 +67,10 @@ const KNOWN_LARGE: [(&str, usize); 5] = [
     // OpenViking `edit` parity: a targeted search-and-replace that lands as
     // a new revision through `namespace_write`). One module by design — the
     // namespace FS invariants (vector sync, two-phase copy, ACL) are
-    // interlocked and split only by the `~` boundary.
-    ("crates/memory-domain/src/service/namespaces.rs", 2_135),
+    // interlocked and split only by the `~` boundary. The gap-filling batch
+    // (2026-12-17, CAPI-59) added `namespace.read` (the multi-URI read
+    // projection) here with the namespace FS by design.
+    ("crates/memory-domain/src/service/namespaces.rs", 2_310),
     // The code-intelligence synthesis module. One module by design: every
     // `LanguageSynthesizer` (framework route/field/flow → handler synthesizer)
     // shares the same `SynthesisContext` helpers (`children_of`,
@@ -72,13 +83,17 @@ const KNOWN_LARGE: [(&str, usize); 5] = [
     ("crates/code-intelligence/src/synthesis/tb3.rs", 12_970),
     // The Pro analysis service. One module by design: every Pro analyzer
     // (19 baseline + the 8 Tier-3 security detectors added by the
-    // Tier-3/B5 gap close-out = 27 analyzers) shares the same
-    // `RevisionCorpus` + `Finding`/`Severity` helpers and the
+    // Tier-3/B5 gap close-out = 27 analyzers, + the 4 harness-only Tier-3
+    // detectors PRO-37..40 added by the W-1.4 Class-B close-out = 31
+    // analyzers) shares the same `RevisionCorpus` +
+    // `Finding`/`Severity` helpers and the
     // per-revision report assembly, so the detectors live beside the
     // helpers they call. Splitting is a deferred god-file refactor,
     // recorded here as bounded debt — the test fails if it grows past
     // the recorded size, forcing a deliberate split-or-extend decision.
-    ("crates/code-intelligence/src/pro/service.rs", 2_665),
+    // +313 lines: the W-1.4 Class-B batch (4 `security_check_*` harness-only
+    // detectors + their 8 unit tests + the report-assembly wiring).
+    ("crates/code-intelligence/src/pro/service.rs", 2_978),
 ];
 
 const MAX_LINES: usize = 2_000;

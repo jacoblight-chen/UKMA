@@ -2769,11 +2769,12 @@ TraceLink 法定狀態遷移：`proposed→validated→accepted`；`proposed/val
 | Gateway               |         22 | G-201...G-203（upstream 7 ＋ profile 5 ＋ key 6）                                                                       | 所有 18 項正向+拒絕情境           |
 | Traceability          |         17 | TAPI-01...TAPI-13                                                                                                       | 所有 13 項正向+state 情境         |
 | System                |         41 | SYS-01...SYS-40                                                                                                         | 所有 40 項正向+拒絕情境           |
-| CodeGraph Pro（相容） |         37 | PRO-01...PRO-37（PRO-30..37 為 pro.security*check*\* 安全掃描操作）                                                     | 所有 37 項正向+拒絕情境           |
+| CodeGraph Pro（相容） |         41 | PRO-01...PRO-40（PRO-30..37 為 pro.security*check*\* 安全掃描操作；PRO-37..40 為 default_crypto / encoding_mismatch / jwt_completeness / trust_anchor_source） | 所有 41 項正向+拒絕情境 |
 | Skill                 |          5 | SKILL-01...SKILL-05                                                                                                     | 所有 5 項正向+拒絕情境            |
 | MCP Tool              |          4 | MCP-01...MCP-04                                                                                                         | 所有 4 項正向+拒絕情境            |
 | Hooks                 |          1 | HOOK-01                                                                                                                 | 所有 1 項正向+拒絕情境            |
 | Compile               |          2 | COMPILE-01...COMPILE-02                                                                                                 | 所有 2 項正向+拒絕情境            |
+| Kanban                |          5 | KANBAN-01...KANBAN-05                                                                                                   | 所有 5 項正向+拒絕情境            |
 | **Total**             |    **299** | 299 unique operation tests                                                                                              | **100% operation mapping**        |
 
 > 本表之 counts 與 `operation-registry.yaml` 之 measured `counts` block 一致（唯一事實來源，ADR-075）：258 domain + 41 system = 299。Code/Document/Fractal Memory 含 CodeGraph parity 操作；Namespace/Live/Peers/Gateway/OAuth 為 Phase 10/11/12 新增域；Pro 為相容、非移植（見 §36.5），PRO-30..37 為 pro.security*check*\* 安全掃描操作（299 = 291 + 8）。Schema 狀態為 `SCHEMA_CLOSED`；65/65 parity 收斂**未**宣稱（65-operation registry 為歷史標籤）。

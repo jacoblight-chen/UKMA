@@ -17,7 +17,7 @@ upstream:
     points (unknown events are reported, never silently dropped), and
     the gateway authorization-chain refusal. Implemented as a pure,
     deterministic policy module; nothing is copied from upstream.
-ported: false
+ported: true
 crate: ukma-hooks
 target_files:
   - crates/ukma-hooks/src/gateway_ingest.rs

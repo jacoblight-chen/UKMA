@@ -1074,6 +1074,68 @@
         }
       ]
     },
+    "CfgBlock": {
+      "description": "One basic block of the control-flow view (CAPI-58).",
+      "properties": {
+        "id": {
+          "description": "Block id (`b0`, `b1`, ...).",
+          "type": "string"
+        },
+        "keyword": {
+          "description": "The keyword the block was minted for (branch/loop kinds).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "description": "Block kind (`entry` / `normal` / `branch` / `loop` / `exit`).",
+          "type": "string"
+        },
+        "line_end": {
+          "description": "1-based line of the last line in the block.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "line_start": {
+          "description": "1-based line of the first line in the block.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "line_end",
+        "line_start"
+      ],
+      "type": "object"
+    },
+    "CfgEdge": {
+      "description": "One edge of the control-flow view (CAPI-58).",
+      "properties": {
+        "from": {
+          "description": "Source block id.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "Edge kind (`sequential` / `branch_true` / `branch_false` / `loop_back` / `exit`).",
+          "type": "string"
+        },
+        "to": {
+          "description": "Target block id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "kind",
+        "to"
+      ],
+      "type": "object"
+    },
     "ChangeClassifyQuery": {
       "description": "Request: change classification between two revisions (`change_classify`).",
       "properties": {
@@ -2897,6 +2959,91 @@
           "type": "string"
         }
       ]
+    },
+    "ControlFlowQuery": {
+      "description": "`code.control_flow` (CAPI-58): the deterministic control-flow view of one function (the registered keyword heuristic family, ADR-058).",
+      "properties": {
+        "max_blocks": {
+          "description": "Cap on blocks returned (1..=1000).",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "repository_id": {
+          "description": "The repository the request is bound to.",
+          "type": "string"
+        },
+        "revision": {
+          "description": "The revision (commit SHA or a registered alias).",
+          "type": "string"
+        },
+        "symbol": {
+          "description": "The function or method name to trace.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository_id",
+        "revision",
+        "symbol"
+      ],
+      "type": "object"
+    },
+    "ControlFlowReport": {
+      "description": "The deterministic control-flow view of one function (CAPI-58).",
+      "properties": {
+        "block_count": {
+          "description": "Blocks returned.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "blocks": {
+          "description": "The blocks, in program order.",
+          "items": {
+            "$ref": "#/$defs/CfgBlock"
+          },
+          "type": "array"
+        },
+        "cyclomatic": {
+          "description": "Cyclomatic complexity of the traced function.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "edges": {
+          "description": "The edges between the returned blocks.",
+          "items": {
+            "$ref": "#/$defs/CfgEdge"
+          },
+          "type": "array"
+        },
+        "symbol": {
+          "description": "The traced symbol.",
+          "type": "string"
+        },
+        "truncated": {
+          "description": "Blocks present but not returned (the cap was reached).",
+          "type": "boolean"
+        },
+        "verdict": {
+          "description": "`low` / `moderate` / `high`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "block_count",
+        "blocks",
+        "cyclomatic",
+        "edges",
+        "symbol",
+        "truncated",
+        "verdict"
+      ],
+      "type": "object"
     },
     "CoverageQuery": {
       "description": "`traceability.query_coverage` (TAPI-07, §35.1 `CoverageQuery`).",
@@ -5935,6 +6082,138 @@
       ],
       "type": "object"
     },
+    "FileTreeEntry": {
+      "description": "One file in the indexed tree (`code.list_file_tree`, CAPI-57).",
+      "properties": {
+        "language": {
+          "description": "Language inferred from the file extension.",
+          "type": "string"
+        },
+        "path": {
+          "description": "Repository-relative path.",
+          "type": "string"
+        },
+        "symbol_count": {
+          "description": "Indexed symbols defined in this file.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "language",
+        "path",
+        "symbol_count"
+      ],
+      "type": "object"
+    },
+    "FileTreeLanguageCount": {
+      "description": "Per-language file counts over the returned files (CAPI-57).",
+      "properties": {
+        "files": {
+          "description": "Indexed files of this language.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "language": {
+          "description": "Language name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "files",
+        "language"
+      ],
+      "type": "object"
+    },
+    "FileTreeQuery": {
+      "description": "`code.list_file_tree` (CAPI-57): the indexed file tree with per-file symbol counts and per-language totals (CodeGraph `files` parity).",
+      "properties": {
+        "max_depth": {
+          "description": "Maximum directory depth to expand (0 = the root level only).",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "repository_id": {
+          "description": "The repository the request is bound to.",
+          "type": "string"
+        },
+        "revision": {
+          "description": "The revision (commit SHA or a registered alias).",
+          "type": "string"
+        },
+        "root": {
+          "description": "Restrict the tree to one root directory (repository-relative).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "repository_id",
+        "revision"
+      ],
+      "type": "object"
+    },
+    "FileTreeResult": {
+      "description": "The indexed file tree (`code.list_file_tree`, CAPI-57).",
+      "properties": {
+        "file_count": {
+          "description": "Indexed files returned.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "files": {
+          "description": "The indexed files, path-ordered.",
+          "items": {
+            "$ref": "#/$defs/FileTreeEntry"
+          },
+          "type": "array"
+        },
+        "languages": {
+          "description": "Per-language counts over the returned files.",
+          "items": {
+            "$ref": "#/$defs/FileTreeLanguageCount"
+          },
+          "type": "array"
+        },
+        "repository_id": {
+          "description": "The queried repository.",
+          "type": "string"
+        },
+        "revision": {
+          "description": "The queried revision.",
+          "type": "string"
+        },
+        "root": {
+          "description": "The root the tree was restricted to (when given).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "truncated": {
+          "description": "Whether the revision holds files the filters excluded.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "file_count",
+        "files",
+        "languages",
+        "repository_id",
+        "revision",
+        "truncated"
+      ],
+      "type": "object"
+    },
     "FindByImportsQuery": {
       "description": "Request: find modules by what they import (`code.find_by_imports`, CAPI-42).",
       "properties": {
@@ -6430,6 +6709,57 @@
       ],
       "type": "object"
     },
+    "GatewayContextRemaining": {
+      "description": "`gateway.context_remaining` response.",
+      "properties": {
+        "estimated_remaining_tokens": {
+          "description": "Estimated tokens remaining (window - used; the window when unset).",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "estimated_used_tokens": {
+          "description": "Estimated tokens in use (honest zero until a data plane feeds it).",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "last_message_seconds_ago": {
+          "description": "Seconds since the last user turn (absent when none).",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "user_message_count": {
+          "description": "User turns in the current context.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "window": {
+          "description": "The configured context window (absent when unset).",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "estimated_remaining_tokens",
+        "estimated_used_tokens",
+        "user_message_count"
+      ],
+      "type": "object"
+    },
+    "GatewayContextRemainingRequest": {
+      "description": "`gateway.context_remaining` (CAPI-61): the remaining context budget (a read; empty input).",
+      "type": "object"
+    },
     "GatewayLogView": {
       "description": "The wire view of one gateway log record (ADR-103): the `body` is redacted by the privacy pipeline before it enters the log (the raw text never renders).",
       "properties": {
@@ -6481,6 +6811,66 @@
         "key_id",
         "log_id",
         "outcome"
+      ],
+      "type": "object"
+    },
+    "GatewayNewContext": {
+      "description": "`gateway.new_context` (CAPI-60): reset the gateway context window and record a handover note (an `update`; `gateway:write`, `expected_etag`, idempotency required).",
+      "properties": {
+        "handover": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/HandoverNote"
+            }
+          ],
+          "description": "The handover note to record."
+        },
+        "window": {
+          "description": "The new context window (tokens); absent keeps the current one.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "handover"
+      ],
+      "type": "object"
+    },
+    "GatewayNewContextResult": {
+      "description": "`gateway.new_context` response.",
+      "properties": {
+        "etag": {
+          "description": "The etag after the write.",
+          "type": "string"
+        },
+        "handover_recorded": {
+          "description": "Whether a handover note was recorded.",
+          "type": "boolean"
+        },
+        "previous_window": {
+          "description": "The window before the reset (absent when the window is set for the first time).",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "window": {
+          "description": "The context window after the reset.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "etag",
+        "handover_recorded",
+        "window"
       ],
       "type": "object"
     },
@@ -7094,6 +7484,35 @@
       ],
       "type": "object"
     },
+    "HandoverNote": {
+      "description": "The handover note recorded when the gateway context window is reset (CAPI-60; the previous window's context is handed over, never lost silently).",
+      "properties": {
+        "next_steps": {
+          "default": [],
+          "description": "The next steps for the new context.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "notes": {
+          "default": [],
+          "description": "Free-form handover notes.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "reason": {
+          "description": "Why the context was reset.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "type": "object"
+    },
     "HistoricalValidity": {
       "description": "Historical truth of a link at its asserted revision (§40.3).",
       "oneOf": [
@@ -7341,6 +7760,66 @@
         "ingested",
         "read_count",
         "source_ref"
+      ],
+      "type": "object"
+    },
+    "HookPromptInjectQuery": {
+      "description": "`hooks.prompt_inject` (CAPI-62): the host prompt hook's structural context (CodeGraph `prompt-hook` parity).",
+      "properties": {
+        "max_context_tokens": {
+          "description": "Cap on the estimated context tokens (1..=8192).",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "prompt": {
+          "description": "The host prompt text the context is assembled for.",
+          "type": "string"
+        },
+        "repository_id": {
+          "description": "The repository the request is bound to.",
+          "type": "string"
+        },
+        "revision": {
+          "description": "The revision (commit SHA or a registered alias).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "prompt",
+        "repository_id",
+        "revision"
+      ],
+      "type": "object"
+    },
+    "HookPromptInjectResult": {
+      "description": "The structural context injected for a host prompt (CAPI-62).",
+      "properties": {
+        "context_blocks": {
+          "description": "The context blocks (signature + location, deterministic order).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "estimated_tokens": {
+          "description": "Estimated context tokens (4 chars per token).",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "injected": {
+          "description": "Whether any context block was produced.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "context_blocks",
+        "estimated_tokens",
+        "injected"
       ],
       "type": "object"
     },
@@ -7986,6 +8465,610 @@
         "reason"
       ],
       "type": "object"
+    },
+    "KanbanArchiveEntry": {
+      "description": "One append-only archive entry (the fold record).",
+      "properties": {
+        "agent": {
+          "description": "The agent that folded the card.",
+          "type": "string"
+        },
+        "from": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/KanbanStatus"
+            }
+          ],
+          "description": "The status before the fold."
+        },
+        "note": {
+          "description": "The fold note (absent when none).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "to": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/KanbanStatus"
+            }
+          ],
+          "description": "The status after the fold (`done` / `cancelled`)."
+        },
+        "updated": {
+          "description": "The RFC 3339 instant of the fold.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent",
+        "from",
+        "to",
+        "updated"
+      ],
+      "type": "object"
+    },
+    "KanbanBoardCreateRequest": {
+      "description": "`kanban.board_create` request (KANBAN-01).",
+      "properties": {
+        "board_id": {
+          "description": "The board id (the work isolation unit).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "board_id"
+      ],
+      "type": "object"
+    },
+    "KanbanBoardCreateResult": {
+      "description": "`kanban.board_create` response.",
+      "properties": {
+        "board_id": {
+          "description": "The board id.",
+          "type": "string"
+        },
+        "card_count": {
+          "description": "The number of cards on the board after the create.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "board_id",
+        "card_count"
+      ],
+      "type": "object"
+    },
+    "KanbanBoardEntry": {
+      "description": "One board in the `kanban.board_list` response.",
+      "properties": {
+        "board_id": {
+          "description": "The board id.",
+          "type": "string"
+        },
+        "cards": {
+          "description": "The per-card projections.",
+          "items": {
+            "$ref": "#/$defs/KanbanCardSummary"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "board_id",
+        "cards"
+      ],
+      "type": "object"
+    },
+    "KanbanBoardListRequest": {
+      "description": "`kanban.board_list` request (KANBAN-02; a read; empty input).",
+      "type": "object"
+    },
+    "KanbanBoardListResult": {
+      "description": "`kanban.board_list` response.",
+      "properties": {
+        "boards": {
+          "description": "The boards.",
+          "items": {
+            "$ref": "#/$defs/KanbanBoardEntry"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "boards"
+      ],
+      "type": "object"
+    },
+    "KanbanCardCreateRequest": {
+      "description": "`kanban.card_create` request (KANBAN-03).",
+      "properties": {
+        "board_id": {
+          "description": "The board id.",
+          "type": "string"
+        },
+        "card_id": {
+          "description": "The card id (the board-local slug).",
+          "type": "string"
+        },
+        "goal": {
+          "description": "The initial done criteria (absent when none).",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "title": {
+          "description": "The one-line card title.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "board_id",
+        "card_id",
+        "title"
+      ],
+      "type": "object"
+    },
+    "KanbanCardCreateResult": {
+      "description": "`kanban.card_create` response.",
+      "properties": {
+        "board_id": {
+          "description": "The board id.",
+          "type": "string"
+        },
+        "card_id": {
+          "description": "The card id.",
+          "type": "string"
+        },
+        "status": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/KanbanStatus"
+            }
+          ],
+          "description": "The card status after the create (`open`)."
+        }
+      },
+      "required": [
+        "board_id",
+        "card_id",
+        "status"
+      ],
+      "type": "object"
+    },
+    "KanbanCardFrontmatter": {
+      "description": "The card header fields.",
+      "properties": {
+        "board": {
+          "description": "The board id the card lives on.",
+          "type": "string"
+        },
+        "id": {
+          "description": "The card id (the board-local slug).",
+          "type": "string"
+        },
+        "owner": {
+          "description": "The claim owner (absent when unclaimed).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/KanbanStatus"
+            }
+          ],
+          "description": "The card status."
+        },
+        "title": {
+          "description": "The one-line card title.",
+          "type": "string"
+        },
+        "updated": {
+          "description": "The RFC 3339 instant of the last write.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "board",
+        "id",
+        "status",
+        "title",
+        "updated"
+      ],
+      "type": "object"
+    },
+    "KanbanCardGetRequest": {
+      "description": "`kanban.card_get` request (KANBAN-04).",
+      "properties": {
+        "board_id": {
+          "description": "The board id.",
+          "type": "string"
+        },
+        "card_id": {
+          "description": "The card id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "board_id",
+        "card_id"
+      ],
+      "type": "object"
+    },
+    "KanbanCardGetResult": {
+      "description": "`kanban.card_get` response.",
+      "properties": {
+        "board_id": {
+          "description": "The board id.",
+          "type": "string"
+        },
+        "card": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/KanbanCardView"
+            }
+          ],
+          "description": "The card (frontmatter + sections + archive)."
+        },
+        "card_id": {
+          "description": "The card id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "board_id",
+        "card",
+        "card_id"
+      ],
+      "type": "object"
+    },
+    "KanbanCardSections": {
+      "description": "The card body sections (fixed order).",
+      "properties": {
+        "context": {
+          "description": "The context a cold reader needs (absent when none).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "decisions": {
+          "description": "The recorded decisions.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "goal": {
+          "description": "The done criteria (the `Goal` section).",
+          "items": {
+            "$ref": "#/$defs/KanbanGoalItem"
+          },
+          "type": "array"
+        },
+        "log": {
+          "description": "The log (capped to the ten most recent entries).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "next": {
+          "description": "The next actions.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "progress": {
+          "description": "The progress notes.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "questions": {
+          "description": "The open questions.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "decisions",
+        "goal",
+        "log",
+        "next",
+        "progress",
+        "questions"
+      ],
+      "type": "object"
+    },
+    "KanbanCardSummary": {
+      "description": "The per-card projection of a board.",
+      "properties": {
+        "card_id": {
+          "description": "The card id (the board-local slug).",
+          "type": "string"
+        },
+        "owner": {
+          "description": "The claim owner (absent when unclaimed).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/KanbanStatus"
+            }
+          ],
+          "description": "The card status."
+        },
+        "title": {
+          "description": "The one-line card title.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "card_id",
+        "status",
+        "title"
+      ],
+      "type": "object"
+    },
+    "KanbanCardTransitionRequest": {
+      "description": "`kanban.card_transition` request (KANBAN-05).",
+      "properties": {
+        "agent_id": {
+          "description": "The claiming agent (`claim` requires it; absent otherwise).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "board_id": {
+          "description": "The board id.",
+          "type": "string"
+        },
+        "card_id": {
+          "description": "The card id.",
+          "type": "string"
+        },
+        "note": {
+          "description": "The transition note (absent when none).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "questions": {
+          "description": "The questions to write (`needs_user` requires them; absent otherwise).",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "transition": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/KanbanTransition"
+            }
+          ],
+          "description": "The transition verb (the closed set)."
+        }
+      },
+      "required": [
+        "board_id",
+        "card_id",
+        "transition"
+      ],
+      "type": "object"
+    },
+    "KanbanCardTransitionResult": {
+      "description": "`kanban.card_transition` response.",
+      "properties": {
+        "board_id": {
+          "description": "The board id.",
+          "type": "string"
+        },
+        "card_id": {
+          "description": "The card id.",
+          "type": "string"
+        },
+        "owner": {
+          "description": "The claim owner (absent when unclaimed).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/KanbanStatus"
+            }
+          ],
+          "description": "The card status after the transition."
+        },
+        "updated": {
+          "description": "The RFC 3339 instant of the write.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "board_id",
+        "card_id",
+        "status",
+        "updated"
+      ],
+      "type": "object"
+    },
+    "KanbanCardView": {
+      "description": "A card: frontmatter + body sections + the append-only archive.",
+      "properties": {
+        "archive": {
+          "description": "The append-only archive (the fold records).",
+          "items": {
+            "$ref": "#/$defs/KanbanArchiveEntry"
+          },
+          "type": "array"
+        },
+        "archived": {
+          "description": "Whether the card was folded into the archive.",
+          "type": "boolean"
+        },
+        "frontmatter": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/KanbanCardFrontmatter"
+            }
+          ],
+          "description": "The card header."
+        },
+        "sections": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/KanbanCardSections"
+            }
+          ],
+          "description": "The card body sections."
+        }
+      },
+      "required": [
+        "archive",
+        "archived",
+        "frontmatter",
+        "sections"
+      ],
+      "type": "object"
+    },
+    "KanbanGoalItem": {
+      "description": "One done-criterion checkbox of the `Goal` section.",
+      "properties": {
+        "done": {
+          "description": "Whether the criterion is checked.",
+          "type": "boolean"
+        },
+        "text": {
+          "description": "The criterion text.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "done",
+        "text"
+      ],
+      "type": "object"
+    },
+    "KanbanStatus": {
+      "description": "A card status (the columns of the board).",
+      "oneOf": [
+        {
+          "description": "The card is open for claim.",
+          "enum": [
+            "open"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The card is claimed (an owner is set).",
+          "enum": [
+            "in_progress"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The card awaits the user (Questions written, owner cleared).",
+          "enum": [
+            "needs_user"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The card is blocked.",
+          "enum": [
+            "blocked"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The card is done (folded into the archive).",
+          "enum": [
+            "done"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The card is cancelled (folded into the archive).",
+          "enum": [
+            "cancelled"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "KanbanTransition": {
+      "description": "A card state transition (the closed verb set).",
+      "oneOf": [
+        {
+          "description": "Claim the card (an owner is set).",
+          "enum": [
+            "claim"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Hand the card back (owner cleared).",
+          "enum": [
+            "handoff"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Mark the card as awaiting the user.",
+          "enum": [
+            "needs_user"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Mark the card as blocked.",
+          "enum": [
+            "blocked"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Close the card (every Goal item checked, with evidence).",
+          "enum": [
+            "done"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Cancel the card (folded into the archive).",
+          "enum": [
+            "cancelled"
+          ],
+          "type": "string"
+        }
+      ]
     },
     "KeyCaptureReset": {
       "description": "`gateway.key_capture_reset` request (ADR-103): restart the per-key capture window (clear the stored capture, zero the counter).",
@@ -11008,6 +12091,89 @@
         "revision",
         "source",
         "target"
+      ],
+      "type": "object"
+    },
+    "NamespaceReadItem": {
+      "description": "One node read by `namespace.read` (CAPI-59). The content body lives behind the `content_ref` (the ADR-080 design); the read returns the node's identity, revision, and attributes.",
+      "properties": {
+        "attrs": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The resource's attributes (ADR-109).",
+          "type": "object"
+        },
+        "content_ref": {
+          "description": "Artifact ref of the content (the body lives behind it).",
+          "type": "string"
+        },
+        "domain": {
+          "description": "Domain segment (`memory`, `session`, `skill`, `rule`, `document`, `live`).",
+          "type": "string"
+        },
+        "entity_id": {
+          "description": "Entity inside the domain.",
+          "type": "string"
+        },
+        "etag": {
+          "description": "Etag observed by the reader.",
+          "type": "string"
+        },
+        "is_collection": {
+          "description": "Whether the node is a directory.",
+          "type": "boolean"
+        },
+        "revision": {
+          "description": "Content revision observed by the reader.",
+          "type": "string"
+        },
+        "uri": {
+          "description": "The queried URI.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "attrs",
+        "content_ref",
+        "domain",
+        "entity_id",
+        "etag",
+        "is_collection",
+        "revision",
+        "uri"
+      ],
+      "type": "object"
+    },
+    "NamespaceReadQuery": {
+      "description": "`namespace.read` (CAPI-59): read one or more namespace nodes by URI (a read projection, `namespace:read`-gated; 1..=64 URIs per call).",
+      "properties": {
+        "uris": {
+          "description": "The `ukma://` URIs to read.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "uris"
+      ],
+      "type": "object"
+    },
+    "NamespaceReadResult": {
+      "description": "`namespace.read` response: the nodes read, in query order.",
+      "properties": {
+        "items": {
+          "description": "The nodes, in query order (an absent node is a named `NOT_FOUND`, not a skipped entry).",
+          "items": {
+            "$ref": "#/$defs/NamespaceReadItem"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
       ],
       "type": "object"
     },
@@ -19091,6 +20257,10 @@
       "request": "CodeRevisionDiff",
       "response": "Page_for_CodeChange"
     },
+    "code.control_flow": {
+      "request": "ControlFlowQuery",
+      "response": "ControlFlowReport"
+    },
     "code.dead_code": {
       "request": "DeadCodeQuery",
       "response": "Page_for_DeadCodeItem"
@@ -19190,6 +20360,10 @@
     "code.invalidate_revision": {
       "request": "InvalidateCodeRevision",
       "response": "CodeChangeReceipt"
+    },
+    "code.list_file_tree": {
+      "request": "FileTreeQuery",
+      "response": "FileTreeResult"
     },
     "code.list_routes": {
       "request": "ListRoutesQuery",
@@ -19371,6 +20545,10 @@
       "request": "GatewayCompact",
       "response": "GatewayCompactResult"
     },
+    "gateway.context_remaining": {
+      "request": "GatewayContextRemainingRequest",
+      "response": "GatewayContextRemaining"
+    },
     "gateway.data_purge": {
       "request": "DataPurge",
       "response": "DataPurgeReceipt"
@@ -19394,6 +20572,10 @@
     "gateway.logs": {
       "request": "LogsRequest",
       "response": "LogsResult"
+    },
+    "gateway.new_context": {
+      "request": "GatewayNewContext",
+      "response": "GatewayNewContextResult"
     },
     "gateway.overview": {
       "request": "OverviewRequest",
@@ -19458,6 +20640,30 @@
     "hooks.ingest_source": {
       "request": "HookIngestSource",
       "response": "HookIngestSourceResult"
+    },
+    "hooks.prompt_inject": {
+      "request": "HookPromptInjectQuery",
+      "response": "HookPromptInjectResult"
+    },
+    "kanban.board_create": {
+      "request": "KanbanBoardCreateRequest",
+      "response": "KanbanBoardCreateResult"
+    },
+    "kanban.board_list": {
+      "request": "KanbanBoardListRequest",
+      "response": "KanbanBoardListResult"
+    },
+    "kanban.card_create": {
+      "request": "KanbanCardCreateRequest",
+      "response": "KanbanCardCreateResult"
+    },
+    "kanban.card_get": {
+      "request": "KanbanCardGetRequest",
+      "response": "KanbanCardGetResult"
+    },
+    "kanban.card_transition": {
+      "request": "KanbanCardTransitionRequest",
+      "response": "KanbanCardTransitionResult"
     },
     "live.find": {
       "request": "LiveFind",
@@ -19803,6 +21009,10 @@
       "request": "NamespaceMove",
       "response": "NamespaceMoveReceipt"
     },
+    "namespace.read": {
+      "request": "NamespaceReadQuery",
+      "response": "NamespaceReadResult"
+    },
     "namespace.relative": {
       "request": "NamespaceRelative",
       "response": "NamespaceRelativeResult"
@@ -19915,6 +21125,14 @@
       "request": "ProRevisionRequest",
       "response": "ProReport"
     },
+    "pro.security_check_default_crypto": {
+      "request": "ProRevisionRequest",
+      "response": "ProReport"
+    },
+    "pro.security_check_encoding_mismatch": {
+      "request": "ProRevisionRequest",
+      "response": "ProReport"
+    },
     "pro.security_check_error_exposure": {
       "request": "ProRevisionRequest",
       "response": "ProReport"
@@ -19936,6 +21154,10 @@
       "response": "ProReport"
     },
     "pro.security_check_integer_overflow": {
+      "request": "ProRevisionRequest",
+      "response": "ProReport"
+    },
+    "pro.security_check_jwt_completeness": {
       "request": "ProRevisionRequest",
       "response": "ProReport"
     },
@@ -19972,6 +21194,10 @@
       "response": "ProReport"
     },
     "pro.security_check_ssrf": {
+      "request": "ProRevisionRequest",
+      "response": "ProReport"
+    },
+    "pro.security_check_trust_anchor_source": {
       "request": "ProRevisionRequest",
       "response": "ProReport"
     },

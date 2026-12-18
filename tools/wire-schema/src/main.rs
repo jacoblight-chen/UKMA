@@ -79,6 +79,13 @@ macro_rules! wire_table {
         ("code.list_routes", "response", ci::domain::Page<ci::domain::RouteBinding>),
         ("code.graph_status", "request", ci::domain::GraphStatusQuery),
         ("code.graph_status", "response", ci::domain::GraphStatusView),
+        // Gap-fill batch (2026-12-17: cross-project agent coverage, CAPI-57..62 / SYS-41..48).
+        ("code.list_file_tree", "request", ci::domain::FileTreeQuery),
+        ("code.list_file_tree", "response", ci::domain::FileTreeResult),
+        ("code.control_flow", "request", ci::domain::ControlFlowQuery),
+        ("code.control_flow", "response", ci::domain::ControlFlowReport),
+        ("hooks.prompt_inject", "request", ci::domain::HookPromptInjectQuery),
+        ("hooks.prompt_inject", "response", ci::domain::HookPromptInjectResult),
         ("code.cancel_analysis_job", "request", ci::domain::CancelJob),
         ("code.cancel_analysis_job", "response", ci::domain::JobView),
         ("code.compare_revisions", "request", ci::domain::CodeRevisionDiff),
@@ -142,6 +149,19 @@ macro_rules! wire_table {
         ("gateway.save", "response", mem::domain::GatewaySaveResult),
         ("hooks.ingest_source", "request", mem::domain::HookIngestSource),
         ("hooks.ingest_source", "response", mem::domain::HookIngestSourceResult),
+        // The kanban domain (W-1.4 Class-B, clean-room: no upstream
+        // reference implementation; the wire shapes are the canonical
+        // contract, the state machine lives in the handler).
+        ("kanban.board_create", "request", mem::domain::KanbanBoardCreateRequest),
+        ("kanban.board_create", "response", mem::domain::KanbanBoardCreateResult),
+        ("kanban.board_list", "request", mem::domain::KanbanBoardListRequest),
+        ("kanban.board_list", "response", mem::domain::KanbanBoardListResult),
+        ("kanban.card_create", "request", mem::domain::KanbanCardCreateRequest),
+        ("kanban.card_create", "response", mem::domain::KanbanCardCreateResult),
+        ("kanban.card_get", "request", mem::domain::KanbanCardGetRequest),
+        ("kanban.card_get", "response", mem::domain::KanbanCardGetResult),
+        ("kanban.card_transition", "request", mem::domain::KanbanCardTransitionRequest),
+        ("kanban.card_transition", "response", mem::domain::KanbanCardTransitionResult),
         ("mcp_tool.register", "request", mem::domain::McpToolRegister),
         ("mcp_tool.register", "response", mem::domain::McpToolAck),
         ("mcp_tool.find", "request", mem::domain::McpToolFind),
@@ -444,6 +464,13 @@ macro_rules! wire_table {
         ("gateway.profile_delete", "response", mem::domain::ProfileDeleteReceipt),
         ("gateway.overview", "request", mem::domain::OverviewRequest),
         ("gateway.overview", "response", mem::domain::OverviewResult),
+        // Gap-fill batch (2026-12-17: cross-project agent coverage, CAPI-57..62).
+        ("namespace.read", "request", mem::domain::NamespaceReadQuery),
+        ("namespace.read", "response", mem::domain::NamespaceReadResult),
+        ("gateway.new_context", "request", mem::domain::GatewayNewContext),
+        ("gateway.new_context", "response", mem::domain::GatewayNewContextResult),
+        ("gateway.context_remaining", "request", mem::domain::GatewayContextRemainingRequest),
+        ("gateway.context_remaining", "response", mem::domain::GatewayContextRemaining),
         // Phase 12 S03 (ADR-103): keys + capture + logs + data purge.
         ("gateway.key_issue", "request", mem::domain::KeyIssue),
         ("gateway.key_issue", "response", mem::domain::KeyIssueReceipt),
@@ -563,6 +590,16 @@ macro_rules! wire_table {
         ("pro.security_check_path_join_absolute_rhs", "response", ci::pro::ProReport),
         ("pro.security_check_rest_handler_missing_auth", "request", ci::pro::ProRevisionRequest),
         ("pro.security_check_rest_handler_missing_auth", "response", ci::pro::ProReport),
+        // W-1.4 Class-B: the 4 harness-only Tier-3 detectors (clean-room;
+        // the upstream ships zero-finding stub case files only).
+        ("pro.security_check_jwt_completeness", "request", ci::pro::ProRevisionRequest),
+        ("pro.security_check_jwt_completeness", "response", ci::pro::ProReport),
+        ("pro.security_check_trust_anchor_source", "request", ci::pro::ProRevisionRequest),
+        ("pro.security_check_trust_anchor_source", "response", ci::pro::ProReport),
+        ("pro.security_check_default_crypto", "request", ci::pro::ProRevisionRequest),
+        ("pro.security_check_default_crypto", "response", ci::pro::ProReport),
+        ("pro.security_check_encoding_mismatch", "request", ci::pro::ProRevisionRequest),
+        ("pro.security_check_encoding_mismatch", "response", ci::pro::ProReport),
         // ADR-094 (Track C parity): authorization code + PKCE (S256).
         ("oauth.client_register", "request", mem::domain::ClientRegister),
         ("oauth.client_register", "response", mem::domain::ClientRegisterReceipt),

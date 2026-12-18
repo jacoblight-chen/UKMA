@@ -3697,6 +3697,7 @@ dependencies = [
  "intelligence-core",
  "memory-domain",
  "memory-extraction",
+ "retrieval-engine",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -3705,6 +3706,7 @@ dependencies = [
  "ukma-composition",
  "ukma-contracts",
  "ukma-crypto",
+ "ukma-hooks",
  "ukma-pack",
  "ukma-security",
  "ukma-worker",
@@ -3783,6 +3785,7 @@ name = "ukma-server"
 version = "0.2.0"
 dependencies = [
  "code-intelligence",
+ "context-engine",
  "document-intelligence",
  "memory-domain",
  "rustls",
@@ -3791,6 +3794,7 @@ dependencies = [
  "traceability-engine",
  "ukma-composition",
  "ukma-contracts",
+ "ukma-hooks",
  "ukma-mcp",
  "ukma-pack",
  "ukma-security",

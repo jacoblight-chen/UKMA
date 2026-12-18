@@ -14,7 +14,7 @@ upstream:
     candidate survives only if it carries all of the requested key/value
     pairs). Implemented as a pure, deterministic policy module; nothing is
     copied from upstream.
-ported: false
+ported: true
 crate: retrieval-engine
 target_files:
   - crates/retrieval-engine/src/level_filter.rs

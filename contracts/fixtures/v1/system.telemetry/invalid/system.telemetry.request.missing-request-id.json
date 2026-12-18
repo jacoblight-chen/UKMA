@@ -1,0 +1,17 @@
+{
+  "api_version": "1",
+  "operation": "ukma.system.telemetry.v1",
+  "context": {
+    "trace_id": "trace-1",
+    "scope": {
+      "tenant_id": "tenant-a",
+      "project_id": "project-1"
+    },
+    "principal_id": "principal-a",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "enabled": true
+  }
+}

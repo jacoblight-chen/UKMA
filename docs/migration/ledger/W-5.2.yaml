@@ -19,7 +19,7 @@ upstream:
     three merge-safety invariants: never drop / never weaken / never
     generalize). Implemented as a pure, deterministic policy module;
     nothing is copied from upstream.
-ported: false
+ported: true
 crate: memory-extraction
 target_files:
   - crates/memory-extraction/src/in_place_consolidation.rs

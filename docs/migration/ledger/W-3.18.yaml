@@ -19,7 +19,7 @@ upstream:
     type is untouched (wire-level public API semantics are preserved).
     Nothing is copied from upstream; this slice is original UKMA mechanism
     code.
-ported: false
+ported: true
 crate: embedding-engine
 target_files:
   - crates/embedding-engine/src/mem_gate.rs

@@ -699,6 +699,287 @@ impl CodeIntelligenceService {
         })
     }
 
+    // -- CAPI-57 ------------------------------------------------------------
+
+    /// `code.list_file_tree` (CAPI-57): the indexed file tree with per-file
+    /// symbol counts and per-language totals (CodeGraph `files` parity).
+    /// A read (`code:read`, `immutable_snapshot`); a `root` or `max_depth`
+    /// filter that excludes files sets `truncated` — the result never
+    /// pretends the filter saw everything.
+    pub fn list_file_tree(
+        &self,
+        ctx: &RequestContext,
+        request: &FileTreeQuery,
+    ) -> CodeResult<FileTreeResult> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        if let Some(depth) = request.max_depth {
+            if depth > 32 {
+                return Err(CodeError::InvalidArgument {
+                    field: "max_depth",
+                    reason: "must be <= 32".into(),
+                });
+            }
+        }
+        if let Some(root) = &request.root {
+            if root.trim().is_empty() {
+                return Err(CodeError::InvalidArgument {
+                    field: "root",
+                    reason: "must be non-empty when present".into(),
+                });
+            }
+        }
+        let mut state = self.lock();
+        self.ensure_revision(ctx, &mut state, &request.repository_id, &request.revision)?;
+        let index = self.index_for(ctx, &state, &request.repository_id, &request.revision)?;
+
+        let symbol_count = |path: &str| -> u64 {
+            index
+                .symbols
+                .values()
+                .filter(|symbol| path_of(&symbol.definition) == path)
+                .count() as u64
+        };
+        let root_prefix = request
+            .root
+            .as_deref()
+            .map(|root| root.trim_end_matches('/').trim_end())
+            .filter(|root| !root.is_empty());
+        let mut files: Vec<FileTreeEntry> = Vec::new();
+        let mut truncated = false;
+        for path in index.sources.keys() {
+            let segments: Vec<&str> = path.split('/').collect();
+            let depth = segments.len().saturating_sub(1);
+            if let Some(prefix) = root_prefix {
+                if !path.starts_with(prefix) {
+                    truncated = true;
+                    continue;
+                }
+            }
+            if let Some(max) = request.max_depth {
+                if (depth as u32) > max {
+                    truncated = true;
+                    continue;
+                }
+            }
+            files.push(FileTreeEntry {
+                path: path.clone(),
+                language: language_of(path).to_string(),
+                symbol_count: symbol_count(path),
+            });
+        }
+        files.sort_by(|left, right| left.path.cmp(&right.path));
+        let mut per_language: std::collections::BTreeMap<String, u64> =
+            std::collections::BTreeMap::new();
+        for file in &files {
+            *per_language.entry(file.language.clone()).or_insert(0) += 1;
+        }
+        Ok(FileTreeResult {
+            repository_id: request.repository_id.clone(),
+            revision: request.revision.clone(),
+            root: request.root.clone(),
+            file_count: files.len() as u64,
+            truncated,
+            languages: per_language
+                .into_iter()
+                .map(|(language, files)| FileTreeLanguageCount { language, files })
+                .collect(),
+            files,
+        })
+    }
+
+    // -- CAPI-58 ------------------------------------------------------------
+
+    /// `code.control_flow` (CAPI-58): the deterministic control-flow view of
+    /// one function. The extraction is the registered keyword heuristic
+    /// (ADR-058 family): one block per top-level statement region, a block
+    /// per `if`/`match`/`switch`/`when` (branch) and per
+    /// `for`/`while`/`loop`/`do` (loop, with its back-edge), and `exit`
+    /// blocks for `return`/`panic`/`throw`. A function whose body the
+    /// revision does not hold is `NOT_FOUND` (never a fake empty CFG).
+    pub fn control_flow(
+        &self,
+        ctx: &RequestContext,
+        request: &ControlFlowQuery,
+    ) -> CodeResult<ControlFlowReport> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        if let Some(max) = request.max_blocks {
+            if max == 0 || max > 1000 {
+                return Err(CodeError::InvalidArgument {
+                    field: "max_blocks",
+                    reason: "must be in 1..=1000".into(),
+                });
+            }
+        }
+        let mut state = self.lock();
+        self.ensure_revision(ctx, &mut state, &request.repository_id, &request.revision)?;
+        let index = self.index_for(ctx, &state, &request.repository_id, &request.revision)?;
+        let symbol = index
+            .symbols
+            .values()
+            .find(|symbol| {
+                symbol.name == request.symbol
+                    && matches!(symbol.kind, SymbolKind::Function | SymbolKind::Method)
+            })
+            .cloned()
+            .ok_or_else(|| CodeError::NotFound {
+                resource: format!("function {}", request.symbol),
+            })?;
+        self.authorizer.check_symbol(ctx, &symbol)?;
+        let body = slice_lines(
+            index
+                .sources
+                .get(path_of(&symbol.definition))
+                .map(String::as_str)
+                .unwrap_or_default(),
+            symbol.definition.line_start,
+            symbol.definition.line_end,
+        );
+        let (blocks, edges, cyclomatic) = control_flow_blocks(&body);
+        let limit = request.max_blocks.unwrap_or(1000) as usize;
+        let truncated = blocks.len() > limit;
+        let blocks: Vec<CfgBlock> = blocks.into_iter().take(limit).collect();
+        let kept: std::collections::BTreeSet<String> =
+            blocks.iter().map(|block| block.id.clone()).collect();
+        let edges = edges
+            .into_iter()
+            .filter(|edge| kept.contains(&edge.from) && kept.contains(&edge.to))
+            .collect();
+        let verdict = if cyclomatic <= 10 {
+            "low"
+        } else if cyclomatic <= 20 {
+            "moderate"
+        } else {
+            "high"
+        };
+        Ok(ControlFlowReport {
+            symbol: request.symbol.clone(),
+            block_count: blocks.len() as u32,
+            truncated,
+            cyclomatic,
+            verdict: verdict.to_string(),
+            blocks,
+            edges,
+        })
+    }
+
+    // -- CAPI-62 ------------------------------------------------------------
+
+    /// `hooks.prompt_inject` (CAPI-62): the host prompt hook's structural
+    /// context (CodeGraph `prompt-hook` parity). Deterministic: the prompt's
+    /// identifier tokens are matched against the revision's function and
+    /// method names (substring, case-insensitive), the matches are
+    /// sorted by (name length, id) and rendered as signature + location
+    /// blocks. An empty match is an honest empty result (a read, not an
+    /// error); the token budget caps the estimated token total (4 chars
+    /// per token).
+    pub fn prompt_inject(
+        &self,
+        ctx: &RequestContext,
+        request: &HookPromptInjectQuery,
+    ) -> CodeResult<HookPromptInjectResult> {
+        self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        if request.prompt.trim().is_empty() {
+            return Err(CodeError::InvalidArgument {
+                field: "prompt",
+                reason: "must be non-empty".into(),
+            });
+        }
+        if let Some(budget) = request.max_context_tokens {
+            if budget == 0 || budget > 8192 {
+                return Err(CodeError::InvalidArgument {
+                    field: "max_context_tokens",
+                    reason: "must be in 1..=8192".into(),
+                });
+            }
+        }
+        let mut state = self.lock();
+        self.ensure_revision(ctx, &mut state, &request.repository_id, &request.revision)?;
+        let index = self.index_for(ctx, &state, &request.repository_id, &request.revision)?;
+        let tokens: Vec<String> = request
+            .prompt
+            .to_ascii_lowercase()
+            .split(|c: char| !c.is_alphanumeric() && c != '_')
+            .filter(|token| token.len() >= 3)
+            .map(str::to_string)
+            .collect();
+        let mut candidates: Vec<&Symbol> = index
+            .symbols
+            .values()
+            .filter(|symbol| {
+                matches!(symbol.kind, SymbolKind::Function | SymbolKind::Method)
+                    && tokens
+                        .iter()
+                        .any(|token| symbol.name.to_ascii_lowercase().contains(token.as_str()))
+            })
+            .collect();
+        candidates.sort_by(|left, right| {
+            left.name
+                .len()
+                .cmp(&right.name.len())
+                .then_with(|| left.id.cmp(&right.id))
+        });
+        let budget = request.max_context_tokens.unwrap_or(4096) as u64;
+        let mut context_blocks: Vec<String> = Vec::new();
+        let mut estimated_tokens = 0u64;
+        for symbol in &candidates {
+            let location = path_of(&symbol.definition);
+            let block = format!(
+                "{} {} ({}:{}-{})",
+                symbol.name,
+                symbol.qualified_name,
+                location,
+                symbol.definition.line_start,
+                symbol.definition.line_end
+            );
+            let block_tokens = (block.len() as u64) / 4;
+            if estimated_tokens.saturating_add(block_tokens) > budget {
+                break;
+            }
+            estimated_tokens += block_tokens;
+            context_blocks.push(block);
+        }
+        Ok(HookPromptInjectResult {
+            injected: !context_blocks.is_empty(),
+            context_blocks,
+            estimated_tokens,
+        })
+    }
+
+    // -- SYS-48 ------------------------------------------------------------
+
+    /// `system.parser_metrics` (SYS-48): per-language parse statistics over
+    /// the revisions held in memory (a read helper; `system:read` is the
+    /// authorisation, mirroring `memory.health_report`). Honest about the
+    /// in-memory state: a revision that is not materialised does not count.
+    pub fn parser_metrics(&self) -> serde_json::Value {
+        let state = self.lock();
+        let mut per_language: std::collections::BTreeMap<String, u64> =
+            std::collections::BTreeMap::new();
+        let mut revision_count = 0u64;
+        let mut symbol_count = 0u64;
+        let mut source_count = 0u64;
+        for index in state.revisions.values() {
+            revision_count += 1;
+            source_count += index.sources.len() as u64;
+            for symbol in index.symbols.values() {
+                symbol_count += 1;
+                *per_language.entry(symbol.language.clone()).or_insert(0) += 1;
+            }
+        }
+        let languages: Vec<serde_json::Value> = per_language
+            .iter()
+            .map(|(language, symbols)| {
+                serde_json::json!({ "language": language, "symbols": symbols })
+            })
+            .collect();
+        serde_json::json!({
+            "revision_count": revision_count,
+            "symbol_count": symbol_count,
+            "source_count": source_count,
+            "languages": languages,
+        })
+    }
+
     // -- CAPI-02 / CAPI-03 ---------------------------------------------------
 
     /// `code.get_analysis_job`.
@@ -809,6 +1090,193 @@ impl CodeIntelligenceService {
 
     // -- CAPI-04 -------------------------------------------------------------
 }
+
+/// The language of a repository-relative path (registered extension map;
+/// `unknown` is the honest answer for an unmapped extension).
+fn language_of(path: &str) -> &'static str {
+    let extension = path
+        .rsplit_once('.')
+        .map(|(_, extension)| extension)
+        .unwrap_or("");
+    match extension.to_ascii_lowercase().as_str() {
+        "rs" => "rust",
+        "ts" | "tsx" => "typescript",
+        "js" | "jsx" | "mjs" | "cjs" => "javascript",
+        "py" => "python",
+        "go" => "go",
+        "java" => "java",
+        "kt" | "kts" => "kotlin",
+        "c" => "c",
+        "h" => "c",
+        "cpp" | "cc" | "cxx" | "hxx" => "cpp",
+        "cs" => "csharp",
+        "rb" => "ruby",
+        "php" => "php",
+        "swift" => "swift",
+        "scala" => "scala",
+        "lua" => "lua",
+        "sh" | "bash" => "shell",
+        "ps1" => "powershell",
+        "toml" | "ini" | "cfg" => "config",
+        "json" => "json",
+        "yaml" | "yml" => "yaml",
+        "md" | "mdx" => "markdown",
+        "html" | "htm" => "html",
+        "sql" => "sql",
+        "gradle" => "groovy",
+        _ => "unknown",
+    }
+}
+
+/// Deterministic control-flow extraction (CAPI-58, the registered keyword
+/// heuristic, ADR-058 family). One block per top-level statement region at
+/// brace depth one; an `if`/`match`/`switch`/`when` line mints a `branch`
+/// block (a `branch_true` edge to the following block and a `branch_false`
+/// edge to the block after it); a `for`/`while`/`loop`/`do` line mints a
+/// `loop` block with its `loop_back` edge; a `return`/`panic`/`throw` line
+/// marks its block `exit`. The first block is `entry`. The cyclomatic
+/// complexity is `1 + branches + loops` (the ADR-058 formula).
+fn control_flow_blocks(body: &str) -> (Vec<CfgBlock>, Vec<CfgEdge>, u32) {
+    let lower_lines: Vec<String> = body.lines().map(str::to_ascii_lowercase).collect();
+    let mut blocks: Vec<CfgBlock> = Vec::new();
+    let mut edges: Vec<CfgEdge> = Vec::new();
+    let mut depth = 0usize;
+    let mut current: Option<CfgBlock> = None;
+    let mut next_id = 0usize;
+    let mut branches = 0u32;
+    let mut loops = 0u32;
+
+    for (offset, line) in lower_lines.iter().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with("//") || trimmed.starts_with('#') {
+            continue;
+        }
+        let current_line = offset as u32 + 1;
+        let first_word = trimmed.split_whitespace().next().unwrap_or("");
+        let is_keyword =
+            |keyword: &str| first_word == keyword || first_word.starts_with(&format!("{keyword}("));
+        let kind = if is_keyword("if")
+            || is_keyword("match")
+            || is_keyword("switch")
+            || is_keyword("when")
+        {
+            branches += 1;
+            Some("branch")
+        } else if is_keyword("for") || is_keyword("while") || is_keyword("loop") || is_keyword("do")
+        {
+            loops += 1;
+            Some("loop")
+        } else if is_keyword("return") || is_keyword("panic") || is_keyword("throw") {
+            Some("exit")
+        } else {
+            None
+        };
+        // A keyword line flushes the open block and mints its own; any
+        // other line joins the open block (or opens one) at depth one.
+        match (kind, depth) {
+            (Some(kind), _) => {
+                if let Some(block) = current.take() {
+                    let previous = blocks.last().cloned();
+                    if let Some(previous) = previous {
+                        edges.push(CfgEdge {
+                            from: previous.id,
+                            to: block.id.clone(),
+                            kind: "sequential".to_string(),
+                        });
+                    }
+                    blocks.push(block);
+                }
+                let id = format!("b{}", next_id);
+                next_id += 1;
+                blocks.push(CfgBlock {
+                    id: id.clone(),
+                    kind: kind.to_string(),
+                    line_start: current_line,
+                    line_end: current_line,
+                    keyword: (kind == "branch" || kind == "loop").then(|| first_word.to_string()),
+                });
+                if kind == "loop" {
+                    edges.push(CfgEdge {
+                        from: id.clone(),
+                        to: id,
+                        kind: "loop_back".to_string(),
+                    });
+                }
+            }
+            (None, 1) => {
+                if current.is_none() {
+                    let id = format!("b{}", next_id);
+                    next_id += 1;
+                    current = Some(CfgBlock {
+                        id,
+                        kind: "normal".to_string(),
+                        line_start: current_line,
+                        line_end: current_line,
+                        keyword: None,
+                    });
+                } else if let Some(block) = current.as_mut() {
+                    block.line_end = current_line;
+                }
+            }
+            (None, _) => {}
+        }
+        // Depth accounting comes after the block decision: the line's own
+        // braces close after its body.
+        for character in trimmed.chars() {
+            match character {
+                '{' | '(' | '[' => depth = depth.saturating_add(1),
+                '}' | ')' | ']' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+    }
+    if let Some(block) = current.take() {
+        let previous = blocks.last().cloned();
+        if let Some(previous) = previous {
+            edges.push(CfgEdge {
+                from: previous.id,
+                to: block.id.clone(),
+                kind: "sequential".to_string(),
+            });
+        }
+        blocks.push(block);
+    }
+    // The first block is the entry; the branch/exit edges are completed
+    // now that every block id is known.
+    if let Some(first) = blocks.first_mut() {
+        first.kind = "entry".to_string();
+    }
+    for (index, block) in blocks.iter().enumerate() {
+        if block.kind == "branch" {
+            let id = block.id.clone();
+            if index + 1 < blocks.len() {
+                edges.push(CfgEdge {
+                    from: id.clone(),
+                    to: blocks[index + 1].id.clone(),
+                    kind: "branch_true".to_string(),
+                });
+            }
+            if index + 2 < blocks.len() {
+                edges.push(CfgEdge {
+                    from: id,
+                    to: blocks[index + 2].id.clone(),
+                    kind: "branch_false".to_string(),
+                });
+            }
+        }
+        if block.kind == "exit" && index + 1 < blocks.len() {
+            // An exit reaches the last block (the fall-off point).
+            edges.push(CfgEdge {
+                from: block.id.clone(),
+                to: blocks.last().unwrap().id.clone(),
+                kind: "exit".to_string(),
+            });
+        }
+    }
+    let cyclomatic = 1u32.saturating_add(branches).saturating_add(loops);
+    (blocks, edges, cyclomatic)
+}
+
 #[cfg(test)]
 mod s03_tests {
     use super::*;
@@ -1168,5 +1636,297 @@ mod s03_tests {
         assert_eq!(view.in_memory_revisions, 0);
         assert_eq!(view.pending_restore, 0);
         assert_eq!(view.outbox_pending, 0);
+    }
+}
+
+#[cfg(test)]
+mod gap_fill_tests {
+    use super::*;
+    use crate::{CodeAnalysisManifest, CodeLocation, Resolution, SymbolKind, UnportedParser};
+    use ukma_contracts::{Consistency, RequestContext};
+
+    fn ctx(scope: ScopeRef, scopes: Vec<String>) -> RequestContext {
+        RequestContext {
+            request_id: "req-gap".into(),
+            trace_id: "trace-gap".into(),
+            scope,
+            principal_id: "tester".into(),
+            scopes,
+            deadline_at: None,
+            consistency: Consistency::ReadYourWrites,
+            required_generation: None,
+            snapshot_id: None,
+            idempotency_key: None,
+            expected_etag: None,
+            delegation_token: None,
+        }
+    }
+
+    fn self_scope(tenant: &str) -> ScopeRef {
+        ScopeRef {
+            tenant_id: tenant.into(),
+            project_id: "project-gap".into(),
+            repo_id: None,
+            workspace_id: None,
+            agent_id: None,
+            session_id: None,
+        }
+    }
+
+    fn manifest(_scope: ScopeRef) -> CodeAnalysisManifest {
+        CodeAnalysisManifest {
+            repository_id: "repo-1".to_string(),
+            commit_sha: "cafe1234".to_string(),
+            parser_profile: "default".to_string(),
+            indexed_files: 2,
+            skipped_files: 0,
+            diagnostics: Vec::new(),
+            graph_generation: "gen-gap".to_string(),
+        }
+    }
+
+    /// One indexed function symbol at `path` spanning `start`..=`end`.
+    fn symbol(id: &str, name: &str, path: &str, start: u32, end: u32) -> Symbol {
+        Symbol {
+            id: id.to_string(),
+            name: name.to_string(),
+            qualified_name: name.to_string(),
+            kind: SymbolKind::Function,
+            definition: CodeLocation {
+                file_id: path.to_string(),
+                revision: "cafe1234".to_string(),
+                line_start: start,
+                line_end: end,
+                qualified_name: None,
+            },
+            language: "rust".to_string(),
+            resolution: Resolution::Resolved,
+            signature: Some(format!("fn {name}()")),
+            visibility: None,
+            evidence_ids: Vec::new(),
+        }
+    }
+
+    /// A service with one in-memory revision (two files, two functions)
+    /// seeded directly into `state.revisions` (the restore path needs a
+    /// ported parser; the read tests bypass it).
+    fn seeded() -> (CodeIntelligenceService, ScopeRef) {
+        let service = CodeIntelligenceService::new(
+            Arc::new(UnportedParser::new()),
+            Arc::new(InMemorySources::new()),
+        );
+        let scope = self_scope("tenant-gap");
+        let mut index = RevisionIndex {
+            scope: scope.clone(),
+            repository_id: "repo-1".to_string(),
+            commit_sha: "cafe1234".to_string(),
+            generation: "gen-gap".to_string(),
+            etag: "etag-gap".to_string(),
+            stale: false,
+            manifest: manifest(scope.clone()),
+            symbols: std::collections::BTreeMap::new(),
+            edges: Vec::new(),
+            incoming: std::collections::BTreeMap::new(),
+            outgoing: std::collections::BTreeMap::new(),
+            sources: std::collections::BTreeMap::new(),
+            sorted_symbol_ids: Vec::new(),
+        };
+        let alpha = symbol("sym-alpha", "alpha", "src/lib.rs", 1, 6);
+        let beta = symbol("sym-beta", "beta_handler", "src/handlers.rs", 1, 12);
+        index.symbols.insert(alpha.id.clone(), alpha);
+        index.symbols.insert(beta.id.clone(), beta);
+        index
+            .sources
+            .insert("src/lib.rs".to_string(),
+                "fn alpha() {\n    if let Ok(v) = fetch() {\n        for i in 0..3 {\n            panic!(\"x\");\n        }\n        v\n    }\n}\n".to_string());
+        index
+            .sources
+            .insert("src/handlers.rs".to_string(),
+                "fn beta_handler() {\n    while ready() {\n        match state() {\n            _ => {},\n        }\n        return;\n    }\n}\n".to_string());
+        index.rebuild_adjacency();
+        let label = RevisionKey::new(&scope, "repo-1", "cafe1234").label();
+        service.lock().revisions.insert(label, index);
+        (service, scope)
+    }
+
+    /// `code.list_file_tree` (CAPI-57): every indexed file, with its
+    /// language and symbol count, plus the per-language totals.
+    #[test]
+    fn list_file_tree_reports_files_languages_and_counts() {
+        let (service, scope) = seeded();
+        let view = service
+            .list_file_tree(
+                &ctx(scope, vec!["code:read".into()]),
+                &FileTreeQuery {
+                    repository_id: "repo-1".into(),
+                    revision: "cafe1234".into(),
+                    root: None,
+                    max_depth: None,
+                },
+            )
+            .expect("the tree");
+        assert_eq!(view.file_count, 2);
+        assert!(!view.truncated);
+        let rust = view
+            .languages
+            .iter()
+            .find(|count| count.language == "rust")
+            .expect("rust");
+        assert_eq!(rust.files, 2);
+        let lib = view
+            .files
+            .iter()
+            .find(|file| file.path == "src/lib.rs")
+            .expect("lib.rs");
+        assert_eq!(lib.symbol_count, 1);
+    }
+
+    /// `code.list_file_tree` (CAPI-57): a `root` filter that excludes a
+    /// file sets `truncated` (the result does not pretend it saw all).
+    #[test]
+    fn list_file_tree_root_filter_is_honestly_truncated() {
+        let (service, scope) = seeded();
+        let view = service
+            .list_file_tree(
+                &ctx(scope, vec!["code:read".into()]),
+                &FileTreeQuery {
+                    repository_id: "repo-1".into(),
+                    revision: "cafe1234".into(),
+                    root: Some("src/handlers".into()),
+                    max_depth: None,
+                },
+            )
+            .expect("the tree");
+        assert_eq!(view.file_count, 1);
+        assert!(view.truncated, "the filter excluded src/lib.rs");
+    }
+
+    /// `code.list_file_tree` (CAPI-57): an over-deep `max_depth` is
+    /// refused (a malformed argument, not a silently empty tree).
+    #[test]
+    fn list_file_tree_over_deep_max_depth_is_refused() {
+        let (service, scope) = seeded();
+        let error = service
+            .list_file_tree(
+                &ctx(scope, vec!["code:read".into()]),
+                &FileTreeQuery {
+                    repository_id: "repo-1".into(),
+                    revision: "cafe1234".into(),
+                    root: None,
+                    max_depth: Some(33),
+                },
+            )
+            .expect_err("refused");
+        assert_eq!(error.code(), "INVALID_ARGUMENT");
+    }
+
+    /// `code.control_flow` (CAPI-58): a function body yields blocks,
+    /// edges, and the ADR-058 cyclomatic count (1 + branches + loops).
+    #[test]
+    fn control_flow_reports_blocks_and_cyclomatic() {
+        let (service, scope) = seeded();
+        let report = service
+            .control_flow(
+                &ctx(scope, vec!["code:read".into()]),
+                &ControlFlowQuery {
+                    repository_id: "repo-1".into(),
+                    revision: "cafe1234".into(),
+                    symbol: "beta_handler".into(),
+                    max_blocks: None,
+                },
+            )
+            .expect("the view");
+        assert!(
+            report.block_count >= 2,
+            "at least entry + one keyword block"
+        );
+        assert!(!report.truncated);
+        assert!(report.cyclomatic >= 2, "1 + the while loop");
+        assert!(!report.edges.is_empty());
+        assert!(
+            report.blocks.iter().any(|block| block.kind == "entry"),
+            "the first block is the entry"
+        );
+    }
+
+    /// `code.control_flow` (CAPI-58): a symbol the revision does not hold
+    /// is a named `NOT_FOUND` (never a fake empty CFG).
+    #[test]
+    fn control_flow_of_an_absent_symbol_is_not_found() {
+        let (service, scope) = seeded();
+        let error = service
+            .control_flow(
+                &ctx(scope, vec!["code:read".into()]),
+                &ControlFlowQuery {
+                    repository_id: "repo-1".into(),
+                    revision: "cafe1234".into(),
+                    symbol: "absent".into(),
+                    max_blocks: None,
+                },
+            )
+            .expect_err("absent symbol");
+        assert_eq!(error.code(), "NOT_FOUND");
+    }
+
+    /// `hooks.prompt_inject` (CAPI-62): a prompt naming an indexed
+    /// function returns that function's signature + location block.
+    #[test]
+    fn prompt_inject_matches_prompt_tokens_to_symbols() {
+        let (service, scope) = seeded();
+        let result = service
+            .prompt_inject(
+                &ctx(scope, vec!["code:read".into()]),
+                &HookPromptInjectQuery {
+                    prompt: "how does beta_handler work".into(),
+                    repository_id: "repo-1".into(),
+                    revision: "cafe1234".into(),
+                    max_context_tokens: None,
+                },
+            )
+            .expect("the context");
+        assert!(result.injected);
+        assert_eq!(result.context_blocks.len(), 1);
+        assert!(result.context_blocks[0].contains("beta_handler"));
+        assert!(result.context_blocks[0].contains("src/handlers.rs"));
+    }
+
+    /// `hooks.prompt_inject` (CAPI-62): an empty prompt is a malformed
+    /// argument (an empty prompt has no tokens to match).
+    #[test]
+    fn prompt_inject_empty_prompt_is_refused() {
+        let (service, scope) = seeded();
+        let error = service
+            .prompt_inject(
+                &ctx(scope, vec!["code:read".into()]),
+                &HookPromptInjectQuery {
+                    prompt: "   ".into(),
+                    repository_id: "repo-1".into(),
+                    revision: "cafe1234".into(),
+                    max_context_tokens: None,
+                },
+            )
+            .expect_err("refused");
+        assert_eq!(error.code(), "INVALID_ARGUMENT");
+    }
+
+    /// `hooks.prompt_inject` (CAPI-62): a prompt that names no indexed
+    /// symbol is an honest empty result (a read, not an error).
+    #[test]
+    fn prompt_inject_with_no_match_is_an_honest_empty() {
+        let (service, scope) = seeded();
+        let result = service
+            .prompt_inject(
+                &ctx(scope, vec!["code:read".into()]),
+                &HookPromptInjectQuery {
+                    prompt: "zzzqqqxxx".into(),
+                    repository_id: "repo-1".into(),
+                    revision: "cafe1234".into(),
+                    max_context_tokens: None,
+                },
+            )
+            .expect("the context");
+        assert!(!result.injected);
+        assert!(result.context_blocks.is_empty());
+        assert_eq!(result.estimated_tokens, 0);
     }
 }

@@ -71,7 +71,13 @@ pub(crate) fn register_document(
     bind!(gateway, "document.search", service, search, SearchDocument);
     // OpenViking parity: the download descriptor of one document's original
     // artifact bytes (content-addressed fetch handle + size + media type).
-    bind!(gateway, "document.download", service, download, DocumentDownload);
+    bind!(
+        gateway,
+        "document.download",
+        service,
+        download,
+        DocumentDownload
+    );
     // tripstream C1: `document.layers` (MAPI-53) — L0/L1/L2 progressive layers.
     bind!(
         gateway,

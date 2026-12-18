@@ -147,6 +147,10 @@ export type OperationId =
   | 'pro.security_detect_injection' |
   | 'pro.security_check_search_path' |
   | 'pro.security_check_crypto' |
+  | 'pro.security_check_default_crypto' |
+  | 'pro.security_check_encoding_mismatch' |
+  | 'pro.security_check_jwt_completeness' |
+  | 'pro.security_check_trust_anchor_source' |
   | 'pro.security_export_sarif' |
   | 'pro.security_orchestrated_scan' |
   | 'pro.security_codeql_warmup' |
@@ -253,6 +257,11 @@ export type OperationId =
   | 'namespace.resolve' |
   | 'namespace.classify' |
   | 'namespace.relative' |
+  | 'kanban.board_create' |
+  | 'kanban.board_list' |
+  | 'kanban.card_create' |
+  | 'kanban.card_get' |
+  | 'kanban.card_transition' |
   | 'live.register' |
   | 'live.unregister' |
   | 'live.list' |
@@ -303,7 +312,21 @@ export type OperationId =
   | 'gateway.replay' |
   | 'gateway.save' |
   | 'gateway.compact' |
-  | 'hooks.ingest_source';
+  | 'hooks.ingest_source' |
+  | 'code.list_file_tree' |
+  | 'code.control_flow' |
+  | 'namespace.read' |
+  | 'gateway.new_context' |
+  | 'gateway.context_remaining' |
+  | 'system.health' |
+  | 'system.daemon' |
+  | 'system.unlock_index' |
+  | 'system.telemetry' |
+  | 'system.upgrade' |
+  | 'system.uninit' |
+  | 'system.update_configuration' |
+  | 'system.parser_metrics' |
+  | 'hooks.prompt_inject';
 
 export interface OperationSpec {
   readonly id: OperationId;
@@ -458,6 +481,10 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'pro.security_detect_injection', uri: 'ukma.pro.security_detect_injection.v1', mcp: 'ukma_pro_security_detect_injection_v1', scopes: ['code:read'], idempotency: 'not_required' },
   { id: 'pro.security_check_search_path', uri: 'ukma.pro.security_check_search_path.v1', mcp: 'ukma_pro_security_check_search_path_v1', scopes: ['code:read'], idempotency: 'not_required' },
   { id: 'pro.security_check_crypto', uri: 'ukma.pro.security_check_crypto.v1', mcp: 'ukma_pro_security_check_crypto_v1', scopes: ['code:read'], idempotency: 'not_required' },
+  { id: 'pro.security_check_default_crypto', uri: 'ukma.pro.security_check_default_crypto.v1', mcp: 'ukma_pro_security_check_default_crypto_v1', scopes: ['code:read'], idempotency: 'not_required' },
+  { id: 'pro.security_check_encoding_mismatch', uri: 'ukma.pro.security_check_encoding_mismatch.v1', mcp: 'ukma_pro_security_check_encoding_mismatch_v1', scopes: ['code:read'], idempotency: 'not_required' },
+  { id: 'pro.security_check_jwt_completeness', uri: 'ukma.pro.security_check_jwt_completeness.v1', mcp: 'ukma_pro_security_check_jwt_completeness_v1', scopes: ['code:read'], idempotency: 'not_required' },
+  { id: 'pro.security_check_trust_anchor_source', uri: 'ukma.pro.security_check_trust_anchor_source.v1', mcp: 'ukma_pro_security_check_trust_anchor_source_v1', scopes: ['code:read'], idempotency: 'not_required' },
   { id: 'pro.security_export_sarif', uri: 'ukma.pro.security_export_sarif.v1', mcp: 'ukma_pro_security_export_sarif_v1', scopes: ['code:read'], idempotency: 'not_required' },
   { id: 'pro.security_orchestrated_scan', uri: 'ukma.pro.security_orchestrated_scan.v1', mcp: 'ukma_pro_security_orchestrated_scan_v1', scopes: ['code:read'], idempotency: 'not_required' },
   { id: 'pro.security_codeql_warmup', uri: 'ukma.pro.security_codeql_warmup.v1', mcp: 'ukma_pro_security_codeql_warmup_v1', scopes: ['code:read'], idempotency: 'not_required' },
@@ -564,6 +591,11 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'namespace.resolve', uri: 'ukma.namespace.resolve.v1', mcp: 'ukma_namespace_resolve_v1', scopes: ['namespace:read'], idempotency: 'not_required' },
   { id: 'namespace.classify', uri: 'ukma.namespace.classify.v1', mcp: 'ukma_namespace_classify_v1', scopes: ['namespace:read'], idempotency: 'not_required' },
   { id: 'namespace.relative', uri: 'ukma.namespace.relative.v1', mcp: 'ukma_namespace_relative_v1', scopes: ['namespace:read'], idempotency: 'not_required' },
+  { id: 'kanban.board_create', uri: 'ukma.kanban.board_create.v1', mcp: 'ukma_kanban_board_create_v1', scopes: ['kanban:write'], idempotency: 'required' },
+  { id: 'kanban.board_list', uri: 'ukma.kanban.board_list.v1', mcp: 'ukma_kanban_board_list_v1', scopes: ['kanban:read'], idempotency: 'not_required' },
+  { id: 'kanban.card_create', uri: 'ukma.kanban.card_create.v1', mcp: 'ukma_kanban_card_create_v1', scopes: ['kanban:write'], idempotency: 'required' },
+  { id: 'kanban.card_get', uri: 'ukma.kanban.card_get.v1', mcp: 'ukma_kanban_card_get_v1', scopes: ['kanban:read'], idempotency: 'not_required' },
+  { id: 'kanban.card_transition', uri: 'ukma.kanban.card_transition.v1', mcp: 'ukma_kanban_card_transition_v1', scopes: ['kanban:write'], idempotency: 'required' },
   { id: 'live.register', uri: 'ukma.live.register.v1', mcp: 'ukma_live_register_v1', scopes: ['live:invoke'], idempotency: 'required' },
   { id: 'live.unregister', uri: 'ukma.live.unregister.v1', mcp: 'ukma_live_unregister_v1', scopes: ['live:invoke'], idempotency: 'required' },
   { id: 'live.list', uri: 'ukma.live.list.v1', mcp: 'ukma_live_list_v1', scopes: ['live:read'], idempotency: 'not_required' },
@@ -615,4 +647,18 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'gateway.save', uri: 'ukma.gateway.save.v1', mcp: 'ukma_gateway_save_v1', scopes: ['gateway:write'], idempotency: 'required' },
   { id: 'gateway.compact', uri: 'ukma.gateway.compact.v1', mcp: 'ukma_gateway_compact_v1', scopes: ['gateway:write'], idempotency: 'required' },
   { id: 'hooks.ingest_source', uri: 'ukma.hooks.ingest_source.v1', mcp: 'ukma_hooks_ingest_source_v1', scopes: ['hook:write'], idempotency: 'required' },
+  { id: 'code.list_file_tree', uri: 'ukma.code.list_file_tree.v1', mcp: 'ukma_code_list_file_tree_v1', scopes: ['code:read'], idempotency: 'not_required' },
+  { id: 'code.control_flow', uri: 'ukma.code.control_flow.v1', mcp: 'ukma_code_control_flow_v1', scopes: ['code:read'], idempotency: 'not_required' },
+  { id: 'namespace.read', uri: 'ukma.namespace.read.v1', mcp: 'ukma_namespace_read_v1', scopes: ['namespace:read'], idempotency: 'not_required' },
+  { id: 'gateway.new_context', uri: 'ukma.gateway.new_context.v1', mcp: 'ukma_gateway_new_context_v1', scopes: ['gateway:write'], idempotency: 'required' },
+  { id: 'gateway.context_remaining', uri: 'ukma.gateway.context_remaining.v1', mcp: 'ukma_gateway_context_remaining_v1', scopes: ['gateway:read'], idempotency: 'not_required' },
+  { id: 'system.health', uri: 'ukma.system.health.v1', mcp: 'ukma_system_health_v1', scopes: ['system:read'], idempotency: 'not_required' },
+  { id: 'system.daemon', uri: 'ukma.system.daemon.v1', mcp: 'ukma_system_daemon_v1', scopes: ['system:manage'], idempotency: 'required' },
+  { id: 'system.unlock_index', uri: 'ukma.system.unlock_index.v1', mcp: 'ukma_system_unlock_index_v1', scopes: ['system:manage'], idempotency: 'required' },
+  { id: 'system.telemetry', uri: 'ukma.system.telemetry.v1', mcp: 'ukma_system_telemetry_v1', scopes: ['system:manage'], idempotency: 'required' },
+  { id: 'system.upgrade', uri: 'ukma.system.upgrade.v1', mcp: 'ukma_system_upgrade_v1', scopes: ['system:manage'], idempotency: 'required' },
+  { id: 'system.uninit', uri: 'ukma.system.uninit.v1', mcp: 'ukma_system_uninit_v1', scopes: ['system:manage'], idempotency: 'required' },
+  { id: 'system.update_configuration', uri: 'ukma.system.update_configuration.v1', mcp: 'ukma_system_update_configuration_v1', scopes: ['system:manage'], idempotency: 'required' },
+  { id: 'system.parser_metrics', uri: 'ukma.system.parser_metrics.v1', mcp: 'ukma_system_parser_metrics_v1', scopes: ['system:read'], idempotency: 'not_required' },
+  { id: 'hooks.prompt_inject', uri: 'ukma.hooks.prompt_inject.v1', mcp: 'ukma_hooks_prompt_inject_v1', scopes: ['code:read'], idempotency: 'not_required' },
 ];

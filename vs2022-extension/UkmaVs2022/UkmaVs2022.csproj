@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <RootNamespace>UkmaVs2022</RootNamespace>
+    <AssemblyName>UkmaVs2022</AssemblyName>
+    <LangVersion>7.3</LangVersion>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Version>0.1.0</Version>
+    <Authors>ukma</Authors>
+    <Product>UKMA Code Intelligence (VS 2022)</Product>
+    <!-- Strong-name signing is OPTIONAL for a locally installed VSIX; it is only
+         required for the Visual Studio Marketplace. Set true and point
+         AssemblyOriginatorKeyFile at a .snk to sign. -->
+    <SignAssembly>false</SignAssembly>
+    <!-- The VS 2022 platform version (17.x). -->
+    <VSSDKTargetPlatformVersion>17.0</VSSDKTargetPlatformVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- VSSDK.BuildTools provides the VSIX packaging targets (it imports
+         Microsoft.VsVsix.targets, which produces the .vsix). This is the
+         recommended SDK-style path for VS 2022 extensions; it is the fix for
+         the "SDK format does not package" note in the upstream DEVELOPMENT.md
+         (that note hit a plain Microsoft.NET.Sdk build WITHOUT this package). -->
+    <PackageReference Include="Microsoft.VSSDK.BuildTools" Version="17.4.2176" PrivateAssets="all" />
+    <!-- The VS SDK assemblies (Shell, Core, interop). ExcludeAssets=runtime so
+         we compile against them but do not ship the framework copies. -->
+    <PackageReference Include="Microsoft.VisualStudio.SDK" Version="17.4.3213" ExcludeAssets="runtime" />
+    <!-- JSON for the MCP stdio client (line-delimited JSON-RPC 2.0). -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The VSIX manifest (consumed by the VSSDK build targets). -->
+    <None Include="source.extension.vsixmanifest" />
+  </ItemGroup>
+
+</Project>

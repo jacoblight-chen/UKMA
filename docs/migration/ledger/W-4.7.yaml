@@ -15,7 +15,7 @@ upstream:
     shape; nothing is copied from upstream. Note: `pro.cross_project_search`
     (a cross-revision search) is a different, pre-existing capability and is
     untouched.
-ported: false
+ported: true
 crate: retrieval-engine
 target_files:
   - crates/retrieval-engine/src/federation.rs

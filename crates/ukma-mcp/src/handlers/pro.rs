@@ -220,6 +220,34 @@ pub(crate) fn register_pro(
     );
     bind_pro!(
         gateway,
+        "pro.security_check_default_crypto",
+        service,
+        security_check_default_crypto,
+        "revision"
+    );
+    bind_pro!(
+        gateway,
+        "pro.security_check_encoding_mismatch",
+        service,
+        security_check_encoding_mismatch,
+        "revision"
+    );
+    bind_pro!(
+        gateway,
+        "pro.security_check_jwt_completeness",
+        service,
+        security_check_jwt_completeness,
+        "revision"
+    );
+    bind_pro!(
+        gateway,
+        "pro.security_check_trust_anchor_source",
+        service,
+        security_check_trust_anchor_source,
+        "revision"
+    );
+    bind_pro!(
+        gateway,
         "pro.security_export_sarif",
         service,
         security_export_sarif,

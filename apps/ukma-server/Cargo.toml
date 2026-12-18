@@ -36,6 +36,11 @@ ukma-security = { path = "../../crates/ukma-security" }
 ukma-composition = { path = "../../crates/ukma-composition" }
 ukma-worker = { path = "../../crates/ukma-worker" }
 ukma-mcp = { path = "../../crates/ukma-mcp", features = ["profiles", "chat"] }
+# The W-5.3..5.6 turn-pipeline runner drives the pure policy (gateway_loop)
+# over the live gateway.
+context-engine = { path = "../../crates/context-engine" }
+# The W-5.7 SSE relay + the W-5.9 ingestion policy (gateway_ingest).
+ukma-hooks = { path = "../../crates/ukma-hooks" }
 # The WebDAV surface reads through the memory domain's read projection (ADR-083).
 memory-domain = { path = "../../crates/memory-domain" }
 rustls = { version = "0.23", optional = true, default-features = false, features = ["std", "ring"] }

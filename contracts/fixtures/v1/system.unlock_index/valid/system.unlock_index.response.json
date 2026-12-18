@@ -1,0 +1,14 @@
+{
+  "api_version": "1",
+  "request_id": "req-1",
+  "trace_id": "trace-1",
+  "status": "ok",
+  "data": {
+    "index_id": "idx-1",
+    "unlocked": true,
+    "holder": "agent-1"
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

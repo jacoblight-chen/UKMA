@@ -16,7 +16,7 @@ upstream:
     golden, and the documented 18-operation wire-regression boundary
     (the 18 operations' wire is unchanged). Implemented as a pure,
     deterministic policy module; nothing is copied from upstream.
-ported: false
+ported: true
 crate: context-engine
 target_files:
   - crates/context-engine/src/gateway_loop.rs

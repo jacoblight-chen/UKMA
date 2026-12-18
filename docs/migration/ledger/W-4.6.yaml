@@ -16,7 +16,7 @@ upstream:
     check; the `require_read_only` refusal of destructive tools; and the
     60-second no-retry policy. Implemented as a pure, deterministic policy
     module; nothing is copied from upstream.
-ported: false
+ported: true
 crate: retrieval-engine
 target_files:
   - crates/retrieval-engine/src/mcp_tool_registry.rs

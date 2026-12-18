@@ -18,7 +18,7 @@ upstream:
     recorded baseline (with each framework's gap) is the acceptance
     record, not a live run. Implemented as a pure, deterministic
     policy module; nothing is copied from upstream.
-ported: false
+ported: true
 crate: ukma-bench
 target_files:
   - crates/ukma-bench/src/locomo_acceptance.rs

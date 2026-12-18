@@ -17,7 +17,7 @@ upstream:
     enum / 9 registered). Agent sharing and skill sharing are the same
     domain (`agent/skills/` lives in the skill domain). Implemented as a
     pure, deterministic policy module; nothing is copied from upstream.
-ported: false
+ported: true
 crate: retrieval-engine
 target_files:
   - crates/retrieval-engine/src/skill_lifecycle.rs

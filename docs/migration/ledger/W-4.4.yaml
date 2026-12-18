@@ -15,7 +15,7 @@ upstream:
     (remove turns that are exact duplicates of an earlier turn, preserving
     first-seen order). All three are total, side-effect-free functions so
     the three-operation golden is testable without a model.
-ported: false
+ported: true
 crate: retrieval-engine
 target_files:
   - crates/retrieval-engine/src/planner_input.rs

@@ -17,7 +17,7 @@ upstream:
     the raw original query when the model is unavailable / errors / the
     response does not validate. Implemented as a pure, deterministic policy
     module (the LLM call is a port); nothing is copied from upstream.
-ported: false
+ported: true
 crate: retrieval-engine
 target_files:
   - crates/retrieval-engine/src/intent_planner.rs

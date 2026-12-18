@@ -173,7 +173,7 @@ fn the_matrix_covers_the_whole_closed_error_and_operation_set() {
             assert!(
                 [
                     "CAPI", "MAPI", "DAPI", "TAPI", "SYS", "PRO", "G", "OAUTH", "COMPILE", "GW",
-                    "HOOK", "MCP", "MEM", "SKILL",
+                    "HOOK", "MCP", "MEM", "SKILL", "KANBAN",
                 ]
                 .contains(&family.as_str()),
                 "{} names an unknown test family `{test}`",

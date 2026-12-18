@@ -20,7 +20,7 @@ upstream:
     implemented as a pure, deterministic policy module so no wire-level
     API changes and no new dependency are needed. Nothing is copied from
     upstream; this slice is original UKMA mechanism code.
-ported: false
+ported: true
 crate: code-intelligence
 target_files:
   - crates/code-intelligence/src/extract_gate.rs

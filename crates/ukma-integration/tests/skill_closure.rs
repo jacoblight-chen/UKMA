@@ -106,6 +106,11 @@ fn gateway_on(scopes: &[&str], memory: Arc<MemoryService>) -> ukma_mcp::Gateway 
         packs: Arc::new(ukma_pack::PackStore::in_memory()),
         directory: ukma_mcp::default_directory(),
         oauth: Arc::new(std::sync::Mutex::new(ukma_mcp::oauth::OAuthBroker::new())),
+        system_ops: Arc::new(ukma_mcp::SystemOpsState::default()),
+        mcp_tools: Arc::new(ukma_mcp::McpToolRegistry::from_manifest()),
+        kanban: Arc::new(ukma_mcp::KanbanStore::default()),
+        hooks: Arc::new(ukma_mcp::IngestSourceStore::default()),
+        skills: Arc::new(ukma_mcp::SkillStore::default()),
     };
     let gateway = build(&services).expect("the gateway builds");
     gateway.with_scope_resolver(Arc::new(StaticScopes::new().grant(PRINCIPAL, scopes)))

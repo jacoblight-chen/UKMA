@@ -16,7 +16,7 @@ upstream:
     COMPACT_BACKOFF_SECONDS=60 / MEDIA_TOKENS=1600. Implemented as a
     pure, deterministic policy module; nothing is copied from
     upstream.
-ported: false
+ported: true
 crate: context-engine
 target_files:
   - crates/context-engine/src/gateway_loop.rs

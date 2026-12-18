@@ -496,7 +496,7 @@ impl Default for Gateway {
     }
 }
 
-fn spec_of(operation_id: &str) -> Option<&'static OperationSpec> {
+pub(crate) fn spec_of(operation_id: &str) -> Option<&'static OperationSpec> {
     OPERATIONS
         .iter()
         .find(|spec| spec.operation_id == operation_id)
@@ -562,6 +562,18 @@ fn parse_instant(text: &str) -> Option<i64> {
             + minute * 60
             + second,
     )
+}
+
+/// Deny by default: every scope a spec declares must be held by the principal.
+///
+/// Factored out of [`Gateway::verify`] so the `mcp_tool.invoke` dispatch can
+/// enforce a *target* operation's scopes through the same rule the gateway
+/// uses, without a second copy of the check.
+pub(crate) fn check_scopes(ctx: &OpContext, spec: &OperationSpec) -> Result<(), GatewayError> {
+    for scope in spec.required_scopes {
+        ctx.require(&[scope])?;
+    }
+    Ok(())
 }
 
 impl Gateway {
@@ -663,6 +675,15 @@ impl Gateway {
     /// Registered operation ids, sorted.
     pub fn registered(&self) -> Vec<&'static str> {
         self.handlers.keys().copied().collect()
+    }
+
+    /// A clone of the handler registered for `operation_id`, if any.
+    ///
+    /// Used by the `mcp_tool.invoke` dispatch to run a target operation's
+    /// handler directly (the target's scope check is applied by the caller via
+    /// [`check_scopes`] before the handler runs).
+    pub fn handler(&self, operation_id: &str) -> Option<Handler> {
+        self.handlers.get(operation_id).cloned()
     }
 
     /// Operations that the registry declares but this gateway cannot dispatch.
@@ -848,9 +869,7 @@ impl Gateway {
         input: &Value,
     ) -> Result<(), GatewayError> {
         // Deny by default: every declared scope must be held.
-        for scope in spec.required_scopes {
-            ctx.require(&[scope])?;
-        }
+        check_scopes(ctx, spec)?;
         // ADR-112 (INV-20): a frozen user's write operations are rejected
         // with USER_FROZEN; reads are unaffected and the data stays intact.
         // The gate fires on the mutating ops (idempotency Required), after

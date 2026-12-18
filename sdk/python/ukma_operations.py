@@ -151,6 +151,10 @@ OPERATIONS: List[Dict[str, Any]] = [
     {"id": "pro.security_detect_injection", "uri": "ukma.pro.security_detect_injection.v1", "mcp": "ukma_pro_security_detect_injection_v1", "scopes": ["code:read"], "idempotency": "not_required"},
     {"id": "pro.security_check_search_path", "uri": "ukma.pro.security_check_search_path.v1", "mcp": "ukma_pro_security_check_search_path_v1", "scopes": ["code:read"], "idempotency": "not_required"},
     {"id": "pro.security_check_crypto", "uri": "ukma.pro.security_check_crypto.v1", "mcp": "ukma_pro_security_check_crypto_v1", "scopes": ["code:read"], "idempotency": "not_required"},
+    {"id": "pro.security_check_default_crypto", "uri": "ukma.pro.security_check_default_crypto.v1", "mcp": "ukma_pro_security_check_default_crypto_v1", "scopes": ["code:read"], "idempotency": "not_required"},
+    {"id": "pro.security_check_encoding_mismatch", "uri": "ukma.pro.security_check_encoding_mismatch.v1", "mcp": "ukma_pro_security_check_encoding_mismatch_v1", "scopes": ["code:read"], "idempotency": "not_required"},
+    {"id": "pro.security_check_jwt_completeness", "uri": "ukma.pro.security_check_jwt_completeness.v1", "mcp": "ukma_pro_security_check_jwt_completeness_v1", "scopes": ["code:read"], "idempotency": "not_required"},
+    {"id": "pro.security_check_trust_anchor_source", "uri": "ukma.pro.security_check_trust_anchor_source.v1", "mcp": "ukma_pro_security_check_trust_anchor_source_v1", "scopes": ["code:read"], "idempotency": "not_required"},
     {"id": "pro.security_export_sarif", "uri": "ukma.pro.security_export_sarif.v1", "mcp": "ukma_pro_security_export_sarif_v1", "scopes": ["code:read"], "idempotency": "not_required"},
     {"id": "pro.security_orchestrated_scan", "uri": "ukma.pro.security_orchestrated_scan.v1", "mcp": "ukma_pro_security_orchestrated_scan_v1", "scopes": ["code:read"], "idempotency": "not_required"},
     {"id": "pro.security_codeql_warmup", "uri": "ukma.pro.security_codeql_warmup.v1", "mcp": "ukma_pro_security_codeql_warmup_v1", "scopes": ["code:read"], "idempotency": "not_required"},
@@ -257,6 +261,11 @@ OPERATIONS: List[Dict[str, Any]] = [
     {"id": "namespace.resolve", "uri": "ukma.namespace.resolve.v1", "mcp": "ukma_namespace_resolve_v1", "scopes": ["namespace:read"], "idempotency": "not_required"},
     {"id": "namespace.classify", "uri": "ukma.namespace.classify.v1", "mcp": "ukma_namespace_classify_v1", "scopes": ["namespace:read"], "idempotency": "not_required"},
     {"id": "namespace.relative", "uri": "ukma.namespace.relative.v1", "mcp": "ukma_namespace_relative_v1", "scopes": ["namespace:read"], "idempotency": "not_required"},
+    {"id": "kanban.board_create", "uri": "ukma.kanban.board_create.v1", "mcp": "ukma_kanban_board_create_v1", "scopes": ["kanban:write"], "idempotency": "required"},
+    {"id": "kanban.board_list", "uri": "ukma.kanban.board_list.v1", "mcp": "ukma_kanban_board_list_v1", "scopes": ["kanban:read"], "idempotency": "not_required"},
+    {"id": "kanban.card_create", "uri": "ukma.kanban.card_create.v1", "mcp": "ukma_kanban_card_create_v1", "scopes": ["kanban:write"], "idempotency": "required"},
+    {"id": "kanban.card_get", "uri": "ukma.kanban.card_get.v1", "mcp": "ukma_kanban_card_get_v1", "scopes": ["kanban:read"], "idempotency": "not_required"},
+    {"id": "kanban.card_transition", "uri": "ukma.kanban.card_transition.v1", "mcp": "ukma_kanban_card_transition_v1", "scopes": ["kanban:write"], "idempotency": "required"},
     {"id": "live.register", "uri": "ukma.live.register.v1", "mcp": "ukma_live_register_v1", "scopes": ["live:invoke"], "idempotency": "required"},
     {"id": "live.unregister", "uri": "ukma.live.unregister.v1", "mcp": "ukma_live_unregister_v1", "scopes": ["live:invoke"], "idempotency": "required"},
     {"id": "live.list", "uri": "ukma.live.list.v1", "mcp": "ukma_live_list_v1", "scopes": ["live:read"], "idempotency": "not_required"},
@@ -308,6 +317,20 @@ OPERATIONS: List[Dict[str, Any]] = [
     {"id": "gateway.save", "uri": "ukma.gateway.save.v1", "mcp": "ukma_gateway_save_v1", "scopes": ["gateway:write"], "idempotency": "required"},
     {"id": "gateway.compact", "uri": "ukma.gateway.compact.v1", "mcp": "ukma_gateway_compact_v1", "scopes": ["gateway:write"], "idempotency": "required"},
     {"id": "hooks.ingest_source", "uri": "ukma.hooks.ingest_source.v1", "mcp": "ukma_hooks_ingest_source_v1", "scopes": ["hook:write"], "idempotency": "required"},
+    {"id": "code.list_file_tree", "uri": "ukma.code.list_file_tree.v1", "mcp": "ukma_code_list_file_tree_v1", "scopes": ["code:read"], "idempotency": "not_required"},
+    {"id": "code.control_flow", "uri": "ukma.code.control_flow.v1", "mcp": "ukma_code_control_flow_v1", "scopes": ["code:read"], "idempotency": "not_required"},
+    {"id": "namespace.read", "uri": "ukma.namespace.read.v1", "mcp": "ukma_namespace_read_v1", "scopes": ["namespace:read"], "idempotency": "not_required"},
+    {"id": "gateway.new_context", "uri": "ukma.gateway.new_context.v1", "mcp": "ukma_gateway_new_context_v1", "scopes": ["gateway:write"], "idempotency": "required"},
+    {"id": "gateway.context_remaining", "uri": "ukma.gateway.context_remaining.v1", "mcp": "ukma_gateway_context_remaining_v1", "scopes": ["gateway:read"], "idempotency": "not_required"},
+    {"id": "system.health", "uri": "ukma.system.health.v1", "mcp": "ukma_system_health_v1", "scopes": ["system:read"], "idempotency": "not_required"},
+    {"id": "system.daemon", "uri": "ukma.system.daemon.v1", "mcp": "ukma_system_daemon_v1", "scopes": ["system:manage"], "idempotency": "required"},
+    {"id": "system.unlock_index", "uri": "ukma.system.unlock_index.v1", "mcp": "ukma_system_unlock_index_v1", "scopes": ["system:manage"], "idempotency": "required"},
+    {"id": "system.telemetry", "uri": "ukma.system.telemetry.v1", "mcp": "ukma_system_telemetry_v1", "scopes": ["system:manage"], "idempotency": "required"},
+    {"id": "system.upgrade", "uri": "ukma.system.upgrade.v1", "mcp": "ukma_system_upgrade_v1", "scopes": ["system:manage"], "idempotency": "required"},
+    {"id": "system.uninit", "uri": "ukma.system.uninit.v1", "mcp": "ukma_system_uninit_v1", "scopes": ["system:manage"], "idempotency": "required"},
+    {"id": "system.update_configuration", "uri": "ukma.system.update_configuration.v1", "mcp": "ukma_system_update_configuration_v1", "scopes": ["system:manage"], "idempotency": "required"},
+    {"id": "system.parser_metrics", "uri": "ukma.system.parser_metrics.v1", "mcp": "ukma_system_parser_metrics_v1", "scopes": ["system:read"], "idempotency": "not_required"},
+    {"id": "hooks.prompt_inject", "uri": "ukma.hooks.prompt_inject.v1", "mcp": "ukma_hooks_prompt_inject_v1", "scopes": ["code:read"], "idempotency": "not_required"},
 ]
 
 
@@ -2533,6 +2556,66 @@ class ProSecurityCheckCryptoResponse:
 
 
 @dataclass
+class ProSecurityCheckDefaultCryptoRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class ProSecurityCheckDefaultCryptoResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "ProSecurityCheckDefaultCryptoResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class ProSecurityCheckEncodingMismatchRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class ProSecurityCheckEncodingMismatchResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "ProSecurityCheckEncodingMismatchResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class ProSecurityCheckJwtCompletenessRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class ProSecurityCheckJwtCompletenessResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "ProSecurityCheckJwtCompletenessResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class ProSecurityCheckTrustAnchorSourceRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class ProSecurityCheckTrustAnchorSourceResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "ProSecurityCheckTrustAnchorSourceResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
 class ProSecurityExportSarifRequest:
     payload: Dict[str, Any] = field(default_factory=dict)
     def to_input(self) -> Dict[str, Any]:
@@ -4519,6 +4602,81 @@ class NamespaceRelativeResponse:
 
 
 @dataclass
+class KanbanBoardCreateRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class KanbanBoardCreateResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "KanbanBoardCreateResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class KanbanBoardListRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class KanbanBoardListResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "KanbanBoardListResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class KanbanCardCreateRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class KanbanCardCreateResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "KanbanCardCreateResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class KanbanCardGetRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class KanbanCardGetResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "KanbanCardGetResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class KanbanCardTransitionRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class KanbanCardTransitionResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "KanbanCardTransitionResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
 class LiveRegisterRequest:
     payload: Dict[str, Any] = field(default_factory=dict)
     def to_input(self) -> Dict[str, Any]:
@@ -5283,6 +5441,280 @@ class HooksIngestSourceResponse:
         return cls(payload=dict(data))
 
 
+@dataclass
+class CodeListFileTreeRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class CodeListFileTreeResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "CodeListFileTreeResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class CodeControlFlowRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class CodeControlFlowResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "CodeControlFlowResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class NamespaceReadRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class NamespaceReadResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "NamespaceReadResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class GatewayNewContextRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class GatewayNewContextResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "GatewayNewContextResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class GatewayContextRemainingRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class GatewayContextRemainingResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "GatewayContextRemainingResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class SystemHealthRequest:
+    scope: Optional[Any] = None
+    def to_input(self) -> Dict[str, Any]:
+        return {
+            "scope": self.scope,
+        }
+
+
+@dataclass
+class SystemHealthResponse:
+    status: Optional[Any] = None
+    components: Optional[Dict[str, Any]] = None
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "SystemHealthResponse":
+        return cls(
+            status=data.get("status"),
+            components=data.get("components"),
+        )
+
+
+@dataclass
+class SystemDaemonRequest:
+    action: Optional[Any] = None
+    def to_input(self) -> Dict[str, Any]:
+        return {
+            "action": self.action,
+        }
+
+
+@dataclass
+class SystemDaemonResponse:
+    action: Optional[Any] = None
+    running: Optional[bool] = None
+    etag: Optional[str] = None
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "SystemDaemonResponse":
+        return cls(
+            action=data.get("action"),
+            running=data.get("running"),
+            etag=data.get("etag"),
+        )
+
+
+@dataclass
+class SystemUnlockIndexRequest:
+    index_id: Optional[str] = None
+    holder: Optional[str] = None
+    def to_input(self) -> Dict[str, Any]:
+        return {
+            "index_id": self.index_id,
+            "holder": self.holder,
+        }
+
+
+@dataclass
+class SystemUnlockIndexResponse:
+    index_id: Optional[str] = None
+    unlocked: Optional[bool] = None
+    holder: Optional[Any] = None
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "SystemUnlockIndexResponse":
+        return cls(
+            index_id=data.get("index_id"),
+            unlocked=data.get("unlocked"),
+            holder=data.get("holder"),
+        )
+
+
+@dataclass
+class SystemTelemetryRequest:
+    enabled: Optional[bool] = None
+    def to_input(self) -> Dict[str, Any]:
+        return {
+            "enabled": self.enabled,
+        }
+
+
+@dataclass
+class SystemTelemetryResponse:
+    enabled: Optional[bool] = None
+    etag: Optional[str] = None
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "SystemTelemetryResponse":
+        return cls(
+            enabled=data.get("enabled"),
+            etag=data.get("etag"),
+        )
+
+
+@dataclass
+class SystemUpgradeRequest:
+    target_version: Optional[str] = None
+    def to_input(self) -> Dict[str, Any]:
+        return {
+            "target_version": self.target_version,
+        }
+
+
+@dataclass
+class SystemUpgradeResponse:
+    version: Optional[str] = None
+    etag: Optional[str] = None
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "SystemUpgradeResponse":
+        return cls(
+            version=data.get("version"),
+            etag=data.get("etag"),
+        )
+
+
+@dataclass
+class SystemUninitRequest:
+    target: Optional[str] = None
+    def to_input(self) -> Dict[str, Any]:
+        return {
+            "target": self.target,
+        }
+
+
+@dataclass
+class SystemUninitResponse:
+    target: Optional[str] = None
+    tombstoned: Optional[bool] = None
+    new_tombstone: Optional[bool] = None
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "SystemUninitResponse":
+        return cls(
+            target=data.get("target"),
+            tombstoned=data.get("tombstoned"),
+            new_tombstone=data.get("new_tombstone"),
+        )
+
+
+@dataclass
+class SystemUpdateConfigurationRequest:
+    key: Optional[str] = None
+    value: Optional[Any] = None
+    def to_input(self) -> Dict[str, Any]:
+        return {
+            "key": self.key,
+            "value": self.value,
+        }
+
+
+@dataclass
+class SystemUpdateConfigurationResponse:
+    key: Optional[str] = None
+    version: Optional[int] = None
+    etag: Optional[str] = None
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "SystemUpdateConfigurationResponse":
+        return cls(
+            key=data.get("key"),
+            version=data.get("version"),
+            etag=data.get("etag"),
+        )
+
+
+@dataclass
+class SystemParserMetricsRequest:
+    scope: Optional[Any] = None
+    def to_input(self) -> Dict[str, Any]:
+        return {
+            "scope": self.scope,
+        }
+
+
+@dataclass
+class SystemParserMetricsResponse:
+    revision_count: Optional[int] = None
+    symbol_count: Optional[int] = None
+    source_count: Optional[int] = None
+    languages: Optional[List[Any]] = None
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "SystemParserMetricsResponse":
+        return cls(
+            revision_count=data.get("revision_count"),
+            symbol_count=data.get("symbol_count"),
+            source_count=data.get("source_count"),
+            languages=data.get("languages"),
+        )
+
+
+@dataclass
+class HooksPromptInjectRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class HooksPromptInjectResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "HooksPromptInjectResponse":
+        return cls(payload=dict(data))
+
+
 # One client method per operation (delegates to the client's generic
 # `call`; the typed dataclasses are registry-derived carriers).
 class UkmaOperations:
@@ -6006,6 +6438,26 @@ class UkmaOperations:
         return ProSecurityCheckCryptoResponse.from_data(data)
 
 
+    def pro_security_check_default_crypto(self, request: ProSecurityCheckDefaultCryptoRequest) -> ProSecurityCheckDefaultCryptoResponse:
+        data = self._call("pro.security_check_default_crypto", request.to_input())
+        return ProSecurityCheckDefaultCryptoResponse.from_data(data)
+
+
+    def pro_security_check_encoding_mismatch(self, request: ProSecurityCheckEncodingMismatchRequest) -> ProSecurityCheckEncodingMismatchResponse:
+        data = self._call("pro.security_check_encoding_mismatch", request.to_input())
+        return ProSecurityCheckEncodingMismatchResponse.from_data(data)
+
+
+    def pro_security_check_jwt_completeness(self, request: ProSecurityCheckJwtCompletenessRequest) -> ProSecurityCheckJwtCompletenessResponse:
+        data = self._call("pro.security_check_jwt_completeness", request.to_input())
+        return ProSecurityCheckJwtCompletenessResponse.from_data(data)
+
+
+    def pro_security_check_trust_anchor_source(self, request: ProSecurityCheckTrustAnchorSourceRequest) -> ProSecurityCheckTrustAnchorSourceResponse:
+        data = self._call("pro.security_check_trust_anchor_source", request.to_input())
+        return ProSecurityCheckTrustAnchorSourceResponse.from_data(data)
+
+
     def pro_security_export_sarif(self, request: ProSecurityExportSarifRequest) -> ProSecurityExportSarifResponse:
         data = self._call("pro.security_export_sarif", request.to_input())
         return ProSecurityExportSarifResponse.from_data(data)
@@ -6536,6 +6988,31 @@ class UkmaOperations:
         return NamespaceRelativeResponse.from_data(data)
 
 
+    def kanban_board_create(self, request: KanbanBoardCreateRequest) -> KanbanBoardCreateResponse:
+        data = self._call("kanban.board_create", request.to_input())
+        return KanbanBoardCreateResponse.from_data(data)
+
+
+    def kanban_board_list(self, request: KanbanBoardListRequest) -> KanbanBoardListResponse:
+        data = self._call("kanban.board_list", request.to_input())
+        return KanbanBoardListResponse.from_data(data)
+
+
+    def kanban_card_create(self, request: KanbanCardCreateRequest) -> KanbanCardCreateResponse:
+        data = self._call("kanban.card_create", request.to_input())
+        return KanbanCardCreateResponse.from_data(data)
+
+
+    def kanban_card_get(self, request: KanbanCardGetRequest) -> KanbanCardGetResponse:
+        data = self._call("kanban.card_get", request.to_input())
+        return KanbanCardGetResponse.from_data(data)
+
+
+    def kanban_card_transition(self, request: KanbanCardTransitionRequest) -> KanbanCardTransitionResponse:
+        data = self._call("kanban.card_transition", request.to_input())
+        return KanbanCardTransitionResponse.from_data(data)
+
+
     def live_register(self, request: LiveRegisterRequest) -> LiveRegisterResponse:
         data = self._call("live.register", request.to_input())
         return LiveRegisterResponse.from_data(data)
@@ -6789,4 +7266,74 @@ class UkmaOperations:
     def hooks_ingest_source(self, request: HooksIngestSourceRequest) -> HooksIngestSourceResponse:
         data = self._call("hooks.ingest_source", request.to_input())
         return HooksIngestSourceResponse.from_data(data)
+
+
+    def code_list_file_tree(self, request: CodeListFileTreeRequest) -> CodeListFileTreeResponse:
+        data = self._call("code.list_file_tree", request.to_input())
+        return CodeListFileTreeResponse.from_data(data)
+
+
+    def code_control_flow(self, request: CodeControlFlowRequest) -> CodeControlFlowResponse:
+        data = self._call("code.control_flow", request.to_input())
+        return CodeControlFlowResponse.from_data(data)
+
+
+    def namespace_read(self, request: NamespaceReadRequest) -> NamespaceReadResponse:
+        data = self._call("namespace.read", request.to_input())
+        return NamespaceReadResponse.from_data(data)
+
+
+    def gateway_new_context(self, request: GatewayNewContextRequest) -> GatewayNewContextResponse:
+        data = self._call("gateway.new_context", request.to_input())
+        return GatewayNewContextResponse.from_data(data)
+
+
+    def gateway_context_remaining(self, request: GatewayContextRemainingRequest) -> GatewayContextRemainingResponse:
+        data = self._call("gateway.context_remaining", request.to_input())
+        return GatewayContextRemainingResponse.from_data(data)
+
+
+    def system_health(self, request: SystemHealthRequest) -> SystemHealthResponse:
+        data = self._call("system.health", request.to_input())
+        return SystemHealthResponse.from_data(data)
+
+
+    def system_daemon(self, request: SystemDaemonRequest) -> SystemDaemonResponse:
+        data = self._call("system.daemon", request.to_input())
+        return SystemDaemonResponse.from_data(data)
+
+
+    def system_unlock_index(self, request: SystemUnlockIndexRequest) -> SystemUnlockIndexResponse:
+        data = self._call("system.unlock_index", request.to_input())
+        return SystemUnlockIndexResponse.from_data(data)
+
+
+    def system_telemetry(self, request: SystemTelemetryRequest) -> SystemTelemetryResponse:
+        data = self._call("system.telemetry", request.to_input())
+        return SystemTelemetryResponse.from_data(data)
+
+
+    def system_upgrade(self, request: SystemUpgradeRequest) -> SystemUpgradeResponse:
+        data = self._call("system.upgrade", request.to_input())
+        return SystemUpgradeResponse.from_data(data)
+
+
+    def system_uninit(self, request: SystemUninitRequest) -> SystemUninitResponse:
+        data = self._call("system.uninit", request.to_input())
+        return SystemUninitResponse.from_data(data)
+
+
+    def system_update_configuration(self, request: SystemUpdateConfigurationRequest) -> SystemUpdateConfigurationResponse:
+        data = self._call("system.update_configuration", request.to_input())
+        return SystemUpdateConfigurationResponse.from_data(data)
+
+
+    def system_parser_metrics(self, request: SystemParserMetricsRequest) -> SystemParserMetricsResponse:
+        data = self._call("system.parser_metrics", request.to_input())
+        return SystemParserMetricsResponse.from_data(data)
+
+
+    def hooks_prompt_inject(self, request: HooksPromptInjectRequest) -> HooksPromptInjectResponse:
+        data = self._call("hooks.prompt_inject", request.to_input())
+        return HooksPromptInjectResponse.from_data(data)
 

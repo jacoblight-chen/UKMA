@@ -13,7 +13,7 @@ upstream:
     exist. Nothing is copied from upstream; this slice adds the two
     acceptance goldens that the plan row names (the flag-skip-embedding
     assertion, and the repeatable one-shot CI mode).
-ported: false
+ported: true
 crate: code-intelligence, ukma-cli (tests only)
 target_files:
   - crates/code-intelligence/src/search.rs

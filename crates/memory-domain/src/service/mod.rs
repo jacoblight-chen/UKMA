@@ -536,6 +536,16 @@ struct ServiceState {
     rule_index: crate::skill::RuleSearchIndex,
     /// Set by every rule mutation; the next `rule_search` rebuilds once.
     rule_index_stale: bool,
+    /// The gateway context window (tokens), set by `gateway.new_context`
+    /// (CAPI-60); `None` until it is set for the first time.
+    gateway_context_window: Option<u32>,
+    /// The gateway context etag (the optimistic-concurrency token for
+    /// `gateway.new_context`); rotated on every window write.
+    gateway_context_etag: String,
+    /// Handover notes recorded by `gateway.new_context` (CAPI-60),
+    /// newest last; the previous context is handed over, never lost
+    /// silently.
+    gateway_handovers: Vec<crate::domain::HandoverNote>,
 }
 
 /// One append-only entry of a skill's change history (Phase 12 S11, ADR-110).

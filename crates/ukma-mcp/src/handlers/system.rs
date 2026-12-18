@@ -20,6 +20,91 @@ use serde_json::Value;
 use std::sync::Arc;
 use ukma_contracts::StorageStatus;
 
+/// Shared state for the gap-filling system operations (2026-12-17,
+/// SYS-41..48). The development profile holds it in-process; it does not
+/// survive a restart — that is stated plainly, not hidden.
+#[derive(Debug, Default)]
+pub struct SystemOpsState {
+    inner: std::sync::Mutex<SystemOpsInner>,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct SystemOpsInner {
+    daemon_running: bool,
+    telemetry_enabled: bool,
+    config: std::collections::BTreeMap<String, Value>,
+    config_version: u64,
+    locks: std::collections::BTreeMap<String, String>,
+    uninit_tombstones: Vec<String>,
+    /// The idempotency ledger: key -> (fingerprint, recorded result).
+    idempotency: std::collections::BTreeMap<String, (String, Value)>,
+}
+
+impl SystemOpsState {
+    /// The inner state (the closure owns the guard for the whole operation).
+    pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, SystemOpsInner> {
+        self.inner.lock().expect("system ops poisoned")
+    }
+}
+
+/// The optimistic-concurrency token for `op` over the locked state.
+fn system_ops_etag(op: &str, inner: &SystemOpsInner) -> String {
+    match op {
+        "system.daemon" => format!("daemon-{}", if inner.daemon_running { "on" } else { "off" }),
+        "system.telemetry" => format!(
+            "telemetry-{}",
+            if inner.telemetry_enabled { "on" } else { "off" }
+        ),
+        "system.update_configuration" => format!("config-v{}", inner.config_version),
+        "system.unlock_index" => format!("locks-{}", inner.locks.len()),
+        "system.uninit" => format!("uninit-{}", inner.uninit_tombstones.len()),
+        other => format!("{other}-v1"),
+    }
+}
+
+/// The shared write guard: `ETAG_MISMATCH` when a present `expected_etag`
+/// is stale; `Some(recorded)` when `idempotency_key` plus fingerprint was
+/// already applied (a replay, not a re-apply).
+fn system_ops_guard(
+    op: &str,
+    inner: &SystemOpsInner,
+    ctx: &OpContext,
+    fingerprint: &str,
+) -> Result<Option<Value>, GatewayError> {
+    let current = system_ops_etag(op, inner);
+    if let Some(expected) = &ctx.expected_etag {
+        if expected != &current {
+            return Err(GatewayError::new(
+                "ETAG_MISMATCH",
+                format!("expected etag `{expected}` does not match `{current}`"),
+                false,
+            ));
+        }
+    }
+    if let Some(key) = &ctx.idempotency_key {
+        if let Some((stored_fp, result)) = inner.idempotency.get(key) {
+            if stored_fp == fingerprint {
+                return Ok(Some(result.clone()));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Record the applied result under the idempotency key (when present).
+fn system_ops_remember(
+    inner: &mut SystemOpsInner,
+    ctx: &OpContext,
+    fingerprint: &str,
+    result: Value,
+) {
+    if let Some(key) = &ctx.idempotency_key {
+        inner
+            .idempotency
+            .insert(key.clone(), (fingerprint.to_string(), result));
+    }
+}
+
 /// The shared dependencies `register_system` binds (kept in a struct so the
 /// binder stays within the clippy argument limit as surfaces are added).
 pub(crate) struct SystemDeps<'a> {
@@ -30,6 +115,8 @@ pub(crate) struct SystemDeps<'a> {
     pub(crate) llm: &'a Value,
     pub(crate) packs: &'a Arc<ukma_pack::PackStore>,
     pub(crate) directory: &'a Arc<std::sync::Mutex<ukma_security::Directory>>,
+    pub(crate) system_ops: &'a Arc<SystemOpsState>,
+    pub(crate) code: &'a Arc<code_intelligence::service::CodeIntelligenceService>,
 }
 
 pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Result<(), String> {
@@ -1313,6 +1400,250 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
                     diagnostics: Vec::new(),
                 });
                 Ok(GatewayOutcome::data(data))
+            }),
+        )?;
+    }
+
+    // -- Gap-filling batch (cross-project agent coverage, 2026-12-17) --------
+
+    let system_ops = Arc::clone(deps.system_ops);
+    // `system.health` (SYS-41): compose the component states into one
+    // overall view (a read; `system:read`).
+    {
+        let storage = storage.clone();
+        let llm = llm.clone();
+        let health = Arc::clone(memory);
+        let packs = Arc::clone(packs);
+        let directory = Arc::clone(directory);
+        let ops = Arc::clone(&system_ops);
+        gateway.register(
+            "system.health",
+            Arc::new(move |_ctx: &OpContext, _input: &Value| {
+                let memory_health = health.health_report();
+                let directory_ok = directory
+                    .lock()
+                    .expect("directory poisoned")
+                    .root_account()
+                    .is_some();
+                let daemon_running = ops.lock().daemon_running;
+                let overall = if storage.durable && directory_ok {
+                    "healthy"
+                } else {
+                    "degraded"
+                };
+                Ok(GatewayOutcome::data(serde_json::json!({
+                    "status": overall,
+                    "components": {
+                        "storage": { "durable": storage.durable, "profile": storage.profile },
+                        "llm": llm,
+                        "memory": memory_health,
+                        "packs": { "configured": !packs.list().unwrap_or_default().is_empty() },
+                        "directory": { "configured": directory_ok },
+                        "daemon": { "running": daemon_running },
+                    },
+                })))
+            }),
+        )?;
+    }
+    // `system.daemon` (SYS-42): start / stop / inspect the in-process
+    // daemon (an `update`; `system:manage`, `expected_etag`, idempotency).
+    {
+        let ops = Arc::clone(&system_ops);
+        gateway.register(
+            "system.daemon",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                let action = input
+                    .get("action")
+                    .and_then(Value::as_str)
+                    .unwrap_or("status");
+                match action {
+                    "start" | "stop" | "status" => {}
+                    other => {
+                        return Err(GatewayError::invalid_schema(format!(
+                            "action must be start, stop, or status (got `{other}`)"
+                        )))
+                    }
+                }
+                let fingerprint = format!("daemon|{action}");
+                let mut inner = ops.lock();
+                if action != "status" {
+                    if let Some(replay) =
+                        system_ops_guard("system.daemon", &inner, ctx, &fingerprint)?
+                    {
+                        return Ok(GatewayOutcome::data(replay));
+                    }
+                }
+                match action {
+                    "start" => inner.daemon_running = true,
+                    "stop" => inner.daemon_running = false,
+                    _ => {}
+                }
+                let result = serde_json::json!({
+                    "action": action,
+                    "running": inner.daemon_running,
+                    "etag": system_ops_etag("system.daemon", &inner),
+                });
+                system_ops_remember(&mut inner, ctx, &fingerprint, result.clone());
+                Ok(GatewayOutcome::data(result))
+            }),
+        )?;
+    }
+    // `system.unlock_index` (SYS-43): release a writer's index lock (an
+    // `update`; `system:manage`, `expected_etag`, idempotency).
+    {
+        let ops = Arc::clone(&system_ops);
+        gateway.register(
+            "system.unlock_index",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                let index_id = input
+                    .get("index_id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| GatewayError::invalid_schema("index_id is required"))?;
+                let holder = input
+                    .get("holder")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let fingerprint = format!("unlock|{index_id}|{holder}");
+                let mut inner = ops.lock();
+                if let Some(replay) =
+                    system_ops_guard("system.unlock_index", &inner, ctx, &fingerprint)?
+                {
+                    return Ok(GatewayOutcome::data(replay));
+                }
+                let current = inner.locks.get(index_id).cloned();
+                inner.locks.remove(index_id);
+                let unlocked = current.as_deref() == Some(holder) || current.is_none();
+                let result = serde_json::json!({
+                    "index_id": index_id,
+                    "unlocked": unlocked,
+                    "holder": current,
+                });
+                system_ops_remember(&mut inner, ctx, &fingerprint, result.clone());
+                Ok(GatewayOutcome::data(result))
+            }),
+        )?;
+    }
+    // `system.telemetry` (SYS-44): enable / disable telemetry (an
+    // `update`; `system:manage`, `expected_etag`, idempotency).
+    {
+        let ops = Arc::clone(&system_ops);
+        gateway.register(
+            "system.telemetry",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                let enabled = input.get("enabled").and_then(Value::as_bool);
+                let fingerprint = format!("telemetry|{enabled:?}");
+                let mut inner = ops.lock();
+                if let Some(replay) =
+                    system_ops_guard("system.telemetry", &inner, ctx, &fingerprint)?
+                {
+                    return Ok(GatewayOutcome::data(replay));
+                }
+                if let Some(enabled) = enabled {
+                    inner.telemetry_enabled = enabled;
+                }
+                let result = serde_json::json!({
+                    "enabled": inner.telemetry_enabled,
+                    "etag": system_ops_etag("system.telemetry", &inner),
+                });
+                system_ops_remember(&mut inner, ctx, &fingerprint, result.clone());
+                Ok(GatewayOutcome::data(result))
+            }),
+        )?;
+    }
+    // `system.upgrade` (SYS-45): the upgrade action. It validates the
+    // requested target first (an empty request is `INVALID_SCHEMA`); this
+    // build wires no upgrade channel, so a well-formed request fails
+    // closed naming the absence (never a silent no-op pretending an
+    // upgrade ran).
+    gateway.register(
+        "system.upgrade",
+        Arc::new(|_ctx: &OpContext, input: &Value| {
+            input
+                .get("target_version")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| GatewayError::invalid_schema("target_version is required"))?;
+            Err(GatewayError::new(
+                "CAPABILITY_UNAVAILABLE",
+                "no upgrade channel is wired in this build",
+                false,
+            ))
+        }),
+    )?;
+    // `system.uninit` (SYS-46): record an uninitialisation tombstone (a
+    // `delete_tombstone`; `system:manage`, `expected_etag`, idempotency).
+    {
+        let ops = Arc::clone(&system_ops);
+        gateway.register(
+            "system.uninit",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                let target = input
+                    .get("target")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| GatewayError::invalid_schema("target is required"))?;
+                let fingerprint = format!("uninit|{target}");
+                let mut inner = ops.lock();
+                if let Some(replay) = system_ops_guard("system.uninit", &inner, ctx, &fingerprint)?
+                {
+                    return Ok(GatewayOutcome::data(replay));
+                }
+                let first = !inner.uninit_tombstones.iter().any(|t| t == target);
+                if first {
+                    inner.uninit_tombstones.push(target.to_string());
+                }
+                let result = serde_json::json!({
+                    "target": target,
+                    "tombstoned": true,
+                    "new_tombstone": first,
+                });
+                system_ops_remember(&mut inner, ctx, &fingerprint, result.clone());
+                Ok(GatewayOutcome::data(result))
+            }),
+        )?;
+    }
+    // `system.update_configuration` (SYS-47): set one configuration key (an
+    // `update`; `system:manage`, `expected_etag`, idempotency).
+    {
+        let ops = Arc::clone(&system_ops);
+        gateway.register(
+            "system.update_configuration",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                let key = input
+                    .get("key")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| GatewayError::invalid_schema("key is required"))?;
+                let value = input
+                    .get("value")
+                    .cloned()
+                    .ok_or_else(|| GatewayError::invalid_schema("value is required"))?;
+                let fingerprint = format!("config|{key}|{value}");
+                let mut inner = ops.lock();
+                if let Some(replay) =
+                    system_ops_guard("system.update_configuration", &inner, ctx, &fingerprint)?
+                {
+                    return Ok(GatewayOutcome::data(replay));
+                }
+                inner.config.insert(key.to_string(), value);
+                inner.config_version += 1;
+                let result = serde_json::json!({
+                    "key": key,
+                    "version": inner.config_version,
+                    "etag": system_ops_etag("system.update_configuration", &inner),
+                });
+                system_ops_remember(&mut inner, ctx, &fingerprint, result.clone());
+                Ok(GatewayOutcome::data(result))
+            }),
+        )?;
+    }
+    // `system.parser_metrics` (SYS-48): per-language parse statistics over
+    // the code index (a read; `system:read`). The read helper mirrors
+    // `memory.health_report`: the system surface is the authorisation.
+    {
+        let code = Arc::clone(deps.code);
+        gateway.register(
+            "system.parser_metrics",
+            Arc::new(move |_ctx: &OpContext, _input: &Value| {
+                Ok(GatewayOutcome::data(code.parser_metrics()))
             }),
         )?;
     }

@@ -20,7 +20,7 @@ upstream:
     `get_userById` → `get userById`). Nothing is copied from upstream; this
     slice is original UKMA mechanism code. The 2048 bound is wired into
     the existing `full_body` corpus path (curated context search).
-ported: false
+ported: true
 crate: embedding-engine, code-intelligence (wiring)
 target_files:
   - crates/embedding-engine/src/embed_text.rs

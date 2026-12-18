@@ -743,26 +743,12 @@ fn prop_10_every_artefact_is_projected_from_one_registry() {
     // Remove an entry from this set as its W-ID lands.
     const PENDING_WID_OPS: &[&str] = &[
         // code: change/context/rescan reads
-        "code.get_read_context",
         "code.branch_rescan",
-        // skill domain lifecycle (TC2)
-        "skill.create",
-        "skill.update",
-        "skill.remove",
-        "skill.list",
-        "skill.read",
-        // mcp_tool surface
-        "mcp_tool.register",
-        "mcp_tool.find",
-        "mcp_tool.invoke",
-        "mcp_tool.unregister",
         // gateway session surface
         "gateway.recall_policy_set",
         "gateway.replay",
         "gateway.save",
         "gateway.compact",
-        // hooks ingestion
-        "hooks.ingest_source",
         // memory code-link bridge (W-2.1 bridge; handler lands in P4)
         "memory.code_link",
         "memory.code_unlink",

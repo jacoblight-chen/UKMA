@@ -564,3 +564,382 @@ pub struct CompileMemoryConsolidateResult {
     #[serde(default)]
     pub warnings: Vec<String>,
 }
+
+// -- Gap-filling batch (cross-project agent coverage, 2026-12-17) -----------
+
+/// `namespace.read` (CAPI-59): read one or more namespace nodes by URI
+/// (a read projection, `namespace:read`-gated; 1..=64 URIs per call).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NamespaceReadQuery {
+    /// The `ukma://` URIs to read.
+    pub uris: Vec<String>,
+}
+
+/// One node read by `namespace.read` (CAPI-59). The content body lives
+/// behind the `content_ref` (the ADR-080 design); the read returns the
+/// node's identity, revision, and attributes.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NamespaceReadItem {
+    /// The queried URI.
+    pub uri: String,
+    /// Domain segment (`memory`, `session`, `skill`, `rule`, `document`,
+    /// `live`).
+    pub domain: String,
+    /// Entity inside the domain.
+    pub entity_id: String,
+    /// Artifact ref of the content (the body lives behind it).
+    pub content_ref: String,
+    /// Whether the node is a directory.
+    pub is_collection: bool,
+    /// Content revision observed by the reader.
+    pub revision: String,
+    /// Etag observed by the reader.
+    pub etag: String,
+    /// The resource's attributes (ADR-109).
+    pub attrs: std::collections::BTreeMap<String, String>,
+}
+
+/// `namespace.read` response: the nodes read, in query order.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NamespaceReadResult {
+    /// The nodes, in query order (an absent node is a named `NOT_FOUND`,
+    /// not a skipped entry).
+    pub items: Vec<NamespaceReadItem>,
+}
+
+/// The handover note recorded when the gateway context window is reset
+/// (CAPI-60; the previous window's context is handed over, never lost
+/// silently).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HandoverNote {
+    /// Why the context was reset.
+    pub reason: String,
+    /// Free-form handover notes.
+    #[serde(default)]
+    pub notes: Vec<String>,
+    /// The next steps for the new context.
+    #[serde(default)]
+    pub next_steps: Vec<String>,
+}
+
+/// `gateway.new_context` (CAPI-60): reset the gateway context window and
+/// record a handover note (an `update`; `gateway:write`,
+/// `expected_etag`, idempotency required).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GatewayNewContext {
+    /// The handover note to record.
+    pub handover: HandoverNote,
+    /// The new context window (tokens); absent keeps the current one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<u32>,
+}
+
+/// `gateway.new_context` response.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GatewayNewContextResult {
+    /// The context window after the reset.
+    pub window: u32,
+    /// The window before the reset (absent when the window is set for
+    /// the first time).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_window: Option<u32>,
+    /// Whether a handover note was recorded.
+    pub handover_recorded: bool,
+    /// The etag after the write.
+    pub etag: String,
+}
+
+/// `gateway.context_remaining` (CAPI-61): the remaining context budget
+/// (a read; empty input).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct GatewayContextRemainingRequest {}
+
+/// `gateway.context_remaining` response.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GatewayContextRemaining {
+    /// The configured context window (absent when unset).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<u32>,
+    /// Estimated tokens in use (honest zero until a data plane feeds it).
+    pub estimated_used_tokens: u64,
+    /// Estimated tokens remaining (window - used; the window when unset).
+    pub estimated_remaining_tokens: u64,
+    /// User turns in the current context.
+    pub user_message_count: u64,
+    /// Seconds since the last user turn (absent when none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_message_seconds_ago: Option<u64>,
+}
+
+// -- kanban (W-1.4 Class-B, clean-room: the wire shapes of the five kanban
+//    operations; the state machine lives in `ukma-mcp::handlers::kanban`) --
+
+/// A card status (the columns of the board).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KanbanStatus {
+    /// The card is open for claim.
+    Open,
+    /// The card is claimed (an owner is set).
+    InProgress,
+    /// The card awaits the user (Questions written, owner cleared).
+    NeedsUser,
+    /// The card is blocked.
+    Blocked,
+    /// The card is done (folded into the archive).
+    Done,
+    /// The card is cancelled (folded into the archive).
+    Cancelled,
+}
+
+/// A card state transition (the closed verb set).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KanbanTransition {
+    /// Claim the card (an owner is set).
+    Claim,
+    /// Hand the card back (owner cleared).
+    Handoff,
+    /// Mark the card as awaiting the user.
+    NeedsUser,
+    /// Mark the card as blocked.
+    Blocked,
+    /// Close the card (every Goal item checked, with evidence).
+    Done,
+    /// Cancel the card (folded into the archive).
+    Cancelled,
+}
+
+/// One done-criterion checkbox of the `Goal` section.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KanbanGoalItem {
+    /// The criterion text.
+    pub text: String,
+    /// Whether the criterion is checked.
+    pub done: bool,
+}
+
+/// One append-only archive entry (the fold record).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KanbanArchiveEntry {
+    /// The RFC 3339 instant of the fold.
+    pub updated: String,
+    /// The agent that folded the card.
+    pub agent: String,
+    /// The status before the fold.
+    pub from: KanbanStatus,
+    /// The status after the fold (`done` / `cancelled`).
+    pub to: KanbanStatus,
+    /// The fold note (absent when none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// The card header fields.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KanbanCardFrontmatter {
+    /// The card id (the board-local slug).
+    pub id: String,
+    /// The one-line card title.
+    pub title: String,
+    /// The card status.
+    pub status: KanbanStatus,
+    /// The claim owner (absent when unclaimed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    /// The board id the card lives on.
+    pub board: String,
+    /// The RFC 3339 instant of the last write.
+    pub updated: String,
+}
+
+/// The card body sections (fixed order).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KanbanCardSections {
+    /// The done criteria (the `Goal` section).
+    pub goal: Vec<KanbanGoalItem>,
+    /// The context a cold reader needs (absent when none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<String>,
+    /// The recorded decisions.
+    pub decisions: Vec<String>,
+    /// The progress notes.
+    pub progress: Vec<String>,
+    /// The next actions.
+    pub next: Vec<String>,
+    /// The open questions.
+    pub questions: Vec<String>,
+    /// The log (capped to the ten most recent entries).
+    pub log: Vec<String>,
+}
+
+/// A card: frontmatter + body sections + the append-only archive.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KanbanCardView {
+    /// The card header.
+    pub frontmatter: KanbanCardFrontmatter,
+    /// The card body sections.
+    pub sections: KanbanCardSections,
+    /// Whether the card was folded into the archive.
+    pub archived: bool,
+    /// The append-only archive (the fold records).
+    pub archive: Vec<KanbanArchiveEntry>,
+}
+
+/// The per-card projection of a board.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KanbanCardSummary {
+    /// The card id (the board-local slug).
+    pub card_id: String,
+    /// The one-line card title.
+    pub title: String,
+    /// The card status.
+    pub status: KanbanStatus,
+    /// The claim owner (absent when unclaimed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+}
+
+/// `kanban.board_create` request (KANBAN-01).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KanbanBoardCreateRequest {
+    /// The board id (the work isolation unit).
+    pub board_id: String,
+}
+
+/// `kanban.board_create` response.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KanbanBoardCreateResult {
+    /// The board id.
+    pub board_id: String,
+    /// The number of cards on the board after the create.
+    pub card_count: u64,
+}
+
+/// `kanban.board_list` request (KANBAN-02; a read; empty input).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct KanbanBoardListRequest {}
+
+/// One board in the `kanban.board_list` response.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KanbanBoardEntry {
+    /// The board id.
+    pub board_id: String,
+    /// The per-card projections.
+    pub cards: Vec<KanbanCardSummary>,
+}
+
+/// `kanban.board_list` response.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KanbanBoardListResult {
+    /// The boards.
+    pub boards: Vec<KanbanBoardEntry>,
+}
+
+/// `kanban.card_create` request (KANBAN-03).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KanbanCardCreateRequest {
+    /// The board id.
+    pub board_id: String,
+    /// The card id (the board-local slug).
+    pub card_id: String,
+    /// The one-line card title.
+    pub title: String,
+    /// The initial done criteria (absent when none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal: Option<Vec<String>>,
+}
+
+/// `kanban.card_create` response.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KanbanCardCreateResult {
+    /// The board id.
+    pub board_id: String,
+    /// The card id.
+    pub card_id: String,
+    /// The card status after the create (`open`).
+    pub status: KanbanStatus,
+}
+
+/// `kanban.card_get` request (KANBAN-04).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KanbanCardGetRequest {
+    /// The board id.
+    pub board_id: String,
+    /// The card id.
+    pub card_id: String,
+}
+
+/// `kanban.card_get` response.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KanbanCardGetResult {
+    /// The board id.
+    pub board_id: String,
+    /// The card id.
+    pub card_id: String,
+    /// The card (frontmatter + sections + archive).
+    pub card: KanbanCardView,
+}
+
+/// `kanban.card_transition` request (KANBAN-05).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KanbanCardTransitionRequest {
+    /// The board id.
+    pub board_id: String,
+    /// The card id.
+    pub card_id: String,
+    /// The transition verb (the closed set).
+    pub transition: KanbanTransition,
+    /// The claiming agent (`claim` requires it; absent otherwise).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
+    /// The questions to write (`needs_user` requires them; absent otherwise).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub questions: Option<Vec<String>>,
+    /// The transition note (absent when none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// `kanban.card_transition` response.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KanbanCardTransitionResult {
+    /// The board id.
+    pub board_id: String,
+    /// The card id.
+    pub card_id: String,
+    /// The card status after the transition.
+    pub status: KanbanStatus,
+    /// The claim owner (absent when unclaimed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    /// The RFC 3339 instant of the write.
+    pub updated: String,
+}

@@ -18,7 +18,7 @@ upstream:
     rewrite), and the honest best-effort verification-state marking.
     Implemented as a pure, deterministic policy module; nothing is copied
     from upstream.
-ported: false
+ported: true
 crate: memory-extraction
 target_files:
   - crates/memory-extraction/src/compile_llm_policy.rs

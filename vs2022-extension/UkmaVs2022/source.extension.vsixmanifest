@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<InstallationManifest Version="2.0.0"
+    xmlns="http://schemas.microsoft.com/VisualStudio/ExtensionManifest">
+  <Identity
+      Id="UkmaVs2022"
+      Version="0.1.0"
+      Publisher="ukma"
+      Name="UKMA Code Intelligence (VS 2022)"
+      Language="en-US" />
+  <DisplayName>UKMA Code Intelligence (VS 2022)</DisplayName>
+  <Description type="text">
+    Exposes the UKMA code-intelligence and memory surfaces to Visual Studio 2022
+    (C# / C++): three commands (Explore / Memory Search / Status) that run a
+    named existing operation each through a long-lived `ukma --mcp` child and
+    render the gateway's envelope in an output pane.
+  </Description>
+  <MoreInfo>https://github.com/jacoblight-chen/UKMA</MoreInfo>
+  <SupportedFramework Version="17.0" />
+  <Dependencies>
+    <Dependency Id="(Microsoft.VisualStudio.CoreInstall)" Version="[17.0)" />
+  </Dependencies>
+  <Installation>
+    <InstallationTargets>
+      <InstallationTarget Id="Microsoft.VisualStudio.Community" Version="[17.0,19.0)" />
+      <InstallationTarget Id="Microsoft.VisualStudio.Pro" Version="[17.0,19.0)" />
+      <InstallationTarget Id="Microsoft.VisualStudio.Enterprise" Version="[17.0,19.0)" />
+    </InstallationTargets>
+  </Installation>
+  <SourceCode
+      Url="https://github.com/jacoblight-chen/UKMA" />
+</InstallationManifest>

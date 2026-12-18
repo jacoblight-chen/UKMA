@@ -70,20 +70,21 @@ const REQUIRED_EVENT_FIELDS: [&str; 11] = [
 /// CodeGraph gap in v1.2.3).
 fn expected_counts() -> BTreeMap<&'static str, usize> {
     BTreeMap::from([
-        ("code", 46),
-        ("document", 29), // + document.download (OpenViking parity)
-        ("memory", 60), // ADR-093: + memory.chat
-        ("namespace", 18), // + namespace.edit (OpenViking parity)
+        ("code", 48),      // gap-fill 2026-12-17: + list_file_tree, control_flow
+        ("document", 29),  // + document.download (OpenViking parity)
+        ("memory", 60),    // ADR-093: + memory.chat
+        ("namespace", 19), // + namespace.edit (OpenViking parity), + namespace.read
         ("live", 10),
         ("peers", 4),
-        ("gateway", 22),
+        ("gateway", 24), // gap-fill: + new_context, context_remaining
         ("traceability", 17),
-        ("system", 41),
-        ("pro", 37),  // A-r2 gap closure: + 8 Tier-3 bounty detectors
+        ("system", 49), // gap-fill: + 8 ops (health..parser_metrics)
+        ("pro", 41), // A-r2 gap closure: + 8 Tier-3 bounty detectors; W-1.4: + 4 harness-only detectors
         ("oauth", 5), // ADR-094
         ("skill", 5),
         ("mcp_tool", 4),
-        ("hooks", 1),
+        ("kanban", 5), // W-1.4: kanban domain (board/card lifecycle)
+        ("hooks", 2),  // gap-fill: + prompt_inject
         ("compile", 2),
     ])
 }

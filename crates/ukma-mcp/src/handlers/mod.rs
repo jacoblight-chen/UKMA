@@ -282,6 +282,24 @@ pub struct Services {
     /// and TTL-bound tokens. The state does not survive a restart — that is
     /// the development profile, stated plainly.
     pub oauth: Arc<std::sync::Mutex<crate::oauth::OAuthBroker>>,
+    /// The gap-filling system-operation state (2026-12-17, SYS-41..48):
+    /// daemon, telemetry, configuration, index locks, uninit tombstones.
+    pub system_ops: Arc<system::SystemOpsState>,
+    /// The MCP tool registry (MCP-02, ADR-INT-008 track C): seeded from
+    /// the tool manifest in the development profile; the state does not
+    /// survive a restart — stated plainly.
+    pub mcp_tools: Arc<McpToolRegistry>,
+    /// The kanban store (W-1.4, KANBAN-01..05): boards + cards in-process;
+    /// the state does not survive a restart — stated plainly.
+    pub kanban: Arc<kanban::KanbanStore>,
+    /// The host log source store (W-5.9, HOOK-01): the eight host adapters
+    /// with the two cursor semantics, in-process; the state does not
+    /// survive a restart — stated plainly.
+    pub hooks: Arc<hooks::IngestSourceStore>,
+    /// The skill store (W-4.5, SKILL-01..05): the sole-mutation-entry
+    /// surface (create classifies the four sources; update/remove refused)
+    /// in-process; the state does not survive a restart — stated plainly.
+    pub skills: Arc<skill::SkillStore>,
 }
 
 /// Memory service used by the default wiring.
@@ -336,6 +354,11 @@ impl Services {
             packs: Arc::new(ukma_pack::PackStore::in_memory()),
             directory: default_directory(),
             oauth: Arc::new(std::sync::Mutex::new(crate::oauth::OAuthBroker::new())),
+            system_ops: Arc::new(system::SystemOpsState::default()),
+            mcp_tools: Arc::new(McpToolRegistry::from_manifest()),
+            kanban: Arc::new(kanban::KanbanStore::default()),
+            hooks: Arc::new(hooks::IngestSourceStore::default()),
+            skills: Arc::new(skill::SkillStore::default()),
         }
     }
 
@@ -708,9 +731,25 @@ pub fn build(services: &Services) -> Result<Gateway, String> {
             llm: &services.llm,
             packs: &services.packs,
             directory: &services.directory,
+            system_ops: &services.system_ops,
+            code: &services.code,
         },
     )?;
     register_pro(&mut gateway, &services.pro)?;
+    // MCP-01..04 (ADR-INT-008 track C): the MCP tool surface — all four
+    // operations land (find / register / invoke / unregister).
+    register_mcp_tool(&mut gateway, &services.mcp_tools)?;
+    // W-1.4 (KANBAN-01..05): the kanban surface — board/card lifecycle
+    // with the state-machine invariants.
+    kanban::register_kanban(&mut gateway, &services.kanban)?;
+    // W-5.9 (HOOK-01): the agent-log ingestion surface — the eight host
+    // adapters with the two cursor semantics, gated by the authorization
+    // chain.
+    hooks::register_hooks(&mut gateway, &services.hooks)?;
+    // W-4.5 (SKILL-01..05): the skill surface — the sole-mutation-entry
+    // policy (create classifies the four sources; update/remove refused)
+    // driving the five live handlers.
+    skill::register_skill(&mut gateway, &services.skills)?;
     // M9-S01: the durability boundary. A persistent memory domain writes its
     // canonical state after every successful mutating operation, on every
     // surface, without each handler remembering to call `flush()`.
@@ -779,14 +818,19 @@ macro_rules! bind_pro {
 // One module per register_* group (GOD_FILE_REFACTOR_PLAN P4a).
 mod code;
 mod document;
+pub mod hooks;
+pub mod kanban;
+pub mod mcp_tool;
 mod memory;
 mod oauth;
 mod pro;
-mod system;
+pub mod skill;
+pub mod system;
 mod trace;
 
 use code::register_code;
 use document::register_document;
+use mcp_tool::{register_mcp_tool, McpToolRegistry};
 #[cfg(feature = "chat")]
 use memory::register_chat;
 use memory::register_memory;
@@ -881,7 +925,6 @@ mod tests {
         // of implementation and gain their handlers as each W-ID lands. The
         // set shrinks monotonically.
         const PENDING_WID_OPS: &[&str] = &[
-            "code.get_read_context",
             "code.branch_rescan",
             "compile.compile",
             "compile.memory_consolidate",
@@ -891,20 +934,10 @@ mod tests {
             "document.design_gaps",
             "document.verify_design",
             "system.run_tool",
-            "skill.create",
-            "skill.update",
-            "skill.remove",
-            "skill.list",
-            "skill.read",
-            "mcp_tool.register",
-            "mcp_tool.find",
-            "mcp_tool.invoke",
-            "mcp_tool.unregister",
             "gateway.recall_policy_set",
             "gateway.replay",
             "gateway.save",
             "gateway.compact",
-            "hooks.ingest_source",
         ];
         let total = manifest::DOMAIN_OPERATION_COUNT + manifest::SYSTEM_OPERATION_COUNT;
 

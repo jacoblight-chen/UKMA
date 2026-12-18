@@ -19,7 +19,7 @@ upstream:
     Vision and one-click MCP registration are IDE-side capability
     tokens (they compose existing operations); the graph panel maps
     to an existing operation.
-ported: false
+ported: true
 crate: code-intelligence
 target_files:
   - crates/code-intelligence/src/jetbrains_parity.rs
