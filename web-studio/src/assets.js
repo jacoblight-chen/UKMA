@@ -340,3 +340,770 @@ export function applyMemoryList(state, page) {
     treeTotal: Number(page?.total ?? 0),
   };
 }
+
+// ---- documents family (admin surface, design §5.3) ----
+//
+// The `document.*` ops decode the envelope `input` *directly* into the flat
+// request struct (no `{ input: { … } }` wrap), and every document write is
+// `Idempotency::Required` + `Concurrency::NotApplicable` — no `expected_etag`
+// anywhere in this family.
+
+/** Wire tokens for `document.reindex` mode (`ReindexMode`, lowercase on the wire). */
+export const REINDEX_MODES = ['semantic', 'vector', 'full'];
+
+/** Media types `document.ingest` accepts (`MediaFormat`; no OCR in this build). */
+export const DOC_MEDIA_TYPES = [
+  'text/markdown',
+  'text/x-markdown',
+  'text/plain',
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'text/html',
+  'application/xhtml+xml',
+];
+
+/** Gateway bounds (document-intelligence S09/S10); the studio pre-checks so a form never sends doomed input. */
+export const DOC_MAX_TAGS = 32;
+export const DOC_MAX_BATCH_ENTRIES = 50;
+export const DOC_MAX_ATTR_VALUE_BYTES = 4 * 1024;
+export const DOC_RESERVED_PREFIX = 'ukma.';
+
+/**
+ * `sha256:` of the artifact bytes. The studio does not hash a remote
+ * artifact, so it sends a placeholder; the ingest service treats the value
+ * as informational (the dedup key is
+ * tenant|project|artifact_ref|revision|parser_profile, not the hash).
+ */
+export const DOC_CONTENT_HASH_PLACEHOLDER = 'sha256:placeholder';
+
+/**
+ * Honest note under the remove action: `document.remove_source` is a
+ * tombstone with derived cleanup (design §7.3) — indexed blocks and derived
+ * layers are cleared, the source artifact itself is never physically
+ * deleted, and a blocked deletion is reported as-is, never retried.
+ */
+export const DOC_REMOVE_TOMBSTONE_NOTE =
+  'Removing a source clears its indexed blocks and derived layers; the source artifact itself is never physically deleted, and a blocked deletion is reported as-is, never retried.';
+
+/**
+ * Parse a comma-separated tag list: trim each entry, drop the empty ones.
+ *
+ * @param {unknown} raw
+ * @returns {string[]}
+ */
+function parseTagList(raw) {
+  return asText(raw)
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Validate a tag list against the S09 rules (1..=32, each non-empty, no
+ * reserved prefix).
+ *
+ * @param {string[]} tags
+ * @returns {string|null}
+ */
+function checkTagList(tags) {
+  if (tags.length === 0) return 'at least one tag is required';
+  if (tags.length > DOC_MAX_TAGS) {
+    return `at most ${DOC_MAX_TAGS} tags are allowed`;
+  }
+  for (const tag of tags) {
+    if (tag.startsWith(DOC_RESERVED_PREFIX)) {
+      return `a tag may not use the reserved ${DOC_RESERVED_PREFIX} prefix`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Validate an ingest form: exactly one of `url` / `sourceRef`, a supported
+ * media type, a non-empty parser profile; `schedule` and `revision` are
+ * optional (a schedule is `document.watch`'s concern, not the ingest wire's).
+ *
+ * @param {object} fields
+ * @returns {string|null}
+ */
+export function validateDocIngest(fields) {
+  const url = asText(fields.url);
+  const sourceRef = asText(fields.sourceRef);
+  if (!url && !sourceRef) return 'exactly one of url / source_ref is required';
+  if (url && sourceRef) return 'exactly one of url / source_ref is required, not both';
+  const mediaType = asText(fields.mediaType);
+  if (!mediaType) return 'a media type is required';
+  if (!DOC_MEDIA_TYPES.includes(mediaType)) {
+    return `media type must be one of ${DOC_MEDIA_TYPES.join(', ')}`;
+  }
+  if (!asText(fields.parserProfile)) return 'a parser profile is required';
+  if (
+    fields.schedule != null &&
+    asText(fields.schedule) !== '' &&
+    (!Number.isFinite(Number(fields.schedule)) || Number(fields.schedule) <= 0)
+  ) {
+    return 'a schedule (seconds) must be a positive number when set';
+  }
+  if (
+    fields.maxCharacters != null &&
+    asText(fields.maxCharacters) !== '' &&
+    (!Number.isInteger(Number(fields.maxCharacters)) || Number(fields.maxCharacters) <= 0)
+  ) {
+    return 'a character limit must be a positive whole number when set';
+  }
+  return null;
+}
+
+/**
+ * Build the `document.ingest` input (the flat `DocumentIngest` struct) plus
+ * its idempotency key. `asynchronous` is always `true` (a synchronous
+ * contract would hide job state) and `include_images` is `false` (ADR-048:
+ * no OCR in this build — images stay unparsed).
+ *
+ * @param {object} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function docIngestInput(fields) {
+  const sourceRef = asText(fields.sourceRef);
+  const url = asText(fields.url);
+  const source = {
+    source_uri: url || '',
+    media_type: asText(fields.mediaType),
+    content_hash: DOC_CONTENT_HASH_PLACEHOLDER,
+    revision: asText(fields.revision) || 'v1',
+    artifact_ref: sourceRef || url,
+  };
+  const languageHint = asText(fields.languageHint);
+  if (languageHint) source.language_hint = languageHint;
+  const input = {
+    source,
+    parser_profile: asText(fields.parserProfile),
+    include_images: false,
+    asynchronous: true,
+  };
+  if (
+    fields.maxCharacters != null &&
+    asText(fields.maxCharacters) !== '' &&
+    Number.isInteger(Number(fields.maxCharacters))
+  ) {
+    input.max_characters = Number(fields.maxCharacters);
+  }
+  return {
+    input,
+    idempotencyKey: idempotencyKey('document', 'ingest', sourceRef || url),
+  };
+}
+
+/**
+ * Build the `document.list_doc_sources` input (`ListDocSources`, flat).
+ * No idempotency key: the registry marks it `Idempotency::NotRequired`.
+ *
+ * @param {string|null} [cursor]
+ * @param {number} [limit]
+ * @returns {object}
+ */
+export function docListInput(cursor = null, limit = ASSET_PAGE_SIZE) {
+  const page = { limit };
+  if (cursor) page.cursor = cursor;
+  return { page };
+}
+
+/**
+ * Validate a set-tags form (comma list; S09 rules).
+ *
+ * @param {{documentId?: unknown, tags?: unknown}} fields
+ * @returns {string|null}
+ */
+export function validateDocTags(fields) {
+  if (!asText(fields.documentId)) return 'a document id is required';
+  return checkTagList(parseTagList(fields.tags));
+}
+
+/**
+ * Build the `document.set_tags` input (`SetDocTags`, flat; replace
+ * semantics) plus its idempotency key.
+ *
+ * @param {{documentId?: unknown, tags?: unknown}} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function docSetTagsInput(fields) {
+  const input = {
+    document_id: asText(fields.documentId),
+    tags: parseTagList(fields.tags),
+  };
+  return {
+    input,
+    idempotencyKey: idempotencyKey('document', 'set_tags', asText(fields.documentId)),
+  };
+}
+
+/**
+ * Validate a batch-set-tags form: lines of `document_id=tag1,tag2` (1..=50
+ * entries, each entry's tags follow the S09 rules).
+ *
+ * @param {unknown} raw
+ * @returns {string|null}
+ */
+export function validateDocBatchTags(raw) {
+  const entries = parseBatchTagLines(raw);
+  if (entries.error) return entries.error;
+  if (entries.entries.length === 0) return 'at least one document_id=tags line is required';
+  if (entries.entries.length > DOC_MAX_BATCH_ENTRIES) {
+    return `at most ${DOC_MAX_BATCH_ENTRIES} entries are allowed per batch`;
+  }
+  return null;
+}
+
+/**
+ * Parse `document_id=tag1,tag2` lines into batch entries (the parse is shared
+ * with the validator; a malformed line is a named error, not a silent drop).
+ *
+ * @param {unknown} raw
+ * @returns {{entries: {documentId: string, tags: string[]}[], error: string|null}}
+ */
+function parseBatchTagLines(raw) {
+  const entries = [];
+  for (const line of asText(raw).split(/\r?\n|;/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const separator = trimmed.indexOf('=');
+    if (separator <= 0) return { entries: [], error: 'each line must be document_id=tag1,tag2' };
+    const documentId = trimmed.slice(0, separator).trim();
+    if (!documentId) return { entries: [], error: 'each line needs a non-empty document id' };
+    const tags = parseTagList(trimmed.slice(separator + 1));
+    const tagError = checkTagList(tags);
+    if (tagError) return { entries: [], error: `${documentId}: ${tagError}` };
+    entries.push({ documentId, tags });
+  }
+  return { entries, error: null };
+}
+
+/**
+ * Build the `document.batch_set_tags` input (`BatchSetDocTags`, flat) plus
+ * its idempotency key.
+ *
+ * @param {unknown} raw lines of `document_id=tag1,tag2`
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function docBatchSetTagsInput(raw) {
+  const { entries } = parseBatchTagLines(raw);
+  return {
+    input: {
+      entries: entries.map((entry) => ({
+        document_id: entry.documentId,
+        tags: entry.tags,
+      })),
+    },
+    idempotencyKey: idempotencyKey('document', 'batch_set_tags'),
+  };
+}
+
+/**
+ * Validate a set-attrs form: lines of `key=value` (key non-empty, no
+ * reserved prefix, value ≤ 4 KiB); an empty list is valid (the service
+ * accepts an empty map).
+ *
+ * @param {{documentId?: unknown, attrs?: unknown}} fields
+ * @returns {string|null}
+ */
+export function validateDocAttrs(fields) {
+  if (!asText(fields.documentId)) return 'a document id is required';
+  for (const { key, value } of parseAttrLines(fields.attrs)) {
+    if (key.startsWith(DOC_RESERVED_PREFIX)) {
+      return `an attribute key may not use the reserved ${DOC_RESERVED_PREFIX} prefix`;
+    }
+    if (byteLength(value) > DOC_MAX_ATTR_VALUE_BYTES) {
+      return `attribute \`${key}\` is ${byteLength(value)} bytes, the limit is ${DOC_MAX_ATTR_VALUE_BYTES}`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Parse `key=value` lines into attribute pairs (last occurrence of a key
+ * wins, as in the gateway's BTreeMap).
+ *
+ * @param {unknown} raw
+ * @returns {{key: string, value: string}[]}
+ */
+function parseAttrLines(raw) {
+  const seen = new Map();
+  for (const line of asText(raw).split(/\r?\n|;/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const separator = trimmed.indexOf('=');
+    if (separator <= 0) continue; // a malformed line is not a valid pair; the service sees only pairs
+    const key = trimmed.slice(0, separator).trim();
+    const value = trimmed.slice(separator + 1);
+    if (!key) continue;
+    seen.set(key, value);
+  }
+  return [...seen.entries()].map(([key, value]) => ({ key, value }));
+}
+
+/**
+ * The byte length of a string (the service caps values in bytes).
+ *
+ * @param {string} value
+ * @returns {number}
+ */
+function byteLength(value) {
+  if (typeof globalThis.TextEncoder === 'function') {
+    return new globalThis.TextEncoder().encode(value).length;
+  }
+  return value.length;
+}
+
+/**
+ * Build the `document.set_attrs` input (`SetDocAttrs`, flat) plus its
+ * idempotency key.
+ *
+ * @param {{documentId?: unknown, attrs?: unknown}} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function docSetAttrsInput(fields) {
+  const attrs = {};
+  for (const { key, value } of parseAttrLines(fields.attrs)) attrs[key] = value;
+  return {
+    input: {
+      document_id: asText(fields.documentId),
+      attrs,
+    },
+    idempotencyKey: idempotencyKey('document', 'set_attrs', asText(fields.documentId)),
+  };
+}
+
+/**
+ * Validate a reindex form: a document id and one of the wire modes.
+ *
+ * @param {{documentId?: unknown, mode?: unknown}} fields
+ * @returns {string|null}
+ */
+export function validateDocReindex(fields) {
+  if (!asText(fields.documentId)) return 'a document id is required';
+  const mode = asText(fields.mode);
+  if (!REINDEX_MODES.includes(mode)) {
+    return `a reindex mode must be one of ${REINDEX_MODES.join(', ')}`;
+  }
+  return null;
+}
+
+/**
+ * Build the `document.reindex` input (`ReindexDocument`, flat) plus its
+ * idempotency key.
+ *
+ * @param {{documentId?: unknown, mode?: unknown}} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function docReindexInput(fields) {
+  return {
+    input: {
+      document_id: asText(fields.documentId),
+      mode: asText(fields.mode),
+    },
+    idempotencyKey: idempotencyKey('document', 'reindex', asText(fields.documentId)),
+  };
+}
+
+/**
+ * Validate a remove form: a non-empty document id (the typed-id
+ * confirmation itself is enforced by the two-step armed flow in the DOM
+ * layer; `typedIdConfirm` is the pure comparison it uses).
+ *
+ * @param {{documentId?: unknown}} fields
+ * @returns {string|null}
+ */
+export function validateDocRemove(fields) {
+  return asText(fields.documentId) ? null : 'a document id is required';
+}
+
+/**
+ * The typed-id comparison: the operator must type the id verbatim
+ * (case-sensitive, trimmed) before an armed removal sends.
+ *
+ * @param {unknown} typed
+ * @param {unknown} expected
+ * @returns {boolean}
+ */
+export function typedIdConfirm(typed, expected) {
+  return asText(typed) === asText(expected) && asText(expected) !== '';
+}
+
+/**
+ * Build the `document.remove_source` input (`RemoveDocSource`, flat) plus
+ * its idempotency key.
+ *
+ * @param {{documentId?: unknown}} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function docRemoveInput(fields) {
+  const documentId = asText(fields.documentId);
+  return {
+    input: { document_id: documentId },
+    idempotencyKey: idempotencyKey('document', 'remove_source', documentId),
+  };
+}
+
+/**
+ * Validate a parse-preview form: exactly one of `url` / `sourceRef`, a
+ * supported media type, a non-empty parser profile; `maxBytes` optional
+ * positive.
+ *
+ * @param {object} fields
+ * @returns {string|null}
+ */
+export function validateDocParsePreview(fields) {
+  const url = asText(fields.url);
+  const sourceRef = asText(fields.sourceRef);
+  if (!url && !sourceRef) return 'exactly one of url / source_ref is required';
+  if (url && sourceRef) return 'exactly one of url / source_ref is required, not both';
+  const mediaType = asText(fields.mediaType);
+  if (!DOC_MEDIA_TYPES.includes(mediaType)) {
+    return `media type must be one of ${DOC_MEDIA_TYPES.join(', ')}`;
+  }
+  if (!asText(fields.parserProfile)) return 'a parser profile is required';
+  if (
+    fields.maxBytes != null &&
+    asText(fields.maxBytes) !== '' &&
+    (!Number.isFinite(Number(fields.maxBytes)) || Number(fields.maxBytes) <= 0)
+  ) {
+    return 'a byte limit must be a positive number when set';
+  }
+  return null;
+}
+
+/**
+ * Build the `document.parse_preview` input (`ParsePreview`, flat). No
+ * idempotency key: the registry marks it `Idempotency::NotRequired`.
+ *
+ * @param {object} fields
+ * @returns {{input: object}}
+ */
+export function docParsePreviewInput(fields) {
+  const sourceRef = asText(fields.sourceRef);
+  const url = asText(fields.url);
+  const source = {
+    source_uri: url || '',
+    media_type: asText(fields.mediaType),
+    content_hash: DOC_CONTENT_HASH_PLACEHOLDER,
+    revision: asText(fields.revision) || 'v1',
+    artifact_ref: sourceRef || url,
+  };
+  const input = {
+    source,
+    parser_profile: asText(fields.parserProfile),
+    max_bytes:
+      fields.maxBytes != null && asText(fields.maxBytes) !== ''
+        ? Number(fields.maxBytes)
+        : 256 * 1024,
+  };
+  return { input };
+}
+
+/**
+ * Validate a search form: at least one whitespace-separated query term
+ * (the service refuses a term-less query), optional ref / language lists.
+ *
+ * @param {{query?: unknown, documentRefs?: unknown, languages?: unknown}} fields
+ * @returns {string|null}
+ */
+export function validateDocSearch(fields) {
+  if (!asText(fields.query).split(/\s+/).some(Boolean)) {
+    return 'a search needs at least one query term';
+  }
+  return null;
+}
+
+/**
+ * Build the `document.search` input (`SearchDocument`, flat). The tenant and
+ * project travel **inside the input** (the service refuses a mismatch with
+ * the context scope as `CROSS_SCOPE_DENIED`), so the caller's scope is
+ * passed in.
+ *
+ * @param {{query?: unknown, documentRefs?: unknown, languages?: unknown}} fields
+ * @param {{tenantId: string, projectId: string}} scope
+ * @returns {{input: object}}
+ */
+export function docSearchInput(fields, scope) {
+  const input = {
+    tenant_id: asText(scope.tenantId),
+    project_id: asText(scope.projectId),
+    query: asText(fields.query),
+    document_refs: parseTagList(fields.documentRefs),
+    languages: parseTagList(fields.languages),
+    block_kinds: [],
+    page: { limit: ASSET_PAGE_SIZE },
+  };
+  return { input };
+}
+
+/**
+ * Build the `document.get_ingest_job` input (`GetJob`, flat). No
+ * idempotency key: `Idempotency::NotRequired` — the job "check again" is a
+ * read, and the console never polls for it.
+ *
+ * @param {{jobId?: unknown}} fields
+ * @returns {{input: object}}
+ */
+export function getIngestJobInput(fields) {
+  return { input: { job_id: asText(fields.jobId) } };
+}
+
+/**
+ * Apply a `document.list_doc_sources` page. The domain's `Page` carries no
+ * `total` (unlike `memory.list`), so the applier only ever reads `items`.
+ *
+ * @param {object} state
+ * @param {object} page
+ * @returns {object} a new state
+ */
+export function applyDocList(state, page) {
+  const items = Array.isArray(page?.items) ? page.items : [];
+  return { ...state, documents: items, error: null };
+}
+
+// ---- skills family (admin surface, design §5.4) ----
+//
+// Two create surfaces, shown side by side, each with its honest note (Q1):
+// `skill.create` is the direct store (and the *sole mutation entry* — the
+// pure policy's W-4.5 gate refuses `skill.update` / `skill.remove`: a skill
+// is immutable once added, replaced by adding a new version);
+// `memory.skill_register` enters the procedure pipeline.
+
+/** Maximum hits of `memory.skill_find` (`SKILL_FIND_MAX_RESULTS`). */
+export const SKILL_FIND_MAX = 50;
+
+/**
+ * Honest note (W-4.5, named refusal): `skill.update` / `skill.remove` are
+ * refused by the sole-mutation-entry policy — a skill is immutable once
+ * added and is replaced by adding a new version. The console therefore does
+ * not offer update or remove buttons: a button that is refused by policy
+ * would fail on every click.
+ */
+export const SKILL_IMMUTABLE_NOTE =
+  'A skill is immutable once added: skill.update and skill.remove are refused by the sole-mutation-entry policy (W-4.5) — a replacement is a new version, added through create or register.';
+
+/**
+ * Honest note (Q1) under the direct `skill.create` surface: it stores the
+ * skill in the in-process development store, which is immediately
+ * retrievable and does not survive a restart — stated plainly, not hidden.
+ */
+export const SKILL_DIRECT_STORE_NOTE =
+  'skill.create stores the skill directly: it is immediately retrievable, and this build holds the store in-process — it does not survive a restart.';
+
+/**
+ * Honest note (Q1) under the `memory.skill_register` surface: the skill
+ * enters the procedure pipeline (memory:procedure_write), not the direct
+ * skill store.
+ */
+export const SKILL_REGISTER_PIPELINE_NOTE =
+  'memory.skill_register enters the procedure pipeline: the skill is stored through the procedure path, not the direct skill store.';
+
+/**
+ * Validate a direct `skill.create` form: a name and a non-empty body
+ * (`content`); `skillId` and `source` are optional.
+ *
+ * @param {object} fields
+ * @returns {string|null}
+ */
+export function validateSkillCreate(fields) {
+  if (!asText(fields.name)) return 'a skill name is required';
+  if (!asText(fields.content)) return 'a skill body (SKILL.md) is required';
+  return null;
+}
+
+/**
+ * Build the `skill.create` input (`SkillCreateRequest`, flat; `source` is
+ * optional on the wire — sent as `null` when absent) plus its
+ * idempotency key.
+ *
+ * @param {object} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function skillCreateInput(fields) {
+  const skillId = asText(fields.skillId) || `skill-${Date.now().toString(36)}`;
+  const input = {
+    skill_id: skillId,
+    name: asText(fields.name),
+    content: asText(fields.content),
+  };
+  const source = asText(fields.source);
+  if (source) input.source = source;
+  return {
+    input,
+    idempotencyKey: idempotencyKey('skill', 'create', skillId),
+  };
+}
+
+/**
+ * Validate a `memory.skill_register` form: a name, a one-line description
+ * and a non-empty body; `requires` is an optional capability-token list.
+ *
+ * @param {object} fields
+ * @returns {string|null}
+ */
+export function validateSkillRegister(fields) {
+  if (!asText(fields.name)) return 'a skill name is required';
+  if (!asText(fields.description)) return 'a one-line description is required';
+  if (!asText(fields.body)) return 'a skill body (SKILL.md) is required';
+  return null;
+}
+
+/**
+ * Build the `memory.skill_register` input (`RegisterSkill`, flat) plus its
+ * idempotency key.
+ *
+ * @param {object} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function skillRegisterInput(fields) {
+  const requires = parseTagList(fields.requires);
+  const input = {
+    name: asText(fields.name),
+    description: asText(fields.description),
+    body: asText(fields.body),
+  };
+  if (requires.length) input.requires = requires;
+  return {
+    input,
+    idempotencyKey: idempotencyKey('memory', 'skill_register', asText(fields.name)),
+  };
+}
+
+/**
+ * Validate a `memory.skill_validate` form: a non-empty `SKILL.md` body.
+ *
+ * @param {{body?: unknown}} fields
+ * @returns {string|null}
+ */
+export function validateSkillValidate(fields) {
+  return asText(fields.body) ? null : 'a SKILL.md body is required';
+}
+
+/**
+ * Build the `memory.skill_validate` input (`SkillValidate`, flat). No
+ * idempotency key: `Idempotency::NotRequired`.
+ *
+ * @param {{body?: unknown}} fields
+ * @returns {{input: object}}
+ */
+export function skillValidateInput(fields) {
+  return { input: { body: asText(fields.body) } };
+}
+
+/**
+ * Validate a `memory.skill_audit` form: a non-empty skill name.
+ *
+ * @param {{name?: unknown}} fields
+ * @returns {string|null}
+ */
+export function validateSkillAudit(fields) {
+  return asText(fields.name) ? null : 'a skill name is required';
+}
+
+/**
+ * Build the `memory.skill_audit` input (`SkillAudit`, flat). No
+ * idempotency key: `Idempotency::NotRequired`.
+ *
+ * @param {{name?: unknown}} fields
+ * @returns {{input: object}}
+ */
+export function skillAuditInput(fields) {
+  return { input: { name: asText(fields.name) } };
+}
+
+/**
+ * Validate a `memory.skill_find` form: a non-empty query; `maxResults`
+ * optional in [1, 50] (the service clamps the same way).
+ *
+ * @param {{query?: unknown, maxResults?: unknown}} fields
+ * @returns {string|null}
+ */
+export function validateSkillFind(fields) {
+  if (!asText(fields.query)) return 'a query is required';
+  if (
+    fields.maxResults != null &&
+    asText(fields.maxResults) !== '' &&
+    (!Number.isInteger(Number(fields.maxResults)) ||
+      Number(fields.maxResults) < 1 ||
+      Number(fields.maxResults) > SKILL_FIND_MAX)
+  ) {
+    return `a result limit must be a whole number in [1, ${SKILL_FIND_MAX}] when set`;
+  }
+  return null;
+}
+
+/**
+ * Build the `memory.skill_find` input (`SkillFind`, flat;
+ * `deny_unknown_fields` — only `query` and `max_results`). No idempotency
+ * key: `Idempotency::NotRequired`.
+ *
+ * @param {{query?: unknown, maxResults?: unknown}} fields
+ * @returns {{input: object}}
+ */
+export function skillFindInput(fields) {
+  const input = { query: asText(fields.query) };
+  if (
+    fields.maxResults != null &&
+    asText(fields.maxResults) !== '' &&
+    Number.isInteger(Number(fields.maxResults))
+  ) {
+    input.max_results = Number(fields.maxResults);
+  }
+  return { input };
+}
+
+/**
+ * Build the `memory.skill_list` input (`ListSkills`, flat;
+ * `deny_unknown_fields` — only `page`). No idempotency key:
+ * `Idempotency::NotRequired`.
+ *
+ * @param {string|null} [cursor]
+ * @param {number} [limit]
+ * @returns {object}
+ */
+export function skillListInput(cursor = null, limit = ASSET_PAGE_SIZE) {
+  const page = { limit };
+  if (cursor) page.cursor = cursor;
+  return { page };
+}
+
+/**
+ * Apply a `memory.skill_list` page (the domain's `Page` has no `total`, so
+ * only `items` is read).
+ *
+ * @param {object} state
+ * @param {object} page
+ * @returns {object} a new state
+ */
+export function applySkillList(state, page) {
+  const items = Array.isArray(page?.items) ? page.items : [];
+  return { ...state, skills: items, error: null };
+}
+
+// ---- scope gates (delegated to the permission layer) ----
+
+/** Ingesting / reindexing / tagging / attributing documents: `document:index`. */
+export function canIngestDocuments(scopes) {
+  return capabilities(scopes).canIngestDocuments;
+}
+
+/** Removing a source: `document:index_admin` (action-level, independent of `document:index`). */
+export function canRemoveSources(scopes) {
+  return capabilities(scopes).canRemoveSources;
+}
+
+/** `document.parse_preview`: `document:analyze`. */
+export function canAnalyzeDocuments(scopes) {
+  return capabilities(scopes).canAnalyzeDocuments;
+}
+
+/** The direct `skill.create` surface: `skill:write`. */
+export function canManageSkills(scopes) {
+  return capabilities(scopes).canManageSkills;
+}
+
+/** `memory.skill_register` (the procedure pipeline): `memory:procedure_write`. */
+export function canRegisterSkill(scopes) {
+  return capabilities(scopes).canRegisterSkill;
+}

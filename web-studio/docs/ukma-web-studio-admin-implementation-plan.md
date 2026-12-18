@@ -89,8 +89,8 @@ studio-admin(<phase>): <task-id> <短描述>
 | T0.9 | test/dom-assets.test.js 新建（envelope + 未 armed 零請求 + conflict UI） | P0 | T0.6 | DONE 2026-07-21 | 231/231 綠（10 個新測試）；修正 app.js：ETAG_MISMATCH 後 phase 不再被 idle 覆寫（conflict UI 保留）、win.setTimeout/clearTimeout 一致化 |
 | T0.10 | test/dom.test.js 更新（boot 精確請求集合 += memory list） | P0 | T0.6 | DONE 2026-07-21 | 無需改動：boot 早已含 memory.list（resetAndLoadTree），assets console 零新增 boot 請求；dom.test.js 精確集合契約原樣通過（V-7） |
 | T0.11 | P0 驗收（全量 V-0 + 三 profile 手動） | P0 | T0.1–T0.10 | DONE 2026-12-18 | npm test 231/231 綠；cargo test -p ukma-server 全綠（含 studio 模組）；profile gate 由 T0.8/T0.9 自動化斷言覆蓋（not-offered / armed / conflict UI）；commit b788bda4 |
-| T1.1 | assets.js：documents / skills 家族純邏輯 | P1 | T0.11 | IN_PROGRESS | |
-| T1.2 | render.js：Documents 擴充 forms（ingest/reindex/tags/batch/attrs/remove） | P1 | T1.1 | TODO | |
+| T1.1 | assets.js：documents / skills 家族純邏輯 | P1 | T0.11 | DONE 2026-12-18 | npm test 231/231 綠；node -e smoke 綠（validator 真值表 + builder wire 形狀 + applier + gate）。**偏離記錄**：`validateSkillUpdate`/`skill-remove` 未實作——W-4.5 單一變異入口策略使 `skill.update`/`skill.remove` 被 gateway 命名拒絕（FORBIDDEN，skill 一旦加入即不可變、以新增版本取代），依 I-4 不渲染必敗按鈕；改以 `SKILL_IMMUTABLE_NOTE` 誠實文案常數呈現（T1.3 同） |
+| T1.2 | render.js：Documents 擴充 forms（ingest/reindex/tags/batch/attrs/remove） | P1 | T1.1 | IN_PROGRESS | |
 | T1.3 | render.js + app.js：Skills 擴充（CRUD + validate/audit 雙 surface） | P1 | T1.1 | TODO | |
 | T1.4 | 測試擴充：P1 家族真值表 + render/dom 斷言 + boot 集合核對 | P1 | T1.2, T1.3 | TODO | |
 | T1.5 | P1 驗收 | P1 | T1.1–T1.4 | TODO | |
@@ -460,3 +460,4 @@ F:  T4.4 → T5.1 → T5.2 →（T5.3 可選）
 |---|---|
 | 2026-12-18 | 初版：依設計文件建立 P0–P4 + F 共 31 任務的實作計畫 |
 | 2026-12-18 | T0.11 P0 驗收 DONE（V-0 全綠：npm 231/231 + cargo ukma-server 全綠；profile gate 由 T0.8/T0.9 自動化斷言覆蓋）；T1.1 啟動 |
+| 2026-12-18 | T1.1 DONE：assets.js 增補 documents / skills 家族純邏輯（validators、flat wire builders、appliers、scope gates、Q1 誠實文案常數）。**偏離**：`skill.update`/`skill.remove` 依 W-4.5 單一變異入口策略被 gateway 命名拒絕——不實作 `validateSkillUpdate`、不渲染必敗按鈕（I-4），改以 `SKILL_IMMUTABLE_NOTE` 呈現；`validateSkillCreate` 對應直接落庫 wire（`SkillCreateRequest`，無 description 欄位），`validateSkillRegister` 對應 pipeline wire（name/description/body 必填） |
