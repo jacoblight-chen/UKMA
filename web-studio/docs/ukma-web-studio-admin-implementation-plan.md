@@ -83,7 +83,7 @@ studio-admin(<phase>): <task-id> <短描述>
 | T0.3 | assets.js 新建：骨架 + memory 家族純邏輯 | P0 | T0.1 | DONE 2026-07-21 | 註：wire shape 已對照 memory-domain 請求結構體（StoreEpisode/ProposeFact 有 input 包裝；ForgetMemory 含 expected_etag 欄位）；code_unlink 需 memory:forget |
 | T0.4 | studio.rs 註冊 assets.js（ASSET_PATHS 14→15） | P0 | T0.3 | DONE 2026-07-21 | cargo test -p ukma-server 全綠（含 every_studio_module_is_served） |
 | T0.5 | render.js：renderAssetNav + renderMemoryAssets（雙態） | P0 | T0.2, T0.3 | DONE 2026-07-21 | 164/164 綠。註：缺權限措辭沿用既有的 "so nothing is shown."/"is unavailable."（key_admin 測試契約禁止整頁出現 "is not offered" 字串）；state.assets 新增 forgetArmed 欄位 |
-| T0.6 | app.js：memory loader + form handlers + armed 兩段確認 + lazy nav | P0 | T0.5 | TODO | |
+| T0.6 | app.js：memory loader + form handlers + armed 兩段確認 + lazy nav | P0 | T0.5 | DONE 2026-07-21 | 164/164 綠。註：memory list 复用既有 boot 的 memory.list（零新增 boot 請求）；nav 錨點原生即 lazy；validity/unlink 需先選中紀錄（etag 前置） |
 | T0.7 | test/assets.test.js 新建（memory 家族 + key builder） | P0 | T0.3 | TODO | |
 | T0.8 | test/render-assets.test.js 新建（XSS + not-offered + armed 標籤） | P0 | T0.5 | TODO | |
 | T0.9 | test/dom-assets.test.js 新建（envelope + 未 armed 零請求 + conflict UI） | P0 | T0.6 | TODO | |

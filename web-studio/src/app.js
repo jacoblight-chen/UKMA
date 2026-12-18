@@ -81,6 +81,24 @@ import {
   validateTokenExchange,
   validateVerifyToken,
 } from './consent.js';
+import {
+  applyMemoryList,
+  canForgetMemory,
+  canReviewMemory,
+  canUseMemoryForms,
+  memoryCodeLinkInput,
+  memoryCodeUnlinkInput,
+  memoryEpisodeInput,
+  memoryFactInput,
+  memoryForgetInput,
+  memoryListInput,
+  memoryValidityInput,
+  validateMemoryCodeLink,
+  validateMemoryCodeUnlink,
+  validateMemoryEpisode,
+  validateMemoryFact,
+  validateMemoryValidity,
+} from './assets.js';
 import { renderStudio } from './render.js';
 
 /**
@@ -532,6 +550,313 @@ export async function start(doc, options = {}) {
         message: result.ok ? okMessage : `${result.error?.code ?? 'error'}: ${result.error?.message ?? 'failed'}`,
       },
     };
+  };
+
+  // ---- memory-asset console (admin surface) ----
+  // The console reports its mutations on its own audit line, not the top-level
+  // one, so the operator can tell which console acted last.
+  const assetNote = (op, result, okMessage) => {
+    state = {
+      ...state,
+      assets: {
+        ...state.assets,
+        lastAction: {
+          op,
+          message:
+            result.ok ? okMessage : `${result.error?.code ?? 'error'}: ${result.error?.message ?? 'failed'}`,
+        },
+      },
+    };
+  };
+
+  // An `ETAG_MISMATCH` on any asset mutation moves the studio to the conflict
+  // UI: the selected view is kept and the operator reloads or discards.
+  const assetConflict = (result) => {
+    if (!result.ok && result.error?.code === 'ETAG_MISMATCH') {
+      state = {
+        ...state,
+        phase: 'conflict',
+        conflict: {
+          code: 'ETAG_MISMATCH',
+          message:
+            'This memory changed since you opened it. Reload to see the new revision, or discard it.',
+        },
+        error: null,
+      };
+      paint();
+      return true;
+    }
+    return false;
+  };
+
+  // The memory-asset list reuses the tree store; the boot already loads the
+  // first page, so the console adds no boot request. A filter or "load more"
+  // re-issues `memory.list` with the kind filter (empty = all kinds).
+  const loadMemoryList = async (cursor, kinds) => {
+    if (!caps.canBrowse) return;
+    const result = await client.call(
+      'memory.list',
+      memoryListInput(cursor, kinds ?? state.assets.kindFilter),
+    );
+    if (!result.ok) {
+      flash(result.error.code, result.error.message);
+      return;
+    }
+    const items = Array.isArray(result.data?.items) ? result.data.items : [];
+    state = cursor
+      ? {
+          ...state,
+          treeItems: [...(state.treeItems ?? []), ...items],
+          treeCursor: result.data?.next_cursor ?? null,
+          treeTotal: Number(result.data?.total ?? 0),
+        }
+      : applyMemoryList(state, result.data ?? {});
+    paint();
+  };
+
+  const filterMemoryKinds = async (form) => {
+    if (!caps.canBrowse) return;
+    const kind = String(form.querySelector('[name="kind"]')?.value ?? '');
+    state = {
+      ...state,
+      assets: { ...state.assets, kindFilter: kind ? [kind] : [] },
+    };
+    await loadMemoryList(null, state.assets.kindFilter);
+  };
+
+  const storeEpisode = async (form) => {
+    if (!canUseMemoryForms(state.scopes)) {
+      flash('FORBIDDEN', 'storing episodes needs memory:write');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      sessionId: String(data.get('session_id') ?? '').trim() || `studio-${Date.now()}`,
+      episodeType: String(data.get('episode_type') ?? '').trim(),
+      summary: String(data.get('summary') ?? '').trim(),
+      outcome: String(data.get('outcome') ?? '').trim(),
+    };
+    const invalid = validateMemoryEpisode(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = memoryEpisodeInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('memory.store_episode', prepared.input, {
+      idempotencyKey: prepared.idempotencyKey,
+    });
+    if (!result.ok && !assetConflict(result)) {
+      flash(result.error.code, result.error.message);
+    }
+    assetNote('memory.store_episode', result, 'episode stored');
+    state = { ...state, phase: 'idle' };
+    await loadMemoryList(null, state.assets.kindFilter);
+  };
+
+  const proposeFact = async (form) => {
+    if (!canUseMemoryForms(state.scopes)) {
+      flash('FORBIDDEN', 'proposing facts needs memory:write');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      subjectId: String(data.get('subject_id') ?? '').trim(),
+      predicate: String(data.get('predicate') ?? '').trim(),
+      object: String(data.get('object') ?? '').trim(),
+      confidence: String(data.get('confidence') ?? '').trim(),
+    };
+    const invalid = validateMemoryFact(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = memoryFactInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('memory.propose_fact', prepared.input, {
+      idempotencyKey: prepared.idempotencyKey,
+    });
+    if (!result.ok && !assetConflict(result)) {
+      flash(result.error.code, result.error.message);
+    }
+    assetNote('memory.propose_fact', result, 'fact proposed for review');
+    state = { ...state, phase: 'idle' };
+  };
+
+  const setValidity = async (form) => {
+    if (!canReviewMemory(state.scopes)) {
+      flash('FORBIDDEN', 'setting validity needs memory:review');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      id: String(data.get('id') ?? '').trim(),
+      applicable: String(data.get('applicable') ?? '') === 'true',
+      reason: String(data.get('reason') ?? '').trim(),
+    };
+    const invalid = validateMemoryValidity(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    if (!state.selected?.reference?.etag) {
+      flash('INVALID_ARGUMENT', 'select the record you are modifying first');
+      return;
+    }
+    const prepared = memoryValidityInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('memory.validity_set', prepared.input, {
+      expectedEtag: state.selected.reference.etag,
+      idempotencyKey: prepared.idempotencyKey,
+    });
+    if (!result.ok && !assetConflict(result)) {
+      flash(result.error.code, result.error.message);
+    }
+    assetNote('memory.validity_set', result, 'validity set');
+    state = { ...state, phase: 'idle' };
+    paint();
+  };
+
+  const linkCode = async (form) => {
+    if (!canUseMemoryForms(state.scopes)) {
+      flash('FORBIDDEN', 'linking to code needs memory:write');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      memoryRef: String(data.get('memory_ref') ?? '').trim(),
+      codeRef: String(data.get('code_ref') ?? '').trim(),
+      kind: String(data.get('kind') ?? '').trim(),
+      confidence: String(data.get('confidence') ?? '').trim(),
+    };
+    const invalid = validateMemoryCodeLink(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = memoryCodeLinkInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('memory.code_link', prepared.input, {
+      idempotencyKey: prepared.idempotencyKey,
+    });
+    if (!result.ok && !assetConflict(result)) {
+      flash(result.error.code, result.error.message);
+    }
+    assetNote('memory.code_link', result, 'code link recorded');
+    state = { ...state, phase: 'idle' };
+    paint();
+  };
+
+  const unlinkCode = async (form) => {
+    // code_unlink is a memory:forget operation in the registry.
+    if (!canForgetMemory(state.scopes)) {
+      flash('FORBIDDEN', 'unlinking from code needs memory:forget');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      linkId: String(data.get('link_id') ?? '').trim(),
+      reason: String(data.get('reason') ?? '').trim(),
+    };
+    const invalid = validateMemoryCodeUnlink(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    if (!state.selected?.reference?.etag) {
+      flash('INVALID_ARGUMENT', 'select the linked record first (its etag is the precondition)');
+      return;
+    }
+    const prepared = memoryCodeUnlinkInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('memory.code_unlink', prepared.input, {
+      expectedEtag: state.selected.reference.etag,
+      idempotencyKey: prepared.idempotencyKey,
+    });
+    if (!result.ok && !assetConflict(result)) {
+      flash(result.error.code, result.error.message);
+    }
+    assetNote('memory.code_unlink', result, 'code link removed');
+    state = { ...state, phase: 'idle' };
+    paint();
+  };
+
+  // The two-step armed confirm: the first submit arms (30s), the second one
+  // within the window sends; an un-armed click sends nothing.
+  let forgetArmTimer = null;
+  const armForget = () => {
+    if (forgetArmTimer) {
+      win.clearTimeout(forgetArmTimer);
+      forgetArmTimer = null;
+    }
+    const id = state.selectedId;
+    if (!id) {
+      flash('INVALID_ARGUMENT', 'select a record first');
+      return;
+    }
+    state = {
+      ...state,
+      assets: { ...state.assets, forgetArmed: { id, until: Date.now() + 30000 } },
+    };
+    paint();
+    forgetArmTimer = setTimeout(() => {
+      forgetArmTimer = null;
+      state = { ...state, assets: { ...state.assets, forgetArmed: null } };
+      paint();
+    }, 30000);
+  };
+
+  const forgetRecord = async (form) => {
+    if (!canForgetMemory(state.scopes)) {
+      flash('FORBIDDEN', 'forgetting needs memory:forget');
+      return;
+    }
+    const data = new win.FormData(form);
+    const id = String(data.get('id') ?? '').trim();
+    if (!id) {
+      flash('INVALID_ARGUMENT', 'a record id is required');
+      return;
+    }
+    if (!state.selected?.reference?.etag) {
+      flash('INVALID_ARGUMENT', 'select the record to forget first');
+      return;
+    }
+    const armed = state.assets.forgetArmed;
+    if (!armed || armed.id !== id) {
+      armForget();
+      return;
+    }
+    if (forgetArmTimer) {
+      win.clearTimeout(forgetArmTimer);
+      forgetArmTimer = null;
+    }
+    const fields = { id, reason: String(data.get('reason') ?? '').trim() };
+    const record = {
+      id: state.selected.reference.id ?? id,
+      kind: state.selected.reference.kind,
+      etag: state.selected.reference.etag,
+    };
+    const prepared = memoryForgetInput(fields, record);
+    state = {
+      ...state,
+      assets: { ...state.assets, forgetArmed: null },
+      phase: 'saving',
+    };
+    paint();
+    const result = await client.call('memory.forget', prepared.input, {
+      idempotencyKey: prepared.idempotencyKey,
+    });
+    if (!result.ok && !assetConflict(result)) {
+      flash(result.error.code, result.error.message);
+    }
+    assetNote('memory.forget', result, 'record forgotten (a tombstone remains)');
+    state = { ...state, phase: 'idle', selected: null, selectedId: null };
+    await loadMemoryList(null, state.assets.kindFilter);
   };
 
   const requireKeyAdmin = (op) => {
@@ -1164,6 +1489,8 @@ export async function start(doc, options = {}) {
       await loadTreePage(target.dataset.cursor);
     } else if (action === 'reset-tree') {
       await resetAndLoadTree();
+    } else if (action === 'memory-load-more') {
+      await loadMemoryList(target.dataset.cursor, state.assets.kindFilter);
     } else if (action === 'select-document') {
       await openDocument(target.dataset.id);
     } else if (action === 'select-skill') {
@@ -1323,6 +1650,41 @@ export async function start(doc, options = {}) {
     if (form.dataset.form === 'chat-turn') {
       event.preventDefault();
       await chatTurn(form);
+      return;
+    }
+    if (form.dataset.form === 'memory-kind-filter') {
+      event.preventDefault();
+      await filterMemoryKinds(form);
+      return;
+    }
+    if (form.dataset.form === 'memory-episode-create') {
+      event.preventDefault();
+      await storeEpisode(form);
+      return;
+    }
+    if (form.dataset.form === 'memory-fact-create') {
+      event.preventDefault();
+      await proposeFact(form);
+      return;
+    }
+    if (form.dataset.form === 'memory-validity-set') {
+      event.preventDefault();
+      await setValidity(form);
+      return;
+    }
+    if (form.dataset.form === 'memory-code-link') {
+      event.preventDefault();
+      await linkCode(form);
+      return;
+    }
+    if (form.dataset.form === 'memory-code-unlink') {
+      event.preventDefault();
+      await unlinkCode(form);
+      return;
+    }
+    if (form.dataset.form === 'memory-forget') {
+      event.preventDefault();
+      await forgetRecord(form);
       return;
     }
     if (form.dataset.form !== 'search') return;

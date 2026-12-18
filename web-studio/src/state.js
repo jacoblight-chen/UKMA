@@ -116,6 +116,8 @@ export function createState({ scopes }) {
        * click sends nothing.
        */
       forgetArmed: null,
+      /** The kind filter of the memory-asset list; empty = all kinds. */
+      kindFilter: [],
       lastAction: null,
     },
     /** The connection console: issued gateway keys + one-time secrets (Track C). */
