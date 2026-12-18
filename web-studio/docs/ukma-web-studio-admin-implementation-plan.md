@@ -79,7 +79,7 @@ studio-admin(<phase>): <task-id> <短描述>
 | ID | 任務 | Phase | 前置 | 狀態 | 已驗證 |
 |---|---|---|---|---|---|
 | T0.1 | permissions.js 擴充（15 scope + 24 capability）+ permissions.test.js | P0 | — | DONE 2026-07-21 | 註：能力旗標依設計 §6 實作為 24 個（計畫原估 18） |
-| T0.2 | state.js 擴充（`state.assets` 命名空間）+ state.test.js | P0 | — | TODO | |
+| T0.2 | state.js 擴充（`state.assets` 命名空間）+ state.test.js | P0 | — | DONE 2026-07-21 | 24/24 state tests 綠 |
 | T0.3 | assets.js 新建：骨架 + memory 家族純邏輯 | P0 | T0.1 | TODO | |
 | T0.4 | studio.rs 註冊 assets.js（ASSET_PATHS 14→15） | P0 | T0.3 | TODO | |
 | T0.5 | render.js：renderAssetNav + renderMemoryAssets（雙態） | P0 | T0.2, T0.3 | TODO | |

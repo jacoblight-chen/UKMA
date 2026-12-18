@@ -280,3 +280,51 @@ test('the pending code binds the verifier until the exchange or reset', () => {
   state = setPendingCode(state, null);
   assert.equal(state.oauth.pendingCode, null);
 });
+
+// ---- knowledge-asset consoles (admin surface) ----
+
+test('the asset namespaces start empty, each family independent', () => {
+  const state = createState({ scopes: [] });
+  assert.deepEqual(state.assets.workingBlocks, { items: [], cursor: null });
+  assert.deepEqual(state.assets.privacy, { items: [], selectedRuleId: null });
+  assert.deepEqual(state.assets.rules, { items: [] });
+  assert.deepEqual(state.assets.procedures, {
+    items: [],
+    selectedProcedureId: null,
+    selectedOutcome: null,
+    selectedOutcomeRevision: null,
+    selectedOutcomeEtag: null,
+  });
+  assert.deepEqual(state.assets.consolidation, {
+    job: null,
+    selectedJobId: null,
+    lastTrigger: null,
+    pendingCommit: null,
+  });
+  assert.deepEqual(state.assets.requirements, { items: [], selectedRequirementId: null });
+  assert.deepEqual(state.assets.templates, { items: [], selectedTemplateId: null });
+  assert.deepEqual(state.assets.snapshots, { items: [], selectedSnapshotId: null });
+  assert.deepEqual(state.assets.kanban, { boards: [], selectedBoardId: null, cards: [] });
+  assert.deepEqual(state.assets.gateway, { keys: [] });
+  assert.equal(state.assets.lastAction, null);
+});
+
+test('updating one asset family does not leak into the others', () => {
+  const base = createState({ scopes: [] });
+  const state = {
+    ...base,
+    assets: {
+      ...base.assets,
+      workingBlocks: { items: [{ id: 'w1' }], cursor: null },
+    },
+  };
+  const next = {
+    ...state,
+    assets: {
+      ...state.assets,
+      gateway: { keys: [{ id: 'k1' }] },
+    },
+  };
+  assert.deepEqual(next.assets.workingBlocks.items, [{ id: 'w1' }]);
+  assert.equal(state.assets.workingBlocks.items.length, 1, 'the original is untouched');
+});

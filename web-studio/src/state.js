@@ -83,6 +83,35 @@ export function createState({ scopes }) {
     issuedKey: null,
     /** The console's audit line: the last mutation and its outcome. */
     lastAction: null,
+    /**
+     * The knowledge-asset consoles (admin surface). Each family owns its page;
+     * nothing here is persisted by the studio — page data lives until the
+     * next reload of that family.
+     */
+    assets: {
+      workingBlocks: { items: [], cursor: null },
+      privacy: { items: [], selectedRuleId: null },
+      rules: { items: [] },
+      procedures: {
+        items: [],
+        selectedProcedureId: null,
+        selectedOutcome: null,
+        selectedOutcomeRevision: null,
+        selectedOutcomeEtag: null,
+      },
+      consolidation: {
+        job: null,
+        selectedJobId: null,
+        lastTrigger: null,
+        pendingCommit: null,
+      },
+      requirements: { items: [], selectedRequirementId: null },
+      templates: { items: [], selectedTemplateId: null },
+      snapshots: { items: [], selectedSnapshotId: null },
+      kanban: { boards: [], selectedBoardId: null, cards: [] },
+      gateway: { keys: [] },
+      lastAction: null,
+    },
     /** The connection console: issued gateway keys + one-time secrets (Track C). */
     connection: { keys: [], issuedSecret: null },
     /** The chat console: the last turn's honest result (ADR-093). */
