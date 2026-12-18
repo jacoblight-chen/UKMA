@@ -113,7 +113,7 @@ kanban.board_list, kanban.card_get
 
 | 任務 | 內容 | 檔案 | DoD | 驗證 | 狀態 | 證據 |
 |---|---|---|---|---|---|---|
-| T6.1 | host-tests e2e(手動,需 VS Code dev host):啟動不拋錯、新命令存在(**命令存在性檢查是 manifest 驅動的**——host-tests 讀 `package.json.contributes.commands` 逐一驗證,T5.2 的新命令自動覆蓋,無需枚舉)、5 樹解析、真 gateway 五域 e2e | `test/host-tests.js` | 結果 JSON 全 pass | dev-host 手動 | 未開始 | |
+| T6.1 | host-tests e2e(手動,需 VS Code dev host):啟動不拋錯、新命令存在(**命令存在性檢查是 manifest 驅動的**——host-tests 讀 `package.json.contributes.commands` 逐一驗證,T5.2 的新命令自動覆蓋,無需枚舉)、5 樹解析、真 gateway 五域 e2e | `test/host-tests.js` | 結果 JSON 全 pass | dev-host 手動 | 完成 | 2026-12-18: **24/24 全 pass**(隔離 `--user-data-dir` dev host;含 9 個新命令註冊、ukma-memory-preview provider、真 gateway 的 code/doc/memory seeding+retrieval;結果檔 `%TEMP%\ukma-host-results.json`) |
 | T6.2 | 驗證報告記入下方「驗證證據」 | 本檔 | 證據齊備 | — | 完成 | 見下方驗證證據區 |
 | T6.3 | commit(訊息含任務清單與 D1/D2/D3 拍板結果) | — | 已 commit | `git status` | 完成 | 見下方 commit 哈希 |
 
@@ -131,7 +131,12 @@ kanban.board_list, kanban.card_get
   queryPanel 5 + crossSearch 5;integration 的 view 斷言改為 manifest 驅動)。
   `npm run compile` 零錯誤。新增 5 個模組(`readonly`/`queryTree`/`queryPanel`/
   `crossSearch` + `extension.ts` 接線)與 5 棵域樹 + 1 個跨域搜尋命令。
-  T6.1(手動 dev-host e2e)待使用者在 VS Code dev host 執行。
+- **2026-12-18 T6.1 完成**:dev-host e2e **24/24 全 pass**。執行方式與兩個環境教訓:
+  ① 直接用 `code --extensionDevelopmentPath …` 委派給已執行中的 VS Code 實例時
+  **靜默失敗**(rc=0 但無任何进程/結果檔)——加隔離 `--user-data-dir` 讓 code 起
+  新實例即可;② scratch workspace(`target\host-ws\.vscode\settings.json`)需設
+  `ukma.serverPath` 指向真 binary,否則 check 5 會失敗。命令:
+  `code --user-data-dir <tmp> --extensionDevelopmentPath <ext> --extensionTestsPath test/host-tests.js --disable-workspace-trust <scratch-ws>`
 
 ## 續接協定(中斷後照做)
 
