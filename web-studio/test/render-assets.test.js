@@ -4,12 +4,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { renderAssetNav, renderMemoryAssets } from '../src/render.js';
+import {
+  renderAssetNav,
+  renderDocuments,
+  renderMemoryAssets,
+  renderSkills,
+} from '../src/render.js';
 import { createState } from '../src/state.js';
 
 const READ = ['memory:read'];
 const READ_WRITE = ['memory:read', 'memory:write'];
 const ALL = ['memory:read', 'memory:write', 'memory:review', 'memory:forget'];
+const DOC_ALL = [
+  'document:read',
+  'document:index',
+  'document:index_admin',
+  'document:analyze',
+];
+const SKILL_ALL = ['memory:read', 'skill:write', 'memory:procedure_write'];
 
 function stateWith(scopes, overrides = {}) {
   return { ...createState({ scopes }), ...overrides };
@@ -197,4 +209,147 @@ test('a hostile kind value in a tree row stays escaped', () => {
   });
   const html = renderMemoryAssets(state);
   assert.ok(!html.includes('<img src=x onerror=alert(1)>'));
+});
+
+// ---- T1.4: the documents / skills console rendering ----
+
+const docDoc = (id) => ({
+  document_id: id,
+  source_uri: `https://example.com/${id}.md`,
+  media_type: 'text/markdown',
+  block_count: 2,
+  revision: 'v1',
+});
+
+// ---- documents: gating ----
+
+test('a full-scope principal sees every document form and no placeholders', () => {
+  const html = renderDocuments(stateWith(DOC_ALL, { documents: [docDoc('d1')] }));
+  assert.ok(html.includes('data-form="doc-ingest"'));
+  assert.ok(html.includes('data-form="doc-reindex"'));
+  assert.ok(html.includes('data-form="doc-tags"'));
+  assert.ok(html.includes('data-form="doc-tags-batch"'));
+  assert.ok(html.includes('data-form="doc-attrs"'));
+  assert.ok(html.includes('data-form="doc-remove"'));
+  assert.ok(html.includes('data-form="doc-parse-preview"'));
+  assert.ok(html.includes('data-form="doc-search"'));
+  assert.ok(html.includes('never physically deleted'), 'the tombstone note is stated');
+  assert.ok(!html.includes('is unavailable'));
+});
+
+test('without document:index the write forms are absent and said so', () => {
+  const html = renderDocuments(stateWith(['document:read'], { documents: [docDoc('d1')] }));
+  assert.ok(html.includes('data-form="doc-search"'), 'the read-side search stays');
+  assert.ok(!html.includes('data-form="doc-ingest"'));
+  assert.ok(!html.includes('data-form="doc-reindex"'));
+  assert.ok(!html.includes('data-form="doc-remove"'));
+  assert.ok(html.includes('<code>document:index</code>, so ingesting is unavailable.'));
+});
+
+test('remove needs document:index_admin independently of document:index', () => {
+  const indexOnly = renderDocuments(stateWith(['document:read', 'document:index']));
+  assert.ok(!indexOnly.includes('data-form="doc-remove"'));
+  assert.ok(indexOnly.includes('<code>document:index_admin</code>, so removing a source is unavailable.'));
+  const adminOnly = renderDocuments(stateWith(['document:read', 'document:index_admin']));
+  assert.ok(adminOnly.includes('data-form="doc-remove"'));
+  assert.ok(!adminOnly.includes('data-form="doc-ingest"'), 'admin alone does not grant ingest');
+});
+
+test('without document:analyze the preview is absent and said so', () => {
+  const html = renderDocuments(stateWith(['document:read']));
+  assert.ok(html.includes('<code>document:analyze</code>, so a parse preview is unavailable.'));
+  assert.ok(!html.includes('data-form="doc-parse-preview"'));
+});
+
+test('the armed remove renders the typed-id confirm button', () => {
+  const state = stateWith(DOC_ALL, {
+    assets: { ...stateWith(DOC_ALL).assets, docRemoveArmed: { id: 'd1', until: Date.now() + 30000 } },
+  });
+  const html = renderDocuments(state);
+  assert.ok(html.includes('data-armed="true"'));
+  assert.ok(html.includes('confirm? d1'));
+  const idle = renderDocuments(stateWith(DOC_ALL));
+  assert.ok(idle.includes('data-armed="false"'));
+});
+
+test('an accepted ingest job shows the manual check button (no polling)', () => {
+  const state = stateWith(DOC_ALL, {
+    assets: {
+      ...stateWith(DOC_ALL).assets,
+      docIngestJob: { jobId: 'job-9', stage: 'running', canonicalCommitted: false },
+    },
+  });
+  const html = renderDocuments(state);
+  assert.ok(html.includes('data-action="doc-ingest-job" data-id="job-9"'));
+  assert.ok(html.includes('check again'));
+});
+
+test('a hostile document id stays escaped', () => {
+  const hostile = '<script>alert(1)</script>';
+  const state = stateWith(DOC_ALL, { documents: [docDoc(hostile)] });
+  const html = renderDocuments(state);
+  assert.ok(!html.includes('<script>alert(1)</script>'));
+  assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+});
+
+// ---- skills: gating ----
+
+test('a full-scope principal sees both create surfaces and the read ops', () => {
+  const html = renderSkills(stateWith(SKILL_ALL, { skills: [{ name: 's1', description: 'd', version: 1, uri: 'ukma://x' }] }));
+  assert.ok(html.includes('data-form="skill-create"'));
+  assert.ok(html.includes('data-form="skill-register"'));
+  assert.ok(html.includes('data-form="skill-validate"'));
+  assert.ok(html.includes('data-form="skill-audit"'));
+  assert.ok(html.includes('data-form="skill-find"'));
+  assert.ok(html.includes('immediately retrievable'), 'the direct-store honesty note');
+  assert.ok(html.includes('procedure pipeline'), 'the pipeline honesty note');
+  assert.ok(html.includes('immutable once added'), 'the W-4.5 honesty note');
+  assert.ok(!html.includes('data-form="skill-update"'), 'no update control (W-4.5 refusal)');
+  assert.ok(!html.includes('data-form="skill-remove"'), 'no remove control (W-4.5 refusal)');
+});
+
+test('without skill:write the direct create is absent and said so', () => {
+  const html = renderSkills(stateWith(['memory:read', 'memory:procedure_write']));
+  assert.ok(!html.includes('data-form="skill-create"'));
+  assert.ok(html.includes('<code>skill:write</code>, so the direct create is unavailable.'));
+  assert.ok(html.includes('data-form="skill-register"'), 'the pipeline surface stays');
+});
+
+test('without memory:procedure_write the register is absent and said so', () => {
+  const html = renderSkills(stateWith(['memory:read', 'skill:write']));
+  assert.ok(!html.includes('data-form="skill-register"'));
+  assert.ok(html.includes('<code>memory:procedure_write</code>, so the pipeline register is unavailable.'));
+  assert.ok(html.includes('data-form="skill-create"'), 'the direct surface stays');
+});
+
+test('without memory:read the section is a placeholder with no read ops', () => {
+  const html = renderSkills(stateWith(['skill:write']));
+  assert.ok(html.includes('<code>memory:read</code>, so nothing is shown.'));
+  assert.ok(!html.includes('data-form="skill-validate"'));
+  assert.ok(!html.includes('data-form="skill-audit"'));
+  assert.ok(!html.includes('data-form="skill-find"'));
+});
+
+test('a hostile skill name stays escaped in rows and detail', () => {
+  const hostile = '<script>alert(1)</script>';
+  const state = stateWith(SKILL_ALL, {
+    skills: [{ name: hostile, description: 'd', version: 1, uri: 'ukma://x' }],
+    selectedSkill: { name: hostile, version: 1, digest: 'd', body: '<img src=x onerror=alert(1)>' },
+  });
+  const html = renderSkills(state);
+  const raw = '<script>alert(1)</script>';
+  assert.ok(!html.includes(raw), 'the name is escaped in the row');
+  assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+  assert.ok(!html.includes('<img src=x onerror=alert(1)>'));
+});
+
+test('skill find results are capped at twenty and escaped', () => {
+  const hits = Array.from({ length: 30 }, (_, i) => ({ name: `h${i}`, version: 1 }));
+  hits[5].name = '<b>hostile</b>';
+  const state = stateWith(SKILL_ALL, { assets: { ...stateWith(SKILL_ALL).assets, skillFind: hits } });
+  const html = renderSkills(state);
+  assert.ok(html.includes('h19'));
+  assert.ok(!html.includes('h20'), 'the list is capped at twenty');
+  assert.ok(!html.includes('<b>hostile</b>'));
+  assert.ok(html.includes('&lt;b&gt;hostile&lt;/b&gt;'));
 });

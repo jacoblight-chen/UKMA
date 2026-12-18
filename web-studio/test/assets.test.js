@@ -5,15 +5,40 @@ import test from 'node:test';
 
 import {
   ASSET_PAGE_SIZE,
+  DOC_MEDIA_TYPES,
+  DOC_REMOVE_TOMBSTONE_NOTE,
+  DOC_RESERVED_PREFIX,
   EPISODE_OUTCOMES,
   EPISODE_TYPES,
   MEMORY_FORGET_TOMBSTONE_NOTE,
   MEMORY_FACT_REVIEW_NOTE,
   MEMORY_KINDS,
+  REINDEX_MODES,
+  SKILL_DIRECT_STORE_NOTE,
+  SKILL_FIND_MAX,
+  SKILL_IMMUTABLE_NOTE,
+  SKILL_REGISTER_PIPELINE_NOTE,
+  applyDocList,
   applyMemoryList,
+  applySkillList,
+  canAnalyzeDocuments,
   canForgetMemory,
+  canIngestDocuments,
+  canManageSkills,
+  canRegisterSkill,
+  canRemoveSources,
   canReviewMemory,
   canUseMemoryForms,
+  docBatchSetTagsInput,
+  docIngestInput,
+  docListInput,
+  docParsePreviewInput,
+  docRemoveInput,
+  docReindexInput,
+  docSearchInput,
+  docSetAttrsInput,
+  docSetTagsInput,
+  getIngestJobInput,
   idempotencyKey,
   memoryCodeLinkInput,
   memoryCodeUnlinkInput,
@@ -22,11 +47,31 @@ import {
   memoryForgetInput,
   memoryListInput,
   memoryValidityInput,
+  skillAuditInput,
+  skillCreateInput,
+  skillFindInput,
+  skillListInput,
+  skillRegisterInput,
+  skillValidateInput,
+  typedIdConfirm,
+  validateDocAttrs,
+  validateDocBatchTags,
+  validateDocIngest,
+  validateDocParsePreview,
+  validateDocRemove,
+  validateDocReindex,
+  validateDocSearch,
+  validateDocTags,
   validateMemoryCodeLink,
   validateMemoryCodeUnlink,
   validateMemoryEpisode,
   validateMemoryFact,
   validateMemoryValidity,
+  validateSkillAudit,
+  validateSkillCreate,
+  validateSkillFind,
+  validateSkillRegister,
+  validateSkillValidate,
 } from '../src/assets.js';
 
 // ---- shared vocabulary ----
@@ -358,4 +403,301 @@ test('applyMemoryList tolerates a malformed page', () => {
   assert.deepEqual(next.treeItems, []);
   assert.equal(next.treeCursor, null);
   assert.equal(next.treeTotal, 0);
+});
+
+// ---- T1.4: the documents / skills family truth tables ----
+
+test('the reindex modes and media types are the domain wire tokens', () => {
+  assert.deepEqual(REINDEX_MODES, ['semantic', 'vector', 'full']);
+  assert.equal(DOC_MEDIA_TYPES.length, 7);
+  assert.ok(DOC_MEDIA_TYPES.includes('text/markdown'));
+  assert.ok(DOC_MEDIA_TYPES.includes('application/pdf'));
+});
+
+test('the p1 honest notes are non-empty and the find cap is 50', () => {
+  assert.ok(DOC_REMOVE_TOMBSTONE_NOTE.length > 0);
+  assert.ok(SKILL_IMMUTABLE_NOTE.length > 0);
+  assert.ok(SKILL_DIRECT_STORE_NOTE.length > 0);
+  assert.ok(SKILL_REGISTER_PIPELINE_NOTE.length > 0);
+  assert.equal(SKILL_FIND_MAX, 50);
+  assert.match(SKILL_IMMUTABLE_NOTE, /immutable once added/);
+});
+
+// ---- doc ingest ----
+
+test('validateDocIngest needs exactly one of url / source_ref', () => {
+  assert.match(validateDocIngest({}), /exactly one of url \/ source_ref is required/);
+  assert.match(
+    validateDocIngest({ url: 'http://x/a.md', sourceRef: 'r-1' }),
+    /exactly one of url \/ source_ref is required, not both/,
+  );
+  assert.equal(
+    validateDocIngest({ url: 'http://x/a.md', mediaType: 'text/markdown', parserProfile: 'md' }),
+    null,
+  );
+  assert.equal(
+    validateDocIngest({ sourceRef: 'r-1', mediaType: 'application/pdf', parserProfile: 'pdf' }),
+    null,
+  );
+});
+
+test('validateDocIngest refuses an unsupported media type and a missing profile', () => {
+  assert.match(
+    validateDocIngest({ url: 'u', mediaType: 'image/png', parserProfile: 'p' }),
+    /media type must be one of/,
+  );
+  assert.match(
+    validateDocIngest({ url: 'u', mediaType: 'text/markdown' }),
+    /parser profile is required/,
+  );
+});
+
+test('validateDocIngest checks the optional schedule and character limit', () => {
+  assert.match(
+    validateDocIngest({ url: 'u', mediaType: 'text/markdown', parserProfile: 'p', schedule: '0' }),
+    /schedule \(seconds\) must be a positive number/,
+  );
+  assert.match(
+    validateDocIngest({ url: 'u', mediaType: 'text/markdown', parserProfile: 'p', schedule: 'abc' }),
+    /schedule \(seconds\) must be a positive number/,
+  );
+  assert.match(
+    validateDocIngest({
+      url: 'u',
+      mediaType: 'text/markdown',
+      parserProfile: 'p',
+      maxCharacters: '3.5',
+    }),
+    /character limit must be a positive whole number/,
+  );
+  assert.equal(
+    validateDocIngest({ url: 'u', mediaType: 'text/markdown', parserProfile: 'p', schedule: '30' }),
+    null,
+  );
+});
+
+test('docIngestInput is flat and asynchronous with a placeholder hash', () => {
+  const { input, idempotencyKey: key } = docIngestInput({
+    url: 'http://x/a.md',
+    mediaType: 'text/markdown',
+    parserProfile: 'md',
+  });
+  assert.equal(input.asynchronous, true);
+  assert.equal(input.include_images, false);
+  assert.equal(input.source.content_hash, 'sha256:placeholder');
+  assert.equal(input.source.revision, 'v1', 'the revision defaults to v1');
+  assert.equal(input.source.artifact_ref, 'http://x/a.md');
+  assert.ok(key.startsWith('studio-admin-document-ingest-'));
+  assert.ok(!('max_characters' in input), 'an unset limit is omitted');
+  const withLimit = docIngestInput({
+    sourceRef: 'r-1',
+    mediaType: 'text/markdown',
+    parserProfile: 'md',
+    maxCharacters: '1000',
+  });
+  assert.equal(withLimit.input.max_characters, 1000);
+  assert.equal(withLimit.input.source.artifact_ref, 'r-1', 'the source ref wins the artifact_ref');
+});
+
+// ---- doc tags / attrs / reindex ----
+
+test('validateDocTags applies the S09 tag rules (1..=32, no reserved prefix)', () => {
+  assert.match(validateDocTags({ tags: 'a,b' }), /document id is required/);
+  assert.match(validateDocTags({ documentId: 'd1' }), /at least one tag is required/);
+  const tooMany = Array.from({ length: 33 }, (_, i) => `t${i}`).join(',');
+  assert.match(validateDocTags({ documentId: 'd1', tags: tooMany }), /at most 32 tags/);
+  assert.match(
+    validateDocTags({ documentId: 'd1', tags: 'ok, ukma.reserved' }),
+    /reserved ukma\. prefix/,
+  );
+  assert.equal(validateDocTags({ documentId: 'd1', tags: ' a , b ,,c ' }), null);
+  const { input } = docSetTagsInput({ documentId: 'd1', tags: ' a , b ,,c ' });
+  assert.deepEqual(input.tags, ['a', 'b', 'c'], 'whitespace is trimmed and empty items dropped');
+});
+
+test('validateDocBatchTags needs well-formed lines within 1..=50', () => {
+  assert.match(validateDocBatchTags('no separator here'), /each line must be document_id=tag1,tag2/);
+  assert.match(validateDocBatchTags(''), /at least one document_id=tags line is required/);
+  assert.equal(validateDocBatchTags('d1=a,b\nd2=c'), null);
+  const lines = Array.from({ length: 51 }, (_, i) => `d${i}=t`).join('\n');
+  assert.match(validateDocBatchTags(lines), /at most 50 entries/);
+  const { input } = docBatchSetTagsInput('d1=a, b\nd2=c');
+  assert.equal(input.entries.length, 2);
+  assert.deepEqual(input.entries[0], { document_id: 'd1', tags: ['a', 'b'] });
+});
+
+test('validateDocAttrs refuses the reserved prefix and oversized values', () => {
+  assert.match(validateDocAttrs({ documentId: 'd1', attrs: 'ukma.x=1' }), /reserved ukma\. prefix/);
+  assert.match(
+    validateDocAttrs({ documentId: 'd1', attrs: `k=${'x'.repeat(4097)}` }),
+    /the limit is 4096/,
+  );
+  assert.equal(validateDocAttrs({ documentId: 'd1', attrs: 'k=v' }), null);
+  const { input } = docSetAttrsInput({ documentId: 'd1', attrs: 'a=1\nb=2\na=3' });
+  assert.deepEqual(input.attrs, { a: '3', b: '2' }, 'the last occurrence of a key wins');
+});
+
+test('validateDocReindex needs a document id and a wire mode', () => {
+  assert.match(validateDocReindex({ mode: 'full' }), /document id is required/);
+  assert.match(validateDocReindex({ documentId: 'd1' }), /reindex mode must be one of/);
+  for (const mode of REINDEX_MODES) {
+    assert.equal(validateDocReindex({ documentId: 'd1', mode }), null);
+  }
+  const { input } = docReindexInput({ documentId: 'd1', mode: 'vector' });
+  assert.deepEqual(input, { document_id: 'd1', mode: 'vector' });
+});
+
+// ---- doc remove (armed typed-id) ----
+
+test('validateDocRemove needs an id and typedIdConfirm is an exact match', () => {
+  assert.match(validateDocRemove({}), /document id is required/);
+  assert.equal(validateDocRemove({ documentId: 'd1' }), null);
+  assert.equal(typedIdConfirm('d1', 'd1'), true);
+  assert.equal(typedIdConfirm('  d1 ', 'd1'), true, 'the typed value is trimmed');
+  assert.equal(typedIdConfirm('D1', 'd1'), false, 'the match is case-sensitive');
+  assert.equal(typedIdConfirm('x', 'd1'), false);
+  assert.equal(typedIdConfirm('', 'd1'), false);
+  const { input, idempotencyKey: key } = docRemoveInput({ documentId: 'd1' });
+  assert.deepEqual(input, { document_id: 'd1' });
+  assert.equal(key, 'studio-admin-document-remove_source-d1');
+});
+
+// ---- doc parse preview / search ----
+
+test('validateDocParsePreview needs exactly one source, a media type, a profile', () => {
+  assert.match(validateDocParsePreview({ mediaType: 'text/markdown' }), /exactly one of/);
+  assert.match(
+    validateDocParsePreview({ url: 'u', sourceRef: 'r', mediaType: 'text/markdown' }),
+    /not both/,
+  );
+  assert.match(validateDocParsePreview({ url: 'u' }), /media type must be one of/);
+  assert.match(
+    validateDocParsePreview({ url: 'u', mediaType: 'text/markdown', parserProfile: 'p', maxBytes: '-1' }),
+    /byte limit must be a positive number/,
+  );
+  assert.equal(
+    validateDocParsePreview({ url: 'u', mediaType: 'text/markdown', parserProfile: 'p' }),
+    null,
+  );
+  const { input } = docParsePreviewInput({
+    url: 'u',
+    mediaType: 'text/markdown',
+    parserProfile: 'p',
+  });
+  assert.equal(input.max_bytes, 262144, 'the default byte cap is 256 KiB');
+  assert.equal(input.source.content_hash, 'sha256:placeholder');
+});
+
+test('validateDocSearch needs at least one query term', () => {
+  assert.match(validateDocSearch({}), /at least one query term/);
+  assert.match(validateDocSearch({ query: '   ' }), /at least one query term/);
+  assert.equal(validateDocSearch({ query: 'a b' }), null);
+});
+
+test('docSearchInput embeds the caller scope (CROSS_SCOPE_DENIED check)', () => {
+  const { input } = docSearchInput(
+    { query: 'key rotation', documentRefs: 'ref-1, ref-2' },
+    { tenantId: 'acme', projectId: 'prod' },
+  );
+  assert.equal(input.tenant_id, 'acme');
+  assert.equal(input.project_id, 'prod');
+  assert.deepEqual(input.document_refs, ['ref-1', 'ref-2']);
+  assert.deepEqual(input.block_kinds, []);
+  assert.equal(input.page.limit, ASSET_PAGE_SIZE);
+});
+
+test('getIngestJobInput and docListInput are flat reads', () => {
+  assert.deepEqual(getIngestJobInput({ jobId: 'job-1' }).input, { job_id: 'job-1' });
+  assert.deepEqual(docListInput('cur-2', 5), { page: { limit: 5, cursor: 'cur-2' } });
+});
+
+test('applyDocList and applySkillList read items and tolerate malformed pages', () => {
+  assert.deepEqual(
+    applyDocList({}, { items: [{ document_id: 'd1' }], next_cursor: 'c' }),
+    { documents: [{ document_id: 'd1' }], error: null },
+  );
+  assert.deepEqual(applyDocList({}, undefined), { documents: [], error: null });
+  assert.deepEqual(applySkillList({}, { items: [{ name: 's1' }] }), { skills: [{ name: 's1' }], error: null });
+  assert.deepEqual(applySkillList({}, { items: 'nope' }), { skills: [], error: null });
+});
+
+// ---- skills: the two create surfaces + read ops ----
+
+test('validateSkillCreate needs a name and a body (no description field)', () => {
+  assert.match(validateSkillCreate({}), /skill name is required/);
+  assert.match(validateSkillCreate({ name: 's' }), /skill body/);
+  assert.equal(validateSkillCreate({ name: 's', content: '# S' }), null);
+  const { input, idempotencyKey: key } = skillCreateInput({
+    skillId: 'sk-1',
+    name: 's',
+    content: '# S',
+  });
+  assert.deepEqual(input, { skill_id: 'sk-1', name: 's', content: '# S' });
+  assert.equal(key, 'studio-admin-skill-create-sk-1');
+  const noId = skillCreateInput({ name: 's', content: '# S' });
+  assert.match(noId.input.skill_id, /^skill-/);
+  assert.ok(!('source' in noId.input), 'an empty source is omitted');
+});
+
+test('validateSkillRegister needs a name, a description, and a body', () => {
+  assert.match(validateSkillRegister({}), /skill name is required/);
+  assert.match(validateSkillRegister({ name: 's' }), /one-line description is required/);
+  assert.match(validateSkillRegister({ name: 's', description: 'd' }), /skill body/);
+  assert.equal(validateSkillRegister({ name: 's', description: 'd', body: '# S' }), null);
+  const { input } = skillRegisterInput({
+    name: 's',
+    description: 'd',
+    body: '# S',
+    requires: 'token-a, token-b',
+  });
+  assert.deepEqual(input, {
+    name: 's',
+    description: 'd',
+    body: '# S',
+    requires: ['token-a', 'token-b'],
+  });
+  assert.ok(!('requires' in skillRegisterInput({ name: 's', description: 'd', body: 'x' }).input));
+});
+
+test('validateSkillValidate needs a body and is keyless', () => {
+  assert.match(validateSkillValidate({}), /SKILL.md body is required/);
+  assert.equal(validateSkillValidate({ body: '# S' }), null);
+  assert.deepEqual(skillValidateInput({ body: '# S' }), { input: { body: '# S' } });
+});
+
+test('validateSkillAudit needs a name and is keyless', () => {
+  assert.match(validateSkillAudit({}), /skill name is required/);
+  assert.deepEqual(skillAuditInput({ name: 's' }), { input: { name: 's' } });
+});
+
+test('validateSkillFind checks the query and the 1..=50 result limit', () => {
+  assert.match(validateSkillFind({}), /query is required/);
+  assert.match(validateSkillFind({ query: 'q', maxResults: '0' }), /result limit/);
+  assert.match(validateSkillFind({ query: 'q', maxResults: '51' }), /result limit/);
+  assert.match(validateSkillFind({ query: 'q', maxResults: '2.5' }), /result limit/);
+  assert.equal(validateSkillFind({ query: 'q', maxResults: '50' }), null);
+  const { input } = skillFindInput({ query: 'q' });
+  assert.deepEqual(input, { query: 'q' });
+  assert.ok(!('max_results' in input), 'an unset limit is omitted');
+  assert.deepEqual(skillFindInput({ query: 'q', maxResults: '5' }).input, { query: 'q', max_results: 5 });
+});
+
+test('skillListInput mirrors the doc list shape (page only, no total)', () => {
+  assert.deepEqual(skillListInput(), { page: { limit: ASSET_PAGE_SIZE } });
+  assert.deepEqual(skillListInput('c', 3), { page: { limit: 3, cursor: 'c' } });
+});
+
+// ---- scope gates (delegated) ----
+
+test('the p1 scope gates delegate to the permission flags', () => {
+  assert.equal(canIngestDocuments(['document:index']), true);
+  assert.equal(canIngestDocuments(['document:read']), false);
+  assert.equal(canRemoveSources(['document:index_admin']), true);
+  assert.equal(canRemoveSources(['document:index']), false, 'index alone does not grant remove');
+  assert.equal(canAnalyzeDocuments(['document:analyze']), true);
+  assert.equal(canAnalyzeDocuments(['document:read']), false);
+  assert.equal(canManageSkills(['skill:write']), true);
+  assert.equal(canManageSkills(['document:read']), false);
+  assert.equal(canRegisterSkill(['memory:procedure_write']), true);
+  assert.equal(canRegisterSkill(['skill:write']), false);
 });

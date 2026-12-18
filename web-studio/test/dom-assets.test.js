@@ -110,7 +110,26 @@ function assetFetch(calls, overrides = {}) {
         case 'memory.code_link':
         case 'memory.code_unlink':
         case 'memory.forget':
+        case 'skill.create':
+        case 'memory.skill_register':
+        case 'document.reindex':
+        case 'document.set_tags':
+        case 'document.batch_set_tags':
+        case 'document.set_attrs':
+        case 'memory.skill_validate':
+        case 'memory.skill_audit':
+        case 'memory.skill_find':
           return {};
+        case 'document.list_doc_sources':
+          return { items: [{ document_id: 'd1', source_uri: 'https://example.com/a.md', media_type: 'text/markdown', block_count: 2, revision: 'v1' }], next_cursor: null };
+        case 'document.ingest':
+          return { job_id: 'job-1', kind: 'ingest', stage: 'queued' };
+        case 'document.get_ingest_job':
+          return { job_id: 'job-1', kind: 'ingest', stage: 'done', canonical_committed: true };
+        case 'document.search':
+          return { items: [{ document_id: 'd1', block_id: 'b1', kind: 'text', snippet: 'hit', span: [0, 3], score: 0.9 }], next_cursor: null };
+        case 'document.remove_source':
+          return { document_id: 'd1', removed_blocks: 2, deleted: true };
         default:
           return {};
       }
@@ -276,5 +295,199 @@ test('a_kind_filter_reissues_memory_list_with_the_filter', async () => {
   const last = listCalls[listCalls.length - 1];
   assert.deepEqual(last.input.kinds, ['working']);
   assert.deepEqual(studio.state.assets.kindFilter, ['working']);
+  studio.destroy();
+});
+
+// ---- T1.4: the documents / skills console, driven headlessly ----
+
+const DOC_SCOPES = ['memory:read', 'document:read', 'document:index'];
+const DOC_ADMIN = ['memory:read', 'document:read', 'document:index', 'document:index_admin'];
+const SKILL_SCOPES = ['memory:read', 'skill:write', 'memory:procedure_write'];
+
+test('a_document_principal_boots_the_existing_set_plus_the_doc_list_only', async () => {
+  const calls = [];
+  const { studio } = await bootStudio(DOC_SCOPES, calls);
+  const ops = calls.map((call) => call.operation).sort();
+  assert.deepEqual(ops, [
+    'document.list_doc_sources',
+    'document.watch_list',
+    'memory.list',
+    'memory.session_list',
+    'memory.skill_list',
+    'system.metrics',
+  ]);
+  studio.destroy();
+});
+
+test('the_document_ingest_envelope_is_flat_asynchronous_and_keyed', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(DOC_SCOPES, calls);
+  await submit('doc-ingest', {
+    url: 'https://example.com/a.md',
+    sourceRef: '',
+    mediaType: 'text/markdown',
+    parserProfile: 'md',
+    revision: '',
+    languageHint: '',
+    schedule: '',
+  });
+  const call = calls.find((entry) => entry.operation === 'document.ingest');
+  assert.ok(call, 'the ingest is sent');
+  assert.equal(call.input.asynchronous, true, 'a synchronous contract is refused by design');
+  assert.equal(call.input.include_images, false, 'no OCR in this build (ADR-048)');
+  assert.equal(call.input.source.content_hash, 'sha256:placeholder');
+  assert.ok(!('input' in call.input), 'the document wire is flat, not wrapped');
+  assert.ok(call.context.idempotency_key?.startsWith('studio-admin-document-ingest-'));
+  assert.equal(studio.state.assets.docIngestJob?.jobId, 'job-1', 'the job handle is tracked');
+  assert.equal(studio.state.assets.docLastAction?.op, 'document.ingest');
+  studio.destroy();
+});
+
+test('a_document_ingest_with_a_schedule_chains_a_contained_watch', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(DOC_SCOPES, calls);
+  await submit('doc-ingest', {
+    url: 'https://example.com/a.md',
+    sourceRef: '',
+    mediaType: 'text/markdown',
+    parserProfile: 'md',
+    revision: '',
+    languageHint: '',
+    schedule: '600',
+  });
+  const watch = calls.find((entry) => entry.operation === 'document.watch');
+  assert.ok(watch, 'the schedule chains a document watch');
+  assert.equal(watch.input.schedule_seconds, 600);
+  studio.destroy();
+});
+
+test('the_ingest_job_check_is_manual_and_updates_the_stage', async () => {
+  const calls = [];
+  const { studio, submit, click } = await bootStudio(DOC_SCOPES, calls);
+  await submit('doc-ingest', {
+    url: 'https://example.com/a.md',
+    sourceRef: '',
+    mediaType: 'text/markdown',
+    parserProfile: 'md',
+    revision: '',
+    languageHint: '',
+    schedule: '',
+  });
+  assert.equal(count(calls, 'document.get_ingest_job'), 0, 'no polling: the job is not re-read on its own');
+  await click('doc-ingest-job', { id: 'job-1' });
+  assert.equal(count(calls, 'document.get_ingest_job'), 1, 'one manual check');
+  assert.equal(studio.state.assets.docIngestJob?.stage, 'done');
+  assert.equal(studio.state.assets.docIngestJob?.canonicalCommitted, true);
+  studio.destroy();
+});
+
+test('an_unarmed_remove_submit_sends_nothing_and_arms', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(DOC_ADMIN, calls);
+  await submit('doc-remove', { documentId: 'd1', confirmId: '' });
+  assert.equal(count(calls, 'document.remove_source'), 0, 'the first click must not send a request');
+  assert.equal(studio.state.assets.docRemoveArmed?.id, 'd1', 'the first click arms');
+
+  await submit('doc-remove', { documentId: 'd1', confirmId: 'wrong' });
+  assert.equal(count(calls, 'document.remove_source'), 0, 'a mistyped id must not send');
+  assert.match(studio.state.error.message, /type the document id/);
+
+  await submit('doc-remove', { documentId: 'd1', confirmId: 'd1' });
+  assert.equal(count(calls, 'document.remove_source'), 1, 'the typed-id confirm sends once');
+  assert.equal(studio.state.assets.docRemoveArmed, null, 'the arm is consumed');
+  const call = calls.find((entry) => entry.operation === 'document.remove_source');
+  assert.deepEqual(call.input, { document_id: 'd1' });
+  assert.equal(call.context.idempotency_key, 'studio-admin-document-remove_source-d1');
+  studio.destroy();
+});
+
+test('a_principal_without_document_index_admin_cannot_remove', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(DOC_SCOPES, calls);
+  await submit('doc-remove', { documentId: 'd1', confirmId: 'd1' });
+  assert.equal(count(calls, 'document.remove_source'), 0);
+  assert.match(studio.state.error.message, /document:index_admin/);
+  assert.equal(studio.state.assets.docRemoveArmed, null, 'the arm is never set without the scope');
+  studio.destroy();
+});
+
+test('the_search_envelope_embeds_the_caller_scope', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(DOC_SCOPES, calls);
+  await submit('doc-search', { query: 'key rotation', documentRefs: 'ref-1', languages: '' });
+  const call = calls.find((entry) => entry.operation === 'document.search');
+  assert.ok(call, 'the search is sent');
+  assert.equal(call.input.tenant_id, 'acme', 'the scope travels inside the input');
+  assert.equal(call.input.project_id, 'prod');
+  assert.ok(!call.context.idempotency_key, 'a read carries no idempotency key');
+  assert.equal(studio.state.assets.docSearch?.items?.length, 1);
+  studio.destroy();
+});
+
+test('an_invalid_doc_form_sends_nothing', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(DOC_SCOPES, calls);
+  await submit('doc-ingest', {
+    url: '',
+    sourceRef: '',
+    mediaType: 'text/markdown',
+    parserProfile: 'md',
+    revision: '',
+    languageHint: '',
+    schedule: '',
+  });
+  assert.equal(count(calls, 'document.ingest'), 0);
+  assert.match(studio.state.error.message, /exactly one of url \/ source_ref/);
+  studio.destroy();
+});
+
+test('the_direct_skill_create_is_flat_and_keyed', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(SKILL_SCOPES, calls);
+  await submit('skill-create', { skillId: 'sk-1', name: 's', source: '', content: '# S' });
+  const call = calls.find((entry) => entry.operation === 'skill.create');
+  assert.ok(call, 'the direct create is sent');
+  assert.deepEqual(call.input, { skill_id: 'sk-1', name: 's', content: '# S' });
+  assert.ok(!('input' in call.input), 'the skill wire is flat, not wrapped');
+  assert.equal(call.context.idempotency_key, 'studio-admin-skill-create-sk-1');
+  studio.destroy();
+});
+
+test('the_pipeline_register_is_a_different_operation_with_its_own_key', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(SKILL_SCOPES, calls);
+  await submit('skill-register', { name: 's', description: 'd', requires: '', body: '# S' });
+  const call = calls.find((entry) => entry.operation === 'memory.skill_register');
+  assert.ok(call, 'the register goes through the procedure pipeline op');
+  assert.deepEqual(call.input, { name: 's', description: 'd', body: '# S' });
+  assert.equal(call.context.idempotency_key, 'studio-admin-memory-skill_register-s');
+  assert.equal(count(calls, 'skill.create'), 0, 'the two surfaces never mix');
+  studio.destroy();
+});
+
+test('a_principal_without_skill_write_cannot_create_but_can_register', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:read', 'memory:procedure_write'], calls);
+  await submit('skill-create', { skillId: 'sk-1', name: 's', source: '', content: '# S' });
+  assert.equal(count(calls, 'skill.create'), 0);
+  assert.match(studio.state.error.message, /skill:write/);
+  await submit('skill-register', { name: 's', description: 'd', requires: '', body: '# S' });
+  assert.equal(count(calls, 'memory.skill_register'), 1);
+  studio.destroy();
+});
+
+test('the_skill_find_result_is_stored_and_note_counts_it', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(SKILL_SCOPES, calls, {
+    'memory.skill_find': {
+      status: 'ok',
+      data: { mode: 'lexical', hits: [{ name: 's1', version: 1 }] },
+    },
+  });
+  await submit('skill-find', { query: 's', maxResults: '' });
+  const call = calls.find((entry) => entry.operation === 'memory.skill_find');
+  assert.deepEqual(call.input, { query: 's' });
+  assert.equal(studio.state.assets.skillFind?.length, 1);
+  assert.match(studio.state.assets.skillLastAction?.message, /1 hit\(s\)/);
   studio.destroy();
 });

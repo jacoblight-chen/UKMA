@@ -975,9 +975,17 @@ export async function start(doc, options = {}) {
       };
       // A schedule on the ingest form is a `document.watch` concern: chain
       // it after the ingest is accepted (a separate, contained op — a
-      // refused watch never undoes the accepted ingest).
+      // refused watch never undoes the accepted ingest). The watch wire
+      // needs BOTH a url and a source_ref, while the ingest form carries
+      // exactly one of them, so the ref falls back to the ingest's
+      // artifact_ref (the url itself when no ref was given). A ref-only
+      // ingest has no url to poll: its watch is refused, contained.
       if (fields.schedule) {
-        const watch = watchInput(fields.url, fields.sourceRef, Number(fields.schedule));
+        const watch = watchInput(
+          fields.url,
+          fields.sourceRef || fields.url,
+          Number(fields.schedule),
+        );
         if (!watch.error) await client.call('document.watch', watch.input);
       }
       await loadDocuments();
