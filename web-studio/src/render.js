@@ -24,6 +24,8 @@ import {
   SKILL_FIND_MAX,
   SKILL_IMMUTABLE_NOTE,
   SKILL_REGISTER_PIPELINE_NOTE,
+  WORKING_BUDGET_NOTE,
+  WORKING_BLOCK_TYPES,
 } from './assets.js';
 import { COMPILE_KINDS, LOG_OUTCOMES, logPageBounds } from './workbench.js';
 
@@ -469,6 +471,141 @@ ${
   }
   ${audit}
   ${consoleZone}
+</section>`;
+}
+
+/**
+ * The working blocks console (admin surface, design §5.5): a per
+ * (session, agent) listing of working-memory blocks, with put / remove /
+ * eviction-plan. Putting and removing need `memory:write` (+ `memory:read`);
+ * planning an eviction needs `memory:manage`. Working memory is protected by
+ * the Context Budget (spec §23), so a removal should follow an eviction plan;
+ * that note is rendered with the console (I-4 honesty). A control that would
+ * always fail is not rendered.
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+export function renderWorkingConsole(state) {
+  const caps = stateCapabilities(state);
+  const items = state.assets?.workingBlocks?.items ?? [];
+  const rows = items
+    .map((block) => {
+      const id = block?.reference?.id ?? '';
+      const etag = block?.reference?.revision ?? block?.reference?.etag ?? '';
+      const selected = state.selectedWorkingBlockId === id ? ' is-selected' : '';
+      return `
+<li class="row${selected}">
+  <button class="row__main" data-action="select-working" data-id="${attributeValue(id)}">
+    <span class="row__kind">${text(block?.kind)}</span>
+    <span class="row__summary">${text(block?.summary ?? id)}</span>
+    <span class="row__meta">${text(block?.token_count)} tokens · etag <code>${text(etag)}</code></span>
+  </button>
+</li>`;
+    })
+    .join('');
+  const listForm = caps.canBrowse
+    ? `
+<form data-form="working-list" class="asset-form">
+  <h3>List working blocks</h3>
+  <label for="wl-session">Session id</label>
+  <input id="wl-session" name="sessionId" autocomplete="off" required />
+  <label for="wl-agent">Agent id</label>
+  <input id="wl-agent" name="agentId" autocomplete="off" required />
+  <button type="submit">List</button>
+</form>`
+    : '';
+  const putForm = caps.canManageWorking
+    ? `
+<form data-form="working-put" class="asset-form">
+  <h3>Write a working block</h3>
+  <p class="muted">${text(WORKING_BUDGET_NOTE)}</p>
+  <label for="wp-session">Session id</label>
+  <input id="wp-session" name="sessionId" autocomplete="off" required />
+  <label for="wp-agent">Agent id</label>
+  <input id="wp-agent" name="agentId" autocomplete="off" required />
+  <label for="wp-type">Block kind</label>
+  <select id="wp-type" name="blockType">
+    ${WORKING_BLOCK_TYPES.map((kind) => `<option value="${attributeValue(kind)}">${text(kind)}</option>`).join('')}
+  </select>
+  <label for="wp-content">Content</label>
+  <textarea id="wp-content" name="content" rows="3" required></textarea>
+  <label for="wp-language">Language (BCP-47)</label>
+  <input id="wp-language" name="language" value="en" autocomplete="off" required />
+  <label for="wp-priority">Priority (0–1)</label>
+  <input id="wp-priority" name="priority" type="number" min="0" max="1" step="0.05" value="0.5" />
+  <label><input type="checkbox" name="protected" /> protected (never an eviction candidate)</label>
+  <label for="wp-ttl">Turns until expiry (optional)</label>
+  <input id="wp-ttl" name="ttl" type="number" min="0" step="1" autocomplete="off" />
+  <button type="submit">Write (budget-checked)</button>
+</form>`
+    : '';
+  const selected = state.selectedWorkingBlock ?? null;
+  const removeForm = caps.canManageWorking && selected
+    ? `
+<form data-form="working-remove" class="asset-form${state.assets?.workingRemoveArmed ? ' armed' : ''}" data-armed="${state.assets?.workingRemoveArmed ? 'true' : 'false'}">
+  <h3>Remove the selected working block</h3>
+  <p class="muted">${text(WORKING_BUDGET_NOTE)}</p>
+  <label>Target: <code>${text(state.selectedWorkingBlockId)}</code></label>
+  ${
+    state.assets?.workingRemoveArmed
+      ? `<label for="wr-confirm">Type the block id to confirm: <code>${text(state.selectedWorkingBlockId)}</code></label>
+  <input id="wr-confirm" name="confirmId" autocomplete="off" />`
+      : ''
+  }
+  <button type="submit">${state.assets?.workingRemoveArmed ? 'Confirm removal' : 'Remove (the first click arms)'}</button>
+</form>`
+    : '';
+  const evictForm = caps.canEvaluateEviction
+    ? `
+<form data-form="working-evict" class="asset-form">
+  <h3>Plan an eviction (dry run by default)</h3>
+  <label for="we-session">Session id</label>
+  <input id="we-session" name="sessionId" autocomplete="off" required />
+  <label for="we-agent">Agent id</label>
+  <input id="we-agent" name="agentId" autocomplete="off" required />
+  <label for="we-tokens">Required tokens</label>
+  <input id="we-tokens" name="requiredTokens" type="number" min="0" step="1" autocomplete="off" required />
+  <label><input type="checkbox" name="dryRun" checked /> dry run (plan only, apply nothing)</label>
+  <button type="submit">Plan eviction</button>
+</form>
+${state.assets?.workingEviction
+      ? `
+<h3>Eviction plan</h3>
+<p class="muted">${text(state.assets.workingEviction.decision_reason ?? '')} · policy <code>${text(
+        state.assets.workingEviction.policy_id ?? 'deterministic-v1',
+      )}</code></p>
+<ul class="rows">
+  ${(state.assets.workingEviction.candidates ?? [])
+    .map(
+      (candidate) =>
+        `<li class="row"><span class="row__kind">${text(candidate.kind)}</span> <span class="row__summary">${text(
+          candidate.id,
+        )}</span></li>`,
+    )
+    .join('') || '<li class="muted">No candidates (nothing would be evicted).</li>'}
+</ul>`
+      : ''}`
+    : '';
+  const audit = state.assets?.workingLastAction
+    ? `<p class="muted">Last action: <code>${text(state.assets.workingLastAction.op)}</code> — ${text(
+        state.assets.workingLastAction.message,
+      )}</p>`
+    : '';
+  return `
+<section class="card">
+  <h2>Working blocks</h2>
+  ${
+    caps.canBrowse
+      ? `<p class="muted">${text(items.length)} block(s) · protected by the Context Budget (spec §23)</p>`
+      : '<p class="badge badge--warn">You do not have <code>memory:read</code>, so nothing is shown.</p>'
+  }
+  <ul class="rows">${rows || '<li class="muted">No working blocks listed. List by session and agent id.</li>'}</ul>
+  ${listForm}
+  ${putForm}
+  ${removeForm}
+  ${evictForm}
+  ${audit}
 </section>`;
 }
 
@@ -1845,6 +1982,7 @@ export function renderStudio(state, options) {
     renderDocuments(state),
     renderSkills(state),
     renderMemoryAssets(state),
+    renderWorkingConsole(state),
     renderJobs(state),
     renderNamespace(state, who),
     renderMonitoring(state),

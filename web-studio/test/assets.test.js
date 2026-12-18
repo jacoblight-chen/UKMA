@@ -20,18 +20,26 @@ import {
   SKILL_FIND_MAX,
   SKILL_IMMUTABLE_NOTE,
   SKILL_REGISTER_PIPELINE_NOTE,
+  WORKING_BUDGET_NOTE,
+  WORKING_BLOCK_TYPES,
   applyDocList,
+  applyEvictionPlan,
   applyMemoryList,
   applySessionCommit,
   applySessionDeletion,
   applySkillList,
   applyTurnReceipt,
+  applyWorkingList,
+  applyWorkingPut,
+  applyWorkingRemove,
   canAnalyzeDocuments,
   canDeleteSessions,
+  canEvaluateEviction,
   canForgetMemory,
   canIngestDocuments,
   canManageSessions,
   canManageSkills,
+  canManageWorking,
   canRegisterSkill,
   canRemoveSources,
   canReviewMemory,
@@ -45,6 +53,7 @@ import {
   docSearchInput,
   docSetAttrsInput,
   docSetTagsInput,
+  evaluateEvictionInput,
   getIngestJobInput,
   idempotencyKey,
   memoryCodeLinkInput,
@@ -64,6 +73,9 @@ import {
   skillRegisterInput,
   skillValidateInput,
   typedIdConfirm,
+  workingListInput,
+  workingPutInput,
+  workingRemoveInput,
   validateDocAttrs,
   validateDocBatchTags,
   validateDocIngest,
@@ -72,6 +84,7 @@ import {
   validateDocReindex,
   validateDocSearch,
   validateDocTags,
+  validateEviction,
   validateMemoryCodeLink,
   validateMemoryCodeUnlink,
   validateMemoryEpisode,
@@ -85,6 +98,8 @@ import {
   validateSkillFind,
   validateSkillRegister,
   validateSkillValidate,
+  validateWorkingPut,
+  validateWorkingRemove,
 } from '../src/assets.js';
 
 // ---- shared vocabulary ----
@@ -818,4 +833,233 @@ test('the deletion applier tombstones the view and the list row', () => {
   assert.equal(applied.selectedSession.updated_at, 't1');
   assert.equal(applied.sessions[0].state, 'deleted');
   assert.equal(applied.sessions[1].state, 'active', 'a foreign row is untouched');
+});
+
+// ---- T2.2: the working blocks family ----
+
+test('the working block kinds are the five domain wire tokens', () => {
+  assert.deepEqual(WORKING_BLOCK_TYPES, [
+    'task_state',
+    'tool_output',
+    'recent_message',
+    'active_context',
+    'folded_result',
+  ]);
+});
+
+test('the budget note is non-empty', () => {
+  assert.ok(WORKING_BUDGET_NOTE.length > 0);
+});
+
+test('writing or removing needs memory:write AND memory:read', () => {
+  assert.ok(canManageWorking(['memory:read', 'memory:write']));
+  assert.ok(!canManageWorking(['memory:write']));
+  assert.ok(!canManageWorking(['memory:read']));
+  assert.ok(!canManageWorking([]));
+});
+
+test('planning an eviction needs memory:manage', () => {
+  assert.ok(canEvaluateEviction(['memory:manage']));
+  assert.ok(!canEvaluateEviction(['memory:read', 'memory:write']));
+  assert.ok(!canEvaluateEviction([]));
+});
+
+test('a complete working-put form passes', () => {
+  assert.equal(
+    validateWorkingPut({
+      sessionId: 's-1',
+      agentId: 'agent-main',
+      blockType: 'task_state',
+      content: 'mid-deploy',
+      language: 'en',
+      priority: '0.5',
+      ttl: '',
+    }),
+    null,
+  );
+});
+
+test('a working-put form fails on a missing session id', () => {
+  assert.match(
+    validateWorkingPut({
+      sessionId: '',
+      agentId: 'agent-main',
+      blockType: 'task_state',
+      content: 'x',
+      language: 'en',
+      priority: '0.5',
+    }),
+    /session id/,
+  );
+});
+
+test('a working-put form fails on a bad block type', () => {
+  assert.match(
+    validateWorkingPut({
+      sessionId: 's-1',
+      agentId: 'agent-main',
+      blockType: 'nonsense',
+      content: 'x',
+      language: 'en',
+      priority: '0.5',
+    }),
+    /block type/,
+  );
+});
+
+test('a working-put form fails on a priority out of range', () => {
+  assert.match(
+    validateWorkingPut({
+      sessionId: 's-1',
+      agentId: 'agent-main',
+      blockType: 'task_state',
+      content: 'x',
+      language: 'en',
+      priority: '1.5',
+    }),
+    /priority/,
+  );
+});
+
+test('a working-put form fails on a negative turn ttl', () => {
+  assert.match(
+    validateWorkingPut({
+      sessionId: 's-1',
+      agentId: 'agent-main',
+      blockType: 'task_state',
+      content: 'x',
+      language: 'en',
+      priority: '0.5',
+      ttl: '-1',
+    }),
+    /ttl/,
+  );
+});
+
+test('a working-remove form fails on a missing block id', () => {
+  assert.match(validateWorkingRemove({ blockId: '' }), /block id/);
+});
+
+test('an eviction form fails on a negative required-tokens', () => {
+  assert.match(
+    validateEviction({ sessionId: 's-1', agentId: 'agent-main', requiredTokens: '-1' }),
+    /required tokens/,
+  );
+});
+
+test('the working-list envelope scopes session and agent', () => {
+  const input = workingListInput(null, 50, { sessionId: 's-1', agentId: 'agent-main' });
+  assert.deepEqual(input, {
+    session_id: 's-1',
+    agent_id: 'agent-main',
+    page: { cursor: null, limit: 50 },
+  });
+});
+
+test('the working-put envelope is wrapped and keyed', () => {
+  const prepared = workingPutInput({
+    sessionId: 's-1',
+    agentId: 'agent-main',
+    blockType: 'task_state',
+    content: 'mid-deploy',
+    language: 'en',
+    priority: '0.5',
+    protected: true,
+    ttl: '8',
+  });
+  assert.deepEqual(prepared.input, {
+    input: {
+      session_id: 's-1',
+      agent_id: 'agent-main',
+      block_type: 'task_state',
+      content: 'mid-deploy',
+      language: 'en',
+      priority: 0.5,
+      protected: true,
+      expires_after_turns: 8,
+    },
+    automatic: false,
+  });
+  assert.equal(
+    prepared.idempotencyKey,
+    'studio-admin-memory-put_working_block-s-1/agent-main',
+  );
+});
+
+test('the working-remove envelope is a conditional etag mutation', () => {
+  const prepared = workingRemoveInput({ blockId: 'w-1' }, { id: 'w-1', revision: 'e1' });
+  assert.deepEqual(prepared.input, {
+    block: { id: 'w-1', kind: 'working', revision: 'e1' },
+    expected_etag: 'e1',
+  });
+  assert.equal(prepared.idempotencyKey, 'studio-admin-memory-remove_working_block-w-1');
+});
+
+test('the eviction envelope is keyed and defaults to a dry run', () => {
+  const prepared = evaluateEvictionInput({
+    sessionId: 's-1',
+    agentId: 'agent-main',
+    requiredTokens: '128',
+    dryRun: true,
+  });
+  assert.deepEqual(prepared.input, {
+    agent_id: 'agent-main',
+    session_id: 's-1',
+    policy_id: 'deterministic-v1',
+    dry_run: true,
+    required_tokens: 128,
+  });
+  assert.equal(
+    prepared.idempotencyKey,
+    'studio-admin-memory-evaluate_eviction-s-1/agent-main',
+  );
+});
+
+test('the working-list applier lands items and cursor', () => {
+  const state = { assets: { workingBlocks: { items: [], cursor: null } } };
+  const applied = applyWorkingList(state, {
+    items: [{ reference: { id: 'w-1' } }],
+    next_cursor: 'c-2',
+  });
+  assert.equal(applied.assets.workingBlocks.items.length, 1);
+  assert.equal(applied.assets.workingBlocks.cursor, 'c-2');
+  const empty = applyWorkingList(state, { items: null, next_cursor: null });
+  assert.deepEqual(empty.assets.workingBlocks.items, []);
+  assert.equal(empty.assets.workingBlocks.cursor, null);
+});
+
+test('the working-put applier prepends the new block', () => {
+  const state = { assets: { workingBlocks: { items: [], cursor: null } } };
+  const applied = applyWorkingPut(state, { id: 'w-2', kind: 'working', revision: 'e2' });
+  assert.equal(applied.assets.workingBlocks.items.length, 1);
+  assert.equal(applied.assets.workingBlocks.items[0].reference.id, 'w-2');
+  const noop = applyWorkingPut(state, null);
+  assert.equal(noop, state, 'a null ref is a no-op');
+});
+
+test('the working-remove applier drops the block', () => {
+  const state = {
+    assets: {
+      workingBlocks: {
+        items: [
+          { reference: { id: 'w-1' } },
+          { reference: { id: 'w-2' } },
+        ],
+        cursor: null,
+      },
+    },
+  };
+  const applied = applyWorkingRemove(state, { memory: { id: 'w-1' } });
+  assert.equal(applied.assets.workingBlocks.items.length, 1);
+  assert.equal(applied.assets.workingBlocks.items[0].reference.id, 'w-2');
+  const noop = applyWorkingRemove(state, {});
+  assert.equal(noop, state, 'a receipt without an id is a no-op');
+});
+
+test('the eviction applier stores the plan', () => {
+  const state = { assets: { workingEviction: null } };
+  const applied = applyEvictionPlan(state, { candidates: [{ id: 'w-1' }], decision_reason: 'within budget' });
+  assert.equal(applied.assets.workingEviction.decision_reason, 'within budget');
+  const cleared = applyEvictionPlan(state, null);
+  assert.equal(cleared.assets.workingEviction, null);
 });

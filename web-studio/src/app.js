@@ -71,6 +71,7 @@ import {
   resolveConflictByReload,
   selectMemory,
   selectSession,
+  selectWorkingBlock,
   setPendingCode,
 } from './state.js';
 import {
@@ -82,16 +83,22 @@ import {
   validateVerifyToken,
 } from './consent.js';
 import {
+  applyEvictionPlan,
   applyMemoryList,
   applySessionCommit,
   applySessionDeletion,
   applyTurnReceipt,
+  applyWorkingList,
+  applyWorkingPut,
+  applyWorkingRemove,
   canAnalyzeDocuments,
   canDeleteSessions,
+  canEvaluateEviction,
   canForgetMemory,
   canIngestDocuments,
   canManageSessions,
   canManageSkills,
+  canManageWorking,
   canRegisterSkill,
   canRemoveSources,
   canReviewMemory,
@@ -104,6 +111,7 @@ import {
   docSearchInput,
   docSetAttrsInput,
   docSetTagsInput,
+  evaluateEvictionInput,
   getIngestJobInput,
   memoryCodeLinkInput,
   memoryCodeUnlinkInput,
@@ -121,6 +129,9 @@ import {
   skillRegisterInput,
   skillValidateInput,
   typedIdConfirm,
+  workingListInput,
+  workingPutInput,
+  workingRemoveInput,
   validateDocAttrs,
   validateDocBatchTags,
   validateDocIngest,
@@ -129,6 +140,7 @@ import {
   validateDocReindex,
   validateDocSearch,
   validateDocTags,
+  validateEviction,
   validateMemoryCodeLink,
   validateMemoryCodeUnlink,
   validateMemoryEpisode,
@@ -142,6 +154,8 @@ import {
   validateSkillFind,
   validateSkillRegister,
   validateSkillValidate,
+  validateWorkingPut,
+  validateWorkingRemove,
 } from './assets.js';
 import { renderStudio } from './render.js';
 
@@ -1090,6 +1104,177 @@ export async function start(doc, options = {}) {
     }
     sessionNote('memory.session_delete', result, 'session tombstoned (a ledger entry remains)');
     if (result.ok) await loadSessions();
+  };
+
+  // ---- working blocks console (admin surface) ----
+  // Putting and removing need `memory:write` (+ `memory:read`); planning an
+  // eviction is a separate manage-level probe. Working memory is protected by
+  // the Context Budget (spec §23), so a removal should follow an eviction
+  // plan; the note is rendered with the console (I-4 honesty).
+  const workingNote = (op, result, okMessage) =>
+    consoleNote('workingLastAction', op, result, okMessage);
+
+  const loadWorkingBlocks = async (sessionId, agentId, cursor = null) => {
+    if (!caps.canBrowse) return;
+    const prepared = workingListInput(cursor, 50, { sessionId, agentId });
+    const result = await client.call('memory.list_working_blocks', prepared);
+    if (!result.ok) {
+      flash(result.error.code, result.error.message);
+      return;
+    }
+    state = cursor
+      ? {
+          ...state,
+          assets: {
+            ...state.assets,
+            workingBlocks: {
+              ...state.assets.workingBlocks,
+              items: [...state.assets.workingBlocks.items, ...(result.data?.items ?? [])],
+              cursor: result.data?.next_cursor ?? null,
+            },
+          },
+        }
+      : applyWorkingList(state, result.data ?? {});
+    paint();
+  };
+
+  const workingPut = async (form) => {
+    if (!caps.canManageWorking) {
+      flash('FORBIDDEN', 'writing a working block needs memory:write');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      sessionId: String(data.get('sessionId') ?? '').trim(),
+      agentId: String(data.get('agentId') ?? '').trim(),
+      blockType: String(data.get('blockType') ?? '').trim(),
+      content: String(data.get('content') ?? '').trim(),
+      language: String(data.get('language') ?? '').trim(),
+      priority: String(data.get('priority') ?? '').trim(),
+      protected: data.get('protected') === 'on',
+      ttl: String(data.get('ttl') ?? '').trim(),
+    };
+    const invalid = validateWorkingPut(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = workingPutInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('memory.put_working_block', prepared.input, {
+      idempotencyKey: prepared.idempotencyKey,
+    });
+    if (result.ok) {
+      state = applyWorkingPut(state, result.data ?? {});
+      state = { ...state, phase: 'idle' };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    workingNote('memory.put_working_block', result, 'working block written (budget-checked)');
+    paint();
+  };
+
+  let workingRemoveArmTimer = null;
+  const workingRemove = async (form) => {
+    if (!caps.canManageWorking) {
+      flash('FORBIDDEN', 'removing a working block needs memory:write');
+      return;
+    }
+    if (!state.selectedWorkingBlock) {
+      flash('INVALID_ARGUMENT', 'select a working block to remove');
+      return;
+    }
+    const block = state.selectedWorkingBlock;
+    const id = block.reference?.id ?? block.id;
+    const revision = block.reference?.revision ?? block.reference?.etag ?? block.revision ?? '';
+    const data = new win.FormData(form);
+    const invalid = validateWorkingRemove({ blockId: id });
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const armed = state.assets.workingRemoveArmed;
+    if (!armed || armed.id !== id) {
+      if (workingRemoveArmTimer) {
+        win.clearTimeout(workingRemoveArmTimer);
+        workingRemoveArmTimer = null;
+      }
+      state = {
+        ...state,
+        assets: { ...state.assets, workingRemoveArmed: { id, until: Date.now() + 30000 } },
+      };
+      paint();
+      workingRemoveArmTimer = win.setTimeout(() => {
+        workingRemoveArmTimer = null;
+        state = { ...state, assets: { ...state.assets, workingRemoveArmed: null } };
+        paint();
+      }, 30000);
+      return;
+    }
+    if (!typedIdConfirm(String(data.get('confirmId') ?? ''), id)) {
+      flash('INVALID_ARGUMENT', 'type the block id to confirm the removal');
+      return;
+    }
+    if (workingRemoveArmTimer) {
+      win.clearTimeout(workingRemoveArmTimer);
+      workingRemoveArmTimer = null;
+    }
+    const prepared = workingRemoveInput({ blockId: id }, { id, revision });
+    state = {
+      ...state,
+      assets: { ...state.assets, workingRemoveArmed: null },
+      phase: 'saving',
+    };
+    paint();
+    const result = await client.call('memory.remove_working_block', prepared.input, {
+      idempotencyKey: prepared.idempotencyKey,
+    });
+    if (result.ok) {
+      state = applyWorkingRemove(state, result.data ?? {});
+      state = { ...state, phase: 'idle', selectedWorkingBlock: null, selectedWorkingBlockId: null };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    workingNote('memory.remove_working_block', result, 'working block removed');
+    paint();
+  };
+
+  const workingEvict = async (form) => {
+    if (!caps.canEvaluateEviction) {
+      flash('FORBIDDEN', 'planning an eviction needs memory:manage');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      sessionId: String(data.get('sessionId') ?? '').trim(),
+      agentId: String(data.get('agentId') ?? '').trim(),
+      requiredTokens: String(data.get('requiredTokens') ?? '').trim(),
+      dryRun: data.get('dryRun') !== 'off',
+    };
+    const invalid = validateEviction(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = evaluateEvictionInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('memory.evaluate_eviction', prepared.input, {
+      idempotencyKey: prepared.idempotencyKey,
+    });
+    if (result.ok) {
+      state = applyEvictionPlan(state, result.data ?? {});
+      state = { ...state, phase: 'idle' };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    workingNote(
+      'memory.evaluate_eviction',
+      result,
+      'eviction planned (candidates listed; nothing applied in a dry run)',
+    );
+    paint();
   };
 
   // ---- documents console (admin surface) ----
@@ -2205,6 +2390,12 @@ export async function start(doc, options = {}) {
       );
     } else if (action === 'select-session') {
       await openSession(target.dataset.id);
+    } else if (action === 'select-working') {
+      const block = (state.assets.workingBlocks.items ?? []).find(
+        (item) => item?.reference?.id === target.dataset.id,
+      );
+      state = selectWorkingBlock(state, block ?? null);
+      paint();
     } else if (action === 'load-more-tree') {
       await loadTreePage(target.dataset.cursor);
     } else if (action === 'reset-tree') {
@@ -2422,6 +2613,30 @@ export async function start(doc, options = {}) {
     if (form.dataset.form === 'session-delete') {
       event.preventDefault();
       await sessionDelete(form);
+      return;
+    }
+    if (form.dataset.form === 'working-list') {
+      event.preventDefault();
+      const data = new win.FormData(form);
+      await loadWorkingBlocks(
+        String(data.get('sessionId') ?? '').trim(),
+        String(data.get('agentId') ?? '').trim(),
+      );
+      return;
+    }
+    if (form.dataset.form === 'working-put') {
+      event.preventDefault();
+      await workingPut(form);
+      return;
+    }
+    if (form.dataset.form === 'working-remove') {
+      event.preventDefault();
+      await workingRemove(form);
+      return;
+    }
+    if (form.dataset.form === 'working-evict') {
+      event.preventDefault();
+      await workingEvict(form);
       return;
     }
     if (form.dataset.form === 'doc-ingest') {

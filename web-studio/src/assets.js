@@ -551,6 +551,291 @@ export function applySessionDeletion(state, receipt) {
   };
 }
 
+// ---- working blocks family (admin surface, design §5.5) ----
+//
+// Working memory is session/agent scoped and protected by the Context Budget
+// (spec §23): a write is refused when it would exceed the budget
+// (`RESOURCE_LIMIT`), and an eviction must be *planned* first — the operator
+// never deletes a block on a hunch. `memory.evaluate_eviction` is a
+// manage-level probe that lists the candidates a policy would evict; a
+// protected or task-state block is never a candidate.
+
+/** Working-block kinds (`BlockKind`, snake_case wire tokens). */
+export const WORKING_BLOCK_TYPES = [
+  'task_state',
+  'tool_output',
+  'recent_message',
+  'active_context',
+  'folded_result',
+];
+
+/**
+ * Honest note under the working console: the working set is bounded by the
+ * Context Budget, so a removal should be preceded by an eviction plan
+ * (`memory.evaluate_eviction`, `memory:manage`) rather than a direct delete.
+ */
+export const WORKING_BUDGET_NOTE =
+  'Working memory is protected by the Context Budget: a write that would exceed it is refused (RESOURCE_LIMIT), and a removal should be preceded by an eviction plan (memory.evaluate_eviction) rather than a direct delete.';
+
+/**
+ * Put or remove a working block: `memory:write` + `memory:read`.
+ *
+ * @param {string[]} scopes
+ * @returns {boolean}
+ */
+export function canManageWorking(scopes) {
+  return capabilities(scopes).canManageWorking;
+}
+
+/** Plan an eviction: `memory:manage` (a probe, independent of writing). */
+export function canEvaluateEviction(scopes) {
+  return capabilities(scopes).canEvaluateEviction;
+}
+
+// ---- working blocks family: validation ----
+
+/**
+ * Validate a working-block put form.
+ *
+ * @param {object} fields
+ * @returns {string|null}
+ */
+export function validateWorkingPut(fields) {
+  if (!asText(fields.sessionId)) return 'a session id is required to write a working block';
+  if (!asText(fields.agentId)) return 'an agent id is required to write a working block';
+  const blockType = asText(fields.blockType);
+  if (!WORKING_BLOCK_TYPES.includes(blockType)) {
+    return `block type must be one of ${WORKING_BLOCK_TYPES.join(', ')}`;
+  }
+  if (!asText(fields.content)) return 'block content is required';
+  if (!asText(fields.language)) return 'a BCP-47 language tag is required';
+  const priority = Number(fields.priority);
+  if (!Number.isFinite(priority) || priority < 0 || priority > 1) {
+    return 'priority must be a number in [0,1]';
+  }
+  if (asText(fields.ttl) !== '') {
+    const ttl = Number(fields.ttl);
+    if (!Number.isFinite(ttl) || !Number.isInteger(ttl) || ttl < 0) {
+      return 'the turn ttl must be a non-negative integer';
+    }
+  }
+  return null;
+}
+
+/**
+ * Validate a working-block remove form.
+ *
+ * @param {object} fields
+ * @returns {string|null}
+ */
+export function validateWorkingRemove(fields) {
+  if (!asText(fields.blockId)) return 'a block id is required to remove a working block';
+  return null;
+}
+
+/**
+ * Validate an eviction-plan form.
+ *
+ * @param {object} fields
+ * @returns {string|null}
+ */
+export function validateEviction(fields) {
+  if (!asText(fields.sessionId)) return 'a session id is required to plan an eviction';
+  if (!asText(fields.agentId)) return 'an agent id is required to plan an eviction';
+  const required = Number(fields.requiredTokens);
+  if (!Number.isFinite(required) || !Number.isInteger(required) || required < 0) {
+    return 'required tokens must be a non-negative integer';
+  }
+  return null;
+}
+
+// ---- working blocks family: input builders (wire shapes follow memory-domain) ----
+
+/**
+ * Build the `memory.list_working_blocks` input (MAPI-04).
+ *
+ * @param {string|null} cursor
+ * @param {number} [limit]
+ * @param {object} scope `{ sessionId, agentId }`
+ * @returns {object}
+ */
+export function workingListInput(cursor, limit = ASSET_PAGE_SIZE, scope = {}) {
+  return {
+    session_id: asText(scope.sessionId),
+    agent_id: asText(scope.agentId),
+    page: { cursor: cursor ?? null, limit },
+  };
+}
+
+/**
+ * Build the `memory.put_working_block` input (MAPI-03). The request is a
+ * wrapped struct (`PutWorkingBlock { input, automatic }`).
+ *
+ * @param {object} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function workingPutInput(fields) {
+  return {
+    input: {
+      input: {
+        session_id: asText(fields.sessionId),
+        agent_id: asText(fields.agentId),
+        block_type: asText(fields.blockType),
+        content: asText(fields.content),
+        language: asText(fields.language),
+        priority: Number(fields.priority),
+        protected: fields.protected === true,
+        expires_after_turns: asText(fields.ttl) === '' ? null : Number(fields.ttl),
+      },
+      automatic: false,
+    },
+    idempotencyKey: idempotencyKey(
+      'memory',
+      'put_working_block',
+      `${asText(fields.sessionId)}/${asText(fields.agentId)}`,
+    ),
+  };
+}
+
+/**
+ * Build the `memory.remove_working_block` input (MAPI-05). The block is a
+ * `Ref { id, kind, revision }` and the caller etag is the observed revision.
+ *
+ * @param {object} fields
+ * @param {{id?: string, revision?: string}} block the selected block's reference
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function workingRemoveInput(fields, block) {
+  return {
+    input: {
+      block: {
+        id: asText(block.id),
+        kind: 'working',
+        revision: asText(block.revision),
+      },
+      expected_etag: asText(block.revision),
+    },
+    idempotencyKey: idempotencyKey('memory', 'remove_working_block', asText(block.id)),
+  };
+}
+
+/**
+ * Build the `memory.evaluate_eviction` input (MAPI-24). The deterministic
+ * policy is the default; `dry_run` plans without applying.
+ *
+ * @param {object} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function evaluateEvictionInput(fields) {
+  return {
+    input: {
+      agent_id: asText(fields.agentId),
+      session_id: asText(fields.sessionId),
+      policy_id: 'deterministic-v1',
+      dry_run: fields.dryRun !== false,
+      required_tokens: Number(fields.requiredTokens),
+    },
+    idempotencyKey: idempotencyKey(
+      'memory',
+      'evaluate_eviction',
+      `${asText(fields.sessionId)}/${asText(fields.agentId)}`,
+    ),
+  };
+}
+
+// ---- working blocks family: appliers ----
+
+/**
+ * Apply a `memory.list_working_blocks` page to the working console.
+ *
+ * @param {object} state
+ * @param {{items?: unknown[], next_cursor?: string|null}} page
+ * @returns {object} a new state
+ */
+export function applyWorkingList(state, page) {
+  const items = Array.isArray(page?.items) ? page.items : [];
+  return {
+    ...state,
+    assets: {
+      ...state.assets,
+      workingBlocks: {
+        items,
+        cursor: page?.next_cursor ?? null,
+      },
+    },
+  };
+}
+
+/**
+ * Apply a `memory.put_working_block` result: the new block is a `Ref`. It is
+ * prepended as a minimal row (the list re-reads for full detail).
+ *
+ * @param {object} state
+ * @param {{id?: string, kind?: string, revision?: string}} ref
+ * @returns {object} a new state
+ */
+export function applyWorkingPut(state, ref) {
+  if (!ref || typeof ref.id !== 'string') return state;
+  const row = {
+    reference: { id: ref.id, kind: 'working', etag: ref.revision ?? '' },
+    kind: 'working',
+    summary: '(newly written)',
+    version: ref.revision ?? '',
+    trust: null,
+    token_count: null,
+  };
+  return {
+    ...state,
+    assets: {
+      ...state.assets,
+      workingBlocks: {
+        ...state.assets.workingBlocks,
+        items: [row, ...state.assets.workingBlocks.items],
+      },
+    },
+  };
+}
+
+/**
+ * Apply a `memory.remove_working_block` receipt: the block leaves the list.
+ *
+ * @param {object} state
+ * @param {{memory?: {id?: string}}} receipt
+ * @returns {object} a new state
+ */
+export function applyWorkingRemove(state, receipt) {
+  const id = receipt?.memory?.id;
+  if (!id) return state;
+  return {
+    ...state,
+    assets: {
+      ...state.assets,
+      workingBlocks: {
+        ...state.assets.workingBlocks,
+        items: state.assets.workingBlocks.items.filter((item) => item?.reference?.id !== id),
+      },
+    },
+  };
+}
+
+/**
+ * Apply an `memory.evaluate_eviction` plan to the console (shown inline; the
+ * operator sees which candidates the policy would evict before removing).
+ *
+ * @param {object} state
+ * @param {object} plan `EvictionPlan`
+ * @returns {object} a new state
+ */
+export function applyEvictionPlan(state, plan) {
+  return {
+    ...state,
+    assets: {
+      ...state.assets,
+      workingEviction: plan ?? null,
+    },
+  };
+}
+
 // ---- documents family (admin surface, design §5.3) ----
 //
 // The `document.*` ops decode the envelope `input` *directly* into the flat

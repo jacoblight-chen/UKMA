@@ -141,6 +141,12 @@ export function createState({ scopes }) {
       docLastAction: null,
       /** The skills console: its own audit line (kept separate from the memory console's). */
       skillLastAction: null,
+      /** The working console: the armed two-step confirm for `memory.remove_working_block`, 30s expiry. */
+      workingRemoveArmed: null,
+      /** The working console: the last `memory.evaluate_eviction` plan, shown inline (the removal candidates). */
+      workingEviction: null,
+      /** The working console: its own audit line (kept separate from the memory console's). */
+      workingLastAction: null,
     },
     /** The connection console: issued gateway keys + one-time secrets (Track C). */
     connection: { keys: [], issuedSecret: null },
@@ -293,6 +299,23 @@ export function selectSession(state, sessionView) {
     ...state,
     selectedSessionId: sessionView?.session_id ?? null,
     selectedSession: sessionView ?? null,
+  };
+}
+
+/**
+ * Select a working block for the remove action. The block carries its
+ * `Ref` (id + revision/etag) so the removal is a conditional etag mutation.
+ *
+ * @param {object} state
+ * @param {{reference?: {id?: string, revision?: string}, id?: string}} block
+ * @returns {object}
+ */
+export function selectWorkingBlock(state, block) {
+  const id = block?.reference?.id ?? block?.id ?? null;
+  return {
+    ...state,
+    selectedWorkingBlockId: id,
+    selectedWorkingBlock: block ?? null,
   };
 }
 

@@ -151,6 +151,33 @@ function assetFetch(calls, overrides = {}) {
           return { items: [{ document_id: 'd1', block_id: 'b1', kind: 'text', snippet: 'hit', span: [0, 3], score: 0.9 }], next_cursor: null };
         case 'document.remove_source':
           return { document_id: 'd1', removed_blocks: 2, deleted: true };
+        case 'memory.list_working_blocks':
+          return {
+            items: [
+              {
+                reference: { id: 'w-1', kind: 'working', etag: 'e1', revision: 'e1' },
+                kind: 'working',
+                summary: 'task state: mid-deploy',
+                token_count: 12,
+              },
+            ],
+            next_cursor: null,
+          };
+        case 'memory.put_working_block':
+          return { id: 'w-2', kind: 'working', revision: 'e2' };
+        case 'memory.remove_working_block':
+          return { id: 'w-1', kind: 'working', revision: 'e1', tombstoned: true, memory: { id: 'w-1' } };
+        case 'memory.evaluate_eviction':
+          return {
+            candidates: [{ id: 'w-1', kind: 'working' }],
+            protected: [],
+            model_profile: 'deterministic',
+            deterministic_fallback: false,
+            overflow_safe_failure: false,
+            policy_version: '1',
+            decision_reason: 'within budget',
+            policy_id: 'deterministic-v1',
+          };
         default:
           return {};
       }
@@ -595,5 +622,154 @@ test('a_reader_cannot_append_to_a_session', async () => {
   await submit('session-append', { role: 'user', content: 'hi' });
   assert.equal(count(calls, 'memory.session_append'), 0);
   assert.match(studio.state.error.message, /memory:write/);
+  studio.destroy();
+});
+
+// ---- T2.2: the working blocks console ----
+
+const WORKING_WRITE = ['memory:read', 'memory:write'];
+const WORKING_MANAGE = ['memory:read', 'memory:manage'];
+
+test('the_working_list_envelope_scopes_session_and_agent', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(WORKING_WRITE, calls);
+  await submit('working-list', { sessionId: 's-1', agentId: 'agent-main' });
+  const call = calls.find((entry) => entry.operation === 'memory.list_working_blocks');
+  assert.deepEqual(call.input, {
+    session_id: 's-1',
+    agent_id: 'agent-main',
+    page: { cursor: null, limit: 50 },
+  });
+  assert.equal(studio.state.assets.workingBlocks.items.length, 1);
+  assert.equal(studio.state.assets.workingBlocks.items[0].reference.id, 'w-1');
+  studio.destroy();
+});
+
+test('an_invalid_working_put_sends_nothing', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(WORKING_WRITE, calls);
+  // missing block content
+  await submit('working-put', {
+    sessionId: 's-1',
+    agentId: 'agent-main',
+    blockType: 'task_state',
+    language: 'en',
+    priority: '0.5',
+  });
+  assert.equal(count(calls, 'memory.put_working_block'), 0, 'no request for an incomplete form');
+  studio.destroy();
+});
+
+test('the_working_put_envelope_is_wrapped_and_keyed', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(WORKING_WRITE, calls);
+  await submit('working-put', {
+    sessionId: 's-1',
+    agentId: 'agent-main',
+    blockType: 'task_state',
+    content: 'mid-deploy',
+    language: 'en',
+    priority: '0.5',
+  });
+  const call = calls.find((entry) => entry.operation === 'memory.put_working_block');
+  assert.deepEqual(call.input, {
+    input: {
+      session_id: 's-1',
+      agent_id: 'agent-main',
+      block_type: 'task_state',
+      content: 'mid-deploy',
+      language: 'en',
+      priority: 0.5,
+      protected: false,
+      expires_after_turns: null,
+    },
+    automatic: false,
+  });
+  assert.equal(
+    call.context.idempotency_key,
+    'studio-admin-memory-put_working_block-s-1/agent-main',
+  );
+  assert.equal(studio.state.assets.workingLastAction.op, 'memory.put_working_block');
+  studio.destroy();
+});
+
+test('a_reader_cannot_write_a_working_block', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:read'], calls);
+  await submit('working-put', {
+    sessionId: 's-1',
+    agentId: 'agent-main',
+    blockType: 'task_state',
+    content: 'x',
+    language: 'en',
+    priority: '0.5',
+  });
+  assert.equal(count(calls, 'memory.put_working_block'), 0);
+  assert.match(studio.state.error.message, /memory:write/);
+  studio.destroy();
+});
+
+test('an_unarmed_working_remove_sends_nothing_and_arms', async () => {
+  const calls = [];
+  const { studio, submit, click } = await bootStudio(WORKING_WRITE, calls);
+  await submit('working-list', { sessionId: 's-1', agentId: 'agent-main' });
+  await click('select-working', { id: 'w-1' });
+  assert.ok(studio.state.selectedWorkingBlock, 'a block is selected before the test');
+  await submit('working-remove', {});
+  assert.equal(count(calls, 'memory.remove_working_block'), 0, 'the first click must not send a request');
+  assert.equal(studio.state.assets.workingRemoveArmed?.id, 'w-1', 'the first click arms');
+
+  await submit('working-remove', { confirmId: 'other' });
+  assert.equal(count(calls, 'memory.remove_working_block'), 0, 'a mismatched confirm sends nothing');
+  assert.match(studio.state.error.message, /type the block id/);
+
+  await submit('working-remove', { confirmId: 'w-1' });
+  assert.equal(count(calls, 'memory.remove_working_block'), 1, 'the matching confirm sends once');
+  const call = calls.find((entry) => entry.operation === 'memory.remove_working_block');
+  assert.deepEqual(call.input, {
+    block: { id: 'w-1', kind: 'working', revision: 'e1' },
+    expected_etag: 'e1',
+  });
+  assert.equal(studio.state.assets.workingRemoveArmed, null, 'the arm is consumed');
+  assert.equal(studio.state.selectedWorkingBlock, null, 'the selection is cleared');
+  assert.equal(studio.state.assets.workingBlocks.items.length, 0, 'the block left the list');
+  studio.destroy();
+});
+
+test('the_eviction_envelope_is_keyed_and_stores_the_plan', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(WORKING_MANAGE, calls);
+  await submit('working-evict', {
+    sessionId: 's-1',
+    agentId: 'agent-main',
+    requiredTokens: '128',
+    dryRun: 'on',
+  });
+  const call = calls.find((entry) => entry.operation === 'memory.evaluate_eviction');
+  assert.deepEqual(call.input, {
+    agent_id: 'agent-main',
+    session_id: 's-1',
+    policy_id: 'deterministic-v1',
+    dry_run: true,
+    required_tokens: 128,
+  });
+  assert.equal(
+    call.context.idempotency_key,
+    'studio-admin-memory-evaluate_eviction-s-1/agent-main',
+  );
+  assert.equal(studio.state.assets.workingEviction.decision_reason, 'within budget');
+  studio.destroy();
+});
+
+test('a_write_principal_cannot_plan_an_eviction', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(WORKING_WRITE, calls);
+  await submit('working-evict', {
+    sessionId: 's-1',
+    agentId: 'agent-main',
+    requiredTokens: '128',
+  });
+  assert.equal(count(calls, 'memory.evaluate_eviction'), 0);
+  assert.match(studio.state.error.message, /memory:manage/);
   studio.destroy();
 });
