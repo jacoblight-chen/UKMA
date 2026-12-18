@@ -175,7 +175,7 @@ section display set matches these gates.
 | Jobs | `list_jobs`; `run_job`, `cancel_job` (armed) | `system:manage ∧ read` | `test/dom-assets.test.js`, `test/domains.test.js` |
 | Templates | `template_list`, `template_get`, `template_publish`, `template_delete` (armed) | `system:key_admin` (section) | `test/dom-assets.test.js` |
 | Snapshots | `snapshot_versions`, `snapshot_log`, `snapshot_show`, `snapshot_diff` (+ `_diff_paths`), `snapshot_commit`, `snapshot_restore`, `snapshot_ignore_rules` | `system:snapshot` (section) | `test/dom-assets.test.js` |
-| Kanban | `board_list`, `card_get`, `board_create`, `card_create`, `card_transition` (no delete — the API has none) | `kanban:read` (list) / `kanban:write` (actions) | `test/kanban.test.js`, `test/dom-assets.test.js` |
+| Kanban | `board_list`, `card_get`, `board_create`, `card_create`, `card_transition` (no delete — the API has none) | `kanban:read ∧ kanban:write` (whole section; no → "unavailable" placeholder — the implementation deviates from the design, which split read from write) | `test/kanban.test.js`, `test/dom-assets.test.js` |
 | Gateway resources | `overview`, `upstream_list` / `_create` / `_update` (idem) / `_test` / `_delete` (armed), `profile_list` / `_upsert` / `_delete` (armed), `key_list` / `_issue` (secret once) / `_revoke` (armed), `data_purge` (danger zone) | `gateway:read` / `gateway:write ∧ read` / `gateway:admin` (purge) | `test/dom-gateway.test.js` |
 
 The **extractions review queue** and **Watches** are folded into their
