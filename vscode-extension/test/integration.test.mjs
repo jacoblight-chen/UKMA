@@ -521,8 +521,10 @@ test("the compiled bundle activates and wires every contributed surface", async 
         [...contributed].sort(),
         "the registered commands match the manifest exactly",
     );
-    // The tree view and the content provider the manifest implies exist.
-    assert.deepEqual(host.registeredViews, ["ukmaMemory"]);
+    // Every tree view the manifest contributes exists (manifest-driven, so a
+    // new domain view is covered without editing this assertion).
+    const contributedViews = manifest.contributes.views.explorer.map((view) => view.id);
+    assert.deepEqual(host.registeredViews.sort(), contributedViews.sort());
     assert.ok(host.contentProviders.has("ukma-memory-preview"));
     // The MCP server definition provider is registered under the manifest id.
     assert.deepEqual(host.registeredProviders, ["ukma"]);

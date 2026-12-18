@@ -5,6 +5,10 @@ import { buildContextPreview } from "./contextPreview";
 import { buildTree, childrenOf, type SearchPage, type TreeNode } from "./memoryTree";
 import { applyDecision, reviewInput, reviewModel, type DiffEntry } from "./review";
 import { panelHtml } from "./reviewPanel";
+import { callReadonly } from "./readonly";
+import { buildDomainTree, domainChildrenOf, DOMAIN_SPECS, type TreeNode as QueryTreeNode } from "./queryTree";
+import { queryPanelHtml } from "./queryPanel";
+import { crossSearch } from "./crossSearch";
 
 /**
  * UKMA extension (Tier 3, CodeGraph-style).
@@ -124,6 +128,64 @@ class MemoryTreeProvider implements vscode.TreeDataProvider<TreeNode> {
             return [];
         }
         return childrenOf(this.nodes, node ? node.id : null);
+    }
+}
+
+/**
+ * A domain tree backed by one allow-listed read op (readonly-query-plan, T5.1).
+ * The model comes from `buildDomainTree`; the provider only feeds it the tree
+ * shape VS Code wants and opens items through the read-only guard.
+ */
+class DomainTreeProvider implements vscode.TreeDataProvider<QueryTreeNode> {
+    private nodes: QueryTreeNode[] = [];
+    private lastError: string | null = null;
+    private readonly changed = new vscode.EventEmitter<QueryTreeNode | undefined>();
+    readonly onDidChangeTreeData = this.changed.event;
+
+    constructor(private readonly domain: string) {}
+
+    setPage(result: unknown): void {
+        const spec = DOMAIN_SPECS[this.domain];
+        this.nodes = buildDomainTree(spec, result);
+        this.lastError = null;
+        this.changed.fire(undefined);
+    }
+
+    setError(message: string): void {
+        this.nodes = [];
+        this.lastError = message;
+        this.changed.fire(undefined);
+    }
+
+    get errorMessage(): string | undefined {
+        return this.lastError ?? undefined;
+    }
+
+    getTreeItem(node: QueryTreeNode): vscode.TreeItem {
+        const item = new vscode.TreeItem(
+            node.label,
+            node.type === "group"
+                ? vscode.TreeItemCollapsibleState.Expanded
+                : vscode.TreeItemCollapsibleState.None,
+        );
+        item.id = node.id;
+        item.description = node.description;
+        item.contextValue = node.type;
+        if (node.type === "item") {
+            item.command = {
+                command: `ukma.${this.domain}.openItem`,
+                title: "Open item",
+                arguments: [node],
+            };
+        }
+        return item;
+    }
+
+    getChildren(node?: QueryTreeNode): QueryTreeNode[] {
+        if (this.lastError) {
+            return [];
+        }
+        return domainChildrenOf(this.nodes, node ? node.id : null);
     }
 }
 
@@ -401,6 +463,110 @@ export function activate(context: vscode.ExtensionContext): void {
                     }`,
                 );
             });
+        }),
+    );
+
+    // -- read-only knowledge-asset query surfaces (readonly-query-plan) -----
+
+    // The gateway client for the query surfaces: read-only scopes by default,
+    // and a banner rather than a silent blank when a domain has no read scope.
+    const queryClient = () => createClient(clientConfig());
+
+    /** Refresh one domain tree from its allow-listed list op. */
+    const refreshDomain = async (
+        domain: string,
+        provider: DomainTreeProvider,
+    ): Promise<void> => {
+        const spec = DOMAIN_SPECS[domain];
+        const result = await callReadonly<unknown>(queryClient(), spec.listOp, {});
+        if (!result.ok) {
+            provider.setError(`${result.error?.code}: ${result.error?.message}`);
+            output.appendLine(`${domain}.${spec.listOp} failed: ${result.error?.code} ${result.error?.message}`);
+            return;
+        }
+        provider.setPage(result.data);
+        output.appendLine(`${domain}.${spec.listOp}: ${result.data ? "ok" : "empty"}`);
+    };
+
+    /** Register one domain's tree view + refresh/open commands. */
+    const registerDomain = (domain: string, viewId: string): void => {
+        const provider = new DomainTreeProvider(domain);
+        const view = vscode.window.createTreeView(viewId, {
+            treeDataProvider: provider,
+            showCollapseAll: true,
+        });
+        context.subscriptions.push(view);
+
+        context.subscriptions.push(
+            vscode.commands.registerCommand(`ukma.${domain}.refresh`, async () => {
+                await refreshDomain(domain, provider);
+            }),
+        );
+
+        context.subscriptions.push(
+            vscode.commands.registerCommand(`ukma.${domain}.openItem`, async (node: QueryTreeNode) => {
+                if (!node?.itemId) {
+                    return;
+                }
+                const spec = DOMAIN_SPECS[domain];
+                const result = await callReadonly<unknown>(queryClient(), spec.getOp, {
+                    id: node.itemId,
+                    uri: node.itemId,
+                    name: node.itemId,
+                });
+                if (!result.ok) {
+                    vscode.window.showWarningMessage(
+                        `UKMA: ${result.error?.code} ${result.error?.message}`,
+                    );
+                    return;
+                }
+                const model = {
+                    domain,
+                    itemId: node.itemId,
+                    label: node.label,
+                    content: JSON.stringify(result.data ?? {}, null, 2),
+                    meta: node.kind,
+                };
+                const panel = vscode.window.createWebviewPanel(
+                    `ukma.${domain}.preview`,
+                    `UKMA ${domain}: ${node.label}`,
+                    vscode.ViewColumn.Active,
+                    { retainContextWhenHidden: true },
+                );
+                panel.webview.html = queryPanelHtml(model);
+            }),
+        );
+    };
+
+    registerDomain("namespace", "ukmaNamespace");
+    registerDomain("skill", "ukmaSkill");
+    registerDomain("document", "ukmaDocument");
+    registerDomain("kanban", "ukmaKanban");
+
+    // The cross-domain read search: one box, five domains, aggregated.
+    context.subscriptions.push(
+        vscode.commands.registerCommand("ukma.querySearch", async () => {
+            const input = await vscode.window.showInputBox({
+                prompt: "Search all knowledge assets (read-only)",
+                placeHolder: "query across memory, document, namespace, skill, kanban",
+            });
+            if (input === undefined) {
+                return;
+            }
+            const result = await crossSearch(queryClient(), { query: input });
+            if (result.domains.length === 0) {
+                vscode.window.showInformationMessage("UKMA: empty query, nothing to search.");
+                return;
+            }
+            const lines = result.domains.map((domain) => {
+                const count = domain.ok ? `${domain.items.length} item(s)` : `${domain.error?.code}`;
+                return `- ${domain.domain}: ${count}`;
+            });
+            const failed = result.domains.filter((domain) => !domain.ok).length;
+            const summary = `UKMA query "${input}": ${result.domains.length - failed}/${result.domains.length} domains answered`;
+            output.appendLine(summary);
+            output.appendLine(lines.join("\n"));
+            vscode.window.showInformationMessage(summary);
         }),
     );
 

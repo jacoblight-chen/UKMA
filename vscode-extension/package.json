@@ -10,7 +10,11 @@
   },
   "main": "./out/extension.js",
   "activationEvents": [
-    "onView:ukmaMemory"
+    "onView:ukmaMemory",
+    "onView:ukmaNamespace",
+    "onView:ukmaSkill",
+    "onView:ukmaDocument",
+    "onView:ukmaKanban"
   ],
   "contributes": {
     "commands": [
@@ -44,6 +48,43 @@
       {
         "command": "ukma.memory.reviewExtraction",
         "title": "UKMA: Review Extraction"
+      },
+      {
+        "command": "ukma.namespace.refresh",
+        "title": "UKMA: Refresh Namespace"
+      },
+      {
+        "command": "ukma.namespace.openItem",
+        "title": "UKMA: Open Namespace Item"
+      },
+      {
+        "command": "ukma.skill.refresh",
+        "title": "UKMA: Refresh Skills"
+      },
+      {
+        "command": "ukma.skill.openItem",
+        "title": "UKMA: Open Skill"
+      },
+      {
+        "command": "ukma.document.refresh",
+        "title": "UKMA: Refresh Documents"
+      },
+      {
+        "command": "ukma.document.openItem",
+        "title": "UKMA: Open Document"
+      },
+      {
+        "command": "ukma.kanban.refresh",
+        "title": "UKMA: Refresh Kanban Boards"
+      },
+      {
+        "command": "ukma.kanban.openItem",
+        "title": "UKMA: Open Kanban Board"
+      },
+      {
+        "command": "ukma.querySearch",
+        "title": "UKMA: Search All Knowledge Assets",
+        "icon": "$(search)"
       }
     ],
     "views": {
@@ -51,6 +92,22 @@
         {
           "id": "ukmaMemory",
           "name": "UKMA Memory"
+        },
+        {
+          "id": "ukmaNamespace",
+          "name": "UKMA Namespace"
+        },
+        {
+          "id": "ukmaSkill",
+          "name": "UKMA Skills"
+        },
+        {
+          "id": "ukmaDocument",
+          "name": "UKMA Documents"
+        },
+        {
+          "id": "ukmaKanban",
+          "name": "UKMA Kanban"
         }
       ]
     },
@@ -70,6 +127,26 @@
           "command": "ukma.memory.previewContext",
           "when": "view == ukmaMemory",
           "group": "navigation@3"
+        },
+        {
+          "command": "ukma.namespace.refresh",
+          "when": "view == ukmaNamespace",
+          "group": "navigation@1"
+        },
+        {
+          "command": "ukma.skill.refresh",
+          "when": "view == ukmaSkill",
+          "group": "navigation@1"
+        },
+        {
+          "command": "ukma.document.refresh",
+          "when": "view == ukmaDocument",
+          "group": "navigation@1"
+        },
+        {
+          "command": "ukma.kanban.refresh",
+          "when": "view == ukmaKanban",
+          "group": "navigation@1"
         }
       ]
     },
@@ -109,7 +186,7 @@
           "default": [
             "memory:read"
           ],
-          "description": "Scopes this window acts with. Read-only by default; add memory:write or memory:review deliberately."
+          "description": "Scopes this window acts with. This extension's knowledge-asset surfaces are read-only by design; for writes, use the CLI or web-studio. Read-only surfaces still honour the gateway's scope validation."
         },
         "ukma.searchLimit": {
           "type": "number",
