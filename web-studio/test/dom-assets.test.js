@@ -7,7 +7,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { start } from '../src/app.js';
-import { renderPrivacyConsole, renderRulesConsole } from '../src/render.js';
+import {
+  renderPrivacyConsole,
+  renderProceduresConsole,
+  renderRulesConsole,
+} from '../src/render.js';
 
 const IDENTITY = {
   tenantId: 'acme',
@@ -224,6 +228,28 @@ function assetFetch(calls, overrides = {}) {
           };
         case 'memory.recall_policy_set':
           return { mode: 'relevance', version: 3 };
+        case 'memory.register_procedure_candidate':
+          return {
+            reference: { id: 'p-1', kind: 'procedural', revision: 'e1' },
+            state: 'candidate',
+            success_rate: 0.7,
+            run_count: 3,
+            permissions: ['memory:read'],
+            evidence: [
+              { evidence_id: 'ev-1', source_ref: 'ref-1', confidence: 0.8, source_group: 'g1' },
+            ],
+          };
+        case 'memory.review_procedure':
+          return {
+            reference: { id: 'p-1', kind: 'procedural', revision: 'e2' },
+            state: 'active',
+            success_rate: 0.9,
+            run_count: 5,
+            permissions: [],
+            evidence: [],
+          };
+        case 'memory.record_procedure_outcome':
+          return { resource_id: 'p-1', etag: 'e3', changed: true, events: [] };
         default:
           return {};
       }
@@ -1037,5 +1063,163 @@ test('a_manage_only_principal_sees_only_the_write_zone_in_the_rules_console', as
     !section.includes('data-form="rule-search"'),
     'search is withheld from a manage-only principal (it needs read)',
   );
+  studio.destroy();
+});
+
+// ---- T2.5: procedures console (DOM) ----
+
+test('a_write_only_principal_registers_a_candidate', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:procedure_write'], calls);
+  await submit('procedure-register', {
+    name: 'r2',
+    language: 'zh-TW',
+    steps: 'step one\nstep two',
+    preconditions: '',
+    permissions: 'memory:read',
+    evidence_id: 'ev-1',
+    evidence_source_ref: 'ref-1',
+    evidence_confidence: '0.8',
+    evidence_source_group: 'g1',
+  });
+  const call = calls.find((entry) => entry.operation === 'memory.register_procedure_candidate');
+  assert.ok(call, 'the register goes through the procedure pipeline op');
+  assert.deepEqual(call.input, {
+    draft: {
+      name: 'r2',
+      preconditions: [],
+      steps: ['step one', 'step two'],
+      evidence: [
+        { evidence_id: 'ev-1', source_ref: 'ref-1', confidence: 0.8, source_group: 'g1' },
+      ],
+      permissions: ['memory:read'],
+      source_episodes: [],
+      language: 'zh-TW',
+    },
+  });
+  assert.match(
+    call.context.idempotency_key,
+    /^studio-admin-memory-register_procedure_candidate-r2$/,
+  );
+  assert.equal(studio.state.assets.procedureRegistered.state, 'candidate');
+  studio.destroy();
+});
+
+test('a_write_only_principal_records_a_run', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:procedure_write'], calls);
+  await submit('procedure-outcome', { procedure_id: 'p-1', success: 'on', etag: 'e2' });
+  const call = calls.find((entry) => entry.operation === 'memory.record_procedure_outcome');
+  assert.ok(call, 'the record-run goes through the procedure pipeline op');
+  assert.deepEqual(call.input, {
+    procedure: { id: 'p-1', kind: 'procedural', revision: 'e2' },
+    success: true,
+    evidence: [],
+    expected_etag: 'e2',
+  });
+  assert.match(call.context.idempotency_key, /record_procedure_outcome-p-1\/ok$/);
+  assert.equal(studio.state.assets.procedureOutcome.changed, true);
+  studio.destroy();
+});
+
+test('a_write_only_principal_cannot_review', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:procedure_write'], calls);
+  await submit('procedure-review', { procedure_id: 'p-1', decision: 'activate', etag: 'e1' });
+  assert.equal(count(calls, 'memory.review_procedure'), 0);
+  assert.match(studio.state.error.message, /memory:procedure_review/);
+  studio.destroy();
+});
+
+test('a_review_only_principal_reviews_a_candidate', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:procedure_review'], calls);
+  await submit('procedure-review', {
+    procedure_id: 'p-1',
+    decision: 'activate',
+    evidence_ids: 'ev-1, ev-2',
+    etag: 'e1',
+  });
+  const call = calls.find((entry) => entry.operation === 'memory.review_procedure');
+  assert.ok(call, 'the review goes through the procedure pipeline op');
+  assert.deepEqual(call.input, {
+    procedure: { id: 'p-1', kind: 'procedural', revision: 'e1' },
+    decision: 'activate',
+    evidence_ids: ['ev-1', 'ev-2'],
+    expected_etag: 'e1',
+  });
+  assert.equal(studio.state.assets.procedureReviewed.state, 'active');
+  studio.destroy();
+});
+
+test('a_review_only_principal_cannot_register_or_record', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:procedure_review'], calls);
+  await submit('procedure-register', {
+    name: 'r',
+    language: 'en',
+    steps: 's',
+    evidence_id: 'e',
+    evidence_source_ref: 'r',
+    evidence_confidence: '0.5',
+  });
+  await submit('procedure-outcome', { procedure_id: 'p-1', success: 'on', etag: 'e1' });
+  assert.equal(count(calls, 'memory.register_procedure_candidate'), 0);
+  assert.equal(count(calls, 'memory.record_procedure_outcome'), 0);
+  assert.match(studio.state.error.message, /memory:procedure_write/);
+  studio.destroy();
+});
+
+test('the_procedures_console_renders_no_delete_control_i4', async () => {
+  const calls = [];
+  const { studio } = await bootStudio(
+    ['memory:procedure_write', 'memory:procedure_review'],
+    calls,
+  );
+  const section = renderProceduresConsole(studio.state);
+  assert.ok(
+    !section.includes('procedure-remove'),
+    'the registry has no delete; no delete form is rendered',
+  );
+  assert.ok(!/data-form="procedure-remove"/.test(section), 'no delete action is offered');
+  assert.ok(
+    !/<button[^>]*>\s*(Delete|Remove)\b/i.test(section),
+    'no delete/remove button is rendered',
+  );
+  studio.destroy();
+});
+
+test('a_write_only_principal_sees_register_and_outcome_but_not_review', async () => {
+  const calls = [];
+  const { studio } = await bootStudio(['memory:procedure_write'], calls);
+  const section = renderProceduresConsole(studio.state);
+  assert.ok(section.includes('data-form="procedure-register"'), 'the register zone is offered');
+  assert.ok(section.includes('data-form="procedure-outcome"'), 'the record-run zone is offered');
+  assert.ok(
+    !section.includes('data-form="procedure-review"'),
+    'the review zone is withheld from a write-only principal',
+  );
+  studio.destroy();
+});
+
+test('a_review_only_principal_sees_only_the_review_zone', async () => {
+  const calls = [];
+  const { studio } = await bootStudio(['memory:procedure_review'], calls);
+  const section = renderProceduresConsole(studio.state);
+  assert.ok(section.includes('data-form="procedure-review"'), 'the review zone is offered');
+  assert.ok(!section.includes('data-form="procedure-register"'), 'the register zone is withheld');
+  assert.ok(!section.includes('data-form="procedure-outcome"'), 'the record-run zone is withheld');
+  studio.destroy();
+});
+
+test('a_reader_sees_no_procedure_zone_and_the_scope_badges', async () => {
+  const calls = [];
+  const { studio } = await bootStudio(['memory:read'], calls);
+  const section = renderProceduresConsole(studio.state);
+  assert.ok(!section.includes('data-form="procedure-register"'), 'no register zone for a reader');
+  assert.ok(!section.includes('data-form="procedure-review"'), 'no review zone for a reader');
+  assert.ok(!section.includes('data-form="procedure-outcome"'), 'no record-run zone for a reader');
+  assert.ok(section.includes('memory:procedure_write'), 'the write scope badge is shown');
+  assert.ok(section.includes('memory:procedure_review'), 'the review scope badge is shown');
   studio.destroy();
 });

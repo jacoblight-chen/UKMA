@@ -132,6 +132,22 @@ import {
   validateSkillValidate,
   validateWorkingPut,
   validateWorkingRemove,
+  // T2.5: procedures
+  applyProcedureOutcome,
+  applyProcedureRegister,
+  applyProcedureReview,
+  canManageProcedure,
+  canReviewProcedure,
+  procedureOutcomeInput,
+  procedureRegisterInput,
+  procedureReviewInput,
+  PROCEDURE_DECISIONS,
+  PROCEDURE_HONESTY_NOTE,
+  PROCEDURE_LIFECYCLE_HINT,
+  PROCEDURE_STATES,
+  validateProcedureOutcome,
+  validateProcedureRegister,
+  validateProcedureReview,
 } from '../src/assets.js';
 
 // ---- shared vocabulary ----
@@ -1352,4 +1368,184 @@ test('the recall-policy-set applier lands the result or clears on null', () => {
   assert.equal(applied.assets.recallPolicy.version, 3);
   const cleared = applyRecallPolicySet(state, null);
   assert.equal(cleared.assets.recallPolicy, null);
+});
+
+// ---- T2.5: procedures console ----
+
+test('the procedure vocabulary is the domain wire tokens', () => {
+  assert.deepEqual(PROCEDURE_STATES, [
+    'learn',
+    'candidate',
+    'consolidated',
+    'active',
+    'refining',
+    'disabled',
+  ]);
+  assert.deepEqual(PROCEDURE_DECISIONS, ['activate', 'refine', 'disable']);
+  assert.ok(PROCEDURE_LIFECYCLE_HINT.length > 0);
+  assert.ok(PROCEDURE_HONESTY_NOTE.length > 0);
+});
+
+test('procedure gates: register + outcome need write alone; review needs review alone', () => {
+  assert.equal(canManageProcedure(['memory:procedure_write']), true);
+  assert.equal(canReviewProcedure(['memory:procedure_write']), false);
+  assert.equal(
+    canReviewProcedure(['memory:procedure_review']),
+    true,
+    'a review-only principal may decide without write scope',
+  );
+  assert.equal(
+    canManageProcedure(['memory:procedure_review']),
+    false,
+    'a review-only principal cannot register or record runs',
+  );
+  assert.equal(canManageProcedure(['memory:procedure_write', 'memory:procedure_review']), true);
+  assert.equal(canReviewProcedure(['memory:procedure_write', 'memory:procedure_review']), true);
+  assert.equal(canManageProcedure([]), false);
+  assert.equal(canReviewProcedure([]), false);
+});
+
+test('a register form fails on a missing name / language / steps / evidence / bad confidence', () => {
+  const base = {
+    name: 'r2',
+    language: 'zh-TW',
+    steps: 'step one\nstep two',
+    evidence_id: 'ev-1',
+    evidence_source_ref: 'ref-1',
+    evidence_confidence: '0.8',
+  };
+  assert.match(validateProcedureRegister({ ...base, name: '' }), /name/);
+  assert.match(validateProcedureRegister({ ...base, language: '' }), /language/);
+  assert.match(validateProcedureRegister({ ...base, steps: '  \n ' }), /at least one step/);
+  assert.match(validateProcedureRegister({ ...base, evidence_id: '' }), /evidence id/);
+  assert.match(validateProcedureRegister({ ...base, evidence_source_ref: '' }), /source ref/);
+  assert.match(validateProcedureRegister({ ...base, evidence_confidence: '1.5' }), /\[0, 1\]/);
+  assert.equal(validateProcedureRegister(base), null);
+});
+
+test('a review form fails on a missing id / decision / etag', () => {
+  assert.match(
+    validateProcedureReview({ procedureId: '', decision: 'activate', etag: 'e1' }),
+    /procedure id/,
+  );
+  assert.match(
+    validateProcedureReview({ procedureId: 'p1', decision: 'nope', etag: 'e1' }),
+    /decision must be one of/,
+  );
+  assert.match(
+    validateProcedureReview({ procedureId: 'p1', decision: 'activate', etag: '' }),
+    /etag/,
+  );
+  assert.equal(
+    validateProcedureReview({ procedureId: 'p1', decision: 'refine', etag: 'e1' }),
+    null,
+  );
+});
+
+test('an outcome form fails on a missing id / etag', () => {
+  assert.match(validateProcedureOutcome({ procedureId: '', etag: 'e1' }), /procedure id/);
+  assert.match(validateProcedureOutcome({ procedureId: 'p1', etag: '' }), /etag/);
+  assert.equal(validateProcedureOutcome({ procedureId: 'p1', etag: 'e1', success: true }), null);
+});
+
+test('the register envelope is wrapped with a draft; the evidence is a single Evidence object', () => {
+  const prepared = procedureRegisterInput({
+    name: 'r2',
+    language: 'zh-TW',
+    steps: 'step one\nstep two',
+    preconditions: 'pre one',
+    permissions: 'memory:read, memory:write',
+    evidence_id: 'ev-1',
+    evidence_source_ref: 'ref-1',
+    evidence_confidence: '0.8',
+    evidence_source_group: 'g1',
+  });
+  assert.deepEqual(prepared.input, {
+    draft: {
+      name: 'r2',
+      preconditions: ['pre one'],
+      steps: ['step one', 'step two'],
+      evidence: [
+        { evidence_id: 'ev-1', source_ref: 'ref-1', confidence: 0.8, source_group: 'g1' },
+      ],
+      permissions: ['memory:read', 'memory:write'],
+      source_episodes: [],
+      language: 'zh-TW',
+    },
+  });
+  assert.match(prepared.idempotencyKey, /^studio-admin-memory-register_procedure_candidate-r2$/);
+});
+
+test('the review envelope is flat; the procedure is a procedural Ref; evidence_ids come from a comma list', () => {
+  const prepared = procedureReviewInput({
+    procedureId: 'p1',
+    decision: 'activate',
+    evidence_ids: 'ev-1, ev-2',
+    etag: 'e1',
+  });
+  assert.deepEqual(prepared.input, {
+    procedure: { id: 'p1', kind: 'procedural', revision: 'e1' },
+    decision: 'activate',
+    evidence_ids: ['ev-1', 'ev-2'],
+    expected_etag: 'e1',
+  });
+  assert.match(prepared.idempotencyKey, /^studio-admin-memory-review_procedure-p1\/activate$/);
+});
+
+test('the outcome envelope is flat; success is a boolean; evidence is empty', () => {
+  const ok = procedureOutcomeInput({ procedureId: 'p1', success: true, etag: 'e1' });
+  assert.deepEqual(ok.input, {
+    procedure: { id: 'p1', kind: 'procedural', revision: 'e1' },
+    success: true,
+    evidence: [],
+    expected_etag: 'e1',
+  });
+  assert.match(ok.idempotencyKey, /^studio-admin-memory-record_procedure_outcome-p1\/ok$/);
+  const fail = procedureOutcomeInput({ procedureId: 'p1', success: false, etag: 'e1' });
+  assert.equal(fail.input.success, false);
+  assert.match(fail.idempotencyKey, /p1\/fail$/);
+});
+
+test('the register applier lands the ProcedureView or clears on null', () => {
+  const state = { assets: { procedureRegistered: null } };
+  const applied = applyProcedureRegister(state, {
+    reference: { id: 'p1', kind: 'procedural', revision: 'e1' },
+    state: 'candidate',
+    success_rate: 0.7,
+    run_count: 3,
+    permissions: ['memory:read'],
+    evidence: [{ evidence_id: 'ev-1', source_ref: 'ref-1', confidence: 0.8, source_group: 'g1' }],
+  });
+  assert.equal(applied.assets.procedureRegistered.state, 'candidate');
+  assert.equal(applied.assets.procedureRegistered.reference.id, 'p1');
+  const cleared = applyProcedureRegister(state, null);
+  assert.equal(cleared.assets.procedureRegistered, null);
+});
+
+test('the review applier lands the ProcedureView or clears on null', () => {
+  const state = { assets: { procedureReviewed: null } };
+  const applied = applyProcedureReview(state, {
+    reference: { id: 'p1', kind: 'procedural', revision: 'e2' },
+    state: 'active',
+    success_rate: 0.9,
+    run_count: 5,
+  });
+  assert.equal(applied.assets.procedureReviewed.state, 'active');
+  assert.equal(applied.assets.procedureReviewed.run_count, 5);
+  const cleared = applyProcedureReview(state, null);
+  assert.equal(cleared.assets.procedureReviewed, null);
+});
+
+test('the outcome applier lands the ChangeReceipt or clears on null', () => {
+  const state = { assets: { procedureOutcome: null } };
+  const applied = applyProcedureOutcome(state, {
+    resource_id: 'p1',
+    etag: 'e3',
+    changed: true,
+    events: [],
+  });
+  assert.equal(applied.assets.procedureOutcome.changed, true);
+  assert.equal(applied.assets.procedureOutcome.etag, 'e3');
+  const cleared = applyProcedureOutcome(state, null);
+  assert.equal(cleared.assets.procedureOutcome, null);
 });

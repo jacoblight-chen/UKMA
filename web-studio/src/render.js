@@ -19,6 +19,9 @@ import {
   MEMORY_KINDS,
   PRIVACY_CATEGORIES,
   PRIVACY_HONESTY_NOTE,
+  PROCEDURE_DECISIONS,
+  PROCEDURE_HONESTY_NOTE,
+  PROCEDURE_LIFECYCLE_HINT,
   RECALL_MODES,
   REINDEX_MODES,
   RULE_EXPRESSION_HINT,
@@ -860,6 +863,124 @@ ${compiled.skill_ref ? `<p>skill ref <code>${text(compiled.skill_ref)}</code></p
   ${searchDetail}
   ${compiledDetail}
   ${recallDetail}
+  ${audit}
+</section>`;
+}
+
+/**
+ * The procedures console (design §5.8): the procedure lifecycle is write-only
+ * (register a candidate, review it, record its runs). The registry has no list
+ * and no delete, so the state is observed from the responses and no delete
+ * control is rendered (I-4). register + outcome need `memory:procedure_write`
+ * alone; review needs `memory:procedure_review` alone.
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+export function renderProceduresConsole(state) {
+  const caps = stateCapabilities(state);
+  const a = state.assets ?? {};
+  const registerForm = caps.canManageProcedures
+    ? `
+<form data-form="procedure-register" class="asset-form">
+  <h3>Register a candidate procedure</h3>
+  <label for="pr-name">name</label>
+  <input id="pr-name" name="name" autocomplete="off" required />
+  <label for="pr-language">language (BCP-47)</label>
+  <input id="pr-language" name="language" autocomplete="off" required />
+  <label for="pr-steps">steps (one per line)</label>
+  <textarea id="pr-steps" name="steps" rows="3"></textarea>
+  <label for="pr-preconditions">preconditions (one per line)</label>
+  <textarea id="pr-preconditions" name="preconditions" rows="2"></textarea>
+  <label for="pr-permissions">permissions (comma-separated)</label>
+  <input id="pr-permissions" name="permissions" autocomplete="off" />
+  <label for="pr-evidence-id">evidence id</label>
+  <input id="pr-evidence-id" name="evidence_id" autocomplete="off" required />
+  <label for="pr-evidence-ref">evidence source ref</label>
+  <input id="pr-evidence-ref" name="evidence_source_ref" autocomplete="off" required />
+  <label for="pr-evidence-confidence">evidence confidence (0–1)</label>
+  <input id="pr-evidence-confidence" name="evidence_confidence" type="number" step="0.01" min="0" max="1" value="0.5" />
+  <label for="pr-evidence-group">evidence source group (optional)</label>
+  <input id="pr-evidence-group" name="evidence_source_group" autocomplete="off" />
+  <button type="submit">Register</button>
+</form>`
+    : '';
+  const reviewForm = caps.canReviewProcedures
+    ? `
+<form data-form="procedure-review" class="asset-form">
+  <h3>Review a candidate</h3>
+  <label for="pv-id">procedure id</label>
+  <input id="pv-id" name="procedure_id" autocomplete="off" required />
+  <label for="pv-decision">decision</label>
+  <select id="pv-decision" name="decision">
+    ${PROCEDURE_DECISIONS.map((d) => `<option value="${attributeValue(d)}">${text(d)}</option>`).join('')}
+  </select>
+  <label for="pv-evidence-ids">evidence ids (comma-separated, optional)</label>
+  <input id="pv-evidence-ids" name="evidence_ids" autocomplete="off" />
+  <label for="pv-etag">observed etag</label>
+  <input id="pv-etag" name="etag" autocomplete="off" required />
+  <button type="submit">Apply decision</button>
+</form>`
+    : '';
+  const outcomeForm = caps.canManageProcedures
+    ? `
+<form data-form="procedure-outcome" class="asset-form">
+  <h3>Record a run</h3>
+  <label for="po-id">procedure id</label>
+  <input id="po-id" name="procedure_id" autocomplete="off" required />
+  <label><input type="checkbox" name="success" /> the run succeeded</label>
+  <label for="po-etag">observed etag</label>
+  <input id="po-etag" name="etag" autocomplete="off" required />
+  <button type="submit">Record outcome</button>
+</form>`
+    : '';
+  const registered = a.procedureRegistered;
+  const registeredDetail = registered
+    ? `
+<h3>Registered candidate</h3>
+<p><code>${text(registered.reference?.id)}</code> · state <code>${text(registered.state)}</code> · success ${text(registered.success_rate)} · runs ${text(registered.run_count)}</p>
+${
+    Array.isArray(registered.evidence) && registered.evidence.length
+      ? `<p>evidence: ${registered.evidence.map((e) => `<code>${text(e.evidence_id)}</code>`).join(' ')}</p>`
+      : ''
+  }`
+    : '';
+  const reviewed = a.procedureReviewed;
+  const reviewedDetail = reviewed
+    ? `
+<h3>Reviewed candidate</h3>
+<p><code>${text(reviewed.reference?.id)}</code> · state <code>${text(reviewed.state)}</code> · success ${text(reviewed.success_rate)} · runs ${text(reviewed.run_count)}</p>`
+    : '';
+  const outcome = a.procedureOutcome;
+  const outcomeDetail = outcome
+    ? `
+<h3>Recorded run</h3>
+<p>resource <code>${text(outcome.resource_id)}</code> · etag <code>${text(outcome.etag)}</code> · changed ${text(outcome.changed)}</p>`
+    : '';
+  const audit = a.procedureLastAction
+    ? `<p class="muted">Last action: <code>${text(a.procedureLastAction.op)}</code> — ${text(a.procedureLastAction.message)}</p>`
+    : '';
+  return `
+<section class="card">
+  <h2>Procedures</h2>
+  <p class="muted">${text(PROCEDURE_HONESTY_NOTE)}</p>
+  <p class="muted">${text(PROCEDURE_LIFECYCLE_HINT)}</p>
+  ${
+    caps.canManageProcedures
+      ? ''
+      : '<p class="badge badge--warn">You do not have <code>memory:procedure_write</code>, so the register and record-run zones are hidden.</p>'
+  }
+  ${
+    caps.canReviewProcedures
+      ? ''
+      : '<p class="badge badge--warn">You do not have <code>memory:procedure_review</code>, so the review zone is hidden.</p>'
+  }
+  ${registerForm}
+  ${reviewForm}
+  ${outcomeForm}
+  ${registeredDetail}
+  ${reviewedDetail}
+  ${outcomeDetail}
   ${audit}
 </section>`;
 }
@@ -2240,6 +2361,7 @@ export function renderStudio(state, options) {
     renderWorkingConsole(state),
     renderPrivacyConsole(state),
     renderRulesConsole(state),
+    renderProceduresConsole(state),
     renderJobs(state),
     renderNamespace(state, who),
     renderMonitoring(state),

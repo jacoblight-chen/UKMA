@@ -98,6 +98,9 @@ import {
   applyWorkingList,
   applyWorkingPut,
   applyWorkingRemove,
+  applyProcedureOutcome,
+  applyProcedureRegister,
+  applyProcedureReview,
   canAnalyzeDocuments,
   canDeleteSessions,
   canEvaluateEviction,
@@ -107,12 +110,14 @@ import {
   canManageSkills,
   canManageRules,
   canManageWorking,
+  canManageProcedure,
   canRegisterSkill,
   canReadPrivacy,
   canSearchRules,
   canRemoveSources,
   canWritePrivacy,
   canReviewMemory,
+  canReviewProcedure,
   canUseMemoryForms,
   docBatchSetTagsInput,
   docIngestInput,
@@ -138,6 +143,9 @@ import {
   recallPolicySetInput,
   ruleCompileInput,
   ruleSearchInput,
+  procedureOutcomeInput,
+  procedureRegisterInput,
+  procedureReviewInput,
   sessionAppendInput,
   sessionCommitInput,
   sessionDeleteInput,
@@ -181,6 +189,9 @@ import {
   validateSkillValidate,
   validateWorkingPut,
   validateWorkingRemove,
+  validateProcedureOutcome,
+  validateProcedureRegister,
+  validateProcedureReview,
 } from './assets.js';
 import { renderStudio } from './render.js';
 
@@ -1515,6 +1526,116 @@ export async function start(doc, options = {}) {
       flash(result.error.code, result.error.message);
     }
     ruleNote('memory.recall_policy_set', result, 'recall policy set');
+    paint();
+  };
+
+  // ---- procedures console (write-only; I-4: no list, no delete) ----
+  // The candidate's lifecycle state is observed from these responses. register
+  // + outcome need memory:procedure_write alone; review needs
+  // memory:procedure_review alone. review + outcome are RevisionCas (etag).
+  const procedureNote = (op, result, okMessage) =>
+    consoleNote('procedureLastAction', op, result, okMessage);
+
+  const procedureRegister = async (form) => {
+    if (!caps.canManageProcedures) {
+      flash('FORBIDDEN', 'registering a candidate needs memory:procedure_write');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      name: String(data.get('name') ?? '').trim(),
+      language: String(data.get('language') ?? '').trim(),
+      steps: String(data.get('steps') ?? ''),
+      preconditions: String(data.get('preconditions') ?? ''),
+      permissions: String(data.get('permissions') ?? '').trim(),
+      evidence_id: String(data.get('evidence_id') ?? '').trim(),
+      evidence_source_ref: String(data.get('evidence_source_ref') ?? '').trim(),
+      evidence_confidence: data.get('evidence_confidence'),
+      evidence_source_group: String(data.get('evidence_source_group') ?? '').trim(),
+    };
+    const invalid = validateProcedureRegister(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = procedureRegisterInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('memory.register_procedure_candidate', prepared.input, {
+      idempotencyKey: prepared.idempotencyKey,
+    });
+    if (result.ok) {
+      state = applyProcedureRegister(state, result.data ?? {});
+      state = { ...state, phase: 'idle' };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    procedureNote('memory.register_procedure_candidate', result, 'candidate registered (ProcedureView returned)');
+    paint();
+  };
+
+  const procedureReview = async (form) => {
+    if (!caps.canReviewProcedures) {
+      flash('FORBIDDEN', 'reviewing a candidate needs memory:procedure_review');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      procedureId: String(data.get('procedure_id') ?? '').trim(),
+      decision: String(data.get('decision') ?? '').trim(),
+      evidence_ids: String(data.get('evidence_ids') ?? '').trim(),
+      etag: String(data.get('etag') ?? '').trim(),
+    };
+    const invalid = validateProcedureReview(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = procedureReviewInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('memory.review_procedure', prepared.input, {
+      idempotencyKey: prepared.idempotencyKey,
+    });
+    if (result.ok) {
+      state = applyProcedureReview(state, result.data ?? {});
+      state = { ...state, phase: 'idle' };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    procedureNote('memory.review_procedure', result, 'candidate reviewed (ProcedureView returned)');
+    paint();
+  };
+
+  const procedureOutcome = async (form) => {
+    if (!caps.canManageProcedures) {
+      flash('FORBIDDEN', 'recording a run needs memory:procedure_write');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      procedureId: String(data.get('procedure_id') ?? '').trim(),
+      success: data.get('success') === 'on',
+      etag: String(data.get('etag') ?? '').trim(),
+    };
+    const invalid = validateProcedureOutcome(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = procedureOutcomeInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('memory.record_procedure_outcome', prepared.input, {
+      idempotencyKey: prepared.idempotencyKey,
+    });
+    if (result.ok) {
+      state = applyProcedureOutcome(state, result.data ?? {});
+      state = { ...state, phase: 'idle' };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    procedureNote('memory.record_procedure_outcome', result, 'run recorded (ChangeReceipt returned)');
     paint();
   };
 
@@ -2913,6 +3034,21 @@ export async function start(doc, options = {}) {
     if (form.dataset.form === 'recall-policy-set') {
       event.preventDefault();
       await recallPolicySet(form);
+      return;
+    }
+    if (form.dataset.form === 'procedure-register') {
+      event.preventDefault();
+      await procedureRegister(form);
+      return;
+    }
+    if (form.dataset.form === 'procedure-review') {
+      event.preventDefault();
+      await procedureReview(form);
+      return;
+    }
+    if (form.dataset.form === 'procedure-outcome') {
+      event.preventDefault();
+      await procedureOutcome(form);
       return;
     }
     if (form.dataset.form === 'doc-ingest') {

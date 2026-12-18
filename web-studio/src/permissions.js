@@ -131,6 +131,12 @@ export function capabilities(scopes) {
     // list and no delete — honesty (I-4).
     canSearchRules: has(SCOPES.read),
     canManageRules: has(SCOPES.manage),
+    // Procedures (design §5.8), cross-checked with the Rust `required_scopes`
+    // (V-4): `register_procedure_candidate` and `record_procedure_outcome`
+    // need `memory:procedure_write` *alone* (a write-only principal may
+    // register and record runs without the review scope); `review_procedure`
+    // needs `memory:procedure_review` *alone*. The registry has no list and
+    // no delete — honesty (I-4).
     canManageProcedures: has(SCOPES.procedureWrite),
     canReviewProcedures: has(SCOPES.procedureReview),
     canTriggerConsolidation: has(SCOPES.consolidate),

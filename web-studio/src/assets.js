@@ -1301,6 +1301,318 @@ export function applyRecallPolicySet(state, result) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Procedures (P2 — T2.5)
+//
+// The procedure lifecycle (memory-domain, MAPI-20..22). Write-only: the
+// registry has no list and no delete — a candidate's state is observed from
+// the operation responses (I-4 honesty).
+//
+//   memory.register_procedure_candidate  { draft }                     write (memory:procedure_write)
+//   memory.review_procedure             { procedure, decision, evidence_ids, expected_etag }  write (memory:procedure_review)
+//   memory.record_procedure_outcome     { procedure, success, evidence, expected_etag }      write (memory:procedure_write)
+//
+// Per-operation gates cross-checked with the Rust `required_scopes` (V-4):
+// register + outcome = memory:procedure_write (a write-only principal may
+// register and record runs without the review scope); review =
+// memory:procedure_review (a review-only principal may decide without the
+// write scope). `review_procedure` and `record_procedure_outcome` are
+// RevisionCas: they carry the caller's observed etag and refuse a mismatch.
+
+/** Lifecycle tokens `ProcedureView.state` reports (`ProcedureState`, snake_case). */
+export const PROCEDURE_STATES = [
+  'learn',
+  'candidate',
+  'consolidated',
+  'active',
+  'refining',
+  'disabled',
+];
+
+/** Decision tokens `memory.review_procedure` accepts (`ProcedureDecision`). */
+export const PROCEDURE_DECISIONS = ['activate', 'refine', 'disable'];
+
+/**
+ * Lifecycle hint under the procedures console: the state machine the service
+ * advances a candidate through (spec §27 / §34).
+ */
+export const PROCEDURE_LIFECYCLE_HINT =
+  'A learned candidate is consolidated, then activated for application, then refined or disabled by policy (LEARN → CONSOLIDATE → APPLY → REFINE / DISABLE).';
+
+/**
+ * Honest note under the procedures console: the registry has no list and no
+ * delete. A candidate is registered (register_procedure_candidate), reviewed
+ * (review_procedure) and its runs recorded (record_procedure_outcome); the
+ * state is read from those responses, and there is no remove op — so no delete
+ * control is rendered.
+ */
+export const PROCEDURE_HONESTY_NOTE =
+  'The procedure registry has no bulk list and no delete: register a candidate (register_procedure_candidate), decide it (review_procedure), and record its runs (record_procedure_outcome). State is read from those responses; there is intentionally no delete control — the API has none (I-4 honesty).';
+
+// ---- procedures family: scope gates (delegated to the permission layer) ----
+
+/** Register a candidate or record a run: `memory:procedure_write`. */
+export function canManageProcedure(scopes) {
+  return capabilities(scopes).canManageProcedures;
+}
+
+/** Review a candidate (activate / refine / disable): `memory:procedure_review`. */
+export function canReviewProcedure(scopes) {
+  return capabilities(scopes).canReviewProcedures;
+}
+
+// ---- procedures family: validation ----
+
+/**
+ * Validate a `memory.register_procedure_candidate` form. A candidate needs a
+ * name, a BCP-47 language, at least one step, and at least one piece of
+ * evidence (the `evidence_supplied` precondition).
+ *
+ * @param {object} fields
+ * @returns {string|null}
+ */
+export function validateProcedureRegister(fields) {
+  if (!asText(fields.name)) return 'a name is required to register a candidate';
+  if (!asText(fields.language)) {
+    return 'a BCP-47 language tag is required to register a candidate';
+  }
+  if (parseProcedureLines(fields.steps).length === 0) {
+    return 'at least one step is required to register a candidate';
+  }
+  if (!asText(fields.evidence_id)) {
+    return 'at least one evidence id is required to register a candidate (evidence_supplied)';
+  }
+  if (!asText(fields.evidence_source_ref)) {
+    return 'the evidence source ref is required to register a candidate (evidence_supplied)';
+  }
+  const confidence = Number(fields.evidence_confidence);
+  if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1) {
+    return 'the evidence confidence must be in [0, 1]';
+  }
+  return null;
+}
+
+/**
+ * Validate a `memory.review_procedure` form. The decision must be a known
+ * token; the procedure id and the observed etag are required (RevisionCas).
+ *
+ * @param {object} fields
+ * @returns {string|null}
+ */
+export function validateProcedureReview(fields) {
+  if (!asText(fields.procedureId)) {
+    return 'a procedure id is required to review a candidate';
+  }
+  const decision = asText(fields.decision);
+  if (!PROCEDURE_DECISIONS.includes(decision)) {
+    return `decision must be one of ${PROCEDURE_DECISIONS.join(', ')}`;
+  }
+  if (!asText(fields.etag)) {
+    return 'the observed etag is required to review a candidate (etag must match)';
+  }
+  return null;
+}
+
+/**
+ * Validate a `memory.record_procedure_outcome` form. The procedure id and the
+ * observed etag are required (RevisionCas); `success` is a boolean checkbox.
+ *
+ * @param {object} fields
+ * @returns {string|null}
+ */
+export function validateProcedureOutcome(fields) {
+  if (!asText(fields.procedureId)) {
+    return 'a procedure id is required to record a run';
+  }
+  if (!asText(fields.etag)) {
+    return 'the observed etag is required to record a run (etag must match)';
+  }
+  return null;
+}
+
+// ---- procedures family: input builders (wire shapes follow memory-domain) ----
+
+/**
+ * Build the `memory.register_procedure_candidate` input. The request is a
+ * wrapped struct (`RegisterProcedure { draft }`); the draft carries the steps,
+ * preconditions, permissions and one evidence entry, and the language.
+ *
+ * @param {object} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function procedureRegisterInput(fields) {
+  const input = {
+    draft: {
+      name: asText(fields.name),
+      preconditions: parseProcedureLines(fields.preconditions),
+      steps: parseProcedureLines(fields.steps),
+      evidence: [
+        {
+          evidence_id: asText(fields.evidence_id),
+          source_ref: asText(fields.evidence_source_ref),
+          confidence: Number(fields.evidence_confidence),
+          source_group: asText(fields.evidence_source_group),
+        },
+      ],
+      permissions: parseProcedureCsv(fields.permissions),
+      source_episodes: [],
+      language: asText(fields.language),
+    },
+  };
+  return {
+    input,
+    idempotencyKey: idempotencyKey(
+      'memory',
+      'register_procedure_candidate',
+      asText(fields.name),
+    ),
+  };
+}
+
+/**
+ * Build the `memory.review_procedure` input. Flat request struct; the target
+ * is a `Ref { id, kind: procedural, revision }` and the caller etag is the
+ * observed revision (RevisionCas).
+ *
+ * @param {object} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function procedureReviewInput(fields) {
+  const input = {
+    procedure: {
+      id: asText(fields.procedureId),
+      kind: 'procedural',
+      revision: asText(fields.etag),
+    },
+    decision: asText(fields.decision),
+    evidence_ids: parseProcedureCsv(fields.evidence_ids),
+    expected_etag: asText(fields.etag),
+  };
+  return {
+    input,
+    idempotencyKey: idempotencyKey(
+      'memory',
+      'review_procedure',
+      `${asText(fields.procedureId)}/${asText(fields.decision)}`,
+    ),
+  };
+}
+
+/**
+ * Build the `memory.record_procedure_outcome` input. Flat request struct; the
+ * target is a `Ref`, `success` is the observed outcome, and the etag is the
+ * observed revision (RevisionCas).
+ *
+ * @param {object} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function procedureOutcomeInput(fields) {
+  const input = {
+    procedure: {
+      id: asText(fields.procedureId),
+      kind: 'procedural',
+      revision: asText(fields.etag),
+    },
+    success: fields.success === true,
+    evidence: [],
+    expected_etag: asText(fields.etag),
+  };
+  return {
+    input,
+    idempotencyKey: idempotencyKey(
+      'memory',
+      'record_procedure_outcome',
+      `${asText(fields.procedureId)}/${fields.success ? 'ok' : 'fail'}`,
+    ),
+  };
+}
+
+// ---- procedures family: appliers ----
+
+/**
+ * Apply a `memory.register_procedure_candidate` result (the `ProcedureView`) to
+ * the console.
+ *
+ * @param {object} state
+ * @param {object} view `ProcedureView`
+ * @returns {object} a new state
+ */
+export function applyProcedureRegister(state, view) {
+  return {
+    ...state,
+    assets: {
+      ...state.assets,
+      procedureRegistered: view ?? null,
+    },
+  };
+}
+
+/**
+ * Apply a `memory.review_procedure` result (the `ProcedureView`) to the
+ * console.
+ *
+ * @param {object} state
+ * @param {object} view `ProcedureView`
+ * @returns {object} a new state
+ */
+export function applyProcedureReview(state, view) {
+  return {
+    ...state,
+    assets: {
+      ...state.assets,
+      procedureReviewed: view ?? null,
+    },
+  };
+}
+
+/**
+ * Apply a `memory.record_procedure_outcome` receipt (the `ChangeReceipt`) to
+ * the console.
+ *
+ * @param {object} state
+ * @param {object} receipt `ChangeReceipt`
+ * @returns {object} a new state
+ */
+export function applyProcedureOutcome(state, receipt) {
+  return {
+    ...state,
+    assets: {
+      ...state.assets,
+      procedureOutcome: receipt ?? null,
+    },
+  };
+}
+
+// ---- procedures family: local parsing helpers ----
+
+/**
+ * Split a newline-delimited field into trimmed, non-empty entries (steps /
+ * preconditions).
+ *
+ * @param {unknown} raw
+ * @returns {string[]}
+ */
+function parseProcedureLines(raw) {
+  return asText(raw)
+    .split(/\r?\n/)
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Split a comma-delimited field into trimmed, non-empty entries (permissions /
+ * evidence ids).
+ *
+ * @param {unknown} raw
+ * @returns {string[]}
+ */
+function parseProcedureCsv(raw) {
+  return asText(raw)
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
 // ---- documents family (admin surface, design §5.3) ----
 //
 // The `document.*` ops decode the envelope `input` *directly* into the flat

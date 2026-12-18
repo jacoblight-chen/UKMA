@@ -167,6 +167,14 @@ export function createState({ scopes }) {
       recallPolicy: null,
       /** The rules console: its own audit line (kept separate from the others). */
       ruleLastAction: null,
+      /** The procedures console: the last `memory.register_procedure_candidate` result (`ProcedureView`). */
+      procedureRegistered: null,
+      /** The procedures console: the last `memory.review_procedure` result (`ProcedureView`). */
+      procedureReviewed: null,
+      /** The procedures console: the last `memory.record_procedure_outcome` receipt (`ChangeReceipt`). */
+      procedureOutcome: null,
+      /** The procedures console: its own audit line (kept separate from the others). */
+      procedureLastAction: null,
     },
     /** The connection console: issued gateway keys + one-time secrets (Track C). */
     connection: { keys: [], issuedSecret: null },
