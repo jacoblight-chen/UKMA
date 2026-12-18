@@ -10,6 +10,7 @@ import {
   renderMemoryAssets,
   renderSessions,
   renderSkills,
+  renderTemplatesConsole,
 } from '../src/render.js';
 import { createState } from '../src/state.js';
 
@@ -45,8 +46,9 @@ test('the asset nav offers the memory link to a reader', () => {
 });
 
 test('the asset nav is read-only when nothing is offered', () => {
-  const html = renderAssetNav(stateWith(['system:key_admin']));
+  const html = renderAssetNav(stateWith([]));
   assert.ok(!html.includes('href="#asset-memory"'));
+  assert.ok(!html.includes('href="#asset-templates"'));
   assert.ok(html.includes('read-only'));
 });
 
@@ -89,6 +91,17 @@ test('the asset nav shows no badge when the queue has no candidates', () => {
     }),
   );
   assert.ok(!html.includes('badge--warn'));
+});
+
+test('the asset nav offers the templates link to a key admin', () => {
+  const html = renderAssetNav(stateWith(['system:key_admin']));
+  assert.ok(html.includes('href="#asset-templates"'));
+  assert.ok(html.includes('Templates'));
+});
+
+test('the asset nav omits the templates link when no gate is held', () => {
+  const html = renderAssetNav(stateWith(['memory:read']));
+  assert.ok(!html.includes('href="#asset-templates"'));
 });
 
 // ---- section: list ----
@@ -473,4 +486,77 @@ test('the sessions console renders its audit line', () => {
   const html = renderSessions(state, {});
   assert.ok(html.includes('memory.session_delete'));
   assert.ok(html.includes('tombstoned'));
+});
+
+// ---- templates console ----
+
+test('the templates console is a placeholder without system:key_admin', () => {
+  const html = renderTemplatesConsole(stateWith(['memory:read']));
+  assert.ok(html.includes('so the templates console is not offered'));
+  assert.ok(!html.includes('data-form="template-list"'));
+  assert.ok(!html.includes('data-form="template-publish"'));
+  assert.ok(!html.includes('data-form="template-delete"'));
+});
+
+test('with system:key_admin all four template forms are offered', () => {
+  const html = renderTemplatesConsole(stateWith(['system:key_admin']));
+  assert.ok(html.includes('data-form="template-list"'));
+  assert.ok(html.includes('data-form="template-get"'));
+  assert.ok(html.includes('data-form="template-publish"'));
+  assert.ok(html.includes('data-form="template-delete"'));
+});
+
+test('the templates console renders the per-kind listing, the kind detail, and the receipt', () => {
+  const state = stateWith(['system:key_admin'], {
+    assets: {
+      templates: {
+        items: [
+          { kind: 'working', default: { default_trust: 50, ttl_hours: 24, consolidate: false }, effective: { default_trust: 50, ttl_hours: 24, consolidate: false }, source: 'default' },
+          { kind: 'semantic', default: { default_trust: 70, ttl_hours: null, consolidate: true }, effective: { default_trust: 75, ttl_hours: null, consolidate: true }, source: 'override' },
+        ],
+        selectedTemplateId: 'semantic',
+        detail: { kind: 'semantic', default: { default_trust: 70, ttl_hours: null, consolidate: true }, effective: { default_trust: 75, ttl_hours: null, consolidate: true }, source: 'override' },
+        receipt: { account_id: 'acct-1', kind: 'semantic', source: 'override' },
+      },
+    },
+  });
+  const html = renderTemplatesConsole(state);
+  assert.ok(html.includes('Templates (2)'));
+  assert.ok(html.includes('<code>working</code>'));
+  assert.ok(html.includes('trust 50.00'));
+  assert.ok(html.includes('ttl 24.00h'));
+  assert.ok(html.includes('∞'));
+  assert.ok(html.includes('consolidate yes'));
+  assert.ok(html.includes('consolidate no'));
+  assert.ok(html.includes('Kind detail'));
+  assert.ok(html.includes('Last mutation receipt'));
+});
+
+test('the templates console renders the audit line', () => {
+  const state = stateWith(['system:key_admin'], {
+    assets: {
+      ...stateWith(['system:key_admin']).assets,
+      templatesLastAction: { op: 'system.template_publish', message: 'template published' },
+    },
+  });
+  const html = renderTemplatesConsole(state);
+  assert.ok(html.includes('system.template_publish'));
+  assert.ok(html.includes('template published'));
+});
+
+test('hostile template values stay escaped in the templates console (MC-UI-06)', () => {
+  const hostile = '<script>alert(1)</script>';
+  const state = stateWith(['system:key_admin'], {
+    assets: {
+      templates: {
+        items: [{ kind: hostile, default: null, effective: null, source: hostile }],
+        selectedTemplateId: null,
+        detail: null,
+        receipt: null,
+      },
+    },
+  });
+  const html = renderTemplatesConsole(state);
+  assert.ok(!html.includes('<script>alert(1)</script>'));
+  assert.ok(html.includes('&lt;script&gt;'));
 });

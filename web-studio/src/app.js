@@ -218,6 +218,17 @@ import {
   validateRequirementsList,
   validateRequirementsExtract,
   validateRequirementReview,
+  applyTemplateGet,
+  applyTemplateList,
+  applyTemplateMutation,
+  templateDeleteInput,
+  templateGetInput,
+  templateListInput,
+  templatePublishInput,
+  validateTemplateDelete,
+  validateTemplateGet,
+  validateTemplateList,
+  validateTemplatePublish,
 } from './assets.js';
 import { renderStudio } from './render.js';
 
@@ -1951,6 +1962,134 @@ export async function start(doc, options = {}) {
     paint();
   };
 
+  // ---- templates console (admin surface, design §5.14) ----
+  // All four ops share the `system:key_admin` scope (section-level). list/get
+  // are reads; publish/delete are idempotent writes (one `kind` at a time).
+  const templatesNote = (op, result, okMessage) =>
+    consoleNote('templatesLastAction', op, result, okMessage);
+
+  const templateList = async (form) => {
+    if (!caps.canManageTemplates) {
+      flash('FORBIDDEN', 'listing templates needs system:key_admin');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      account_id: String(data.get('account_id') ?? '').trim(),
+    };
+    const invalid = validateTemplateList(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const input = templateListInput(fields.account_id);
+    const result = await client.call('system.template_list', input);
+    if (result.ok) {
+      state = applyTemplateList(state, result.data ?? {});
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    templatesNote('system.template_list', result, 'templates listed (per kind)');
+    paint();
+  };
+
+  const templateGet = async (form) => {
+    if (!caps.canManageTemplates) {
+      flash('FORBIDDEN', 'reading a template needs system:key_admin');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      account_id: String(data.get('account_id') ?? '').trim(),
+      kind: String(data.get('kind') ?? '').trim(),
+    };
+    const invalid = validateTemplateGet(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const input = templateGetInput(fields.account_id, fields.kind);
+    const result = await client.call('system.template_get', input);
+    if (result.ok) {
+      state = applyTemplateGet(state, result.data ?? {});
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    templatesNote('system.template_get', result, 'template read (kind detail)');
+    paint();
+  };
+
+  const templatePublish = async (form) => {
+    if (!caps.canManageTemplates) {
+      flash('FORBIDDEN', 'publishing a template needs system:key_admin');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      account_id: String(data.get('account_id') ?? '').trim(),
+      kind: String(data.get('kind') ?? '').trim(),
+      default_trust: String(data.get('default_trust') ?? '').trim(),
+      ttl_hours: String(data.get('ttl_hours') ?? '').trim(),
+      consolidate: String(data.get('consolidate') ?? ''),
+    };
+    const invalid = validateTemplatePublish(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = templatePublishInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call(
+      'system.template_publish',
+      prepared.input,
+      { idempotencyKey: prepared.idempotencyKey },
+    );
+    const conflicted = !result.ok && assetConflict(result);
+    if (result.ok) {
+      state = applyTemplateMutation(state, result.data ?? {});
+      state = { ...state, phase: 'idle' };
+    } else if (!conflicted) {
+      flash(result.error.code, result.error.message);
+    }
+    templatesNote('system.template_publish', result, 'template published (account override)');
+    paint();
+  };
+
+  const templateDelete = async (form) => {
+    if (!caps.canManageTemplates) {
+      flash('FORBIDDEN', 'deleting a template needs system:key_admin');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      account_id: String(data.get('account_id') ?? '').trim(),
+      kind: String(data.get('kind') ?? '').trim(),
+    };
+    const invalid = validateTemplateDelete(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = templateDeleteInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call(
+      'system.template_delete',
+      prepared.input,
+      { idempotencyKey: prepared.idempotencyKey },
+    );
+    const conflicted = !result.ok && assetConflict(result);
+    if (result.ok) {
+      state = applyTemplateMutation(state, result.data ?? {});
+      state = { ...state, phase: 'idle' };
+    } else if (!conflicted) {
+      flash(result.error.code, result.error.message);
+    }
+    templatesNote('system.template_delete', result, 'template deleted (restored to default)');
+    paint();
+  };
+
   // ---- documents console (admin surface) ----
   // The console never polls an ingest job (R3): the operator clicks the
   // "check again" button, and a blocked deletion is reported as-is, never
@@ -3466,6 +3605,26 @@ export async function start(doc, options = {}) {
     if (form.dataset.form === 'skill-find') {
       event.preventDefault();
       await skillFind(form);
+      return;
+    }
+    if (form.dataset.form === 'template-list') {
+      event.preventDefault();
+      await templateList(form);
+      return;
+    }
+    if (form.dataset.form === 'template-get') {
+      event.preventDefault();
+      await templateGet(form);
+      return;
+    }
+    if (form.dataset.form === 'template-publish') {
+      event.preventDefault();
+      await templatePublish(form);
+      return;
+    }
+    if (form.dataset.form === 'template-delete') {
+      event.preventDefault();
+      await templateDelete(form);
       return;
     }
     if (form.dataset.form !== 'search') return;

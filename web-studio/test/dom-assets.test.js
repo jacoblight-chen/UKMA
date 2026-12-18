@@ -13,6 +13,7 @@ import {
   renderConsolidationConsole,
   renderRequirementsConsole,
   renderRulesConsole,
+  renderTemplatesConsole,
 } from '../src/render.js';
 
 const IDENTITY = {
@@ -301,6 +302,19 @@ function assetFetch(calls, overrides = {}) {
             requirement: { id: 'c-1', text: 'must do X', normative_strength: 'must', confidence: 80, verification: 'verified', status: 'approved', revision: 'r1', etag: 'e2', extracted_from: ['s-1'] },
             receipt: { resource_id: 'c-1', etag: 'e2', changed: true, events: [] },
           };
+        case 'system.template_list':
+          return {
+            templates: [
+              { kind: 'working', default: { default_trust: 50, ttl_hours: 24, consolidate: false }, effective: { default_trust: 50, ttl_hours: 24, consolidate: false }, source: 'default' },
+              { kind: 'semantic', default: { default_trust: 70, ttl_hours: null, consolidate: true }, effective: { default_trust: 70, ttl_hours: null, consolidate: true }, source: 'default' },
+            ],
+          };
+        case 'system.template_get':
+          return { kind: 'semantic', default: { default_trust: 70, ttl_hours: null, consolidate: true }, effective: { default_trust: 75, ttl_hours: null, consolidate: true }, source: 'override' };
+        case 'system.template_publish':
+          return { account_id: 'acct-1', kind: 'working', source: 'override' };
+        case 'system.template_delete':
+          return { account_id: 'acct-1', kind: 'working', source: 'default' };
         default:
           return {};
       }
@@ -1534,5 +1548,118 @@ test('a_review_principal_sees_the_review_zone_and_the_scope_badges', async () =>
   assert.ok(!section.includes('data-form="requirements-extract"'), 'the extract zone is withheld (no analyze)');
   assert.ok(section.includes('document:read'), 'the read scope badge is shown');
   assert.ok(section.includes('document:analyze'), 'the analyze scope badge is shown');
+  studio.destroy();
+});
+
+// ---- T3.1: templates console (DOM) ----
+
+test('a_key_admin_lists_a_tenants_templates', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['system:key_admin'], calls);
+  await submit('template-list', { account_id: 'acct-1' });
+  const call = calls.find((entry) => entry.operation === 'system.template_list');
+  assert.ok(call, 'the list goes through the read op');
+  assert.deepEqual(call.input, { account_id: 'acct-1' });
+  assert.equal(studio.state.assets.templates.items.length, 2);
+  assert.equal(studio.state.assets.templates.selectedTemplateId, 'working');
+  studio.destroy();
+});
+
+test('a_key_admin_reads_a_kinds_template', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['system:key_admin'], calls);
+  await submit('template-get', { account_id: 'acct-1', kind: 'semantic' });
+  const call = calls.find((entry) => entry.operation === 'system.template_get');
+  assert.ok(call, 'the get goes through the read op');
+  assert.deepEqual(call.input, { account_id: 'acct-1', kind: 'semantic' });
+  assert.equal(studio.state.assets.templates.detail.kind, 'semantic');
+  assert.equal(studio.state.assets.templates.selectedTemplateId, 'semantic');
+  studio.destroy();
+});
+
+test('a_key_admin_publishes_an_account_override', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['system:key_admin'], calls);
+  await submit('template-publish', { account_id: 'acct-1', kind: 'working', default_trust: '55', ttl_hours: '24', consolidate: 'true' });
+  const call = calls.find((entry) => entry.operation === 'system.template_publish');
+  assert.ok(call, 'the publish goes through the write op');
+  assert.deepEqual(call.input, {
+    account_id: 'acct-1',
+    kind: 'working',
+    template: { default_trust: 55, ttl_hours: 24, consolidate: true },
+  });
+  assert.match(call.context.idempotency_key, /^studio-admin-template-publish-working$/);
+  assert.equal(studio.state.assets.templates.receipt.source, 'override');
+  studio.destroy();
+});
+
+test('a_key_admin_publishes_with_a_null_ttl_and_false_consolidate_when_empty', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['system:key_admin'], calls);
+  await submit('template-publish', { account_id: 'acct-1', kind: 'semantic', default_trust: '70', ttl_hours: '', consolidate: '' });
+  const call = calls.find((entry) => entry.operation === 'system.template_publish');
+  assert.ok(call, 'the publish goes through the write op');
+  assert.deepEqual(call.input.template, { default_trust: 70, ttl_hours: null, consolidate: false });
+  studio.destroy();
+});
+
+test('a_key_admin_deletes_an_override_to_restore_the_default', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['system:key_admin'], calls);
+  await submit('template-delete', { account_id: 'acct-1', kind: 'working' });
+  const call = calls.find((entry) => entry.operation === 'system.template_delete');
+  assert.ok(call, 'the delete goes through the write op');
+  assert.deepEqual(call.input, { account_id: 'acct-1', kind: 'working' });
+  assert.match(call.context.idempotency_key, /^studio-admin-template-delete-working$/);
+  assert.equal(studio.state.assets.templates.receipt.source, 'default');
+  studio.destroy();
+});
+
+test('a_reader_cannot_list_templates', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:read'], calls);
+  await submit('template-list', { account_id: 'acct-1' });
+  assert.equal(count(calls, 'system.template_list'), 0);
+  assert.match(studio.state.error.message, /system:key_admin/);
+  studio.destroy();
+});
+
+test('a_reader_cannot_publish_a_template', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:read'], calls);
+  await submit('template-publish', { account_id: 'acct-1', kind: 'working', default_trust: '55', ttl_hours: '24', consolidate: '' });
+  assert.equal(count(calls, 'system.template_publish'), 0);
+  assert.match(studio.state.error.message, /system:key_admin/);
+  studio.destroy();
+});
+
+test('an_invalid_trust_is_rejected_before_the_request', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['system:key_admin'], calls);
+  await submit('template-publish', { account_id: 'acct-1', kind: 'working', default_trust: '101', ttl_hours: '24', consolidate: '' });
+  assert.equal(count(calls, 'system.template_publish'), 0);
+  assert.match(studio.state.error.message, /default trust/);
+  studio.destroy();
+});
+
+test('a_key_admin_sees_all_four_template_zones', async () => {
+  const calls = [];
+  const { studio } = await bootStudio(['system:key_admin'], calls);
+  const section = renderTemplatesConsole(studio.state);
+  assert.ok(section.includes('data-form="template-list"'), 'the list zone is offered');
+  assert.ok(section.includes('data-form="template-get"'), 'the get zone is offered');
+  assert.ok(section.includes('data-form="template-publish"'), 'the publish zone is offered');
+  assert.ok(section.includes('data-form="template-delete"'), 'the delete zone is offered');
+  studio.destroy();
+});
+
+test('a_reader_sees_the_templates_console_as_not_offered', async () => {
+  const calls = [];
+  const { studio } = await bootStudio(['memory:read'], calls);
+  const section = renderTemplatesConsole(studio.state);
+  assert.ok(section.includes('so the templates console is not offered'), 'the console is a placeholder');
+  assert.ok(!section.includes('data-form="template-list"'), 'no list zone');
+  assert.ok(!section.includes('data-form="template-publish"'), 'no publish zone');
+  assert.ok(!section.includes('data-form="template-delete"'), 'no delete zone');
   studio.destroy();
 });

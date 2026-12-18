@@ -307,7 +307,12 @@ test('the asset namespaces start empty, each family independent', () => {
     selectedRequirementId: null,
     reviewReceipt: null,
   });
-  assert.deepEqual(state.assets.templates, { items: [], selectedTemplateId: null });
+  assert.deepEqual(state.assets.templates, {
+    items: [],
+    selectedTemplateId: null,
+    detail: null,
+    receipt: null,
+  });
   assert.deepEqual(state.assets.snapshots, { items: [], selectedSnapshotId: null });
   assert.deepEqual(state.assets.kanban, { boards: [], selectedBoardId: null, cards: [] });
   assert.deepEqual(state.assets.gateway, { keys: [] });

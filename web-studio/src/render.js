@@ -40,6 +40,8 @@ import {
   SKILL_FIND_MAX,
   SKILL_IMMUTABLE_NOTE,
   SKILL_REGISTER_PIPELINE_NOTE,
+  TEMPLATES_HONESTY_NOTE,
+  TEMPLATE_KINDS,
   VERIFICATION_STATES,
   WINDOW_STATES,
   WORKING_BUDGET_NOTE,
@@ -1293,6 +1295,154 @@ ${
 }
 
 /**
+ * The templates console (admin surface, §5.14): list a tenant's per-kind
+ * templates (read), read one kind's default/effective (read), publish an
+ * account override (write, idempotent), and delete an override to restore the
+ * deployment default (write, idempotent). All four share `system:key_admin`
+ * (section-level); a principal without it sees a "not offered" placeholder
+ * (I-4). No bulk create or bulk list — one kind at a time.
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+export function renderTemplatesConsole(state) {
+  const caps = stateCapabilities(state);
+  const tpl =
+    state.assets?.templates ??
+    { items: [], selectedTemplateId: null, detail: null, receipt: null };
+  const items = Array.isArray(tpl.items) ? tpl.items : [];
+  const selectedKind = tpl.selectedTemplateId ?? TEMPLATE_KINDS[0];
+
+  // Render a Template object (default_trust 0-100, ttl_hours null = no expiry,
+  // consolidate bool) compactly.
+  const tplText = (entry) =>
+    entry
+      ? `trust ${num(entry.default_trust)} · ttl ${
+          entry.ttl_hours == null ? '∞' : `${num(entry.ttl_hours)}h`
+        } · consolidate ${entry.consolidate ? 'yes' : 'no'}`
+      : '—';
+
+  // The kind <select> options, preselecting the selected kind when it is one
+  // of the shipped kinds.
+  const kindOptions = () =>
+    TEMPLATE_KINDS.map(
+      (kind) =>
+        `<option value="${text(kind)}" ${selectedKind === kind ? 'selected' : ''}>${text(kind)}</option>`,
+    ).join('');
+
+  if (!caps.canManageTemplates) {
+    return `
+<section class="card" id="asset-templates">
+  <h2>Templates</h2>
+  <p class="badge badge--warn">You do not have <code>system:key_admin</code>, so the templates console is not offered.</p>
+</section>`;
+  }
+
+  // List zone: list a tenant's per-kind templates (a read).
+  const listForm = `
+<form data-form="template-list" class="asset-form">
+  <h3>List a tenant's templates</h3>
+  <label for="tpl-list-account">account id</label>
+  <input id="tpl-list-account" name="account_id" autocomplete="off" required />
+  <button type="submit">List templates</button>
+</form>`;
+
+  // Get zone: read one kind's default/effective (a read).
+  const getForm = `
+<form data-form="template-get" class="asset-form">
+  <h3>Read a kind's template</h3>
+  <label for="tpl-get-account">account id</label>
+  <input id="tpl-get-account" name="account_id" autocomplete="off" required />
+  <label for="tpl-get-kind">kind</label>
+  <select id="tpl-get-kind" name="kind" required>${kindOptions()}</select>
+  <button type="submit">Read template</button>
+</form>`;
+
+  // Publish zone: publish an account override (a write, idempotent).
+  const publishForm = `
+<form data-form="template-publish" class="asset-form">
+  <h3>Publish an account override</h3>
+  <label for="tpl-pub-account">account id</label>
+  <input id="tpl-pub-account" name="account_id" autocomplete="off" required />
+  <label for="tpl-pub-kind">kind</label>
+  <select id="tpl-pub-kind" name="kind" required>${kindOptions()}</select>
+  <label for="tpl-pub-trust">default trust (0-100)</label>
+  <input id="tpl-pub-trust" name="default_trust" type="number" min="0" max="100" autocomplete="off" required />
+  <label for="tpl-pub-ttl">ttl hours (empty = no expiry)</label>
+  <input id="tpl-pub-ttl" name="ttl_hours" type="number" min="0" autocomplete="off" />
+  <label for="tpl-pub-consolidate">consolidate</label>
+  <input id="tpl-pub-consolidate" name="consolidate" type="checkbox" value="true" />
+  <button type="submit">Publish override</button>
+</form>`;
+
+  // Delete zone: delete an override, restoring the default (a write, idempotent).
+  const deleteForm = `
+<form data-form="template-delete" class="asset-form">
+  <h3>Delete an override (restore the default)</h3>
+  <label for="tpl-del-account">account id</label>
+  <input id="tpl-del-account" name="account_id" autocomplete="off" required />
+  <label for="tpl-del-kind">kind</label>
+  <select id="tpl-del-kind" name="kind" required>${kindOptions()}</select>
+  <button type="submit">Delete override</button>
+</form>`;
+
+  // The per-kind listing.
+  const listDetail =
+    items.length > 0
+      ? `<h3>Templates (${items.length})</h3>
+<table class="asset-table">
+  <thead><tr><th>kind</th><th>default</th><th>effective</th><th>source</th></tr></thead>
+  <tbody>
+    ${items
+      .map(
+        (entry) => `<tr>
+  <td><code>${text(entry.kind)}</code></td>
+  <td>${tplText(entry.default)}</td>
+  <td>${tplText(entry.effective)}</td>
+  <td><code>${text(entry.source)}</code></td>
+</tr>`,
+      )
+      .join('')}
+  </tbody>
+</table>`
+      : '';
+
+  // The single-kind detail (from template_get).
+  const detail = tpl.detail
+    ? `<h3>Kind detail</h3>
+<p>kind <code>${text(tpl.detail.kind)}</code> · source <code>${text(tpl.detail.source)}</code></p>
+<p>default ${tplText(tpl.detail.default)}</p>
+<p>effective ${tplText(tpl.detail.effective)}</p>`
+    : '';
+
+  // The last publish/delete receipt.
+  const receipt = tpl.receipt;
+  const receiptDetail = receipt
+    ? `<h3>Last mutation receipt</h3>
+<p>account <code>${text(receipt.account_id)}</code> · kind <code>${text(receipt.kind)}</code> · source <code>${text(receipt.source)}</code></p>`
+    : '';
+
+  // The audit line.
+  const audit = state.assets?.templatesLastAction
+    ? `<p class="muted">Last action: <code>${text(state.assets.templatesLastAction.op)}</code> — ${text(state.assets.templatesLastAction.message)}</p>`
+    : '';
+
+  return `
+<section class="card" id="asset-templates">
+  <h2>Templates</h2>
+  <p class="muted">${text(TEMPLATES_HONESTY_NOTE)}</p>
+  ${listForm}
+  ${getForm}
+  ${publishForm}
+  ${deleteForm}
+  ${listDetail}
+  ${detail}
+  ${receiptDetail}
+  ${audit}
+</section>`;
+}
+
+/**
  * The connection console (Track C): the signed-in identity, the gateway's API
  * keys, and the OAuth client registrations. Reads need `gateway:read`;
  * issuing and revoking keys need `gateway:write`; registering OAuth clients
@@ -2472,6 +2622,7 @@ export function renderAssetNav(state) {
         caps.canReviewRequirements,
       badge: pendingRequirements,
     },
+    { id: 'templates', label: 'Templates', offered: caps.canManageTemplates },
   ];
   const links = families
     .filter((family) => family.offered)
@@ -2691,6 +2842,7 @@ export function renderStudio(state, options) {
     renderProceduresConsole(state),
     renderConsolidationConsole(state),
     renderRequirementsConsole(state),
+    renderTemplatesConsole(state),
     renderJobs(state),
     renderNamespace(state, who),
     renderMonitoring(state),

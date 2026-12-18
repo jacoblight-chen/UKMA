@@ -186,6 +186,19 @@ import {
   validateRequirementReview,
   validateRequirementsExtract,
   validateRequirementsList,
+  applyTemplateGet,
+  applyTemplateList,
+  applyTemplateMutation,
+  canManageTemplates,
+  TEMPLATE_KINDS,
+  templateDeleteInput,
+  templateGetInput,
+  templateListInput,
+  templatePublishInput,
+  validateTemplateDelete,
+  validateTemplateGet,
+  validateTemplateList,
+  validateTemplatePublish,
 } from '../src/assets.js';
 
 // ---- shared vocabulary ----
@@ -1893,4 +1906,108 @@ test('the requirements appliers fill the list and apply a review', () => {
   assert.equal(reviewed.assets.requirements.reviewReceipt.etag, 'e2');
   const ignored = applyRequirementReview(listed, null);
   assert.equal(ignored.assets.requirements.reviewReceipt, null);
+});
+
+// ---- templates family ----
+
+test('the template kinds are the four domain wire tokens', () => {
+  assert.deepEqual(TEMPLATE_KINDS, ['working', 'episodic', 'semantic', 'procedural']);
+});
+
+test('canManageTemplates is gated by system:key_admin', () => {
+  assert.ok(canManageTemplates(['system:key_admin']));
+  assert.ok(!canManageTemplates(['memory:read']));
+  assert.ok(!canManageTemplates([]));
+});
+
+test('the template-list validator requires an account id', () => {
+  assert.equal(validateTemplateList({ account_id: 'acct-1' }), null);
+  assert.equal(validateTemplateList({ account_id: '' }), 'an account id is required');
+});
+
+test('the template-get validator requires an account id and a kind', () => {
+  assert.equal(validateTemplateGet({ account_id: 'acct-1', kind: 'working' }), null);
+  assert.equal(validateTemplateGet({ account_id: '', kind: 'working' }), 'an account id is required');
+  assert.equal(validateTemplateGet({ account_id: 'acct-1', kind: '' }), 'a template kind is required');
+});
+
+test('the template-delete validator requires an account id and a kind', () => {
+  assert.equal(validateTemplateDelete({ account_id: 'acct-1', kind: 'working' }), null);
+  assert.equal(validateTemplateDelete({ account_id: '', kind: 'working' }), 'an account id is required');
+  assert.equal(validateTemplateDelete({ account_id: 'acct-1', kind: '' }), 'a template kind is required');
+});
+
+test('the template-publish validator requires id, kind, a 0-100 trust, and a non-negative ttl', () => {
+  const valid = { account_id: 'acct-1', kind: 'working', default_trust: '50', ttl_hours: '', consolidate: '' };
+  assert.equal(validateTemplatePublish(valid), null);
+  assert.equal(validateTemplatePublish({ ...valid, account_id: '' }), 'an account id is required');
+  assert.equal(validateTemplatePublish({ ...valid, kind: '' }), 'a template kind is required');
+  assert.equal(validateTemplatePublish({ ...valid, default_trust: '101' }), 'a default trust of 0-100 is required');
+  assert.equal(validateTemplatePublish({ ...valid, default_trust: '-1' }), 'a default trust of 0-100 is required');
+  assert.equal(validateTemplatePublish({ ...valid, default_trust: '' }), 'a default trust of 0-100 is required');
+  assert.equal(validateTemplatePublish({ ...valid, default_trust: 'abc' }), 'a default trust of 0-100 is required');
+  assert.equal(validateTemplatePublish({ ...valid, ttl_hours: '24' }), null);
+  assert.equal(validateTemplatePublish({ ...valid, ttl_hours: '-1' }), 'a ttl hours value of 0 or more is required');
+  assert.equal(validateTemplatePublish({ ...valid, ttl_hours: 'abc' }), 'a ttl hours value of 0 or more is required');
+});
+
+test('the template-list input is the account id (a read: no idempotency key)', () => {
+  assert.deepEqual(templateListInput('acct-1'), { account_id: 'acct-1' });
+});
+
+test('the template-get input is the account id and kind', () => {
+  assert.deepEqual(templateGetInput('acct-1', 'working'), { account_id: 'acct-1', kind: 'working' });
+});
+
+test('the template-delete input sends the account id, kind, and an idempotency key', () => {
+  const prepared = templateDeleteInput({ account_id: 'acct-1', kind: 'working' });
+  assert.deepEqual(prepared.input, { account_id: 'acct-1', kind: 'working' });
+  assert.equal(prepared.idempotencyKey, idempotencyKey('template', 'delete', 'working'));
+});
+
+test('the template-publish input builds the Template struct (ttl null when empty) and an idempotency key', () => {
+  const prepared = templatePublishInput({ account_id: 'acct-1', kind: 'working', default_trust: '55', ttl_hours: '', consolidate: '' });
+  assert.deepEqual(prepared.input.template, { default_trust: 55, ttl_hours: null, consolidate: false });
+  assert.equal(prepared.input.account_id, 'acct-1');
+  assert.equal(prepared.input.kind, 'working');
+  assert.equal(prepared.idempotencyKey, idempotencyKey('template', 'publish', 'working'));
+  const withTtl = templatePublishInput({ account_id: 'acct-1', kind: 'episodic', default_trust: '60', ttl_hours: '720', consolidate: 'true' });
+  assert.deepEqual(withTtl.input.template, { default_trust: 60, ttl_hours: 720, consolidate: true });
+});
+
+test('the template appliers fill the list, apply a get, and apply a mutation', () => {
+  const state = {
+    assets: {
+      templates: { items: [], selectedTemplateId: null, detail: null, receipt: null },
+    },
+  };
+  const listed = applyTemplateList(state, {
+    templates: [
+      { kind: 'working', default: { default_trust: 50, ttl_hours: 24, consolidate: false }, effective: { default_trust: 50, ttl_hours: 24, consolidate: false }, source: 'default' },
+      { kind: 'semantic', default: { default_trust: 70, ttl_hours: null, consolidate: true }, effective: { default_trust: 70, ttl_hours: null, consolidate: true }, source: 'override' },
+    ],
+  });
+  assert.equal(listed.assets.templates.items.length, 2);
+  assert.equal(listed.assets.templates.selectedTemplateId, 'working');
+
+  const cleared = applyTemplateList(state, null);
+  assert.deepEqual(cleared.assets.templates.items, []);
+
+  const fetched = applyTemplateGet(listed, { kind: 'semantic', default: { default_trust: 70, ttl_hours: null, consolidate: true }, effective: { default_trust: 75, ttl_hours: null, consolidate: true }, source: 'override' });
+  assert.equal(fetched.assets.templates.detail.kind, 'semantic');
+  assert.equal(fetched.assets.templates.selectedTemplateId, 'semantic');
+  const ignoredGet = applyTemplateGet(listed, null);
+  assert.equal(ignoredGet.assets.templates.detail, null);
+
+  const published = applyTemplateMutation(listed, { account_id: 'acct-1', kind: 'working', source: 'override' });
+  assert.equal(published.assets.templates.items[0].source, 'override');
+  assert.equal(published.assets.templates.selectedTemplateId, 'working');
+  assert.equal(published.assets.templates.receipt.source, 'override');
+
+  const deleted = applyTemplateMutation(listed, { account_id: 'acct-1', kind: 'semantic', source: 'default' });
+  assert.equal(deleted.assets.templates.items[1].source, 'default');
+  assert.equal(deleted.assets.templates.receipt.kind, 'semantic');
+
+  const ignored = applyTemplateMutation(listed, null);
+  assert.equal(ignored.assets.templates.receipt, null);
 });

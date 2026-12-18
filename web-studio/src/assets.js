@@ -2946,3 +2946,202 @@ export function canManageSkills(scopes) {
 export function canRegisterSkill(scopes) {
   return capabilities(scopes).canRegisterSkill;
 }
+
+// ---- templates family (admin surface, design §5.14) ----
+//
+// The `system.*` template ops are per-kind: a deployment default -> an account
+// override (publish) -> restore (delete). All four are gated by
+// `system:key_admin` (section-level); list/get are reads, publish/delete are
+// idempotent writes. There is no bulk create or bulk list (I-4 honesty) —
+// the console lists by `account_id` and edits one `kind` at a time.
+
+/** The template kinds the deployment ships (the `kind` vocabulary). */
+export const TEMPLATE_KINDS = ['working', 'episodic', 'semantic', 'procedural'];
+
+/** I-4 honesty: per-kind tri-state, publish is a write, delete restores the default. */
+export const TEMPLATES_HONESTY_NOTE =
+  'Per-kind tri-state (deployment default -> account override -> restore). ' +
+  'list/get are reads; publish and delete are writes (system:key_admin). ' +
+  'No bulk create or bulk list — one kind at a time.';
+
+/** `system.template_list` / `template_get` / `template_publish` / `template_delete`: `system:key_admin`. */
+export function canManageTemplates(scopes) {
+  return capabilities(scopes).canManageTemplates;
+}
+
+/**
+ * Validate a template-list form (an account id).
+ *
+ * @param {{account_id?: unknown}} fields
+ * @returns {string|null}
+ */
+export function validateTemplateList(fields) {
+  return asText(fields.account_id) ? null : 'an account id is required';
+}
+
+/**
+ * Validate a template-get form (an account id and a kind).
+ *
+ * @param {{account_id?: unknown, kind?: unknown}} fields
+ * @returns {string|null}
+ */
+export function validateTemplateGet(fields) {
+  if (!asText(fields.account_id)) return 'an account id is required';
+  return asText(fields.kind) ? null : 'a template kind is required';
+}
+
+/**
+ * Validate a template-delete form (an account id and a kind).
+ *
+ * @param {{account_id?: unknown, kind?: unknown}} fields
+ * @returns {string|null}
+ */
+export function validateTemplateDelete(fields) {
+  if (!asText(fields.account_id)) return 'an account id is required';
+  return asText(fields.kind) ? null : 'a template kind is required';
+}
+
+/**
+ * Validate a template-publish form (an account id, a kind, a 0-100 default trust,
+ * an optional ttl, and a consolidate flag).
+ *
+ * @param {{account_id?: unknown, kind?: unknown, default_trust?: unknown, ttl_hours?: unknown, consolidate?: unknown}} fields
+ * @returns {string|null}
+ */
+export function validateTemplatePublish(fields) {
+  if (!asText(fields.account_id)) return 'an account id is required';
+  if (!asText(fields.kind)) return 'a template kind is required';
+  const trustText = asText(fields.default_trust);
+  const trust = Number.parseInt(trustText, 10);
+  if (!trustText || Number.isNaN(trust) || trust < 0 || trust > 100) {
+    return 'a default trust of 0-100 is required';
+  }
+  const ttlText = asText(fields.ttl_hours);
+  if (ttlText) {
+    const ttl = Number.parseInt(ttlText, 10);
+    if (Number.isNaN(ttl) || ttl < 0) {
+      return 'a ttl hours value of 0 or more is required';
+    }
+  }
+  return null;
+}
+
+/**
+ * Build the `system.template_list` input (a read: no idempotency key).
+ *
+ * @param {string} accountId
+ * @returns {object}
+ */
+export function templateListInput(accountId) {
+  return { account_id: accountId };
+}
+
+/**
+ * Build the `system.template_get` input (a read: no idempotency key).
+ *
+ * @param {string} accountId
+ * @param {string} kind
+ * @returns {object}
+ */
+export function templateGetInput(accountId, kind) {
+  return { account_id: accountId, kind };
+}
+
+/**
+ * Build the `system.template_delete` prepared request with its idempotency key.
+ *
+ * @param {{account_id: string, kind: string}} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function templateDeleteInput(fields) {
+  return {
+    input: { account_id: fields.account_id, kind: fields.kind },
+    idempotencyKey: idempotencyKey('template', 'delete', fields.kind),
+  };
+}
+
+/**
+ * Build the `system.template_publish` prepared request with its idempotency key.
+ * The `template` is a `ukma_security::Template` (default_trust 0-100,
+ * ttl_hours null = no expiry, consolidate bool).
+ *
+ * @param {{account_id: string, kind: string, default_trust: string, ttl_hours: string, consolidate: string}} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function templatePublishInput(fields) {
+  const ttlText = asText(fields.ttl_hours);
+  const template = {
+    default_trust: Number.parseInt(asText(fields.default_trust), 10),
+    ttl_hours: ttlText ? Number.parseInt(ttlText, 10) : null,
+    consolidate: fields.consolidate === 'true',
+  };
+  return {
+    input: { account_id: fields.account_id, kind: fields.kind, template },
+    idempotencyKey: idempotencyKey('template', 'publish', fields.kind),
+  };
+}
+
+/**
+ * Apply the `{ templates: [...] }` listing to the templates state.
+ *
+ * @param {object} state
+ * @param {object|null} data
+ * @returns {object} a new state
+ */
+export function applyTemplateList(state, data) {
+  if (!state) return state;
+  const items = Array.isArray(data?.templates) ? data.templates : [];
+  const templates = { ...state.assets.templates, items };
+  if (items.length > 0 && !templates.selectedTemplateId) {
+    templates.selectedTemplateId = items[0].kind ?? null;
+  }
+  return { ...state, assets: { ...state.assets, templates } };
+}
+
+/**
+ * Apply a `template_get` result (the single kind detail) to the templates state.
+ *
+ * @param {object} state
+ * @param {object|null} detail
+ * @returns {object} a new state
+ */
+export function applyTemplateGet(state, detail) {
+  if (!state || !detail) return state;
+  const templates = {
+    ...state.assets.templates,
+    detail,
+    selectedTemplateId: detail.kind ?? state.assets.templates.selectedTemplateId,
+  };
+  return { ...state, assets: { ...state.assets, templates } };
+}
+
+/**
+ * Apply a `template_publish` / `template_delete` result (the per-kind receipt) and
+ * refresh the selected kind's `source`.
+ *
+ * @param {object} state
+ * @param {object|null} receipt
+ * @returns {object} a new state
+ */
+export function applyTemplateMutation(state, receipt) {
+  if (!state || !receipt || !receipt.kind) return state;
+  const templates = state.assets.templates;
+  const index = templates.items.findIndex((entry) => entry.kind === receipt.kind);
+  let items = templates.items;
+  if (index >= 0) {
+    items = templates.items.slice();
+    items[index] = { ...items[index], source: receipt.source };
+  }
+  return {
+    ...state,
+    assets: {
+      ...state.assets,
+      templates: {
+        ...templates,
+        items,
+        selectedTemplateId: receipt.kind,
+        receipt: { ...receipt },
+      },
+    },
+  };
+}
