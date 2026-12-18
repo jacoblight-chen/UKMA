@@ -314,8 +314,55 @@ export function readConfig(win = globalThis) {
     baseUrl: injected.baseUrl ?? '',
     /** The deep-linked session (Track C item 3): opened at boot. */
     session: injected.session ?? params.get('session') ?? '',
+    /**
+     * T5.3 (optional): a deep-linked asset family + a record within it, opened
+     * at boot. `asset` names the family (memory|sessions|documents|skills|jobs|
+     * working) and `id` the record (a skill's `id` is its name).
+     */
+    asset: injected.asset ?? params.get('asset') ?? '',
+    id: injected.id ?? params.get('id') ?? '',
   };
 }
+
+/**
+ * T5.3 (optional): resolve a deep-linked asset family + record.
+ *
+ * Given the boot config (with `asset` + `id`), the current capabilities, and
+ * the per-family dispatch table (each entry: `{ gate, run(id) }`), decide what
+ * to do:
+ *   - `asset` absent → null (nothing to do; no flash).
+ *   - `asset` present but no `id` → `{ code: 'UNKNOWN', message }` (a missing
+ *     id is an honest "needs an id" notice).
+ *   - `asset` not in the dispatch table → `{ code: 'UNKNOWN', message }` (an
+ *     unrecognized family is honest, per I-4).
+ *   - the family's gate (a capability) is false → `{ code: 'FORBIDDEN',
+ *     message }` (a family the current scopes do not offer is honest, per I-4).
+ *   - otherwise → `{ run: () => Promise<void> }` — the caller awaits run() to
+ *     open/select the record.
+ *
+ * Pure: it only inspects its arguments and returns the decision; the actual
+ * open/select (and any state update) lives in the dispatch entries the caller
+ * provides.
+ */
+export const resolveAssetDeepLink = (config, caps, dispatch) => {
+  const family = config.asset;
+  if (!family) return null;
+  const id = config.id;
+  if (!id) {
+    return { code: 'UNKNOWN', message: 'an "asset" deep link needs an "id" parameter' };
+  }
+  const entry = dispatch[family];
+  if (!entry) {
+    return { code: 'UNKNOWN', message: `unknown asset deep link family: ${family}` };
+  }
+  if (!entry.gate) {
+    return {
+      code: 'FORBIDDEN',
+      message: `the "${family}" family is not offered with the current capabilities`,
+    };
+  }
+  return { run: () => entry.run(id) };
+};
 
 /**
  * Identity the server can provide for a studio page (M9-S12-T10).
@@ -395,7 +442,14 @@ export async function start(doc, options = {}) {
       fetchImpl: options.fetchImpl,
     });
 
-  let state = { ...createState({ scopes: config.scopes }), plan: false };
+  let state = {
+    ...createState({ scopes: config.scopes }),
+    plan: false,
+    // MAPI-31: the admin console widens reads to the tenant/project only when
+    // it has been granted the elevated scope. The flag follows the grant — a
+    // console without `memory:tenant_admin` stays strictly sandboxed (§26.4).
+    tenantWide: config.scopes.includes('memory:tenant_admin'),
+  };
   let health = null;
   let extraction = null;
   let diff = null;
@@ -449,10 +503,12 @@ export async function start(doc, options = {}) {
   };
 
   const loadTreePage = async (cursor) => {
-    const result = await client.call('memory.list', {
+    const input = {
       kinds: [],
       page: { cursor, limit: 50 },
-    });
+    };
+    if (state.tenantWide) input.tenant_wide = true;
+    const result = await client.call('memory.list', input);
     if (!result.ok) {
       flash(result.error.code, result.error.message);
       return;
@@ -467,16 +523,16 @@ export async function start(doc, options = {}) {
   };
 
   const search = async (query, plan) => {
-    const result = await client.call('memory.search', {
-      query: {
-        query,
-        kinds: [],
-        max_results: 25,
-        detail: 'summary',
-        max_tokens: 20000,
-        plan,
-      },
-    });
+    const searchQuery = {
+      query,
+      kinds: [],
+      max_results: 25,
+      detail: 'summary',
+      max_tokens: 20000,
+      plan,
+    };
+    if (state.tenantWide) searchQuery.tenant_wide = true;
+    const result = await client.call('memory.search', { query: searchQuery });
     if (!result.ok) {
       flash(result.error.code, result.error.message);
       return;
@@ -1316,7 +1372,7 @@ export async function start(doc, options = {}) {
     if (!caps.canBrowse) return;
     const result = await client.call(
       'memory.list',
-      memoryListInput(cursor, kinds ?? state.assets.kindFilter),
+      memoryListInput(cursor, kinds ?? state.assets.kindFilter, state.tenantWide),
     );
     if (!result.ok) {
       flash(result.error.code, result.error.message);
@@ -4136,7 +4192,6 @@ export async function start(doc, options = {}) {
 
   // M9-S12-T7: write from the tree.
   const writeFromTree = async (form) => {
-    const kind = form.querySelector('[name="kind"]')?.value?.trim() || 'episodic';
     const summary = form.querySelector('[name="summary"]')?.value?.trim() || '';
     if (!summary) {
       flash('INVALID_ARGUMENT', 'summary is required');
@@ -4148,17 +4203,20 @@ export async function start(doc, options = {}) {
     }
     state = { ...state, phase: 'saving' };
     paint();
-    const result = await client.call('memory.store_episode', {
-      session_id: `studio-${Date.now()}`,
-      agent_id: 'web-studio',
-      agent_depth: 0,
-      episode_type: kind,
+    // Route through the shared episode helper: it wraps the episode in the
+    // `StoreEpisode` `input` and carries an idempotency key (the registry
+    // requires one for writes). `episode_type` must be a valid `EpisodeType`;
+    // the form's free-text `kind` is a memory kind, not an episode type, so it
+    // is not passed here.
+    const prepared = memoryEpisodeInput({
+      sessionId: `studio-${Date.now()}`,
+      agentId: 'web-studio',
+      episodeType: 'conversation_turn',
       summary,
-      key_facts: [],
       outcome: 'success',
-      source_refs: [],
-      importance_score: 0.5,
-      language: 'en',
+    });
+    const result = await client.call('memory.store_episode', prepared.input, {
+      idempotencyKey: prepared.idempotencyKey,
     });
     if (!result.ok) {
       flash(result.error.code, result.error.message);
@@ -4812,6 +4870,51 @@ export async function start(doc, options = {}) {
   await loadWatches();
   await loadLogs();
   await loadGatewayResources();
+  // T5.3 (optional): deep-link an asset family. loadConfig reads `asset` + `id`;
+  // resolveAssetDeepLink (exported, unit-tested) decides whether to open the
+  // named family's record. The list is already loaded above (working blocks are
+  // loaded inside their run). Unrecognized families and families the current
+  // scopes do not offer are flashed honestly (I-4) rather than ignored.
+  const assetLink = resolveAssetDeepLink(config, caps, {
+    memory: { gate: caps.canBrowse, run: (id) => select(id) },
+    sessions: { gate: caps.canBrowse, run: (id) => openSession(id) },
+    documents: { gate: caps.canBrowseDocuments, run: (id) => openDocument(id) },
+    skills: { gate: caps.canManageSkills, run: (id) => openSkill(id) },
+    jobs: {
+      gate: caps.canReadSystem,
+      run: (id) => {
+        const job = (state.jobs ?? []).find((entry) => entry.job_id === id);
+        if (!job) {
+          flash('UNKNOWN', `job ${id} is not on the loaded job page`);
+          return;
+        }
+        state = selectJob(state, job);
+        paint();
+      },
+    },
+    working: {
+      gate: caps.canManageWorking,
+      run: async (id) => {
+        await loadWorkingBlocks(null, null);
+        const block = (state.assets.workingBlocks.items ?? []).find(
+          (item) => item?.reference?.id === id,
+        );
+        if (!block) {
+          flash('UNKNOWN', `working block ${id} is not on the loaded page`);
+          return;
+        }
+        state = selectWorkingBlock(state, block);
+        paint();
+      },
+    },
+  });
+  if (assetLink) {
+    if (assetLink.code) {
+      flash(assetLink.code, assetLink.message);
+    } else {
+      await assetLink.run();
+    }
+  }
   paint();
 
   return {

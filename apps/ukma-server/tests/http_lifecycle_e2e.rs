@@ -336,3 +336,189 @@ fn http_lifecycle_authorization_denies_before_the_domain() {
     assert_eq!(no_key.status, 400);
     assert_eq!(body_of(&no_key)["error"]["code"], "INVALID_SCHEMA");
 }
+
+// ---------------------------------------------------------------------------
+// Tenant-wide (superuser) reads across sandboxes (MAPI-31, the HTTP cross-
+// scope store → list/search case). The admin / HTTP server is a `None`-scoped
+// reader: it stores records that carry a real session/agent sandbox, and reads
+// them back only when it names `memory:tenant_admin` and sets `tenant_wide`.
+// ---------------------------------------------------------------------------
+
+fn search_envelope(scopes: &[&str], tenant_wide: Option<bool>) -> Value {
+    let mut query = json!({
+        "query": {
+            "query": "shipped",
+            "kinds": [],
+            "max_results": 10,
+            "detail": "summary",
+            "max_tokens": 1_000,
+            "namespaces": [],
+            "plan": false
+        }
+    });
+    if let Some(flag) = tenant_wide {
+        query["query"]["tenant_wide"] = json!(flag);
+    }
+    query
+}
+
+#[test]
+fn tenant_wide_read_across_sandboxes_requires_the_elevated_scope() {
+    let server = Server::in_memory();
+
+    // Store an episode into the session-1 / agent-1 sandbox from a None-scoped
+    // context (the admin / HTTP server), mirroring the lifecycle store.
+    let stored = ok(
+        &server,
+        "memory.store_episode",
+        &envelope_with(
+            "memory.store_episode",
+            &["memory:write"],
+            episode_input("the parser shipped"),
+            Some("idem-tw-1"),
+            None,
+            None,
+            None,
+        ),
+    );
+    let memory_id = stored["resource_id"]
+        .as_str()
+        .expect("resource id")
+        .to_string();
+    assert!(memory_id.starts_with("mem:tenant-a:project-b:"));
+
+    // (a) A None-scoped reader WITH `memory:tenant_admin` + `tenant_wide`
+    //     sees the episode from the other sandbox.
+    let found = ok(
+        &server,
+        "memory.search",
+        &envelope_with(
+            "memory.search",
+            &["memory:read", "memory:tenant_admin"],
+            search_envelope(&["memory:read", "memory:tenant_admin"], Some(true)),
+            None,
+            None,
+            None,
+            None,
+        ),
+    );
+    let ids = found["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .filter_map(|item| item["reference"]["id"].as_str())
+        .collect::<Vec<_>>();
+    assert!(
+        ids.iter().any(|id| *id == memory_id.as_str()),
+        "tenant-wide admin must see the episode from the other sandbox: {ids:?}"
+    );
+
+    // (b) A None-scoped reader WITHOUT the elevated scope is denied (403 /
+    //     FORBIDDEN), not handed a silent empty page.
+    let denied = post(
+        &server,
+        "memory.search",
+        &envelope_with(
+            "memory.search",
+            &["memory:read"],
+            search_envelope(&["memory:read"], Some(true)),
+            None,
+            None,
+            None,
+            None,
+        ),
+    );
+    assert_eq!(denied.status, 403, "{}", denied.body);
+    assert_eq!(body_of(&denied)["error"]["code"], "FORBIDDEN");
+
+    // (c) A None-scoped reader without `tenant_wide` stays sandboxed: the
+    //     episode lives in another session/agent, so it is invisible by default.
+    let scoped = ok(
+        &server,
+        "memory.search",
+        &envelope_with(
+            "memory.search",
+            &["memory:read", "memory:tenant_admin"],
+            search_envelope(&["memory:read", "memory:tenant_admin"], Some(false)),
+            None,
+            None,
+            None,
+            None,
+        ),
+    );
+    assert_eq!(
+        scoped["items"].as_array().expect("items").len(),
+        0,
+        "a None-scoped reader without tenant_wide must stay sandboxed"
+    );
+}
+
+#[test]
+fn tenant_wide_list_across_sandboxes_requires_the_elevated_scope() {
+    let server = Server::in_memory();
+    ok(
+        &server,
+        "memory.store_episode",
+        &envelope_with(
+            "memory.store_episode",
+            &["memory:write"],
+            episode_input("the parser shipped"),
+            Some("idem-tw-list"),
+            None,
+            None,
+            None,
+        ),
+    );
+
+    // (a) A None-scoped reader WITH the scope + `tenant_wide` counts it.
+    let listed = ok(
+        &server,
+        "memory.list",
+        &envelope_with(
+            "memory.list",
+            &["memory:read", "memory:tenant_admin"],
+            json!({ "kinds": [], "page": { "cursor": null, "limit": 100 }, "tenant_wide": true }),
+            None,
+            None,
+            None,
+            None,
+        ),
+    );
+    assert_eq!(
+        listed["total"], 1,
+        "tenant-wide admin list must count the other-sandbox episode: {listed:?}"
+    );
+
+    // (a-neg) Without `tenant_wide` the same reader sees nothing.
+    let scoped = ok(
+        &server,
+        "memory.list",
+        &envelope_with(
+            "memory.list",
+            &["memory:read", "memory:tenant_admin"],
+            json!({ "kinds": [], "page": { "cursor": null, "limit": 100 }, "tenant_wide": false }),
+            None,
+            None,
+            None,
+            None,
+        ),
+    );
+    assert_eq!(scoped["total"], 0, "a None-scoped reader without tenant_wide must stay sandboxed");
+
+    // (b) Without the elevated scope the request is denied (403 / FORBIDDEN).
+    let denied = post(
+        &server,
+        "memory.list",
+        &envelope_with(
+            "memory.list",
+            &["memory:read"],
+            json!({ "kinds": [], "page": { "cursor": null, "limit": 100 }, "tenant_wide": true }),
+            None,
+            None,
+            None,
+            None,
+        ),
+    );
+    assert_eq!(denied.status, 403, "{}", denied.body);
+    assert_eq!(body_of(&denied)["error"]["code"], "FORBIDDEN");
+}

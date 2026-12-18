@@ -81,6 +81,14 @@ pub trait TranslationCachePort: Send + Sync {
 
 /// Scope needed to read memory.
 pub const SCOPE_READ: &str = "memory:read";
+/// Scope needed for a tenant-wide (superuser) read.
+///
+/// A `tenant_wide` search/list relaxes the sandbox check to tenant/project so
+/// a `None`-scoped reader (the admin / HTTP server) can see episodic and
+/// working records from every sandbox in the tenant. Gated on this scope so a
+/// normal sandboxed caller can never widen its own view by setting
+/// `tenant_wide: true` without it (§26.4, §34.3).
+pub const SCOPE_TENANT_ADMIN: &str = "memory:tenant_admin";
 /// How many fused hits a cross-encoder pass may see (ADR-071).
 pub const MAX_RERANK_CANDIDATES: usize = 32;
 /// How many records a health report samples for trust (ADR-072).
@@ -1605,6 +1613,20 @@ impl MemoryService {
             MemoryKind::Semantic => requested.same_tenant_project(&item.scope),
             _ => requested.same_sandbox(&item.scope),
         }
+    }
+
+    /// Visibility for a tenant-wide (superuser) reader (MAPI-31).
+    ///
+    /// When `tenant_wide` is set, the sandbox check is relaxed to
+    /// tenant/project so a `None`-scoped reader (the admin / HTTP server) can
+    /// read episodic and working records from every sandbox in the tenant.
+    /// Normal readers (`tenant_wide = false`) keep the strict per-session
+    /// isolation (§26.4, §34.3). Semantic memory is always tenant-scoped.
+    fn visible_to_scoped(requested: &ItemScope, item: &MemoryItem, tenant_wide: bool) -> bool {
+        if tenant_wide {
+            return requested.same_tenant_project(&item.scope);
+        }
+        Self::visible_to(requested, item)
     }
 
     fn require_item_scope(&self, ctx: &RequestContext, item: &MemoryItem) -> Result<()> {

@@ -309,6 +309,15 @@ pub struct MemoryQuery {
     /// string is used as the query verbatim.
     #[serde(default)]
     pub plan: bool,
+    /// Tenant-wide (superuser) search (MAPI-31).
+    ///
+    /// When `true`, the sandbox check is relaxed to tenant/project, so a
+    /// `None`-scoped reader (the admin / HTTP server) can see episodic and
+    /// working records from every sandbox in the tenant. Normal readers keep
+    /// the strict per-session isolation (§26.4, §34.3); only a caller that
+    /// explicitly opts in widens the view.
+    #[serde(default)]
+    pub tenant_wide: bool,
 }
 
 /// Input of `memory.put_working_block` (§34.1).
@@ -1334,6 +1343,14 @@ pub struct ListMemoryQuery {
     pub kinds: Vec<MemoryKind>,
     /// Cursor page.
     pub page: PageRequest,
+    /// Tenant-wide (superuser) list (MAPI-31).
+    ///
+    /// When `true`, the sandbox check is relaxed to tenant/project, so a
+    /// `None`-scoped reader (the admin / HTTP server) can list episodic and
+    /// working records from every sandbox in the tenant. Normal readers keep
+    /// the strict per-session isolation (§26.4, §34.3).
+    #[serde(default)]
+    pub tenant_wide: bool,
 }
 
 /// `memory.stats` request (empty payload).

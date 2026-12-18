@@ -524,6 +524,7 @@ mod tests {
                         rerank: None,
                         namespaces: Vec::new(),
                         plan: false,
+                        tenant_wide: false,
                     },
                 },
             )

@@ -282,6 +282,7 @@ fn run_sample_full(
                 rerank: None,
                 namespaces: Vec::new(),
                 plan: false,
+                tenant_wide: false,
             },
         },
     ) {

@@ -33,9 +33,8 @@
       </form>
     </section>
 
-    <script type="module">
-      import { start } from './src/app.js';
-      start(document);
-    </script>
+    <!-- The entry is an external module so the page carries no inline script:
+         an inline block would need 'unsafe-inline', which the CSP forbids. -->
+    <script type="module" src="./src/main.js"></script>
   </body>
 </html>

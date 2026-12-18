@@ -167,6 +167,7 @@ pub fn ls(
                             cursor: None,
                             limit: limit as u32,
                         },
+                        tenant_wide: false,
                     },
                 )
                 .map_err(crate::error::from_domain)?;
@@ -371,6 +372,7 @@ pub fn grep(
                         cursor: None,
                         limit: 200,
                     },
+                    tenant_wide: false,
                 },
             )
             .map_err(crate::error::from_domain)?;

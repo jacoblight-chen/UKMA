@@ -18,6 +18,7 @@ pub struct Asset {
 
 const INDEX: &str = include_str!("../../../web-studio/public/index.html");
 const STYLES: &str = include_str!("../../../web-studio/public/styles.css");
+const MAIN: &str = include_str!("../../../web-studio/src/main.js");
 const APP: &str = include_str!("../../../web-studio/src/app.js");
 const API: &str = include_str!("../../../web-studio/src/api.js");
 const DIFF: &str = include_str!("../../../web-studio/src/diff.js");
@@ -46,6 +47,7 @@ pub fn asset(path: &str) -> Option<Asset> {
     let (content_type, body) = match relative {
         "" | "index.html" => ("text/html; charset=utf-8", INDEX),
         "styles.css" => ("text/css; charset=utf-8", STYLES),
+        "src/main.js" => ("text/javascript; charset=utf-8", MAIN),
         "src/app.js" => ("text/javascript; charset=utf-8", APP),
         "src/api.js" => ("text/javascript; charset=utf-8", API),
         "src/diff.js" => ("text/javascript; charset=utf-8", DIFF),
@@ -65,10 +67,13 @@ pub fn asset(path: &str) -> Option<Asset> {
 }
 
 /// Every asset path the studio serves, for the route table and for tests.
+///
+/// The bare prefix `/studio` is not listed: it redirects to `/studio/` (so the
+/// page's relative asset URLs resolve), and is covered by `the_studio_is_served_as_html_over_get`.
 pub const ASSET_PATHS: [&str; 15] = [
-    "/studio",
     "/studio/index.html",
     "/studio/styles.css",
+    "/studio/src/main.js",
     "/studio/src/app.js",
     "/studio/src/api.js",
     "/studio/src/diff.js",
@@ -114,9 +119,20 @@ mod tests {
         let index = asset("/studio/index.html").expect("index");
         assert!(index.body.contains("Content-Security-Policy"));
         assert!(index.body.contains("script-src 'self'"));
+        // Both a bare and a module inline script are blocked by `script-src
+        // 'self'` (an inline block needs 'unsafe-inline'). The entry must be
+        // an external module so the page carries no inline script at all.
         assert!(
             !index.body.contains("<script>"),
             "no inline script: an inline block would need 'unsafe-inline'"
+        );
+        assert!(
+            !index.body.contains("<script type=\"module\">"),
+            "no inline module script: an inline block would need 'unsafe-inline'"
+        );
+        assert!(
+            index.body.contains("<script type=\"module\" src="),
+            "the studio entry is an external module script"
         );
     }
 }

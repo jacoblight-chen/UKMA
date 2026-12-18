@@ -248,6 +248,7 @@ impl HookRunner {
                 rerank: None,
                 namespaces: Vec::new(),
                 plan: true,
+                tenant_wide: false,
             },
         };
         let page = self

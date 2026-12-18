@@ -1769,6 +1769,8 @@ ${cardsTable}`;
   const boardCreateForm = `
 <form data-form="kanban-board-create" class="asset-form">
   <h3>Create a board</h3>
+  <label for="kanban-bc-board">board id</label>
+  <input id="kanban-bc-board" name="board_id" autocomplete="off" required />
   <button type="submit">Create board</button>
 </form>`;
 
@@ -2780,7 +2782,7 @@ ${ns.lastWrite ? `<p class="muted">Last write: <code>${text(ns.lastWrite.op)}</c
   <label for="ns-uri">URI</label>
   <input id="ns-uri" name="uri" value="${attributeValue(defaultUri)}" autocomplete="off" />
   <label for="ns-depth">Depth</label>
-  <input id="ns-depth" name="depth" value="2" style="width:4em" />
+  <input id="ns-depth" name="depth" value="2" />
   <button type="submit" data-action="ns-ls">ls</button>
   <button type="button" data-action="ns-tree">tree</button>
 </form>
@@ -2947,7 +2949,7 @@ export function renderWatches(state) {
   <label for="watch-ref">Source ref</label>
   <input id="watch-ref" name="source_ref" autocomplete="off" />
   <label for="watch-schedule">Schedule (s, &ge;300)</label>
-  <input id="watch-schedule" name="schedule" value="3600" style="width:6em" />
+  <input id="watch-schedule" name="schedule" value="3600" />
   <button type="submit">Watch</button>
 </form>`
       : '<p class="badge badge--warn">Registration needs <code>document:index</code>.</p>'

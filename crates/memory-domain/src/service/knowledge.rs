@@ -523,13 +523,18 @@ impl MemoryService {
         request: &ListMemoryQuery,
     ) -> Result<MemoryListPage> {
         self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        if request.tenant_wide {
+            // Gated: a `tenant_wide` list widens the sandbox check to
+            // tenant/project, so it requires the elevated scope.
+            self.authorizer.require_scope(ctx, SCOPE_TENANT_ADMIN)?;
+        }
         request.page.validate()?;
         let state = self.lock();
         let requested = ItemScope::from_context(ctx);
         let visible: Vec<&MemoryItem> = state
             .items
             .values()
-            .filter(|item| !item.tombstoned && Self::visible_to(&requested, item))
+            .filter(|item| !item.tombstoned && Self::visible_to_scoped(&requested, item, request.tenant_wide))
             .filter(|item| request.kinds.is_empty() || request.kinds.contains(&item.kind))
             .collect();
         let total = visible.len() as u64;

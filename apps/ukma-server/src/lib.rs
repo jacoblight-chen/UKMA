@@ -444,6 +444,25 @@ impl Server {
                     .to_string(),
                 );
             }
+            // The documented URL is the bare prefix `/studio`, but the page's
+            // relative asset URLs (`styles.css`, `./src/…`) only resolve under
+            // `/studio/`. Redirect the bare prefix to the trailing-slash form
+            // (preserving the query, so `?scopes=…` and deep links survive) so
+            // both spellings serve a working page.
+            if path_only == studio::STUDIO_PREFIX {
+                let query = request.path.split_once('?').map(|(_, q)| q).unwrap_or("");
+                let location = if query.is_empty() {
+                    format!("{}/", studio::STUDIO_PREFIX)
+                } else {
+                    format!("{}/?{}", studio::STUDIO_PREFIX, query)
+                };
+                return HttpResponse {
+                    status: 302,
+                    content_type: "text/html; charset=utf-8",
+                    body: String::new(),
+                    headers: vec![("Location".to_string(), location)],
+                };
+            }
             // M9-S12-T10: the studio cannot present an API key, so the server
             // serves the identity it already resolved at admission.
             if path_only == "/studio/config.json" {

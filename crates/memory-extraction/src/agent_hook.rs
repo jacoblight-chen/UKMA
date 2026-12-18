@@ -104,6 +104,7 @@ impl UkmaAgentHook {
                 rerank: None,
                 namespaces: Vec::new(),
                 plan: true,
+                tenant_wide: false,
             },
         };
         let Ok(page) = self.service.search(&context, &request) else {

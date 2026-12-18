@@ -319,6 +319,7 @@ impl ChatAgent {
                         rerank: None,
                         namespaces: Vec::new(),
                         plan: true,
+                        tenant_wide: false,
                     },
                 };
                 let page = self.service.search(&self.search_context, &request)?;

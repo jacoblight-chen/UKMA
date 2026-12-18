@@ -91,6 +91,7 @@ fn live_items(service: &MemoryService) -> u32 {
                     cursor: None,
                     limit: 100,
                 },
+                tenant_wide: false,
             },
         )
         .expect("list")
@@ -383,6 +384,7 @@ fn an_accepted_proposal_keeps_its_kind() {
                     cursor: None,
                     limit: 10,
                 },
+                tenant_wide: false,
             },
         )
         .expect("list");

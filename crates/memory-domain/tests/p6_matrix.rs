@@ -926,6 +926,7 @@ fn facts_are_not_silently_indexed_into_cross_document_search() {
                     rerank: None,
                     namespaces: Vec::new(),
                     plan: false,
+                    tenant_wide: false,
                 },
             },
         )

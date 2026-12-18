@@ -320,3 +320,13 @@ textarea {
   overflow-x: auto;
   max-height: 18rem;
 }
+
+/* Small fixed-width inputs (kept out of the markup so the page carries no
+   inline style; the CSP is `style-src 'self'`). */
+#ns-depth {
+  width: 4em;
+}
+
+#watch-schedule {
+  width: 6em;
+}

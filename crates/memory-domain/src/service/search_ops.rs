@@ -746,6 +746,11 @@ impl MemoryService {
     /// queryable.
     pub fn search(&self, ctx: &RequestContext, request: &SearchMemory) -> Result<Page<MemoryView>> {
         self.authorizer.require_scope(ctx, SCOPE_READ)?;
+        if request.query.tenant_wide {
+            // Gated: a `tenant_wide` search widens the sandbox check to
+            // tenant/project, so it requires the elevated scope.
+            self.authorizer.require_scope(ctx, SCOPE_TENANT_ADMIN)?;
+        }
         search::validate_query(&request.query)?;
         let requested = ItemScope::from_context(ctx);
         let now = self.now();
@@ -799,7 +804,7 @@ impl MemoryService {
                 state
                     .items
                     .get(id)
-                    .is_some_and(|item| !item.tombstoned && Self::visible_to(&requested, item))
+                    .is_some_and(|item| !item.tombstoned && Self::visible_to_scoped(&requested, item, request.query.tenant_wide))
             });
 
             let mut report = search::ChannelReport::default();
@@ -867,7 +872,11 @@ impl MemoryService {
                 let Some(item) = state.items.get(id) else {
                     continue;
                 };
-                if item.tombstoned || !Self::visible_to(&requested, item) {
+                // A `tenant_wide` read widens this check to tenant/project too,
+                // matching the candidate `retain` above (MAPI-31).
+                if item.tombstoned
+                    || !Self::visible_to_scoped(&requested, item, request.query.tenant_wide)
+                {
                     continue;
                 }
                 let head = item.revisions.head();
@@ -1069,7 +1078,8 @@ impl MemoryService {
                     .into_iter()
                     .filter(|id| {
                         state.items.get(id).is_some_and(|item| {
-                            !item.tombstoned && Self::visible_to(&requested_scope, item)
+                            !item.tombstoned
+                                && Self::visible_to_scoped(&requested_scope, item, request.query.tenant_wide)
                         })
                     })
                     .collect();
@@ -1083,7 +1093,9 @@ impl MemoryService {
                 let Some(item) = state.items.get(id) else {
                     continue;
                 };
-                if item.tombstoned || !Self::visible_to(&requested_scope, item) {
+                if item.tombstoned
+                    || !Self::visible_to_scoped(&requested_scope, item, request.query.tenant_wide)
+                {
                     continue;
                 }
                 let head = item.revisions.head();

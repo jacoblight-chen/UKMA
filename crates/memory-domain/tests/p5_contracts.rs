@@ -136,6 +136,7 @@ fn title_query(text: &str) -> MemoryQuery {
         rerank: None,
         namespaces: Vec::new(),
         plan: false,
+        tenant_wide: false,
     }
 }
 

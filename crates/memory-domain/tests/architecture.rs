@@ -49,8 +49,12 @@ const KNOWN_LARGE: [(&str, usize); 5] = [
     // gap-filling batch (2026-12-17, CAPI-60/61) added the
     // `gateway_context_window` / `gateway_context_etag` /
     // `gateway_handovers` `ServiceState` fields (the gateway context
-    // window write state is core state, not a separate domain).
-    ("crates/memory-domain/src/service/mod.rs", 2_756),
+    // window write state is core state, not a separate domain). The
+    // tenant-wide read flag (the `SCOPE_TENANT_ADMIN` scope gate + the
+    // `visible_to_scoped` variant, so the admin server can read across
+    // sandboxes while normal readers stay session-scoped) also lives
+    // here: scope policy is core service state, not a separate domain.
+    ("crates/memory-domain/src/service/mod.rs", 2_776),
     // The gateway domain (Phase 12 S01-S04) lives in one module by design
     // (ADR-101..ADR-104): upstreams, profiles, keys, capture and the S04
     // proxy data plane share the sealed-key invariants (INV-18). The
@@ -464,6 +468,7 @@ fn mc_debt_04_search_behaviour_survives_the_split() {
                     rerank: None,
                     namespaces: Vec::new(),
                     plan: false,
+                    tenant_wide: false,
                 },
             },
         )
@@ -497,6 +502,7 @@ fn mc_debt_04_search_behaviour_survives_the_split() {
                     rerank: None,
                     namespaces: Vec::new(),
                     plan: false,
+                    tenant_wide: false,
                 },
             },
         )

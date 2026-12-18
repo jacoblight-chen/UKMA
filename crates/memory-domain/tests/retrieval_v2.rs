@@ -65,6 +65,7 @@ fn query(text: &str, limit: u32) -> SearchMemory {
             rerank: None,
             namespaces: Vec::new(),
             plan: false,
+            tenant_wide: false,
         },
     }
 }

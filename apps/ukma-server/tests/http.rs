@@ -393,13 +393,25 @@ fn a_cwd_indexed_server_serves_the_worktree_through_the_alias() {
 #[test]
 fn the_studio_is_served_as_html_over_get() {
     let server = Server::in_memory();
-    let response = server.handle(HttpRequest::new("GET", "/studio", ""));
-    assert_eq!(response.status, 200);
-    assert_eq!(response.content_type, "text/html; charset=utf-8");
-    assert!(response.body.contains("UKMA Studio"));
+    // The documented bare prefix redirects to the trailing-slash form so the
+    // page's relative asset URLs resolve; the query (scopes, deep links) is
+    // preserved.
+    let redirect = server.handle(HttpRequest::new("GET", "/studio?scopes=a,b", ""));
+    assert_eq!(redirect.status, 302);
+    assert!(
+        redirect.headers.iter().any(|(name, value)| {
+            name == "Location" && value == "/studio/?scopes=a,b"
+        }),
+        "the redirect points at /studio/ and preserves the query"
+    );
+    // The trailing-slash form serves the page itself.
+    let page = server.handle(HttpRequest::new("GET", "/studio/", ""));
+    assert_eq!(page.status, 200);
+    assert_eq!(page.content_type, "text/html; charset=utf-8");
+    assert!(page.body.contains("UKMA Studio"));
     // The page declares a policy that forbids inline script, so a memory whose
     // summary contains markup cannot become code (MC-UI-06).
-    assert!(response.body.contains("script-src 'self'"));
+    assert!(page.body.contains("script-src 'self'"));
 }
 
 #[test]

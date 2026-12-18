@@ -345,6 +345,7 @@ fn mapi27_list_positive_pages_and_filters_kinds() {
             &ListMemoryQuery {
                 kinds: Vec::new(),
                 page: PageRequest::new(2),
+                tenant_wide: false,
             },
         )
         .expect("positive");
@@ -361,6 +362,7 @@ fn mapi27_list_positive_pages_and_filters_kinds() {
                     cursor: Some("2".into()),
                     limit: 2,
                 },
+                tenant_wide: false,
             },
         )
         .expect("second page");
@@ -385,6 +387,7 @@ fn mapi27_list_positive_pages_and_filters_kinds() {
             &ListMemoryQuery {
                 kinds: vec![MemoryKind::Episodic],
                 page: PageRequest::new(10),
+                tenant_wide: false,
             },
         )
         .expect("kind filter");
@@ -408,6 +411,7 @@ fn mapi27_list_validates_page_and_cursor() {
             &ListMemoryQuery {
                 kinds: Vec::new(),
                 page: PageRequest::new(0),
+                tenant_wide: false,
             },
         )
         .unwrap_err();
@@ -420,6 +424,7 @@ fn mapi27_list_validates_page_and_cursor() {
             &ListMemoryQuery {
                 kinds: Vec::new(),
                 page: PageRequest::new(201),
+                tenant_wide: false,
             },
         )
         .unwrap_err();
@@ -435,6 +440,7 @@ fn mapi27_list_validates_page_and_cursor() {
                     cursor: Some("99".into()),
                     limit: 2,
                 },
+                tenant_wide: false,
             },
         )
         .unwrap_err();
@@ -453,6 +459,7 @@ fn mapi27_list_requires_the_read_scope() {
             &ListMemoryQuery {
                 kinds: Vec::new(),
                 page: PageRequest::new(10),
+                tenant_wide: false,
             },
         )
         .unwrap_err();
@@ -474,6 +481,7 @@ fn mapi27_list_hides_other_tenants_and_tombstones() {
             &ListMemoryQuery {
                 kinds: Vec::new(),
                 page: PageRequest::new(10),
+                tenant_wide: false,
             },
         )
         .expect("cross-scope read");
@@ -487,6 +495,7 @@ fn mapi27_list_hides_other_tenants_and_tombstones() {
             &ListMemoryQuery {
                 kinds: Vec::new(),
                 page: PageRequest::new(10),
+                tenant_wide: false,
             },
         )
         .expect("post-forget read");
@@ -607,6 +616,7 @@ fn mapi26_27_28_reflect_a_revised_record() {
             &ListMemoryQuery {
                 kinds: Vec::new(),
                 page: PageRequest::new(10),
+                tenant_wide: false,
             },
         )
         .expect("list after update");

@@ -172,20 +172,25 @@ export function validateMemoryCodeUnlink(fields) {
  * @returns {{input: object, idempotencyKey: string}}
  */
 export function memoryEpisodeInput(fields) {
+  // `EpisodeInput` marks `evidence` and `outcome` as required (the wire schema's
+  // `required` array), so both must always be present. `outcome` has no "none"
+  // variant, so the form's "—" placeholder (an unspecified outcome) maps to
+  // `success` — the neutral default — rather than being omitted.
+  const outcome = asText(fields.outcome);
   const input = {
     session_id: asText(fields.sessionId),
     agent_id: asText(fields.agentId) || 'web-studio',
     agent_depth: 0,
     episode_type: asText(fields.episodeType),
     summary: asText(fields.summary),
+    full_text_ref: null,
     key_facts: [],
     source_refs: [],
     importance_score: 0.5,
     language: 'en',
+    outcome: outcome === 'success' || outcome === 'partial' || outcome === 'failure' ? outcome : 'success',
+    evidence: [],
   };
-  if (fields.outcome != null && asText(fields.outcome) !== '') {
-    input.outcome = asText(fields.outcome);
-  }
   return {
     input: { input },
     idempotencyKey: idempotencyKey('memory', 'store_episode'),
@@ -312,14 +317,17 @@ export const ASSET_PAGE_SIZE = 50;
  *
  * @param {string|null} cursor the cursor from the previous page
  * @param {string[]} kinds kind filter; empty = all kinds
+ * @param {boolean} [tenantWide] when true, widen the list to the whole
+ *   tenant/project (MAPI-31); only set when `memory:tenant_admin` is granted
  * @returns {object}
  */
-export function memoryListInput(cursor, kinds = []) {
+export function memoryListInput(cursor, kinds = [], tenantWide = false) {
   const input = {
     kinds: [...kinds],
     page: { limit: ASSET_PAGE_SIZE },
   };
   if (cursor) input.page.cursor = cursor;
+  if (tenantWide) input.tenant_wide = true;
   return input;
 }
 
