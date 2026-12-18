@@ -59,6 +59,8 @@ export const SCOPES = {
  * @property {boolean} canRegisterSkill
  * @property {boolean} canManageWorking
  * @property {boolean} canManagePrivacy
+ * @property {boolean} canReadPrivacy
+ * @property {boolean} canWritePrivacy
  * @property {boolean} canManageRules
  * @property {boolean} canManageProcedures
  * @property {boolean} canReviewProcedures
@@ -113,6 +115,13 @@ export function capabilities(scopes) {
     canRegisterSkill: has(SCOPES.procedureWrite),
     canManageWorking: has(SCOPES.write) && has(SCOPES.read),
     canManagePrivacy: has(SCOPES.write) && has(SCOPES.read),
+    // Per-operation privacy gates, cross-checked with the Rust
+    // `required_scopes` (V-4): get/scan need `memory:read`; upsert/activate
+    // need `memory:write` alone (the service does not require read for the
+    // write operations, so a write-only principal may catalogue and toggle).
+    // There is no bulk list and no delete in the registry — honesty (I-4).
+    canReadPrivacy: has(SCOPES.read),
+    canWritePrivacy: has(SCOPES.write),
     canManageRules: has(SCOPES.manage) && has(SCOPES.read),
     canManageProcedures: has(SCOPES.procedureWrite),
     canReviewProcedures: has(SCOPES.procedureReview),

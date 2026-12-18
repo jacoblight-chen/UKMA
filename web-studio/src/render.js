@@ -17,6 +17,8 @@ import {
   MEMORY_FORGET_TOMBSTONE_NOTE,
   MEMORY_FACT_REVIEW_NOTE,
   MEMORY_KINDS,
+  PRIVACY_CATEGORIES,
+  PRIVACY_HONESTY_NOTE,
   REINDEX_MODES,
   SESSION_DELETE_TOMBSTONE_NOTE,
   SESSION_TURN_ROLES,
@@ -605,6 +607,128 @@ ${state.assets?.workingEviction
   ${putForm}
   ${removeForm}
   ${evictForm}
+  ${audit}
+</section>`;
+}
+
+/**
+ * The privacy rules console (admin surface, design §5.6). Reading an entry or
+ * scanning text needs `memory:read`; upserting a value or toggling masking
+ * needs `memory:write` alone. The registry has no bulk list and no delete, so
+ * the console never renders a delete control (I-4 honesty).
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+export function renderPrivacyConsole(state) {
+  const caps = stateCapabilities(state);
+  const a = state.assets ?? {};
+  const getForm = caps.canReadPrivacy
+    ? `
+<form data-form="privacy-get" class="asset-form">
+  <h3>Read a catalog entry</h3>
+  <label for="pg-key">Catalog key</label>
+  <input id="pg-key" name="key" autocomplete="off" required />
+  <label><input type="checkbox" name="raw" /> return the raw value (audited)</label>
+  <button type="submit">Read entry</button>
+</form>`
+    : '';
+  const scanForm = caps.canReadPrivacy
+    ? `
+<form data-form="privacy-scan" class="asset-form">
+  <h3>Scan text for sensitive values</h3>
+  <label for="ps-text">Text</label>
+  <textarea id="ps-text" name="text" rows="3" required></textarea>
+  <button type="submit">Scan</button>
+</form>`
+    : '';
+  const upsertForm = caps.canWritePrivacy
+    ? `
+<form data-form="privacy-upsert" class="asset-form">
+  <h3>Catalogue a value</h3>
+  <label for="pu-category">Category</label>
+  <select id="pu-category" name="category">
+    ${PRIVACY_CATEGORIES.map((c) => `<option value="${attributeValue(c)}">${text(c)}</option>`).join('')}
+  </select>
+  <label for="pu-field">Field</label>
+  <input id="pu-field" name="field" autocomplete="off" required />
+  <label for="pu-value">Value</label>
+  <input id="pu-value" name="value" autocomplete="off" required />
+  <button type="submit">Catalogue</button>
+</form>`
+    : '';
+  const activateForm = caps.canWritePrivacy
+    ? `
+<form data-form="privacy-activate" class="asset-form">
+  <h3>Toggle masking</h3>
+  <label><input type="checkbox" name="enabled" /> masking enabled</label>
+  <button type="submit">Apply</button>
+</form>`
+    : '';
+  const entry = a.privacyEntry;
+  const entryDetail = entry
+    ? `
+<h3>Entry</h3>
+<p>key <code>${text(entry.key)}</code> · category <code>${text(entry.category)}</code> · version ${text(entry.version)}</p>
+${entry.value != null ? `<p>value <code>${text(entry.value)}</code></p>` : '<p class="muted">raw value not requested</p>'}
+${Array.isArray(entry.fields) && entry.fields.length ? `<p>fields: ${entry.fields.map((f) => `<code>${text(f)}</code>`).join(' ')}</p>` : ''}`
+    : '';
+  const scanCount = a.privacyScanCount;
+  const detections = a.privacyScan;
+  const scanDetail =
+    scanCount != null || (Array.isArray(detections) && detections.length)
+      ? `
+<h3>Scan result</h3>
+<p>${text(scanCount ?? 0)} value(s) would be masked</p>
+${
+    Array.isArray(detections) && detections.length
+      ? `<ul class="rows">
+${detections
+        .map(
+          (d) =>
+            `<li class="row"><span class="row__kind">${text(d.category)}</span> <span class="row__meta">offset ${text(d.offset)} · length ${text(d.length)}</span></li>`,
+        )
+        .join('')}
+</ul>`
+      : '<p class="muted">no detections</p>'
+  }`
+      : '';
+  const upsertDetail = a.privacyUpsert
+    ? `
+<h3>Catalogued</h3>
+<p>key <code>${text(a.privacyUpsert.key)}</code> · category <code>${text(a.privacyUpsert.category)}</code> · version ${text(a.privacyUpsert.version)} · catalog ${text(a.privacyUpsert.catalog_version)}</p>
+<p>placeholder <code>${text(a.privacyUpsert.placeholder)}</code></p>`
+    : '';
+  const stateDetail = a.privacyState
+    ? `
+<h3>Masking state</h3>
+<p>enabled: ${a.privacyState.enabled ? 'yes' : 'no'} · catalog version ${text(a.privacyState.catalog_version)} · entries ${text(a.privacyState.entries)}</p>`
+    : '';
+  const audit = a.privacyLastAction
+    ? `<p class="muted">Last action: <code>${text(a.privacyLastAction.op)}</code> — ${text(a.privacyLastAction.message)}</p>`
+    : '';
+  return `
+<section class="card">
+  <h2>Privacy rules</h2>
+  <p class="muted">${text(PRIVACY_HONESTY_NOTE)}</p>
+  ${
+    caps.canReadPrivacy
+      ? ''
+      : '<p class="badge badge--warn">You do not have <code>memory:read</code>, so the read zone is hidden.</p>'
+  }
+  ${
+    caps.canWritePrivacy
+      ? ''
+      : '<p class="badge badge--warn">You do not have <code>memory:write</code>, so the write zone is hidden.</p>'
+  }
+  ${getForm}
+  ${scanForm}
+  ${upsertForm}
+  ${activateForm}
+  ${entryDetail}
+  ${scanDetail}
+  ${upsertDetail}
+  ${stateDetail}
   ${audit}
 </section>`;
 }
@@ -1983,6 +2107,7 @@ export function renderStudio(state, options) {
     renderSkills(state),
     renderMemoryAssets(state),
     renderWorkingConsole(state),
+    renderPrivacyConsole(state),
     renderJobs(state),
     renderNamespace(state, who),
     renderMonitoring(state),

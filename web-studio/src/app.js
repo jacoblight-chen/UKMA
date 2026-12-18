@@ -87,6 +87,10 @@ import {
   applyMemoryList,
   applySessionCommit,
   applySessionDeletion,
+  applyPrivacyActivate,
+  applyPrivacyGet,
+  applyPrivacyScan,
+  applyPrivacyUpsert,
   applyTurnReceipt,
   applyWorkingList,
   applyWorkingPut,
@@ -100,7 +104,9 @@ import {
   canManageSkills,
   canManageWorking,
   canRegisterSkill,
+  canReadPrivacy,
   canRemoveSources,
+  canWritePrivacy,
   canReviewMemory,
   canUseMemoryForms,
   docBatchSetTagsInput,
@@ -120,6 +126,10 @@ import {
   memoryForgetInput,
   memoryListInput,
   memoryValidityInput,
+  privacyActivateInput,
+  privacyGetInput,
+  privacyScanInput,
+  privacyUpsertInput,
   sessionAppendInput,
   sessionCommitInput,
   sessionDeleteInput,
@@ -146,6 +156,10 @@ import {
   validateMemoryEpisode,
   validateMemoryFact,
   validateMemoryValidity,
+  validatePrivacyActivate,
+  validatePrivacyGet,
+  validatePrivacyScan,
+  validatePrivacyUpsert,
   validateSessionAppend,
   validateSessionCommit,
   validateSessionDelete,
@@ -1274,6 +1288,116 @@ export async function start(doc, options = {}) {
       result,
       'eviction planned (candidates listed; nothing applied in a dry run)',
     );
+    paint();
+  };
+
+  // ---- privacy console (admin surface) ----
+  // Reading an entry or scanning text needs `memory:read`; upserting a value
+  // or toggling masking needs `memory:write` alone (per the service). The
+  // registry has no bulk list and no delete — the console never renders a
+  // delete control (I-4 honesty).
+  const privacyNote = (op, result, okMessage) =>
+    consoleNote('privacyLastAction', op, result, okMessage);
+
+  const privacyGet = async (form) => {
+    if (!caps.canReadPrivacy) {
+      flash('FORBIDDEN', 'reading a privacy entry needs memory:read');
+      return;
+    }
+    const data = new win.FormData(form);
+    const key = String(data.get('key') ?? '').trim();
+    const invalid = validatePrivacyGet({ key });
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const raw = data.get('raw') === 'on';
+    const input = privacyGetInput(key, raw);
+    const result = await client.call('memory.privacy_get', input);
+    if (result.ok) {
+      state = applyPrivacyGet(state, result.data ?? {});
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    privacyNote('memory.privacy_get', result, 'entry read (raw value only when requested)');
+    paint();
+  };
+
+  const privacyScan = async (form) => {
+    if (!caps.canReadPrivacy) {
+      flash('FORBIDDEN', 'scanning text needs memory:read');
+      return;
+    }
+    const data = new win.FormData(form);
+    const text = String(data.get('text') ?? '').trim();
+    const invalid = validatePrivacyScan({ text });
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const input = privacyScanInput(text);
+    const result = await client.call('memory.privacy_scan', input);
+    if (result.ok) {
+      state = applyPrivacyScan(state, result.data ?? {});
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    privacyNote('memory.privacy_scan', result, 'scan complete (offsets reported, never the values)');
+    paint();
+  };
+
+  const privacyUpsert = async (form) => {
+    if (!caps.canWritePrivacy) {
+      flash('FORBIDDEN', 'cataloguing a value needs memory:write');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      category: String(data.get('category') ?? '').trim(),
+      field: String(data.get('field') ?? '').trim(),
+      value: String(data.get('value') ?? '').trim(),
+    };
+    const invalid = validatePrivacyUpsert(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = privacyUpsertInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('memory.privacy_upsert', prepared.input, {
+      idempotencyKey: prepared.idempotencyKey,
+    });
+    if (result.ok) {
+      state = applyPrivacyUpsert(state, result.data ?? {});
+      state = { ...state, phase: 'idle' };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    privacyNote('memory.privacy_upsert', result, 'value catalogued (placeholder returned)');
+    paint();
+  };
+
+  const privacyActivate = async (form) => {
+    if (!caps.canWritePrivacy) {
+      flash('FORBIDDEN', 'toggling masking needs memory:write');
+      return;
+    }
+    const data = new win.FormData(form);
+    const enabled = data.get('enabled') === 'on';
+    const prepared = privacyActivateInput(enabled);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('memory.privacy_activate', prepared.input, {
+      idempotencyKey: prepared.idempotencyKey,
+    });
+    if (result.ok) {
+      state = applyPrivacyActivate(state, result.data ?? {});
+      state = { ...state, phase: 'idle' };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    privacyNote('memory.privacy_activate', result, 'masking toggled');
     paint();
   };
 
@@ -2637,6 +2761,26 @@ export async function start(doc, options = {}) {
     if (form.dataset.form === 'working-evict') {
       event.preventDefault();
       await workingEvict(form);
+      return;
+    }
+    if (form.dataset.form === 'privacy-get') {
+      event.preventDefault();
+      await privacyGet(form);
+      return;
+    }
+    if (form.dataset.form === 'privacy-scan') {
+      event.preventDefault();
+      await privacyScan(form);
+      return;
+    }
+    if (form.dataset.form === 'privacy-upsert') {
+      event.preventDefault();
+      await privacyUpsert(form);
+      return;
+    }
+    if (form.dataset.form === 'privacy-activate') {
+      event.preventDefault();
+      await privacyActivate(form);
       return;
     }
     if (form.dataset.form === 'doc-ingest') {

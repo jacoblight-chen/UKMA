@@ -836,6 +836,246 @@ export function applyEvictionPlan(state, plan) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Privacy rules (P2 — T2.3)
+//
+// Privacy catalog + masking (memory-domain privacy module, MAPI-38..41).
+// Flat wire request structs (deny_unknown_fields).
+//
+//   memory.privacy_get      { key, raw }            read  (memory:read)
+//   memory.privacy_scan     { text }               read  (memory:read)
+//   memory.privacy_upsert   { category, field, value }  write (memory:write)
+//   memory.privacy_activate { enabled, config? }   write (memory:write)
+//
+// Per-operation gates cross-checked with the Rust `required_scopes` (V-4):
+// get/scan = memory:read; upsert/activate = memory:write *alone* (the service
+// does not require read for the write operations). There is no bulk list and
+// no delete in the registry — honesty, not a bug (I-4): the console never
+// renders a delete control.
+
+/** Category tokens `memory.privacy_upsert` accepts. */
+export const PRIVACY_CATEGORIES = [
+  'email',
+  'phone',
+  'card',
+  'iban',
+  'secret',
+  'national_id',
+  'custom',
+];
+
+/**
+ * Honest note under the privacy console: the registry has no bulk list and no
+ * delete. `privacy_get` reads one entry by key; `privacy_upsert` can disable a
+ * catalogue entry by re-cataloguing it (there is no separate remove op).
+ */
+export const PRIVACY_HONESTY_NOTE =
+  'The privacy registry has no bulk list and no delete: look up one entry by its key (privacy_get) or catalogue a value (privacy_upsert). There is intentionally no delete button — the API has none (I-4 honesty).';
+
+// ---- privacy family: scope gates (delegated to the permission layer) ----
+
+/** Read a catalog entry or scan text: `memory:read`. */
+export function canReadPrivacy(scopes) {
+  return capabilities(scopes).canReadPrivacy;
+}
+
+/** Upsert a value or toggle masking: `memory:write` (alone, per the service). */
+export function canWritePrivacy(scopes) {
+  return capabilities(scopes).canWritePrivacy;
+}
+
+// ---- privacy family: validation ----
+
+/**
+ * Validate a `memory.privacy_get` form.
+ *
+ * @param {object} fields
+ * @returns {string|null}
+ */
+export function validatePrivacyGet(fields) {
+  if (!asText(fields.key)) return 'a catalog key is required to read an entry';
+  return null;
+}
+
+/**
+ * Validate a `memory.privacy_scan` form.
+ *
+ * @param {object} fields
+ * @returns {string|null}
+ */
+export function validatePrivacyScan(fields) {
+  if (!asText(fields.text)) return 'the text to scan is required';
+  return null;
+}
+
+/**
+ * Validate a `memory.privacy_upsert` form.
+ *
+ * @param {object} fields
+ * @returns {string|null}
+ */
+export function validatePrivacyUpsert(fields) {
+  const category = asText(fields.category);
+  if (!category) return 'a category is required to catalogue a value';
+  if (!PRIVACY_CATEGORIES.includes(category)) {
+    return `category must be one of ${PRIVACY_CATEGORIES.join(', ')}`;
+  }
+  if (!asText(fields.field)) return 'the field the value appears in is required';
+  if (!asText(fields.value)) return 'the value to catalogue is required';
+  return null;
+}
+
+/**
+ * Validate a `memory.privacy_activate` form. `enabled` is a boolean, so any
+ * value passes; the form always supplies one.
+ *
+ * @param {object} fields
+ * @returns {string|null}
+ */
+export function validatePrivacyActivate() {
+  return null;
+}
+
+// ---- privacy family: input builders (wire shapes follow memory-domain) ----
+
+/**
+ * Build the `memory.privacy_get` input (MAPI-39). `raw` is sent only when set
+ * (the wire default is `false`); a catalog read is not a secret dump.
+ *
+ * @param {string} key
+ * @param {boolean} raw
+ * @returns {object}
+ */
+export function privacyGetInput(key, raw) {
+  const input = { key: asText(key) };
+  if (raw) input.raw = true;
+  return input;
+}
+
+/**
+ * Build the `memory.privacy_scan` input (MAPI-41). Read-only: it reports
+ * *where* sensitive values are (offsets), never the values.
+ *
+ * @param {string} text
+ * @returns {object}
+ */
+export function privacyScanInput(text) {
+  return { text: asText(text) };
+}
+
+/**
+ * Build the `memory.privacy_upsert` input (MAPI-38). Flat request struct.
+ *
+ * @param {object} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function privacyUpsertInput(fields) {
+  return {
+    input: {
+      category: asText(fields.category),
+      field: asText(fields.field),
+      value: asText(fields.value),
+    },
+    idempotencyKey: idempotencyKey(
+      'memory',
+      'privacy_upsert',
+      `${asText(fields.category)}/${asText(fields.field)}`,
+    ),
+  };
+}
+
+/**
+ * Build the `memory.privacy_activate` input (MAPI-40). `config` is an optional
+ * policy patch; the studio offers the toggle only (fields left unset keep their
+ * current value server-side).
+ *
+ * @param {boolean} enabled
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function privacyActivateInput(enabled) {
+  return {
+    input: { enabled: enabled === true },
+    idempotencyKey: idempotencyKey(
+      'memory',
+      'privacy_activate',
+      enabled ? 'on' : 'off',
+    ),
+  };
+}
+
+// ---- privacy family: appliers ----
+
+/**
+ * Apply a `memory.privacy_get` entry to the console (shown inline).
+ *
+ * @param {object} state
+ * @param {object} entry `PrivacyEntry`
+ * @returns {object} a new state
+ */
+export function applyPrivacyGet(state, entry) {
+  return {
+    ...state,
+    assets: {
+      ...state.assets,
+      privacyEntry: entry ?? null,
+    },
+  };
+}
+
+/**
+ * Apply a `memory.privacy_scan` result to the console (shown inline: offsets
+ * only, never the values).
+ *
+ * @param {object} state
+ * @param {{detections?: unknown[], count?: number}} result `PrivacyScanResult`
+ * @returns {object} a new state
+ */
+export function applyPrivacyScan(state, result) {
+  return {
+    ...state,
+    assets: {
+      ...state.assets,
+      privacyScan: Array.isArray(result?.detections) ? result.detections : [],
+      privacyScanCount:
+        typeof result?.count === 'number' ? result.count : null,
+    },
+  };
+}
+
+/**
+ * Apply a `memory.privacy_upsert` entry (the placeholder) to the console.
+ *
+ * @param {object} state
+ * @param {object} entry `PrivacyEntryView`
+ * @returns {object} a new state
+ */
+export function applyPrivacyUpsert(state, entry) {
+  return {
+    ...state,
+    assets: {
+      ...state.assets,
+      privacyUpsert: entry ?? null,
+    },
+  };
+}
+
+/**
+ * Apply a `memory.privacy_activate` state to the console.
+ *
+ * @param {object} state
+ * @param {object} view `PrivacyStateView`
+ * @returns {object} a new state
+ */
+export function applyPrivacyActivate(state, view) {
+  return {
+    ...state,
+    assets: {
+      ...state.assets,
+      privacyState: view ?? null,
+    },
+  };
+}
+
 // ---- documents family (admin surface, design §5.3) ----
 //
 // The `document.*` ops decode the envelope `input` *directly* into the flat

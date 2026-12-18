@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { start } from '../src/app.js';
+import { renderPrivacyConsole } from '../src/render.js';
 
 const IDENTITY = {
   tenantId: 'acme',
@@ -178,6 +179,32 @@ function assetFetch(calls, overrides = {}) {
             decision_reason: 'within budget',
             policy_id: 'deterministic-v1',
           };
+        case 'memory.privacy_get':
+          return {
+            key: 'card-1',
+            category: 'card',
+            value: '4242-4242',
+            fields: ['number'],
+            version: 3,
+          };
+        case 'memory.privacy_scan':
+          return {
+            detections: [
+              { category: 'email', offset: 4, length: 6 },
+              { category: 'card', offset: 14, length: 15 },
+            ],
+            count: 2,
+          };
+        case 'memory.privacy_upsert':
+          return {
+            key: 'phone-1',
+            category: 'phone',
+            placeholder: '[[phone]]',
+            version: 1,
+            catalog_version: 'v1',
+          };
+        case 'memory.privacy_activate':
+          return { enabled: true, catalog_version: 'v1', entries: 3 };
         default:
           return {};
       }
@@ -771,5 +798,97 @@ test('a_write_principal_cannot_plan_an_eviction', async () => {
   });
   assert.equal(count(calls, 'memory.evaluate_eviction'), 0);
   assert.match(studio.state.error.message, /memory:manage/);
+  studio.destroy();
+});
+
+// ---- T2.3: the privacy rules console ----
+
+test('the_privacy_get_envelope_is_raw_input_and_stores_the_entry', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:read'], calls);
+  await submit('privacy-get', { key: 'card-1', raw: 'on' });
+  const call = calls.find((entry) => entry.operation === 'memory.privacy_get');
+  assert.deepEqual(call.input, { key: 'card-1', raw: true });
+  assert.equal(studio.state.assets.privacyEntry.key, 'card-1');
+  assert.equal(studio.state.assets.privacyEntry.version, 3);
+  studio.destroy();
+});
+
+test('an_invalid_privacy_upsert_sends_nothing', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:write'], calls);
+  // missing field
+  await submit('privacy-upsert', { category: 'phone', value: '12345' });
+  assert.equal(count(calls, 'memory.privacy_upsert'), 0, 'no request for an incomplete form');
+  studio.destroy();
+});
+
+test('a_write_only_principal_can_upsert_a_privacy_value', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:write'], calls);
+  await submit('privacy-upsert', { category: 'phone', field: 'phone', value: '12345' });
+  const call = calls.find((entry) => entry.operation === 'memory.privacy_upsert');
+  assert.deepEqual(call.input, { category: 'phone', field: 'phone', value: '12345' });
+  assert.ok(call.context.idempotency_key?.startsWith('studio-admin-memory-privacy_upsert'));
+  assert.equal(studio.state.assets.privacyUpsert.key, 'phone-1');
+  studio.destroy();
+});
+
+test('a_reader_cannot_upsert_a_privacy_value', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:read'], calls);
+  await submit('privacy-upsert', { category: 'phone', field: 'phone', value: '12345' });
+  assert.equal(count(calls, 'memory.privacy_upsert'), 0);
+  assert.match(studio.state.error.message, /memory:write/);
+  studio.destroy();
+});
+
+test('the_privacy_scan_envelope_reports_detections_and_count', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:read'], calls);
+  await submit('privacy-scan', { text: 'my email is a@b.co and my card 4242-4242' });
+  const call = calls.find((entry) => entry.operation === 'memory.privacy_scan');
+  assert.deepEqual(call.input, { text: 'my email is a@b.co and my card 4242-4242' });
+  assert.equal(studio.state.assets.privacyScanCount, 2);
+  assert.equal(studio.state.assets.privacyScan.length, 2);
+  studio.destroy();
+});
+
+test('the_privacy_activate_envelope_wraps_the_toggle', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:write'], calls);
+  await submit('privacy-activate', { enabled: 'on' });
+  const call = calls.find((entry) => entry.operation === 'memory.privacy_activate');
+  assert.deepEqual(call.input, { enabled: true });
+  assert.ok(call.context.idempotency_key?.startsWith('studio-admin-memory-privacy_activate'));
+  assert.equal(studio.state.assets.privacyState.enabled, true);
+  studio.destroy();
+});
+
+test('a_write_only_principal_can_toggle_privacy_masking', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:write'], calls);
+  await submit('privacy-activate', { enabled: 'on' });
+  assert.equal(count(calls, 'memory.privacy_activate'), 1, 'a write-only principal may toggle masking');
+  studio.destroy();
+});
+
+test('the_privacy_console_renders_no_delete_control_i4', async () => {
+  const calls = [];
+  const { studio } = await bootStudio(IDENTITY.scopes, calls);
+  const section = renderPrivacyConsole(studio.state);
+  assert.ok(!section.includes('privacy-remove'), 'the registry has no delete; no delete form is rendered');
+  assert.ok(!/<button[^>]*>\s*(Delete|Remove)/i.test(section), 'no delete/remove button is rendered');
+  assert.ok(!/data-form="privacy-remove"/.test(section), 'no delete action is offered');
+  studio.destroy();
+});
+
+test('a_reader_sees_only_the_read_zone_in_the_privacy_console', async () => {
+  const calls = [];
+  const { studio } = await bootStudio(['memory:read'], calls);
+  const section = renderPrivacyConsole(studio.state);
+  assert.ok(section.includes('data-form="privacy-get"'), 'the read zone is offered');
+  assert.ok(!section.includes('data-form="privacy-upsert"'), 'the write zone is withheld from a reader');
+  assert.ok(!section.includes('data-form="privacy-activate"'), 'the write zone is withheld from a reader');
   studio.destroy();
 });

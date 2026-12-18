@@ -13,6 +13,8 @@ import {
   MEMORY_FORGET_TOMBSTONE_NOTE,
   MEMORY_FACT_REVIEW_NOTE,
   MEMORY_KINDS,
+  PRIVACY_CATEGORIES,
+  PRIVACY_HONESTY_NOTE,
   REINDEX_MODES,
   SESSION_DELETE_TOMBSTONE_NOTE,
   SESSION_TURN_ROLES,
@@ -25,6 +27,10 @@ import {
   applyDocList,
   applyEvictionPlan,
   applyMemoryList,
+  applyPrivacyActivate,
+  applyPrivacyGet,
+  applyPrivacyScan,
+  applyPrivacyUpsert,
   applySessionCommit,
   applySessionDeletion,
   applySkillList,
@@ -40,10 +46,12 @@ import {
   canManageSessions,
   canManageSkills,
   canManageWorking,
+  canReadPrivacy,
   canRegisterSkill,
   canRemoveSources,
   canReviewMemory,
   canUseMemoryForms,
+  canWritePrivacy,
   docBatchSetTagsInput,
   docIngestInput,
   docListInput,
@@ -63,6 +71,10 @@ import {
   memoryForgetInput,
   memoryListInput,
   memoryValidityInput,
+  privacyActivateInput,
+  privacyGetInput,
+  privacyScanInput,
+  privacyUpsertInput,
   sessionAppendInput,
   sessionCommitInput,
   sessionDeleteInput,
@@ -90,6 +102,10 @@ import {
   validateMemoryEpisode,
   validateMemoryFact,
   validateMemoryValidity,
+  validatePrivacyActivate,
+  validatePrivacyGet,
+  validatePrivacyScan,
+  validatePrivacyUpsert,
   validateSessionAppend,
   validateSessionCommit,
   validateSessionDelete,
@@ -1062,4 +1078,121 @@ test('the eviction applier stores the plan', () => {
   assert.equal(applied.assets.workingEviction.decision_reason, 'within budget');
   const cleared = applyEvictionPlan(state, null);
   assert.equal(cleared.assets.workingEviction, null);
+});
+
+// ---- T2.3: privacy rules console ----
+
+test('the privacy vocabulary is the seven-category catalogue', () => {
+  assert.deepEqual(PRIVACY_CATEGORIES, ['email', 'phone', 'card', 'iban', 'secret', 'national_id', 'custom']);
+  assert.equal(typeof PRIVACY_HONESTY_NOTE, 'string');
+  assert.ok(PRIVACY_HONESTY_NOTE.length > 0);
+});
+
+test('privacy gates: read zone needs read; write zone needs write alone', () => {
+  assert.equal(canReadPrivacy(['memory:read']), true);
+  assert.equal(canWritePrivacy(['memory:read']), false);
+  assert.equal(canReadPrivacy(['memory:write']), false);
+  assert.equal(canWritePrivacy(['memory:write']), true, 'a write-only principal may catalogue values and toggle masking');
+  assert.equal(canReadPrivacy(['memory:read', 'memory:write']), true);
+  assert.equal(canWritePrivacy(['memory:read', 'memory:write']), true);
+  assert.equal(canReadPrivacy([]), false);
+  assert.equal(canWritePrivacy([]), false);
+});
+
+test('a privacy-get form fails on a missing key', () => {
+  assert.match(validatePrivacyGet({ key: '' }), /key/);
+  assert.equal(validatePrivacyGet({ key: 'my-card' }), null);
+});
+
+test('a privacy-scan form fails on empty text', () => {
+  assert.match(validatePrivacyScan({ text: '  ' }), /required/);
+  assert.equal(validatePrivacyScan({ text: 'my email is a@b.co' }), null);
+});
+
+test('a privacy-upsert form fails on a missing field, value, or unknown category', () => {
+  assert.match(validatePrivacyUpsert({ category: 'email', field: '', value: 'x' }), /field/);
+  assert.match(validatePrivacyUpsert({ category: 'email', field: 'phone', value: '' }), /value/);
+  assert.match(
+    validatePrivacyUpsert({ category: 'nope', field: 'phone', value: '123' }),
+    /category must be one of/,
+  );
+  assert.equal(validatePrivacyUpsert({ category: 'phone', field: 'phone', value: '123' }), null);
+});
+
+test('privacy-activate is always a valid toggle', () => {
+  assert.equal(validatePrivacyActivate({}), null);
+});
+
+test('the privacy-get input is raw input; raw is sent only when set', () => {
+  assert.deepEqual(privacyGetInput('k1'), { key: 'k1' });
+  assert.deepEqual(privacyGetInput('k1', true), { key: 'k1', raw: true });
+});
+
+test('the privacy-scan input is raw input', () => {
+  assert.deepEqual(privacyScanInput('hello a@b.co'), { text: 'hello a@b.co' });
+});
+
+test('the privacy-upsert envelope is wrapped and keyed', () => {
+  const prepared = privacyUpsertInput({ category: 'phone', field: 'phone', value: '12345' });
+  assert.deepEqual(prepared.input, { category: 'phone', field: 'phone', value: '12345' });
+  assert.match(prepared.idempotencyKey, /^studio-admin-memory-privacy_upsert/);
+});
+
+test('the privacy-activate envelope wraps the toggle', () => {
+  const on = privacyActivateInput(true);
+  assert.deepEqual(on.input, { enabled: true });
+  assert.match(on.idempotencyKey, /^studio-admin-memory-privacy_activate-on$/);
+  const off = privacyActivateInput(false);
+  assert.deepEqual(off.input, { enabled: false });
+  assert.match(off.idempotencyKey, /^studio-admin-memory-privacy_activate-off$/);
+});
+
+test('the privacy-get applier lands the entry or clears on null', () => {
+  const state = { assets: { privacyEntry: null } };
+  const applied = applyPrivacyGet(state, { key: 'k1', category: 'phone', value: '123', fields: ['x'], version: 1 });
+  assert.equal(applied.assets.privacyEntry.key, 'k1');
+  assert.equal(applied.assets.privacyEntry.version, 1);
+  const cleared = applyPrivacyGet(state, null);
+  assert.equal(cleared.assets.privacyEntry, null);
+});
+
+test('the privacy-scan applier stores detections and count', () => {
+  const state = { assets: { privacyScan: null, privacyScanCount: null } };
+  const applied = applyPrivacyScan(state, {
+    detections: [{ category: 'email', offset: 4, length: 6 }],
+    count: 1,
+  });
+  assert.equal(applied.assets.privacyScan.length, 1);
+  assert.equal(applied.assets.privacyScanCount, 1);
+  const none = applyPrivacyScan(state, { detections: null, count: 0 });
+  assert.deepEqual(none.assets.privacyScan, []);
+  assert.equal(none.assets.privacyScanCount, 0);
+});
+
+test('the privacy-upsert applier lands the catalog entry', () => {
+  const state = { assets: { privacyUpsert: null } };
+  const applied = applyPrivacyUpsert(state, {
+    key: 'k1',
+    category: 'phone',
+    placeholder: '[[phone]]',
+    version: 1,
+    catalog_version: 'v1',
+  });
+  assert.equal(applied.assets.privacyUpsert.key, 'k1');
+  assert.equal(applied.assets.privacyUpsert.placeholder, '[[phone]]');
+  const cleared = applyPrivacyUpsert(state, null);
+  assert.equal(cleared.assets.privacyUpsert, null);
+});
+
+test('the privacy-activate applier stores the state view', () => {
+  const state = { assets: { privacyState: null } };
+  const applied = applyPrivacyActivate(state, {
+    enabled: true,
+    catalog_version: 'v1',
+    entries: 3,
+  });
+  assert.equal(applied.assets.privacyState.enabled, true);
+  assert.equal(applied.assets.privacyState.entries, 3);
+  const cleared = applyPrivacyActivate(state, null);
+  assert.equal(cleared.assets.privacyState, null);
 });

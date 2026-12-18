@@ -147,6 +147,18 @@ export function createState({ scopes }) {
       workingEviction: null,
       /** The working console: its own audit line (kept separate from the memory console's). */
       workingLastAction: null,
+      /** The privacy console: the last `memory.privacy_get` entry, shown inline. */
+      privacyEntry: null,
+      /** The privacy console: the last `memory.privacy_scan` detections (offsets, never values). */
+      privacyScan: null,
+      /** The privacy console: the last `memory.privacy_scan` count. */
+      privacyScanCount: null,
+      /** The privacy console: the last `memory.privacy_upsert` entry (the placeholder). */
+      privacyUpsert: null,
+      /** The privacy console: the last `memory.privacy_activate` state. */
+      privacyState: null,
+      /** The privacy console: its own audit line (kept separate from the memory console's). */
+      privacyLastAction: null,
     },
     /** The connection console: issued gateway keys + one-time secrets (Track C). */
     connection: { keys: [], issuedSecret: null },
