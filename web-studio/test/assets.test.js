@@ -199,6 +199,34 @@ import {
   validateTemplateGet,
   validateTemplateList,
   validateTemplatePublish,
+  SNAPSHOT_HONESTY_NOTE,
+  canManageSnapshots,
+  parseSnapshotChanges,
+  parseSnapshotCompact,
+  applySnapshotLog,
+  applySnapshotVersions,
+  applySnapshotShow,
+  applySnapshotDiff,
+  applySnapshotDiffPaths,
+  applySnapshotCommit,
+  applySnapshotRestore,
+  applySnapshotIgnoreRules,
+  snapshotLogInput,
+  snapshotVersionsInput,
+  snapshotShowInput,
+  snapshotDiffInput,
+  snapshotDiffPathsInput,
+  snapshotCommitInput,
+  snapshotRestoreInput,
+  snapshotIgnoreRulesInput,
+  validateSnapshotLog,
+  validateSnapshotVersions,
+  validateSnapshotShow,
+  validateSnapshotDiff,
+  validateSnapshotDiffPaths,
+  validateSnapshotCommit,
+  validateSnapshotRestore,
+  validateSnapshotIgnoreRules,
 } from '../src/assets.js';
 
 // ---- shared vocabulary ----
@@ -2010,4 +2038,233 @@ test('the template appliers fill the list, apply a get, and apply a mutation', (
 
   const ignored = applyTemplateMutation(listed, null);
   assert.equal(ignored.assets.templates.receipt, null);
+});
+
+// ---- snapshots (Track F) ----
+
+test('the snapshots gate requires the system:snapshot scope', () => {
+  assert.equal(canManageSnapshots(['system:snapshot']), true);
+  assert.equal(canManageSnapshots(['system:read']), false);
+  assert.equal(canManageSnapshots([]), false);
+});
+
+test('the snapshot honesty note is the single-source I-4 caveat', () => {
+  assert.match(SNAPSHOT_HONESTY_NOTE, /append-only/);
+  assert.match(SNAPSHOT_HONESTY_NOTE, /SNAPSHOT_RESTORE_INCOMPLETE/);
+});
+
+test('parseSnapshotChanges parses uri::content lines (empty content = tombstone) and flags a missing separator', () => {
+  const ok = parseSnapshotChanges('a/memory/x::hello\nb/memory/y::\n');
+  assert.deepEqual(ok.changes, [
+    { uri: 'a/memory/x', content: 'hello' },
+    { uri: 'b/memory/y', content: null },
+  ]);
+  assert.equal(ok.error, null);
+
+  const bad = parseSnapshotChanges('no-separator-line');
+  assert.match(bad.error, /change line/);
+  assert.deepEqual(bad.changes, []);
+
+  const badUri = parseSnapshotChanges('  ::content');
+  assert.match(badUri.error, /non-empty uri/);
+
+  const empty = parseSnapshotChanges('');
+  assert.deepEqual(empty.changes, []);
+  assert.equal(empty.error, null);
+});
+
+test('parseSnapshotCompact parses one revision id per line', () => {
+  assert.deepEqual(parseSnapshotCompact('rev-a\nrev-b\n\n'), ['rev-a', 'rev-b']);
+  assert.deepEqual(parseSnapshotCompact(''), []);
+});
+
+test('the snapshot-log validator requires a limit of 1-500 (or empty)', () => {
+  assert.equal(validateSnapshotLog({ limit: '' }), null);
+  assert.equal(validateSnapshotLog({ limit: '100' }), null);
+  assert.equal(validateSnapshotLog({ limit: '0' }), 'a limit of 1-500 is required');
+  assert.equal(validateSnapshotLog({ limit: '501' }), 'a limit of 1-500 is required');
+  assert.equal(validateSnapshotLog({ limit: 'abc' }), 'a limit of 1-500 is required');
+});
+
+test('the snapshot-versions validator requires a uri and a limit of 1-500', () => {
+  assert.equal(validateSnapshotVersions({ uri: 'a/x', limit: '' }), null);
+  assert.equal(validateSnapshotVersions({ uri: '', limit: '' }), 'a uri is required');
+  assert.equal(validateSnapshotVersions({ uri: 'a/x', limit: '0' }), 'a limit of 1-500 is required');
+});
+
+test('the snapshot-show validator requires a manifest id', () => {
+  assert.equal(validateSnapshotShow({ snapshot_id: 'snap-1' }), null);
+  assert.equal(validateSnapshotShow({ snapshot_id: '' }), 'a snapshot id is required');
+});
+
+test('the snapshot-diff validator requires both manifest ids', () => {
+  assert.equal(validateSnapshotDiff({ base_manifest: 'a', target_manifest: 'b' }), null);
+  assert.equal(validateSnapshotDiff({ base_manifest: '', target_manifest: 'b' }), 'a base manifest id is required');
+  assert.equal(validateSnapshotDiff({ base_manifest: 'a', target_manifest: '' }), 'a target manifest id is required');
+});
+
+test('the snapshot-diff-paths validator requires ids, a non-negative offset, and a 1-500 limit', () => {
+  assert.equal(validateSnapshotDiffPaths({ base_manifest: 'a', target_manifest: 'b', offset: '0', limit: '' }), null);
+  assert.equal(validateSnapshotDiffPaths({ base_manifest: '', target_manifest: 'b', offset: '0', limit: '' }), 'a base manifest id is required');
+  assert.equal(validateSnapshotDiffPaths({ base_manifest: 'a', target_manifest: '', offset: '0', limit: '' }), 'a target manifest id is required');
+  assert.equal(validateSnapshotDiffPaths({ base_manifest: 'a', target_manifest: 'b', offset: '-1', limit: '' }), 'an offset of 0 or more is required');
+  assert.equal(validateSnapshotDiffPaths({ base_manifest: 'a', target_manifest: 'b', offset: 'abc', limit: '' }), 'an offset of 0 or more is required');
+  assert.equal(validateSnapshotDiffPaths({ base_manifest: 'a', target_manifest: 'b', offset: '0', limit: '0' }), 'a limit of 1-500 is required');
+});
+
+test('the snapshot-commit validator accepts an empty commit (pure capture) and flags a malformed change line', () => {
+  assert.equal(validateSnapshotCommit({ changes: '', compact: '' }), null);
+  const bad = validateSnapshotCommit({ changes: 'no-separator', compact: '' });
+  assert.match(bad, /change line/);
+});
+
+test('the snapshot-restore validator requires a manifest id (the armed typed-id confirmation is enforced in the handler)', () => {
+  assert.equal(validateSnapshotRestore({ snapshot_id: 'snap-1' }), null);
+  assert.equal(validateSnapshotRestore({ snapshot_id: '' }), 'a snapshot id is required');
+});
+
+test('the snapshot-ignore-rules validator accepts get/set/clear and defaults an empty action to get', () => {
+  assert.equal(validateSnapshotIgnoreRules({ action: 'get', patterns: '' }), null);
+  assert.equal(validateSnapshotIgnoreRules({ action: 'set', patterns: 'a/*' }), null);
+  assert.equal(validateSnapshotIgnoreRules({ action: 'clear', patterns: '' }), null);
+  assert.equal(validateSnapshotIgnoreRules({ patterns: '' }), null);
+  assert.equal(validateSnapshotIgnoreRules({ action: 'bogus', patterns: '' }), 'an action of get, set or clear is required');
+});
+
+test('the snapshot-log input is an optional limit (a read: no idempotency key)', () => {
+  assert.deepEqual(snapshotLogInput({ limit: '' }), {});
+  assert.deepEqual(snapshotLogInput({ limit: '100' }), { limit: 100 });
+});
+
+test('the snapshot-versions input is the uri and an optional limit (a read)', () => {
+  assert.deepEqual(snapshotVersionsInput({ uri: 'a/x', limit: '' }), { uri: 'a/x' });
+  assert.deepEqual(snapshotVersionsInput({ uri: 'a/x', limit: '25' }), { uri: 'a/x', limit: 25 });
+});
+
+test('the snapshot-show input is the manifest id and an optional uri (a read)', () => {
+  assert.deepEqual(snapshotShowInput({ snapshot_id: 'snap-1' }), { snapshot_id: 'snap-1' });
+  assert.deepEqual(snapshotShowInput({ snapshot_id: 'snap-1', uri: 'a/x' }), { snapshot_id: 'snap-1', uri: 'a/x' });
+});
+
+test('the snapshot-diff input is both manifest ids (a read)', () => {
+  assert.deepEqual(snapshotDiffInput({ base_manifest: 'a', target_manifest: 'b' }), { base_manifest: 'a', target_manifest: 'b' });
+});
+
+test('the snapshot-diff-paths input is ids, an offset, and a limit (defaulting to 50) (a read)', () => {
+  assert.deepEqual(snapshotDiffPathsInput({ base_manifest: 'a', target_manifest: 'b', offset: '5', limit: '' }), { base_manifest: 'a', target_manifest: 'b', offset: 5, limit: 50 });
+  assert.deepEqual(snapshotDiffPathsInput({ base_manifest: 'a', target_manifest: 'b', offset: '', limit: '25' }), { base_manifest: 'a', target_manifest: 'b', offset: 0, limit: 25 });
+});
+
+test('the snapshot-commit input parses changes/compact and an idempotency key', () => {
+  const prepared = snapshotCommitInput({ changes: 'a/x::hello\nb/y::', compact: 'rev-a' });
+  assert.deepEqual(prepared.input, {
+    changes: [
+      { uri: 'a/x', content: 'hello' },
+      { uri: 'b/y', content: null },
+    ],
+    compact: ['rev-a'],
+  });
+  assert.ok(prepared.idempotencyKey.startsWith('studio-admin-snapshot-commit-'));
+});
+
+test('the snapshot-restore input is the manifest id and an idempotency key', () => {
+  const prepared = snapshotRestoreInput({ snapshot_id: 'snap-1' });
+  assert.deepEqual(prepared.input, { snapshot_id: 'snap-1' });
+  assert.equal(prepared.idempotencyKey, idempotencyKey('snapshot', 'restore', 'snap-1'));
+});
+
+test('the snapshot-ignore-rules input builds the action and patterns and an idempotency key', () => {
+  const get = snapshotIgnoreRulesInput({ action: 'get', patterns: '' });
+  assert.deepEqual(get.input, { action: 'get', patterns: [] });
+  const set = snapshotIgnoreRulesInput({ action: 'set', patterns: 'a/*\nb/*' });
+  assert.deepEqual(set.input, { action: 'set', patterns: ['a/*', 'b/*'] });
+  assert.ok(set.idempotencyKey.startsWith('studio-admin-snapshot-ignore_rules-'));
+});
+
+test('the snapshot appliers fill the chain, versions, show, diff, and diff-paths', () => {
+  const state = {
+    assets: {
+      snapshots: {
+        chain: [], chainTotal: 0, chainHasMore: false,
+        versions: [], versionsUri: null, versionsTotal: 0, versionsHasMore: false,
+        show: null, diff: null, diffPaths: null,
+        commit: null, restore: null, ignoreRules: null,
+      },
+    },
+  };
+
+  const chained = applySnapshotLog(state, {
+    entries: [
+      { id: 'snap-2', created_at: 't2', parent_id: 'snap-1', entity_count: 10, ignore_rules_version: 1, restored_from: null },
+      { id: 'snap-1', created_at: 't1', parent_id: null, entity_count: 5, ignore_rules_version: 0, restored_from: null },
+    ],
+    total: 2,
+    has_more: false,
+  });
+  assert.equal(chained.assets.snapshots.chain.length, 2);
+  assert.equal(chained.assets.snapshots.chainTotal, 2);
+  const clearedChain = applySnapshotLog(state, null);
+  assert.deepEqual(clearedChain.assets.snapshots.chain, []);
+
+  const vers = applySnapshotVersions(state, { uri: 'a/x', entries: [{ manifest_id: 'snap-2', created_at: 't2', revision_id: 'rev-2', present: true }], total: 1, has_more: true }, 'a/x');
+  assert.equal(vers.assets.snapshots.versions.length, 1);
+  assert.equal(vers.assets.snapshots.versionsUri, 'a/x');
+  assert.equal(vers.assets.snapshots.versionsHasMore, true);
+
+  const shown = applySnapshotShow(chained, {
+    manifest: { id: 'snap-2', created_at: 't2', parent_id: 'snap-1', entity_count: 10, ignore_rules_version: 1, restored_from: null },
+    uri_status: { uri: 'a/x', in_manifest: true, pinned_revision: 'rev-2', pinned_present: true, current_live: true, current_revision: 'rev-2' },
+  });
+  assert.equal(shown.assets.snapshots.show.manifest.id, 'snap-2');
+  assert.equal(applySnapshotShow(state, null).assets.snapshots.show, null);
+
+  const diffed = applySnapshotDiff(state, { added: ['a/new'], changed: ['a/changed'], removed: ['a/gone'] });
+  assert.equal(diffed.assets.snapshots.diff.added.length, 1);
+  assert.equal(diffed.assets.snapshots.diff.changed.length, 1);
+  assert.equal(applySnapshotDiff(state, null).assets.snapshots.diff, null);
+
+  const paged = applySnapshotDiffPaths(state, { entries: [{ uri: 'a/changed', kind: 'changed' }], offset: 0, limit: 50, total: 1, has_more: false });
+  assert.equal(paged.assets.snapshots.diffPaths.total, 1);
+  assert.equal(applySnapshotDiffPaths(state, null).assets.snapshots.diffPaths, null);
+});
+
+test('the snapshot appliers apply a commit, a restore, and the ignore rules', () => {
+  const state = {
+    assets: {
+      snapshots: {
+        chain: [], chainTotal: 0, chainHasMore: false,
+        versions: [], versionsUri: null, versionsTotal: 0, versionsHasMore: false,
+        show: null, diff: null, diffPaths: null,
+        commit: null, restore: null, ignoreRules: null,
+      },
+    },
+  };
+  const committed = applySnapshotCommit(state, {
+    manifest: { id: 'snap-3', created_at: 't3', parent_id: 'snap-2', entity_count: 12, ignore_rules_version: 1, restored_from: null },
+    created: true,
+    applied: 2,
+  });
+  assert.equal(committed.assets.snapshots.commit.created, true);
+  assert.equal(committed.assets.snapshots.commit.applied, 2);
+  assert.equal(committed.assets.snapshots.commit.manifest.id, 'snap-3');
+  assert.equal(applySnapshotCommit(state, null).assets.snapshots.commit, null);
+
+  const restored = applySnapshotRestore(state, {
+    outcome: {
+      rolled_back: ['rev-3'],
+      reapplied: ['rev-2'],
+      tombstoned: ['a/gone'],
+      manifest: { id: 'snap-1' },
+      no_op: false,
+    },
+  });
+  assert.equal(restored.assets.snapshots.restore.outcome.rolled_back.length, 1);
+  assert.equal(restored.assets.snapshots.restore.outcome.no_op, false);
+  assert.equal(applySnapshotRestore(state, null).assets.snapshots.restore, null);
+
+  const ignored = applySnapshotIgnoreRules(state, { patterns: ['a/*'], version: 2, bumped: true });
+  assert.equal(ignored.assets.snapshots.ignoreRules.version, 2);
+  assert.equal(ignored.assets.snapshots.ignoreRules.bumped, true);
+  assert.deepEqual(ignored.assets.snapshots.ignoreRules.patterns, ['a/*']);
+  assert.equal(applySnapshotIgnoreRules(state, null).assets.snapshots.ignoreRules, null);
 });

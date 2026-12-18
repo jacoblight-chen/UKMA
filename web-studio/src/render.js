@@ -40,6 +40,7 @@ import {
   SKILL_FIND_MAX,
   SKILL_IMMUTABLE_NOTE,
   SKILL_REGISTER_PIPELINE_NOTE,
+  SNAPSHOT_HONESTY_NOTE,
   TEMPLATES_HONESTY_NOTE,
   TEMPLATE_KINDS,
   VERIFICATION_STATES,
@@ -1442,6 +1443,250 @@ export function renderTemplatesConsole(state) {
 </section>`;
 }
 
+export function renderSnapshotsConsole(state) {
+  const caps = stateCapabilities(state);
+  const snap = state.assets?.snapshots ?? {
+    chain: [],
+    chainTotal: 0,
+    chainHasMore: false,
+    versions: [],
+    versionsUri: null,
+    versionsTotal: 0,
+    versionsHasMore: false,
+    show: null,
+    diff: null,
+    diffPaths: null,
+    commit: null,
+    restore: null,
+    ignoreRules: null,
+  };
+  const chain = Array.isArray(snap.chain) ? snap.chain : [];
+  const versions = Array.isArray(snap.versions) ? snap.versions : [];
+
+  if (!caps.canManageSnapshots) {
+    return `
+<section class="card" id="asset-snapshots">
+  <h2>Snapshots</h2>
+  <p class="badge badge--warn">You do not have <code>system:snapshot</code>, so the snapshots console is unavailable.</p>
+</section>`;
+  }
+
+  // The manifest chain (newest first) — a reference table of ids.
+  const chainTable =
+    chain.length > 0
+      ? `<h3>Manifest chain (${chain.length}${snap.chainHasMore ? '…' : ''} of ${snap.chainTotal})</h3>
+<table class="asset-table">
+  <thead><tr><th>id</th><th>created</th><th>parent</th><th>entities</th><th>ignore v</th></tr></thead>
+  <tbody>
+    ${chain
+      .map(
+        (entry) => `<tr>
+  <td><code>${text(entry.id)}</code></td>
+  <td>${text(entry.created_at)}</td>
+  <td><code>${text(entry.parent_id ?? '—')}</code></td>
+  <td>${entry.entity_count}</td>
+  <td>${entry.ignore_rules_version}</td>
+</tr>`,
+      )
+      .join('')}
+  </tbody>
+</table>`
+      : '';
+
+  // Log zone: list the manifest chain (a read).
+  const logForm = `
+<form data-form="snapshot-log" class="asset-form">
+  <h3>List the manifest chain</h3>
+  <label for="snap-log-limit">limit (1-500, empty = 50)</label>
+  <input id="snap-log-limit" name="limit" type="number" min="1" max="500" autocomplete="off" />
+  <button type="submit">List chain</button>
+</form>`;
+
+  // Versions zone: per-URI revision history (a read).
+  const versionsForm = `
+<form data-form="snapshot-versions" class="asset-form">
+  <h3>Per-URI revision history</h3>
+  <label for="snap-versions-uri">uri</label>
+  <input id="snap-versions-uri" name="uri" autocomplete="off" required />
+  <label for="snap-versions-limit">limit (1-500, empty = 50)</label>
+  <input id="snap-versions-limit" name="limit" type="number" min="1" max="500" autocomplete="off" />
+  <button type="submit">List history</button>
+</form>`;
+
+  // Show zone: inspect a manifest (a read; optional single uri).
+  const showForm = `
+<form data-form="snapshot-show" class="asset-form">
+  <h3>Inspect a manifest</h3>
+  <label for="snap-show-id">manifest id</label>
+  <input id="snap-show-id" name="snapshot_id" autocomplete="off" required />
+  <label for="snap-show-uri">uri (optional)</label>
+  <input id="snap-show-uri" name="uri" autocomplete="off" />
+  <button type="submit">Inspect</button>
+</form>`;
+
+  // Diff zone: diff two manifests (a read).
+  const diffForm = `
+<form data-form="snapshot-diff" class="asset-form">
+  <h3>Diff two manifests</h3>
+  <label for="snap-diff-base">base manifest id (older)</label>
+  <input id="snap-diff-base" name="base_manifest" autocomplete="off" required />
+  <label for="snap-diff-target">target manifest id (newer)</label>
+  <input id="snap-diff-target" name="target_manifest" autocomplete="off" required />
+  <button type="submit">Compute diff</button>
+</form>`;
+
+  // Diff-paths zone: paged changed URIs of a diff (a read).
+  const diffPathsForm = `
+<form data-form="snapshot-diff-paths" class="asset-form">
+  <h3>Paged changed URIs of a diff</h3>
+  <label for="snap-dp-base">base manifest id</label>
+  <input id="snap-dp-base" name="base_manifest" autocomplete="off" required />
+  <label for="snap-dp-target">target manifest id</label>
+  <input id="snap-dp-target" name="target_manifest" autocomplete="off" required />
+  <label for="snap-dp-offset">offset (0)</label>
+  <input id="snap-dp-offset" name="offset" type="number" min="0" autocomplete="off" />
+  <label for="snap-dp-limit">limit (1-500, empty = 50)</label>
+  <input id="snap-dp-limit" name="limit" type="number" min="1" max="500" autocomplete="off" />
+  <button type="submit">List changed URIs</button>
+</form>`;
+
+  // Commit zone: apply entity changes, then capture (a write, idempotent).
+  const commitForm = `
+<form data-form="snapshot-commit" class="asset-form">
+  <h3>Commit a snapshot (apply changes, then capture)</h3>
+  <label for="snap-commit-changes">changes (one "<code>uri::content</code>" per line; "<code>uri::</code>" tombstones; empty = pure capture)</label>
+  <textarea id="snap-commit-changes" name="changes" rows="3"></textarea>
+  <label for="snap-commit-compact">compact (one revision id per line)</label>
+  <textarea id="snap-commit-compact" name="compact" rows="2"></textarea>
+  <button type="submit">Commit</button>
+</form>`;
+
+  // Restore zone: a cross-version write-back (armed, typed manifest id).
+  const restoreArmed = state.assets?.snapshotRestoreArmed;
+  const restoreForm = `
+<form data-form="snapshot-restore" class="asset-form">
+  <h3>Restore a snapshot (cross-version write-back — armed, typed id)</h3>
+  <label for="snap-restore-id">manifest id to restore</label>
+  <input id="snap-restore-id" name="snapshot_id" autocomplete="off" required />
+  <label for="snap-restore-confirm">type the manifest id to confirm</label>
+  <input id="snap-restore-confirm" name="confirmId" autocomplete="off" ${restoreArmed ? 'required' : ''} />
+  <button type="submit">${restoreArmed ? 'Confirm restore (armed)' : 'Arm restore'}</button>
+</form>`;
+
+  // Ignore-rules zone: read / set / clear anchored globs (a write, idempotent).
+  const ignoreForm = `
+<form data-form="snapshot-ignore-rules" class="asset-form">
+  <h3>Snapshot ignore rules (anchored globs)</h3>
+  <label for="snap-ignore-action">action</label>
+  <select id="snap-ignore-action" name="action" required>
+    <option value="get">get (read)</option>
+    <option value="set">set (full replace)</option>
+    <option value="clear">clear</option>
+  </select>
+  <label for="snap-ignore-patterns">patterns (one per line, for "set")</label>
+  <textarea id="snap-ignore-patterns" name="patterns" rows="3"></textarea>
+  <button type="submit">Apply</button>
+</form>`;
+
+  // Per-URI revision history.
+  const versionsDetail =
+    versions.length > 0
+      ? `<h3>Revision history for <code>${text(snap.versionsUri)}</code> (${versions.length}${snap.versionsHasMore ? '…' : ''} of ${snap.versionsTotal})</h3>
+<table class="asset-table">
+  <thead><tr><th>manifest</th><th>created</th><th>revision</th><th>present</th></tr></thead>
+  <tbody>
+    ${versions
+      .map(
+        (entry) => `<tr>
+  <td><code>${text(entry.manifest_id)}</code></td>
+  <td>${text(entry.created_at)}</td>
+  <td><code>${text(entry.revision_id)}</code></td>
+  <td>${entry.present ? 'yes' : 'tombstone'}</td>
+</tr>`,
+      )
+      .join('')}
+  </tbody>
+</table>`
+      : '';
+
+  // Show detail.
+  const show = snap.show;
+  const showDetail =
+    show && show.manifest
+      ? `<h3>Manifest <code>${text(show.manifest.id)}</code></h3>
+<p>created ${text(show.manifest.created_at)} · parent <code>${text(show.manifest.parent_id ?? '—')}</code> · entities ${show.manifest.entity_count} · ignore v${show.manifest.ignore_rules_version}</p>
+${show.manifest.restored_from ? `<p>restored from <code>${text(show.manifest.restored_from)}</code></p>` : ''}
+${show.uri_status ? `<p>uri <code>${text(show.uri_status.uri)}</code> · in manifest ${show.uri_status.in_manifest ? 'yes' : 'no'} · pinned <code>${text(show.uri_status.pinned_revision ?? '—')}</code> · live ${show.uri_status.current_live ? 'yes' : 'no'}</p>` : ''}`
+      : '';
+
+  // Diff detail (counts only — the per-URI entries are paged via diff_paths).
+  const diff = snap.diff;
+  const diffDetail = diff
+    ? `<h3>Diff report</h3>
+<p>added ${(diff.added?.length ?? 0)} · changed ${(diff.changed?.length ?? 0)} · removed ${(diff.removed?.length ?? 0)}</p>`
+    : '';
+
+  // Diff-paths detail.
+  const dp = snap.diffPaths;
+  const diffPathsDetail = dp
+    ? `<h3>Changed URIs (paged)</h3>
+<p>total ${dp.total} · offset ${dp.offset} · limit ${dp.limit} · has_more ${dp.has_more ? 'yes' : 'no'}</p>
+${Array.isArray(dp.entries) && dp.entries.length > 0
+      ? `<table class="asset-table"><thead><tr><th>uri</th><th>kind</th></tr></thead><tbody>${dp.entries.map((e) => `<tr><td><code>${text(e.uri)}</code></td><td>${text(e.kind)}</td></tr>`).join('')}</tbody></table>`
+      : ''}`
+    : '';
+
+  // Commit detail.
+  const commit = snap.commit;
+  const commitDetail = commit
+    ? `<h3>Last commit receipt</h3>
+<p>created ${commit.created ? 'yes' : 'no'} · applied ${commit.applied} · manifest <code>${text(commit.manifest?.id ?? '—')}</code></p>`
+    : '';
+
+  // Restore detail (the outcome).
+  const restore = snap.restore;
+  const restoreOutcome = restore?.outcome;
+  const restoreDetail = restoreOutcome
+    ? `<h3>Last restore outcome</h3>
+<p>rolled back ${(restoreOutcome.rolled_back?.length ?? 0)} · re-applied ${(restoreOutcome.reapplied?.length ?? 0)} · tombstoned ${(restoreOutcome.tombstoned?.length ?? 0)} · no_op ${restoreOutcome.no_op ? 'yes' : 'no'}</p>`
+    : '';
+
+  // Ignore-rules detail.
+  const ignore = snap.ignoreRules;
+  const ignoreDetail = ignore
+    ? `<h3>Ignore rules</h3>
+<p>version ${ignore.version} · bumped ${ignore.bumped ? 'yes' : 'no'} · patterns ${ignore.patterns?.length ?? 0}</p>`
+    : '';
+
+  // The audit line.
+  const audit = state.assets?.snapshotsLastAction
+    ? `<p class="muted">Last action: <code>${text(state.assets.snapshotsLastAction.op)}</code> — ${text(state.assets.snapshotsLastAction.message)}</p>`
+    : '';
+
+  return `
+<section class="card" id="asset-snapshots">
+  <h2>Snapshots</h2>
+  <p class="muted">${text(SNAPSHOT_HONESTY_NOTE)}</p>
+  ${chainTable}
+  ${logForm}
+  ${versionsForm}
+  ${showForm}
+  ${diffForm}
+  ${diffPathsForm}
+  ${commitForm}
+  ${restoreForm}
+  ${ignoreForm}
+  ${versionsDetail}
+  ${showDetail}
+  ${diffDetail}
+  ${diffPathsDetail}
+  ${commitDetail}
+  ${restoreDetail}
+  ${ignoreDetail}
+  ${audit}
+</section>`;
+}
+
 /**
  * The connection console (Track C): the signed-in identity, the gateway's API
  * keys, and the OAuth client registrations. Reads need `gateway:read`;
@@ -2623,6 +2868,7 @@ export function renderAssetNav(state) {
       badge: pendingRequirements,
     },
     { id: 'templates', label: 'Templates', offered: caps.canManageTemplates },
+    { id: 'snapshots', label: 'Snapshots', offered: caps.canManageSnapshots },
   ];
   const links = families
     .filter((family) => family.offered)
@@ -2843,6 +3089,7 @@ export function renderStudio(state, options) {
     renderConsolidationConsole(state),
     renderRequirementsConsole(state),
     renderTemplatesConsole(state),
+    renderSnapshotsConsole(state),
     renderJobs(state),
     renderNamespace(state, who),
     renderMonitoring(state),

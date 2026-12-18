@@ -229,6 +229,30 @@ import {
   validateTemplateGet,
   validateTemplateList,
   validateTemplatePublish,
+  applySnapshotLog,
+  applySnapshotVersions,
+  applySnapshotShow,
+  applySnapshotDiff,
+  applySnapshotDiffPaths,
+  applySnapshotCommit,
+  applySnapshotRestore,
+  applySnapshotIgnoreRules,
+  snapshotLogInput,
+  snapshotVersionsInput,
+  snapshotShowInput,
+  snapshotDiffInput,
+  snapshotDiffPathsInput,
+  snapshotCommitInput,
+  snapshotRestoreInput,
+  snapshotIgnoreRulesInput,
+  validateSnapshotLog,
+  validateSnapshotVersions,
+  validateSnapshotShow,
+  validateSnapshotDiff,
+  validateSnapshotDiffPaths,
+  validateSnapshotCommit,
+  validateSnapshotRestore,
+  validateSnapshotIgnoreRules,
 } from './assets.js';
 import { renderStudio } from './render.js';
 
@@ -2090,6 +2114,270 @@ export async function start(doc, options = {}) {
     paint();
   };
 
+  // ---- snapshots console (admin surface, system:snapshot, section gate) ----
+  const snapshotsNote = (op, result, okMessage) =>
+    consoleNote('snapshotsLastAction', op, result, okMessage);
+
+  let snapshotRestoreArmTimer = null;
+
+  const snapshotLog = async (form) => {
+    if (!caps.canManageSnapshots) {
+      flash('FORBIDDEN', 'listing snapshots needs system:snapshot');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = { limit: String(data.get('limit') ?? '').trim() };
+    const invalid = validateSnapshotLog(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const input = snapshotLogInput(fields);
+    const result = await client.call('system.snapshot_log', input);
+    if (result.ok) {
+      state = applySnapshotLog(state, result.data ?? {});
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    snapshotsNote('system.snapshot_log', result, 'snapshot chain listed');
+    paint();
+  };
+
+  const snapshotVersions = async (form) => {
+    if (!caps.canManageSnapshots) {
+      flash('FORBIDDEN', 'reading snapshot versions needs system:snapshot');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      uri: String(data.get('uri') ?? '').trim(),
+      limit: String(data.get('limit') ?? '').trim(),
+    };
+    const invalid = validateSnapshotVersions(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const input = snapshotVersionsInput(fields);
+    const result = await client.call('system.snapshot_versions', input);
+    if (result.ok) {
+      state = applySnapshotVersions(state, result.data ?? {}, fields.uri);
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    snapshotsNote('system.snapshot_versions', result, 'per-uri revision history listed');
+    paint();
+  };
+
+  const snapshotShow = async (form) => {
+    if (!caps.canManageSnapshots) {
+      flash('FORBIDDEN', 'inspecting a snapshot needs system:snapshot');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      snapshot_id: String(data.get('snapshot_id') ?? '').trim(),
+      uri: String(data.get('uri') ?? '').trim(),
+    };
+    const invalid = validateSnapshotShow(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const input = snapshotShowInput(fields);
+    const result = await client.call('system.snapshot_show', input);
+    if (result.ok) {
+      state = applySnapshotShow(state, result.data ?? {});
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    snapshotsNote('system.snapshot_show', result, 'snapshot inspected');
+    paint();
+  };
+
+  const snapshotDiff = async (form) => {
+    if (!caps.canManageSnapshots) {
+      flash('FORBIDDEN', 'diffing snapshots needs system:snapshot');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      base_manifest: String(data.get('base_manifest') ?? '').trim(),
+      target_manifest: String(data.get('target_manifest') ?? '').trim(),
+    };
+    const invalid = validateSnapshotDiff(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const input = snapshotDiffInput(fields);
+    const result = await client.call('system.snapshot_diff', input);
+    if (result.ok) {
+      state = applySnapshotDiff(state, result.data ?? {});
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    snapshotsNote('system.snapshot_diff', result, 'snapshot diff computed');
+    paint();
+  };
+
+  const snapshotDiffPaths = async (form) => {
+    if (!caps.canManageSnapshots) {
+      flash('FORBIDDEN', 'listing diff paths needs system:snapshot');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      base_manifest: String(data.get('base_manifest') ?? '').trim(),
+      target_manifest: String(data.get('target_manifest') ?? '').trim(),
+      offset: String(data.get('offset') ?? '').trim(),
+      limit: String(data.get('limit') ?? '').trim(),
+    };
+    const invalid = validateSnapshotDiffPaths(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const input = snapshotDiffPathsInput(fields);
+    const result = await client.call('system.snapshot_diff_paths', input);
+    if (result.ok) {
+      state = applySnapshotDiffPaths(state, result.data ?? {});
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    snapshotsNote('system.snapshot_diff_paths', result, 'diff paths listed (paged)');
+    paint();
+  };
+
+  const snapshotCommit = async (form) => {
+    if (!caps.canManageSnapshots) {
+      flash('FORBIDDEN', 'committing a snapshot needs system:snapshot');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      changes: String(data.get('changes') ?? ''),
+      compact: String(data.get('compact') ?? ''),
+    };
+    const invalid = validateSnapshotCommit(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = snapshotCommitInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call(
+      'system.snapshot_commit',
+      prepared.input,
+      { idempotencyKey: prepared.idempotencyKey },
+    );
+    const conflicted = !result.ok && assetConflict(result);
+    if (result.ok) {
+      state = applySnapshotCommit(state, result.data ?? {});
+      state = { ...state, phase: 'idle' };
+    } else if (!conflicted) {
+      flash(result.error.code, result.error.message);
+    }
+    snapshotsNote('system.snapshot_commit', result, 'snapshot committed');
+    paint();
+  };
+
+  const snapshotRestore = async (form) => {
+    if (!caps.canManageSnapshots) {
+      flash('FORBIDDEN', 'restoring a snapshot needs system:snapshot');
+      return;
+    }
+    const data = new win.FormData(form);
+    const id = String(data.get('snapshot_id') ?? '').trim();
+    const invalid = validateSnapshotRestore({ snapshot_id: id });
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const armed = state.assets.snapshotRestoreArmed;
+    if (!armed || armed.id !== id) {
+      if (snapshotRestoreArmTimer) {
+        win.clearTimeout(snapshotRestoreArmTimer);
+        snapshotRestoreArmTimer = null;
+      }
+      state = {
+        ...state,
+        assets: { ...state.assets, snapshotRestoreArmed: { id, until: Date.now() + 30000 } },
+      };
+      paint();
+      snapshotRestoreArmTimer = win.setTimeout(() => {
+        snapshotRestoreArmTimer = null;
+        state = { ...state, assets: { ...state.assets, snapshotRestoreArmed: null } };
+        paint();
+      }, 30000);
+      return;
+    }
+    if (!typedIdConfirm(String(data.get('confirmId') ?? ''), id)) {
+      flash('INVALID_ARGUMENT', 'type the snapshot id to confirm the restore');
+      return;
+    }
+    if (snapshotRestoreArmTimer) {
+      win.clearTimeout(snapshotRestoreArmTimer);
+      snapshotRestoreArmTimer = null;
+    }
+    const prepared = snapshotRestoreInput({ snapshot_id: id });
+    state = {
+      ...state,
+      assets: { ...state.assets, snapshotRestoreArmed: null },
+      phase: 'saving',
+    };
+    paint();
+    const result = await client.call(
+      'system.snapshot_restore',
+      prepared.input,
+      { idempotencyKey: prepared.idempotencyKey },
+    );
+    const conflicted = !result.ok && assetConflict(result);
+    if (result.ok) {
+      state = applySnapshotRestore(state, result.data ?? {});
+      state = { ...state, phase: 'idle' };
+    } else if (!conflicted) {
+      flash(result.error.code, result.error.message);
+    }
+    snapshotsNote('system.snapshot_restore', result, 'snapshot restored');
+    paint();
+  };
+
+  const snapshotIgnoreRules = async (form) => {
+    if (!caps.canManageSnapshots) {
+      flash('FORBIDDEN', 'editing snapshot ignore rules needs system:snapshot');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      action: String(data.get('action') ?? ''),
+      patterns: String(data.get('patterns') ?? ''),
+    };
+    const invalid = validateSnapshotIgnoreRules(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = snapshotIgnoreRulesInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call(
+      'system.snapshot_ignore_rules',
+      prepared.input,
+      { idempotencyKey: prepared.idempotencyKey },
+    );
+    const conflicted = !result.ok && assetConflict(result);
+    if (result.ok) {
+      state = applySnapshotIgnoreRules(state, result.data ?? {});
+      state = { ...state, phase: 'idle' };
+    } else if (!conflicted) {
+      flash(result.error.code, result.error.message);
+    }
+    snapshotsNote('system.snapshot_ignore_rules', result, 'snapshot ignore rules updated');
+    paint();
+  };
+
   // ---- documents console (admin surface) ----
   // The console never polls an ingest job (R3): the operator clicks the
   // "check again" button, and a blocked deletion is reported as-is, never
@@ -3625,6 +3913,46 @@ export async function start(doc, options = {}) {
     if (form.dataset.form === 'template-delete') {
       event.preventDefault();
       await templateDelete(form);
+      return;
+    }
+    if (form.dataset.form === 'snapshot-log') {
+      event.preventDefault();
+      await snapshotLog(form);
+      return;
+    }
+    if (form.dataset.form === 'snapshot-versions') {
+      event.preventDefault();
+      await snapshotVersions(form);
+      return;
+    }
+    if (form.dataset.form === 'snapshot-show') {
+      event.preventDefault();
+      await snapshotShow(form);
+      return;
+    }
+    if (form.dataset.form === 'snapshot-diff') {
+      event.preventDefault();
+      await snapshotDiff(form);
+      return;
+    }
+    if (form.dataset.form === 'snapshot-diff-paths') {
+      event.preventDefault();
+      await snapshotDiffPaths(form);
+      return;
+    }
+    if (form.dataset.form === 'snapshot-commit') {
+      event.preventDefault();
+      await snapshotCommit(form);
+      return;
+    }
+    if (form.dataset.form === 'snapshot-restore') {
+      event.preventDefault();
+      await snapshotRestore(form);
+      return;
+    }
+    if (form.dataset.form === 'snapshot-ignore-rules') {
+      event.preventDefault();
+      await snapshotIgnoreRules(form);
       return;
     }
     if (form.dataset.form !== 'search') return;

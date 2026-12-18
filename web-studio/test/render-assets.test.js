@@ -11,6 +11,7 @@ import {
   renderSessions,
   renderSkills,
   renderTemplatesConsole,
+  renderSnapshotsConsole,
 } from '../src/render.js';
 import { createState } from '../src/state.js';
 
@@ -557,6 +558,156 @@ test('hostile template values stay escaped in the templates console (MC-UI-06)',
     },
   });
   const html = renderTemplatesConsole(state);
+  assert.ok(!html.includes('<script>alert(1)</script>'));
+  assert.ok(html.includes('&lt;script&gt;'));
+});
+
+// ---- snapshots console ----
+
+test('the asset nav offers the snapshots link to a snapshot manager', () => {
+  const html = renderAssetNav(stateWith(['system:snapshot']));
+  assert.ok(html.includes('href="#asset-snapshots"'));
+  assert.ok(html.includes('>Snapshots<'));
+});
+
+test('the asset nav omits the snapshots link when the scope is missing', () => {
+  const html = renderAssetNav(stateWith(['system:read']));
+  assert.ok(!html.includes('href="#asset-snapshots"'));
+});
+
+test('the snapshots console is a placeholder without system:snapshot', () => {
+  const html = renderSnapshotsConsole(stateWith(['system:read']));
+  assert.ok(html.includes('the snapshots console is unavailable'));
+  assert.ok(!html.includes('data-form="snapshot-log"'));
+  assert.ok(!html.includes('data-form="snapshot-commit"'));
+  assert.ok(!html.includes('data-form="snapshot-restore"'));
+});
+
+test('with system:snapshot all eight snapshot forms are offered', () => {
+  const html = renderSnapshotsConsole(stateWith(['system:snapshot']));
+  assert.ok(html.includes('data-form="snapshot-log"'));
+  assert.ok(html.includes('data-form="snapshot-versions"'));
+  assert.ok(html.includes('data-form="snapshot-show"'));
+  assert.ok(html.includes('data-form="snapshot-diff"'));
+  assert.ok(html.includes('data-form="snapshot-diff-paths"'));
+  assert.ok(html.includes('data-form="snapshot-commit"'));
+  assert.ok(html.includes('data-form="snapshot-restore"'));
+  assert.ok(html.includes('data-form="snapshot-ignore-rules"'));
+});
+
+test('the snapshots console renders the manifest chain and the read receipts', () => {
+  const state = stateWith(['system:snapshot'], {
+    assets: {
+      ...stateWith(['system:snapshot']).assets,
+      snapshots: {
+        chain: [
+          { id: 'snap-2', created_at: 't2', parent_id: 'snap-1', entity_count: 10, ignore_rules_version: 1, restored_from: null },
+        ],
+        chainTotal: 1,
+        chainHasMore: false,
+        versions: [
+          { manifest_id: 'snap-2', created_at: 't2', revision_id: 'rev-2', present: true },
+          { manifest_id: 'snap-1', created_at: 't1', revision_id: 'rev-1', present: false },
+        ],
+        versionsUri: 'a/x',
+        versionsTotal: 2,
+        versionsHasMore: false,
+        show: {
+          manifest: { id: 'snap-2', created_at: 't2', parent_id: 'snap-1', entity_count: 10, ignore_rules_version: 1, restored_from: null },
+          uri_status: { uri: 'a/x', in_manifest: true, pinned_revision: 'rev-2', pinned_present: true, current_live: true, current_revision: 'rev-2' },
+        },
+        diff: { added: ['a/new'], changed: ['a/changed'], removed: ['a/gone'] },
+        diffPaths: { entries: [{ uri: 'a/changed', kind: 'changed' }], offset: 0, limit: 50, total: 1, has_more: false },
+        commit: { manifest: { id: 'snap-3' }, created: true, applied: 2 },
+        restore: null,
+        ignoreRules: null,
+      },
+    },
+  });
+  const html = renderSnapshotsConsole(state);
+  assert.ok(html.includes('Manifest chain (1 of 1)'));
+  assert.ok(html.includes('<code>snap-2</code>'));
+  assert.ok(html.includes('Revision history for <code>a/x</code>'));
+  assert.ok(html.includes('tombstone'), 'the present=false rendering');
+  assert.ok(html.includes('added 1'));
+  assert.ok(html.includes('changed 1'));
+  assert.ok(html.includes('removed 1'));
+  assert.ok(html.includes('Last commit receipt'));
+  assert.ok(html.includes('applied 2'));
+});
+
+test('the snapshots console renders the restore outcome and the ignore rules', () => {
+  const state = stateWith(['system:snapshot'], {
+    assets: {
+      ...stateWith(['system:snapshot']).assets,
+      snapshots: {
+        chain: [], chainTotal: 0, chainHasMore: false,
+        versions: [], versionsUri: null, versionsTotal: 0, versionsHasMore: false,
+        show: null, diff: null, diffPaths: null,
+        commit: null,
+        restore: {
+          outcome: {
+            rolled_back: ['rev-3'],
+            reapplied: ['rev-2'],
+            tombstoned: ['a/gone'],
+            manifest: { id: 'snap-1' },
+            no_op: false,
+          },
+        },
+        ignoreRules: { patterns: ['a/*'], version: 2, bumped: true },
+      },
+    },
+  });
+  const html = renderSnapshotsConsole(state);
+  assert.ok(html.includes('Last restore outcome'));
+  assert.ok(html.includes('rolled back 1'));
+  assert.ok(html.includes('Ignore rules'));
+  assert.ok(html.includes('version 2'));
+});
+
+test('the snapshots restore arm switches its button label and requires the confirm field', () => {
+  const unarmed = renderSnapshotsConsole(stateWith(['system:snapshot']));
+  assert.ok(unarmed.includes('Arm restore'));
+  assert.ok(!unarmed.includes('Confirm restore (armed)'));
+
+  const state = stateWith(['system:snapshot'], {
+    assets: {
+      ...stateWith(['system:snapshot']).assets,
+      snapshotRestoreArmed: { id: 'snap-1', until: 9999999999 },
+    },
+  });
+  const armed = renderSnapshotsConsole(state);
+  assert.ok(armed.includes('Confirm restore (armed)'));
+});
+
+test('the snapshots console renders its audit line', () => {
+  const state = stateWith(['system:snapshot'], {
+    assets: {
+      ...stateWith(['system:snapshot']).assets,
+      snapshotsLastAction: { op: 'system.snapshot_commit', message: 'captured' },
+    },
+  });
+  const html = renderSnapshotsConsole(state);
+  assert.ok(html.includes('system.snapshot_commit'));
+  assert.ok(html.includes('captured'));
+});
+
+test('hostile snapshot values stay escaped in the snapshots console (MC-UI-06)', () => {
+  const hostile = '<script>alert(1)</script>';
+  const state = stateWith(['system:snapshot'], {
+    assets: {
+      ...stateWith(['system:snapshot']).assets,
+      snapshots: {
+        chain: [{ id: hostile, created_at: 't', parent_id: null, entity_count: 1, ignore_rules_version: 0, restored_from: null }],
+        chainTotal: 1,
+        chainHasMore: false,
+        versions: [], versionsUri: null, versionsTotal: 0, versionsHasMore: false,
+        show: null, diff: null, diffPaths: null,
+        commit: null, restore: null, ignoreRules: null,
+      },
+    },
+  });
+  const html = renderSnapshotsConsole(state);
   assert.ok(!html.includes('<script>alert(1)</script>'));
   assert.ok(html.includes('&lt;script&gt;'));
 });

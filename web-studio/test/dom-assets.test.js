@@ -14,6 +14,7 @@ import {
   renderRequirementsConsole,
   renderRulesConsole,
   renderTemplatesConsole,
+  renderSnapshotsConsole,
 } from '../src/render.js';
 
 const IDENTITY = {
@@ -315,6 +316,45 @@ function assetFetch(calls, overrides = {}) {
           return { account_id: 'acct-1', kind: 'working', source: 'override' };
         case 'system.template_delete':
           return { account_id: 'acct-1', kind: 'working', source: 'default' };
+        case 'system.snapshot_log':
+          return {
+            entries: [
+              { id: 'snap-2', created_at: 't2', parent_id: 'snap-1', entity_count: 10, ignore_rules_version: 1, restored_from: null },
+              { id: 'snap-1', created_at: 't1', parent_id: null, entity_count: 5, ignore_rules_version: 0, restored_from: null },
+            ],
+            total: 2,
+            has_more: false,
+          };
+        case 'system.snapshot_versions':
+          return {
+            uri: 'a/x',
+            entries: [{ manifest_id: 'snap-2', created_at: 't2', revision_id: 'rev-2', present: true }],
+            total: 1,
+            has_more: false,
+          };
+        case 'system.snapshot_show':
+          return {
+            manifest: { id: 'snap-2', created_at: 't2', parent_id: 'snap-1', entity_count: 10, ignore_rules_version: 1, restored_from: null },
+            uri_status: { uri: 'a/x', in_manifest: true, pinned_revision: 'rev-2', pinned_present: true, current_live: true, current_revision: 'rev-2' },
+          };
+        case 'system.snapshot_diff':
+          return { added: ['a/new'], changed: ['a/changed'], removed: ['a/gone'] };
+        case 'system.snapshot_diff_paths':
+          return { entries: [{ uri: 'a/changed', kind: 'changed' }], offset: 0, limit: 50, total: 1, has_more: false };
+        case 'system.snapshot_commit':
+          return { manifest: { id: 'snap-3', created_at: 't3', parent_id: 'snap-2', entity_count: 12, ignore_rules_version: 1, restored_from: null }, created: true, applied: 2 };
+        case 'system.snapshot_restore':
+          return {
+            outcome: {
+              rolled_back: ['rev-3'],
+              reapplied: ['rev-2'],
+              tombstoned: ['a/gone'],
+              manifest: { id: 'snap-1' },
+              no_op: false,
+            },
+          };
+        case 'system.snapshot_ignore_rules':
+          return { patterns: ['a/*'], version: 2, bumped: true };
         default:
           return {};
       }
@@ -1661,5 +1701,227 @@ test('a_reader_sees_the_templates_console_as_not_offered', async () => {
   assert.ok(!section.includes('data-form="template-list"'), 'no list zone');
   assert.ok(!section.includes('data-form="template-publish"'), 'no publish zone');
   assert.ok(!section.includes('data-form="template-delete"'), 'no delete zone');
+  studio.destroy();
+});
+
+// ---- T3.2: snapshots console (DOM) ----
+
+test('a_snapshot_manager_lists_the_manifest_chain', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['system:snapshot'], calls);
+  await submit('snapshot-log', { limit: '' });
+  const call = calls.find((entry) => entry.operation === 'system.snapshot_log');
+  assert.ok(call, 'the list goes through the read op');
+  assert.deepEqual(call.input, {});
+  assert.equal(studio.state.assets.snapshots.chain.length, 2);
+  assert.equal(studio.state.assets.snapshots.chainTotal, 2);
+  studio.destroy();
+});
+
+test('a_snapshot_manager_lists_with_a_limit', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['system:snapshot'], calls);
+  await submit('snapshot-log', { limit: '25' });
+  const call = calls.find((entry) => entry.operation === 'system.snapshot_log');
+  assert.deepEqual(call.input, { limit: 25 });
+  studio.destroy();
+});
+
+test('a_snapshot_manager_reads_per_uri_revision_history', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['system:snapshot'], calls);
+  await submit('snapshot-versions', { uri: 'a/x', limit: '' });
+  const call = calls.find((entry) => entry.operation === 'system.snapshot_versions');
+  assert.ok(call, 'the history goes through the read op');
+  assert.deepEqual(call.input, { uri: 'a/x' });
+  assert.equal(studio.state.assets.snapshots.versions.length, 1);
+  assert.equal(studio.state.assets.snapshots.versionsUri, 'a/x');
+  studio.destroy();
+});
+
+test('a_snapshot_manager_inspects_a_manifest', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['system:snapshot'], calls);
+  await submit('snapshot-show', { snapshot_id: 'snap-2', uri: 'a/x' });
+  const call = calls.find((entry) => entry.operation === 'system.snapshot_show');
+  assert.ok(call, 'the inspect goes through the read op');
+  assert.deepEqual(call.input, { snapshot_id: 'snap-2', uri: 'a/x' });
+  assert.equal(studio.state.assets.snapshots.show.manifest.id, 'snap-2');
+  assert.equal(studio.state.assets.snapshots.show.uri_status.in_manifest, true);
+  studio.destroy();
+});
+
+test('a_snapshot_manager_computes_a_diff', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['system:snapshot'], calls);
+  await submit('snapshot-diff', { base_manifest: 'snap-1', target_manifest: 'snap-2' });
+  const call = calls.find((entry) => entry.operation === 'system.snapshot_diff');
+  assert.ok(call, 'the diff goes through the read op');
+  assert.deepEqual(call.input, { base_manifest: 'snap-1', target_manifest: 'snap-2' });
+  assert.equal(studio.state.assets.snapshots.diff.added.length, 1);
+  studio.destroy();
+});
+
+test('a_snapshot_manager_lists_paged_diff_paths', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['system:snapshot'], calls);
+  await submit('snapshot-diff-paths', { base_manifest: 'snap-1', target_manifest: 'snap-2', offset: '0', limit: '' });
+  const call = calls.find((entry) => entry.operation === 'system.snapshot_diff_paths');
+  assert.ok(call, 'the paged diff goes through the read op');
+  assert.deepEqual(call.input, { base_manifest: 'snap-1', target_manifest: 'snap-2', offset: 0, limit: 50 });
+  assert.equal(studio.state.assets.snapshots.diffPaths.total, 1);
+  studio.destroy();
+});
+
+test('a_snapshot_manager_commits_a_snapshot', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['system:snapshot'], calls);
+  await submit('snapshot-commit', { changes: 'a/x::hello\nb/y::', compact: 'rev-a' });
+  const call = calls.find((entry) => entry.operation === 'system.snapshot_commit');
+  assert.ok(call, 'the commit goes through the write op');
+  assert.deepEqual(call.input, {
+    changes: [
+      { uri: 'a/x', content: 'hello' },
+      { uri: 'b/y', content: null },
+    ],
+    compact: ['rev-a'],
+  });
+  assert.match(call.context.idempotency_key, /^studio-admin-snapshot-commit-.+/);
+  assert.equal(studio.state.assets.snapshots.commit.created, true);
+  assert.equal(studio.state.assets.snapshots.commit.applied, 2);
+  studio.destroy();
+});
+
+test('an_unarmed_restore_submit_sends_nothing_and_arms', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['system:snapshot'], calls);
+  await submit('snapshot-restore', { snapshot_id: 'snap-1' });
+  assert.equal(count(calls, 'system.snapshot_restore'), 0, 'an un-armed restore sends nothing');
+  assert.equal(studio.state.assets.snapshotRestoreArmed.id, 'snap-1', 'the arm is recorded');
+  studio.destroy();
+});
+
+test('a_snapshot_manager_restores_an_armed_snapshot_with_a_typed_confirmation', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['system:snapshot'], calls);
+  await submit('snapshot-restore', { snapshot_id: 'snap-1' });
+  await submit('snapshot-restore', { snapshot_id: 'snap-1', confirmId: 'snap-1' });
+  const call = calls.find((entry) => entry.operation === 'system.snapshot_restore');
+  assert.ok(call, 'the restore fires once the typed confirmation matches');
+  assert.deepEqual(call.input, { snapshot_id: 'snap-1' });
+  assert.match(call.context.idempotency_key, /^studio-admin-snapshot-restore-snap-1$/);
+  assert.equal(studio.state.assets.snapshots.restore.outcome.no_op, false);
+  assert.equal(studio.state.assets.snapshotRestoreArmed, null, 'the arm is cleared after firing');
+  studio.destroy();
+});
+
+test('a_mismatched_typed_restore_confirmation_is_rejected', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['system:snapshot'], calls);
+  await submit('snapshot-restore', { snapshot_id: 'snap-2' });
+  await submit('snapshot-restore', { snapshot_id: 'snap-2', confirmId: 'not-snap-2' });
+  assert.equal(count(calls, 'system.snapshot_restore'), 0, 'a mismatched confirmation never fires');
+  assert.match(studio.state.error.message, /type the snapshot id to confirm/);
+  studio.destroy();
+});
+
+test('a_fail_closed_restore_is_shown_as_is_and_is_not_a_conflict', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['system:snapshot'], calls, {
+    'system.snapshot_restore': {
+      status: 'error',
+      error: { code: 'SNAPSHOT_RESTORE_INCOMPLETE', safe_message: 'the restore did not complete cleanly', retryable: false },
+    },
+  });
+  await submit('snapshot-restore', { snapshot_id: 'snap-1' });
+  await submit('snapshot-restore', { snapshot_id: 'snap-1', confirmId: 'snap-1' });
+  assert.ok(calls.find((entry) => entry.operation === 'system.snapshot_restore'), 'the attempt is made');
+  assert.notEqual(studio.state.phase, 'conflict', 'SNAPSHOT_RESTORE_INCOMPLETE is not a conflict');
+  assert.equal(studio.state.error.code, 'SNAPSHOT_RESTORE_INCOMPLETE', 'the failure is shown as-is (V-8)');
+  studio.destroy();
+});
+
+test('a_snapshot_manager_sets_the_ignore_rules', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['system:snapshot'], calls);
+  await submit('snapshot-ignore-rules', { action: 'set', patterns: 'a/*\nb/*' });
+  const call = calls.find((entry) => entry.operation === 'system.snapshot_ignore_rules');
+  assert.ok(call, 'the set goes through the write op');
+  assert.deepEqual(call.input, { action: 'set', patterns: ['a/*', 'b/*'] });
+  assert.match(call.context.idempotency_key, /^studio-admin-snapshot-ignore_rules-.+/);
+  assert.equal(studio.state.assets.snapshots.ignoreRules.version, 2);
+  assert.equal(studio.state.assets.snapshots.ignoreRules.bumped, true);
+  studio.destroy();
+});
+
+test('a_snapshot_manager_reads_the_ignore_rules', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['system:snapshot'], calls);
+  await submit('snapshot-ignore-rules', { action: 'get', patterns: '' });
+  const call = calls.find((entry) => entry.operation === 'system.snapshot_ignore_rules');
+  assert.ok(call, 'the get goes through the op');
+  assert.deepEqual(call.input, { action: 'get', patterns: [] });
+  studio.destroy();
+});
+
+test('a_reader_cannot_list_snapshots', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:read'], calls);
+  await submit('snapshot-log', { limit: '' });
+  assert.equal(count(calls, 'system.snapshot_log'), 0);
+  assert.match(studio.state.error.message, /system:snapshot/);
+  studio.destroy();
+});
+
+test('a_reader_cannot_commit_a_snapshot', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:read'], calls);
+  await submit('snapshot-commit', { changes: 'a/x::hello', compact: '' });
+  assert.equal(count(calls, 'system.snapshot_commit'), 0);
+  assert.match(studio.state.error.message, /system:snapshot/);
+  studio.destroy();
+});
+
+test('an_invalid_limit_is_rejected_before_the_request', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['system:snapshot'], calls);
+  await submit('snapshot-log', { limit: '501' });
+  assert.equal(count(calls, 'system.snapshot_log'), 0);
+  assert.match(studio.state.error.message, /limit of 1-500/);
+  studio.destroy();
+});
+
+test('a_malformed_change_line_is_rejected_before_the_request', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['system:snapshot'], calls);
+  await submit('snapshot-commit', { changes: 'no-separator', compact: '' });
+  assert.equal(count(calls, 'system.snapshot_commit'), 0);
+  assert.match(studio.state.error.message, /change line/);
+  studio.destroy();
+});
+
+test('a_snapshot_manager_sees_all_eight_snapshot_zones', async () => {
+  const calls = [];
+  const { studio } = await bootStudio(['system:snapshot'], calls);
+  const section = renderSnapshotsConsole(studio.state);
+  assert.ok(section.includes('data-form="snapshot-log"'), 'the log zone is offered');
+  assert.ok(section.includes('data-form="snapshot-versions"'), 'the versions zone is offered');
+  assert.ok(section.includes('data-form="snapshot-show"'), 'the show zone is offered');
+  assert.ok(section.includes('data-form="snapshot-diff"'), 'the diff zone is offered');
+  assert.ok(section.includes('data-form="snapshot-diff-paths"'), 'the diff-paths zone is offered');
+  assert.ok(section.includes('data-form="snapshot-commit"'), 'the commit zone is offered');
+  assert.ok(section.includes('data-form="snapshot-restore"'), 'the restore zone is offered');
+  assert.ok(section.includes('data-form="snapshot-ignore-rules"'), 'the ignore-rules zone is offered');
+  studio.destroy();
+});
+
+test('a_reader_sees_the_snapshots_console_as_unavailable', async () => {
+  const calls = [];
+  const { studio } = await bootStudio(['memory:read'], calls);
+  const section = renderSnapshotsConsole(studio.state);
+  assert.ok(section.includes('the snapshots console is unavailable'), 'the console is a placeholder');
+  assert.ok(!section.includes('data-form="snapshot-log"'), 'no log zone');
+  assert.ok(!section.includes('data-form="snapshot-commit"'), 'no commit zone');
+  assert.ok(!section.includes('data-form="snapshot-restore"'), 'no restore zone');
   studio.destroy();
 });

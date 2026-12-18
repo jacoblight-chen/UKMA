@@ -117,7 +117,21 @@ export function createState({ scopes }) {
         detail: null,
         receipt: null,
       },
-      snapshots: { items: [], selectedSnapshotId: null },
+      snapshots: {
+        chain: [],
+        chainTotal: 0,
+        chainHasMore: false,
+        versions: [],
+        versionsUri: null,
+        versionsTotal: 0,
+        versionsHasMore: false,
+        show: null,
+        diff: null,
+        diffPaths: null,
+        commit: null,
+        restore: null,
+        ignoreRules: null,
+      },
       kanban: { boards: [], selectedBoardId: null, cards: [] },
       gateway: { keys: [] },
       /**
@@ -189,6 +203,10 @@ export function createState({ scopes }) {
       requirementsLastAction: null,
       /** The templates console: its own audit line (kept separate from the others). */
       templatesLastAction: null,
+      /** The snapshots console: the last `system.snapshot_*` op, for its own audit line. */
+      snapshotsLastAction: null,
+      /** The snapshots console: the two-step restore arm (typed snapshot id), 30s expiry. */
+      snapshotRestoreArmed: null,
     },
     /** The connection console: issued gateway keys + one-time secrets (Track C). */
     connection: { keys: [], issuedSecret: null },

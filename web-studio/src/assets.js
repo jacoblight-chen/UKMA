@@ -3145,3 +3145,406 @@ export function applyTemplateMutation(state, receipt) {
     },
   };
 }
+
+// ---- snapshots family (system:snapshot, section gate) ----
+
+/**
+ * I-4 honesty: the snapshot chain is append-only and content-addressed
+ * (idempotent by content). log/versions/show/diff/diff_paths are reads;
+ * commit, restore and ignore_rules are writes (system:snapshot). restore is
+ * a cross-version three-way write-back (armed, typed snapshot id) that may
+ * fail-closed (SNAPSHOT_RESTORE_INCOMPLETE) and is reported as-is (V-8).
+ */
+export const SNAPSHOT_HONESTY_NOTE =
+  'The snapshot chain is append-only and content-addressed (idempotent by content). ' +
+  'log / versions / show / diff / diff_paths are reads; commit, restore and ' +
+  'ignore_rules are writes (system:snapshot). restore is a cross-version ' +
+  'three-way write-back (armed, typed snapshot id) that may fail-closed ' +
+  '(SNAPSHOT_RESTORE_INCOMPLETE) and is reported as-is.';
+
+/** `system.snapshot_*`: `system:snapshot`. */
+export function canManageSnapshots(scopes) {
+  return capabilities(scopes).canManageSnapshots;
+}
+
+/** A 1..max positive integer field; `null` when absent, `'out-of-range'` when invalid. */
+const optionalLimit = (value, max = 500) => {
+  const text = asText(value);
+  if (!text) return null;
+  const n = Number.parseInt(text, 10);
+  if (Number.isNaN(n) || n < 1 || n > max) return 'out-of-range';
+  return n;
+};
+
+/**
+ * Parse a changes textarea: one `<uri>::<content>` per line; an empty content
+ * after `::` is a tombstone (`content: null`). Returns `{ changes, error }`.
+ *
+ * @param {unknown} text
+ * @returns {{changes: object[], error: string|null}}
+ */
+export function parseSnapshotChanges(text) {
+  const lines = String(text ?? '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const changes = [];
+  for (const line of lines) {
+    const idx = line.indexOf('::');
+    if (idx < 0) {
+      return {
+        changes,
+        error: 'each change line must use "<uri>::<content>" (or "<uri>::" to tombstone)',
+      };
+    }
+    const uri = line.slice(0, idx).trim();
+    const content = line.slice(idx + 2);
+    if (!uri) {
+      return { changes, error: 'a change line needs a non-empty uri before "::"' };
+    }
+    changes.push({ uri, content: content === '' ? null : content });
+  }
+  return { changes, error: null };
+}
+
+/**
+ * Parse a one-per-line list (compact revision ids / ignore patterns).
+ *
+ * @param {unknown} text
+ * @returns {string[]}
+ */
+export function parseSnapshotCompact(text) {
+  return String(text ?? '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Validate a snapshot-log form (an optional limit, 1..500).
+ *
+ * @param {{limit?: unknown}} fields
+ * @returns {string|null}
+ */
+export function validateSnapshotLog(fields) {
+  const limit = optionalLimit(fields.limit);
+  return limit === 'out-of-range' ? 'a limit of 1-500 is required' : null;
+}
+
+/**
+ * Validate a snapshot-versions form (a required uri, an optional limit).
+ *
+ * @param {{uri?: unknown, limit?: unknown}} fields
+ * @returns {string|null}
+ */
+export function validateSnapshotVersions(fields) {
+  if (!asText(fields.uri)) return 'a uri is required';
+  const limit = optionalLimit(fields.limit);
+  return limit === 'out-of-range' ? 'a limit of 1-500 is required' : null;
+}
+
+/**
+ * Validate a snapshot-show form (a required snapshot id, an optional uri).
+ *
+ * @param {{snapshot_id?: unknown, uri?: unknown}} fields
+ * @returns {string|null}
+ */
+export function validateSnapshotShow(fields) {
+  return asText(fields.snapshot_id) ? null : 'a snapshot id is required';
+}
+
+/**
+ * Validate a snapshot-diff form (required base and target manifest ids).
+ *
+ * @param {{base_manifest?: unknown, target_manifest?: unknown}} fields
+ * @returns {string|null}
+ */
+export function validateSnapshotDiff(fields) {
+  if (!asText(fields.base_manifest)) return 'a base manifest id is required';
+  return asText(fields.target_manifest) ? null : 'a target manifest id is required';
+}
+
+/**
+ * Validate a snapshot-diff-paths form (base/target required; offset/limit optional).
+ *
+ * @param {{base_manifest?: unknown, target_manifest?: unknown, offset?: unknown, limit?: unknown}} fields
+ * @returns {string|null}
+ */
+export function validateSnapshotDiffPaths(fields) {
+  if (!asText(fields.base_manifest)) return 'a base manifest id is required';
+  if (!asText(fields.target_manifest)) return 'a target manifest id is required';
+  const offsetText = asText(fields.offset);
+  if (offsetText) {
+    const offset = Number.parseInt(offsetText, 10);
+    if (Number.isNaN(offset) || offset < 0) return 'an offset of 0 or more is required';
+  }
+  const limit = optionalLimit(fields.limit);
+  return limit === 'out-of-range' ? 'a limit of 1-500 is required' : null;
+}
+
+/**
+ * Validate a snapshot-commit form (a changes textarea; an optional compact list).
+ *
+ * @param {{changes?: unknown, compact?: unknown}} fields
+ * @returns {string|null}
+ */
+export function validateSnapshotCommit(fields) {
+  return parseSnapshotChanges(fields.changes ?? '').error ?? null;
+}
+
+/**
+ * Validate a snapshot-restore form (a required snapshot id).
+ *
+ * @param {{snapshot_id?: unknown}} fields
+ * @returns {string|null}
+ */
+export function validateSnapshotRestore(fields) {
+  return asText(fields.snapshot_id) ? null : 'a snapshot id is required';
+}
+
+/**
+ * Validate a snapshot-ignore-rules form (action get/set/clear).
+ *
+ * @param {{action?: unknown, patterns?: unknown}} fields
+ * @returns {string|null}
+ */
+export function validateSnapshotIgnoreRules(fields) {
+  const action = asText(fields.action) || 'get';
+  return action === 'get' || action === 'set' || action === 'clear'
+    ? null
+    : 'an action of get, set or clear is required';
+}
+
+/**
+ * Build the `system.snapshot_log` input (a read: no idempotency key).
+ *
+ * @param {{limit?: unknown}} fields
+ * @returns {object}
+ */
+export function snapshotLogInput(fields) {
+  const input = {};
+  const limit = optionalLimit(fields.limit);
+  if (typeof limit === 'number') input.limit = limit;
+  return input;
+}
+
+/**
+ * Build the `system.snapshot_versions` input (a read: no idempotency key).
+ *
+ * @param {{uri?: unknown, limit?: unknown}} fields
+ * @returns {object}
+ */
+export function snapshotVersionsInput(fields) {
+  const input = { uri: asText(fields.uri) };
+  const limit = optionalLimit(fields.limit);
+  if (typeof limit === 'number') input.limit = limit;
+  return input;
+}
+
+/**
+ * Build the `system.snapshot_show` input (a read: no idempotency key).
+ *
+ * @param {{snapshot_id?: unknown, uri?: unknown}} fields
+ * @returns {object}
+ */
+export function snapshotShowInput(fields) {
+  const input = { snapshot_id: asText(fields.snapshot_id) };
+  const uri = asText(fields.uri);
+  if (uri) input.uri = uri;
+  return input;
+}
+
+/**
+ * Build the `system.snapshot_diff` input (a read: no idempotency key).
+ *
+ * @param {{base_manifest?: unknown, target_manifest?: unknown}} fields
+ * @returns {object}
+ */
+export function snapshotDiffInput(fields) {
+  return {
+    base_manifest: asText(fields.base_manifest),
+    target_manifest: asText(fields.target_manifest),
+  };
+}
+
+/**
+ * Build the `system.snapshot_diff_paths` input (a read; paged, no idempotency key).
+ *
+ * @param {{base_manifest?: unknown, target_manifest?: unknown, offset?: unknown, limit?: unknown}} fields
+ * @returns {object}
+ */
+export function snapshotDiffPathsInput(fields) {
+  const input = {
+    base_manifest: asText(fields.base_manifest),
+    target_manifest: asText(fields.target_manifest),
+  };
+  const offsetText = asText(fields.offset);
+  input.offset = offsetText ? Number.parseInt(offsetText, 10) : 0;
+  const limit = optionalLimit(fields.limit);
+  input.limit = typeof limit === 'number' ? limit : 50;
+  return input;
+}
+
+/**
+ * Build the `system.snapshot_commit` prepared request with its idempotency key
+ * (a write). `changes` is a list of `{ uri, content }` (content null = tombstone);
+ * `compact` is a list of revision ids.
+ *
+ * @param {{changes?: unknown, compact?: unknown}} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function snapshotCommitInput(fields) {
+  const { changes } = parseSnapshotChanges(fields.changes ?? '');
+  const compact = parseSnapshotCompact(fields.compact ?? '');
+  return {
+    input: { changes, compact },
+    idempotencyKey: idempotencyKey('snapshot', 'commit'),
+  };
+}
+
+/**
+ * Build the `system.snapshot_restore` prepared request with its idempotency key
+ * (a write).
+ *
+ * @param {{snapshot_id?: unknown}} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function snapshotRestoreInput(fields) {
+  return {
+    input: { snapshot_id: asText(fields.snapshot_id) },
+    idempotencyKey: idempotencyKey('snapshot', 'restore', asText(fields.snapshot_id)),
+  };
+}
+
+/**
+ * Build the `system.snapshot_ignore_rules` prepared request with its
+ * idempotency key (a write). `action` is get/set/clear; `patterns` is only
+ * carried for `set` (a full replace).
+ *
+ * @param {{action?: unknown, patterns?: unknown}} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function snapshotIgnoreRulesInput(fields) {
+  const action = asText(fields.action) || 'get';
+  const patterns = action === 'set' ? parseSnapshotCompact(fields.patterns ?? '') : [];
+  return {
+    input: { action, patterns },
+    idempotencyKey: idempotencyKey('snapshot', 'ignore_rules'),
+  };
+}
+
+/**
+ * Apply a `snapshot_log` result (the manifest chain, newest first) to the state.
+ *
+ * @param {object} state
+ * @param {object|null} data
+ * @returns {object} a new state
+ */
+export function applySnapshotLog(state, data) {
+  if (!state) return state;
+  const snapshots = {
+    ...state.assets.snapshots,
+    chain: Array.isArray(data?.entries) ? data.entries : [],
+    chainTotal: data?.total ?? 0,
+    chainHasMore: data?.has_more ?? false,
+  };
+  return { ...state, assets: { ...state.assets, snapshots } };
+}
+
+/**
+ * Apply a `snapshot_versions` result (the per-URI history) to the state.
+ *
+ * @param {object} state
+ * @param {object|null} data
+ * @param {string} [uri]
+ * @returns {object} a new state
+ */
+export function applySnapshotVersions(state, data, uri) {
+  if (!state) return state;
+  const snapshots = {
+    ...state.assets.snapshots,
+    versions: Array.isArray(data?.entries) ? data.entries : [],
+    versionsUri: data?.uri ?? uri ?? null,
+    versionsTotal: data?.total ?? 0,
+    versionsHasMore: data?.has_more ?? false,
+  };
+  return { ...state, assets: { ...state.assets, snapshots } };
+}
+
+/**
+ * Apply a `snapshot_show` result to the state.
+ *
+ * @param {object} state
+ * @param {object|null} data
+ * @returns {object} a new state
+ */
+export function applySnapshotShow(state, data) {
+  if (!state || !data) return state;
+  const snapshots = { ...state.assets.snapshots, show: data };
+  return { ...state, assets: { ...state.assets, snapshots } };
+}
+
+/**
+ * Apply a `snapshot_diff` report to the state.
+ *
+ * @param {object} state
+ * @param {object|null} data
+ * @returns {object} a new state
+ */
+export function applySnapshotDiff(state, data) {
+  if (!state || !data) return state;
+  const snapshots = { ...state.assets.snapshots, diff: data };
+  return { ...state, assets: { ...state.assets, snapshots } };
+}
+
+/**
+ * Apply a `snapshot_diff_paths` result to the state.
+ *
+ * @param {object} state
+ * @param {object|null} data
+ * @returns {object} a new state
+ */
+export function applySnapshotDiffPaths(state, data) {
+  if (!state || !data) return state;
+  const snapshots = { ...state.assets.snapshots, diffPaths: data };
+  return { ...state, assets: { ...state.assets, snapshots } };
+}
+
+/**
+ * Apply a `snapshot_commit` receipt to the state.
+ *
+ * @param {object} state
+ * @param {object|null} data
+ * @returns {object} a new state
+ */
+export function applySnapshotCommit(state, data) {
+  if (!state || !data) return state;
+  const snapshots = { ...state.assets.snapshots, commit: { ...data } };
+  return { ...state, assets: { ...state.assets, snapshots } };
+}
+
+/**
+ * Apply a `snapshot_restore` receipt to the state.
+ *
+ * @param {object} state
+ * @param {object|null} data
+ * @returns {object} a new state
+ */
+export function applySnapshotRestore(state, data) {
+  if (!state || !data) return state;
+  const snapshots = { ...state.assets.snapshots, restore: { ...data } };
+  return { ...state, assets: { ...state.assets, snapshots } };
+}
+
+/**
+ * Apply a `snapshot_ignore_rules` result to the state.
+ *
+ * @param {object} state
+ * @param {object|null} data
+ * @returns {object} a new state
+ */
+export function applySnapshotIgnoreRules(state, data) {
+  if (!state || !data) return state;
+  const snapshots = { ...state.assets.snapshots, ignoreRules: { ...data } };
+  return { ...state, assets: { ...state.assets, snapshots } };
+}
