@@ -9,7 +9,12 @@ create account / user, freeze, issue / revoke key), the **ACL** console
 (groups, memberships and grants), and the **workbench**: request **logs**
 (ADR-103), **monitoring** (storage + metrics), resource **watches**
 (ADR-084) and **context compilation** (MAPI-45: wiki / knowledge_graph /
-daily_report).
+daily_report) — and the **knowledge-asset admin console** (Track D): one
+section per asset family (memory records, sessions, documents, skills,
+working blocks, privacy rules, rules & recall policy, procedures,
+consolidation & budget, requirements, namespace entries, jobs, templates,
+snapshots, kanban and gateway resources) with two-step ("armed")
+destructive confirms, idempotency-keyed writes and etag-guarded edits.
 
 It is plain ES modules with no build step and no framework. The server embeds
 these files (`apps/ukma-server/src/studio.rs`) and serves them at `/studio`, so
@@ -114,3 +119,78 @@ dependency-free implementation pinned to the NIST test vectors, so the
 challenge is correct even on a page without `crypto.subtle`). The same
 one-time-display rule applies: an issued client secret or access token is
 rendered once and forgotten.
+
+## Track D: the knowledge-asset admin console
+
+The admin console is the CRUD surface for the knowledge assets. Each asset
+family gets one section following the established four-part pattern
+(**list → detail → action forms → the audit line**). A destructive
+operation is confirmed in two steps (the **"armed" pattern**: the first
+click arms, the second within 30 s commits); every write carries an
+**idempotency key**; an etag-gated write sends `expected_etag`, so a
+concurrent edit surfaces as a visible conflict (reload, or re-base) — never
+a silent overwrite.
+
+**Navigation is anchors, not a router.** The console is a single long
+page. `<nav class="asset-nav">` (below the topbar) offers one
+`<a href="#asset-<family>">` per family, shown or hidden by scope. A family
+the principal cannot use at all is a **"not offered" placeholder** (I-4), and
+a loader that needs a scope the principal lacks is **not issued** — the
+boot's request set grows only for the scopes the identity actually has (the
+headless `test/dom.test.js` contract asserts the exact set). A deep link
+(`?asset=<family>&id=…`) reuses the existing `?session=…` mechanism.
+
+**Zero new API.** The console reuses the gateway operations the CLI and MCP
+already call — no private endpoint, no new route. A one-time secret (an
+issued key, a client secret, a gateway upstream key) is shown **once** and
+then forgotten, never persisted.
+
+**One logic module, split by family at the seam (D2).** The pure logic for
+every family (validators, `apply` reducers, capability gates,
+idempotency-key builders) lives in `src/assets.js`, one section per family
+— the precedent being `workbench.js` (five concerns in one file). It is
+split into `assets_memory.js` / `assets_documents.js` / `assets_skills.js` /
+`assets_system.js` **only** once it passes ~1000 lines; the split never
+breaks the API because `app.js` imports only the exported functions.
+
+The per-family console/operation table below **doubles as the MC-UI-05
+comparison** (the "Offer gate" column is the design §9 table): a family is
+rendered in full only to a scope set that can back it, and the headless
+three-profile acceptance (read-only / editor / admin) asserts the nav and
+section display set matches these gates.
+
+| Console | Operation(s) | Offer gate | Where |
+|---|---|---|---|
+| Memory assets | `memory.list` + search; `store_episode`, `propose_fact` (into the review queue), `update_revision` (etag), `validity_set`, `code_link` / `code_unlink`, `forget` (armed) | `memory:write ∧ read` (forms) / `memory:review` (validity) / `memory:forget` (delete) | `test/render-assets.test.js`, `test/dom-assets.test.js` |
+| Sessions | `session_append`, `session_commit`, `session_delete` (armed) | `memory:write ∧ read` / `memory:session_manage` (delete) | `test/dom-assets.test.js` |
+| Documents | `ingest`, `get_ingest_job`, `reindex`, `set_tags`, `batch_set_tags`, `set_attrs`, `remove_source` (armed) | `document:index` (mutations) / `document:index_admin` (remove) / `document:analyze` (parse) | `test/dom-assets.test.js`, `test/domains.test.js` |
+| Skills | `skill.create` (direct store); `skill_validate`, `skill_audit`, `skill_find`; `skill_register` (procedure pipeline). **No update/remove** — the API's single-mutation-entry strategy rejects them (shown honestly, not as a dead button) | `skill:write` (create) / `memory:read` (validate/audit/find) / `memory:procedure_write` (register) | `test/dom-assets.test.js`, `test/domains.test.js` |
+| Working blocks | `list_working_blocks`, `evaluate_eviction`, `put_working_block`, `remove_working_block` (armed) | `memory:write ∧ read` | `test/dom-assets.test.js` |
+| Privacy rules | `privacy_get`, `privacy_scan`, `privacy_upsert`, `privacy_activate` (no delete — the API has none) | `memory:read` / `memory:write` | `test/dom-assets.test.js` |
+| Rules & recall policy | `rule_search`, `rule_compile`, `recall_policy_set` | `memory:read` / `memory:manage` (section) | `test/dom-assets.test.js` |
+| Procedures | `register_procedure_candidate`, `review_procedure`, `record_procedure_outcome` | `memory:procedure_write` / `memory:procedure_review` | `test/dom-assets.test.js` |
+| Consolidation & budget | `get_consolidation_job`, `consolidate`, `begin_reconsolidation` / `commit_reconsolidation`, `get_budget` | `memory:consolidate` / `memory:write` | `test/dom-assets.test.js` |
+| Requirements | `list_requirements`, `extract_requirements`, `review_requirement` | `document:read` / `document:analyze` / `document:review` | `test/dom-assets.test.js` |
+| Namespace entries | `namespace_ls` / `_tree` / `_grep`; `write`, `mkdir`, `edit` (etag), `set_attrs`, `move`, `copy`, `remove` (armed) | `namespace:write ∧ read` | `test/dom-assets.test.js`, `test/domains.test.js` |
+| Jobs | `list_jobs`; `run_job`, `cancel_job` (armed) | `system:manage ∧ read` | `test/dom-assets.test.js`, `test/domains.test.js` |
+| Templates | `template_list`, `template_get`, `template_publish`, `template_delete` (armed) | `system:key_admin` (section) | `test/dom-assets.test.js` |
+| Snapshots | `snapshot_versions`, `snapshot_log`, `snapshot_show`, `snapshot_diff` (+ `_diff_paths`), `snapshot_commit`, `snapshot_restore`, `snapshot_ignore_rules` | `system:snapshot` (section) | `test/dom-assets.test.js` |
+| Kanban | `board_list`, `card_get`, `board_create`, `card_create`, `card_transition` (no delete — the API has none) | `kanban:read` (list) / `kanban:write` (actions) | `test/kanban.test.js`, `test/dom-assets.test.js` |
+| Gateway resources | `overview`, `upstream_list` / `_create` / `_update` (idem) / `_test` / `_delete` (armed), `profile_list` / `_upsert` / `_delete` (armed), `key_list` / `_issue` (secret once) / `_revoke` (armed), `data_purge` (danger zone) | `gateway:read` / `gateway:write ∧ read` / `gateway:admin` (purge) | `test/dom-gateway.test.js` |
+
+The **extractions review queue** and **Watches** are folded into their
+existing consoles (the review console gains a pending-count badge on the
+nav; Watches gains a nav entry) — no new logic, so they are not separate
+rows above.
+
+The **test contract** grows with three new files:
+
+| Test file | Covers |
+|---|---|
+| `test/assets.test.js` | per-family `validateX` (valid / empty / invalid), `applyX` (normal / corrupt page → empty), `canUseX` (scope truth table incl. composite scopes), idempotency-key builders |
+| `test/render-assets.test.js` | an asset name containing `<script>` / `onerror=` is escaped (the output carries no raw tag); a missing scope renders "not offered", not a form; the armed button label |
+| `test/dom-assets.test.js` | mock client: form submit → the envelope (operation id, idempotency key, `expected_etag` present); an un-armed delete click → zero requests; `ETAG_MISMATCH` → the conflict UI appears |
+
+plus the family-specific `test/kanban.test.js` and `test/dom-gateway.test.js`,
+and the updated `test/dom.test.js` (the boot's exact request set — a new
+loader is issued only when its scope is held).
