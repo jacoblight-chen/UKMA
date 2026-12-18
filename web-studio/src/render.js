@@ -10,6 +10,7 @@ import { diffStats } from './diff.js';
 import { describeProposal, isDecidable } from './review.js';
 import { isDirty, stateCapabilities } from './state.js';
 import {
+  CONSOLIDATION_HONESTY_NOTE,
   DOC_MEDIA_TYPES,
   DOC_REMOVE_TOMBSTONE_NOTE,
   EPISODE_OUTCOMES,
@@ -34,6 +35,7 @@ import {
   SKILL_FIND_MAX,
   SKILL_IMMUTABLE_NOTE,
   SKILL_REGISTER_PIPELINE_NOTE,
+  WINDOW_STATES,
   WORKING_BUDGET_NOTE,
   WORKING_BLOCK_TYPES,
 } from './assets.js';
@@ -981,6 +983,156 @@ ${
   ${registeredDetail}
   ${reviewedDetail}
   ${outcomeDetail}
+  ${audit}
+</section>`;
+}
+
+/**
+ * The consolidation / budget console (admin surface, design §5.9). Three scope
+ * gates: `memory:read` (check a job, read the budget), `memory:consolidate`
+ * (trigger a job), `memory:write` (open / commit a reconsolidation window).
+ * The console never polls a job — the operator re-checks by id. Verification /
+ * Promotion Gates are enforced server-side and cannot be skipped.
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+export function renderConsolidationConsole(state) {
+  const caps = stateCapabilities(state);
+  const a = state.assets ?? {};
+
+  // Read zone: the explicit "check again" job read and the budget read.
+  const jobForm = caps.canReadConsolidation
+    ? `
+<form data-form="get-consolidation-job" class="asset-form">
+  <h3>Check a consolidation job</h3>
+  <label for="cj-id">job id</label>
+  <input id="cj-id" name="job_id" autocomplete="off" required />
+  <button type="submit">Check job</button>
+</form>`
+    : '';
+  const budgetForm = caps.canReadConsolidation
+    ? `
+<form data-form="get-budget" class="asset-form">
+  <h3>Read the budget</h3>
+  <label for="bg-agent">agent id</label>
+  <input id="bg-agent" name="agent_id" autocomplete="off" required />
+  <label for="bg-session">session id</label>
+  <input id="bg-session" name="session_id" autocomplete="off" required />
+  <button type="submit">Read budget</button>
+</form>`
+    : '';
+
+  // Trigger zone: start an asynchronous background consolidation Job.
+  const triggerForm = caps.canTriggerConsolidation
+    ? `
+<form data-form="consolidate" class="asset-form">
+  <h3>Trigger a consolidation</h3>
+  <label for="cs-episodes">episode ids (comma-separated)</label>
+  <input id="cs-episodes" name="episode_ids" autocomplete="off" required />
+  <label for="cs-policy">policy id</label>
+  <input id="cs-policy" name="policy_id" autocomplete="off" value="policy:default" required />
+  <button type="submit">Submit job</button>
+</form>`
+    : '';
+
+  // Reconsolidation window zone: begin + commit (RevisionCas).
+  const beginForm = caps.canReconsolidate
+    ? `
+<form data-form="begin-reconsolidation" class="asset-form">
+  <h3>Open a reconsolidation window</h3>
+  <label for="rw-fact">fact id</label>
+  <input id="rw-fact" name="fact_id" autocomplete="off" required />
+  <label for="rw-etag">observed etag</label>
+  <input id="rw-etag" name="etag" autocomplete="off" required />
+  <label for="rw-hours">window hours (1–12, optional)</label>
+  <input id="rw-hours" name="window_hours" type="number" min="1" max="12" step="1" />
+  <button type="submit">Open window</button>
+</form>`
+    : '';
+  const commitForm = caps.canReconsolidate
+    ? `
+<form data-form="commit-reconsolidation" class="asset-form">
+  <h3>Commit a reconsolidation</h3>
+  <label for="rw-commit-id">window id</label>
+  <input id="rw-commit-id" name="window_id" autocomplete="off" required />
+  <label for="rw-commit-etag">observed etag</label>
+  <input id="rw-commit-etag" name="etag" autocomplete="off" required />
+  <label for="rw-commit-summary">patch summary (optional)</label>
+  <input id="rw-commit-summary" name="summary" autocomplete="off" />
+  <label for="rw-commit-content">patch content (optional)</label>
+  <textarea id="rw-commit-content" name="content" rows="2"></textarea>
+  <button type="submit">Commit patch</button>
+</form>`
+    : '';
+
+  // Result details.
+  const trigger = a.consolidationTrigger;
+  const triggerDetail = trigger
+    ? `<h3>Submitted job</h3>
+<p>job <code>${text(trigger.job_id)}</code> · kind <code>${text(trigger.kind)}</code> · stage <code>${text(trigger.stage)}</code></p>`
+    : '';
+  const job = a.consolidationJob;
+  const jobDetail = job
+    ? `<h3>Job view</h3>
+<p>job <code>${text(job.job_id)}</code> · kind <code>${text(job.kind)}</code> · stage <code>${text(job.stage)}</code> · canonical committed ${text(job.canonical_committed)}</p>
+${
+    Array.isArray(job.diagnostics) && job.diagnostics.length
+      ? `<p>diagnostics: ${job.diagnostics.map((d) => `<code>${text(d)}</code>`).join(' ')}</p>`
+      : ''
+  }`
+    : '';
+  const budget = a.budget;
+  const budgetDetail = budget
+    ? `<h3>Budget</h3>
+<p>model context ${num(budget.model_context)} · available ${num(budget.available)}</p>
+<p>agent budget ${num(budget.agent_budget)} · wm ${num(budget.wm)} · core ${num(budget.core)} · ring ${num(budget.ring)} · used ${num(budget.used)}</p>`
+    : '';
+  const window = a.reconsolidationWindow;
+  const windowDetail = window
+    ? `<h3>Reconsolidation window</h3>
+<p>window <code>${text(window.window_id)}</code> · state <code>${text(window.state)}</code> · expires ${text(window.expires_at)}</p>
+<p>fact <code>${text(window.fact?.id)}</code></p>
+<p class="muted">window states: ${WINDOW_STATES.map((s) => `<code>${text(s)}</code>`).join(' ')}</p>`
+    : '';
+  const receipt = a.reconsolidationReceipt;
+  const receiptDetail = receipt
+    ? `<h3>Committed window</h3>
+<p>resource <code>${text(receipt.resource_id)}</code> · etag <code>${text(receipt.etag)}</code> · changed ${text(receipt.changed)}</p>`
+    : '';
+  const audit = a.consolidationLastAction
+    ? `<p class="muted">Last action: <code>${text(a.consolidationLastAction.op)}</code> — ${text(a.consolidationLastAction.message)}</p>`
+    : '';
+
+  return `
+<section class="card">
+  <h2>Consolidation</h2>
+  <p class="muted">${text(CONSOLIDATION_HONESTY_NOTE)}</p>
+  ${
+    caps.canReadConsolidation
+      ? ''
+      : '<p class="badge badge--warn">You do not have <code>memory:read</code>, so the job-check and budget zones are hidden.</p>'
+  }
+  ${
+    caps.canTriggerConsolidation
+      ? ''
+      : '<p class="badge badge--warn">You do not have <code>memory:consolidate</code>, so the trigger zone is hidden.</p>'
+  }
+  ${
+    caps.canReconsolidate
+      ? ''
+      : '<p class="badge badge--warn">You do not have <code>memory:write</code>, so the window zones are hidden.</p>'
+  }
+  ${triggerForm}
+  ${jobForm}
+  ${budgetForm}
+  ${beginForm}
+  ${commitForm}
+  ${triggerDetail}
+  ${jobDetail}
+  ${budgetDetail}
+  ${windowDetail}
+  ${receiptDetail}
   ${audit}
 </section>`;
 }
@@ -2362,6 +2514,7 @@ export function renderStudio(state, options) {
     renderPrivacyConsole(state),
     renderRulesConsole(state),
     renderProceduresConsole(state),
+    renderConsolidationConsole(state),
     renderJobs(state),
     renderNamespace(state, who),
     renderMonitoring(state),

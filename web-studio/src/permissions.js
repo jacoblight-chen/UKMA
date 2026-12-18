@@ -139,8 +139,17 @@ export function capabilities(scopes) {
     // no delete — honesty (I-4).
     canManageProcedures: has(SCOPES.procedureWrite),
     canReviewProcedures: has(SCOPES.procedureReview),
+    // Consolidation (design §5.9), cross-checked with the Rust
+    // `required_scopes` (V-4): `consolidate` needs `memory:consolidate` alone;
+    // `begin_reconsolidation` and `commit_reconsolidation` need `memory:write`
+    // *alone* (a write-only principal may open a window and commit a patch
+    // without the consolidate scope); `get_consolidation_job` and `get_budget`
+    // need `memory:read` alone. The registry has no bulk job list and no
+    // delete — consolidation is an asynchronous background Job the console
+    // triggers and checks by id (I-4 honesty).
     canTriggerConsolidation: has(SCOPES.consolidate),
     canReconsolidate: has(SCOPES.write),
+    canReadConsolidation: has(SCOPES.read),
     // The section is offered when either sub-capability exists; each button
     // is gated by its own scope above.
     canManageConsolidation:

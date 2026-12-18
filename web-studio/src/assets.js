@@ -1613,6 +1613,363 @@ function parseProcedureCsv(raw) {
     .filter(Boolean);
 }
 
+// ---- consolidation family (admin surface, design §5.9) ----
+//
+// Five ops, three scope gates:
+//   - `memory.get_consolidation_job` / `memory.get_budget` (read, `memory:read`)
+//   - `memory.consolidate` (trigger, `memory:consolidate`)
+//   - `memory.begin_reconsolidation` / `memory.commit_reconsolidation`
+//     (window, `memory:write`)
+//
+// Consolidation is an *asynchronous background Job*: the console triggers it
+// and checks a job by id (no polling, no list — I-4 honesty). Verification /
+// Promotion Gates are enforced server-side and cannot be skipped. The
+// reconsolidation window is an optimistic-concurrency write (RevisionCas):
+// `begin` opens a window (precondition: no window already open), `commit`
+// appends a patch inside it (precondition: a window is open). The window's
+// `state` mirrors the Rust `WindowState` (open/committed/cancelled/expired).
+// Wire shapes follow memory-domain (flat request structs).
+
+/** Reconsolidation window states (memory-domain `WindowState`, snake_case). */
+export const WINDOW_STATES = ['open', 'committed', 'cancelled', 'expired'];
+
+/**
+ * Honest note under the consolidation section: consolidation is an
+ * asynchronous background Job — the console triggers it and checks a job by
+ * id (no polling, no list). Verification / Promotion Gates are enforced
+ * server-side and cannot be skipped.
+ */
+export const CONSOLIDATION_HONESTY_NOTE =
+  'Consolidation is an asynchronous background Job: the console triggers it and checks a job by id (no polling, no list). Verification / Promotion Gates are enforced server-side and cannot be skipped.';
+
+// ---- consolidation family: scope gates (delegated to the permission layer) ----
+
+/** Trigger a consolidation job: `memory:consolidate`. */
+export function canTriggerConsolidation(scopes) {
+  return capabilities(scopes).canTriggerConsolidation;
+}
+
+/** Open / commit a reconsolidation window: `memory:write`. */
+export function canReconsolidate(scopes) {
+  return capabilities(scopes).canReconsolidate;
+}
+
+/** Read a job view / budget: `memory:read`. */
+export function canReadConsolidation(scopes) {
+  return capabilities(scopes).canReadConsolidation;
+}
+
+// ---- consolidation family: validation ----
+
+/**
+ * Validate a `memory.consolidate` form. At least one episode id (CSV) and a
+ * non-empty policy id are required. The service is asynchronous-only, so the
+ * builder always sends `asynchronous: true`.
+ *
+ * @param {object} fields
+ * @returns {string|null}
+ */
+export function validateConsolidate(fields) {
+  if (parseConsolidationCsv(fields.episode_ids).length === 0) {
+    return 'at least one episode id is required to trigger a consolidation';
+  }
+  if (!asText(fields.policy_id)) {
+    return 'a policy id is required to trigger a consolidation';
+  }
+  return null;
+}
+
+/**
+ * Validate a `memory.get_consolidation_job` form (read). The job id is
+ * required — an explicit "check again" read, never polled.
+ *
+ * @param {object} fields
+ * @returns {string|null}
+ */
+export function validateGetConsolidationJob(fields) {
+  if (!asText(fields.job_id)) {
+    return 'a job id is required to check a consolidation job';
+  }
+  return null;
+}
+
+/**
+ * Validate a `memory.get_budget` form (read). The agent id and the session id
+ * are required.
+ *
+ * @param {object} fields
+ * @returns {string|null}
+ */
+export function validateGetBudget(fields) {
+  if (!asText(fields.agent_id)) {
+    return 'an agent id is required to read the budget';
+  }
+  if (!asText(fields.session_id)) {
+    return 'a session id is required to read the budget';
+  }
+  return null;
+}
+
+/**
+ * Validate a `memory.begin_reconsolidation` form (RevisionCas). The fact id
+ * and the observed etag are required; `window_hours`, if set, must be in
+ * [1, 12] (the service clamps to 1..=12 and defaults to 4).
+ *
+ * @param {object} fields
+ * @returns {string|null}
+ */
+export function validateBeginReconsolidation(fields) {
+  if (!asText(fields.fact_id)) {
+    return 'a fact id is required to open a reconsolidation window';
+  }
+  if (!asText(fields.etag)) {
+    return 'the observed etag is required to open a window (etag must match)';
+  }
+  if (asText(fields.window_hours) !== '') {
+    const hours = Number(fields.window_hours);
+    if (!Number.isFinite(hours) || hours < 1 || hours > 12) {
+      return 'the window length must be in [1, 12] hours';
+    }
+  }
+  return null;
+}
+
+/**
+ * Validate a `memory.commit_reconsolidation` form (RevisionCas). The window
+ * id, the observed etag, and at least one patch field are required (an empty
+ * `MemoryPatch` changes nothing).
+ *
+ * @param {object} fields
+ * @returns {string|null}
+ */
+export function validateCommitReconsolidation(fields) {
+  if (!asText(fields.window_id)) {
+    return 'a window id is required to commit a reconsolidation';
+  }
+  if (!asText(fields.etag)) {
+    return 'the observed etag is required to commit (etag must match)';
+  }
+  if (!asText(fields.summary) && !asText(fields.content)) {
+    return 'at least one patch field (summary or content) is required to commit';
+  }
+  return null;
+}
+
+// ---- consolidation family: input builders (wire shapes follow memory-domain) ----
+
+/**
+ * Build the `memory.consolidate` input. Flat request struct; the episode refs
+ * are `Ref { id, kind: episodic, revision }` built from a CSV of ids, and the
+ * job is always asynchronous (the service rejects a synchronous call).
+ *
+ * @param {object} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function consolidateInput(fields) {
+  const ids = parseConsolidationCsv(fields.episode_ids);
+  const input = {
+    episode_refs: ids.map((id) => ({ id, kind: 'episodic', revision: '' })),
+    policy_id: asText(fields.policy_id),
+    asynchronous: true,
+  };
+  return {
+    input,
+    idempotencyKey: idempotencyKey('memory', 'consolidate', ids.join('+')),
+  };
+}
+
+/**
+ * Build the `memory.get_consolidation_job` input. Flat request struct (read —
+ * no idempotency key).
+ *
+ * @param {object} fields
+ * @returns {{input: object}}
+ */
+export function getConsolidationJobInput(fields) {
+  return { input: { job_id: asText(fields.job_id) } };
+}
+
+/**
+ * Build the `memory.get_budget` input. Flat request struct (read — no
+ * idempotency key).
+ *
+ * @param {object} fields
+ * @returns {{input: object}}
+ */
+export function getBudgetInput(fields) {
+  return {
+    input: {
+      agent_id: asText(fields.agent_id),
+      session_id: asText(fields.session_id),
+    },
+  };
+}
+
+/**
+ * Build the `memory.begin_reconsolidation` input. Flat request struct; the
+ * target is a `Ref { id, kind: semantic, revision }` (the revision is the
+ * observed etag), and the caller etag is the observed revision (RevisionCas).
+ * `window_hours` is only sent when set.
+ *
+ * @param {object} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function beginReconsolidationInput(fields) {
+  const input = {
+    fact: {
+      id: asText(fields.fact_id),
+      kind: 'semantic',
+      revision: asText(fields.etag),
+    },
+    expected_etag: asText(fields.etag),
+  };
+  if (asText(fields.window_hours) !== '') {
+    input.window_hours = Number(fields.window_hours);
+  }
+  return {
+    input,
+    idempotencyKey: idempotencyKey(
+      'memory',
+      'begin_reconsolidation',
+      asText(fields.fact_id),
+    ),
+  };
+}
+
+/**
+ * Build the `memory.commit_reconsolidation` input. Flat request struct; the
+ * patch is a `MemoryPatch` carrying only the set fields (summary / content),
+ * `evidence` is empty, and the caller etag is the observed revision
+ * (RevisionCas).
+ *
+ * @param {object} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function commitReconsolidationInput(fields) {
+  const patch = {};
+  if (asText(fields.summary)) patch.summary = asText(fields.summary);
+  if (asText(fields.content)) patch.content = asText(fields.content);
+  const input = {
+    window_id: asText(fields.window_id),
+    patch,
+    evidence: [],
+    expected_etag: asText(fields.etag),
+  };
+  return {
+    input,
+    idempotencyKey: idempotencyKey(
+      'memory',
+      'commit_reconsolidation',
+      asText(fields.window_id),
+    ),
+  };
+}
+
+// ---- consolidation family: appliers ----
+
+/**
+ * Apply a `memory.get_consolidation_job` result (the `JobView`) to the
+ * console (shown inline).
+ *
+ * @param {object} state
+ * @param {object} view `JobView`
+ * @returns {object} a new state
+ */
+export function applyConsolidationJob(state, view) {
+  return {
+    ...state,
+    assets: {
+      ...state.assets,
+      consolidationJob: view ?? null,
+    },
+  };
+}
+
+/**
+ * Apply a `memory.consolidate` result (the `JobHandle`) to the console.
+ *
+ * @param {object} state
+ * @param {object} handle `JobHandle`
+ * @returns {object} a new state
+ */
+export function applyConsolidationTrigger(state, handle) {
+  return {
+    ...state,
+    assets: {
+      ...state.assets,
+      consolidationTrigger: handle ?? null,
+    },
+  };
+}
+
+/**
+ * Apply a `memory.get_budget` result (the `BudgetView`) to the console.
+ *
+ * @param {object} state
+ * @param {object} view `BudgetView`
+ * @returns {object} a new state
+ */
+export function applyBudget(state, view) {
+  return {
+    ...state,
+    assets: {
+      ...state.assets,
+      budget: view ?? null,
+    },
+  };
+}
+
+/**
+ * Apply a `memory.begin_reconsolidation` result (the `ReconsolidationWindow`)
+ * to the console.
+ *
+ * @param {object} state
+ * @param {object} view `ReconsolidationWindow`
+ * @returns {object} a new state
+ */
+export function applyReconsolidationWindow(state, view) {
+  return {
+    ...state,
+    assets: {
+      ...state.assets,
+      reconsolidationWindow: view ?? null,
+    },
+  };
+}
+
+/**
+ * Apply a `memory.commit_reconsolidation` result (the `ChangeReceipt`) to the
+ * console.
+ *
+ * @param {object} state
+ * @param {object} receipt `ChangeReceipt`
+ * @returns {object} a new state
+ */
+export function applyReconsolidationReceipt(state, receipt) {
+  return {
+    ...state,
+    assets: {
+      ...state.assets,
+      reconsolidationReceipt: receipt ?? null,
+    },
+  };
+}
+
+// ---- consolidation family: local parsing helpers ----
+
+/**
+ * Split a comma-delimited field into trimmed, non-empty entries (episode ids).
+ *
+ * @param {unknown} raw
+ * @returns {string[]}
+ */
+function parseConsolidationCsv(raw) {
+  return asText(raw)
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
 // ---- documents family (admin surface, design §5.3) ----
 //
 // The `document.*` ops decode the envelope `input` *directly* into the flat

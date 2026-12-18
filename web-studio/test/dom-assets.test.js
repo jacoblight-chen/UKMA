@@ -10,6 +10,7 @@ import { start } from '../src/app.js';
 import {
   renderPrivacyConsole,
   renderProceduresConsole,
+  renderConsolidationConsole,
   renderRulesConsole,
 } from '../src/render.js';
 
@@ -250,6 +251,35 @@ function assetFetch(calls, overrides = {}) {
           };
         case 'memory.record_procedure_outcome':
           return { resource_id: 'p-1', etag: 'e3', changed: true, events: [] };
+        case 'memory.consolidate':
+          return { job_id: 'job-1', kind: 'consolidation', stage: 'queued' };
+        case 'memory.get_consolidation_job':
+          return {
+            job_id: 'job-1',
+            kind: 'consolidation',
+            stage: 'running',
+            canonical_committed: false,
+            diagnostics: [],
+          };
+        case 'memory.get_budget':
+          return {
+            model_context: 200,
+            available: 100,
+            agent_budget: 80,
+            wm: 50,
+            core: 30,
+            ring: 10,
+            used: 20,
+          };
+        case 'memory.begin_reconsolidation':
+          return {
+            fact: { id: 'f-1', kind: 'semantic', revision: 'e1' },
+            window_id: 'w-1',
+            expires_at: '2025-01-01T00:00:00Z',
+            state: 'open',
+          };
+        case 'memory.commit_reconsolidation':
+          return { resource_id: 'f-1', etag: 'e2', changed: true, events: [] };
         default:
           return {};
       }
@@ -1221,5 +1251,145 @@ test('a_reader_sees_no_procedure_zone_and_the_scope_badges', async () => {
   assert.ok(!section.includes('data-form="procedure-outcome"'), 'no record-run zone for a reader');
   assert.ok(section.includes('memory:procedure_write'), 'the write scope badge is shown');
   assert.ok(section.includes('memory:procedure_review'), 'the review scope badge is shown');
+  studio.destroy();
+});
+
+// ---- T2.6: consolidation / budget / reconsolidation console (DOM) ----
+
+test('a_consolidate_principal_triggers_a_job', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:consolidate'], calls);
+  await submit('consolidate', { episode_ids: 'e1, e2', policy_id: 'policy:default' });
+  const call = calls.find((entry) => entry.operation === 'memory.consolidate');
+  assert.ok(call, 'the trigger goes through the consolidate op');
+  assert.deepEqual(call.input, {
+    episode_refs: [
+      { id: 'e1', kind: 'episodic', revision: '' },
+      { id: 'e2', kind: 'episodic', revision: '' },
+    ],
+    policy_id: 'policy:default',
+    asynchronous: true,
+  });
+  assert.match(call.context.idempotency_key, /^studio-admin-memory-consolidate-e1\+e2$/);
+  assert.equal(studio.state.assets.consolidationTrigger.job_id, 'job-1');
+  studio.destroy();
+});
+
+test('a_reader_checks_a_consolidation_job', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:read'], calls);
+  await submit('get-consolidation-job', { job_id: 'job-1' });
+  const call = calls.find((entry) => entry.operation === 'memory.get_consolidation_job');
+  assert.ok(call, 'the check goes through the read op');
+  assert.deepEqual(call.input, { job_id: 'job-1' });
+  assert.equal(studio.state.assets.consolidationJob.stage, 'running');
+  studio.destroy();
+});
+
+test('a_reader_reads_the_budget', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:read'], calls);
+  await submit('get-budget', { agent_id: 'agent-1', session_id: 'session-1' });
+  const call = calls.find((entry) => entry.operation === 'memory.get_budget');
+  assert.ok(call, 'the read goes through the budget op');
+  assert.deepEqual(call.input, { agent_id: 'agent-1', session_id: 'session-1' });
+  assert.equal(studio.state.assets.budget.available, 100);
+  studio.destroy();
+});
+
+test('a_write_principal_opens_a_window', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:write'], calls);
+  await submit('begin-reconsolidation', { fact_id: 'f-1', etag: 'e1', window_hours: '6' });
+  const call = calls.find((entry) => entry.operation === 'memory.begin_reconsolidation');
+  assert.ok(call, 'the open goes through the RevisionCas op');
+  assert.deepEqual(call.input, {
+    fact: { id: 'f-1', kind: 'semantic', revision: 'e1' },
+    expected_etag: 'e1',
+    window_hours: 6,
+  });
+  assert.equal(studio.state.assets.reconsolidationWindow.state, 'open');
+  studio.destroy();
+});
+
+test('a_write_principal_commits_a_window', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:write'], calls);
+  await submit('commit-reconsolidation', {
+    window_id: 'w-1',
+    etag: 'e2',
+    summary: 'updated',
+    content: '',
+  });
+  const call = calls.find((entry) => entry.operation === 'memory.commit_reconsolidation');
+  assert.ok(call, 'the commit goes through the RevisionCas op');
+  assert.deepEqual(call.input, {
+    window_id: 'w-1',
+    patch: { summary: 'updated' },
+    evidence: [],
+    expected_etag: 'e2',
+  });
+  assert.equal(studio.state.assets.reconsolidationReceipt.changed, true);
+  studio.destroy();
+});
+
+test('an_empty_commit_patch_is_rejected_before_any_call', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:write'], calls);
+  await submit('commit-reconsolidation', { window_id: 'w-1', etag: 'e2' });
+  assert.equal(
+    count(calls, 'memory.commit_reconsolidation'),
+    0,
+    'no request is sent for an empty patch',
+  );
+  assert.match(studio.state.error.message, /patch field/i);
+  studio.destroy();
+});
+
+test('a_reader_cannot_trigger_a_consolidation', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:read'], calls);
+  await submit('consolidate', { episode_ids: 'e1', policy_id: 'policy:default' });
+  assert.equal(count(calls, 'memory.consolidate'), 0);
+  assert.match(studio.state.error.message, /memory:consolidate/);
+  studio.destroy();
+});
+
+test('a_reader_cannot_open_or_commit_a_window', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:read'], calls);
+  await submit('begin-reconsolidation', { fact_id: 'f-1', etag: 'e1' });
+  assert.equal(count(calls, 'memory.begin_reconsolidation'), 0);
+  assert.match(studio.state.error.message, /memory:write/);
+  studio.destroy();
+});
+
+test('a_consolidate_principal_sees_only_the_trigger_zone', async () => {
+  const calls = [];
+  const { studio } = await bootStudio(['memory:consolidate'], calls);
+  const section = renderConsolidationConsole(studio.state);
+  assert.ok(section.includes('data-form="consolidate"'), 'the trigger zone is offered');
+  assert.ok(
+    !section.includes('data-form="get-consolidation-job"'),
+    'the job-check zone is withheld (no read)',
+  );
+  assert.ok(!section.includes('data-form="get-budget"'), 'the budget zone is withheld (no read)');
+  assert.ok(
+    !section.includes('data-form="begin-reconsolidation"'),
+    'the window zones are withheld (no write)',
+  );
+  studio.destroy();
+});
+
+test('a_reader_sees_the_read_zones_and_the_scope_badges', async () => {
+  const calls = [];
+  const { studio } = await bootStudio(['memory:read'], calls);
+  const section = renderConsolidationConsole(studio.state);
+  assert.ok(section.includes('data-form="get-consolidation-job"'), 'the job-check zone is offered');
+  assert.ok(section.includes('data-form="get-budget"'), 'the budget zone is offered');
+  assert.ok(!section.includes('data-form="consolidate"'), 'no trigger zone for a reader');
+  assert.ok(!section.includes('data-form="begin-reconsolidation"'), 'no window zone for a reader');
+  assert.ok(section.includes('memory:consolidate'), 'the consolidate scope badge is shown');
+  assert.ok(section.includes('memory:write'), 'the write scope badge is shown');
   studio.destroy();
 });

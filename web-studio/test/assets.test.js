@@ -148,6 +148,26 @@ import {
   validateProcedureOutcome,
   validateProcedureRegister,
   validateProcedureReview,
+  // T2.6: consolidation / budget / reconsolidation
+  applyBudget,
+  applyConsolidationJob,
+  applyConsolidationTrigger,
+  applyReconsolidationReceipt,
+  applyReconsolidationWindow,
+  beginReconsolidationInput,
+  canReadConsolidation,
+  canReconsolidate,
+  canTriggerConsolidation,
+  commitReconsolidationInput,
+  CONSOLIDATION_HONESTY_NOTE,
+  consolidateInput,
+  getBudgetInput,
+  getConsolidationJobInput,
+  WINDOW_STATES,
+  validateBeginReconsolidation,
+  validateCommitReconsolidation,
+  validateConsolidate,
+  validateGetConsolidationJob,
 } from '../src/assets.js';
 
 // ---- shared vocabulary ----
@@ -1548,4 +1568,168 @@ test('the outcome applier lands the ChangeReceipt or clears on null', () => {
   assert.equal(applied.assets.procedureOutcome.etag, 'e3');
   const cleared = applyProcedureOutcome(state, null);
   assert.equal(cleared.assets.procedureOutcome, null);
+});
+
+// ---- T2.6: consolidation / budget / reconsolidation ----
+
+test('consolidation vocabulary: window states and the honesty note', () => {
+  assert.deepEqual(WINDOW_STATES, ['open', 'committed', 'cancelled', 'expired']);
+  assert.match(CONSOLIDATION_HONESTY_NOTE, /asynchronous/i);
+});
+
+test('scope gates: read / trigger / reconsolidate map to the right scope', () => {
+  assert.equal(canReadConsolidation(['memory:read']), true);
+  assert.equal(canReadConsolidation([]), false);
+  assert.equal(canTriggerConsolidation(['memory:consolidate']), true);
+  assert.equal(canTriggerConsolidation(['memory:read']), false);
+  assert.equal(canReconsolidate(['memory:write']), true);
+  assert.equal(canReconsolidate(['memory:read']), false);
+});
+
+test('consolidate validation: at least one episode and a non-empty policy id', () => {
+  const ok = validateConsolidate({ episode_ids: 'a, b', policy_id: 'policy:default' });
+  assert.equal(ok, null);
+  const noEpisodes = validateConsolidate({ episode_ids: '  ', policy_id: 'policy:default' });
+  assert.match(noEpisodes, /episode/i);
+  const noPolicy = validateConsolidate({ episode_ids: 'a', policy_id: '' });
+  assert.match(noPolicy, /policy/i);
+});
+
+test('consolidate input: JobSubmit is flat with asynchronous=true and a policy string', () => {
+  const prepared = consolidateInput({ episode_ids: 'e1, e2', policy_id: 'policy:default' });
+  assert.deepEqual(prepared.input, {
+    episode_refs: [
+      { id: 'e1', kind: 'episodic', revision: '' },
+      { id: 'e2', kind: 'episodic', revision: '' },
+    ],
+    policy_id: 'policy:default',
+    asynchronous: true,
+  });
+  assert.match(prepared.idempotencyKey, /^studio-admin-memory-consolidate-e1\+e2$/);
+});
+
+test('the job-check input is flat and a read (no idempotency key)', () => {
+  const ok = validateGetConsolidationJob({ job_id: 'job-1' });
+  assert.equal(ok, null);
+  const bad = validateGetConsolidationJob({ job_id: '' });
+  assert.match(bad, /job id/i);
+  const prepared = getConsolidationJobInput({ job_id: 'job-1' });
+  assert.deepEqual(prepared.input, { job_id: 'job-1' });
+  assert.equal('idempotencyKey' in prepared, false);
+});
+
+test('the budget input is flat and a read (no idempotency key)', () => {
+  const prepared = getBudgetInput({ agent_id: 'agent-1', session_id: 'session-1' });
+  assert.deepEqual(prepared.input, { agent_id: 'agent-1', session_id: 'session-1' });
+  assert.equal('idempotencyKey' in prepared, false);
+});
+
+test('the begin-window input is a flat RevisionCas; window_hours is an optional number', () => {
+  const prepared = beginReconsolidationInput({
+    fact_id: 'f1',
+    etag: 'e1',
+    window_hours: '6',
+  });
+  assert.deepEqual(prepared.input, {
+    fact: { id: 'f1', kind: 'semantic', revision: 'e1' },
+    expected_etag: 'e1',
+    window_hours: 6,
+  });
+  const noWindow = beginReconsolidationInput({ fact_id: 'f1', etag: 'e1', window_hours: '' });
+  assert.equal('window_hours' in noWindow.input, false);
+});
+
+test('the commit-window input is a flat RevisionCas; an empty patch is rejected by the validator', () => {
+  const prepared = commitReconsolidationInput({
+    window_id: 'w1',
+    etag: 'e2',
+    summary: 'updated summary',
+    content: '',
+  });
+  assert.deepEqual(prepared.input, {
+    window_id: 'w1',
+    patch: { summary: 'updated summary' },
+    evidence: [],
+    expected_etag: 'e2',
+  });
+  assert.match(prepared.idempotencyKey, /^studio-admin-memory-commit_reconsolidation-w1$/);
+  const ok = validateCommitReconsolidation({ window_id: 'w1', etag: 'e2', summary: 's' });
+  assert.equal(ok, null);
+  const empty = validateCommitReconsolidation({ window_id: 'w1', etag: 'e2' });
+  assert.match(empty, /patch field/i);
+});
+
+test('the window-hours validator clamps to [1,12]', () => {
+  const low = validateBeginReconsolidation({ fact_id: 'f1', etag: 'e1', window_hours: '0' });
+  assert.match(low, /1, 12/);
+  const high = validateBeginReconsolidation({ fact_id: 'f1', etag: 'e1', window_hours: '13' });
+  assert.match(high, /1, 12/);
+  const ok = validateBeginReconsolidation({ fact_id: 'f1', etag: 'e1', window_hours: '4' });
+  assert.equal(ok, null);
+});
+
+test('the appliers land flat fields and clear on null', () => {
+  const state = {
+    assets: {
+      consolidationJob: null,
+      consolidationTrigger: null,
+      budget: null,
+      reconsolidationWindow: null,
+      reconsolidationReceipt: null,
+    },
+  };
+  const job = applyConsolidationJob(state, {
+    job_id: 'job-1',
+    kind: 'consolidation',
+    stage: 'running',
+  });
+  assert.equal(job.assets.consolidationJob.job_id, 'job-1');
+  const clearedJob = applyConsolidationJob(state, null);
+  assert.equal(clearedJob.assets.consolidationJob, null);
+
+  const trigger = applyConsolidationTrigger(state, {
+    job_id: 'job-2',
+    kind: 'consolidation',
+    stage: 'queued',
+  });
+  assert.equal(trigger.assets.consolidationTrigger.job_id, 'job-2');
+
+  const budget = applyBudget(state, {
+    model_context: 200,
+    available: 100,
+    agent_budget: 80,
+    wm: 50,
+    core: 30,
+    ring: 10,
+    used: 20,
+  });
+  assert.equal(budget.assets.budget.available, 100);
+  const clearedBudget = applyBudget(state, null);
+  assert.equal(clearedBudget.assets.budget, null);
+
+  const window = applyReconsolidationWindow(state, {
+    fact: { id: 'f1', kind: 'semantic', revision: 'e1' },
+    window_id: 'w1',
+    expires_at: '2025-01-01T00:00:00Z',
+    state: 'open',
+  });
+  assert.equal(window.assets.reconsolidationWindow.state, 'open');
+
+  const receipt = applyReconsolidationReceipt(state, {
+    resource_id: 'f1',
+    etag: 'e2',
+    changed: true,
+    events: [],
+  });
+  assert.equal(receipt.assets.reconsolidationReceipt.changed, true);
+  const clearedReceipt = applyReconsolidationReceipt(state, null);
+  assert.equal(clearedReceipt.assets.reconsolidationReceipt, null);
+});
+
+test('the consolidation CSV parser trims tokens and drops empties', () => {
+  const prepared = consolidateInput({ episode_ids: '  e1 , ,e2  ', policy_id: 'policy:default' });
+  assert.deepEqual(
+    prepared.input.episode_refs.map((r) => r.id),
+    ['e1', 'e2'],
+  );
 });

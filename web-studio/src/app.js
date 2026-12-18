@@ -101,6 +101,11 @@ import {
   applyProcedureOutcome,
   applyProcedureRegister,
   applyProcedureReview,
+  applyConsolidationJob,
+  applyConsolidationTrigger,
+  applyBudget,
+  applyReconsolidationWindow,
+  applyReconsolidationReceipt,
   canAnalyzeDocuments,
   canDeleteSessions,
   canEvaluateEviction,
@@ -146,6 +151,11 @@ import {
   procedureOutcomeInput,
   procedureRegisterInput,
   procedureReviewInput,
+  consolidateInput,
+  getConsolidationJobInput,
+  getBudgetInput,
+  beginReconsolidationInput,
+  commitReconsolidationInput,
   sessionAppendInput,
   sessionCommitInput,
   sessionDeleteInput,
@@ -192,6 +202,11 @@ import {
   validateProcedureOutcome,
   validateProcedureRegister,
   validateProcedureReview,
+  validateConsolidate,
+  validateGetConsolidationJob,
+  validateGetBudget,
+  validateBeginReconsolidation,
+  validateCommitReconsolidation,
 } from './assets.js';
 import { renderStudio } from './render.js';
 
@@ -1639,6 +1654,179 @@ export async function start(doc, options = {}) {
     paint();
   };
 
+  // ---- consolidation console (admin surface, design §5.9) ----
+  // The console never polls a consolidation job: the operator clicks the
+  // "check again" button (an explicit read). A reconsolidation window is an
+  // optimistic-concurrency write (RevisionCas): begin opens it (precondition:
+  // no window already open), commit applies a patch inside it (precondition:
+  // a window is open). Verification / Promotion Gates are server-side.
+  const consolidationNote = (op, result, okMessage) =>
+    consoleNote('consolidationLastAction', op, result, okMessage);
+
+  const consolidate = async (form) => {
+    if (!caps.canTriggerConsolidation) {
+      flash('FORBIDDEN', 'triggering a consolidation needs memory:consolidate');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      episode_ids: String(data.get('episode_ids') ?? ''),
+      policy_id: String(data.get('policy_id') ?? '').trim(),
+    };
+    const invalid = validateConsolidate(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = consolidateInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('memory.consolidate', prepared.input, {
+      idempotencyKey: prepared.idempotencyKey,
+    });
+    if (result.ok) {
+      state = applyConsolidationTrigger(state, result.data ?? {});
+      state = { ...state, phase: 'idle' };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    consolidationNote('memory.consolidate', result, 'job submitted (JobHandle returned)');
+    paint();
+  };
+
+  const getConsolidationJob = async (form) => {
+    if (!caps.canReadConsolidation) {
+      flash('FORBIDDEN', 'checking a consolidation job needs memory:read');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = { job_id: String(data.get('job_id') ?? '').trim() };
+    const invalid = validateGetConsolidationJob(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = getConsolidationJobInput(fields);
+    const result = await client.call(
+      'memory.get_consolidation_job',
+      prepared.input,
+    );
+    if (result.ok) {
+      state = applyConsolidationJob(state, result.data ?? {});
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    consolidationNote(
+      'memory.get_consolidation_job',
+      result,
+      'job checked (JobView returned)',
+    );
+    paint();
+  };
+
+  const getBudget = async (form) => {
+    if (!caps.canReadConsolidation) {
+      flash('FORBIDDEN', 'reading the budget needs memory:read');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      agent_id: String(data.get('agent_id') ?? '').trim(),
+      session_id: String(data.get('session_id') ?? '').trim(),
+    };
+    const invalid = validateGetBudget(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = getBudgetInput(fields);
+    const result = await client.call('memory.get_budget', prepared.input);
+    if (result.ok) {
+      state = applyBudget(state, result.data ?? {});
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    consolidationNote('memory.get_budget', result, 'budget read (BudgetView returned)');
+    paint();
+  };
+
+  const beginReconsolidation = async (form) => {
+    if (!caps.canReconsolidate) {
+      flash('FORBIDDEN', 'opening a reconsolidation window needs memory:write');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      fact_id: String(data.get('fact_id') ?? '').trim(),
+      etag: String(data.get('etag') ?? '').trim(),
+      window_hours: String(data.get('window_hours') ?? '').trim(),
+    };
+    const invalid = validateBeginReconsolidation(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = beginReconsolidationInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call(
+      'memory.begin_reconsolidation',
+      prepared.input,
+      { idempotencyKey: prepared.idempotencyKey },
+    );
+    if (result.ok) {
+      state = applyReconsolidationWindow(state, result.data ?? {});
+      state = { ...state, phase: 'idle' };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    consolidationNote(
+      'memory.begin_reconsolidation',
+      result,
+      'window opened (ReconsolidationWindow returned)',
+    );
+    paint();
+  };
+
+  const commitReconsolidation = async (form) => {
+    if (!caps.canReconsolidate) {
+      flash('FORBIDDEN', 'committing a reconsolidation needs memory:write');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      window_id: String(data.get('window_id') ?? '').trim(),
+      etag: String(data.get('etag') ?? '').trim(),
+      summary: String(data.get('summary') ?? '').trim(),
+      content: String(data.get('content') ?? '').trim(),
+    };
+    const invalid = validateCommitReconsolidation(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = commitReconsolidationInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call(
+      'memory.commit_reconsolidation',
+      prepared.input,
+      { idempotencyKey: prepared.idempotencyKey },
+    );
+    if (result.ok) {
+      state = applyReconsolidationReceipt(state, result.data ?? {});
+      state = { ...state, phase: 'idle' };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    consolidationNote(
+      'memory.commit_reconsolidation',
+      result,
+      'window committed (ChangeReceipt returned)',
+    );
+    paint();
+  };
+
   // ---- documents console (admin surface) ----
   // The console never polls an ingest job (R3): the operator clicks the
   // "check again" button, and a blocked deletion is reported as-is, never
@@ -3049,6 +3237,31 @@ export async function start(doc, options = {}) {
     if (form.dataset.form === 'procedure-outcome') {
       event.preventDefault();
       await procedureOutcome(form);
+      return;
+    }
+    if (form.dataset.form === 'consolidate') {
+      event.preventDefault();
+      await consolidate(form);
+      return;
+    }
+    if (form.dataset.form === 'get-consolidation-job') {
+      event.preventDefault();
+      await getConsolidationJob(form);
+      return;
+    }
+    if (form.dataset.form === 'get-budget') {
+      event.preventDefault();
+      await getBudget(form);
+      return;
+    }
+    if (form.dataset.form === 'begin-reconsolidation') {
+      event.preventDefault();
+      await beginReconsolidation(form);
+      return;
+    }
+    if (form.dataset.form === 'commit-reconsolidation') {
+      event.preventDefault();
+      await commitReconsolidation(form);
       return;
     }
     if (form.dataset.form === 'doc-ingest') {
