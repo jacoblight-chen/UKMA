@@ -110,6 +110,12 @@ export function createState({ scopes }) {
       snapshots: { items: [], selectedSnapshotId: null },
       kanban: { boards: [], selectedBoardId: null, cards: [] },
       gateway: { keys: [] },
+      /**
+       * The armed two-step confirm: `{ id, until }` after the first click;
+       * a second click before `until` (30s) sends the mutation, an un-armed
+       * click sends nothing.
+       */
+      forgetArmed: null,
       lastAction: null,
     },
     /** The connection console: issued gateway keys + one-time secrets (Track C). */

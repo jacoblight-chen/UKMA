@@ -9,6 +9,13 @@ import { attributeValue, escapeHtml, namespaceSegment } from './escape.js';
 import { diffStats } from './diff.js';
 import { describeProposal, isDecidable } from './review.js';
 import { isDirty, stateCapabilities } from './state.js';
+import {
+  EPISODE_OUTCOMES,
+  EPISODE_TYPES,
+  MEMORY_FORGET_TOMBSTONE_NOTE,
+  MEMORY_FACT_REVIEW_NOTE,
+  MEMORY_KINDS,
+} from './assets.js';
 import { COMPILE_KINDS, LOG_OUTCOMES, logPageBounds } from './workbench.js';
 
 /**
@@ -1268,6 +1275,211 @@ export function renderAdmin(state, who) {
 }
 
 /**
+ * The asset-console navigation (admin surface). One link per offered family;
+ * a family the principal cannot use is not linked at all (I-4), and when
+ * nothing is offered the nav says so instead of showing empty links.
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+export function renderAssetNav(state) {
+  const caps = stateCapabilities(state);
+  // Families offered by the current phase; later phases add their entries
+  // here (the structure already carries the full set).
+  const families = [
+    { id: 'memory', label: 'Memory assets', offered: caps.canBrowse },
+  ];
+  const links = families
+    .filter((family) => family.offered)
+    .map((family) =>
+      `<a href="#asset-${attributeValue(family.id)}">${text(family.label)}</a>`,
+    )
+    .join('');
+  return `
+<nav class="asset-nav" aria-label="Knowledge assets">
+  ${links || '<span class="badge badge--warn">read-only — no knowledge-asset consoles offered</span>'}
+</nav>`;
+}
+
+/**
+ * The memory-asset console (admin surface, §5.1): list (kinds filter) →
+ * detail (the selected record, whose etag stays in state) → action forms →
+ * the audit line. Write forms are offered when `memory:write` + `memory:read`
+ * hold; the validity form when `memory:review`; the forget button when
+ * `memory:forget` — a gate the principal lacks is not rendered, and a section
+ * the principal cannot use at all is a "not offered" placeholder (I-4).
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+export function renderMemoryAssets(state) {
+  const caps = stateCapabilities(state);
+  const rows = (state.treeItems ?? [])
+    .map((item) => {
+      const id = attributeValue(item.reference?.id ?? '');
+      const kind = namespaceSegment(String(item.kind ?? 'memory').toLowerCase());
+      return `
+<li class="row">
+  <button class="row__main" data-action="select" data-id="${id}">
+    <span class="row__kind">${text(kind)}</span>
+    <span class="row__summary">${text(item.summary ?? '(no summary)')}</span>
+    <span class="row__meta">trust ${text(num(item.trust))} · v${text(item.version)}</span>
+  </button>
+</li>`;
+    })
+    .join('');
+  const kinds = MEMORY_KINDS.map(
+    (kind) => `<option value="${attributeValue(kind)}">${text(kind)}</option>`,
+  ).join('');
+  const list = caps.canBrowse
+    ? `
+<form class="search" data-form="memory-kind-filter">
+  <label for="asset-memory-kind">Kind</label>
+  <select id="asset-memory-kind" name="kind">
+    <option value="">all</option>
+    ${kinds}
+  </select>
+  <button type="submit">Filter</button>
+</form>
+<p class="muted">${text((state.treeItems ?? []).length)} of ${text(state.treeTotal ?? 0)} shown</p>
+<ul class="rows">${rows || '<li class="muted">No records on this page.</li>'}</ul>
+${
+  state.treeCursor
+    ? `<button data-action="memory-load-more" data-cursor="${attributeValue(state.treeCursor)}">Load more</button>`
+    : ''
+}`
+    : '<p class="badge badge--warn">You do not have <code>memory:read</code>, so nothing is shown.</p>';
+  const detail = state.selected
+    ? `
+<h3>${text(state.selected.reference?.id)}</h3>
+<p class="muted">kind ${text(state.selected.reference?.kind ?? state.selected.kind)} · etag <code>${text(
+      state.selected.reference?.etag ?? '—',
+    )}</code></p>
+<p class="muted">Edit through the editor; the etag is the precondition of the next save.</p>`
+    : '<p class="muted">Select a record to see its detail.</p>';
+  const episodeTypes = EPISODE_TYPES.map(
+    (type) => `<option value="${attributeValue(type)}">${text(type)}</option>`,
+  ).join('');
+  const outcomes = EPISODE_OUTCOMES.map(
+    (outcome) => `<option value="${attributeValue(outcome)}">${text(outcome)}</option>`,
+  ).join('');
+  const episodeForm = `
+<form data-form="memory-episode-create" class="asset-form">
+  <h3>Store an episode</h3>
+  <label for="episode-session">Session id</label>
+  <input id="episode-session" name="session_id" placeholder="studio-&lt;timestamp&gt;" autocomplete="off" />
+  <label for="episode-type">Episode type</label>
+  <select id="episode-type" name="episode_type"><option value="" disabled selected>choose</option>${episodeTypes}</select>
+  <label for="episode-summary">Summary</label>
+  <textarea id="episode-summary" name="summary" rows="2" required></textarea>
+  <label for="episode-outcome">Outcome</label>
+  <select id="episode-outcome" name="outcome"><option value="">—</option>${outcomes}</select>
+  <button type="submit">Store episode</button>
+</form>`;
+  const factForm = `
+<form data-form="memory-fact-create" class="asset-form">
+  <h3>Propose a fact</h3>
+  <p class="muted">${text(MEMORY_FACT_REVIEW_NOTE)}</p>
+  <label for="fact-subject">Subject id</label>
+  <input id="fact-subject" name="subject_id" autocomplete="off" required />
+  <label for="fact-predicate">Predicate</label>
+  <input id="fact-predicate" name="predicate" autocomplete="off" required />
+  <label for="fact-object">Object</label>
+  <input id="fact-object" name="object" autocomplete="off" required />
+  <label for="fact-confidence">Confidence (0–1)</label>
+  <input id="fact-confidence" name="confidence" type="number" step="0.01" min="0" max="1" required />
+  <button type="submit">Propose for review</button>
+</form>`;
+  const writeSection = !caps.canBrowse
+    ? ''
+    : caps.canManageMemoryAssets
+      ? `${episodeForm}
+${factForm}`
+      : '<p class="badge badge--warn">You do not have <code>memory:write</code>, so creating is unavailable.</p>';
+  const validityForm = caps.canReview
+    ? `
+<form data-form="memory-validity-set" class="asset-form">
+  <h3>Set validity</h3>
+  <label for="validity-id">Record id</label>
+  <input id="validity-id" name="id" value="${attributeValue(state.selectedId ?? '')}" autocomplete="off" required />
+  <label for="validity-applicable">Applicable</label>
+  <select id="validity-applicable" name="applicable">
+    <option value="true">true</option>
+    <option value="false">false</option>
+  </select>
+  <label for="validity-reason">Reason</label>
+  <input id="validity-reason" name="reason" autocomplete="off" />
+  <button type="submit">Set validity</button>
+</form>`
+    : '';
+  const codeLinkForm = caps.canManageMemoryAssets
+    ? `
+<form data-form="memory-code-link" class="asset-form">
+  <h3>Link to code</h3>
+  <label for="cl-memory">Memory ref</label>
+  <input id="cl-memory" name="memory_ref" value="${attributeValue(state.selectedId ?? '')}" autocomplete="off" required />
+  <label for="cl-code">Code ref</label>
+  <input id="cl-code" name="code_ref" autocomplete="off" required />
+  <label for="cl-kind">Kind</label>
+  <select id="cl-kind" name="kind">
+    <option value="implements">implements</option>
+    <option value="references">references</option>
+  </select>
+  <label for="cl-confidence">Confidence (0–1)</label>
+  <input id="cl-confidence" name="confidence" type="number" step="0.01" min="0" max="1" />
+  <button type="submit">Link</button>
+</form>`
+    : '';
+  // code_unlink is a memory:forget operation in the registry — a distinct
+  // gate from the write forms.
+  const codeUnlinkForm = caps.canDelete
+    ? `
+<form data-form="memory-code-unlink" class="asset-form">
+  <h3>Unlink from code</h3>
+  <label for="cul-link">Link id</label>
+  <input id="cul-link" name="link_id" autocomplete="off" required />
+  <label for="cul-reason">Reason</label>
+  <input id="cul-reason" name="reason" autocomplete="off" />
+  <button type="submit">Unlink</button>
+</form>`
+    : '';
+  const armed = state.assets?.forgetArmed;
+  const forget = caps.canDelete
+    ? `
+<form data-form="memory-forget" class="asset-form">
+  <h3>Forget a record</h3>
+  <p class="muted">${text(MEMORY_FORGET_TOMBSTONE_NOTE)}</p>
+  <label for="forget-id">Record id</label>
+  <input id="forget-id" name="id" value="${attributeValue(state.selectedId ?? '')}" autocomplete="off" required />
+  <label for="forget-reason">Reason</label>
+  <input id="forget-reason" name="reason" autocomplete="off" />
+  ${
+    armed
+      ? `<button type="submit" data-armed="true">confirm? ${text(armed.id)}</button>`
+      : '<button type="submit" data-armed="false">Forget</button>'
+  }
+</form>`
+    : '';
+  const audit = state.assets?.lastAction
+    ? `<p class="muted">Last action: <code>${text(state.assets.lastAction.op)}</code> — ${text(
+        state.assets.lastAction.message,
+      )}</p>`
+    : '';
+  return `
+<section class="card" id="asset-memory">
+  <h2>Memory assets</h2>
+  ${list}
+  ${detail}
+  ${writeSection}
+  ${validityForm}
+  ${codeLinkForm}
+  ${codeUnlinkForm}
+  ${forget}
+  ${audit}
+</section>`;
+}
+
+/**
  * The whole page body for the current state.
  *
  * @param {object} state
@@ -1278,11 +1490,13 @@ export function renderStudio(state, options) {
   const { who, health, extraction, diff } = options;
   const parts = [
     renderDashboard(state, health, who),
+    renderAssetNav(state),
     renderBrowser(state, who),
     renderTree(state, who),
     renderSessions(state, who),
     renderDocuments(state),
     renderSkills(state),
+    renderMemoryAssets(state),
     renderJobs(state),
     renderNamespace(state, who),
     renderMonitoring(state),
