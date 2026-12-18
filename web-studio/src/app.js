@@ -767,7 +767,7 @@ export async function start(doc, options = {}) {
   // Every write is gated by `namespace:write ∧ namespace:read`
   // (the explicit conjunction in `canManageNamespaceWrites`).
   const namespaceWriteGate = () => {
-    if (!capabilities().canManageNamespaceWrites) {
+    if (!caps.canManageNamespaceWrites) {
       flash('FORBIDDEN', 'You need namespace:write and namespace:read.');
       return false;
     }

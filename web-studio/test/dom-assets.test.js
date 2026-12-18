@@ -528,6 +528,7 @@ test('a_kind_filter_reissues_memory_list_with_the_filter', async () => {
 const DOC_SCOPES = ['memory:read', 'document:read', 'document:index'];
 const DOC_ADMIN = ['memory:read', 'document:read', 'document:index', 'document:index_admin'];
 const SKILL_SCOPES = ['memory:read', 'skill:write', 'memory:procedure_write'];
+const NS_SCOPES = ['memory:read', 'namespace:read', 'namespace:write'];
 
 test('a_document_principal_boots_the_existing_set_plus_the_doc_list_only', async () => {
   const calls = [];
@@ -633,6 +634,39 @@ test('a_principal_without_document_index_admin_cannot_remove', async () => {
   assert.equal(count(calls, 'document.remove_source'), 0);
   assert.match(studio.state.error.message, /document:index_admin/);
   assert.equal(studio.state.assets.docRemoveArmed, null, 'the arm is never set without the scope');
+  studio.destroy();
+});
+
+test('the_namespace_edit_submit_sends_the_expected_etag_cas', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(NS_SCOPES, calls);
+  await submit('ns-edit', {
+    uri: 'ukma://acme/prod/memory/entity-1',
+    old_string: 'old',
+    new_string: 'new',
+    expected_etag: 'e1',
+  });
+  assert.equal(count(calls, 'namespace.edit'), 1, 'the edit sends once');
+  const call = calls.find((entry) => entry.operation === 'namespace.edit');
+  assert.equal(call.input.expected_etag, 'e1', 'the etag CAS travels in the input');
+  assert.equal(call.input.resource.entity_id, 'entity-1');
+  studio.destroy();
+});
+
+test('an_unarmed_namespace_remove_sends_nothing_until_the_uri_is_retyped', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(NS_SCOPES, calls);
+  await submit('ns-remove', { uri: 'ukma://acme/prod/memory/entity-1', confirm_uri: 'wrong' });
+  assert.equal(count(calls, 'namespace.remove'), 0, 'a mistyped URI must not send');
+  assert.match(studio.state.error.message, /type the full uri/i);
+
+  await submit('ns-remove', {
+    uri: 'ukma://acme/prod/memory/entity-1',
+    confirm_uri: 'ukma://acme/prod/memory/entity-1',
+  });
+  assert.equal(count(calls, 'namespace.remove'), 1, 'the typed-URI confirm sends once');
+  const call = calls.find((entry) => entry.operation === 'namespace.remove');
+  assert.equal(call.input.resource.entity_id, 'entity-1');
   studio.destroy();
 });
 
