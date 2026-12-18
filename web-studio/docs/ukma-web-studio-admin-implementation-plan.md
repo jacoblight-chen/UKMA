@@ -85,7 +85,7 @@ studio-admin(<phase>): <task-id> <短描述>
 | T0.5 | render.js：renderAssetNav + renderMemoryAssets（雙態） | P0 | T0.2, T0.3 | DONE 2026-07-21 | 164/164 綠。註：缺權限措辭沿用既有的 "so nothing is shown."/"is unavailable."（key_admin 測試契約禁止整頁出現 "is not offered" 字串）；state.assets 新增 forgetArmed 欄位 |
 | T0.6 | app.js：memory loader + form handlers + armed 兩段確認 + lazy nav | P0 | T0.5 | DONE 2026-07-21 | 164/164 綠。註：memory list 复用既有 boot 的 memory.list（零新增 boot 請求）；nav 錨點原生即 lazy；validity/unlink 需先選中紀錄（etag 前置） |
 | T0.7 | test/assets.test.js 新建（memory 家族 + key builder） | P0 | T0.3 | DONE 2026-07-21 | 205/205 綠（41 個新測試） |
-| T0.8 | test/render-assets.test.js 新建（XSS + not-offered + armed 標籤） | P0 | T0.5 | TODO | |
+| T0.8 | test/render-assets.test.js 新建（XSS + not-offered + armed 標籤） | P0 | T0.5 | DONE 2026-07-21 | 222/222 綠（17 個新測試） |
 | T0.9 | test/dom-assets.test.js 新建（envelope + 未 armed 零請求 + conflict UI） | P0 | T0.6 | TODO | |
 | T0.10 | test/dom.test.js 更新（boot 精確請求集合 += memory list） | P0 | T0.6 | TODO | |
 | T0.11 | P0 驗收（全量 V-0 + 三 profile 手動） | P0 | T0.1–T0.10 | TODO | |
