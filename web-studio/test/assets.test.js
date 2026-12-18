@@ -168,6 +168,24 @@ import {
   validateCommitReconsolidation,
   validateConsolidate,
   validateGetConsolidationJob,
+  // T2.7: requirements
+  applyRequirementReview,
+  applyRequirementsList,
+  canExtractRequirements,
+  canListRequirements,
+  canReviewRequirements,
+  NORMATIVE_STRENGTHS,
+  requirementReviewInput,
+  REQUIREMENT_DECISIONS,
+  REQUIREMENT_STATUSES,
+  requirementsExtractInput,
+  requirementsListInput,
+  REQUIREMENTS_EXTRACTOR_PROFILE,
+  REQUIREMENTS_HONESTY_NOTE,
+  VERIFICATION_STATES,
+  validateRequirementReview,
+  validateRequirementsExtract,
+  validateRequirementsList,
 } from '../src/assets.js';
 
 // ---- shared vocabulary ----
@@ -1732,4 +1750,147 @@ test('the consolidation CSV parser trims tokens and drops empties', () => {
     prepared.input.episode_refs.map((r) => r.id),
     ['e1', 'e2'],
   );
+});
+
+// ---- T2.7: requirements ----
+
+test('the requirement vocabulary is the document-intelligence wire tokens', () => {
+  assert.deepEqual(REQUIREMENT_STATUSES, ['candidate', 'approved', 'rejected', 'superseded']);
+  assert.deepEqual(NORMATIVE_STRENGTHS, ['must', 'should', 'may', 'unknown']);
+  assert.deepEqual(VERIFICATION_STATES, ['unverified', 'verified', 'rejected']);
+  assert.deepEqual(REQUIREMENT_DECISIONS, ['approve', 'reject']);
+  assert.equal(REQUIREMENTS_EXTRACTOR_PROFILE, 'normative-keyword/1');
+  assert.ok(REQUIREMENTS_HONESTY_NOTE.length > 0);
+});
+
+test('the requirement scope gates map to their document scopes', () => {
+  assert.ok(canListRequirements(['document:read']));
+  assert.ok(!canListRequirements(['document:review']));
+  assert.ok(canExtractRequirements(['document:analyze']));
+  assert.ok(!canExtractRequirements(['document:read']));
+  assert.ok(canReviewRequirements(['document:review']));
+  assert.ok(!canReviewRequirements(['document:read']));
+});
+
+test('the requirements-list validator requires a document id', () => {
+  assert.equal(validateRequirementsList({ document_id: 'doc-1' }), null);
+  assert.equal(validateRequirementsList({ document_id: '' }), 'a document id is required');
+});
+
+test('the extract-requirements validator requires a document id and the fixed profile', () => {
+  assert.equal(validateRequirementsExtract({ document_id: 'doc-1' }), null);
+  assert.equal(validateRequirementsExtract({ document_id: 'doc-1', extractor_profile: 'normative-keyword/1' }), null);
+  assert.equal(validateRequirementsExtract({ document_id: '' }), 'a document id is required');
+  assert.match(
+    validateRequirementsExtract({ document_id: 'doc-1', extractor_profile: 'other/9' }),
+    /extractor profile/,
+  );
+});
+
+test('the review-requirement validator requires a decision, rationale, evidence, and an etag', () => {
+  const valid = {
+    candidate_id: 'c-1',
+    decision: 'approve',
+    rationale: 'supported by the source',
+    evidence_ids: 'ev-1',
+    etag: 'e1',
+  };
+  assert.equal(validateRequirementReview(valid), null);
+  assert.equal(
+    validateRequirementReview({ ...valid, candidate_id: '' }),
+    'a candidate id is required',
+  );
+  assert.match(
+    validateRequirementReview({ ...valid, decision: 'maybe' }),
+    /decision/,
+  );
+  assert.equal(
+    validateRequirementReview({ ...valid, rationale: '  ' }),
+    'a rationale is required',
+  );
+  assert.equal(
+    validateRequirementReview({ ...valid, evidence_ids: ' , ' }),
+    'at least one evidence id is required',
+  );
+  assert.equal(
+    validateRequirementReview({ ...valid, etag: '' }),
+    'an expected etag is required',
+  );
+});
+
+test('the requirements-list input builds a page sub-struct and omits empty statuses', () => {
+  const input = requirementsListInput(null, 'doc-1');
+  assert.equal(input.document_id, 'doc-1');
+  assert.deepEqual(input.page, { limit: ASSET_PAGE_SIZE });
+  assert.equal(input.statuses, undefined);
+  const paged = requirementsListInput('cur-1', 'doc-1', ['candidate']);
+  assert.equal(paged.page.cursor, 'cur-1');
+  assert.deepEqual(paged.statuses, ['candidate']);
+});
+
+test('the extract-requirements input sends the fixed extractor profile and a page', () => {
+  const input = requirementsExtractInput('doc-1');
+  assert.equal(input.document_id, 'doc-1');
+  assert.equal(input.extractor_profile, 'normative-keyword/1');
+  assert.deepEqual(input.page, { limit: ASSET_PAGE_SIZE });
+  assert.equal(input.section_refs, undefined);
+  const sectioned = requirementsExtractInput('doc-1', ['s-1', 's-2']);
+  assert.deepEqual(sectioned.section_refs, ['s-1', 's-2']);
+  const defaultProfile = requirementsExtractInput('doc-1', [], '');
+  assert.equal(defaultProfile.extractor_profile, 'normative-keyword/1');
+});
+
+test('the review-requirement input inlines the expected_etag and an idempotency key', () => {
+  const prepared = requirementReviewInput({
+    candidate_id: 'c-1',
+    decision: 'approve',
+    rationale: '  supported  ',
+    evidence_ids: ' ev-1 , ev-2 ',
+    etag: 'e1',
+  });
+  assert.equal(prepared.input.candidate_id, 'c-1');
+  assert.equal(prepared.input.decision, 'approve');
+  assert.equal(prepared.input.rationale, 'supported');
+  assert.deepEqual(prepared.input.evidence_ids, ['ev-1', 'ev-2']);
+  assert.equal(prepared.input.expected_etag, 'e1');
+  assert.equal(
+    prepared.idempotencyKey,
+    idempotencyKey('document', 'review_requirement', 'c-1'),
+  );
+});
+
+test('the requirements appliers fill the list and apply a review', () => {
+  const state = {
+    assets: {
+      requirements: {
+        items: [],
+        cursor: null,
+        selectedRequirementId: null,
+        reviewReceipt: null,
+      },
+    },
+  };
+  const listed = applyRequirementsList(state, {
+    items: [
+      { id: 'c-1', text: 'must do X', normative_strength: 'must', confidence: 80, verification: 'unverified', status: 'candidate', revision: 'r1', etag: 'e1' },
+      { id: 'c-2', text: 'should do Y', normative_strength: 'should', confidence: 60, verification: 'unverified', status: 'candidate', revision: 'r2', etag: 'e2' },
+    ],
+    next_cursor: 'cur-1',
+  });
+  assert.equal(listed.assets.requirements.items.length, 2);
+  assert.equal(listed.assets.requirements.cursor, 'cur-1');
+  assert.equal(listed.assets.requirements.selectedRequirementId, 'c-1');
+  const cleared = applyRequirementsList(state, null);
+  assert.deepEqual(cleared.assets.requirements.items, []);
+  assert.equal(cleared.assets.requirements.cursor, null);
+
+  const reviewed = applyRequirementReview(listed, {
+    requirement: { id: 'c-1', text: 'must do X', normative_strength: 'must', confidence: 80, verification: 'verified', status: 'approved', revision: 'r1', etag: 'e2' },
+    receipt: { resource_id: 'c-1', etag: 'e2', changed: true, events: [] },
+  });
+  assert.equal(reviewed.assets.requirements.items[0].status, 'approved');
+  assert.equal(reviewed.assets.requirements.selectedRequirementId, 'c-1');
+  assert.equal(reviewed.assets.requirements.reviewReceipt.etag, 'e2');
+  const ignored = applyRequirementReview(listed, null);
+  assert.equal(ignored.assets.requirements.reviewReceipt, null);
 });

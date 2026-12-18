@@ -106,6 +106,8 @@ import {
   applyBudget,
   applyReconsolidationWindow,
   applyReconsolidationReceipt,
+  applyRequirementsList,
+  applyRequirementReview,
   canAnalyzeDocuments,
   canDeleteSessions,
   canEvaluateEviction,
@@ -123,6 +125,9 @@ import {
   canWritePrivacy,
   canReviewMemory,
   canReviewProcedure,
+  canReviewRequirements,
+  canListRequirements,
+  canExtractRequirements,
   canUseMemoryForms,
   docBatchSetTagsInput,
   docIngestInput,
@@ -146,6 +151,9 @@ import {
   privacyScanInput,
   privacyUpsertInput,
   recallPolicySetInput,
+  requirementReviewInput,
+  requirementsExtractInput,
+  requirementsListInput,
   ruleCompileInput,
   ruleSearchInput,
   procedureOutcomeInput,
@@ -207,6 +215,9 @@ import {
   validateGetBudget,
   validateBeginReconsolidation,
   validateCommitReconsolidation,
+  validateRequirementsList,
+  validateRequirementsExtract,
+  validateRequirementReview,
 } from './assets.js';
 import { renderStudio } from './render.js';
 
@@ -1827,6 +1838,119 @@ export async function start(doc, options = {}) {
     paint();
   };
 
+  // ---- requirements console (admin surface, design §5.11) ----
+  // `list` and `extract` are reads (they read the index and filter candidates);
+  // `review` is an optimistic-concurrency write (RevisionCas): it must hold the
+  // candidate's `expected_etag` (else EtagMismatch) and the candidate must be in
+  // `candidate` status (else RequirementStateConflict).
+  const requirementsNote = (op, result, okMessage) =>
+    consoleNote('requirementsLastAction', op, result, okMessage);
+  const splitCsv = (raw) =>
+    String(raw)
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+
+  const requirementsList = async (form) => {
+    if (!caps.canListRequirements) {
+      flash('FORBIDDEN', 'listing requirements needs document:read');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      document_id: String(data.get('document_id') ?? '').trim(),
+      statuses: String(data.get('statuses') ?? ''),
+      cursor: String(data.get('cursor') ?? '').trim(),
+    };
+    const invalid = validateRequirementsList(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const statuses = splitCsv(fields.statuses);
+    const input = requirementsListInput(
+      fields.cursor || null,
+      fields.document_id,
+      statuses,
+    );
+    const result = await client.call('document.list_requirements', input);
+    if (result.ok) {
+      state = applyRequirementsList(state, result.data ?? {});
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    requirementsNote('document.list_requirements', result, 'requirements listed (Page returned)');
+    paint();
+  };
+
+  const requirementsExtract = async (form) => {
+    if (!caps.canExtractRequirements) {
+      flash('FORBIDDEN', 'extracting requirements needs document:analyze');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      document_id: String(data.get('document_id') ?? '').trim(),
+      section_refs: String(data.get('section_refs') ?? ''),
+      extractor_profile: String(data.get('extractor_profile') ?? '').trim(),
+    };
+    const invalid = validateRequirementsExtract(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const input = requirementsExtractInput(
+      fields.document_id,
+      splitCsv(fields.section_refs),
+      fields.extractor_profile,
+    );
+    const result = await client.call('document.extract_requirements', input);
+    if (result.ok) {
+      state = applyRequirementsList(state, result.data ?? {});
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    requirementsNote('document.extract_requirements', result, 'candidates extracted (Page returned)');
+    paint();
+  };
+
+  const requirementReview = async (form) => {
+    if (!caps.canReviewRequirements) {
+      flash('FORBIDDEN', 'reviewing a requirement needs document:review');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      candidate_id: String(data.get('candidate_id') ?? '').trim(),
+      decision: String(data.get('decision') ?? '').trim(),
+      rationale: String(data.get('rationale') ?? ''),
+      evidence_ids: String(data.get('evidence_ids') ?? ''),
+      etag: String(data.get('etag') ?? '').trim(),
+    };
+    const invalid = validateRequirementReview(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = requirementReviewInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call(
+      'document.review_requirement',
+      prepared.input,
+      { idempotencyKey: prepared.idempotencyKey },
+    );
+    const conflicted = !result.ok && assetConflict(result);
+    if (result.ok) {
+      state = applyRequirementReview(state, result.data ?? {});
+      state = { ...state, phase: 'idle' };
+    } else if (!conflicted) {
+      flash(result.error.code, result.error.message);
+    }
+    requirementsNote('document.review_requirement', result, 'requirement reviewed (reviewed + ChangeReceipt)');
+    paint();
+  };
+
   // ---- documents console (admin surface) ----
   // The console never polls an ingest job (R3): the operator clicks the
   // "check again" button, and a blocked deletion is reported as-is, never
@@ -3262,6 +3386,21 @@ export async function start(doc, options = {}) {
     if (form.dataset.form === 'commit-reconsolidation') {
       event.preventDefault();
       await commitReconsolidation(form);
+      return;
+    }
+    if (form.dataset.form === 'requirements-list') {
+      event.preventDefault();
+      await requirementsList(form);
+      return;
+    }
+    if (form.dataset.form === 'requirements-extract') {
+      event.preventDefault();
+      await requirementsExtract(form);
+      return;
+    }
+    if (form.dataset.form === 'requirement-review') {
+      event.preventDefault();
+      await requirementReview(form);
       return;
     }
     if (form.dataset.form === 'doc-ingest') {

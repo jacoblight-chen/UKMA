@@ -1970,6 +1970,216 @@ function parseConsolidationCsv(raw) {
     .filter(Boolean);
 }
 
+// ---- requirements family (admin surface, design §5.11) ----
+//
+// The `document.requirements` ops (list / extract / review) decode the
+// envelope `input` directly into the request struct. `list` and `extract`
+// are read-shaped (they read the index and filter candidates) and take a
+// `page` sub-struct; `review` is `Idempotency::Required` +
+// `Concurrency::Optimistic` (a RevisionCas — `expected_etag` is inlined).
+
+/** Extractor profile the document-intelligence service accepts (a mismatch is a hard `ModelUnavailable` error). */
+export const REQUIREMENTS_EXTRACTOR_PROFILE = 'normative-keyword/1';
+
+/** `RequirementStatus` wire tokens (snake_case). */
+export const REQUIREMENT_STATUSES = ['candidate', 'approved', 'rejected', 'superseded'];
+
+/** `NormativeStrength` wire tokens (snake_case). */
+export const NORMATIVE_STRENGTHS = ['must', 'should', 'may', 'unknown'];
+
+/** `ValidationState` wire tokens (snake_case). */
+export const VERIFICATION_STATES = ['unverified', 'verified', 'rejected'];
+
+/** `ReviewDecision` wire tokens (snake_case). */
+export const REQUIREMENT_DECISIONS = ['approve', 'reject'];
+
+/** The registry has no cross-document bulk list — the console lists by `document_id` (I-4 honesty). */
+export const REQUIREMENTS_HONESTY_NOTE =
+  'Listed by document_id (no cross-document bulk list); extract reads the index (extractor profile fixed to ' +
+  REQUIREMENTS_EXTRACTOR_PROFILE +
+  '); a review is a RevisionCas (expected_etag) that must hold — approve → (approved, verified), reject → (rejected, rejected).';
+
+/** `document.list_requirements`: `document:read`. */
+export function canListRequirements(scopes) {
+  return capabilities(scopes).canListRequirements;
+}
+
+/** `document.extract_requirements`: `document:analyze`. */
+export function canExtractRequirements(scopes) {
+  return capabilities(scopes).canAnalyzeDocuments;
+}
+
+/** `document.review_requirement`: `document:review`. */
+export function canReviewRequirements(scopes) {
+  return capabilities(scopes).canReviewRequirements;
+}
+
+/**
+ * Validate a requirements-list form.
+ *
+ * @param {{document_id?: unknown}} fields
+ * @returns {string|null}
+ */
+export function validateRequirementsList(fields) {
+  return asText(fields.document_id) ? null : 'a document id is required';
+}
+
+/**
+ * Validate an extract-requirements form (the extractor profile must match the service constant).
+ *
+ * @param {{document_id?: unknown, extractor_profile?: unknown}} fields
+ * @returns {string|null}
+ */
+export function validateRequirementsExtract(fields) {
+  if (!asText(fields.document_id)) return 'a document id is required';
+  const profile = asText(fields.extractor_profile) || REQUIREMENTS_EXTRACTOR_PROFILE;
+  return profile === REQUIREMENTS_EXTRACTOR_PROFILE
+    ? null
+    : 'the extractor profile must be ' + REQUIREMENTS_EXTRACTOR_PROFILE;
+}
+
+/**
+ * Validate a review-requirement form (a decision, a non-empty rationale, ≥1 evidence id,
+ * and an expected etag for the RevisionCas).
+ *
+ * @param {{candidate_id?: unknown, decision?: unknown, rationale?: unknown, evidence_ids?: unknown, etag?: unknown}} fields
+ * @returns {string|null}
+ */
+export function validateRequirementReview(fields) {
+  if (!asText(fields.candidate_id)) return 'a candidate id is required';
+  if (!REQUIREMENT_DECISIONS.includes(asText(fields.decision))) {
+    return 'a decision of "approve" or "reject" is required';
+  }
+  if (!asText(fields.rationale).trim()) return 'a rationale is required';
+  const evidenceIds = asText(fields.evidence_ids)
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  if (evidenceIds.length === 0) return 'at least one evidence id is required';
+  return asText(fields.etag) ? null : 'an expected etag is required';
+}
+
+/**
+ * Build the `document.list_requirements` input (a read: a `page` sub-struct, no idempotency key).
+ *
+ * @param {string|null} [cursor]
+ * @param {string} documentId
+ * @param {string[]} [statuses]
+ * @returns {object}
+ */
+export function requirementsListInput(cursor = null, documentId, statuses = []) {
+  const page = { limit: ASSET_PAGE_SIZE };
+  if (cursor) page.cursor = cursor;
+  const input = { document_id: documentId, page };
+  if (statuses.length) input.statuses = statuses;
+  return input;
+}
+
+/**
+ * Build the `document.extract_requirements` input (a read: a `page` sub-struct, no idempotency key).
+ *
+ * @param {string} documentId
+ * @param {string[]} [sectionRefs]
+ * @param {string} [extractorProfile]
+ * @returns {object}
+ */
+export function requirementsExtractInput(
+  documentId,
+  sectionRefs = [],
+  extractorProfile = REQUIREMENTS_EXTRACTOR_PROFILE,
+) {
+  const input = {
+    document_id: documentId,
+    extractor_profile: extractorProfile || REQUIREMENTS_EXTRACTOR_PROFILE,
+    page: { limit: ASSET_PAGE_SIZE },
+  };
+  if (sectionRefs.length) input.section_refs = sectionRefs;
+  return input;
+}
+
+/**
+ * Build the `document.review_requirement` prepared request (a flat RevisionCas —
+ * `expected_etag` is inlined) with its idempotency key.
+ *
+ * @param {{candidate_id: string, decision: string, rationale: string, evidence_ids: string, etag: string}} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function requirementReviewInput(fields) {
+  const evidenceIds = asText(fields.evidence_ids)
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  return {
+    input: {
+      candidate_id: fields.candidate_id,
+      decision: fields.decision,
+      rationale: asText(fields.rationale).trim(),
+      evidence_ids: evidenceIds,
+      expected_etag: fields.etag,
+    },
+    idempotencyKey: idempotencyKey('document', 'review_requirement', fields.candidate_id),
+  };
+}
+
+/**
+ * Apply a `Page<RequirementCandidate>` to the requirements list.
+ *
+ * @param {object} state
+ * @param {object|null} page
+ * @returns {object} a new state
+ */
+export function applyRequirementsList(state, page) {
+  if (!state) return state;
+  const items = Array.isArray(page?.items) ? page.items : [];
+  const requirements = {
+    ...state.assets.requirements,
+    items,
+    cursor: page?.next_cursor ?? null,
+  };
+  if (items.length > 0 && !requirements.selectedRequirementId) {
+    requirements.selectedRequirementId = items[0].id ?? null;
+  }
+  return {
+    ...state,
+    assets: { ...state.assets, requirements },
+  };
+}
+
+/**
+ * Apply a `RequirementReviewResult` to the selected candidate and store the receipt.
+ *
+ * @param {object} state
+ * @param {object|null} result
+ * @returns {object} a new state
+ */
+export function applyRequirementReview(state, result) {
+  if (!state || !result || !result.requirement) return state;
+  const reviewed = result.requirement;
+  const requirements = state.assets.requirements;
+  const index = requirements.items.findIndex((entry) => entry.id === reviewed.id);
+  let items;
+  if (index >= 0) {
+    items = requirements.items.slice();
+    items[index] = reviewed;
+  } else if (reviewed.id) {
+    items = [...requirements.items, reviewed];
+  } else {
+    items = requirements.items;
+  }
+  return {
+    ...state,
+    assets: {
+      ...state.assets,
+      requirements: {
+        ...requirements,
+        items,
+        selectedRequirementId: reviewed.id ?? null,
+        reviewReceipt: result.receipt ?? null,
+      },
+    },
+  };
+}
+
 // ---- documents family (admin surface, design §5.3) ----
 //
 // The `document.*` ops decode the envelope `input` *directly* into the flat

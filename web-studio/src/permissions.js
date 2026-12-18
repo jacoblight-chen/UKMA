@@ -55,6 +55,9 @@ export const SCOPES = {
  * @property {boolean} canDeleteSessions
  * @property {boolean} canIngestDocuments
  * @property {boolean} canRemoveSources
+ * @property {boolean} canListRequirements
+ * @property {boolean} canExtractRequirements
+ * @property {boolean} canReviewRequirements
  * @property {boolean} canManageSkills
  * @property {boolean} canRegisterSkill
  * @property {boolean} canManageWorking
@@ -110,6 +113,15 @@ export function capabilities(scopes) {
     canDeleteSessions: has(SCOPES.sessionManage) && has(SCOPES.read),
     canIngestDocuments: has(SCOPES.documentIndex),
     canRemoveSources: has(SCOPES.documentIndexAdmin),
+    // Requirements (design §5.11), cross-checked with the Rust
+    // `required_scopes` (V-4): `document.list_requirements` needs
+    // `document:read`; `document.extract_requirements` needs
+    // `document:analyze`; `document.review_requirement` needs
+    // `document:review`. Each gate is a single scope (the document scope
+    // family, not the memory scope family).
+    canListRequirements: has(SCOPES.documentRead),
+    canExtractRequirements: has(SCOPES.analyze),
+    canReviewRequirements: has(SCOPES.documentReview),
     canManageSkills: has(SCOPES.skillWrite),
     // Registering a skill enters the procedure pipeline; it is not the
     // `skill.create` direct store (the two surfaces are shown side by side).

@@ -18,6 +18,7 @@ import {
   MEMORY_FORGET_TOMBSTONE_NOTE,
   MEMORY_FACT_REVIEW_NOTE,
   MEMORY_KINDS,
+  NORMATIVE_STRENGTHS,
   PRIVACY_CATEGORIES,
   PRIVACY_HONESTY_NOTE,
   PROCEDURE_DECISIONS,
@@ -25,6 +26,10 @@ import {
   PROCEDURE_LIFECYCLE_HINT,
   RECALL_MODES,
   REINDEX_MODES,
+  REQUIREMENT_DECISIONS,
+  REQUIREMENT_STATUSES,
+  REQUIREMENTS_EXTRACTOR_PROFILE,
+  REQUIREMENTS_HONESTY_NOTE,
   RULE_EXPRESSION_HINT,
   RULE_FIELDS,
   RULE_HONESTY_NOTE,
@@ -35,6 +40,7 @@ import {
   SKILL_FIND_MAX,
   SKILL_IMMUTABLE_NOTE,
   SKILL_REGISTER_PIPELINE_NOTE,
+  VERIFICATION_STATES,
   WINDOW_STATES,
   WORKING_BUDGET_NOTE,
   WORKING_BLOCK_TYPES,
@@ -1132,6 +1138,155 @@ ${
   ${jobDetail}
   ${budgetDetail}
   ${windowDetail}
+  ${receiptDetail}
+  ${audit}
+</section>`;
+}
+
+/**
+ * The requirements console (design §5.11): list a document's requirement
+ * candidates, extract candidates from the index, and review (approve / reject)
+ * a candidate (an optimistic-concurrency RevisionCas).
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+export function renderRequirementsConsole(state) {
+  const caps = stateCapabilities(state);
+  const req = state.assets?.requirements ?? { items: [], cursor: null };
+  const items = Array.isArray(req.items) ? req.items : [];
+
+  // List zone: list a document's requirement candidates (a read).
+  const listForm = caps.canListRequirements
+    ? `
+<form data-form="requirements-list" class="asset-form">
+  <h3>List a document's requirements</h3>
+  <label for="rq-doc">document id</label>
+  <input id="rq-doc" name="document_id" autocomplete="off" required />
+  <label for="rq-statuses">statuses (comma-separated, empty = all)</label>
+  <input id="rq-statuses" name="statuses" autocomplete="off" value="candidate" />
+  <label for="rq-cursor">cursor (for the next page)</label>
+  <input id="rq-cursor" name="cursor" autocomplete="off" />
+  <button type="submit">List requirements</button>
+</form>`
+    : '';
+
+  // Extract zone: extract candidate requirements from the index (a read).
+  const extractForm = caps.canExtractRequirements
+    ? `
+<form data-form="requirements-extract" class="asset-form">
+  <h3>Extract candidate requirements</h3>
+  <label for="rx-doc">document id</label>
+  <input id="rx-doc" name="document_id" autocomplete="off" required />
+  <label for="rx-sections">section refs (comma-separated, optional)</label>
+  <input id="rx-sections" name="section_refs" autocomplete="off" />
+  <label for="rx-profile">extractor profile</label>
+  <input id="rx-profile" name="extractor_profile" autocomplete="off" value="${text(REQUIREMENTS_EXTRACTOR_PROFILE)}" required />
+  <button type="submit">Extract candidates</button>
+</form>`
+    : '';
+
+  // Review zone: approve / reject a candidate (RevisionCas).
+  const selected =
+    items.find((entry) => entry.id === req.selectedRequirementId) ??
+    items[0] ??
+    null;
+  const reviewForm = caps.canReviewRequirements
+    ? `
+<form data-form="requirement-review" class="asset-form">
+  <h3>Review a candidate requirement</h3>
+  <label for="rv-candidate">candidate id</label>
+  <input id="rv-candidate" name="candidate_id" autocomplete="off" value="${text(selected?.id ?? '')}" required />
+  <label for="rv-decision">decision</label>
+  <select id="rv-decision" name="decision" required>
+    ${REQUIREMENT_DECISIONS.map((decision) => `<option value="${text(decision)}">${text(decision)}</option>`).join('')}
+  </select>
+  <label for="rv-rationale">rationale (required)</label>
+  <textarea id="rv-rationale" name="rationale" rows="2" required></textarea>
+  <label for="rv-evidence">evidence ids (comma-separated, ≥1)</label>
+  <input id="rv-evidence" name="evidence_ids" autocomplete="off" required />
+  <label for="rv-etag">observed etag</label>
+  <input id="rv-etag" name="etag" autocomplete="off" value="${text(selected?.etag ?? '')}" required />
+  <button type="submit">Review</button>
+</form>`
+    : '';
+
+  // The candidate list.
+  const listDetail =
+    items.length > 0
+      ? `<h3>Candidates (${items.length})</h3>
+<table class="asset-table">
+  <thead><tr><th>id</th><th>text</th><th>strength</th><th>confidence</th><th>verification</th><th>status</th><th>revision</th><th>etag</th></tr></thead>
+  <tbody>
+    ${items
+      .map(
+        (entry) => `<tr>
+  <td><code>${text(entry.id)}</code></td>
+  <td>${text(String(entry.text ?? '').slice(0, 80))}</td>
+  <td><code>${text(entry.normative_strength)}</code></td>
+  <td>${num(entry.confidence)}</td>
+  <td><code>${text(entry.verification)}</code></td>
+  <td><code>${text(entry.status)}</code></td>
+  <td><code>${text(entry.revision)}</code></td>
+  <td><code>${text(entry.etag)}</code></td>
+</tr>`,
+      )
+      .join('')}
+  </tbody>
+</table>`
+      : '';
+
+  // The selected candidate detail.
+  const selectedDetail = selected
+    ? `<h3>Selected candidate</h3>
+<p>id <code>${text(selected.id)}</code>${selected.requirement_id ? ` · requirement <code>${text(selected.requirement_id)}</code>` : ''}</p>
+<p>text ${text(selected.text)}</p>
+<p>strength <code>${text(selected.normative_strength)}</code> · confidence ${num(selected.confidence)} · verification <code>${text(selected.verification)}</code> · status <code>${text(selected.status)}</code></p>
+${
+    Array.isArray(selected.extracted_from) && selected.extracted_from.length
+      ? `<p>extracted from: ${selected.extracted_from.map((ref) => `<code>${text(ref)}</code>`).join(' ')}</p>`
+      : ''
+  }
+<p>revision <code>${text(selected.revision)}</code> · etag <code>${text(selected.etag)}</code></p>
+<p class="muted">strengths: ${NORMATIVE_STRENGTHS.map((s) => `<code>${text(s)}</code>`).join(' ')} · verification: ${VERIFICATION_STATES.map((s) => `<code>${text(s)}</code>`).join(' ')} · statuses: ${REQUIREMENT_STATUSES.map((s) => `<code>${text(s)}</code>`).join(' ')}</p>`
+    : '';
+
+  // The review receipt.
+  const receipt = req.reviewReceipt;
+  const receiptDetail = receipt
+    ? `<h3>Review receipt</h3>
+<p>resource <code>${text(receipt.resource_id)}</code> · etag <code>${text(receipt.etag)}</code> · changed ${text(receipt.changed)}</p>`
+    : '';
+
+  // The audit line.
+  const audit = state.assets?.requirementsLastAction
+    ? `<p class="muted">Last action: <code>${text(state.assets.requirementsLastAction.op)}</code> — ${text(state.assets.requirementsLastAction.message)}</p>`
+    : '';
+
+  return `
+<section class="card">
+  <h2>Requirements</h2>
+  <p class="muted">${text(REQUIREMENTS_HONESTY_NOTE)}</p>
+  ${
+    caps.canListRequirements
+      ? ''
+      : '<p class="badge badge--warn">You do not have <code>document:read</code>, so the list zone is hidden.</p>'
+  }
+  ${
+    caps.canExtractRequirements
+      ? ''
+      : '<p class="badge badge--warn">You do not have <code>document:analyze</code>, so the extract zone is hidden.</p>'
+  }
+  ${
+    caps.canReviewRequirements
+      ? ''
+      : '<p class="badge badge--warn">You do not have <code>document:review</code>, so the review zone is hidden.</p>'
+  }
+  ${listForm}
+  ${extractForm}
+  ${reviewForm}
+  ${listDetail}
+  ${selectedDetail}
   ${receiptDetail}
   ${audit}
 </section>`;
@@ -2515,6 +2670,7 @@ export function renderStudio(state, options) {
     renderRulesConsole(state),
     renderProceduresConsole(state),
     renderConsolidationConsole(state),
+    renderRequirementsConsole(state),
     renderJobs(state),
     renderNamespace(state, who),
     renderMonitoring(state),

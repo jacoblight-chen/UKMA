@@ -105,7 +105,12 @@ export function createState({ scopes }) {
         lastTrigger: null,
         pendingCommit: null,
       },
-      requirements: { items: [], selectedRequirementId: null },
+      requirements: {
+        items: [],
+        cursor: null,
+        selectedRequirementId: null,
+        reviewReceipt: null,
+      },
       templates: { items: [], selectedTemplateId: null },
       snapshots: { items: [], selectedSnapshotId: null },
       kanban: { boards: [], selectedBoardId: null, cards: [] },
@@ -175,6 +180,8 @@ export function createState({ scopes }) {
       procedureOutcome: null,
       /** The procedures console: its own audit line (kept separate from the others). */
       procedureLastAction: null,
+      /** The requirements console: its own audit line (kept separate from the others). */
+      requirementsLastAction: null,
     },
     /** The connection console: issued gateway keys + one-time secrets (Track C). */
     connection: { keys: [], issuedSecret: null },

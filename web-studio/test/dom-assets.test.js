@@ -11,6 +11,7 @@ import {
   renderPrivacyConsole,
   renderProceduresConsole,
   renderConsolidationConsole,
+  renderRequirementsConsole,
   renderRulesConsole,
 } from '../src/render.js';
 
@@ -280,6 +281,26 @@ function assetFetch(calls, overrides = {}) {
           };
         case 'memory.commit_reconsolidation':
           return { resource_id: 'f-1', etag: 'e2', changed: true, events: [] };
+        case 'document.list_requirements':
+          return {
+            items: [
+              { id: 'c-1', text: 'must do X', normative_strength: 'must', confidence: 80, verification: 'unverified', status: 'candidate', revision: 'r1', etag: 'e1', extracted_from: ['s-1'] },
+              { id: 'c-2', text: 'should do Y', normative_strength: 'should', confidence: 60, verification: 'unverified', status: 'candidate', revision: 'r2', etag: 'e2', extracted_from: [] },
+            ],
+            next_cursor: 'cur-1',
+          };
+        case 'document.extract_requirements':
+          return {
+            items: [
+              { id: 'c-3', text: 'may do Z', normative_strength: 'may', confidence: 40, verification: 'unverified', status: 'candidate', revision: 'r3', etag: 'e3', extracted_from: ['s-2'] },
+            ],
+            next_cursor: null,
+          };
+        case 'document.review_requirement':
+          return {
+            requirement: { id: 'c-1', text: 'must do X', normative_strength: 'must', confidence: 80, verification: 'verified', status: 'approved', revision: 'r1', etag: 'e2', extracted_from: ['s-1'] },
+            receipt: { resource_id: 'c-1', etag: 'e2', changed: true, events: [] },
+          };
         default:
           return {};
       }
@@ -1391,5 +1412,127 @@ test('a_reader_sees_the_read_zones_and_the_scope_badges', async () => {
   assert.ok(!section.includes('data-form="begin-reconsolidation"'), 'no window zone for a reader');
   assert.ok(section.includes('memory:consolidate'), 'the consolidate scope badge is shown');
   assert.ok(section.includes('memory:write'), 'the write scope badge is shown');
+  studio.destroy();
+});
+
+// ---- T2.7: requirements console (DOM) ----
+
+test('a_reader_lists_a_documents_requirements', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['document:read'], calls);
+  await submit('requirements-list', { document_id: 'doc-1', statuses: 'candidate,approved' });
+  const call = calls.find((entry) => entry.operation === 'document.list_requirements');
+  assert.ok(call, 'the list goes through the read op');
+  assert.deepEqual(call.input, {
+    document_id: 'doc-1',
+    page: { limit: 50 },
+    statuses: ['candidate', 'approved'],
+  });
+  assert.equal(studio.state.assets.requirements.items.length, 2);
+  assert.equal(studio.state.assets.requirements.cursor, 'cur-1');
+  assert.equal(studio.state.assets.requirements.selectedRequirementId, 'c-1');
+  studio.destroy();
+});
+
+test('an_analyze_principal_extracts_candidates', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['document:analyze'], calls);
+  await submit('requirements-extract', { document_id: 'doc-1', extractor_profile: 'normative-keyword/1' });
+  const call = calls.find((entry) => entry.operation === 'document.extract_requirements');
+  assert.ok(call, 'the extract goes through the analyze op');
+  assert.deepEqual(call.input, {
+    document_id: 'doc-1',
+    extractor_profile: 'normative-keyword/1',
+    page: { limit: 50 },
+  });
+  assert.equal(studio.state.assets.requirements.items[0].id, 'c-3');
+  studio.destroy();
+});
+
+test('a_review_principal_reviews_a_candidate', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['document:review'], calls);
+  await submit('requirement-review', {
+    candidate_id: 'c-1',
+    decision: 'approve',
+    rationale: 'supported by the source',
+    evidence_ids: 'ev-1, ev-2',
+    etag: 'e1',
+  });
+  const call = calls.find((entry) => entry.operation === 'document.review_requirement');
+  assert.ok(call, 'the review goes through the RevisionCas op');
+  assert.deepEqual(call.input, {
+    candidate_id: 'c-1',
+    decision: 'approve',
+    rationale: 'supported by the source',
+    evidence_ids: ['ev-1', 'ev-2'],
+    expected_etag: 'e1',
+  });
+  assert.match(call.context.idempotency_key, /^studio-admin-document-review_requirement-c-1$/);
+  assert.equal(studio.state.assets.requirements.reviewReceipt.etag, 'e2');
+  assert.equal(studio.state.assets.requirements.items[0].status, 'approved');
+  studio.destroy();
+});
+
+test('an_extract_call_omits_empty_section_refs_and_uses_the_fixed_profile', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['document:analyze'], calls);
+  await submit('requirements-extract', { document_id: 'doc-1' });
+  const call = calls.find((entry) => entry.operation === 'document.extract_requirements');
+  assert.ok(call, 'the extract goes through the analyze op');
+  assert.equal(call.input.section_refs, undefined, 'empty section refs are omitted');
+  assert.equal(call.input.extractor_profile, 'normative-keyword/1', 'the fixed profile is sent when the form default is empty');
+  studio.destroy();
+});
+
+test('a_reader_cannot_review_a_requirement', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['document:read'], calls);
+  await submit('requirement-review', {
+    candidate_id: 'c-1',
+    decision: 'approve',
+    rationale: 'supported',
+    evidence_ids: 'ev-1',
+    etag: 'e1',
+  });
+  assert.equal(count(calls, 'document.review_requirement'), 0);
+  assert.match(studio.state.error.message, /document:review/);
+  studio.destroy();
+});
+
+test('an_analyze_principal_cannot_review_a_requirement', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['document:analyze'], calls);
+  await submit('requirement-review', {
+    candidate_id: 'c-1',
+    decision: 'approve',
+    rationale: 'supported',
+    evidence_ids: 'ev-1',
+    etag: 'e1',
+  });
+  assert.equal(count(calls, 'document.review_requirement'), 0);
+  assert.match(studio.state.error.message, /document:review/);
+  studio.destroy();
+});
+
+test('an_analyze_principal_sees_only_the_extract_zone', async () => {
+  const calls = [];
+  const { studio } = await bootStudio(['document:analyze'], calls);
+  const section = renderRequirementsConsole(studio.state);
+  assert.ok(section.includes('data-form="requirements-extract"'), 'the extract zone is offered');
+  assert.ok(!section.includes('data-form="requirements-list"'), 'the list zone is withheld (no read)');
+  assert.ok(!section.includes('data-form="requirement-review"'), 'the review zone is withheld (no review)');
+  studio.destroy();
+});
+
+test('a_review_principal_sees_the_review_zone_and_the_scope_badges', async () => {
+  const calls = [];
+  const { studio } = await bootStudio(['document:review'], calls);
+  const section = renderRequirementsConsole(studio.state);
+  assert.ok(section.includes('data-form="requirement-review"'), 'the review zone is offered');
+  assert.ok(!section.includes('data-form="requirements-list"'), 'the list zone is withheld (no read)');
+  assert.ok(!section.includes('data-form="requirements-extract"'), 'the extract zone is withheld (no analyze)');
+  assert.ok(section.includes('document:read'), 'the read scope badge is shown');
+  assert.ok(section.includes('document:analyze'), 'the analyze scope badge is shown');
   studio.destroy();
 });
