@@ -61,6 +61,7 @@ export const SCOPES = {
  * @property {boolean} canManagePrivacy
  * @property {boolean} canReadPrivacy
  * @property {boolean} canWritePrivacy
+ * @property {boolean} canSearchRules
  * @property {boolean} canManageRules
  * @property {boolean} canManageProcedures
  * @property {boolean} canReviewProcedures
@@ -122,7 +123,14 @@ export function capabilities(scopes) {
     // There is no bulk list and no delete in the registry — honesty (I-4).
     canReadPrivacy: has(SCOPES.read),
     canWritePrivacy: has(SCOPES.write),
-    canManageRules: has(SCOPES.manage) && has(SCOPES.read),
+    // Rules & recall policy (design §5.7), cross-checked with the Rust
+    // `required_scopes` (V-4): `rule_search` needs `memory:read`; `rule_compile`
+    // and `recall_policy_set` need `memory:manage` *alone* (a manage-only
+    // principal may compile a rule or set the recall policy without read —
+    // the mirror of the working eviction finding). The registry has no bulk
+    // list and no delete — honesty (I-4).
+    canSearchRules: has(SCOPES.read),
+    canManageRules: has(SCOPES.manage),
     canManageProcedures: has(SCOPES.procedureWrite),
     canReviewProcedures: has(SCOPES.procedureReview),
     canTriggerConsolidation: has(SCOPES.consolidate),

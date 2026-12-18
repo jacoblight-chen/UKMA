@@ -159,6 +159,14 @@ export function createState({ scopes }) {
       privacyState: null,
       /** The privacy console: its own audit line (kept separate from the memory console's). */
       privacyLastAction: null,
+      /** The rules console: the last `memory.rule_search` result (hits carry provenance). */
+      ruleSearch: null,
+      /** The rules console: the last `memory.rule_compile` result (`RuleView`). */
+      ruleCompiled: null,
+      /** The rules console: the last `memory.recall_policy_set` result. */
+      recallPolicy: null,
+      /** The rules console: its own audit line (kept separate from the others). */
+      ruleLastAction: null,
     },
     /** The connection console: issued gateway keys + one-time secrets (Track C). */
     connection: { keys: [], issuedSecret: null },

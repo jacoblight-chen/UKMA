@@ -92,6 +92,9 @@ import {
   applyPrivacyScan,
   applyPrivacyUpsert,
   applyTurnReceipt,
+  applyRecallPolicySet,
+  applyRuleCompile,
+  applyRuleSearch,
   applyWorkingList,
   applyWorkingPut,
   applyWorkingRemove,
@@ -102,9 +105,11 @@ import {
   canIngestDocuments,
   canManageSessions,
   canManageSkills,
+  canManageRules,
   canManageWorking,
   canRegisterSkill,
   canReadPrivacy,
+  canSearchRules,
   canRemoveSources,
   canWritePrivacy,
   canReviewMemory,
@@ -130,6 +135,9 @@ import {
   privacyGetInput,
   privacyScanInput,
   privacyUpsertInput,
+  recallPolicySetInput,
+  ruleCompileInput,
+  ruleSearchInput,
   sessionAppendInput,
   sessionCommitInput,
   sessionDeleteInput,
@@ -160,6 +168,9 @@ import {
   validatePrivacyGet,
   validatePrivacyScan,
   validatePrivacyUpsert,
+  validateRecallPolicySet,
+  validateRuleCompile,
+  validateRuleSearch,
   validateSessionAppend,
   validateSessionCommit,
   validateSessionDelete,
@@ -1398,6 +1409,112 @@ export async function start(doc, options = {}) {
       flash(result.error.code, result.error.message);
     }
     privacyNote('memory.privacy_activate', result, 'masking toggled');
+    paint();
+  };
+
+  // ---- rules & recall policy console (admin surface) ----
+  // Searching compiled rules needs `memory:read`; compiling a rule or setting
+  // the recall policy needs `memory:manage` alone (per the service — a
+  // manage-only principal may do both without read). The registry has no
+  // bulk list and no delete — the console never renders a delete control
+  // (I-4 honesty).
+  const ruleNote = (op, result, okMessage) =>
+    consoleNote('ruleLastAction', op, result, okMessage);
+
+  const ruleSearch = async (form) => {
+    if (!caps.canSearchRules) {
+      flash('FORBIDDEN', 'searching compiled rules needs memory:read');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      kind: String(data.get('kind') ?? '').trim(),
+      language: String(data.get('language') ?? '').trim(),
+      summary: String(data.get('summary') ?? '').trim(),
+      content: String(data.get('content') ?? '').trim(),
+      id: String(data.get('id') ?? '').trim(),
+      trust: String(data.get('trust') ?? '').trim(),
+      text: String(data.get('text') ?? '').trim(),
+      max_results: data.get('max_results'),
+      threshold: data.get('threshold'),
+    };
+    const invalid = validateRuleSearch(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const input = ruleSearchInput(fields);
+    const result = await client.call('memory.rule_search', input);
+    if (result.ok) {
+      state = applyRuleSearch(state, result.data ?? {});
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    ruleNote('memory.rule_search', result, 'search complete (hits carry provenance)');
+    paint();
+  };
+
+  const ruleCompile = async (form) => {
+    if (!caps.canManageRules) {
+      flash('FORBIDDEN', 'compiling a rule needs memory:manage');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      name: String(data.get('name') ?? '').trim(),
+      expression: String(data.get('expression') ?? '').trim(),
+      action: String(data.get('action') ?? '').trim(),
+      skill_ref: String(data.get('skill_ref') ?? '').trim(),
+    };
+    const invalid = validateRuleCompile(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = ruleCompileInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('memory.rule_compile', prepared.input, {
+      idempotencyKey: prepared.idempotencyKey,
+    });
+    if (result.ok) {
+      state = applyRuleCompile(state, result.data ?? {});
+      state = { ...state, phase: 'idle' };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    ruleNote('memory.rule_compile', result, 'rule compiled (RuleView returned)');
+    paint();
+  };
+
+  const recallPolicySet = async (form) => {
+    if (!caps.canManageRules) {
+      flash('FORBIDDEN', 'setting the recall policy needs memory:manage');
+      return;
+    }
+    const data = new win.FormData(form);
+    const fields = {
+      mode: String(data.get('mode') ?? '').trim(),
+      fallback_allowed: data.get('fallback_allowed') === 'on',
+    };
+    const invalid = validateRecallPolicySet(fields);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const prepared = recallPolicySetInput(fields);
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('memory.recall_policy_set', prepared.input, {
+      idempotencyKey: prepared.idempotencyKey,
+    });
+    if (result.ok) {
+      state = applyRecallPolicySet(state, result.data ?? {});
+      state = { ...state, phase: 'idle' };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    ruleNote('memory.recall_policy_set', result, 'recall policy set');
     paint();
   };
 
@@ -2781,6 +2898,21 @@ export async function start(doc, options = {}) {
     if (form.dataset.form === 'privacy-activate') {
       event.preventDefault();
       await privacyActivate(form);
+      return;
+    }
+    if (form.dataset.form === 'rule-search') {
+      event.preventDefault();
+      await ruleSearch(form);
+      return;
+    }
+    if (form.dataset.form === 'rule-compile') {
+      event.preventDefault();
+      await ruleCompile(form);
+      return;
+    }
+    if (form.dataset.form === 'recall-policy-set') {
+      event.preventDefault();
+      await recallPolicySet(form);
       return;
     }
     if (form.dataset.form === 'doc-ingest') {

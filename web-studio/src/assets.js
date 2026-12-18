@@ -1076,6 +1076,231 @@ export function applyPrivacyActivate(state, view) {
   };
 }
 
+// ---- rules & recall policy (admin surface, design §5.7) ----
+//
+// Three ops: `memory.rule_search` (read), `memory.rule_compile` and
+// `memory.recall_policy_set` (the write zone). The service is the authority on
+// the section-level gate: `rule_search` needs `memory:read`; `rule_compile`
+// and `recall_policy_set` need `memory:manage` *alone* (a manage-only
+// principal may compile a rule or set the recall policy — it does not also
+// need read). The registry has no bulk list and no delete, so the console
+// never renders a delete control (I-4 honesty). Wire shapes follow
+// memory-domain (flat request structs; `rule_search` nests its `query`).
+
+/** Field tokens a rule clause reads (`RuleField`, snake_case on the wire). */
+export const RULE_FIELDS = ['kind', 'language', 'summary', 'content', 'id', 'trust'];
+
+/** Operators a rule clause uses (`RuleOp`; the tokens appear in the expression). */
+export const RULE_OPS = ['==', '!=', '>=', '<=', 'contains'];
+
+/** Recall mode tokens (`RecallMode`, snake_case on the wire). */
+export const RECALL_MODES = ['exact_identity', 'relevance'];
+
+/**
+ * Expression hint under the rule-compile form: the grammar the service
+ * compiles (`field op literal` clauses joined by `&&`).
+ */
+export const RULE_EXPRESSION_HINT =
+  'Clauses are "field op literal" joined by &&; field ∈ {kind, language, summary, content, id, trust}; op ∈ {==, !=, >=, <=, contains}.';
+
+/**
+ * Honest note under the rules console: the registry has no bulk list and no
+ * delete. A rule is compiled once (`rule_compile`) and searched
+ * (`rule_search`); there is no remove op, so no delete control is rendered.
+ */
+export const RULE_HONESTY_NOTE =
+  'The rule registry has no bulk list and no delete: compile a rule (rule_compile) and search the compiled rules (rule_search). There is intentionally no delete control — the API has none (I-4 honesty).';
+
+// ---- rules family: scope gates (delegated to the permission layer) ----
+
+/** Search the compiled rules: `memory:read`. */
+export function canSearchRules(scopes) {
+  return capabilities(scopes).canSearchRules;
+}
+
+/** Compile a rule or set the recall policy: `memory:manage` (alone). */
+export function canManageRules(scopes) {
+  return capabilities(scopes).canManageRules;
+}
+
+// ---- rules family: validation ----
+
+/**
+ * Validate a `memory.rule_search` form. At least one query field must be
+ * present (an empty query matches nothing: every clause is undecidable),
+ * `max_results` at least 1, and `threshold` a probability in [0, 1].
+ *
+ * @param {object} fields
+ * @returns {string|null}
+ */
+export function validateRuleSearch(fields) {
+  const hasQuery =
+    asText(fields.kind) ||
+    asText(fields.summary) ||
+    asText(fields.content) ||
+    asText(fields.text) ||
+    asText(fields.id);
+  if (!hasQuery) return 'supply at least one query field (kind, summary, content, id, or text)';
+  // A blank field means "use the service default", so only a supplied value
+  // is validated.
+  const maxResultsText = asText(fields.max_results) || null;
+  const maxResults = maxResultsText == null ? 10 : Number(maxResultsText);
+  if (!Number.isInteger(maxResults) || maxResults < 1) {
+    return 'max_results must be a whole number of at least 1';
+  }
+  const thresholdText = asText(fields.threshold) || null;
+  const threshold = thresholdText == null ? 0.65 : Number(thresholdText);
+  if (!Number.isFinite(threshold) || threshold < 0 || threshold > 1) {
+    return 'threshold must be a probability in [0, 1]';
+  }
+  return null;
+}
+
+/**
+ * Validate a `memory.rule_compile` form. The service compiles the expression
+ * and names the failing field or clause; the client only requires the three
+ * non-empty fields.
+ *
+ * @param {object} fields
+ * @returns {string|null}
+ */
+export function validateRuleCompile(fields) {
+  if (!asText(fields.name)) return 'a name is required to compile a rule';
+  if (!asText(fields.expression)) return 'an expression is required to compile a rule';
+  if (!asText(fields.action)) return 'an action token is required to compile a rule';
+  return null;
+}
+
+/**
+ * Validate a `memory.recall_policy_set` form. `mode` must be a known token;
+ * `fallback_allowed` is an optional checkbox.
+ *
+ * @param {object} fields
+ * @returns {string|null}
+ */
+export function validateRecallPolicySet(fields) {
+  const mode = asText(fields.mode);
+  if (!RECALL_MODES.includes(mode)) {
+    return `mode must be one of ${RECALL_MODES.join(', ')}`;
+  }
+  return null;
+}
+
+// ---- rules family: input builders (wire shapes follow memory-domain) ----
+
+/**
+ * Build the `memory.rule_search` input. The `query` carries only the fields
+ * that are set (all optional on the wire); `max_results` and `threshold` use
+ * the service defaults when blank.
+ *
+ * @param {object} fields
+ * @returns {object} raw input
+ */
+export function ruleSearchInput(fields) {
+  const query = {};
+  for (const key of ['kind', 'language', 'summary', 'content', 'id', 'trust', 'text']) {
+    const value = asText(fields[key]);
+    if (value) query[key] = key === 'trust' ? Number(value) : value;
+  }
+  const maxResults = Number(fields.max_results) || 10;
+  const threshold = fields.threshold === '' || fields.threshold == null
+    ? 0.65
+    : Number(fields.threshold);
+  return { query, max_results: maxResults, threshold };
+}
+
+/**
+ * Build the `memory.rule_compile` input. Flat request struct; `skill_ref` is
+ * sent only when set (the referenced skill must already be registered).
+ *
+ * @param {object} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function ruleCompileInput(fields) {
+  const input = {
+    name: asText(fields.name),
+    expression: asText(fields.expression),
+    action: asText(fields.action),
+  };
+  const skillRef = asText(fields.skill_ref);
+  if (skillRef) input.skill_ref = skillRef;
+  return {
+    input,
+    idempotencyKey: idempotencyKey('memory', 'rule_compile', asText(fields.name)),
+  };
+}
+
+/**
+ * Build the `memory.recall_policy_set` input. Flat request struct;
+ * `fallback_allowed` is sent only when true (absent defaults to false).
+ *
+ * @param {object} fields
+ * @returns {{input: object, idempotencyKey: string}}
+ */
+export function recallPolicySetInput(fields) {
+  const input = { mode: asText(fields.mode) };
+  if (fields.fallback_allowed) input.fallback_allowed = true;
+  return {
+    input,
+    idempotencyKey: idempotencyKey('memory', 'recall_policy_set', asText(fields.mode)),
+  };
+}
+
+// ---- rules family: appliers ----
+
+/**
+ * Apply a `memory.rule_search` result to the console (shown inline: the hits
+ * carry provenance — the rule id, the compiled version, the matched
+ * conditions).
+ *
+ * @param {object} state
+ * @param {object} result `RuleSearchResult`
+ * @returns {object} a new state
+ */
+export function applyRuleSearch(state, result) {
+  return {
+    ...state,
+    assets: {
+      ...state.assets,
+      ruleSearch: result ?? null,
+    },
+  };
+}
+
+/**
+ * Apply a `memory.rule_compile` result (the `RuleView`) to the console.
+ *
+ * @param {object} state
+ * @param {object} view `RuleView`
+ * @returns {object} a new state
+ */
+export function applyRuleCompile(state, view) {
+  return {
+    ...state,
+    assets: {
+      ...state.assets,
+      ruleCompiled: view ?? null,
+    },
+  };
+}
+
+/**
+ * Apply a `memory.recall_policy_set` result to the console.
+ *
+ * @param {object} state
+ * @param {object} result `RecallPolicySetResult`
+ * @returns {object} a new state
+ */
+export function applyRecallPolicySet(state, result) {
+  return {
+    ...state,
+    assets: {
+      ...state.assets,
+      recallPolicy: result ?? null,
+    },
+  };
+}
+
 // ---- documents family (admin surface, design §5.3) ----
 //
 // The `document.*` ops decode the envelope `input` *directly* into the flat

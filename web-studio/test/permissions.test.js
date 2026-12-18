@@ -81,6 +81,7 @@ test('without any scope the knowledge-asset capabilities are all absent', () => 
     'canRegisterSkill',
     'canManageWorking',
     'canManagePrivacy',
+    'canSearchRules',
     'canManageRules',
     'canManageProcedures',
     'canReviewProcedures',
@@ -139,10 +140,21 @@ test('skill CRUD is skill:write; registering is procedure_write', () => {
   assert.equal(capabilities(['memory:procedure_write']).canRegisterSkill, true);
 });
 
-test('rule management is manage-level, and it is an explicit conjunction', () => {
-  assert.equal(capabilities(['memory:manage']).canManageRules, false);
+test('rules: search needs read; the write zone is manage-level alone', () => {
+  // The write zone (compile + recall) is `memory:manage` alone — a
+  // manage-only principal may compile a rule or set the recall policy
+  // without read (the mirror of the working eviction finding).
+  assert.equal(capabilities(['memory:manage']).canManageRules, true);
+  assert.equal(capabilities(['memory:read']).canManageRules, false);
   assert.equal(
     capabilities(['memory:read', 'memory:manage']).canManageRules,
+    true,
+  );
+  // Search is `memory:read` alone; a manage-only principal cannot search.
+  assert.equal(capabilities(['memory:read']).canSearchRules, true);
+  assert.equal(capabilities(['memory:manage']).canSearchRules, false);
+  assert.equal(
+    capabilities(['memory:read', 'memory:manage']).canSearchRules,
     true,
   );
 });

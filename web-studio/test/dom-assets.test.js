@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { start } from '../src/app.js';
-import { renderPrivacyConsole } from '../src/render.js';
+import { renderPrivacyConsole, renderRulesConsole } from '../src/render.js';
 
 const IDENTITY = {
   tenantId: 'acme',
@@ -205,6 +205,25 @@ function assetFetch(calls, overrides = {}) {
           };
         case 'memory.privacy_activate':
           return { enabled: true, catalog_version: 'v1', entries: 3 };
+        case 'memory.rule_search':
+          return {
+            mode: 'hybrid',
+            hits: [
+              { rule_id: 'r-1', version: 1, score: 0.9, matched_conditions: [{ field: 'kind', op: '==', value: 'doc' }] },
+              { rule_id: 'r-2', version: 2, score: 0.8, matched_conditions: [] },
+            ],
+          };
+        case 'memory.rule_compile':
+          return {
+            rule_id: 'r-1',
+            name: 'deploy-rotates',
+            version: 1,
+            expression: 'kind == "doc"',
+            clauses: [{ field: 'kind', op: '==', value: 'doc' }],
+            action: 'flag',
+          };
+        case 'memory.recall_policy_set':
+          return { mode: 'relevance', version: 3 };
         default:
           return {};
       }
@@ -890,5 +909,133 @@ test('a_reader_sees_only_the_read_zone_in_the_privacy_console', async () => {
   assert.ok(section.includes('data-form="privacy-get"'), 'the read zone is offered');
   assert.ok(!section.includes('data-form="privacy-upsert"'), 'the write zone is withheld from a reader');
   assert.ok(!section.includes('data-form="privacy-activate"'), 'the write zone is withheld from a reader');
+  studio.destroy();
+});
+
+// ---- T2.4: the rules & recall policy console ----
+
+test('the_rule_search_envelope_is_a_nested_query_and_stores_hits', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:read'], calls);
+  await submit('rule-search', { text: 'rotate', max_results: '20', threshold: '0.8' });
+  const call = calls.find((entry) => entry.operation === 'memory.rule_search');
+  assert.deepEqual(call.input, { query: { text: 'rotate' }, max_results: 20, threshold: 0.8 });
+  assert.equal(studio.state.assets.ruleSearch.mode, 'hybrid');
+  assert.equal(studio.state.assets.ruleSearch.hits.length, 2);
+  studio.destroy();
+});
+
+test('an_all_blank_rule_search_sends_nothing', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:read'], calls);
+  await submit('rule-search', {});
+  assert.equal(count(calls, 'memory.rule_search'), 0, 'no request for an empty query');
+  assert.match(studio.state.error.message, /at least one query field/);
+  studio.destroy();
+});
+
+test('a_manage_only_principal_can_compile_a_rule', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:manage'], calls);
+  await submit('rule-compile', {
+    name: 'deploy-rotates',
+    expression: 'kind == "doc"',
+    action: 'flag',
+  });
+  const call = calls.find((entry) => entry.operation === 'memory.rule_compile');
+  assert.deepEqual(call.input, {
+    name: 'deploy-rotates',
+    expression: 'kind == "doc"',
+    action: 'flag',
+  });
+  assert.ok(
+    call.context.idempotency_key?.startsWith('studio-admin-memory-rule_compile'),
+  );
+  assert.equal(studio.state.assets.ruleCompiled.rule_id, 'r-1');
+  studio.destroy();
+});
+
+test('a_reader_cannot_compile_a_rule', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:read'], calls);
+  await submit('rule-compile', { name: 'r', expression: 'e', action: 'a' });
+  assert.equal(count(calls, 'memory.rule_compile'), 0);
+  assert.match(studio.state.error.message, /memory:manage/);
+  studio.destroy();
+});
+
+test('a_manage_only_principal_can_set_the_recall_policy', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:manage'], calls);
+  await submit('recall-policy-set', { mode: 'relevance', fallback_allowed: 'on' });
+  const call = calls.find((entry) => entry.operation === 'memory.recall_policy_set');
+  assert.deepEqual(call.input, { mode: 'relevance', fallback_allowed: true });
+  assert.ok(
+    call.context.idempotency_key?.startsWith(
+      'studio-admin-memory-recall_policy_set',
+    ),
+  );
+  assert.equal(studio.state.assets.recallPolicy.version, 3);
+  studio.destroy();
+});
+
+test('a_recall_policy_without_fallback_omits_the_field', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:manage'], calls);
+  await submit('recall-policy-set', { mode: 'exact_identity' });
+  const call = calls.find((entry) => entry.operation === 'memory.recall_policy_set');
+  assert.deepEqual(
+    call.input,
+    { mode: 'exact_identity' },
+    'fallback_allowed is absent (defaults to false)',
+  );
+  studio.destroy();
+});
+
+test('the_rules_console_renders_no_delete_control_i4', async () => {
+  const calls = [];
+  const { studio } = await bootStudio(['memory:read', 'memory:manage'], calls);
+  const section = renderRulesConsole(studio.state);
+  assert.ok(
+    !section.includes('rule-remove'),
+    'the registry has no delete; no delete form is rendered',
+  );
+  assert.ok(!/data-form="rule-remove"/.test(section), 'no delete action is offered');
+  assert.ok(
+    !/<button[^>]*>\s*(Delete|Remove)\b/i.test(section),
+    'no delete/remove button is rendered',
+  );
+  studio.destroy();
+});
+
+test('a_reader_sees_only_the_search_zone_in_the_rules_console', async () => {
+  const calls = [];
+  const { studio } = await bootStudio(['memory:read'], calls);
+  const section = renderRulesConsole(studio.state);
+  assert.ok(section.includes('data-form="rule-search"'), 'the search zone is offered');
+  assert.ok(
+    !section.includes('data-form="rule-compile"'),
+    'the write zone is withheld from a reader',
+  );
+  assert.ok(
+    !section.includes('data-form="recall-policy-set"'),
+    'the write zone is withheld from a reader',
+  );
+  studio.destroy();
+});
+
+test('a_manage_only_principal_sees_only_the_write_zone_in_the_rules_console', async () => {
+  const calls = [];
+  const { studio } = await bootStudio(['memory:manage'], calls);
+  const section = renderRulesConsole(studio.state);
+  assert.ok(section.includes('data-form="rule-compile"'), 'the write zone is offered');
+  assert.ok(
+    section.includes('data-form="recall-policy-set"'),
+    'the write zone is offered',
+  );
+  assert.ok(
+    !section.includes('data-form="rule-search"'),
+    'search is withheld from a manage-only principal (it needs read)',
+  );
   studio.destroy();
 });

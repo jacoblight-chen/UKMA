@@ -15,7 +15,12 @@ import {
   MEMORY_KINDS,
   PRIVACY_CATEGORIES,
   PRIVACY_HONESTY_NOTE,
+  RECALL_MODES,
   REINDEX_MODES,
+  RULE_EXPRESSION_HINT,
+  RULE_FIELDS,
+  RULE_HONESTY_NOTE,
+  RULE_OPS,
   SESSION_DELETE_TOMBSTONE_NOTE,
   SESSION_TURN_ROLES,
   SKILL_DIRECT_STORE_NOTE,
@@ -38,6 +43,9 @@ import {
   applyWorkingList,
   applyWorkingPut,
   applyWorkingRemove,
+  applyRecallPolicySet,
+  applyRuleCompile,
+  applyRuleSearch,
   canAnalyzeDocuments,
   canDeleteSessions,
   canEvaluateEviction,
@@ -45,9 +53,11 @@ import {
   canIngestDocuments,
   canManageSessions,
   canManageSkills,
+  canManageRules,
   canManageWorking,
   canReadPrivacy,
   canRegisterSkill,
+  canSearchRules,
   canRemoveSources,
   canReviewMemory,
   canUseMemoryForms,
@@ -75,6 +85,9 @@ import {
   privacyGetInput,
   privacyScanInput,
   privacyUpsertInput,
+  recallPolicySetInput,
+  ruleCompileInput,
+  ruleSearchInput,
   sessionAppendInput,
   sessionCommitInput,
   sessionDeleteInput,
@@ -106,6 +119,9 @@ import {
   validatePrivacyGet,
   validatePrivacyScan,
   validatePrivacyUpsert,
+  validateRecallPolicySet,
+  validateRuleCompile,
+  validateRuleSearch,
   validateSessionAppend,
   validateSessionCommit,
   validateSessionDelete,
@@ -1195,4 +1211,145 @@ test('the privacy-activate applier stores the state view', () => {
   assert.equal(applied.assets.privacyState.entries, 3);
   const cleared = applyPrivacyActivate(state, null);
   assert.equal(cleared.assets.privacyState, null);
+});
+
+// ---- T2.4: rules & recall policy console ----
+
+test('the rule vocabulary is the service field/op/mode tokens', () => {
+  assert.deepEqual(RULE_FIELDS, ['kind', 'language', 'summary', 'content', 'id', 'trust']);
+  assert.deepEqual(RULE_OPS, ['==', '!=', '>=', '<=', 'contains']);
+  assert.deepEqual(RECALL_MODES, ['exact_identity', 'relevance']);
+});
+
+test('rule gates: search needs read; the write zone is manage alone', () => {
+  assert.equal(canSearchRules(['memory:read']), true);
+  assert.equal(canManageRules(['memory:read']), false);
+  assert.equal(
+    canSearchRules(['memory:manage']),
+    false,
+    'a manage-only principal cannot search',
+  );
+  assert.equal(
+    canManageRules(['memory:manage']),
+    true,
+    'a manage-only principal may compile rules and set the recall policy',
+  );
+  assert.equal(canSearchRules(['memory:read', 'memory:manage']), true);
+  assert.equal(canManageRules(['memory:read', 'memory:manage']), true);
+  assert.equal(canSearchRules([]), false);
+  assert.equal(canManageRules([]), false);
+});
+
+test('a rule-search form fails without any query field', () => {
+  assert.match(validateRuleSearch({}), /at least one query field/);
+  assert.match(validateRuleSearch({ kind: '  ', text: '' }), /at least one query field/);
+});
+
+test('a rule-search form fails on a bad max_results or threshold', () => {
+  assert.match(validateRuleSearch({ text: 'x', max_results: '0' }), /max_results/);
+  assert.match(validateRuleSearch({ text: 'x', max_results: '2.5' }), /max_results/);
+  assert.match(validateRuleSearch({ text: 'x', threshold: '1.5' }), /threshold/);
+  assert.match(validateRuleSearch({ text: 'x', threshold: '-0.1' }), /threshold/);
+  assert.equal(validateRuleSearch({ text: 'x' }), null);
+  assert.equal(
+    validateRuleSearch({ kind: 'x', max_results: '20', threshold: '0.8' }),
+    null,
+  );
+});
+
+test('a rule-compile form fails on a missing name, expression, or action', () => {
+  assert.match(validateRuleCompile({ name: '', expression: 'e', action: 'a' }), /name/);
+  assert.match(validateRuleCompile({ name: 'r', expression: '  ', action: 'a' }), /expression/);
+  assert.match(validateRuleCompile({ name: 'r', expression: 'e', action: '' }), /action/);
+  assert.equal(validateRuleCompile({ name: 'r', expression: 'kind == "doc"', action: 'flag' }), null);
+});
+
+test('a recall-policy-set form fails on an unknown mode', () => {
+  assert.match(validateRecallPolicySet({ mode: 'nope' }), /mode must be one of/);
+  assert.equal(validateRecallPolicySet({ mode: 'relevance' }), null);
+  assert.equal(validateRecallPolicySet({ mode: 'exact_identity', fallback_allowed: true }), null);
+});
+
+test('the rule-search input is a nested query carrying only the set fields', () => {
+  assert.deepEqual(
+    ruleSearchInput({ kind: 'doc', max_results: '', threshold: '' }),
+    { query: { kind: 'doc' }, max_results: 10, threshold: 0.65 },
+  );
+  const full = ruleSearchInput({
+    kind: 'doc',
+    summary: 's',
+    text: 't',
+    trust: '0.9',
+    max_results: '20',
+    threshold: '0.8',
+  });
+  assert.deepEqual(full, {
+    query: { kind: 'doc', summary: 's', text: 't', trust: 0.9 },
+    max_results: 20,
+    threshold: 0.8,
+  });
+});
+
+test('the rule-compile envelope is flat and keyed', () => {
+  const prepared = ruleCompileInput({
+    name: 'r1',
+    expression: 'kind == "doc"',
+    action: 'flag',
+  });
+  assert.deepEqual(prepared.input, {
+    name: 'r1',
+    expression: 'kind == "doc"',
+    action: 'flag',
+  });
+  assert.match(prepared.idempotencyKey, /^studio-admin-memory-rule_compile-r1$/);
+  const withSkill = ruleCompileInput({
+    name: 'r2',
+    expression: 'e',
+    action: 'a',
+    skill_ref: 'skill:1',
+  });
+  assert.equal(withSkill.input.skill_ref, 'skill:1');
+});
+
+test('the recall-policy-set envelope is flat; fallback is sent only when true', () => {
+  const off = recallPolicySetInput({ mode: 'relevance', fallback_allowed: false });
+  assert.deepEqual(off.input, { mode: 'relevance' });
+  assert.match(off.idempotencyKey, /^studio-admin-memory-recall_policy_set-relevance$/);
+  const on = recallPolicySetInput({ mode: 'exact_identity', fallback_allowed: true });
+  assert.deepEqual(on.input, { mode: 'exact_identity', fallback_allowed: true });
+});
+
+test('the rule-search applier lands the result or clears on null', () => {
+  const state = { assets: { ruleSearch: null } };
+  const applied = applyRuleSearch(state, {
+    mode: 'hybrid',
+    hits: [{ rule_id: 'r-1', version: 1, score: 0.9, matched_conditions: [] }],
+  });
+  assert.equal(applied.assets.ruleSearch.mode, 'hybrid');
+  assert.equal(applied.assets.ruleSearch.hits.length, 1);
+  const cleared = applyRuleSearch(state, null);
+  assert.equal(cleared.assets.ruleSearch, null);
+});
+
+test('the rule-compile applier lands the RuleView or clears on null', () => {
+  const state = { assets: { ruleCompiled: null } };
+  const applied = applyRuleCompile(state, {
+    rule_id: 'r-1',
+    version: 1,
+    expression: 'kind == "doc"',
+    clauses: [{ field: 'kind', op: '==', value: 'doc' }],
+    action: 'flag',
+  });
+  assert.equal(applied.assets.ruleCompiled.rule_id, 'r-1');
+  assert.equal(applied.assets.ruleCompiled.clauses.length, 1);
+  const cleared = applyRuleCompile(state, null);
+  assert.equal(cleared.assets.ruleCompiled, null);
+});
+
+test('the recall-policy-set applier lands the result or clears on null', () => {
+  const state = { assets: { recallPolicy: null } };
+  const applied = applyRecallPolicySet(state, { mode: 'relevance', version: 3 });
+  assert.equal(applied.assets.recallPolicy.version, 3);
+  const cleared = applyRecallPolicySet(state, null);
+  assert.equal(cleared.assets.recallPolicy, null);
 });

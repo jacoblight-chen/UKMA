@@ -19,7 +19,12 @@ import {
   MEMORY_KINDS,
   PRIVACY_CATEGORIES,
   PRIVACY_HONESTY_NOTE,
+  RECALL_MODES,
   REINDEX_MODES,
+  RULE_EXPRESSION_HINT,
+  RULE_FIELDS,
+  RULE_HONESTY_NOTE,
+  RULE_OPS,
   SESSION_DELETE_TOMBSTONE_NOTE,
   SESSION_TURN_ROLES,
   SKILL_DIRECT_STORE_NOTE,
@@ -729,6 +734,132 @@ ${detections
   ${scanDetail}
   ${upsertDetail}
   ${stateDetail}
+  ${audit}
+</section>`;
+}
+
+/**
+ * The rules & recall policy console (admin surface, design §5.7). Searching
+ * compiled rules needs `memory:read`; compiling a rule or setting the recall
+ * policy needs `memory:manage` alone (a manage-only principal may do both
+ * without read). The registry has no bulk list and no delete — the console
+ * never renders a delete control (I-4 honesty).
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+export function renderRulesConsole(state) {
+  const caps = stateCapabilities(state);
+  const a = state.assets ?? {};
+  const searchForm = caps.canSearchRules
+    ? `
+<form data-form="rule-search" class="asset-form">
+  <h3>Search compiled rules</h3>
+  <label for="rs-kind">kind</label>
+  <input id="rs-kind" name="kind" autocomplete="off" />
+  <label for="rs-summary">summary</label>
+  <input id="rs-summary" name="summary" autocomplete="off" />
+  <label for="rs-content">content</label>
+  <input id="rs-content" name="content" autocomplete="off" />
+  <label for="rs-text">text (fuzzy arm)</label>
+  <input id="rs-text" name="text" autocomplete="off" />
+  <label for="rs-max">max results</label>
+  <input id="rs-max" name="max_results" type="number" min="1" value="10" />
+  <label for="rs-threshold">threshold</label>
+  <input id="rs-threshold" name="threshold" type="number" step="0.01" min="0" max="1" value="0.65" />
+  <button type="submit">Search</button>
+</form>`
+    : '';
+  const compileForm = caps.canManageRules
+    ? `
+<form data-form="rule-compile" class="asset-form">
+  <h3>Compile a rule</h3>
+  <label for="rc-name">name</label>
+  <input id="rc-name" name="name" autocomplete="off" required />
+  <label for="rc-expression">expression</label>
+  <input id="rc-expression" name="expression" autocomplete="off" required />
+  <label for="rc-action">action</label>
+  <input id="rc-action" name="action" autocomplete="off" required />
+  <label for="rc-skill-ref">skill ref (optional)</label>
+  <input id="rc-skill-ref" name="skill_ref" autocomplete="off" />
+  <p class="muted">${text(RULE_EXPRESSION_HINT)}</p>
+  <button type="submit">Compile</button>
+</form>`
+    : '';
+  const recallForm = caps.canManageRules
+    ? `
+<form data-form="recall-policy-set" class="asset-form">
+  <h3>Set the recall policy</h3>
+  <label for="rp-mode">mode</label>
+  <select id="rp-mode" name="mode">
+    ${RECALL_MODES.map((m) => `<option value="${attributeValue(m)}">${text(m)}</option>`).join('')}
+  </select>
+  <label><input type="checkbox" name="fallback_allowed" /> allow fallback (absent defaults to false)</label>
+  <button type="submit">Apply</button>
+</form>`
+    : '';
+  const searchResult = a.ruleSearch;
+  const searchDetail = searchResult
+    ? `
+<h3>Search result</h3>
+<p>mode <code>${text(searchResult.mode)}</code></p>
+${
+    Array.isArray(searchResult.hits) && searchResult.hits.length
+      ? `<ul class="rows">
+${searchResult.hits
+        .map(
+          (h) =>
+            `<li class="row"><span class="row__kind">rule</span> <span class="row__meta"><code>${text(h.rule_id)}</code> v${text(h.version)} · score ${text(h.score)}</span></li>`,
+        )
+        .join('')}
+</ul>`
+      : '<p class="muted">no hits</p>'
+  }`
+    : '';
+  const compiled = a.ruleCompiled;
+  const compiledDetail = compiled
+    ? `
+<h3>Compiled rule</h3>
+<p><code>${text(compiled.rule_id)}</code> · v${text(compiled.version)} · action <code>${text(compiled.action)}</code></p>
+<p>expression <code>${text(compiled.expression)}</code></p>
+${
+    Array.isArray(compiled.clauses) && compiled.clauses.length
+      ? `<p>clauses: ${compiled.clauses
+          .map((c) => `<code>${text(c.field)} ${text(c.op)} ${text(c.value)}</code>`)
+          .join(' ')}</p>`
+      : ''
+  }
+${compiled.skill_ref ? `<p>skill ref <code>${text(compiled.skill_ref)}</code></p>` : ''}`
+    : '';
+  const recall = a.recallPolicy;
+  const recallDetail = recall
+    ? `
+<h3>Recall policy</h3>
+<p>mode <code>${text(recall.mode)}</code> · version ${text(recall.version)}</p>`
+    : '';
+  const audit = a.ruleLastAction
+    ? `<p class="muted">Last action: <code>${text(a.ruleLastAction.op)}</code> — ${text(a.ruleLastAction.message)}</p>`
+    : '';
+  return `
+<section class="card">
+  <h2>Rules & recall policy</h2>
+  <p class="muted">${text(RULE_HONESTY_NOTE)}</p>
+  ${
+    caps.canSearchRules
+      ? ''
+      : '<p class="badge badge--warn">You do not have <code>memory:read</code>, so the search zone is hidden.</p>'
+  }
+  ${
+    caps.canManageRules
+      ? ''
+      : '<p class="badge badge--warn">You do not have <code>memory:manage</code>, so the write zone is hidden.</p>'
+  }
+  ${searchForm}
+  ${compileForm}
+  ${recallForm}
+  ${searchDetail}
+  ${compiledDetail}
+  ${recallDetail}
   ${audit}
 </section>`;
 }
@@ -2108,6 +2239,7 @@ export function renderStudio(state, options) {
     renderMemoryAssets(state),
     renderWorkingConsole(state),
     renderPrivacyConsole(state),
+    renderRulesConsole(state),
     renderJobs(state),
     renderNamespace(state, who),
     renderMonitoring(state),
