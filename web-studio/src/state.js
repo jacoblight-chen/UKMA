@@ -60,6 +60,8 @@ export function createState({ scopes }) {
       treeEntries: [],
       matches: [],
       lastOp: null,
+      /** The last namespace write receipt (T3.4). */
+      lastWrite: null,
     },
     /** The identity directory console (S12-A). */
     admin: {

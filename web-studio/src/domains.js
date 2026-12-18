@@ -175,6 +175,75 @@ export function applyNamespaceGrep(state, result) {
 }
 
 /**
+ * Validate a namespace *resource* URI for the write forms.
+ *
+ * The write ops address a specific resource, so beyond the tenant and project
+ * a domain segment and an entity are required; a bare `ukma://t/p` is
+ * rejected rather than sent.
+ *
+ * @param {string} uri
+ * @returns {string|null} an error message, or null when the resource URI is valid
+ */
+export function validateNamespaceResourceUri(uri) {
+  const base = validateNamespaceUri(uri);
+  if (base) return base;
+  const rest = String(uri ?? '').trim().replace(/^ukma:\/\//, '');
+  const segments = rest.split('/').filter((segment) => segment !== '');
+  if (segments.length < 4) return 'a namespace resource URI needs a domain and an entity';
+  return null;
+}
+
+/**
+ * Build a `NamespaceRef` from a validated namespace URI (R5: own scope).
+ *
+ * `ukma://<tenant>/<project>/<domain>/<entity...>` →
+ * `{ path, domain, entity_id }`; `path` is the canonical URI verbatim,
+ * `domain` is the segment after tenant/project, and `entity_id` is the rest.
+ *
+ * @param {string} uri
+ * @returns {{path: string, domain: string, entity_id: string}}
+ */
+export function namespaceRefFromUri(uri) {
+  const text = String(uri ?? '').trim();
+  const rest = text.replace(/^ukma:\/\//, '');
+  const segments = rest.split('/');
+  return {
+    path: text,
+    domain: segments.length >= 3 ? segments[2] : '',
+    entity_id: segments.length >= 4 ? segments.slice(3).join('/') : '',
+  };
+}
+
+/**
+ * Apply a namespace *write* op result (write, edit, move, remove, copy,
+ * mkdir, set_attrs).
+ *
+ * The write receipt is stored as `lastWrite` for the console to display; the
+ * lastOp line is set to `<op> <resource>`.
+ *
+ * @param {object} state
+ * @param {{data?: unknown}} result
+ * @param {string} op
+ * @returns {object} a new state
+ */
+export function applyNamespaceWrite(state, result, op) {
+  const data = result?.data ?? {};
+  const target =
+    data?.uri ??
+    data?.resource ??
+    data?.path ??
+    (data?.resource ? data.resource : '');
+  return {
+    ...state,
+    namespace: {
+      ...state.namespace,
+      lastOp: `${op} ${target}`,
+      lastWrite: { op, data },
+    },
+  };
+}
+
+/**
  * Validate a grep pattern for the console.
  *
  * The pattern is sent verbatim to the gateway, so the only client-side rule

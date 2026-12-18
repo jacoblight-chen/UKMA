@@ -25,11 +25,14 @@ import {
   applyNamespaceGrep,
   applyNamespaceLs,
   applyNamespaceTree,
+  applyNamespaceWrite,
   applySkills,
+  namespaceRefFromUri,
   selectDocument,
   selectJob,
   selectSkill,
   validateGrepPattern,
+  validateNamespaceResourceUri,
   validateNamespaceUri,
 } from './domains.js';
 import {
@@ -659,6 +662,197 @@ export async function start(doc, options = {}) {
       return;
     }
     state = applyNamespaceGrep(state, result.data ?? {});
+    paint();
+  };
+
+  // ── T3.4: the seven `ukma://` namespace write forms ─────────────
+  // Every write is gated by `namespace:write ∧ namespace:read`
+  // (the explicit conjunction in `canManageNamespaceWrites`).
+  const namespaceWriteGate = () => {
+    if (!capabilities().canManageNamespaceWrites) {
+      flash('FORBIDDEN', 'You need namespace:write and namespace:read.');
+      return false;
+    }
+    return true;
+  };
+
+  const namespaceWrite = async (form) => {
+    if (!namespaceWriteGate()) return;
+    const uri = (form.querySelector('[name="uri"]')?.value ?? '').trim();
+    const contentRef = (form.querySelector('[name="content_ref"]')?.value ?? '').trim();
+    const expectedEtag = (form.querySelector('[name="expected_etag"]')?.value ?? '').trim();
+    const invalid =
+      validateNamespaceResourceUri(uri) ??
+      (contentRef ? null : 'content_ref is required');
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const result = await client.call('namespace.write', {
+      resource: namespaceRefFromUri(uri),
+      content_ref: contentRef,
+      ...(expectedEtag ? { expected_etag: expectedEtag } : {}),
+    });
+    if (!result.ok) {
+      flash(result.error.code, result.error.message);
+      return;
+    }
+    state = applyNamespaceWrite(state, result, 'write');
+    paint();
+  };
+
+  const namespaceEdit = async (form) => {
+    if (!namespaceWriteGate()) return;
+    const uri = (form.querySelector('[name="uri"]')?.value ?? '').trim();
+    const oldString = form.querySelector('[name="old_string"]')?.value ?? '';
+    const newString = form.querySelector('[name="new_string"]')?.value ?? '';
+    const replaceAll = !!form.querySelector('[name="replace_all"]')?.checked;
+    const expectedEtag = (form.querySelector('[name="expected_etag"]')?.value ?? '').trim();
+    const invalid =
+      validateNamespaceResourceUri(uri) ??
+      (oldString.trim() ? null : 'old_string is required');
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const result = await client.call('namespace.edit', {
+      resource: namespaceRefFromUri(uri),
+      old_string: oldString,
+      new_string: newString,
+      replace_all: replaceAll,
+      ...(expectedEtag ? { expected_etag: expectedEtag } : {}),
+    });
+    if (!result.ok) {
+      flash(result.error.code, result.error.message);
+      return;
+    }
+    state = applyNamespaceWrite(state, result, 'edit');
+    paint();
+  };
+
+  const namespaceMkdir = async (form) => {
+    if (!namespaceWriteGate()) return;
+    const uri = (form.querySelector('[name="uri"]')?.value ?? '').trim();
+    const expectedEtag = (form.querySelector('[name="expected_etag"]')?.value ?? '').trim();
+    const invalid = validateNamespaceResourceUri(uri);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const result = await client.call('namespace.mkdir', {
+      resource: namespaceRefFromUri(uri),
+      ...(expectedEtag ? { expected_etag: expectedEtag } : {}),
+    });
+    if (!result.ok) {
+      flash(result.error.code, result.error.message);
+      return;
+    }
+    state = applyNamespaceWrite(state, result, 'mkdir');
+    paint();
+  };
+
+  const namespaceSetAttrs = async (form) => {
+    if (!namespaceWriteGate()) return;
+    const uri = (form.querySelector('[name="uri"]')?.value ?? '').trim();
+    const attrsRaw = form.querySelector('[name="attrs"]')?.value ?? '';
+    const expectedEtag = (form.querySelector('[name="expected_etag"]')?.value ?? '').trim();
+    const invalid = validateNamespaceResourceUri(uri);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const attrs = {};
+    for (const line of attrsRaw.split('\n')) {
+      const idx = line.indexOf('=');
+      if (idx > 0) {
+        const key = line.slice(0, idx).trim();
+        if (key) attrs[key] = line.slice(idx + 1);
+      }
+    }
+    const result = await client.call('namespace.set_attrs', {
+      resource: namespaceRefFromUri(uri),
+      attrs,
+      ...(expectedEtag ? { expected_etag: expectedEtag } : {}),
+    });
+    if (!result.ok) {
+      flash(result.error.code, result.error.message);
+      return;
+    }
+    state = applyNamespaceWrite(state, result, 'set_attrs');
+    paint();
+  };
+
+  const namespaceMove = async (form) => {
+    if (!namespaceWriteGate()) return;
+    const source = (form.querySelector('[name="source"]')?.value ?? '').trim();
+    const target = (form.querySelector('[name="target"]')?.value ?? '').trim();
+    const expectedEtag = (form.querySelector('[name="expected_etag"]')?.value ?? '').trim();
+    const invalid =
+      validateNamespaceResourceUri(source) ?? validateNamespaceResourceUri(target);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const result = await client.call('namespace.move', {
+      source: namespaceRefFromUri(source),
+      target: namespaceRefFromUri(target),
+      ...(expectedEtag ? { expected_etag: expectedEtag } : {}),
+    });
+    if (!result.ok) {
+      flash(result.error.code, result.error.message);
+      return;
+    }
+    state = applyNamespaceWrite(state, result, 'move');
+    paint();
+  };
+
+  const namespaceCopy = async (form) => {
+    if (!namespaceWriteGate()) return;
+    const source = (form.querySelector('[name="source"]')?.value ?? '').trim();
+    const target = (form.querySelector('[name="target"]')?.value ?? '').trim();
+    const expectedEtag = (form.querySelector('[name="expected_etag"]')?.value ?? '').trim();
+    const invalid =
+      validateNamespaceResourceUri(source) ?? validateNamespaceResourceUri(target);
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const result = await client.call('namespace.copy', {
+      source: namespaceRefFromUri(source),
+      target: namespaceRefFromUri(target),
+      ...(expectedEtag ? { expected_etag: expectedEtag } : {}),
+    });
+    if (!result.ok) {
+      flash(result.error.code, result.error.message);
+      return;
+    }
+    state = applyNamespaceWrite(state, result, 'copy');
+    paint();
+  };
+
+  // T3.4: the remove is armed by a typed-URI guard (the confirm field must
+  // repeat the full resource URI before the op is sent).
+  const namespaceRemove = async (form) => {
+    if (!namespaceWriteGate()) return;
+    const uri = (form.querySelector('[name="uri"]')?.value ?? '').trim();
+    const confirmUri = (form.querySelector('[name="confirm_uri"]')?.value ?? '').trim();
+    const expectedEtag = (form.querySelector('[name="expected_etag"]')?.value ?? '').trim();
+    const invalid =
+      validateNamespaceResourceUri(uri) ??
+      (confirmUri === uri ? null : 'Type the full URI in the confirm field to arm the remove.');
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    const result = await client.call('namespace.remove', {
+      resource: namespaceRefFromUri(uri),
+      ...(expectedEtag ? { expected_etag: expectedEtag } : {}),
+    });
+    if (!result.ok) {
+      flash(result.error.code, result.error.message);
+      return;
+    }
+    state = applyNamespaceWrite(state, result, 'remove');
     paint();
   };
 
@@ -3754,6 +3948,41 @@ export async function start(doc, options = {}) {
     if (form.dataset.form === 'namespace-grep') {
       event.preventDefault();
       await namespaceGrep(form);
+      return;
+    }
+    if (form.dataset.form === 'ns-write') {
+      event.preventDefault();
+      await namespaceWrite(form);
+      return;
+    }
+    if (form.dataset.form === 'ns-edit') {
+      event.preventDefault();
+      await namespaceEdit(form);
+      return;
+    }
+    if (form.dataset.form === 'ns-mkdir') {
+      event.preventDefault();
+      await namespaceMkdir(form);
+      return;
+    }
+    if (form.dataset.form === 'ns-attrs') {
+      event.preventDefault();
+      await namespaceSetAttrs(form);
+      return;
+    }
+    if (form.dataset.form === 'ns-move') {
+      event.preventDefault();
+      await namespaceMove(form);
+      return;
+    }
+    if (form.dataset.form === 'ns-copy') {
+      event.preventDefault();
+      await namespaceCopy(form);
+      return;
+    }
+    if (form.dataset.form === 'ns-remove') {
+      event.preventDefault();
+      await namespaceRemove(form);
       return;
     }
     if (form.dataset.form === 'logs') {

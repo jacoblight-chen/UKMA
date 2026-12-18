@@ -10,12 +10,15 @@ import {
   applyNamespaceGrep,
   applyNamespaceLs,
   applyNamespaceTree,
+  applyNamespaceWrite,
   applySkills,
+  namespaceRefFromUri,
   namespaceUri,
   selectDocument,
   selectJob,
   selectSkill,
   validateGrepPattern,
+  validateNamespaceResourceUri,
   validateNamespaceUri,
 } from '../src/domains.js';
 
@@ -157,4 +160,50 @@ test('apply_namespace_grep_records_the_matches', () => {
   });
   assert.equal(next.namespace.matches.length, 1);
   assert.deepEqual(next.namespace.treeEntries, []);
+});
+
+// -- T3.4: namespace write helpers --------------------------------------------
+
+test('namespace_ref_from_uri_builds_path_domain_and_entity', () => {
+  const ref = namespaceRefFromUri('ukma://acme/prod/memory/entity-1');
+  assert.equal(ref.path, 'ukma://acme/prod/memory/entity-1');
+  assert.equal(ref.domain, 'memory');
+  assert.equal(ref.entity_id, 'entity-1');
+});
+
+test('namespace_ref_from_uri_joins_nested_entities', () => {
+  const ref = namespaceRefFromUri('ukma://acme/prod/document/whitepaper/v2');
+  assert.equal(ref.domain, 'document');
+  assert.equal(ref.entity_id, 'whitepaper/v2');
+});
+
+test('namespace_ref_from_uri_is_empty_for_a_bare_uri', () => {
+  const ref = namespaceRefFromUri('ukma://acme/prod');
+  assert.equal(ref.domain, '');
+  assert.equal(ref.entity_id, '');
+});
+
+test('validate_namespace_resource_uri_rejects_a_bare_uri', () => {
+  assert.match(validateNamespaceResourceUri('ukma://acme/prod'), /domain and an entity/);
+});
+
+test('validate_namespace_resource_uri_rejects_a_non_ukma_uri', () => {
+  assert.match(validateNamespaceResourceUri('https://acme/prod/memory/e1'), /must start with ukma/);
+});
+
+test('validate_namespace_resource_uri_accepts_a_full_resource_uri', () => {
+  assert.equal(validateNamespaceResourceUri('ukma://acme/prod/memory/entity-1'), null);
+});
+
+test('apply_namespace_write_records_the_receipt_and_last_op', () => {
+  const next = applyNamespaceWrite(state(), { data: { uri: 'ukma://acme/prod/memory/entity-1', etag: 'e2' } }, 'write');
+  assert.equal(next.namespace.lastOp, 'write ukma://acme/prod/memory/entity-1');
+  assert.equal(next.namespace.lastWrite.op, 'write');
+  assert.equal(next.namespace.lastWrite.data.etag, 'e2');
+});
+
+test('apply_namespace_write_handles_an_empty_receipt', () => {
+  const next = applyNamespaceWrite(state(), {}, 'remove');
+  assert.equal(next.namespace.lastWrite.op, 'remove');
+  assert.deepEqual(next.namespace.lastWrite.data, {});
 });

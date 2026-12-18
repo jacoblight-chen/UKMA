@@ -2551,6 +2551,78 @@ export function renderNamespace(state, who) {
         }</li>`,
     )
     .join('');
+  // T3.4: the seven write forms (gated by namespace:write ∧ namespace:read).
+  const defaultRes = `ukma://${who.tenantId}/${who.projectId}/memory/entity-1`;
+  const writeForms = `
+<form class="search" data-form="ns-write">
+  <label for="nsw-uri">Resource</label>
+  <input id="nsw-uri" name="uri" value="${attributeValue(defaultRes)}" autocomplete="off" />
+  <label for="nsw-cf">content_ref</label>
+  <input id="nsw-cf" name="content_ref" autocomplete="off" />
+  <label for="nsw-et">etag</label>
+  <input id="nsw-et" name="expected_etag" autocomplete="off" />
+  <button type="submit" data-action="ns-write">write</button>
+</form>
+<form class="search" data-form="ns-edit">
+  <label for="nse-uri">Resource</label>
+  <input id="nse-uri" name="uri" value="${attributeValue(defaultRes)}" autocomplete="off" />
+  <label for="nse-old">old</label>
+  <input id="nse-old" name="old_string" autocomplete="off" />
+  <label for="nse-new">new</label>
+  <input id="nse-new" name="new_string" autocomplete="off" />
+  <label for="nse-ra"><input id="nse-ra" name="replace_all" type="checkbox" /> replace all</label>
+  <label for="nse-et">etag</label>
+  <input id="nse-et" name="expected_etag" autocomplete="off" />
+  <button type="submit" data-action="ns-edit">edit</button>
+</form>
+<form class="search" data-form="ns-mkdir">
+  <label for="nsm-uri">Directory</label>
+  <input id="nsm-uri" name="uri" value="${attributeValue(defaultRes)}" autocomplete="off" />
+  <label for="nsm-et">etag</label>
+  <input id="nsm-et" name="expected_etag" autocomplete="off" />
+  <button type="submit" data-action="ns-mkdir">mkdir</button>
+</form>
+<form class="search" data-form="ns-attrs">
+  <label for="nsa-uri">Resource</label>
+  <input id="nsa-uri" name="uri" value="${attributeValue(defaultRes)}" autocomplete="off" />
+  <label for="nsa-attrs">attrs (key=value per line)</label>
+  <textarea id="nsa-attrs" name="attrs" rows="2" autocomplete="off"></textarea>
+  <label for="nsa-et">etag</label>
+  <input id="nsa-et" name="expected_etag" autocomplete="off" />
+  <button type="submit" data-action="ns-attrs">set attrs</button>
+</form>
+<form class="search" data-form="ns-move">
+  <label for="nsmv-src">source</label>
+  <input id="nsmv-src" name="source" value="${attributeValue(defaultRes)}" autocomplete="off" />
+  <label for="nsmv-tgt">target</label>
+  <input id="nsmv-tgt" name="target" autocomplete="off" />
+  <label for="nsmv-et">etag</label>
+  <input id="nsmv-et" name="expected_etag" autocomplete="off" />
+  <button type="submit" data-action="ns-move">move</button>
+</form>
+<form class="search" data-form="ns-copy">
+  <label for="nsc-src">source</label>
+  <input id="nsc-src" name="source" value="${attributeValue(defaultRes)}" autocomplete="off" />
+  <label for="nsc-tgt">target</label>
+  <input id="nsc-tgt" name="target" autocomplete="off" />
+  <label for="nsc-et">etag</label>
+  <input id="nsc-et" name="expected_etag" autocomplete="off" />
+  <button type="submit" data-action="ns-copy">copy</button>
+</form>
+<form class="search" data-form="ns-remove">
+  <label for="nsr-uri">Resource</label>
+  <input id="nsr-uri" name="uri" value="${attributeValue(defaultRes)}" autocomplete="off" />
+  <label for="nsr-cf">confirm URI</label>
+  <input id="nsr-cf" name="confirm_uri" autocomplete="off" />
+  <label for="nsr-et">etag</label>
+  <input id="nsr-et" name="expected_etag" autocomplete="off" />
+  <button type="submit" data-action="ns-remove">remove</button>
+</form>`;
+  const writeSection = caps.canManageNamespaceWrites
+    ? `<h3>Write ops <span class="badge">namespace:write ∧ namespace:read</span></h3>
+${writeForms}
+${ns.lastWrite ? `<p class="muted">Last write: <code>${text(ns.lastWrite.op)}</code></p>` : ''}`
+    : '<p class="badge badge--warn">You do not have <code>namespace:write</code> and <code>namespace:read</code>, so the write forms are hidden.</p>';
   return `
 <section class="card">
   <h2>Namespace</h2>
@@ -2574,6 +2646,7 @@ export function renderNamespace(state, who) {
 <ul class="ns-results">${childRows}${treeRows}${matchRows}</ul>`
       : '<p class="badge badge--warn">You do not have <code>system:read</code>, so nothing is shown.</p>'
   }
+  ${writeSection}
 </section>`;
 }
 

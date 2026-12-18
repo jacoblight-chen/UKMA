@@ -217,6 +217,29 @@ test('the_namespace_console_renders_ls_tree_and_grep_results', () => {
   assert.ok(html.includes('ukma://acme/prod/memory/episodic'));
 });
 
+// T3.4: the seven write forms are offered only to a principal that can manage
+// namespace writes (namespace:write ∧ namespace:read).
+test('the_namespace_write_forms_are_gated_by_namespace_write', () => {
+  const writer = renderStudio(
+    createState({ scopes: ['namespace:read', 'namespace:write'] }),
+    {
+      who: { ...WHO, scopes: ['namespace:read', 'namespace:write'] },
+      health: null,
+    },
+  );
+  assert.ok(writer.includes('data-form="ns-write"'));
+  assert.ok(writer.includes('data-form="ns-remove"'));
+  assert.ok(writer.includes('data-form="ns-mkdir"'));
+  assert.ok(writer.includes('namespace:write ∧ namespace:read'));
+
+  const reader = renderStudio(createState({ scopes: ['namespace:read'] }), {
+    who: { ...WHO, scopes: ['namespace:read'] },
+    health: null,
+  });
+  assert.ok(!reader.includes('data-form="ns-write"'));
+  assert.ok(reader.includes('so the write forms are hidden'));
+});
+
 // -- the workbench consoles (S12-A) -------------------------------------------
 
 test('the_monitoring_console_shows_the_storage_and_the_metrics', () => {
