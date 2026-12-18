@@ -255,3 +255,51 @@ export function applyNamespaceWrite(state, result, op) {
 export function validateGrepPattern(pattern) {
   return String(pattern ?? '').trim() ? null : 'a grep pattern is required';
 }
+
+// The ten maintenance job kinds the gateway will run synchronously
+// (`system.run_job`). Mirrors `memory_domain::jobs::JobKind::ALL`.
+export const JOB_KINDS = [
+  'ttl_sweep',
+  'fsrs_refresh',
+  'entropy_candidate_scan',
+  'consolidation',
+  'reconsolidation_close',
+  'translation_cache_warm',
+  'index_rebuild',
+  'stale_knowledge_ref_scan',
+  'procedure_review',
+  'watch_refresh',
+];
+
+/**
+ * Validate a `system.run_job` request. The kind token is required; the
+ * gateway rejects an unknown token as `INVALID_ARGUMENT`, so the console
+ * only enforces that the operator picked a non-empty known kind.
+ *
+ * @param {{kind?: unknown}} fields
+ * @returns {string|null} an error message, or null when the request is valid
+ */
+export function validateJobRun(fields) {
+  const kind = String(fields?.kind ?? '').trim();
+  if (!kind) return 'a job kind is required';
+  if (!JOB_KINDS.includes(kind)) return 'pick one of the available job kinds';
+  return null;
+}
+
+/**
+ * Apply a `system.run_job` outcome to the console state. The run is
+ * synchronous, so the receipt carries the `job_id`, kind, status, summary
+ * and touched/checkpoint counts.
+ *
+ * @param {object} state
+ * @param {object} result the raw gateway result (`{data}`)
+ * @returns {object} a new state
+ */
+export function applyJobRun(state, result) {
+  const data = result?.data ?? {};
+  return {
+    ...state,
+    jobRunResult: data,
+    error: null,
+  };
+}

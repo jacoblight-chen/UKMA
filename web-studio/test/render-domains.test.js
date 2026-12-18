@@ -418,3 +418,35 @@ test('the_identity_console_offers_the_mutations_to_key_admin_only', () => {
   assert.ok(html.includes('ukma_sk_secret'), 'the one-time key is shown');
   assert.ok(html.includes('key-1 issued'), 'the audit line is shown');
 });
+
+// -- the jobs console (S12-A) -------------------------------------------------
+
+test('the_jobs_console_gates_run_and_cancel_on_system_manage', () => {
+  const withJob = {
+    ...createState({ scopes: ['system:read', 'system:manage'] }),
+    jobs: [
+      { job_id: 'job-1', kind: 'ttl_sweep', stage: 'succeeded', canonical_committed: true },
+    ],
+    selectedJob: { job_id: 'job-1', kind: 'ttl_sweep', stage: 'succeeded', canonical_committed: true },
+  };
+  const html = renderStudio(withJob, {
+    who: { ...WHO, scopes: ['system:read', 'system:manage'] },
+    health: null,
+  });
+  assert.ok(html.includes('data-form="job-run"'), 'the run form is offered');
+  assert.ok(html.includes('data-form="job-cancel"'), 'the cancel form is offered for the selected job');
+
+  const readOnly = {
+    ...createState({ scopes: ['system:read'] }),
+    jobs: [
+      { job_id: 'job-1', kind: 'ttl_sweep', stage: 'succeeded', canonical_committed: true },
+    ],
+    selectedJob: { job_id: 'job-1', kind: 'ttl_sweep', stage: 'succeeded', canonical_committed: true },
+  };
+  const plain = renderStudio(readOnly, {
+    who: { ...WHO, scopes: ['system:read'] },
+    health: null,
+  });
+  assert.ok(!plain.includes('data-form="job-run"'), 'read-only: the run form is hidden');
+  assert.ok(!plain.includes('data-form="job-cancel"'), 'read-only: the cancel form is hidden');
+});

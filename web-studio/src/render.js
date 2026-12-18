@@ -48,6 +48,7 @@ import {
   WORKING_BUDGET_NOTE,
   WORKING_BLOCK_TYPES,
 } from './assets.js';
+import { JOB_KINDS } from './domains.js';
 import { COMPILE_KINDS, LOG_OUTCOMES, logPageBounds } from './workbench.js';
 
 /**
@@ -2509,6 +2510,47 @@ ${
     : ''
 }`
     : '';
+  const kindOptions = JOB_KINDS.map(
+    (kind) => `<option value="${text(kind)}">${text(kind)}</option>`,
+  ).join('');
+  const runForm = caps.canManageJobs
+    ? `
+<form data-form="job-run" class="asset-form">
+  <h3>Run a maintenance job</h3>
+  <p class="muted">Runs synchronously; a kind this build cannot run is reported as <code>CAPABILITY_UNAVAILABLE</code>, never a silent success.</p>
+  <label>Job kind
+    <select name="kind">${kindOptions}</select>
+  </label>
+  <button type="submit">Run job</button>
+</form>`
+    : '';
+  const runResult = state.jobRunResult;
+  const runReceipt = runResult
+    ? `
+<h3>Last run</h3>
+<p class="muted"><code>${text(runResult.job_id ?? '—')}</code> · ${text(runResult.kind ?? '—')} · ${text(runResult.status ?? '—')}</p>
+${runResult.summary ? `<p>${text(runResult.summary)}</p>` : ''}
+<p class="muted">touched: ${text(runResult.touched ?? '—')} · checkpoint: ${text(runResult.checkpoint ?? '—')}</p>`
+    : '';
+  const selectedJobId = state.selectedJob?.job_id ?? '';
+  const cancelArmed = state.assets?.jobCancelArmed;
+  const cancelForm = caps.canManageJobs && state.selectedJob
+    ? `
+<form data-form="job-cancel" class="asset-form${cancelArmed ? ' armed' : ''}" data-armed="${cancelArmed ? 'true' : 'false'}">
+  <h3>Cancel the selected job</h3>
+  <label>Target: <code>${text(selectedJobId)}</code></label>
+  ${
+    cancelArmed
+      ? `<label for="job-cancel-confirm">Type the job id to confirm: <code>${text(selectedJobId)}</code></label>
+  <input id="job-cancel-confirm" name="confirmId" autocomplete="off" />`
+      : ''
+  }
+  <button type="submit">${cancelArmed ? 'Confirm cancellation' : 'Cancel (the first click arms)'}</button>
+</form>`
+    : '';
+  const audit = state.assets?.jobsLastAction
+    ? `<p class="muted">Last action: <code>${text(state.assets.jobsLastAction.op)}</code> — ${text(state.assets.jobsLastAction.message)}</p>`
+    : '';
   return `
 <section class="card">
   <h2>Jobs</h2>
@@ -2519,6 +2561,10 @@ ${
   }
   <ul class="rows">${rows || '<li class="muted">No jobs.</li>'}</ul>
   ${detail}
+  ${runReceipt}
+  ${runForm}
+  ${cancelForm}
+  ${audit}
 </section>`;
 }
 

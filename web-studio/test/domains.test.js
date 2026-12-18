@@ -7,17 +7,20 @@ import { createState } from '../src/state.js';
 import {
   applyDocuments,
   applyJobs,
+  applyJobRun,
   applyNamespaceGrep,
   applyNamespaceLs,
   applyNamespaceTree,
   applyNamespaceWrite,
   applySkills,
+  JOB_KINDS,
   namespaceRefFromUri,
   namespaceUri,
   selectDocument,
   selectJob,
   selectSkill,
   validateGrepPattern,
+  validateJobRun,
   validateNamespaceResourceUri,
   validateNamespaceUri,
 } from '../src/domains.js';
@@ -206,4 +209,39 @@ test('apply_namespace_write_handles_an_empty_receipt', () => {
   const next = applyNamespaceWrite(state(), {}, 'remove');
   assert.equal(next.namespace.lastWrite.op, 'remove');
   assert.deepEqual(next.namespace.lastWrite.data, {});
+});
+
+// -- jobs --------------------------------------------------------------------
+
+test('job_kinds_lists_the_ten_maintenance_kinds_with_no_duplicates', () => {
+  assert.equal(JOB_KINDS.length, 10);
+  assert.equal(new Set(JOB_KINDS).size, 10);
+});
+
+test('validate_job_run_accepts_a_known_kind', () => {
+  assert.equal(validateJobRun({ kind: 'consolidation' }), null);
+});
+
+test('validate_job_run_rejects_an_empty_kind', () => {
+  const message = validateJobRun({ kind: '   ' });
+  assert.equal(message, 'a job kind is required');
+});
+
+test('validate_job_run_rejects_an_unknown_kind', () => {
+  const message = validateJobRun({ kind: 'not_a_kind' });
+  assert.equal(message, 'pick one of the available job kinds');
+});
+
+test('apply_job_run_stores_the_receipt_and_clears_the_error', () => {
+  const next = applyJobRun(state(), {
+    data: { job_id: 'job-9', kind: 'ttl_sweep', status: 'succeeded', summary: 'swept 3', touched: 3, checkpoint: 12 },
+  });
+  assert.equal(next.jobRunResult.job_id, 'job-9');
+  assert.equal(next.jobRunResult.kind, 'ttl_sweep');
+  assert.equal(next.error, null);
+});
+
+test('apply_job_run_handles_an_empty_receipt', () => {
+  const next = applyJobRun(state(), {});
+  assert.deepEqual(next.jobRunResult, {});
 });

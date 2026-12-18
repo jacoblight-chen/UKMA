@@ -54,6 +54,8 @@ export function createState({ scopes }) {
     jobs: [],
     /** The job currently open in the browser. */
     selectedJob: null,
+    /** The last `system.run_job` receipt (S12-A). */
+    jobRunResult: null,
     /** The last `ukma://` namespace result (S12-A). */
     namespace: {
       children: [],
@@ -213,6 +215,10 @@ export function createState({ scopes }) {
       snapshotsLastAction: null,
       /** The snapshots console: the two-step restore arm (typed snapshot id), 30s expiry. */
       snapshotRestoreArmed: null,
+      /** The jobs console: the last `system.run_job` / `system.cancel_job` op, for its own audit line. */
+      jobsLastAction: null,
+      /** The jobs console: the two-step cancel arm (typed job id), 30s expiry. */
+      jobCancelArmed: null,
     },
     /** The connection console: issued gateway keys + one-time secrets (Track C). */
     connection: { keys: [], issuedSecret: null },

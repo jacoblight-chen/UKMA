@@ -22,16 +22,19 @@ import {
 import {
   applyDocuments,
   applyJobs,
+  applyJobRun,
   applyNamespaceGrep,
   applyNamespaceLs,
   applyNamespaceTree,
   applyNamespaceWrite,
   applySkills,
+  JOB_KINDS,
   namespaceRefFromUri,
   selectDocument,
   selectJob,
   selectSkill,
   validateGrepPattern,
+  validateJobRun,
   validateNamespaceResourceUri,
   validateNamespaceUri,
 } from './domains.js';
@@ -600,6 +603,101 @@ export async function start(doc, options = {}) {
     const result = await client.call('system.list_jobs', { limit: 50 });
     if (!result.ok) return;
     state = applyJobs(state, result.data ?? {});
+  };
+
+  // The jobs console: run + cancel. Both are gated by `system:manage`
+  // (∧ `system:read`, the explicit `canManageJobs` conjunction). A
+  // precondition failure (e.g. `JOB_NOT_CANCELLABLE`) is shown as-is (V-8).
+  const jobsNote = (op, result, okMessage) =>
+    consoleNote('jobsLastAction', op, result, okMessage);
+
+  const jobRun = async (form) => {
+    if (!caps.canManageJobs) return;
+    const kind = String(form?.querySelector('[name="kind"]')?.value ?? '').trim();
+    const invalid = validateJobRun({ kind });
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
+      return;
+    }
+    state = { ...state, phase: 'saving' };
+    paint();
+    // A kind this build cannot run is `CAPABILITY_UNAVAILABLE`, never a
+    // silent success; the server's error is shown as-is (V-8).
+    const result = await client.call(
+      'system.run_job',
+      { kind },
+      { idempotencyKey: `studio-run-job-${kind}-t${Date.now()}` },
+    );
+    if (result.ok) {
+      state = applyJobRun(state, result);
+      state = { ...state, phase: 'idle' };
+      paint();
+    } else {
+      state = { ...state, phase: 'idle' };
+      paint();
+      flash(result.error.code, result.error.message);
+    }
+    jobsNote('system.run_job', result, `job ${kind} ran`);
+  };
+
+  let jobCancelArmTimer = null;
+  const jobCancel = async (form) => {
+    if (!caps.canManageJobs) return;
+    const jobId = String(state.selectedJob?.job_id ?? '').trim();
+    if (!jobId) {
+      flash('INVALID_ARGUMENT', 'select a job to cancel');
+      return;
+    }
+    const armed = state.assets.jobCancelArmed;
+    if (!armed || armed.id !== jobId) {
+      if (jobCancelArmTimer) {
+        win.clearTimeout(jobCancelArmTimer);
+        jobCancelArmTimer = null;
+      }
+      state = {
+        ...state,
+        assets: {
+          ...state.assets,
+          jobCancelArmed: { id: jobId, until: Date.now() + 30000 },
+        },
+      };
+      paint();
+      jobCancelArmTimer = win.setTimeout(() => {
+        jobCancelArmTimer = null;
+        state = { ...state, assets: { ...state.assets, jobCancelArmed: null } };
+        paint();
+      }, 30000);
+      return;
+    }
+    const data = new win.FormData(form);
+    if (!typedIdConfirm(String(data.get('confirmId') ?? ''), jobId)) {
+      flash('INVALID_ARGUMENT', 'type the job id to confirm the cancellation');
+      return;
+    }
+    if (jobCancelArmTimer) {
+      win.clearTimeout(jobCancelArmTimer);
+      jobCancelArmTimer = null;
+    }
+    state = {
+      ...state,
+      assets: { ...state.assets, jobCancelArmed: null },
+      phase: 'saving',
+    };
+    paint();
+    const result = await client.call(
+      'system.cancel_job',
+      { job_id: jobId },
+      { idempotencyKey: `studio-cancel-job-${jobId}-t${Date.now()}` },
+    );
+    if (result.ok) {
+      state = { ...state, phase: 'idle' };
+      paint();
+    } else {
+      state = { ...state, phase: 'idle' };
+      paint();
+      flash(result.error.code, result.error.message);
+    }
+    jobsNote('system.cancel_job', result, `job ${jobId} cancelled`);
   };
 
   const nsForm = () => root.querySelector('[data-form="namespace-ns"]');
@@ -3983,6 +4081,16 @@ export async function start(doc, options = {}) {
     if (form.dataset.form === 'ns-remove') {
       event.preventDefault();
       await namespaceRemove(form);
+      return;
+    }
+    if (form.dataset.form === 'job-run') {
+      event.preventDefault();
+      await jobRun(form);
+      return;
+    }
+    if (form.dataset.form === 'job-cancel') {
+      event.preventDefault();
+      await jobCancel(form);
       return;
     }
     if (form.dataset.form === 'logs') {
