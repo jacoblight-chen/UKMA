@@ -37,7 +37,9 @@ export function buildContext(ctx, extra = {}) {
   };
   if (ctx.agentId) context.scope.agent_id = ctx.agentId;
   if (extra.idempotencyKey) context.idempotency_key = extra.idempotencyKey;
-  if (extra.expectedEtag) context.expected_etag = extra.expectedEtag;
+  if (extra.expectedEtag !== undefined && extra.expectedEtag !== null) {
+    context.expected_etag = extra.expectedEtag;
+  }
   return context;
 }
 

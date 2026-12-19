@@ -207,11 +207,6 @@ export function renderEditor(state, who) {
          <button data-action="conflict-keep">Keep my text, re-base on the new revision</button>
        </div>`
     : '';
-  const error = state.error
-    ? `<div class="alert alert--error" role="alert">${text(state.error.code)}: ${text(
-        state.error.message,
-      )}</div>`
-    : '';
   const facts = (view.key_facts ?? []).map((fact) => `<li>${text(fact)}</li>`).join('');
   const body = caps.canEdit
     ? `<label for="summary">Summary</label>
@@ -235,7 +230,6 @@ export function renderEditor(state, who) {
     state.lastSavedRevision ?? '—',
   )} · ${text(view.state)}</p>
   ${conflict}
-  ${error}
   ${facts ? `<h3>Key facts</h3><ul class="facts">${facts}</ul>` : ''}
   ${body}
 </section>`;
@@ -3598,7 +3592,19 @@ export function renderStudio(state, options) {
   const render = PAGE_RENDERERS[activeView] ?? PAGE_RENDERERS.dashboard;
   const pageHtml = render(state, options);
   const diffHtml = diff ? renderDiff(diff.sections, diff.labels) : '';
+  const errorBanner =
+    state.error && state.phase === 'error'
+      ? `<div class="banner banner--error" role="alert">
+          <span class="banner__icon" aria-hidden="true">&#9888;</span>
+          <span class="banner__body">
+            <strong class="banner__code">${text(state.error.code)}</strong>
+            <span class="banner__message">${text(state.error.message)}</span>
+          </span>
+          <button type="button" class="banner__dismiss" data-action="dismiss-error" aria-label="Dismiss error">&#10005;</button>
+        </div>`
+      : '';
   return `${renderNav(state, activeView)}
+${errorBanner}
 ${pageHtml}
 ${diffHtml}`.trim();
 }

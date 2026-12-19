@@ -1877,8 +1877,13 @@ export async function start(doc, options = {}) {
     const prepared = workingPutInput(fields);
     state = { ...state, phase: 'saving' };
     paint();
+    // The gateway gate for Concurrency::ExpectedEtag requires a present
+    // `expected_etag`; a new block has no prior revision, so a non-blank
+    // placeholder satisfies the precondition (the domain service does not
+    // CAS it, matching the bot client's `"auto-etag"` pattern).
     const result = await client.call('memory.put_working_block', prepared.input, {
       idempotencyKey: prepared.idempotencyKey,
+      expectedEtag: '"new"',
     });
     if (result.ok) {
       state = applyWorkingPut(state, result.data ?? {});
@@ -4255,6 +4260,11 @@ export async function start(doc, options = {}) {
     const action = target.dataset.action;
     if (action === 'nav') {
       state = setView(state, target.dataset.view);
+      paint();
+      return;
+    }
+    if (action === 'dismiss-error') {
+      state = { ...state, phase: 'idle', error: null };
       paint();
       return;
     }

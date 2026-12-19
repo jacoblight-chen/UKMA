@@ -195,3 +195,30 @@ test('the open-an-extraction form shows only on the review page', () => {
     'other pages no longer render the static form',
   );
 });
+
+test('the prominent error banner appears only when a write fails', () => {
+  const base = { ...createState({ scopes: [] }) };
+  const errorState = {
+    ...base,
+    phase: 'error',
+    error: {
+      code: 'SCHEMA_REJECTED',
+      message: 'block_type must be one of the allowed kinds',
+    },
+  };
+  const opts = { who: CONTEXT, health: null };
+  const errorHtml = renderStudio(errorState, opts);
+  assert.ok(errorHtml.includes('banner--error'), 'banner shown on error');
+  assert.ok(errorHtml.includes('SCHEMA_REJECTED'), 'error code shown');
+  assert.ok(
+    errorHtml.includes('block_type must be one of the allowed kinds'),
+    'safe message shown',
+  );
+  assert.ok(
+    errorHtml.includes('data-action="dismiss-error"'),
+    'dismiss button present',
+  );
+
+  const okHtml = renderStudio(base, opts);
+  assert.ok(!okHtml.includes('banner--error'), 'no banner when idle');
+});
