@@ -474,6 +474,25 @@ ${
   <h2>Sessions</h2>
   ${
     caps.canBrowse
+      ? `<form data-form="session-open" class="form">
+          <label for="session-open-id">Open a session by id</label>
+          <input
+            id="session-open-id"
+            name="session_id"
+            type="text"
+            value="${text(who?.studioSessionId)}"
+            placeholder="studio"
+          />
+          <button type="submit">Open</button>
+          <span class="muted">
+            A not-yet-created session can be opened; its first appended turn
+            creates it, then <code>commit</code> finalises it.
+          </span>
+        </form>`
+      : ''
+  }
+  ${
+    caps.canBrowse
       ? `<p class="muted">${text((state.sessions ?? []).length)} session(s)</p>`
       : '<p class="badge badge--warn">You do not have <code>memory:read</code>, so nothing is shown.</p>'
   }
@@ -3276,7 +3295,7 @@ export function renderAssetNav(state) {
  * @param {object} state
  * @returns {string}
  */
-export function renderMemoryAssets(state) {
+export function renderMemoryAssets(state, who) {
   const caps = stateCapabilities(state);
   const rows = (state.treeItems ?? [])
     .map((item) => {
@@ -3330,8 +3349,8 @@ ${
   const episodeForm = `
 <form data-form="memory-episode-create" class="asset-form">
   <h3>Store an episode</h3>
-  <label for="episode-session">Session id</label>
-  <input id="episode-session" name="session_id" placeholder="studio-&lt;timestamp&gt;" autocomplete="off" />
+  <label for="episode-session">Session id (optional)</label>
+  <input id="episode-session" name="session_id" value="${text(who?.studioSessionId)}" placeholder="studio" autocomplete="off" />
   <label for="episode-type">Episode type</label>
   <select id="episode-type" name="episode_type"><option value="" disabled selected>choose</option>${episodeTypes}</select>
   <label for="episode-summary">Summary</label>
@@ -3549,7 +3568,7 @@ const PAGE_RENDERERS = {
   tree: (s, o) => renderTree(s, o.who),
   editor: (s, o) => renderEditor(s, o.who),
   review: (s, o) => `${renderExtractionOpen()}${renderReview(s, o.extraction?.model, o.extraction?.id)}`,
-  'memory-assets': (s) => renderMemoryAssets(s),
+  'memory-assets': (s, o) => renderMemoryAssets(s, o.who),
   sessions: (s, o) => renderSessions(s, o.who),
   working: (s) => renderWorkingConsole(s),
   privacy: (s) => renderPrivacyConsole(s),

@@ -14,6 +14,7 @@ export const API_VERSION = '1';
  * @property {string} principalId
  * @property {string[]} scopes
  * @property {string} [agentId]
+ * @property {string} [sessionId]
  */
 
 /**
@@ -36,6 +37,12 @@ export function buildContext(ctx, extra = {}) {
     consistency: 'read_your_writes',
   };
   if (ctx.agentId) context.scope.agent_id = ctx.agentId;
+  // The episodic/working/procedural kinds are sandbox-scoped
+  // (tenant + project + session + agent, `same_sandbox`). A read only sees
+  // the studio's own memory when its scope carries the same session/agent the
+  // writes used, so the boot scope is injected here (semantic memory is
+  // tenant/project-only and is never hidden by this — `visible_to`).
+  if (ctx.sessionId) context.scope.session_id = ctx.sessionId;
   if (extra.idempotencyKey) context.idempotency_key = extra.idempotencyKey;
   if (extra.expectedEtag !== undefined && extra.expectedEtag !== null) {
     context.expected_etag = extra.expectedEtag;

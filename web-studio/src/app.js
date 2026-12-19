@@ -299,7 +299,7 @@ import { renderStudio } from './render.js';
  * fallback for a hand-opened page.
  *
  * @param {any} win
- * @returns {{tenantId: string, projectId: string, principalId: string, scopes: string[], baseUrl: string}}
+ * @returns {{tenantId: string, projectId: string, principalId: string, scopes: string[], baseUrl: string, agentId: string, studioSessionId: string}}
  */
 export function readConfig(win = globalThis) {
   const injected = win.UKMA_STUDIO ?? {};
@@ -313,6 +313,15 @@ export function readConfig(win = globalThis) {
     principalId: injected.principalId ?? params.get('principal') ?? 'anonymous',
     scopes: injected.scopes ?? (params.get('scopes') ?? '').split(',').filter(Boolean),
     baseUrl: injected.baseUrl ?? '',
+    /**
+     * The stable sandbox scope the studio writes under and reads back with
+     * (fix for the "write hardcodes / read sends bare tenant+project"
+     * mismatch). `agent` and `studio_session` are settable in the boot query
+     * so an embed or test can pin the sandbox; the defaults are stable across
+     * reloads so the studio can read back what it wrote.
+     */
+    agentId: injected.agentId ?? params.get('agent') ?? 'web-studio',
+    studioSessionId: injected.studioSessionId ?? params.get('studio_session') ?? 'studio',
     /** The deep-linked session (Track C item 3): opened at boot. */
     session: injected.session ?? params.get('session') ?? '',
     /**
@@ -443,6 +452,8 @@ export async function start(doc, options = {}) {
     projectId: config.projectId,
     principalId: config.principalId,
     baseUrl: config.baseUrl,
+    agentId: config.agentId,
+    studioSessionId: config.studioSessionId,
   };
   const client =
     options.client ??
@@ -453,6 +464,12 @@ export async function start(doc, options = {}) {
         projectId: config.projectId,
         principalId: config.principalId,
         scopes: config.scopes,
+        // The stable sandbox scope (agent + session) is injected into every
+        // request context so reads carry the same scope the writes use —
+        // without it a sandbox-scoped read (episodic/working/procedural)
+        // could never see what this studio wrote.
+        agentId: config.agentId,
+        sessionId: config.studioSessionId,
       },
       fetchImpl: options.fetchImpl,
     });
@@ -511,7 +528,28 @@ export async function start(doc, options = {}) {
       include_turns: true,
     });
     if (!result.ok) {
-      flash(result.error.code, result.error.message);
+      if (result.error.code === 'NOT_FOUND') {
+        // A session that is not created yet is a legitimate state, not an
+        // error: `memory.session_append` auto-creates the `SessionRecord`
+        // on the first append. Open a stub so the console zone renders and
+        // the user can append (which creates the session) and then commit —
+        // this is the full append → commit → get chain the studio needs.
+        state = selectSession(state, {
+          session_id: sessionId,
+          state: 'open',
+          turn_count: 0,
+          turns: [],
+          etag: null,
+          updated_at: null,
+        });
+        flash(
+          'NOT_FOUND',
+          `Session "${sessionId}" is not created yet — append a turn to create it.`,
+        );
+      } else {
+        flash(result.error.code, result.error.message);
+      }
+      paint();
       return;
     }
     state = selectSession(state, result.data);
@@ -1426,7 +1464,12 @@ export async function start(doc, options = {}) {
     }
     const data = new win.FormData(form);
     const fields = {
-      sessionId: String(data.get('session_id') ?? '').trim() || `studio-${Date.now()}`,
+      // The stable boot session (fix for "write hardcodes a throwaway
+      // session the read never uses"): when the field is left blank, the
+      // episode is stored under the same `session_id`/`agent_id` the read
+      // context carries, so the studio can read its own memory back.
+      sessionId: String(data.get('session_id') ?? '').trim() || config.studioSessionId,
+      agentId: config.agentId,
       episodeType: String(data.get('episode_type') ?? '').trim(),
       summary: String(data.get('summary') ?? '').trim(),
       outcome: String(data.get('outcome') ?? '').trim(),
@@ -4233,8 +4276,8 @@ export async function start(doc, options = {}) {
     // the form's free-text `kind` is a memory kind, not an episode type, so it
     // is not passed here.
     const prepared = memoryEpisodeInput({
-      sessionId: `studio-${Date.now()}`,
-      agentId: 'web-studio',
+      sessionId: config.studioSessionId,
+      agentId: config.agentId,
       episodeType: 'conversation_turn',
       summary,
       outcome: 'success',
@@ -4587,6 +4630,17 @@ export async function start(doc, options = {}) {
     if (form.dataset.form === 'memory-forget') {
       event.preventDefault();
       await forgetRecord(form);
+      return;
+    }
+    if (form.dataset.form === 'session-open') {
+      event.preventDefault();
+      const data = new win.FormData(form);
+      const sessionId = String(data.get('session_id') ?? '').trim();
+      if (!sessionId) {
+        flash('INVALID_ARGUMENT', 'session id is required');
+        return;
+      }
+      await openSession(sessionId);
       return;
     }
     if (form.dataset.form === 'session-append') {

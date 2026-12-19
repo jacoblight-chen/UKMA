@@ -478,7 +478,7 @@ test('a_stored_episode_is_wrapped_in_input_and_keyed', async () => {
   const call = calls.find((entry) => entry.operation === 'memory.store_episode');
   assert.ok(call, 'the episode is stored');
   assert.equal(call.input.input.summary, 'rotated the key', 'the episode is wrapped in `input`');
-  assert.match(call.input.input.session_id, /^studio-\d+$/, 'an empty session id is prefilled');
+  assert.equal(call.input.input.session_id, 'studio', 'an empty session id defaults to the stable studio boot session');
   // `outcome` is required on the wire, so an unspecified outcome travels as
   // the neutral `success` default rather than being omitted.
   assert.equal(call.input.input.outcome, 'success', 'an empty outcome maps to the neutral success default');
