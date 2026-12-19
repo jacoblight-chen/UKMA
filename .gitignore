@@ -26,3 +26,7 @@ jetbrains/.gradle/
 jetbrains/build/
 # Compiled N-API native module (built during the E2E); never committed.
 tests/napi-e2e/ukma.node
+# Local dev SQLite databases (chat/bot runtime artifacts); never committed.
+ukma.db
+ukma.db-shm
+ukma.db-wal

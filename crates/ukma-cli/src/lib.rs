@@ -17,6 +17,7 @@ pub use usage::usage;
 use usage::{routes, tools};
 mod commands;
 
+pub use commands::chat;
 use commands::hook_commands::hook;
 pub use commands::parse::parse;
 use commands::setup_commands::{
@@ -282,6 +283,18 @@ pub struct Parsed {
     pub llm_model: Option<String>,
     /// `llm-setup --timeout-secs <n>`.
     pub llm_timeout_secs: Option<u64>,
+    /// `ukma chat --code <repo>`: enable the code channel.
+    pub chat_code: Option<String>,
+    /// `ukma chat --revision <rev>`: the code revision (default `@cwd`).
+    pub chat_revision: Option<String>,
+    /// `ukma chat --symbol <name>` (repeatable): the target symbols.
+    pub chat_symbols: Vec<String>,
+    /// `ukma chat --intent <explain|modify|debug|test>`.
+    pub chat_intent: Option<String>,
+    /// `ukma chat --evolve`: run the ADR-082 evolution chain after the turn.
+    pub chat_evolve: bool,
+    /// `ukma chat --review <approve|reject>`: the evolution review decision.
+    pub chat_review: Option<String>,
 }
 
 impl Parsed {
@@ -590,6 +603,7 @@ pub fn run(
         "doctor" => commands::diagnostics::doctor(parsed),
         "statusline" => commands::diagnostics::statusline(parsed),
         "llm-setup" => commands::llm_setup::llm_setup(parsed),
+        "chat" => commands::chat::run_chat(gateway, parsed, commands::chat::resolve_llm()),
         "session-pin" => {
             let session_id = positional
                 .get(1)

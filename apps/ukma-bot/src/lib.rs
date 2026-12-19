@@ -33,5 +33,7 @@
 pub mod bot;
 pub mod evolution;
 
-pub use bot::{Bot, BotError, BotReply, ChatOptions, CodeContextSpec, EnvelopeClient, Turn, Via};
+pub use bot::{
+    Bot, BotError, BotReply, ChatOptions, CodeContextSpec, CodeStatus, EnvelopeClient, Turn, Via,
+};
 pub use evolution::{evolve, EvolutionReport, EvolveOptions, ProcedureSpec, Review};

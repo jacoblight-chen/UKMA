@@ -21,6 +21,8 @@ profiles = ["ukma-mcp/profiles"]
 
 [dependencies]
 code-intelligence = { path = "../code-intelligence" }
+# The LLM port (`ukma chat` resolves providers through it).
+intelligence-core = { path = "../intelligence-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -34,6 +36,8 @@ ukma-hooks = { path = "../ukma-hooks" }
 ukma-pack = { path = "../ukma-pack" }
 ukma-crypto = { path = "../ukma-crypto" }
 ukma-mcp = { path = "../ukma-mcp" }
+# `ukma chat`: the bot's chat harness + ADR-082 evolution loop.
+ukma-bot = { path = "../../apps/ukma-bot" }
 # Plan A: `ukma --mcp` embeds the HTTP surface (all registered operations)
 # on a background thread, so clients no longer need a separate `ukma-server`.
 # The thread uses raw TCP + the synchronous `Server::handle`, so no tokio
@@ -41,3 +45,9 @@ ukma-mcp = { path = "../ukma-mcp" }
 # `ukma-mcp` to `profiles + chat` in this build.
 ukma-server = { path = "../../apps/ukma-server" }
 ureq = { version = "2", features = ["json"] }
+
+[dev-dependencies]
+# Test rig for `ukma chat` (mirrors the bot's evolution_chain rig).
+code-intelligence = { path = "../code-intelligence" }
+document-intelligence = { path = "../document-intelligence" }
+traceability-engine = { path = "../traceability-engine" }

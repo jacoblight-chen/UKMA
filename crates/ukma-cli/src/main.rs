@@ -404,4 +404,7 @@ fn wants_index(parsed: &ukma_cli::Parsed) -> bool {
     parsed.mcp
         || parsed.run_tool.is_some()
         || matches!(parsed.positional.first().map(String::as_str), Some("call"))
+        // `ukma chat --code` reads the `@cwd` index for the code channel.
+        || (matches!(parsed.positional.first().map(String::as_str), Some("chat"))
+            && parsed.chat_code.is_some())
 }

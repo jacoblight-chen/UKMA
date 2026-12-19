@@ -3563,16 +3563,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "ukma-bot"
+version = "0.2.0"
+dependencies = [
+ "code-intelligence",
+ "document-intelligence",
+ "intelligence-core",
+ "memory-domain",
+ "memory-extraction",
+ "serde",
+ "serde_json",
+ "traceability-engine",
+ "ukma-contracts",
+ "ukma-mcp",
+ "ukma-pack",
+]
+
+[[package]]
 name = "ukma-cli"
 version = "0.2.0"
 dependencies = [
  "code-intelligence",
+ "document-intelligence",
+ "intelligence-core",
  "memory-domain",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "storage-ports",
+ "traceability-engine",
  "ukma-adapter-sqlite",
+ "ukma-bot",
  "ukma-composition",
  "ukma-contracts",
  "ukma-crypto",

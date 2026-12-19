@@ -63,6 +63,12 @@ pub fn parse(args: &[String]) -> Result<Parsed, CliError> {
         llm_api_key: None,
         llm_model: None,
         llm_timeout_secs: None,
+        chat_code: None,
+        chat_revision: None,
+        chat_symbols: Vec::new(),
+        chat_intent: None,
+        chat_evolve: false,
+        chat_review: None,
     };
     let mut index = 0;
     while index < args.len() {
@@ -395,6 +401,50 @@ pub fn parse(args: &[String]) -> Result<Parsed, CliError> {
                     return Err(CliError::Usage("only one --timeout-secs is allowed".into()));
                 }
                 parsed.llm_timeout_secs = Some(timeout);
+            }
+            "--code" => {
+                let repo = take(args, &mut index, "--code")?;
+                if parsed.chat_code.is_some() {
+                    return Err(CliError::Usage("only one --code is allowed".into()));
+                }
+                parsed.chat_code = Some(repo);
+            }
+            "--revision" => {
+                let revision = take(args, &mut index, "--revision")?;
+                if parsed.chat_revision.is_some() {
+                    return Err(CliError::Usage("only one --revision is allowed".into()));
+                }
+                parsed.chat_revision = Some(revision);
+            }
+            "--symbol" => {
+                parsed
+                    .chat_symbols
+                    .push(take(args, &mut index, "--symbol")?);
+            }
+            "--intent" => {
+                let intent = take(args, &mut index, "--intent")?;
+                match intent.as_str() {
+                    "explain" | "modify" | "debug" | "test" => {}
+                    _ => {
+                        return Err(CliError::Usage(format!(
+                            "--intent must be one of explain, modify, debug, test (got `{intent}`)"
+                        )))
+                    }
+                }
+                if parsed.chat_intent.is_some() {
+                    return Err(CliError::Usage("only one --intent is allowed".into()));
+                }
+                parsed.chat_intent = Some(intent);
+            }
+            "--evolve" => {
+                parsed.chat_evolve = true;
+            }
+            "--review" => {
+                let review = take(args, &mut index, "--review")?;
+                if parsed.chat_review.is_some() {
+                    return Err(CliError::Usage("only one --review is allowed".into()));
+                }
+                parsed.chat_review = Some(review);
             }
             other => parsed.positional.push(other.to_string()),
         }
