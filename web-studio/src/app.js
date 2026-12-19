@@ -3304,6 +3304,83 @@ export async function start(doc, options = {}) {
     paint();
   };
 
+  /**
+   * Invoke a generic operation from a form with a `data-op` attribute.
+   *
+   * @param {HTMLFormElement} form
+   * @param {string} operationId
+   */
+  const invokeGenericOp = async (form, operationId) => {
+    const data = new win.FormData(form);
+    const inputText = String(data.get('input') ?? '{}').trim();
+    let input;
+    try {
+      input = JSON.parse(inputText);
+    } catch {
+      flash('INVALID_ARGUMENT', 'input is not valid JSON');
+      return;
+    }
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call(operationId, input);
+    if (!result.ok) {
+      flash(result.error.code, result.error.message);
+      state = { ...state, phase: 'idle' };
+      paint();
+      return;
+    }
+    // The panel declares which state slot its page renders (`data-result`);
+    // the result lands there so the invoking page shows it immediately.
+    const slot = form.dataset.result;
+    if (slot && Object.prototype.hasOwnProperty.call(state, slot)) {
+      state = { ...state, [slot]: result.data };
+    }
+    state = { ...state, phase: 'idle' };
+    note(operationId, result, 'operation invoked');
+    paint();
+  };
+
+  /**
+   * Dedicated handler for the code symbol find form.
+   *
+   * @param {HTMLFormElement} form
+   */
+  const codeFindSymbols = async (form) => {
+    if (!caps.canReadCode) {
+      flash('FORBIDDEN', 'code symbol lookup needs code:read');
+      return;
+    }
+    const data = new win.FormData(form);
+    const name = String(data.get('name') ?? '').trim();
+    const kind = String(data.get('kind') ?? '').trim();
+    const repositoryId = String(data.get('repositoryId') ?? '').trim() || 'default';
+    const revision = String(data.get('revision') ?? '').trim() || '@cwd';
+    if (!name) {
+      flash('INVALID_ARGUMENT', 'symbol name is required');
+      return;
+    }
+    // The registry schema is `{query, repository_id, revision, kinds, page}`.
+    const input = {
+      query: name,
+      repository_id: repositoryId,
+      revision,
+      kinds: kind ? [kind] : [],
+      page: { limit: 20 },
+    };
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('code.find_symbols', input);
+    if (!result.ok) {
+      flash(result.error.code, result.error.message);
+      state = { ...state, phase: 'idle' };
+      paint();
+      return;
+    }
+    state = { ...state, codeSymbols: result.data, phase: 'idle' };
+    note('code.find_symbols', result, `${result.data?.items?.length ?? 0} symbol(s) found`);
+    paint();
+  };
+
   const docReindex = async (form) => {
     if (!caps.canIngestDocuments) {
       flash('FORBIDDEN', 'reindexing needs document:index');
@@ -4929,6 +5006,20 @@ export async function start(doc, options = {}) {
       const data = new win.FormData(form);
       const id = String(data.get('extraction_id') ?? '').trim();
       if (id) await openExtraction(id);
+      return;
+    }
+    // Generic operation handler for code/trace pages: any form with a
+    // `data-op` attribute invokes that operation with the JSON input.
+    const opAttr = form.dataset.op;
+    if (opAttr) {
+      event.preventDefault();
+      await invokeGenericOp(form, opAttr);
+      return;
+    }
+    // Dedicated code symbol find form.
+    if (form.dataset.form === 'code-find-symbols') {
+      event.preventDefault();
+      await codeFindSymbols(form);
       return;
     }
     if (form.dataset.form !== 'search') return;

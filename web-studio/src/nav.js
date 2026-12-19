@@ -144,6 +144,26 @@ export const NAV = [
       { id: 'chat', label: 'Chat', offered: (c) => c.canBrowse },
     ],
   },
+  {
+    id: 'code',
+    label: 'Code Intelligence',
+    pages: [
+      { id: 'code-symbols', label: 'Symbols', offered: (c) => c.canReadCode },
+      { id: 'code-search', label: 'Search', offered: (c) => c.canReadCode },
+      { id: 'code-impact', label: 'Impact', offered: (c) => c.canReadCode },
+      { id: 'code-graph', label: 'Graph status', offered: (c) => c.canReadCode },
+      { id: 'code-ops', label: 'Operations', offered: (c) => c.canReadCode },
+    ],
+  },
+  {
+    id: 'traceability',
+    label: 'Traceability',
+    pages: [
+      { id: 'trace-links', label: 'Links', offered: (c) => c.canReadTrace },
+      { id: 'trace-coverage', label: 'Coverage', offered: (c) => c.canReadTrace },
+      { id: 'trace-ops', label: 'Operations', offered: (c) => c.canReadTrace },
+    ],
+  },
 ];
 
 /**

@@ -3555,6 +3555,264 @@ function renderExtractionOpen() {
 }
 
 /**
+ * Generic operation panel: a form for any operation with JSON input.
+ *
+ * `resultSlot` names the state property the result is stored in, so the page
+ * that owns the panel renders it (the invoke handler reads `data-result`).
+ *
+ * @param {string} stateKey
+ * @param {string} operationId
+ * @param {string} label
+ * @param {string} defaultInput
+ * @param {string} resultSlot
+ * @returns {string}
+ */
+function renderGenericOpPanel(stateKey, operationId, label, defaultInput = '{}', resultSlot) {
+  return `
+<section class="card">
+  <h2>${text(label)}</h2>
+  <p class="muted">Operation: <code>${text(operationId)}</code></p>
+  <form data-form="${stateKey}" data-op="${attributeValue(operationId)}" data-result="${attributeValue(resultSlot ?? '')}" class="asset-form">
+    <label for="${stateKey}-input">Input (JSON)</label>
+    <textarea id="${stateKey}-input" name="input" rows="6" required>${text(defaultInput)}</textarea>
+    <button type="submit">Invoke</button>
+  </form>
+</section>`;
+}
+
+/**
+ * Code Intelligence: symbol lookup and exploration.
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+function renderCodeSymbols(state) {
+  const caps = stateCapabilities(state);
+  if (!caps.canReadCode) {
+    return '<section class="card"><h2>Code symbols</h2><p class="badge badge--warn">You do not have <code>code:read</code>.</p></section>';
+  }
+  const result = state.codeSymbols;
+  const resultHtml = result
+    ? `<h3>Result</h3><pre class="result">${text(JSON.stringify(result, null, 2))}</pre>`
+    : '<p class="muted">No result yet.</p>';
+  return `
+<section class="card">
+  <h2>Code symbols</h2>
+  <p class="muted">Find symbols by name, query callers/callees, or get detailed symbol info.</p>
+  <form data-form="code-find-symbols" class="asset-form">
+    <label for="code-symbol-name">Symbol name (query)</label>
+    <input id="code-symbol-name" name="name" autocomplete="off" required />
+    <label for="code-symbol-repo">Repository id</label>
+    <input id="code-symbol-repo" name="repositoryId" value="default" autocomplete="off" required />
+    <label for="code-symbol-rev">Revision</label>
+    <input id="code-symbol-rev" name="revision" value="@cwd" autocomplete="off" required />
+    <label for="code-symbol-kind">Kind (optional: function, class, etc.)</label>
+    <input id="code-symbol-kind" name="kind" autocomplete="off" />
+    <button type="submit">Find symbols</button>
+  </form>
+  ${renderGenericOpPanel('code-get-symbol', 'code.get_symbol', 'Get symbol detail', '{"symbol_id": "..."}', 'codeSymbols')}
+  ${resultHtml}
+</section>`;
+}
+
+/**
+ * Code Intelligence: search operations.
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+function renderCodeSearch(state) {
+  const caps = stateCapabilities(state);
+  if (!caps.canReadCode) {
+    return '<section class="card"><h2>Code search</h2><p class="badge badge--warn">You do not have <code>code:read</code>.</p></section>';
+  }
+  const result = state.codeSearch;
+  const resultHtml = result
+    ? `<h3>Result</h3><pre class="result">${text(JSON.stringify(result, null, 2))}</pre>`
+    : '<p class="muted">No result yet.</p>';
+  return `
+<section class="card">
+  <h2>Code search</h2>
+  <p class="muted">Search by pattern, error, or signature.</p>
+  ${renderGenericOpPanel('code-search-pattern', 'code.search_by_pattern', 'Search by pattern', '{"pattern": "..."}', 'codeSearch')}
+  ${renderGenericOpPanel('code-search-error', 'code.search_by_error', 'Search by error', '{"error": "..."}', 'codeSearch')}
+  ${renderGenericOpPanel('code-search-signature', 'code.find_by_signature', 'Find by signature', '{"signature": "..."}', 'codeSearch')}
+  ${resultHtml}
+</section>`;
+}
+
+/**
+ * Code Intelligence: impact analysis and dependency queries.
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+function renderCodeImpact(state) {
+  const caps = stateCapabilities(state);
+  if (!caps.canReadCode) {
+    return '<section class="card"><h2>Code impact</h2><p class="badge badge--warn">You do not have <code>code:read</code>.</p></section>';
+  }
+  const result = state.codeImpact;
+  const resultHtml = result
+    ? `<h3>Result</h3><pre class="result">${text(JSON.stringify(result, null, 2))}</pre>`
+    : '<p class="muted">No result yet.</p>';
+  return `
+<section class="card">
+  <h2>Code impact</h2>
+  <p class="muted">Analyze change impact, query callers/callees, find dependents.</p>
+  ${renderGenericOpPanel('code-analyze-impact', 'code.analyze_impact', 'Analyze impact', '{"symbol_id": "..."}', 'codeImpact')}
+  ${renderGenericOpPanel('code-query-callers', 'code.query_callers', 'Query callers', '{"symbol_id": "..."}', 'codeImpact')}
+  ${renderGenericOpPanel('code-query-callees', 'code.query_callees', 'Query callees', '{"symbol_id": "..."}', 'codeImpact')}
+  ${renderGenericOpPanel('code-query-deps', 'code.query_dependencies', 'Query dependencies', '{"symbol_id": "..."}', 'codeImpact')}
+  ${resultHtml}
+</section>`;
+}
+
+/**
+ * Code Intelligence: graph status and indexing.
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+function renderCodeGraph(state) {
+  const caps = stateCapabilities(state);
+  if (!caps.canReadCode) {
+    return '<section class="card"><h2>Code graph</h2><p class="badge badge--warn">You do not have <code>code:read</code>.</p></section>';
+  }
+  const result = state.codeGraph;
+  const resultHtml = result
+    ? `<h3>Result</h3><pre class="result">${text(JSON.stringify(result, null, 2))}</pre>`
+    : '<p class="muted">No result yet.</p>';
+  const indexForm = caps.canIndexCode
+    ? renderGenericOpPanel('code-index-files', 'code.index_files', 'Index files', '{"paths": ["."]}', 'codeGraph')
+    : '<p class="badge badge--warn">You do not have <code>code:index</code>.</p>';
+  return `
+<section class="card">
+  <h2>Code graph</h2>
+  <p class="muted">Graph status, indexing, and file tree.</p>
+  ${renderGenericOpPanel('code-graph-status', 'code.graph_status', 'Graph status', '{}', 'codeGraph')}
+  ${indexForm}
+  ${renderGenericOpPanel('code-list-tree', 'code.list_file_tree', 'List file tree', '{"path": "."}', 'codeGraph')}
+  ${resultHtml}
+</section>`;
+}
+
+/**
+ * Code Intelligence: generic operations panel.
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+function renderCodeOps(state) {
+  const caps = stateCapabilities(state);
+  if (!caps.canReadCode) {
+    return '<section class="card"><h2>Code operations</h2><p class="badge badge--warn">You do not have <code>code:read</code>.</p></section>';
+  }
+  const result = state.codeOps;
+  const resultHtml = result
+    ? `<h3>Result</h3><pre class="result">${text(JSON.stringify(result, null, 2))}</pre>`
+    : '<p class="muted">No result yet.</p>';
+  return `
+<section class="card">
+  <h2>Code operations</h2>
+  <p class="muted">Advanced code intelligence operations (analysis, complexity, circular deps, etc.).</p>
+  ${renderGenericOpPanel('code-analyze-repo', 'code.analyze_repository', 'Analyze repository', '{}', 'codeOps')}
+  ${renderGenericOpPanel('code-analyze-complexity', 'code.analyze_complexity', 'Analyze complexity', '{"symbol_id": "..."}', 'codeOps')}
+  ${renderGenericOpPanel('code-circular-deps', 'code.find_circular_deps', 'Find circular deps', '{}', 'codeOps')}
+  ${renderGenericOpPanel('code-hot-paths', 'code.find_hot_paths', 'Find hot paths', '{}', 'codeOps')}
+  ${renderGenericOpPanel('code-dead-imports', 'code.find_dead_imports', 'Find dead imports', '{}', 'codeOps')}
+  ${renderGenericOpPanel('code-module-summary', 'code.get_module_summary', 'Module summary', '{"module": "..."}', 'codeOps')}
+  ${renderGenericOpPanel('code-ai-context', 'code.get_ai_context', 'AI context', '{}', 'codeOps')}
+  ${renderGenericOpPanel('code-curated-context', 'code.get_curated_context', 'Curated context', '{}', 'codeOps')}
+  ${resultHtml}
+</section>`;
+}
+
+/**
+ * Traceability: link management.
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+function renderTraceLinks(state) {
+  const caps = stateCapabilities(state);
+  if (!caps.canReadTrace) {
+    return '<section class="card"><h2>Traceability links</h2><p class="badge badge--warn">You do not have <code>trace:read</code>.</p></section>';
+  }
+  const result = state.traceLinks;
+  const resultHtml = result
+    ? `<h3>Result</h3><pre class="result">${text(JSON.stringify(result, null, 2))}</pre>`
+    : '<p class="muted">No result yet.</p>';
+  const writeForm = caps.canWriteTrace
+    ? renderGenericOpPanel('trace-propose-link', 'traceability.propose_link', 'Propose link', '{"source_ref": "...", "target_ref": "...", "link_type": "..."}', 'traceLinks')
+    : '';
+  return `
+<section class="card">
+  <h2>Traceability links</h2>
+  <p class="muted">List, propose, validate, and manage traceability links.</p>
+  ${renderGenericOpPanel('trace-list-links', 'traceability.list_links', 'List links', '{}', 'traceLinks')}
+  ${writeForm}
+  ${renderGenericOpPanel('trace-get-link', 'traceability.get_link', 'Get link', '{"link_id": "..."}', 'traceLinks')}
+  ${resultHtml}
+</section>`;
+}
+
+/**
+ * Traceability: coverage queries.
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+function renderTraceCoverage(state) {
+  const caps = stateCapabilities(state);
+  if (!caps.canReadTrace) {
+    return '<section class="card"><h2>Traceability coverage</h2><p class="badge badge--warn">You do not have <code>trace:read</code>.</p></section>';
+  }
+  const result = state.traceCoverage;
+  const resultHtml = result
+    ? `<h3>Result</h3><pre class="result">${text(JSON.stringify(result, null, 2))}</pre>`
+    : '<p class="muted">No result yet.</p>';
+  return `
+<section class="card">
+  <h2>Traceability coverage</h2>
+  <p class="muted">Query coverage, explain with evidence, analyze change impact.</p>
+  ${renderGenericOpPanel('trace-query-coverage', 'traceability.query_coverage', 'Query coverage', '{}', 'traceCoverage')}
+  ${renderGenericOpPanel('trace-explain', 'traceability.explain_with_evidence', 'Explain with evidence', '{"requirement_ref": "..."}', 'traceCoverage')}
+  ${renderGenericOpPanel('trace-change-impact', 'traceability.analyze_change_impact', 'Analyze change impact', '{"change_ref": "..."}', 'traceCoverage')}
+  ${resultHtml}
+</section>`;
+}
+
+/**
+ * Traceability: generic operations panel.
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+function renderTraceOps(state) {
+  const caps = stateCapabilities(state);
+  if (!caps.canReadTrace) {
+    return '<section class="card"><h2>Traceability operations</h2><p class="badge badge--warn">You do not have <code>trace:read</code>.</p></section>';
+  }
+  const result = state.traceOps;
+  const resultHtml = result
+    ? `<h3>Result</h3><pre class="result">${text(JSON.stringify(result, null, 2))}</pre>`
+    : '<p class="muted">No result yet.</p>';
+  return `
+<section class="card">
+  <h2>Traceability operations</h2>
+  <p class="muted">Advanced traceability operations (design gaps, revalidation, derivations, etc.).</p>
+  ${renderGenericOpPanel('trace-design-gaps', 'traceability.find_design_gaps', 'Find design gaps', '{}', 'traceOps')}
+  ${renderGenericOpPanel('trace-design-verify', 'traceability.design_verify', 'Design verify', '{}', 'traceOps')}
+  ${renderGenericOpPanel('trace-compare-revs', 'traceability.compare_revisions', 'Compare revisions', '{"rev_a": "...", "rev_b": "..."}', 'traceOps')}
+  ${renderGenericOpPanel('trace-derivation-record', 'traceability.derivation_record', 'Record derivation', '{"derivation": {...}}', 'traceOps')}
+  ${renderGenericOpPanel('trace-derivation-get', 'traceability.derivation_get', 'Get derivation', '{"derivation_id": "..."}', 'traceOps')}
+  ${renderGenericOpPanel('trace-revalidate', 'traceability.revalidate_stale', 'Revalidate stale', '{}', 'traceOps')}
+  ${resultHtml}
+</section>`;
+}
+
+/**
  * Map from a page id (nav.js) to the markup it renders. Every page is an
  * existing section builder; only the active page renders per navigation. The
  * review page wraps the extraction (rendering its empty state when none is
@@ -3593,6 +3851,14 @@ const PAGE_RENDERERS = {
   'gateway-resources': (s, o) => renderGatewayResources(s, o.who),
   chat: (s) => renderChat(s),
   oauth: (s) => renderOauth(s),
+  'code-symbols': (s) => renderCodeSymbols(s),
+  'code-search': (s) => renderCodeSearch(s),
+  'code-impact': (s) => renderCodeImpact(s),
+  'code-graph': (s) => renderCodeGraph(s),
+  'code-ops': (s) => renderCodeOps(s),
+  'trace-links': (s) => renderTraceLinks(s),
+  'trace-coverage': (s) => renderTraceCoverage(s),
+  'trace-ops': (s) => renderTraceOps(s),
 };
 
 /**

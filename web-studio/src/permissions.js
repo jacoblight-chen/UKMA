@@ -34,6 +34,16 @@ export const SCOPES = {
   consolidate: 'memory:consolidate',
   skillRead: 'skill:read',
   skillWrite: 'skill:write',
+  // Code intelligence (code-intelligence/src/service/mod.rs)
+  codeRead: 'code:read',
+  codeIndex: 'code:index',
+  codeIndexAdmin: 'code:index_admin',
+  // Traceability (traceability-engine/src/service.rs)
+  traceRead: 'trace:read',
+  traceWrite: 'trace:write',
+  traceVerify: 'trace:verify',
+  traceApprove: 'trace:approve',
+  traceAdmin: 'trace:admin',
 };
 
 /**
@@ -80,6 +90,14 @@ export const SCOPES = {
  * @property {boolean} canManageGateway
  * @property {boolean} canPurgeGateway
  * @property {boolean} canAnalyzeDocuments
+ * @property {boolean} canReadCode
+ * @property {boolean} canIndexCode
+ * @property {boolean} canAdminCodeIndex
+ * @property {boolean} canReadTrace
+ * @property {boolean} canWriteTrace
+ * @property {boolean} canVerifyTrace
+ * @property {boolean} canApproveTrace
+ * @property {boolean} canAdminTrace
  */
 
 /**
@@ -176,6 +194,16 @@ export function capabilities(scopes) {
     canManageGateway: has(SCOPES.gatewayWrite) && has(SCOPES.gatewayRead),
     canPurgeGateway: has(SCOPES.gatewayAdmin),
     canAnalyzeDocuments: has(SCOPES.analyze),
+    // Code intelligence (code-intelligence/src/service/mod.rs)
+    canReadCode: has(SCOPES.codeRead),
+    canIndexCode: has(SCOPES.codeIndex),
+    canAdminCodeIndex: has(SCOPES.codeIndexAdmin),
+    // Traceability (traceability-engine/src/service.rs)
+    canReadTrace: has(SCOPES.traceRead),
+    canWriteTrace: has(SCOPES.traceWrite),
+    canVerifyTrace: has(SCOPES.traceVerify),
+    canApproveTrace: has(SCOPES.traceApprove),
+    canAdminTrace: has(SCOPES.traceAdmin),
   };
 }
 

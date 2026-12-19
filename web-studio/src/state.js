@@ -87,6 +87,22 @@ export function createState({ scopes }) {
     issuedKey: null,
     /** The console's audit line: the last mutation and its outcome. */
     lastAction: null,
+    /** Code Intelligence: symbol lookup results. */
+    codeSymbols: null,
+    /** Code Intelligence: search results. */
+    codeSearch: null,
+    /** Code Intelligence: impact analysis results. */
+    codeImpact: null,
+    /** Code Intelligence: graph status results. */
+    codeGraph: null,
+    /** Code Intelligence: generic operations results. */
+    codeOps: null,
+    /** Traceability: link results. */
+    traceLinks: null,
+    /** Traceability: coverage results. */
+    traceCoverage: null,
+    /** Traceability: generic operations results. */
+    traceOps: null,
     /**
      * The knowledge-asset consoles (admin surface). Each family owns its page;
      * nothing here is persisted by the studio — page data lives until the

@@ -43,12 +43,20 @@ const ALL_SCOPES = [
   'memory:procedure_review',
   'memory:consolidate',
   'skill:write',
+  'code:read',
+  'code:index',
+  'code:index_admin',
+  'trace:read',
+  'trace:write',
+  'trace:verify',
+  'trace:approve',
+  'trace:admin',
 ];
 
 const capsFor = (scopes) => stateCapabilities(createState({ scopes }));
 
-test('the_menu_is_one_direct_page_and_five_domain_groups', () => {
-  assert.equal(NAV.length, 6);
+test('the_menu_is_one_direct_page_and_seven_domain_groups', () => {
+  assert.equal(NAV.length, 8);
   const direct = NAV.filter((e) => !e.pages);
   const groups = NAV.filter((e) => e.pages);
   assert.deepEqual(
@@ -57,7 +65,7 @@ test('the_menu_is_one_direct_page_and_five_domain_groups', () => {
   );
   assert.deepEqual(
     groups.map((g) => g.id),
-    ['memory', 'memory-governance', 'documents-skills', 'system', 'access'],
+    ['memory', 'memory-governance', 'documents-skills', 'system', 'access', 'code', 'traceability'],
   );
   for (const group of groups) {
     assert.ok(group.pages.length > 0, `group ${group.id} has pages`);
@@ -66,7 +74,7 @@ test('the_menu_is_one_direct_page_and_five_domain_groups', () => {
 
 test('every_page_id_is_unique_and_findable', () => {
   const pages = allPages();
-  assert.equal(pages.length, 30);
+  assert.equal(pages.length, 38);
   const ids = pages.map((p) => p.id);
   assert.equal(new Set(ids).size, ids.length, 'ids are unique');
   for (const page of pages) {
@@ -84,7 +92,7 @@ test('the_broadest_principal_sees_every_page', () => {
     offered.map((p) => p.id),
     allPages().map((p) => p.id),
   );
-  assert.equal(offered.length, 30);
+  assert.equal(offered.length, 38);
 });
 
 test('a_read_only_principal_sees_only_the_pages_read_can_back', () => {
