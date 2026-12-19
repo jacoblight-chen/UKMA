@@ -417,7 +417,10 @@ test('the episode input wraps the episode in `input` (StoreEpisode struct)', () 
   assert.equal(inner.agent_depth, 0);
   assert.equal(inner.episode_type, 'tool_execution');
   assert.equal(inner.summary, 'rotated the deploy key');
-  assert.ok(!('outcome' in inner), 'an empty outcome is omitted');
+  // `EpisodeInput.outcome` is required on the wire (the `EpisodeOutcome` enum
+  // has no "none" variant), so an unspecified outcome maps to the neutral
+  // `success` default rather than being omitted.
+  assert.equal(inner.outcome, 'success', 'an empty outcome maps to the neutral success default');
   assert.deepEqual(inner.key_facts, []);
   assert.deepEqual(inner.source_refs, []);
   assert.equal(inner.importance_score, 0.5);

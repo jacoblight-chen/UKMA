@@ -466,7 +466,14 @@ impl Server {
             // M9-S12-T10: the studio cannot present an API key, so the server
             // serves the identity it already resolved at admission.
             if path_only == "/studio/config.json" {
-                let context = self.request_context(&request, "studio", identity.as_ref());
+                let context = self
+                    .request_context(&request, "studio", identity.as_ref())
+                    // The studio page opens as a bare browser GET — no custom
+                    // headers, no API key — so a 401 on every page load. Fall
+                    // back to the deep-link query parameters so the page can
+                    // echo the identity it was told. Operation routes keep
+                    // their header / API-key requirements.
+                    .or_else(|| self.studio_query_context(&request));
                 return match context {
                     Some(context) => HttpResponse::json(
                         200,
@@ -481,7 +488,7 @@ impl Server {
                     None => HttpResponse::error(
                         401,
                         "FORBIDDEN",
-                        "the studio needs an API key or tenant/project headers",
+                        "the studio needs an API key, tenant/project headers, or deep-link query parameters",
                     ),
                 };
             }
@@ -762,6 +769,56 @@ impl Server {
             }
         }
         None
+    }
+
+    /// The request context the studio's deep link carries in query parameters
+    /// (`tenant`, `project`, `principal`, `scopes`). A studio page opens as a
+    /// bare browser GET — it cannot send custom headers or an API key — so
+    /// only `/studio/config.json` may build its context this way; operation
+    /// routes still require header or API-key identity. The API key (and the
+    /// headers) always win: this fallback runs only when `request_context`
+    /// found nothing.
+    fn studio_query_context(&self, request: &HttpRequest) -> Option<RequestContext> {
+        let tenant_id = self.query_param(request, "tenant")?;
+        let project_id = self.query_param(request, "project")?;
+        let principal_id = self
+            .query_param(request, "principal")
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| "anonymous".to_string());
+        let scopes = self
+            .query_param(request, "scopes")
+            .map(|value| {
+                value
+                    .split(|c: char| c == ',' || c.is_whitespace())
+                    .filter(|scope| !scope.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        Some(RequestContext {
+            request_id: "http-studio".to_string(),
+            trace_id: request
+                .header(TRACE_HEADER)
+                .unwrap_or("trace-http")
+                .to_string(),
+            scope: ScopeRef {
+                tenant_id,
+                project_id,
+                repo_id: None,
+                workspace_id: None,
+                agent_id: None,
+                session_id: None,
+            },
+            principal_id,
+            scopes,
+            deadline_at: None,
+            consistency: Consistency::Eventual,
+            required_generation: None,
+            snapshot_id: None,
+            idempotency_key: None,
+            expected_etag: None,
+            delegation_token: None,
+        })
     }
 
     /// The request context a context-free route builds from a resolved identity

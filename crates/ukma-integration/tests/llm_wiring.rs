@@ -384,6 +384,7 @@ fn e2e_extraction_review_consolidation_search() {
                     rerank: None,
                     namespaces: vec![],
                     plan: false,
+                    tenant_wide: false,
                 },
             },
         )

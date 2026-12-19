@@ -270,6 +270,12 @@ impl MemoryService {
         }
         let mut state = self.lock();
         let requested = ItemScope::from_context(ctx);
+        // The idempotency key is scoped by (tenant, project) so the same
+        // key in a different scope never replays another scope's block.
+        let idem_key = ctx
+            .idempotency_key
+            .as_ref()
+            .map(|key| format!("{}:{}:{}", requested.tenant_id, requested.project_id, key));
         if let Some(session_id) = &requested.session_id {
             if session_id != &input.session_id {
                 return Err(MemoryError::CrossScopeDenied {
@@ -284,6 +290,41 @@ impl MemoryService {
                     requested: input.agent_id.clone(),
                     actual: agent_id.clone(),
                 });
+            }
+        }
+        // Idempotent replay (§3.3): same key + same parameters → replay
+        // the original block without allocating a new one; same key +
+        // different parameters → IDEMPOTENCY_CONFLICT. The key is scoped
+        // by (tenant, project); the fingerprint covers the semantic input
+        // only — request/trace ids never enter it, so resubmissions with
+        // fresh ids still replay.
+        let fingerprint = request_fingerprint(
+            "memory.put_working_block",
+            &format!(
+                "{}|{}|{:?}|{}|{}|{}|{}|{:?}|{}",
+                input.session_id,
+                input.agent_id,
+                input.block_type,
+                input.content,
+                input.language,
+                input.priority,
+                input.protected,
+                input.expires_after_turns,
+                request.automatic
+            ),
+        );
+        if let Some(key) = &idem_key {
+            if let Some(previous) = state.idempotency.get(key) {
+                if previous.fingerprint != fingerprint {
+                    return Err(MemoryError::IdempotencyConflict {
+                        key: ctx.idempotency_key.clone().unwrap_or_default(),
+                    });
+                }
+                return Ok(Ref::new(
+                    previous.resource_id.clone(),
+                    MemoryKind::Working,
+                    previous.etag.clone(),
+                ));
             }
         }
         let depth = self.depth_of(&state, ctx);
@@ -345,6 +386,16 @@ impl MemoryService {
         state.blocks.insert(block_id.clone(), block);
         if let Some(block) = state.blocks.get_mut(&block_id) {
             block.state = WorkingState::Active;
+        }
+        if let Some(key) = idem_key {
+            state.idempotency.insert(
+                key,
+                IdempotentOutcome {
+                    fingerprint,
+                    resource_id: block_id.clone(),
+                    etag: etag.clone(),
+                },
+            );
         }
         Ok(Ref::new(block_id, MemoryKind::Working, etag))
     }
@@ -801,10 +852,10 @@ impl MemoryService {
                 });
             }
             candidate_ids.retain(|id| {
-                state
-                    .items
-                    .get(id)
-                    .is_some_and(|item| !item.tombstoned && Self::visible_to_scoped(&requested, item, request.query.tenant_wide))
+                state.items.get(id).is_some_and(|item| {
+                    !item.tombstoned
+                        && Self::visible_to_scoped(&requested, item, request.query.tenant_wide)
+                })
             });
 
             let mut report = search::ChannelReport::default();
@@ -1079,7 +1130,11 @@ impl MemoryService {
                     .filter(|id| {
                         state.items.get(id).is_some_and(|item| {
                             !item.tombstoned
-                                && Self::visible_to_scoped(&requested_scope, item, request.query.tenant_wide)
+                                && Self::visible_to_scoped(
+                                    &requested_scope,
+                                    item,
+                                    request.query.tenant_wide,
+                                )
                         })
                     })
                     .collect();

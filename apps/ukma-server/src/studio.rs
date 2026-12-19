@@ -32,6 +32,7 @@ const ADMIN: &str = include_str!("../../../web-studio/src/admin.js");
 const WORKBENCH: &str = include_str!("../../../web-studio/src/workbench.js");
 const CONSENT: &str = include_str!("../../../web-studio/src/consent.js");
 const ASSETS: &str = include_str!("../../../web-studio/src/assets.js");
+const NAV: &str = include_str!("../../../web-studio/src/nav.js");
 
 /// Path prefix the studio is served under.
 pub const STUDIO_PREFIX: &str = "/studio";
@@ -61,6 +62,7 @@ pub fn asset(path: &str) -> Option<Asset> {
         "src/workbench.js" => ("text/javascript; charset=utf-8", WORKBENCH),
         "src/consent.js" => ("text/javascript; charset=utf-8", CONSENT),
         "src/assets.js" => ("text/javascript; charset=utf-8", ASSETS),
+        "src/nav.js" => ("text/javascript; charset=utf-8", NAV),
         _ => return None,
     };
     Some(Asset { content_type, body })
@@ -70,7 +72,7 @@ pub fn asset(path: &str) -> Option<Asset> {
 ///
 /// The bare prefix `/studio` is not listed: it redirects to `/studio/` (so the
 /// page's relative asset URLs resolve), and is covered by `the_studio_is_served_as_html_over_get`.
-pub const ASSET_PATHS: [&str; 15] = [
+pub const ASSET_PATHS: [&str; 16] = [
     "/studio/index.html",
     "/studio/styles.css",
     "/studio/src/main.js",
@@ -86,6 +88,7 @@ pub const ASSET_PATHS: [&str; 15] = [
     "/studio/src/workbench.js",
     "/studio/src/consent.js",
     "/studio/src/assets.js",
+    "/studio/src/nav.js",
 ];
 
 #[cfg(test)]

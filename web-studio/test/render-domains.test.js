@@ -16,9 +16,10 @@ const WHO = {
 
 const options = (state) => ({ who: WHO, health: null });
 
-// The page names every domain console.
-test('the_studio_page_renders_every_domain_console', () => {
-  const state = {
+// Each domain console renders on its own page; the function menu names
+// every domain page the scope can back.
+test('the_studio_page_renders_every_domain_console_on_its_page', () => {
+  const base = {
     ...createState({ scopes: WHO.scopes }),
     documents: [
       {
@@ -64,19 +65,33 @@ test('the_studio_page_renders_every_domain_console', () => {
       selectedAccountId: null,
     },
   };
-  const html = renderStudio(state, options(state));
-  assert.ok(html.includes('Documents'));
-  assert.ok(html.includes('Skills'));
-  assert.ok(html.includes('Jobs'));
-  assert.ok(html.includes('Namespace'));
-  assert.ok(html.includes('Identity'));
-  assert.ok(html.includes('whitepaper.pdf'));
-  assert.ok(html.includes('42 blocks'));
-  assert.ok(html.includes('rotate deploy keys'));
-  assert.ok(html.includes('job-1'));
-  assert.ok(html.includes('ukma://acme/prod/memory'));
-  assert.ok(html.includes('Platform'));
-  assert.ok(html.includes('ukma://acme/prod'), 'the console defaults to the caller scope');
+  const opts = () => ({ who: WHO, health: null });
+
+  const documents = renderStudio({ ...base, view: 'documents' }, opts());
+  assert.ok(documents.includes('whitepaper.pdf'));
+  assert.ok(documents.includes('42 blocks'));
+
+  const skills = renderStudio({ ...base, view: 'skills' }, opts());
+  assert.ok(skills.includes('rotate deploy keys'));
+
+  const jobs = renderStudio({ ...base, view: 'jobs' }, opts());
+  assert.ok(jobs.includes('job-1'));
+
+  const namespace = renderStudio({ ...base, view: 'namespace' }, opts());
+  assert.ok(namespace.includes('ukma://acme/prod/memory'));
+
+  const identity = renderStudio({ ...base, view: 'identity' }, opts());
+  assert.ok(identity.includes('Platform'));
+
+  const callerScope = renderStudio({ ...base, view: 'namespace' }, opts());
+  assert.ok(callerScope.includes('ukma://acme/prod'), 'the console defaults to the caller scope');
+
+  const page = renderStudio(base, opts());
+  assert.ok(page.includes('Documents'), 'the document page is in the menu');
+  assert.ok(page.includes('Skills'), 'the skill page is in the menu');
+  assert.ok(page.includes('Jobs'), 'the jobs page is in the menu');
+  assert.ok(page.includes('Namespace'), 'the namespace page is in the menu');
+  assert.ok(page.includes('Identity'), 'the identity page is in the menu');
 });
 
 // MC-UI-06: every value passes through escapeHtml.
@@ -121,17 +136,22 @@ test('hostile_domain_values_stay_escaped', () => {
       body: '<script>body</script>',
     },
   };
-  const html = renderStudio(state, options(state));
-  assert.ok(!html.includes('<script>'), 'no raw script tag');
-  assert.ok(!html.includes('<img onerror'), 'no raw image tag');
-  assert.ok(!html.includes('<b>bold</b>'), 'no raw markup in a description');
-  assert.ok(html.includes('&lt;script&gt;'), 'the hostile value is escaped');
+  const documents = renderStudio({ ...state, view: 'documents' }, options(state));
+  assert.ok(!documents.includes('<script>'), 'no raw script tag');
+  assert.ok(!documents.includes('<img onerror'), 'no raw image tag');
+  assert.ok(documents.includes('&lt;script&gt;'), 'the hostile value is escaped');
+
+  const skills = renderStudio({ ...state, view: 'skills' }, options(state));
+  assert.ok(!skills.includes('<script>'), 'no raw script tag');
+  assert.ok(!skills.includes('<b>bold</b>'), 'no raw markup in a description');
+  assert.ok(skills.includes('&lt;script&gt;'), 'the hostile value is escaped');
 });
 
 // MC-UI-05: a view is offered only to a scope that can back it.
 test('a_principal_without_document_read_sees_the_honest_notice', () => {
   const state = {
     ...createState({ scopes: ['memory:read'] }),
+    view: 'documents',
     documents: [],
   };
   const html = renderStudio(state, {
@@ -143,7 +163,7 @@ test('a_principal_without_document_read_sees_the_honest_notice', () => {
 });
 
 test('a_principal_without_system_read_sees_the_honest_notice_for_jobs_and_namespace', () => {
-  const state = createState({ scopes: ['memory:read'] });
+  const state = { ...createState({ scopes: ['memory:read'] }), view: 'jobs' };
   const html = renderStudio(state, {
     who: { ...WHO, scopes: state.scopes },
     health: null,
@@ -152,13 +172,13 @@ test('a_principal_without_system_read_sees_the_honest_notice_for_jobs_and_namesp
 });
 
 test('the_identity_console_is_offered_only_to_key_admin', () => {
-  const plain = renderStudio(createState({ scopes: ['memory:read'] }), {
+  const plain = renderStudio({ ...createState({ scopes: ['memory:read'] }), view: 'identity' }, {
     who: { ...WHO, scopes: ['memory:read'] },
     health: null,
   });
   assert.ok(plain.includes('the identity console is not offered'));
 
-  const admin = renderStudio(createState({ scopes: ['system:key_admin'] }), {
+  const admin = renderStudio({ ...createState({ scopes: ['system:key_admin'] }), view: 'identity' }, {
     who: { ...WHO, scopes: ['system:key_admin'] },
     health: null,
   });
@@ -170,6 +190,7 @@ test('the_identity_console_is_offered_only_to_key_admin', () => {
 test('the_selected_job_shows_its_diagnostics', () => {
   const state = {
     ...createState({ scopes: WHO.scopes }),
+    view: 'jobs',
     jobs: [
       {
         job_id: 'job-1',
@@ -194,6 +215,7 @@ test('the_selected_job_shows_its_diagnostics', () => {
 test('the_namespace_console_renders_ls_tree_and_grep_results', () => {
   const state = {
     ...createState({ scopes: WHO.scopes }),
+    view: 'namespace',
     namespace: {
       children: [
         { uri: 'ukma://acme/prod/memory', name: 'memory', kind: 'domain' },
@@ -221,7 +243,7 @@ test('the_namespace_console_renders_ls_tree_and_grep_results', () => {
 // namespace writes (namespace:write ∧ namespace:read).
 test('the_namespace_write_forms_are_gated_by_namespace_write', () => {
   const writer = renderStudio(
-    createState({ scopes: ['namespace:read', 'namespace:write'] }),
+    { ...createState({ scopes: ['namespace:read', 'namespace:write'] }), view: 'namespace' },
     {
       who: { ...WHO, scopes: ['namespace:read', 'namespace:write'] },
       health: null,
@@ -232,7 +254,7 @@ test('the_namespace_write_forms_are_gated_by_namespace_write', () => {
   assert.ok(writer.includes('data-form="ns-mkdir"'));
   assert.ok(writer.includes('namespace:write ∧ namespace:read'));
 
-  const reader = renderStudio(createState({ scopes: ['namespace:read'] }), {
+  const reader = renderStudio({ ...createState({ scopes: ['namespace:read'] }), view: 'namespace' }, {
     who: { ...WHO, scopes: ['namespace:read'] },
     health: null,
   });
@@ -245,6 +267,7 @@ test('the_namespace_write_forms_are_gated_by_namespace_write', () => {
 test('the_monitoring_console_shows_the_storage_and_the_metrics', () => {
   const state = {
     ...createState({ scopes: WHO.scopes }),
+    view: 'monitoring',
     storage: {
       profile: 'sqlite',
       durable: true,
@@ -268,7 +291,7 @@ test('the_monitoring_console_shows_the_storage_and_the_metrics', () => {
 });
 
 test('a_principal_without_system_read_sees_the_honest_notice_for_monitoring', () => {
-  const state = createState({ scopes: ['memory:read'] });
+  const state = { ...createState({ scopes: ['memory:read'] }), view: 'monitoring' };
   const html = renderStudio(state, {
     who: { ...WHO, scopes: state.scopes },
     health: null,
@@ -279,6 +302,7 @@ test('a_principal_without_system_read_sees_the_honest_notice_for_monitoring', ()
 test('the_logs_console_renders_the_rows_and_the_gating', () => {
   const state = {
     ...createState({ scopes: ['gateway:read'] }),
+    view: 'logs',
     logs: {
       rows: [
         {
@@ -305,7 +329,7 @@ test('the_logs_console_renders_the_rows_and_the_gating', () => {
   assert.ok(html.includes('key-1'));
   assert.ok(html.includes('12ms'));
 
-  const plain = renderStudio(createState({ scopes: ['memory:read'] }), {
+  const plain = renderStudio({ ...createState({ scopes: ['memory:read'] }), view: 'logs' }, {
     who: { ...WHO, scopes: ['memory:read'] },
     health: null,
   });
@@ -316,6 +340,7 @@ test('the_watches_console_gates_the_form_on_document_index', () => {
   const readonly = renderStudio(
     {
       ...createState({ scopes: ['document:read'] }),
+      view: 'watches',
       watches: [
         {
           watch_id: 'watch-1',
@@ -333,6 +358,7 @@ test('the_watches_console_gates_the_form_on_document_index', () => {
   const manager = renderStudio(
     {
       ...createState({ scopes: ['document:read', 'document:index'] }),
+      view: 'watches',
       watches: [
         {
           watch_id: 'watch-1',
@@ -351,6 +377,7 @@ test('the_watches_console_gates_the_form_on_document_index', () => {
 test('the_compile_console_renders_the_artifact_and_escapes_it', () => {
   const state = {
     ...createState({ scopes: WHO.scopes }),
+    view: 'compile',
     compile: {
       kind: 'wiki',
       uri: 'ukma://acme/prod/compile/wiki/0123456789abcdef',
@@ -366,7 +393,7 @@ test('the_compile_console_renders_the_artifact_and_escapes_it', () => {
 });
 
 test('the_acl_console_is_offered_only_to_key_admin_and_tracks_its_grants', () => {
-  const plain = renderStudio(createState({ scopes: ['system:read'] }), {
+  const plain = renderStudio({ ...createState({ scopes: ['system:read'] }), view: 'acl' }, {
     who: { ...WHO, scopes: ['system:read'] },
     health: null,
   });
@@ -374,6 +401,7 @@ test('the_acl_console_is_offered_only_to_key_admin_and_tracks_its_grants', () =>
 
   const admin = {
     ...createState({ scopes: ['system:key_admin'] }),
+    view: 'acl',
     acl: {
       groups: [{ group_id: 'g-1', name: 'ops', member_count: 1 }],
       members: ['u-1'],
@@ -392,7 +420,7 @@ test('the_acl_console_is_offered_only_to_key_admin_and_tracks_its_grants', () =>
 });
 
 test('the_identity_console_offers_the_mutations_to_key_admin_only', () => {
-  const plain = renderStudio(createState({ scopes: ['memory:read'] }), {
+  const plain = renderStudio({ ...createState({ scopes: ['memory:read'] }), view: 'identity' }, {
     who: { ...WHO, scopes: ['memory:read'] },
     health: null,
   });
@@ -401,6 +429,7 @@ test('the_identity_console_offers_the_mutations_to_key_admin_only', () => {
 
   const admin = {
     ...createState({ scopes: ['system:key_admin'] }),
+    view: 'identity',
     admin: {
       accounts: [
         { account_id: 'acct-1', tenant_id: 'acme', name: 'Platform', created_at: 't1' },
@@ -424,6 +453,7 @@ test('the_identity_console_offers_the_mutations_to_key_admin_only', () => {
 test('the_jobs_console_gates_run_and_cancel_on_system_manage', () => {
   const withJob = {
     ...createState({ scopes: ['system:read', 'system:manage'] }),
+    view: 'jobs',
     jobs: [
       { job_id: 'job-1', kind: 'ttl_sweep', stage: 'succeeded', canonical_committed: true },
     ],
@@ -438,6 +468,7 @@ test('the_jobs_console_gates_run_and_cancel_on_system_manage', () => {
 
   const readOnly = {
     ...createState({ scopes: ['system:read'] }),
+    view: 'jobs',
     jobs: [
       { job_id: 'job-1', kind: 'ttl_sweep', stage: 'succeeded', canonical_committed: true },
     ],

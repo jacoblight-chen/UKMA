@@ -344,7 +344,7 @@ fn http_lifecycle_authorization_denies_before_the_domain() {
 // them back only when it names `memory:tenant_admin` and sets `tenant_wide`.
 // ---------------------------------------------------------------------------
 
-fn search_envelope(scopes: &[&str], tenant_wide: Option<bool>) -> Value {
+fn search_envelope(tenant_wide: Option<bool>) -> Value {
     let mut query = json!({
         "query": {
             "query": "shipped",
@@ -395,7 +395,7 @@ fn tenant_wide_read_across_sandboxes_requires_the_elevated_scope() {
         &envelope_with(
             "memory.search",
             &["memory:read", "memory:tenant_admin"],
-            search_envelope(&["memory:read", "memory:tenant_admin"], Some(true)),
+            search_envelope(Some(true)),
             None,
             None,
             None,
@@ -409,7 +409,7 @@ fn tenant_wide_read_across_sandboxes_requires_the_elevated_scope() {
         .filter_map(|item| item["reference"]["id"].as_str())
         .collect::<Vec<_>>();
     assert!(
-        ids.iter().any(|id| *id == memory_id.as_str()),
+        ids.contains(&memory_id.as_str()),
         "tenant-wide admin must see the episode from the other sandbox: {ids:?}"
     );
 
@@ -421,7 +421,7 @@ fn tenant_wide_read_across_sandboxes_requires_the_elevated_scope() {
         &envelope_with(
             "memory.search",
             &["memory:read"],
-            search_envelope(&["memory:read"], Some(true)),
+            search_envelope(Some(true)),
             None,
             None,
             None,
@@ -439,7 +439,7 @@ fn tenant_wide_read_across_sandboxes_requires_the_elevated_scope() {
         &envelope_with(
             "memory.search",
             &["memory:read", "memory:tenant_admin"],
-            search_envelope(&["memory:read", "memory:tenant_admin"], Some(false)),
+            search_envelope(Some(false)),
             None,
             None,
             None,
@@ -503,7 +503,10 @@ fn tenant_wide_list_across_sandboxes_requires_the_elevated_scope() {
             None,
         ),
     );
-    assert_eq!(scoped["total"], 0, "a None-scoped reader without tenant_wide must stay sandboxed");
+    assert_eq!(
+        scoped["total"], 0,
+        "a None-scoped reader without tenant_wide must stay sandboxed"
+    );
 
     // (b) Without the elevated scope the request is denied (403 / FORBIDDEN).
     let denied = post(

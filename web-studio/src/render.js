@@ -9,6 +9,7 @@ import { attributeValue, escapeHtml, namespaceSegment } from './escape.js';
 import { diffStats } from './diff.js';
 import { describeProposal, isDecidable } from './review.js';
 import { isDirty, stateCapabilities } from './state.js';
+import { NAV, findPage } from './nav.js';
 import {
   CONSOLIDATION_HONESTY_NOTE,
   DOC_MEDIA_TYPES,
@@ -3449,49 +3450,155 @@ ${factForm}`
 }
 
 /**
- * The whole page body for the current state.
+ * Resolve which page to render for the current state and principal.
+ *
+ * `state.view` names the page the operator selected. A known page always
+ * renders: its console self-gates and shows the honest notice when the
+ * current scope cannot back it (I-4), and the menu independently hides any
+ * page that is not offered, so the operator can only click pages they can
+ * back. Only an unknown id (stale or mistyped) falls back to the dashboard
+ * so a bad id can never break the render.
+ *
+ * @param {object} state
+ * @param {object} caps  kept for signature stability
+ * @returns {string} a known page id
+ */
+export function resolveActiveView(state, caps) {
+  // A known page always renders; its console self-gates and shows the honest
+  // notice when the scope cannot back it (I-4). Only an unknown view id falls
+  // back to the dashboard so a stale id can never break the render.
+  if (findPage(state.view)) return state.view;
+  return 'dashboard';
+}
+
+/**
+ * The function menu: top-level pages and domain groups (submenus). A page is
+ * shown only when offered to the current principal (I-4); a group whose pages
+ * are all unoffered is hidden. The requirements item carries the pending
+ * candidate count — shown only when > 0 (the nav does not fabricate attention).
+ *
+ * A group is a dropdown submenu: its toggle is itself a page link (to the
+ * group's first offered page), so a touch tap enters the group, and the
+ * submenu is revealed by CSS on hover / keyboard focus. No script is required
+ * to open it, keeping the markup fully declarative under the strict CSP.
+ *
+ * @param {object} state
+ * @param {string} activeView  the resolved page id (for the active highlight)
+ * @returns {string}
+ */
+export function renderNav(state, activeView) {
+  const caps = stateCapabilities(state);
+  const pendingRequirements = (state.assets?.requirements?.items ?? [])
+    .filter((item) => item?.status === 'candidate')
+    .length;
+  const badgeFor = (id) =>
+    id === 'requirements' && pendingRequirements > 0
+      ? ` <span class="badge badge--warn">${attributeValue(pendingRequirements)}</span>`
+      : '';
+  const items = [];
+  for (const entry of NAV) {
+    if (entry.pages) {
+      const pages = entry.pages.filter((p) => p.offered(caps));
+      if (pages.length === 0) continue;
+      const activeInGroup = pages.some((p) => p.id === activeView);
+      const submenu = pages
+        .map(
+          (p) =>
+            `<li><button type="button" class="nav-link${p.id === activeView ? ' nav-link--active' : ''}" data-action="nav" data-view="${attributeValue(p.id)}">${text(p.label)}${badgeFor(p.id)}</button></li>`,
+        )
+        .join('');
+      items.push(`
+<li class="nav-group">
+  <button type="button" class="nav-toggle${activeInGroup ? ' nav-toggle--active' : ''}" data-action="nav" data-view="${attributeValue(pages[0].id)}" aria-haspopup="true" aria-expanded="${activeInGroup ? 'true' : 'false'}">${text(entry.label)}<span class="nav-caret" aria-hidden="true">▾</span></button>
+  <ul class="nav-menu" role="menu">${submenu}</ul>
+</li>`);
+    } else if (entry.offered(caps)) {
+      items.push(`<li><button type="button" class="nav-link${entry.id === activeView ? ' nav-link--active' : ''}" data-action="nav" data-view="${attributeValue(entry.id)}">${text(entry.label)}${badgeFor(entry.id)}</button></li>`);
+    }
+  }
+  return `
+<nav class="nav" aria-label="Function menu">
+  <ul class="nav-bar">${items.join('')}</ul>
+</nav>`;
+}
+
+/**
+ * The "Open an extraction" form. It used to be a static section rendered at
+ * the bottom of every page; now it is part of the review page only, where
+ * opening an extraction is relevant.
+ *
+ * @returns {string}
+ */
+function renderExtractionOpen() {
+  return `
+<section class="card" id="extraction-open">
+  <h2>Open an extraction</h2>
+  <form class="search" data-form="extraction">
+    <label for="extraction_id">Extraction id</label>
+    <input id="extraction_id" name="extraction_id" autocomplete="off" />
+    <button type="submit">Open review</button>
+  </form>
+</section>`;
+}
+
+/**
+ * Map from a page id (nav.js) to the markup it renders. Every page is an
+ * existing section builder; only the active page renders per navigation. The
+ * review page wraps the extraction (rendering its empty state when none is
+ * open) and offers the open-an-extraction form.
+ *
+ * @type {Record<string, (state: object, options: {who: object, health: object, extraction?: object, diff?: object}) => string>}
+ */
+const PAGE_RENDERERS = {
+  dashboard: (s, o) => renderDashboard(s, o.health, o.who),
+  browser: (s, o) => renderBrowser(s, o.who),
+  tree: (s, o) => renderTree(s, o.who),
+  editor: (s, o) => renderEditor(s, o.who),
+  review: (s, o) => `${renderExtractionOpen()}${renderReview(s, o.extraction?.model, o.extraction?.id)}`,
+  'memory-assets': (s) => renderMemoryAssets(s),
+  sessions: (s, o) => renderSessions(s, o.who),
+  working: (s) => renderWorkingConsole(s),
+  privacy: (s) => renderPrivacyConsole(s),
+  rules: (s) => renderRulesConsole(s),
+  procedures: (s) => renderProceduresConsole(s),
+  consolidation: (s) => renderConsolidationConsole(s),
+  requirements: (s) => renderRequirementsConsole(s),
+  templates: (s) => renderTemplatesConsole(s),
+  snapshots: (s) => renderSnapshotsConsole(s),
+  kanban: (s) => renderKanbanConsole(s),
+  documents: (s) => renderDocuments(s),
+  skills: (s) => renderSkills(s),
+  jobs: (s) => renderJobs(s),
+  namespace: (s, o) => renderNamespace(s, o.who),
+  monitoring: (s) => renderMonitoring(s),
+  logs: (s) => renderLogs(s),
+  watches: (s) => renderWatches(s),
+  compile: (s) => renderCompile(s),
+  acl: (s, o) => renderAcl(s, o.who),
+  identity: (s, o) => renderAdmin(s, o.who),
+  connection: (s, o) => renderConnection(s, o.who),
+  'gateway-resources': (s, o) => renderGatewayResources(s, o.who),
+  chat: (s) => renderChat(s),
+  oauth: (s) => renderOauth(s),
+};
+
+/**
+ * The whole page body for the current state: the function menu, then only the
+ * active page (plus the diff overlay when present). The old anchor nav is gone
+ * — the function menu replaces it, and same-domain pages live in one submenu.
  *
  * @param {object} state
  * @param {{who: object, health: object, extraction?: object, diff?: object}} options
  * @returns {string}
  */
 export function renderStudio(state, options) {
-  const { who, health, extraction, diff } = options;
-  const parts = [
-    renderDashboard(state, health, who),
-    renderAssetNav(state),
-    renderBrowser(state, who),
-    renderTree(state, who),
-    renderSessions(state, who),
-    renderDocuments(state),
-    renderSkills(state),
-    renderMemoryAssets(state),
-    renderWorkingConsole(state),
-    renderPrivacyConsole(state),
-    renderRulesConsole(state),
-    renderProceduresConsole(state),
-    renderConsolidationConsole(state),
-    renderRequirementsConsole(state),
-    renderTemplatesConsole(state),
-    renderSnapshotsConsole(state),
-    renderKanbanConsole(state),
-    renderJobs(state),
-    renderNamespace(state, who),
-    renderMonitoring(state),
-    renderLogs(state),
-    renderWatches(state),
-    renderCompile(state),
-    renderAcl(state, who),
-    renderAdmin(state, who),
-    renderConnection(state, who),
-    renderGatewayResources(state, who),
-    renderChat(state),
-    renderOauth(state),
-    renderEditor(state, who),
-  ];
-  if (diff) parts.push(renderDiff(diff.sections, diff.labels));
-  if (extraction) {
-    parts.push(renderReview(state, extraction.model, extraction.id));
-  }
-  return parts.join('\n');
+  const { diff } = options;
+  const caps = stateCapabilities(state);
+  const activeView = resolveActiveView(state, caps);
+  const render = PAGE_RENDERERS[activeView] ?? PAGE_RENDERERS.dashboard;
+  const pageHtml = render(state, options);
+  const diffHtml = diff ? renderDiff(diff.sections, diff.labels) : '';
+  return `${renderNav(state, activeView)}
+${pageHtml}
+${diffHtml}`.trim();
 }

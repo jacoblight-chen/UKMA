@@ -399,9 +399,10 @@ fn the_studio_is_served_as_html_over_get() {
     let redirect = server.handle(HttpRequest::new("GET", "/studio?scopes=a,b", ""));
     assert_eq!(redirect.status, 302);
     assert!(
-        redirect.headers.iter().any(|(name, value)| {
-            name == "Location" && value == "/studio/?scopes=a,b"
-        }),
+        redirect
+            .headers
+            .iter()
+            .any(|(name, value)| { name == "Location" && value == "/studio/?scopes=a,b" }),
         "the redirect points at /studio/ and preserves the query"
     );
     // The trailing-slash form serves the page itself.
@@ -451,4 +452,108 @@ fn the_studio_rejects_a_non_get() {
     let server = Server::in_memory();
     let response = server.handle(HttpRequest::new("POST", "/studio", "{}"));
     assert_eq!(response.status, 405);
+}
+
+#[test]
+fn the_studio_config_falls_back_to_the_deep_link_query() {
+    let server = Server::in_memory();
+    // A bare browser GET cannot send custom headers; the deep-link query
+    // parameters carry the identity instead.
+    let response = server.handle(HttpRequest::new(
+        "GET",
+        "/studio/config.json?tenant=studio&project=web-studio&principal=operator&scopes=memory:read,memory:write",
+        "",
+    ));
+    assert_eq!(
+        response.status, 200,
+        "a bare browser GET resolves from the query: {}",
+        response.body
+    );
+    let body = body_of(&response);
+    assert_eq!(body["tenant_id"], "studio");
+    assert_eq!(body["project_id"], "web-studio");
+    assert_eq!(body["principal_id"], "operator");
+    let scopes: Vec<&str> = body["scopes"]
+        .as_array()
+        .expect("scopes is an array")
+        .iter()
+        .map(|v| v.as_str().expect("a scope is a string"))
+        .collect();
+    assert_eq!(scopes, vec!["memory:read", "memory:write"]);
+}
+
+#[test]
+fn the_studio_config_still_refuses_without_any_identity() {
+    let server = Server::in_memory();
+    let response = server.handle(HttpRequest::new("GET", "/studio/config.json", ""));
+    assert_eq!(
+        response.status, 401,
+        "no API key, no headers, no query: still a 401"
+    );
+}
+
+#[test]
+fn the_studio_config_query_needs_both_tenant_and_project() {
+    let server = Server::in_memory();
+    for path in [
+        "/studio/config.json?tenant=studio",
+        "/studio/config.json?project=web-studio",
+        "/studio/config.json?tenant=studio&principal=operator&scopes=memory:read",
+    ] {
+        let response = server.handle(HttpRequest::new("GET", path, ""));
+        assert_eq!(
+            response.status, 401,
+            "{path} must still refuse: {}",
+            response.body
+        );
+    }
+}
+
+#[test]
+fn the_studio_config_headers_win_over_the_query() {
+    let server = Server::in_memory();
+    let response = server.handle(
+        HttpRequest::new(
+            "GET",
+            "/studio/config.json?tenant=query-tenant&project=query-project&principal=query-principal&scopes=memory:read",
+            "",
+        )
+        .with_header(TENANT_HEADER, "header-tenant")
+        .with_header(PROJECT_HEADER, "header-project")
+        .with_header(PRINCIPAL_HEADER, "header-principal")
+        .with_header(SCOPES_HEADER, "system:read"),
+    );
+    assert_eq!(response.status, 200, "{}", response.body);
+    let body = body_of(&response);
+    assert_eq!(body["tenant_id"], "header-tenant");
+    assert_eq!(body["project_id"], "header-project");
+    assert_eq!(body["principal_id"], "header-principal");
+}
+
+#[test]
+fn the_studio_config_api_key_wins_over_the_query() {
+    // A server whose identity directory bootstraps a root key (the same
+    // `UKMA_ROOT_API_KEY` path, injected directly so the test is
+    // deterministic).
+    let gateway = ukma_mcp::build(&ukma_mcp::Services::in_memory()).expect("the gateway builds");
+    let mut directory = ukma_security::Directory::new();
+    directory
+        .bootstrap_root(Some("ukma_sk_studio"), "key-tenant", 1_000)
+        .expect("the root key bootstraps");
+    let gateway = gateway.with_directory(std::sync::Arc::new(std::sync::Mutex::new(directory)));
+    let server = Server::new(gateway);
+    let response = server.handle(
+        HttpRequest::new(
+            "GET",
+            "/studio/config.json?tenant=query-tenant&project=query-project&principal=query-principal&scopes=memory:read",
+            "",
+        )
+        .with_header("authorization", "Bearer ukma_sk_studio"),
+    );
+    assert_eq!(response.status, 200, "{}", response.body);
+    let body = body_of(&response);
+    assert_eq!(
+        body["tenant_id"], "key-tenant",
+        "the resolved API key identity wins over the query"
+    );
 }

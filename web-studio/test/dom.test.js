@@ -97,7 +97,11 @@ test('mc_ui_t8_the_studio_boots_headlessly_and_paints', async () => {
   const doc = fakeDocument();
   const calls = [];
   const win = {
-    UKMA_STUDIO: IDENTITY,
+    // The multi-page studio boots onto the dashboard by default; deep-link
+    // onto the memory tree page — the boot loads the first tree page
+    // (memory.list → treeItems), which the tree page paints (the browser
+    // page shows search-result items instead).
+    UKMA_STUDIO: { ...IDENTITY, view: 'tree' },
     fetch: bootFetch(calls),
   };
   const studio = await start(doc, { win, fetchImpl: win.fetch });
@@ -141,4 +145,43 @@ test('mc_ui_t10_the_identity_is_loaded_from_the_server_when_not_injected', async
   assert.equal(config.tenantId, 'acme');
   assert.equal(config.principalId, 'user:ada');
   assert.deepEqual(config.scopes, ['memory:read']);
+});
+
+test('mc_ui_t11_the_config_fetch_forwards_the_deep_link_query', async () => {
+  // A hand-opened page carries tenant/project/scopes in its URL query; a
+  // bare `config.json` fetch drops them, so the server's query fallback
+  // (M9-S12-T10) must receive them verbatim to resolve the same identity.
+  const requested = [];
+  const win = {
+    location: {
+      search:
+        '?tenant=studio&project=web-studio&principal=operator' +
+        '&scopes=memory%3Aread%2Cmemory%3Awrite&view=memory-working',
+    },
+    fetch: async (url) => {
+      requested.push(url);
+      if (url.startsWith('config.json?')) {
+        const params = new URLSearchParams(url.slice('config.json'.length));
+        return {
+          ok: true,
+          async json() {
+            return {
+              tenant_id: params.get('tenant'),
+              project_id: params.get('project'),
+              principal_id: params.get('principal'),
+              scopes: (params.get('scopes') ?? '').split(',').filter(Boolean),
+            };
+          },
+        };
+      }
+      return { ok: false };
+    },
+  };
+  const config = await loadConfig(win, { fetchImpl: win.fetch });
+  assert.equal(requested.length, 1);
+  assert.ok(requested[0].startsWith('config.json?'), 'query is forwarded');
+  assert.equal(config.tenantId, 'studio');
+  assert.equal(config.projectId, 'web-studio');
+  assert.equal(config.principalId, 'operator');
+  assert.deepEqual(config.scopes, ['memory:read', 'memory:write']);
 });

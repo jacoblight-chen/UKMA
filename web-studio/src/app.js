@@ -90,6 +90,7 @@ import {
   selectSession,
   selectWorkingBlock,
   setPendingCode,
+  setView,
   applyKanban,
   selectKanbanBoard,
   getSelectedKanbanBoard,
@@ -321,6 +322,12 @@ export function readConfig(win = globalThis) {
      */
     asset: injected.asset ?? params.get('asset') ?? '',
     id: injected.id ?? params.get('id') ?? '',
+    /**
+     * The page a multi-page studio boots onto. Empty boots onto the
+     * dashboard; an unknown id lands on the dashboard too (I-4: a bad id
+     * can never break the render).
+     */
+    view: injected.view ?? params.get('view') ?? '',
   };
 }
 
@@ -381,7 +388,15 @@ export async function loadConfig(win = globalThis, options = {}) {
   const fetchImpl = options.fetchImpl ?? win.fetch;
   if (typeof fetchImpl !== 'function') return config;
   try {
-    const response = await fetchImpl('config.json', {
+    // A hand-opened page carries its deep link in the URL's query string, but
+    // a relative `config.json` fetch drops it — the server's query-parameter
+    // fallback (M9-S12-T10) only sees what this request sends. Forward the
+    // page's query verbatim so the server can resolve the same identity.
+    const search = (win.location?.search ?? '').trim();
+    const configUrl = search
+      ? `config.json${search.startsWith('?') ? '' : '?'}${search}`
+      : 'config.json';
+    const response = await fetchImpl(configUrl, {
       headers: { accept: 'application/json' },
     });
     if (!response?.ok) return config;
@@ -450,6 +465,7 @@ export async function start(doc, options = {}) {
     // console without `memory:tenant_admin` stays strictly sandboxed (§26.4).
     tenantWide: config.scopes.includes('memory:tenant_admin'),
   };
+  if (config.view) state = setView(state, config.view);
   let health = null;
   let extraction = null;
   let diff = null;
@@ -599,6 +615,7 @@ export async function start(doc, options = {}) {
       return;
     }
     extraction = { id: extractionId, entries: result.data?.entries ?? [] };
+    state = setView(state, 'review');
     diff = null;
     paint();
   };
@@ -1344,7 +1361,8 @@ export async function start(doc, options = {}) {
     consoleNote('skillLastAction', op, result, okMessage);
 
   // An `ETAG_MISMATCH` on any asset mutation moves the studio to the conflict
-  // UI: the selected view is kept and the operator reloads or discards.
+  // UI: the conflict alert lives on the editor page (multi-page layout), so
+  // the view switches there and the operator reloads or discards.
   // (Documents / skills mutations send no `expected_etag` — the registry
   // marks them `Concurrency::NotApplicable` — so this path is memory-only.)
   const assetConflict = (result) => {
@@ -1358,6 +1376,7 @@ export async function start(doc, options = {}) {
             'This memory changed since you opened it. Reload to see the new revision, or discard it.',
         },
         error: null,
+        view: 'editor',
       };
       paint();
       return true;
@@ -4234,6 +4253,11 @@ export async function start(doc, options = {}) {
     const target = event.target?.closest?.('[data-action]');
     if (!target) return;
     const action = target.dataset.action;
+    if (action === 'nav') {
+      state = setView(state, target.dataset.view);
+      paint();
+      return;
+    }
     if (action === 'select') {
       await select(target.dataset.id);
     } else if (action === 'save') {
@@ -4834,32 +4858,35 @@ export async function start(doc, options = {}) {
       await kanbanCardTransition(form);
       return;
     }
+    if (form.dataset.form === 'extraction') {
+      // The form is part of the review page (rendered on navigation), so it
+      // is handled by the delegation rather than a boot-time binding.
+      event.preventDefault();
+      const data = new win.FormData(form);
+      const id = String(data.get('extraction_id') ?? '').trim();
+      if (id) await openExtraction(id);
+      return;
+    }
     if (form.dataset.form !== 'search') return;
     event.preventDefault();
     const data = new win.FormData(form);
     await search(String(data.get('q') ?? ''), data.get('plan') === 'on');
   };
 
-  const openForm = doc.querySelector('[data-form="extraction"]');
-  const onOpenExtraction = async (event) => {
-    event.preventDefault();
-    const data = new win.FormData(openForm);
-    const id = String(data.get('extraction_id') ?? '').trim();
-    if (id) await openExtraction(id);
-  };
-
   doc.addEventListener('input', onInput);
   doc.addEventListener('click', onClick);
   doc.addEventListener('submit', onSubmit);
-  openForm?.addEventListener('submit', onOpenExtraction);
 
   await loadHealth();
   await loadSessions();
   // Track C: the connection console, guarded by its own scopes.
   await loadGatewayKeys();
   await loadOauthClients();
-  // Track C item 3: a deep-linked session opens at boot.
-  if (config.session && caps.canBrowse) await openSession(config.session);
+  // Track C item 3: a deep-linked session opens at boot (on the sessions page).
+  if (config.session && caps.canBrowse) {
+    await openSession(config.session);
+    state = setView(state, 'sessions');
+  }
   await resetAndLoadTree();
   // S12-A: the domain consoles, each guarded by its own scope.
   await loadDocuments();
@@ -4913,6 +4940,17 @@ export async function start(doc, options = {}) {
       flash(assetLink.code, assetLink.message);
     } else {
       await assetLink.run();
+      // Land on the page that hosts the opened record (resolveActiveView falls
+      // back to the dashboard if the page is not offered to this principal).
+      const page = {
+        memory: 'browser',
+        sessions: 'sessions',
+        documents: 'documents',
+        skills: 'skills',
+        jobs: 'jobs',
+        working: 'working',
+      }[config.asset];
+      if (page) state = setView(state, page);
     }
   }
   paint();
@@ -4925,7 +4963,6 @@ export async function start(doc, options = {}) {
       doc.removeEventListener('input', onInput);
       doc.removeEventListener('click', onClick);
       doc.removeEventListener('submit', onSubmit);
-      openForm?.removeEventListener('submit', onOpenExtraction);
     },
   };
 }

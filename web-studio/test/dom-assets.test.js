@@ -366,7 +366,8 @@ function assetFetch(calls, overrides = {}) {
 async function bootStudio(scopes, calls, overrides = {}) {
   const doc = fakeDocument();
   const win = {
-    UKMA_STUDIO: { ...IDENTITY, scopes },
+    // The asset forms live on the Memory assets page; boot onto it.
+    UKMA_STUDIO: { ...IDENTITY, scopes, view: 'memory-assets' },
     fetch: assetFetch(calls, overrides),
     FormData: FormDataShim,
     // The 30s arm timer must not keep the test process alive: never fires.
@@ -478,7 +479,9 @@ test('a_stored_episode_is_wrapped_in_input_and_keyed', async () => {
   assert.ok(call, 'the episode is stored');
   assert.equal(call.input.input.summary, 'rotated the key', 'the episode is wrapped in `input`');
   assert.match(call.input.input.session_id, /^studio-\d+$/, 'an empty session id is prefilled');
-  assert.ok(!('outcome' in call.input.input), 'an empty outcome is omitted');
+  // `outcome` is required on the wire, so an unspecified outcome travels as
+  // the neutral `success` default rather than being omitted.
+  assert.equal(call.input.input.outcome, 'success', 'an empty outcome maps to the neutral success default');
   assert.ok(call.context.idempotency_key?.startsWith('studio-admin-memory-store_episode-'));
   assert.equal(studio.state.assets.lastAction.op, 'memory.store_episode');
   studio.destroy();

@@ -697,6 +697,187 @@ fn mapi03_automatic_blocks_are_capped_per_turn_and_expire_by_turn() {
         .all(|view| view.reference.id != expiring.id));
 }
 
+#[test]
+fn mapi03_put_working_block_replays_an_idempotent_resubmission() {
+    let (service, _) = service();
+    let mut ctx = full();
+    ctx.idempotency_key = Some("idem-block-1".into());
+    let first = service
+        .put_working_block(
+            &ctx,
+            &PutWorkingBlock {
+                input: block_input("replay me"),
+                automatic: false,
+            },
+        )
+        .unwrap();
+    // Resubmit with fresh request/trace ids: same key + same parameters.
+    let mut resubmitted = full();
+    resubmitted.request_id = "req-2".into();
+    resubmitted.trace_id = "trace-2".into();
+    resubmitted.idempotency_key = Some("idem-block-1".into());
+    let replayed = service
+        .put_working_block(
+            &resubmitted,
+            &PutWorkingBlock {
+                input: block_input("replay me"),
+                automatic: false,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        replayed.id, first.id,
+        "a resubmission replays the original block"
+    );
+    assert_eq!(
+        replayed.revision, first.revision,
+        "the replay reuses the original etag"
+    );
+    let listed = service
+        .list_working_blocks(
+            &ctx,
+            &ListWorkingBlocks {
+                session_id: "s1".into(),
+                agent_id: "agent-main".into(),
+                page: PageRequest::new(50),
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        listed
+            .items
+            .iter()
+            .filter(|view| view.reference.id == first.id)
+            .count(),
+        1,
+        "the replay must not allocate a second block"
+    );
+}
+
+#[test]
+fn mapi03_put_working_block_rejects_a_conflicting_idempotency_reuse() {
+    let (service, _) = service();
+    let mut ctx = full();
+    ctx.idempotency_key = Some("idem-conflict".into());
+    service
+        .put_working_block(
+            &ctx,
+            &PutWorkingBlock {
+                input: block_input("version one"),
+                automatic: false,
+            },
+        )
+        .unwrap();
+    let error = service
+        .put_working_block(
+            &ctx,
+            &PutWorkingBlock {
+                input: block_input("version two"),
+                automatic: false,
+            },
+        )
+        .unwrap_err();
+    assert_eq!(error.code(), "IDEMPOTENCY_CONFLICT");
+    assert!(error.to_string().contains("idem-conflict"), "{error}");
+}
+
+#[test]
+fn mapi03_put_working_block_idempotency_keys_are_scope_scoped() {
+    let (service, _) = service();
+    let mut ctx = full();
+    ctx.idempotency_key = Some("idem-scope".into());
+    let first = service
+        .put_working_block(
+            &ctx,
+            &PutWorkingBlock {
+                input: block_input("scoped"),
+                automatic: false,
+            },
+        )
+        .unwrap();
+    let mut other = context("tenant-b", &ALL_SCOPES);
+    other.idempotency_key = Some("idem-scope".into());
+    let second = service
+        .put_working_block(
+            &other,
+            &PutWorkingBlock {
+                input: block_input("scoped"),
+                automatic: false,
+            },
+        )
+        .unwrap();
+    assert_ne!(
+        first.id, second.id,
+        "the same key in another tenant must not replay the first tenant's block"
+    );
+}
+
+#[test]
+fn mapi03_put_working_block_without_a_key_always_writes() {
+    let (service, _) = service();
+    let ctx = full();
+    let request = PutWorkingBlock {
+        input: block_input("no key"),
+        automatic: false,
+    };
+    let first = service.put_working_block(&ctx, &request).unwrap();
+    let second = service.put_working_block(&ctx, &request).unwrap();
+    assert_ne!(
+        first.id, second.id,
+        "without an idempotency key there is no dedup"
+    );
+}
+
+#[test]
+fn mapi03_put_working_block_failure_does_not_consume_the_key() {
+    let (service, _) = service();
+    let mut ctx = full();
+    ctx.idempotency_key = Some("idem-fail".into());
+    let big = vec!["token"; 6_000].join(" ");
+    let error = service
+        .put_working_block(
+            &ctx,
+            &PutWorkingBlock {
+                input: WorkingBlockInput {
+                    content: big,
+                    ..block_input("x")
+                },
+                automatic: false,
+            },
+        )
+        .unwrap_err();
+    assert_eq!(error.code(), "CONTEXT_BUDGET_EXCEEDED");
+    // A valid resubmission still writes: the failed call must not have
+    // recorded the key.
+    let written = service
+        .put_working_block(
+            &ctx,
+            &PutWorkingBlock {
+                input: block_input("after failure"),
+                automatic: false,
+            },
+        )
+        .unwrap();
+    assert_eq!(written.kind, MemoryKind::Working);
+}
+
+#[test]
+fn mapi03_put_working_block_idempotency_needs_the_write_scope() {
+    let (service, _) = service();
+    let mut ctx = context("tenant-a", &[SCOPE_READ]);
+    ctx.idempotency_key = Some("idem-forbidden".into());
+    let error = service
+        .put_working_block(
+            &ctx,
+            &PutWorkingBlock {
+                input: block_input("forbidden"),
+                automatic: false,
+            },
+        )
+        .unwrap_err();
+    assert_eq!(error.code(), "FORBIDDEN");
+}
+
 // -- MAPI-04 ----------------------------------------------------------------
 
 #[test]

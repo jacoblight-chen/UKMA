@@ -534,7 +534,9 @@ impl MemoryService {
         let visible: Vec<&MemoryItem> = state
             .items
             .values()
-            .filter(|item| !item.tombstoned && Self::visible_to_scoped(&requested, item, request.tenant_wide))
+            .filter(|item| {
+                !item.tombstoned && Self::visible_to_scoped(&requested, item, request.tenant_wide)
+            })
             .filter(|item| request.kinds.is_empty() || request.kinds.contains(&item.kind))
             .collect();
         let total = visible.len() as u64;

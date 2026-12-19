@@ -467,6 +467,7 @@ fn the_native_hook_chain_end_to_end() {
                     rerank: None,
                     namespaces: vec![],
                     plan: false,
+                    tenant_wide: false,
                 },
             },
         )
@@ -568,6 +569,7 @@ fn the_mcp_fallback_chain_end_to_end() {
                         rerank: None,
                         namespaces: vec![],
                         plan: false,
+                        tenant_wide: false,
                     },
                 },
             )

@@ -15,14 +15,15 @@ const who = (extra = {}) => ({
   ...extra,
 });
 
-test('the studio page names every track-c console', () => {
-  const html = renderStudio(
-    { ...createState({ scopes: ['memory:read', 'gateway:read', 'gateway:write', 'system:read', 'system:manage'] }), plan: false },
-    { who: who(), health: null },
-  );
-  assert.match(html, /<h2>Connection<\/h2>/);
-  assert.match(html, /<h2>Chat<\/h2>/);
-  assert.match(html, /<h2>OAuth<\/h2>/);
+test('the studio pages name every track-c console', () => {
+  const base = {
+    ...createState({ scopes: ['memory:read', 'gateway:read', 'gateway:write', 'system:read', 'system:manage'] }),
+    plan: false,
+  };
+  const opts = { who: who(), health: null };
+  assert.match(renderStudio({ ...base, view: 'connection' }, opts), /<h2>Connection<\/h2>/);
+  assert.match(renderStudio({ ...base, view: 'chat' }, opts), /<h2>Chat<\/h2>/);
+  assert.match(renderStudio({ ...base, view: 'oauth' }, opts), /<h2>OAuth<\/h2>/);
 });
 
 test('the connection console shows the identity and a key form only with gateway:write', () => {
@@ -137,6 +138,7 @@ test('a one-time oauth secret renders with a forget button', () => {
 test('a session detail gets a share link button', () => {
   const state = {
     ...createState({ scopes: ['memory:read'] }),
+    view: 'sessions',
     selectedSession: { session_id: 's-1', state: 'active', turn_count: 1, updated_at: 't', turns: [] },
   };
   assert.match(renderStudio(state, { who: who(), health: null }), /data-action="share-session"/);

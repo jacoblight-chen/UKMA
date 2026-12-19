@@ -54,6 +54,108 @@ main,
   margin: 0 auto;
 }
 
+/* Function menu (multi-page navigation). Same-domain pages share one dropdown
+   submenu; a page only appears when offered to the current principal (I-4).
+   The submenu is revealed by CSS on hover / keyboard focus, so opening it
+   needs no script (strict CSP). */
+.nav {
+  max-width: 68rem;
+  margin: 0 auto;
+  padding: 0.5rem 0 0.25rem;
+}
+
+.nav-bar {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.nav-bar > li {
+  margin: 0;
+}
+
+.nav-link,
+.nav-toggle {
+  font: inherit;
+  color: var(--fg);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 0.35rem 0.7rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.nav-link:hover,
+.nav-toggle:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.nav-link:focus-visible,
+.nav-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.nav-toggle {
+  border-color: var(--line);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.nav-caret {
+  font-size: 0.7em;
+  color: var(--muted);
+}
+
+.nav-link--active,
+.nav-toggle--active {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.nav-group {
+  position: relative;
+}
+
+.nav-menu {
+  display: none;
+  list-style: none;
+  margin: 0.25rem 0 0;
+  padding: 0.35rem;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 20;
+  min-width: 11rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--fg) 16%, transparent);
+}
+
+.nav-menu li {
+  margin: 0;
+}
+
+.nav-menu .nav-link {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border-radius: 8px;
+}
+
+/* Reveal on hover or keyboard focus (no script needed to open). */
+.nav-group:hover > .nav-menu,
+.nav-group:focus-within > .nav-menu {
+  display: block;
+}
+
 .card {
   background: var(--card);
   border: 1px solid var(--line);

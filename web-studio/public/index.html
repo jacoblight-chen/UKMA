@@ -24,14 +24,8 @@
       </noscript>
     </main>
 
-    <section class="card" id="extraction-open">
-      <h2>Open an extraction</h2>
-      <form class="search" data-form="extraction">
-        <label for="extraction_id">Extraction id</label>
-        <input id="extraction_id" name="extraction_id" autocomplete="off" />
-        <button type="submit">Open review</button>
-      </form>
-    </section>
+    <!-- The "Open an extraction" form is not static: it is part of the
+         review page (see render.js), so it no longer shows on every page. -->
 
     <!-- The entry is an external module so the page carries no inline script:
          an inline block would need 'unsafe-inline', which the CSP forbids. -->

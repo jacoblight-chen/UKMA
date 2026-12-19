@@ -250,6 +250,14 @@ export function createState({ scopes }) {
       purgeArmed: null,
       lastAction: null,
     },
+    /**
+     * The active function page (multi-page studio). A known page id from
+     * `nav.js`; defaults to the dashboard. `renderStudio` renders only this
+     * page (plus the diff overlay); an unknown id falls back to the
+     * dashboard, and a known page's console self-gates with an honest notice
+     * when the current scope cannot back it (I-4).
+     */
+    view: 'dashboard',
   };
 }
 
@@ -468,6 +476,21 @@ export function applyTreePage(state, page) {
  */
 export function resetTree(state) {
   return { ...state, treeItems: [], treeCursor: null, treeTotal: 0 };
+}
+
+/**
+ * Switch the active function page. The id must name a known page (see
+ * `nav.js`); an unknown id falls back to the dashboard in
+ * `resolveActiveView`. A known page always renders, and its console
+ * self-gates with an honest notice when the current scope cannot back it
+ * (I-4), so a stale view never points at a placeholder.
+ *
+ * @param {object} state
+ * @param {string} viewId
+ * @returns {object}
+ */
+export function setView(state, viewId) {
+  return { ...state, view: viewId };
 }
 
 /**
