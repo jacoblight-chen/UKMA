@@ -1621,7 +1621,7 @@ pub const OPERATIONS: &[OperationSpec] = &[
         consistency_modes: &["eventual", "read_your_writes", "snapshot", "strict_generation"],
         idempotency: Idempotency::Required,
         concurrency: Concurrency::ExpectedEtag,
-        error_codes: &["INVALID_SCHEMA", "UNAUTHENTICATED", "FORBIDDEN", "INTERNAL", "CONTEXT_BUDGET_EXCEEDED"],
+        error_codes: &["INVALID_SCHEMA", "UNAUTHENTICATED", "FORBIDDEN", "INTERNAL", "CONTEXT_BUDGET_EXCEEDED", "IDEMPOTENCY_CONFLICT"],
         events: &["memory.working.updated"],
         storage_ports: &["MetadataStore", "ArtifactStore", "GraphStore"],
         tests: &["MAPI-03"],

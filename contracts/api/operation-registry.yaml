@@ -1496,6 +1496,7 @@ operations:
       - FORBIDDEN
       - INTERNAL
       - CONTEXT_BUDGET_EXCEEDED
+      - IDEMPOTENCY_CONFLICT
     events:
       - memory.working.updated
     storage_ports:

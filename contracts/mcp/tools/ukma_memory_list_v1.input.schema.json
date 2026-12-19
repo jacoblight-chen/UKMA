@@ -42,6 +42,11 @@
             }
           ],
           "description": "Cursor page."
+        },
+        "tenant_wide": {
+          "default": false,
+          "description": "Tenant-wide (superuser) list (MAPI-31).\n\nWhen `true`, the sandbox check is relaxed to tenant/project, so a `None`-scoped reader (the admin / HTTP server) can list episodic and working records from every sandbox in the tenant. Normal readers keep the strict per-session isolation (§26.4, §34.3).",
+          "type": "boolean"
         }
       },
       "required": [

@@ -1262,7 +1262,8 @@
         "UNAUTHENTICATED",
         "FORBIDDEN",
         "INTERNAL",
-        "CONTEXT_BUDGET_EXCEEDED"
+        "CONTEXT_BUDGET_EXCEEDED",
+        "IDEMPOTENCY_CONFLICT"
       ]
     },
     {
