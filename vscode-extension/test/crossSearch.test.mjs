@@ -89,3 +89,18 @@ test("only allow-listed read ops are issued", async () => {
     ];
     assert.deepEqual(issued, expected);
 });
+
+test("the memory domain input carries every wire-schema-required field", async () => {
+    // `wire.schema.json` `MemoryQuery` (and the live gateway) require
+    // `detail`/`kinds`/`max_results`/`max_tokens`/`query`; the stub client
+    // does not schema-validate, so the conformance guard lives here.
+    const client = tableClient({});
+    await search(client, { query: "x" });
+    const memoryCall = client.calls.find((c) => c.operation === "memory.search");
+    assert.ok(memoryCall, "the memory domain issues memory.search");
+    const q = memoryCall.input.query;
+    for (const field of ["query", "detail", "kinds", "max_results", "max_tokens"]) {
+        assert.ok(field in q, `memory.search input.query is missing required field '${field}'`);
+    }
+    assert.equal(q.query, "x");
+});

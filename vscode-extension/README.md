@@ -7,9 +7,10 @@ editor as an **MCP stdio server** — VS Code spawns
 ukma --mcp --index-cwd <workspace root>
 ```
 
-and speaks MCP `2024-11-05` over stdin/stdout. All 243 UKMA tools (code,
-document, memory, traceability, system, pro, namespace, live, peers, gateway,
-oauth domains) become available to Copilot in the chat panel;
+and speaks MCP `2024-11-05` over stdin/stdout. All 324 UKMA tools (code,
+compile, document, memory, traceability, system, pro, namespace, kanban,
+live, peers, gateway, oauth, skill, mcp, hooks domains) become available to
+Copilot in the chat panel;
 the workspace is auto-indexed on startup (Tier 2), and the `@cwd` revision
 alias works in every tool call.
 
@@ -46,7 +47,7 @@ elsewhere, set:
 ```jsonc
 // settings.json
 {
-  "ukma.serverPath": "C:\\path\\to\\ukma"
+  "ukma.serverPath": "C:\\path\\to\\ukma",
 }
 ```
 
@@ -63,15 +64,15 @@ wire schemas will silently be the older ones. Point `ukma.serverPath` at the
 
 ## Commands
 
-| Command | Effect |
-| --- | --- |
-| `UKMA: Re-index Workspace` | Asks the editor to restart the server with a fresh index of the current tree. |
-| `UKMA: Show Status` | Opens the `UKMA` output channel (server diagnostics go to stderr and land here). |
-| `UKMA: Refresh Memory` | Searches memory and fills the **UKMA Memory** tree. |
-| `UKMA: Search Memory` | Same, always prompting for a query. |
-| `UKMA: Open Memory Record` | Opens the selected record as a Markdown preview (id, kind, etag, trust, body, key facts). |
+| Command                        | Effect                                                                                                                              |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `UKMA: Re-index Workspace`     | Asks the editor to restart the server with a fresh index of the current tree.                                                       |
+| `UKMA: Show Status`            | Opens the `UKMA` output channel (server diagnostics go to stderr and land here).                                                    |
+| `UKMA: Refresh Memory`         | Searches memory and fills the **UKMA Memory** tree.                                                                                 |
+| `UKMA: Search Memory`          | Same, always prompting for a query.                                                                                                 |
+| `UKMA: Open Memory Record`     | Opens the selected record as a Markdown preview (id, kind, etag, trust, body, key facts).                                           |
 | `UKMA: Preview Memory Context` | Renders what an agent would actually be handed — the summaries and key facts that fit the budget, plus what was dropped for budget. |
-| `UKMA: Review Extraction` | Opens a panel listing what `memory.diff` says each proposal would change, with accept/reject. |
+| `UKMA: Review Extraction`      | Opens a panel listing what `memory.diff` says each proposal would change, with accept/reject.                                       |
 
 ## Memory surfaces (Phase 9 M9-S12)
 
@@ -88,11 +89,11 @@ overrides (e.g. `http://127.0.0.1:8080` to target a standalone `ukma-server`).
 
 ```jsonc
 {
-  "ukma.baseUrl": "",               // empty -> derived port (embedded surface)
+  "ukma.baseUrl": "", // empty -> derived port (embedded surface)
   "ukma.tenantId": "acme",
   "ukma.projectId": "prod",
-  "ukma.scopes": ["memory:read"],   // read-only by default
-  "ukma.searchLimit": 25
+  "ukma.scopes": ["memory:read"], // read-only by default
+  "ukma.searchLimit": 25,
 }
 ```
 

@@ -46,7 +46,21 @@ const DOMAIN_SEARCH: Array<{
     {
         domain: "memory",
         op: "memory.search",
-        input: (query) => ({ query: { query } }),
+        // The wire schema's `MemoryQuery` requires `detail`/`kinds`/
+        // `max_results`/`max_tokens`/`query` — a bare `{ query }` is
+        // `INVALID_SCHEMA` on the live gateway. The defaults mirror the
+        // memory tree's search (max_results 25 = the default
+        // `ukma.searchLimit`).
+        input: (query) => ({
+            query: {
+                query,
+                kinds: [],
+                max_results: 25,
+                detail: "summary",
+                max_tokens: 20000,
+                plan: false,
+            },
+        }),
         itemsOf: (result) => arrayField(result, ["items"]),
     },
     {
