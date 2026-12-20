@@ -43,7 +43,16 @@ context-engine = { path = "../../crates/context-engine" }
 ukma-hooks = { path = "../../crates/ukma-hooks" }
 # The WebDAV surface reads through the memory domain's read projection (ADR-083).
 memory-domain = { path = "../../crates/memory-domain" }
-rustls = { version = "0.23", optional = true, default-features = false, features = ["std", "ring"] }
+# The development-profile document source reads `http(s)://` artifact refs
+# (ADR-094 T4). With `http-media` enabled, `document.ingest` fetches remote
+# sources via `ureq`; the port fails closed with `SourceUnavailable` without it.
+document-intelligence = { path = "../../crates/document-intelligence", features = [
+    "http-media",
+] }
+rustls = { version = "0.23", optional = true, default-features = false, features = [
+    "std",
+    "ring",
+] }
 rustls-pemfile = { version = "2", optional = true }
 
 [dev-dependencies]
