@@ -60,6 +60,37 @@ export function idempotencyKey(family, action, targetId) {
   return `studio-admin-${family}-${action}-${suffix}`;
 }
 
+/**
+ * The idempotency key for a generic-invoke panel call. Attaching a key to
+ * every generic invoke is safe: the gateway's gate fires only on
+ * `Idempotency::Required` ops (a key on a `not_required` op is ignored), so
+ * this unblocks the Required ones without changing the others. The key is
+ * derived from the (operation, payload) identity — a retried call with the
+ * same payload dedupes (never double-applies), while a changed payload is a
+ * different key (never an IDEMPOTENCY_CONFLICT).
+ *
+ * @param {string} operationId
+ * @param {object} input
+ * @returns {string}
+ */
+export function genericInvokeKey(operationId, input) {
+  return idempotencyKey(operationId, 'invoke', JSON.stringify(input ?? {}));
+}
+
+/**
+ * The idempotency key for a chat turn (`memory.chat` is
+ * `Idempotency::Required` in the registry). A repeated identical turn in the
+ * same session dedupes to the first result (no double turn); a different
+ * message is a different key (no IDEMPOTENCY_CONFLICT).
+ *
+ * @param {string|null} sessionId
+ * @param {string} message
+ * @returns {string}
+ */
+export function chatTurnKey(sessionId, message) {
+  return idempotencyKey('memory', 'chat', `${sessionId ?? 'default'}:${message}`);
+}
+
 // ---- scope gates (delegated to the permission layer) ----
 
 /** Creating episodes/facts, linking code: `memory:write` + `memory:read`. */
@@ -184,7 +215,11 @@ export function memoryEpisodeInput(fields) {
     episode_type: asText(fields.episodeType),
     summary: asText(fields.summary),
     full_text_ref: null,
-    key_facts: [],
+    // The caller's key facts (one per line in the tree-write form) travel
+    // as `key_facts`; blank lines are dropped, not stored as empty facts.
+    key_facts: Array.isArray(fields.keyFacts)
+      ? fields.keyFacts.map((fact) => asText(fact)).filter(Boolean)
+      : [],
     source_refs: [],
     importance_score: 0.5,
     language: 'en',

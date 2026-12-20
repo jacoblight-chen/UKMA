@@ -156,6 +156,7 @@ import {
   canListRequirements,
   canExtractRequirements,
   canUseMemoryForms,
+  chatTurnKey,
   docBatchSetTagsInput,
   docIngestInput,
   docParsePreviewInput,
@@ -165,6 +166,7 @@ import {
   docSetAttrsInput,
   docSetTagsInput,
   evaluateEvictionInput,
+  genericInvokeKey,
   getIngestJobInput,
   memoryCodeLinkInput,
   memoryCodeUnlinkInput,
@@ -3429,7 +3431,14 @@ export async function start(doc, options = {}) {
     }
     state = { ...state, phase: 'saving' };
     paint();
-    const result = await client.call(operationId, input);
+    // Attach an idempotency key to every generic invoke: the gateway's gate
+    // fires only on `Idempotency::Required` ops (a key on a `not_required`
+    // op is ignored), so this unblocks the Required ones without changing
+    // the others. The key's (operation, payload) identity is what makes a
+    // retried call dedupe instead of double-applying.
+    const result = await client.call(operationId, input, {
+      idempotencyKey: genericInvokeKey(operationId, input),
+    });
     if (!result.ok) {
       // flash() sets `phase: 'error'` and paints; do not reset the phase, or
       // the banner (rendered only while `phase === 'error'`) is hidden.
@@ -4430,10 +4439,14 @@ export async function start(doc, options = {}) {
     }
     state = markChatBusy(state);
     paint();
-    const result = await client.call('memory.chat', {
-      session_id: sessionId,
-      message,
-    });
+    // `memory.chat` is `Idempotency::Required` in the registry: the
+    // (session, message) key makes a retried identical turn dedupe to the
+    // first result, while a different message is a different key.
+    const result = await client.call(
+      'memory.chat',
+      { session_id: sessionId, message },
+      { idempotencyKey: chatTurnKey(sessionId, message) },
+    );
     note('memory.chat', result, result.ok ? 'turn complete' : 'turn failed');
     state = recordChatTurn(state, result.ok ? result.data : null, result.ok ? null : result.error);
     if (result.ok && sessionId) await openSession(sessionId);
@@ -4467,27 +4480,38 @@ export async function start(doc, options = {}) {
 
   // M9-S12-T7: write from the tree.
   const writeFromTree = async (form) => {
-    const summary = form.querySelector('[name="summary"]')?.value?.trim() || '';
-    if (!summary) {
-      flash('INVALID_ARGUMENT', 'summary is required');
-      return;
-    }
     if (!capabilities(state.scopes).canEdit) {
       flash('FORBIDDEN', 'writing needs memory:write');
+      return;
+    }
+    const summary = form.querySelector('[name="summary"]')?.value?.trim() || '';
+    const episodeType = form.querySelector('[name="episodeType"]')?.value || '';
+    const keyFacts = (form.querySelector('[name="keyFacts"]')?.value || '')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const invalid = validateMemoryEpisode({
+      sessionId: config.studioSessionId,
+      episodeType,
+      summary,
+    });
+    if (invalid) {
+      flash('INVALID_ARGUMENT', invalid);
       return;
     }
     state = { ...state, phase: 'saving' };
     paint();
     // Route through the shared episode helper: it wraps the episode in the
     // `StoreEpisode` `input` and carries an idempotency key (the registry
-    // requires one for writes). `episode_type` must be a valid `EpisodeType`;
-    // the form's free-text `kind` is a memory kind, not an episode type, so it
-    // is not passed here.
+    // requires one for writes). The `episodeType` select offers only valid
+    // `EpisodeType` values, and the `keyFacts` field carries the user's
+    // content (one fact per line) into the wire's `key_facts`.
     const prepared = memoryEpisodeInput({
       sessionId: config.studioSessionId,
       agentId: config.agentId,
-      episodeType: 'conversation_turn',
+      episodeType,
       summary,
+      keyFacts,
       outcome: 'success',
     });
     const result = await client.call('memory.store_episode', prepared.input, {

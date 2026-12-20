@@ -62,6 +62,7 @@ import {
   canReviewMemory,
   canUseMemoryForms,
   canWritePrivacy,
+  chatTurnKey,
   docBatchSetTagsInput,
   docIngestInput,
   docListInput,
@@ -72,6 +73,7 @@ import {
   docSetAttrsInput,
   docSetTagsInput,
   evaluateEvictionInput,
+  genericInvokeKey,
   getIngestJobInput,
   idempotencyKey,
   memoryCodeLinkInput,
@@ -2270,4 +2272,56 @@ test('the snapshot appliers apply a commit, a restore, and the ignore rules', ()
   assert.equal(ignored.assets.snapshots.ignoreRules.bumped, true);
   assert.deepEqual(ignored.assets.snapshots.ignoreRules.patterns, ['a/*']);
   assert.equal(applySnapshotIgnoreRules(state, null).assets.snapshots.ignoreRules, null);
+});
+
+// Studio fix #2: the generic-invoke and chat paths must carry an idempotency
+// key — the registry's `Idempotency::Required` ops (e.g. `memory.chat`,
+// `memory.store_episode`) refuse a keyless call, and a key on a
+// `not_required` op is ignored by the gateway. The key's (identity, payload)
+// shape is what makes a retried call dedupe (never double-apply) while a
+// changed payload stays a different key (never IDEMPOTENCY_CONFLICT).
+test('the generic invoke key is stable per (operation, payload) and unique across them', () => {
+  const input = { repository_id: 'default', revision: '@cwd' };
+  assert.equal(genericInvokeKey('code.list_file_tree', input), genericInvokeKey('code.list_file_tree', input));
+  assert.notEqual(genericInvokeKey('code.list_file_tree', input), genericInvokeKey('code.find_symbols', input));
+  assert.notEqual(genericInvokeKey('code.list_file_tree', input), genericInvokeKey('code.list_file_tree', { repository_id: 'other', revision: '@cwd' }));
+  // The key is over the serialized payload identity: a retried call carries
+  // the same object (same key — dedupe); key order is part of that identity,
+  // so a re-ordered object is a new key rather than a false dedupe.
+  assert.match(genericInvokeKey('code.list_file_tree', input), /^studio-admin-code\.list_file_tree-invoke-/);
+  // A missing payload is the empty object — the key exists and is stable.
+  assert.equal(genericInvokeKey('memory.stats', null), genericInvokeKey('memory.stats', undefined));
+});
+
+test('the chat turn key dedupes a retried turn and separates different turns', () => {
+  assert.equal(chatTurnKey('s-1', 'hello'), chatTurnKey('s-1', 'hello'));
+  assert.notEqual(chatTurnKey('s-1', 'hello'), chatTurnKey('s-1', 'world'));
+  assert.notEqual(chatTurnKey('s-1', 'hello'), chatTurnKey('s-2', 'hello'));
+  assert.equal(chatTurnKey(null, 'hello'), chatTurnKey(undefined, 'hello'));
+  assert.match(chatTurnKey('s-1', 'hello'), /^studio-admin-memory-chat-/);
+});
+
+test('the episode input carries key facts and filters blanks', () => {
+  const carried = memoryEpisodeInput({
+    sessionId: 's-1',
+    agentId: 'web-studio',
+    episodeType: 'conversation_turn',
+    summary: 'a tree write',
+    keyFacts: ['  the plan is set  ', '', '   ', 'next: verify'],
+    outcome: 'success',
+  });
+  // The returned `input` is the envelope wrapper; the episode struct is its
+  // `input` field.
+  assert.deepEqual(carried.input.input.key_facts, ['the plan is set', 'next: verify']);
+  assert.ok(carried.idempotencyKey);
+
+  // Negative: no keyFacts field — the wire field is present and empty, never
+  // undefined (the wire's `key_facts` is a required string array).
+  const absent = memoryEpisodeInput({
+    sessionId: 's-1',
+    agentId: 'web-studio',
+    episodeType: 'conversation_turn',
+    summary: 'no facts',
+  });
+  assert.deepEqual(absent.input.input.key_facts, []);
 });
