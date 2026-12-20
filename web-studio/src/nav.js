@@ -104,7 +104,7 @@ export const NAV = [
       {
         id: 'skills',
         label: 'Skills',
-        offered: (c) => c.canManageSkills || c.canRegisterSkill || c.canBrowse,
+        offered: (c) => c.canManageSkills || c.canReadSkills || c.canRegisterSkill || c.canBrowse,
       },
       { id: 'jobs', label: 'Jobs', offered: (c) => c.canReadSystem },
     ],

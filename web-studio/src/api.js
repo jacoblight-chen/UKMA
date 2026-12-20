@@ -64,7 +64,9 @@ export function buildEnvelope(operation, input, ctx, extra = {}) {
     api_version: API_VERSION,
     operation,
     context: buildContext(ctx, extra),
-    input: input ?? {},
+    // Preserve `null`: some operations (e.g. `memory.stats`) take `input: null`,
+    // and coercing it to `{}` fails the request schema.
+    input: input ?? null,
   };
 }
 

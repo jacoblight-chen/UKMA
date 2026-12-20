@@ -2408,6 +2408,46 @@ ${
         state.assets.docLastAction.message,
       )}</p>`
     : '';
+  // The full `document.*` operation surface beyond the forms above, each panel
+  // gated by its registry `required_scopes` (I-4). Results land in the shared
+  // `docOps` slot.
+  const docOps = `
+<h3>Document Intelligence operations</h3>
+${
+    caps.canBrowseDocuments
+      ? `${renderGenericOpPanel('doc-compare-revisions', 'document.compare_revisions', 'Compare revisions', '{"from": "...", "to": "..."}', 'docOps')}
+${renderGenericOpPanel('doc-download', 'document.download', 'Download', '{"document_id": "..."}', 'docOps')}
+${renderGenericOpPanel('doc-source-span', 'document.get_source_span', 'Get source span', '{"document_id": "...", "span": "...", "max_bytes": 10000}', 'docOps')}
+${renderGenericOpPanel('doc-layers', 'document.layers', 'Layers', '{"document_id": "..."}', 'docOps')}`
+      : ''
+  }
+${
+    caps.canIngestDocuments
+      ? `${renderGenericOpPanel('doc-cancel-ingest-job', 'document.cancel_ingest_job', 'Cancel ingest job', '{"job_id": "...", "reason": "..."}', 'docOps')}
+${renderGenericOpPanel('doc-describe-media', 'document.describe_media', 'Describe media', '{"capability": "...", "source": "..."}', 'docOps')}`
+      : ''
+  }
+${
+    caps.canRemoveSources
+      ? renderGenericOpPanel('doc-invalidate-revision', 'document.invalidate_revision', 'Invalidate revision', '{"document_id": "...", "expected_etag": "...", "reason": "..."}', 'docOps')
+      : ''
+  }
+${
+    caps.canAnalyzeDocuments
+      ? `${renderGenericOpPanel('doc-design-gaps', 'document.design_gaps', 'Design gaps', '{"design_ref": "...", "repository_id": "default", "revision": "@cwd"}', 'docOps')}
+${renderGenericOpPanel('doc-verify-design', 'document.verify_design', 'Verify design', '{"design_ref": "...", "repository_id": "default", "revision": "@cwd"}', 'docOps')}
+${renderGenericOpPanel('doc-verify-consistency', 'document.verify_consistency', 'Verify consistency', '{"document_refs": [], "max_findings": 50, "compare_code": true}', 'docOps')}
+${renderGenericOpPanel('doc-extract-relations', 'document.extract_relations', 'Extract relations', '{"document_id": "...", "extractor_profile": "...", "relation_kinds": [], "page": {"limit": 20}, "target_tenant_id": "...", "target_project_id": "..."}', 'docOps')}
+${renderGenericOpPanel('doc-architecture-doc', 'document.generate_architecture_doc', 'Generate architecture doc', '{"repository_id": "default", "revision": "@cwd"}', 'docOps')}`
+      : ''
+  }`;
+  // The shared `docOps` slot: the result of the last invoked document
+  // operation (the generic panels land here, like the code/trace pages).
+  const docOpsHtml = state.docOps
+    ? `<h3>Operation result</h3><pre class="result">${text(
+        JSON.stringify(state.docOps, null, 2),
+      )}</pre>`
+    : '';
   return `
 <section class="card">
   <h2>Documents</h2>
@@ -2423,6 +2463,8 @@ ${
   ${remove}
   ${preview}
   ${search}
+  ${docOps}
+  ${docOpsHtml}
   ${audit}
 </section>`;
 }
@@ -2435,6 +2477,7 @@ ${
  */
 export function renderSkills(state) {
   const caps = stateCapabilities(state);
+  const directSkills = state.directSkills ?? [];
   const rows = (state.skills ?? [])
     .map((skill) => {
       const name = attributeValue(skill.name);
@@ -2448,6 +2491,16 @@ export function renderSkills(state) {
   <code class="row__uri">${text(skill.uri)}</code>
 </li>`;
     })
+    .join('');
+  const directRows = directSkills
+    .map((skill) => `
+<li class="row">
+  <button class="row__main" data-action="select-direct-skill" data-id="${attributeValue(skill.skill_id)}">
+    <span class="row__kind">direct</span>
+    <span class="row__summary">${text(skill.name)}</span>
+    <span class="row__meta">${text(skill.source_kind)}</span>
+  </button>
+</li>`)
     .join('');
   const detail = state.selectedSkill
     ? `
@@ -2464,6 +2517,11 @@ ${
 }
 <pre class="body">${text(state.selectedSkill.body ?? '')}</pre>`
     : '<p class="muted">Select a skill to read its SKILL.md.</p>';
+  const directDetail = state.selectedDirectSkill
+    ? `<h3>${text(state.selectedDirectSkill.name)}</h3>
+<p class="muted">Direct store · ${text(state.selectedDirectSkill.source_kind)}</p>
+<pre class="body">${text(state.selectedDirectSkill.content ?? '')}</pre>`
+    : '';
   // The two create surfaces, side by side, each with its honest note (Q1).
   // No update or remove controls: they are refused by the W-4.5
   // sole-mutation-entry policy (I-4: no button that always fails).
@@ -2503,6 +2561,10 @@ ${
     : caps.canManageSkills || caps.canBrowse
       ? '<p class="badge badge--warn">You do not have <code>memory:procedure_write</code>, so the pipeline register is unavailable.</p>'
       : '';
+  const directFindHtml = caps.canReadSkills && state.assets?.skillFindDirect != null
+    ? `<h3>Direct-store matches</h3>
+<ul class="rows">${(state.assets.skillFindDirect ?? []).map((skill) => `<li class="row"><button class="row__main" data-action="select-direct-skill" data-id="${attributeValue(skill.skill_id)}"><span class="row__kind">direct</span><span class="row__summary">${text(skill.name)}</span><span class="row__meta">${text(skill.source_kind)}</span></button></li>`).join('') || '<li class="muted">No direct-store matches.</li>'}</ul>`
+    : '';
   // Read-side ops (memory:read): validate / audit / find.
   const readOps = caps.canBrowse
     ? `
@@ -2564,7 +2626,8 @@ ${
 </li>`)
         .join('') || '<li class="muted">No hits.</li>'}</ul>`
       : ''
-  }`
+  }
+${directFindHtml}`
     : '';
   const immutability =
     caps.canManageSkills || caps.canRegisterSkill || caps.canBrowse
@@ -2585,6 +2648,7 @@ ${
   }
   <ul class="rows">${rows || '<li class="muted">No skills.</li>'}</ul>
   ${detail}
+  ${caps.canReadSkills ? `<h3>Direct store (${directSkills.length})</h3><ul class="rows">${directRows || '<li class="muted">No direct-store skills.</li>'}</ul>${directDetail}` : ''}
   ${create}
   ${register}
   ${readOps}
@@ -3448,6 +3512,50 @@ ${factForm}`
         state.assets.lastAction.message,
       )}</p>`
     : '';
+  // The shared `memoryOps` slot: the result of the last invoked domain
+  // operation (the generic panels land here, like the code/trace pages).
+  const memoryOpsHtml = state.memoryOps
+    ? `<h3>Domain operation result</h3><pre class="result">${text(
+        JSON.stringify(state.memoryOps, null, 2),
+      )}</pre>`
+    : '';
+  // The Fractal memory domain: the full `memory.*` operation surface beyond
+  // the asset list/episode/fact forms above. Each panel is gated by the
+  // operation's registry `required_scopes` (I-4: a panel the scope cannot
+  // back is not offered). Results land in the shared `memoryOps` slot.
+  const fractal = caps.canBrowse
+    ? `
+<h3>Fractal memory domain</h3>
+<p class="muted">The full <code>memory.*</code> operation surface. A panel that is not offered is not shown (I-4).</p>
+${renderGenericOpPanel('mem-stats', 'memory.stats', 'Stats', 'null', 'memoryOps')}
+${renderGenericOpPanel('mem-context', 'memory.context', 'Compile context', '{"limit": 20}', 'memoryOps')}
+${renderGenericOpPanel('mem-layers', 'memory.layers', 'Layers', '{"memory": {}}', 'memoryOps')}
+${renderGenericOpPanel('mem-conflicts', 'memory.find_conflicts', 'Find conflicts', '{"fact": {}, "max_results": 10}', 'memoryOps')}
+${renderGenericOpPanel('mem-page-in', 'memory.page_in', 'Page in', '{"page_ref": {}, "expected_hash": "..."}', 'memoryOps')}
+${caps.canEdit
+  ? `${renderGenericOpPanel('mem-remember', 'memory.remember', 'Remember', '{"content": "...", "kind": {}, "scope": {}}', 'memoryOps')}
+${renderGenericOpPanel('mem-extract', 'memory.extract', 'Extract proposals', '{"source": "...", "proposals": []}', 'memoryOps')}
+${renderGenericOpPanel('mem-import-history', 'memory.import_history', 'Import history', '{"import_key": "...", "content": "...", "preview": true}', 'memoryOps')}
+${renderGenericOpPanel('mem-refresh-summary', 'memory.refresh_summary', 'Refresh summary', '{"max_records": 50}', 'memoryOps')}
+${renderGenericOpPanel('mem-page-out', 'memory.page_out', 'Page out', '{"block": {}, "policy_id": "..."}', 'memoryOps')}`
+  : ''}
+${caps.canFoldMemory
+  ? renderGenericOpPanel('mem-fold', 'memory.fold', 'Fold', '{"input": {}}', 'memoryOps')
+  : ''}
+${caps.canTriggerConsolidation
+  ? renderGenericOpPanel('mem-merge-gate', 'memory.merge_gate', 'Merge gate', '{"target_ref": "...", "candidate_fact_ids": []}', 'memoryOps')
+  : ''}
+${caps.canReview
+  ? renderGenericOpPanel('mem-verify-fact', 'memory.verify_fact', 'Verify fact', '{"fact": {}, "decision": {}, "expected_etag": "...", "evidence_ids": []}', 'memoryOps')
+  : ''}
+${caps.canDelegateMemory
+  ? `${renderGenericOpPanel('mem-open-scope', 'memory.open_agent_scope', 'Open agent scope', '{"grant": {}}', 'memoryOps')}
+${renderGenericOpPanel('mem-close-scope', 'memory.close_agent_scope', 'Close agent scope', '{"scope_id": "...", "reason": "...", "fold_on_close": false}', 'memoryOps')}`
+  : ''}
+${caps.canDeleteSessions
+  ? renderGenericOpPanel('mem-auto-commit-policy', 'memory.session_auto_commit_policy_set', 'Set session auto-commit policy', '{"enabled": true, "trigger": {}}', 'memoryOps')
+  : ''}`
+    : '';
   return `
 <section class="card" id="asset-memory">
   <h2>Memory assets</h2>
@@ -3458,6 +3566,8 @@ ${factForm}`
   ${codeLinkForm}
   ${codeUnlinkForm}
   ${forget}
+  ${fractal}
+  ${memoryOpsHtml}
   ${audit}
 </section>`;
 }
@@ -3611,7 +3721,11 @@ function renderCodeSymbols(state) {
     <button type="submit">Find symbols</button>
   </form>
   ${renderGenericOpPanel('code-get-symbol', 'code.get_symbol', 'Get symbol detail', '{"symbol_id": "..."}', 'codeSymbols')}
-  ${resultHtml}
+    ${renderGenericOpPanel('code-detailed-symbol', 'code.get_detailed_symbol', 'Get detailed symbol', '{"repository_id": "default", "revision": "@cwd", "symbol_id": "..."}', 'codeSymbols')}
+    ${renderGenericOpPanel('code-implementors', 'code.find_implementors', 'Find implementors', '{"repository_id": "default", "revision": "@cwd", "target_symbol_id": "...", "page": {"limit": 20}}', 'codeSymbols')}
+    ${renderGenericOpPanel('code-references', 'code.find_references', 'Find references', '{"symbol_id": "...", "include_declaration": true, "relation_kinds": [], "page": {"limit": 20}}', 'codeSymbols')}
+    ${renderGenericOpPanel('code-related-tests', 'code.find_related_tests', 'Find related tests', '{"symbol_id": "...", "repository_id": "default", "revision": "@cwd", "page": {"limit": 20}}', 'codeSymbols')}
+    ${resultHtml}
 </section>`;
 }
 
@@ -3637,8 +3751,14 @@ function renderCodeSearch(state) {
   ${renderGenericOpPanel('code-search-pattern', 'code.search_by_pattern', 'Search by pattern', '{"pattern": "..."}', 'codeSearch')}
   ${renderGenericOpPanel('code-search-error', 'code.search_by_error', 'Search by error', '{"error": "..."}', 'codeSearch')}
   ${renderGenericOpPanel('code-search-signature', 'code.find_by_signature', 'Find by signature', '{"signature": "..."}', 'codeSearch')}
-  ${resultHtml}
-</section>`;
+    ${renderGenericOpPanel('code-search-git-history', 'code.search_git_history', 'Search git history', '{"query": "...", "repository_id": "default"}', 'codeSearch')}
+    ${renderGenericOpPanel('code-by-imports', 'code.find_by_imports', 'Find by imports', '{"imported": "...", "repository_id": "default", "revision": "@cwd"}', 'codeSearch')}
+    ${renderGenericOpPanel('code-mining-history', 'code.mining_history', 'Mining history', '{"mine_kind": {}, "repository_id": "default", "revision": "@cwd"}', 'codeSearch')}
+    ${renderGenericOpPanel('code-mining-history-file', 'code.mining_history_file', 'Mining history (file)', '{"path": "...", "repository_id": "default"}', 'codeSearch')}
+    ${renderGenericOpPanel('code-read-context', 'code.get_read_context', 'Read context', '{"repository_id": "default", "revision": "@cwd"}', 'codeSearch')}
+    ${renderGenericOpPanel('code-edit-context', 'code.get_edit_context', 'Edit context', '{"repository_id": "default", "revision": "@cwd", "intent": "...", "max_tokens": 4000, "target_refs": []}', 'codeSearch')}
+    ${resultHtml}
+  </section>`;
 }
 
 /**
@@ -3664,8 +3784,15 @@ function renderCodeImpact(state) {
   ${renderGenericOpPanel('code-query-callers', 'code.query_callers', 'Query callers', '{"symbol_id": "..."}', 'codeImpact')}
   ${renderGenericOpPanel('code-query-callees', 'code.query_callees', 'Query callees', '{"symbol_id": "..."}', 'codeImpact')}
   ${renderGenericOpPanel('code-query-deps', 'code.query_dependencies', 'Query dependencies', '{"symbol_id": "..."}', 'codeImpact')}
-  ${resultHtml}
-</section>`;
+    ${renderGenericOpPanel('code-control-flow', 'code.control_flow', 'Control flow', '{"repository_id": "default", "revision": "@cwd", "symbol": "..."}', 'codeImpact')}
+    ${renderGenericOpPanel('code-parameter-flow', 'code.parameter_flow', 'Parameter flow', '{"repository_id": "default", "revision": "@cwd", "symbol": "...", "parameter": "..."}', 'codeImpact')}
+    ${renderGenericOpPanel('code-traverse', 'code.traverse', 'Traverse graph', '{"repository_id": "default", "revision": "@cwd", "start_symbol_id": "...", "direction": {}, "edge_kinds": [], "max_depth": 3, "max_nodes": 200, "page": {"limit": 20}}', 'codeImpact')}
+    ${renderGenericOpPanel('code-affected-cross-tier', 'code.affected_cross_tier', 'Affected (cross-tier)', '{"repository_id": "default", "revision": "@cwd", "target": "..."}', 'codeImpact')}
+    ${renderGenericOpPanel('code-change-classify', 'code.change_classify', 'Classify change', '{"repository_id": "default", "base_revision": "...", "head_revision": "..."}', 'codeImpact')}
+    ${renderGenericOpPanel('code-compare-revisions', 'code.compare_revisions', 'Compare revisions', '{"repository_id": "default", "from_revision": "...", "to_revision": "...", "page": {"limit": 20}}', 'codeImpact')}
+    ${renderGenericOpPanel('code-dead-code', 'code.dead_code', 'Dead code', '{"repository_id": "default", "revision": "@cwd", "page": {"limit": 20}}', 'codeImpact')}
+    ${resultHtml}
+  </section>`;
 }
 
 /**
@@ -3684,16 +3811,25 @@ function renderCodeGraph(state) {
     ? `<h3>Result</h3><pre class="result">${text(JSON.stringify(result, null, 2))}</pre>`
     : '<p class="muted">No result yet.</p>';
   const indexForm = caps.canIndexCode
-    ? renderGenericOpPanel('code-index-files', 'code.index_files', 'Index files', '{"paths": ["."]}', 'codeGraph')
+    ? `${renderGenericOpPanel('code-index-files', 'code.index_files', 'Index files', '{"paths": ["."]}', 'codeGraph')}
+${renderGenericOpPanel('code-index-directory', 'code.index_directory', 'Index directory', '{"repository_id": "default", "base_revision": "@cwd", "path_prefix": ".", "parser_profile": "default"}', 'codeGraph')}
+${renderGenericOpPanel('code-branch-rescan', 'code.branch_rescan', 'Branch rescan', '{"repository_id": "default", "branch": "main"}', 'codeGraph')}
+${renderGenericOpPanel('code-cancel-analysis-job', 'code.cancel_analysis_job', 'Cancel analysis job', '{"job_id": "...", "reason": "..."}', 'codeGraph')}`
     : '<p class="badge badge--warn">You do not have <code>code:index</code>.</p>';
+  const invalidateForm = caps.canAdminCodeIndex
+    ? renderGenericOpPanel('code-invalidate-revision', 'code.invalidate_revision', 'Invalidate revision', '{"repository_id": "default", "revision": "@cwd", "expected_etag": "...", "reason": "..."}', 'codeGraph')
+    : '';
   return `
-<section class="card">
-  <h2>Code graph</h2>
-  <p class="muted">Graph status, indexing, and file tree.</p>
-  ${renderGenericOpPanel('code-graph-status', 'code.graph_status', 'Graph status', '{}', 'codeGraph')}
-  ${indexForm}
-  ${renderGenericOpPanel('code-list-tree', 'code.list_file_tree', 'List file tree', '{"path": "."}', 'codeGraph')}
-  ${resultHtml}
+  <section class="card">
+    <h2>Code graph</h2>
+    <p class="muted">Graph status, indexing, and file tree.</p>
+    ${renderGenericOpPanel('code-graph-status', 'code.graph_status', 'Graph status', '{}', 'codeGraph')}
+    ${renderGenericOpPanel('code-list-tree', 'code.list_file_tree', 'List file tree', '{"path": "."}', 'codeGraph')}
+    ${renderGenericOpPanel('code-list-routes', 'code.list_routes', 'List routes', '{"repository_id": "default", "revision": "@cwd", "page": {"limit": 20}}', 'codeGraph')}
+    ${renderGenericOpPanel('code-get-analysis-job', 'code.get_analysis_job', 'Get analysis job', '{"job_id": "..."}', 'codeGraph')}
+    ${indexForm}
+    ${invalidateForm}
+    ${resultHtml}
 </section>`;
 }
 
@@ -3724,8 +3860,13 @@ function renderCodeOps(state) {
   ${renderGenericOpPanel('code-module-summary', 'code.get_module_summary', 'Module summary', '{"module": "..."}', 'codeOps')}
   ${renderGenericOpPanel('code-ai-context', 'code.get_ai_context', 'AI context', '{}', 'codeOps')}
   ${renderGenericOpPanel('code-curated-context', 'code.get_curated_context', 'Curated context', '{}', 'codeOps')}
-  ${resultHtml}
-</section>`;
+    ${renderGenericOpPanel('code-export-graph', 'code.export_graph', 'Export graph', '{"repository_id": "default", "revision": "@cwd", "format": "json", "edge_kinds": [], "max_nodes": 1000}', 'codeOps')}
+    ${renderGenericOpPanel('code-entry-points', 'code.find_entry_points', 'Find entry points', '{"repository_id": "default", "revision": "@cwd", "page": {"limit": 20}}', 'codeOps')}
+    ${renderGenericOpPanel('code-importers', 'code.find_importers', 'Find importers', '{"module_name": "...", "repository_id": "default", "revision": "@cwd", "page": {"limit": 20}}', 'codeOps')}
+    ${renderGenericOpPanel('code-pr-context', 'code.pr_context', 'PR context', '{"repository_id": "default", "base_revision": "...", "head_revision": "...", "format": {}, "max_depth": 3, "max_nodes": 500}', 'codeOps')}
+    ${renderGenericOpPanel('code-parse-file', 'code.parse_file', 'Parse file', '{"path": "...", "content": "..."}', 'codeOps')}
+    ${resultHtml}
+  </section>`;
 }
 
 /**
@@ -3746,15 +3887,26 @@ function renderTraceLinks(state) {
   const writeForm = caps.canWriteTrace
     ? renderGenericOpPanel('trace-propose-link', 'traceability.propose_link', 'Propose link', '{"source_ref": "...", "target_ref": "...", "link_type": "..."}', 'traceLinks')
     : '';
+  // The link-lifecycle verbs are each a distinct registry scope (I-4):
+  // validate is `trace:verify`, accept/revoke are `trace:approve`.
+  const verifyForm = caps.canVerifyTrace
+    ? renderGenericOpPanel('trace-validate-link', 'traceability.validate_link', 'Validate link', '{"link": {}, "expected_etag": "...", "evidence_ids": []}', 'traceLinks')
+    : '';
+  const approveForm = caps.canApproveTrace
+    ? `${renderGenericOpPanel('trace-accept-link', 'traceability.accept_link', 'Accept link', '{"link": {}, "decision": {}, "expected_etag": "..."}', 'traceLinks')}
+${renderGenericOpPanel('trace-revoke-link', 'traceability.revoke_link', 'Revoke link', '{"link": {}, "reason": "...", "expected_etag": "..."}', 'traceLinks')}`
+    : '';
   return `
-<section class="card">
-  <h2>Traceability links</h2>
-  <p class="muted">List, propose, validate, and manage traceability links.</p>
-  ${renderGenericOpPanel('trace-list-links', 'traceability.list_links', 'List links', '{}', 'traceLinks')}
-  ${writeForm}
-  ${renderGenericOpPanel('trace-get-link', 'traceability.get_link', 'Get link', '{"link_id": "..."}', 'traceLinks')}
-  ${resultHtml}
-</section>`;
+  <section class="card">
+    <h2>Traceability links</h2>
+    <p class="muted">List, propose, validate, and manage traceability links.</p>
+    ${renderGenericOpPanel('trace-list-links', 'traceability.list_links', 'List links', '{}', 'traceLinks')}
+    ${writeForm}
+    ${verifyForm}
+    ${approveForm}
+    ${renderGenericOpPanel('trace-get-link', 'traceability.get_link', 'Get link', '{"link_id": "..."}', 'traceLinks')}
+    ${resultHtml}
+  </section>`;
 }
 
 /**
@@ -3808,8 +3960,12 @@ function renderTraceOps(state) {
   ${renderGenericOpPanel('trace-derivation-record', 'traceability.derivation_record', 'Record derivation', '{"derivation": {...}}', 'traceOps')}
   ${renderGenericOpPanel('trace-derivation-get', 'traceability.derivation_get', 'Get derivation', '{"derivation_id": "..."}', 'traceOps')}
   ${renderGenericOpPanel('trace-revalidate', 'traceability.revalidate_stale', 'Revalidate stale', '{}', 'traceOps')}
-  ${resultHtml}
-</section>`;
+    ${renderGenericOpPanel('trace-get-revalidation-job', 'traceability.get_revalidation_job', 'Get revalidation job', '{"job_id": "..."}', 'traceOps')}
+    ${caps.canApproveTrace
+      ? renderGenericOpPanel('trace-revalidation-policy', 'traceability.revalidation_policy_set', 'Set revalidation policy', '{"policy_id": "...", "triggers": []}', 'traceOps')
+      : ''}
+    ${resultHtml}
+  </section>`;
 }
 
 /**

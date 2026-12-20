@@ -375,6 +375,25 @@ test('a full-scope principal sees both create surfaces and the read ops', () => 
   assert.ok(!html.includes('data-form="skill-remove"'), 'no remove control (W-4.5 refusal)');
 });
 
+test('a skill:read principal sees direct-store skills without memory scopes', () => {
+  const directSkill = {
+    skill_id: 'sk-direct',
+    name: 'Direct skill',
+    source_kind: 'data',
+    content: '# Direct skill body',
+  };
+  const html = renderSkills(
+    stateWith(['skill:read'], {
+      directSkills: [directSkill],
+      selectedDirectSkill: directSkill,
+    }),
+  );
+  assert.ok(html.includes('Direct store (1)'));
+  assert.ok(html.includes('data-action="select-direct-skill" data-id="sk-direct"'));
+  assert.ok(html.includes('Direct skill body'));
+  assert.ok(!html.includes('data-form="skill-find"'), 'memory search stays gated by memory:read');
+});
+
 test('without skill:write the direct create is absent and said so', () => {
   const html = renderSkills(stateWith(['memory:read', 'memory:procedure_write']));
   assert.ok(!html.includes('data-form="skill-create"'));

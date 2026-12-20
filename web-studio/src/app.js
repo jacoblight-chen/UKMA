@@ -4,8 +4,8 @@
 // their output to the renderer. The split is what lets the interesting logic
 // (etag handling, diffing, permissions, escaping) be tested without a browser.
 
-import { createClient } from './api.js';
-import { capabilities } from './permissions.js';
+import { createClient, newRequestId } from './api.js';
+import { capabilities, DEFAULT_DEV_SCOPES } from './permissions.js';
 import { diffRevisions } from './diff.js';
 import { applyDecision, reviewInput, reviewModel } from './review.js';
 import {
@@ -76,7 +76,11 @@ import {
   editInput,
   forgetGatewayKeySecret,
   forgetGatewayResourceSecret,
-  forgetOauthSecret,
+  // Aliased: the local click wrapper below is named `forgetOauthSecret` (it
+  // mirrors the `forget-oauth-secret` action); importing the state transition
+  // under that same name would shadow it and make the wrapper recurse into
+  // itself. See the regression test in dom-assets.test.js.
+  forgetOauthSecret as forgetOauthSecretState,
   isDirty,
   markChatBusy,
   recordChatTurn,
@@ -311,7 +315,16 @@ export function readConfig(win = globalThis) {
     tenantId: injected.tenantId ?? params.get('tenant') ?? 'default',
     projectId: injected.projectId ?? params.get('project') ?? 'default',
     principalId: injected.principalId ?? params.get('principal') ?? 'anonymous',
-    scopes: injected.scopes ?? (params.get('scopes') ?? '').split(',').filter(Boolean),
+    // A standalone local open (no injection, no `?scopes=`) acts as the full
+    // console: the development gateway trusts the envelope, so the declared
+    // scopes are the granted ones (see DEFAULT_DEV_SCOPES). An explicit
+    // injection — even an empty one — or a non-empty `?scopes=` still wins.
+    scopes:
+      injected.scopes ??
+      (() => {
+        const fromQuery = (params.get('scopes') ?? '').split(',').filter(Boolean);
+        return fromQuery.length ? fromQuery : DEFAULT_DEV_SCOPES;
+      })(),
     baseUrl: injected.baseUrl ?? '',
     /**
      * The stable sandbox scope the studio writes under and reads back with
@@ -415,7 +428,10 @@ export async function loadConfig(win = globalThis, options = {}) {
       tenantId: body.tenant_id ?? config.tenantId,
       projectId: body.project_id ?? config.projectId,
       principalId: body.principal_id ?? config.principalId,
-      scopes: Array.isArray(body.scopes) ? body.scopes : config.scopes,
+      // An empty echo (a hand-opened page: the server has no `?scopes=` to
+      // echo) must not clobber the standalone console default — only a
+      // non-empty resolved scope list is a real identity signal.
+      scopes: Array.isArray(body.scopes) && body.scopes.length ? body.scopes : config.scopes,
     };
   } catch {
     return config;
@@ -595,12 +611,23 @@ export async function start(doc, options = {}) {
     paint();
   };
 
-  const retrieve = (id) =>
-    client.call('memory.retrieve', {
-      memory: { id, kind: inferKind(state, id) },
+  const retrieve = (id) => {
+    const item = [...(state.items ?? []), ...(state.treeItems ?? [])].find(
+      (candidate) => candidate?.reference?.id === id,
+    );
+    const reference =
+      state.selected?.reference?.id === id ? state.selected.reference : item?.reference;
+    const revision = reference?.revision ?? item?.version ?? reference?.etag;
+    return client.call('memory.retrieve', {
+      memory: {
+        id,
+        kind: reference?.kind ?? item?.kind ?? inferKind(state, id),
+        revision,
+      },
       detail: 'full',
       max_tokens: 20000,
     });
+  };
 
   const select = async (id) => {
     const result = await retrieve(id);
@@ -710,6 +737,13 @@ export async function start(doc, options = {}) {
     state = applySkills(state, result.data ?? {});
   };
 
+  const loadDirectSkills = async () => {
+    if (!caps.canReadSkills) return;
+    const result = await client.call('skill.list', {});
+    if (!result.ok) return;
+    state = { ...state, directSkills: Array.isArray(result.data) ? result.data : [] };
+  };
+
   const openSkill = async (name) => {
     const result = await client.call('memory.skill_get', { name });
     if (!result.ok) {
@@ -717,6 +751,16 @@ export async function start(doc, options = {}) {
       return;
     }
     state = selectSkill(state, result.data);
+    paint();
+  };
+
+  const openDirectSkill = async (skillId) => {
+    const result = await client.call('skill.read', { skill_id: skillId });
+    if (!result.ok) {
+      flash(result.error.code, result.error.message);
+      return;
+    }
+    state = { ...state, selectedDirectSkill: result.data ?? null };
     paint();
   };
 
@@ -908,11 +952,18 @@ export async function start(doc, options = {}) {
       flash('INVALID_ARGUMENT', invalid);
       return;
     }
-    const result = await client.call('namespace.write', {
-      resource: namespaceRefFromUri(uri),
-      content_ref: contentRef,
-      ...(expectedEtag ? { expected_etag: expectedEtag } : {}),
-    });
+    const result = await client.call(
+      'namespace.write',
+      {
+        resource: namespaceRefFromUri(uri),
+        content_ref: contentRef,
+        ...(expectedEtag ? { expected_etag: expectedEtag } : {}),
+      },
+      {
+        idempotencyKey: `studio-namespace-write-${newRequestId()}`,
+        expectedEtag,
+      },
+    );
     if (!result.ok) {
       flash(result.error.code, result.error.message);
       return;
@@ -935,13 +986,20 @@ export async function start(doc, options = {}) {
       flash('INVALID_ARGUMENT', invalid);
       return;
     }
-    const result = await client.call('namespace.edit', {
-      resource: namespaceRefFromUri(uri),
-      old_string: oldString,
-      new_string: newString,
-      replace_all: replaceAll,
-      ...(expectedEtag ? { expected_etag: expectedEtag } : {}),
-    });
+    const result = await client.call(
+      'namespace.edit',
+      {
+        resource: namespaceRefFromUri(uri),
+        old_string: oldString,
+        new_string: newString,
+        replace_all: replaceAll,
+        ...(expectedEtag ? { expected_etag: expectedEtag } : {}),
+      },
+      {
+        idempotencyKey: `studio-namespace-edit-${newRequestId()}`,
+        expectedEtag,
+      },
+    );
     if (!result.ok) {
       flash(result.error.code, result.error.message);
       return;
@@ -959,10 +1017,17 @@ export async function start(doc, options = {}) {
       flash('INVALID_ARGUMENT', invalid);
       return;
     }
-    const result = await client.call('namespace.mkdir', {
-      resource: namespaceRefFromUri(uri),
-      ...(expectedEtag ? { expected_etag: expectedEtag } : {}),
-    });
+    const result = await client.call(
+      'namespace.mkdir',
+      {
+        resource: namespaceRefFromUri(uri),
+        ...(expectedEtag ? { expected_etag: expectedEtag } : {}),
+      },
+      {
+        idempotencyKey: `studio-namespace-mkdir-${newRequestId()}`,
+        expectedEtag,
+      },
+    );
     if (!result.ok) {
       flash(result.error.code, result.error.message);
       return;
@@ -989,11 +1054,18 @@ export async function start(doc, options = {}) {
         if (key) attrs[key] = line.slice(idx + 1);
       }
     }
-    const result = await client.call('namespace.set_attrs', {
-      resource: namespaceRefFromUri(uri),
-      attrs,
-      ...(expectedEtag ? { expected_etag: expectedEtag } : {}),
-    });
+    const result = await client.call(
+      'namespace.set_attrs',
+      {
+        resource: namespaceRefFromUri(uri),
+        attrs,
+        ...(expectedEtag ? { expected_etag: expectedEtag } : {}),
+      },
+      {
+        idempotencyKey: `studio-namespace-set-attrs-${newRequestId()}`,
+        expectedEtag,
+      },
+    );
     if (!result.ok) {
       flash(result.error.code, result.error.message);
       return;
@@ -1013,11 +1085,18 @@ export async function start(doc, options = {}) {
       flash('INVALID_ARGUMENT', invalid);
       return;
     }
-    const result = await client.call('namespace.move', {
-      source: namespaceRefFromUri(source),
-      target: namespaceRefFromUri(target),
-      ...(expectedEtag ? { expected_etag: expectedEtag } : {}),
-    });
+    const result = await client.call(
+      'namespace.move',
+      {
+        source: namespaceRefFromUri(source),
+        target: namespaceRefFromUri(target),
+        ...(expectedEtag ? { expected_etag: expectedEtag } : {}),
+      },
+      {
+        idempotencyKey: `studio-namespace-move-${newRequestId()}`,
+        expectedEtag,
+      },
+    );
     if (!result.ok) {
       flash(result.error.code, result.error.message);
       return;
@@ -1037,11 +1116,18 @@ export async function start(doc, options = {}) {
       flash('INVALID_ARGUMENT', invalid);
       return;
     }
-    const result = await client.call('namespace.copy', {
-      source: namespaceRefFromUri(source),
-      target: namespaceRefFromUri(target),
-      ...(expectedEtag ? { expected_etag: expectedEtag } : {}),
-    });
+    const result = await client.call(
+      'namespace.copy',
+      {
+        source: namespaceRefFromUri(source),
+        target: namespaceRefFromUri(target),
+        ...(expectedEtag ? { expected_etag: expectedEtag } : {}),
+      },
+      {
+        idempotencyKey: `studio-namespace-copy-${newRequestId()}`,
+        expectedEtag,
+      },
+    );
     if (!result.ok) {
       flash(result.error.code, result.error.message);
       return;
@@ -1064,10 +1150,17 @@ export async function start(doc, options = {}) {
       flash('INVALID_ARGUMENT', invalid);
       return;
     }
-    const result = await client.call('namespace.remove', {
-      resource: namespaceRefFromUri(uri),
-      ...(expectedEtag ? { expected_etag: expectedEtag } : {}),
-    });
+    const result = await client.call(
+      'namespace.remove',
+      {
+        resource: namespaceRefFromUri(uri),
+        ...(expectedEtag ? { expected_etag: expectedEtag } : {}),
+      },
+      {
+        idempotencyKey: `studio-namespace-remove-${newRequestId()}`,
+        expectedEtag,
+      },
+    );
     if (!result.ok) {
       flash(result.error.code, result.error.message);
       return;
@@ -3324,9 +3417,9 @@ export async function start(doc, options = {}) {
     paint();
     const result = await client.call(operationId, input);
     if (!result.ok) {
+      // flash() sets `phase: 'error'` and paints; do not reset the phase, or
+      // the banner (rendered only while `phase === 'error'`) is hidden.
       flash(result.error.code, result.error.message);
-      state = { ...state, phase: 'idle' };
-      paint();
       return;
     }
     // The panel declares which state slot its page renders (`data-result`);
@@ -3366,6 +3459,8 @@ export async function start(doc, options = {}) {
       revision,
       kinds: kind ? [kind] : [],
       page: { limit: 20 },
+      language: null,
+      path_glob: null,
     };
     state = { ...state, phase: 'saving' };
     paint();
@@ -3654,7 +3749,7 @@ export async function start(doc, options = {}) {
       flash(result.error.code, result.error.message);
     }
     skillNote('skill.create', result, 'skill stored (direct store)');
-    if (result.ok) await loadSkills();
+    if (result.ok) await loadDirectSkills();
   };
 
   const skillRegister = async (form) => {
@@ -3765,13 +3860,27 @@ export async function start(doc, options = {}) {
       skillFindInput(fields).input,
     );
     const hits = Array.isArray(result.data?.hits) ? result.data.hits : [];
+    const query = fields.query.toLowerCase();
+    const directHits = caps.canReadSkills
+      ? (state.directSkills ?? [])
+          .filter((skill) =>
+            [skill.name, skill.skill_id, skill.source, skill.content]
+              .filter(Boolean)
+              .some((value) => String(value).toLowerCase().includes(query)),
+          )
+          .slice(0, 20)
+      : [];
     if (result.ok) {
       state = {
         ...state,
-        assets: { ...state.assets, skillFind: hits },
+        assets: { ...state.assets, skillFind: hits, skillFindDirect: directHits },
       };
     } else {
       flash(result.error.code, result.error.message);
+      state = {
+        ...state,
+        assets: { ...state.assets, skillFindDirect: directHits },
+      };
     }
     skillNote('memory.skill_find', result, `${hits.length} hit(s)`);
     paint();
@@ -4091,7 +4200,11 @@ export async function start(doc, options = {}) {
       flash('INVALID_ARGUMENT', invalid);
       return;
     }
-    const result = await client.call('system.key_revoke', { key_id: keyId });
+    const result = await client.call(
+      'system.key_revoke',
+      { key_id: keyId },
+      { idempotencyKey: `studio-key-revoke-${keyId}` },
+    );
     note('system.key_revoke', result, `key ${keyId} revoked`);
     paint();
   };
@@ -4168,7 +4281,11 @@ export async function start(doc, options = {}) {
       flash('INVALID_ARGUMENT', invalid);
       return;
     }
-    const result = await client.call('oauth.client_register', { name, redirect_uri: redirectUri });
+    const result = await client.call(
+      'oauth.client_register',
+      { name, redirect_uri: redirectUri },
+      { idempotencyKey: `studio-oauth-client-${newRequestId()}` },
+    );
     note('oauth.client_register', result, `client ${name} registered`);
     if (result.ok) {
       state = rememberOauthSecret(state, {
@@ -4201,7 +4318,7 @@ export async function start(doc, options = {}) {
       code_challenge: pkceChallenge(verifier),
       code_challenge_method: 'S256',
       redirect_uri: redirectUri,
-    });
+    }, { idempotencyKey: `studio-oauth-authorize-${newRequestId()}` });
     note('oauth.authorize', result, `code issued for ${clientId}`);
     if (result.ok) {
       state = setPendingCode(state, {
@@ -4236,7 +4353,7 @@ export async function start(doc, options = {}) {
       code,
       code_verifier: verifier,
       redirect_uri: redirectUri,
-    });
+    }, { idempotencyKey: `studio-oauth-token-${code}` });
     note('oauth.token', result, 'token issued');
     if (result.ok) {
       state = rememberOauthSecret(state, {
@@ -4278,7 +4395,7 @@ export async function start(doc, options = {}) {
   };
 
   const forgetOauthSecret = () => {
-    state = forgetOauthSecret(state);
+    state = forgetOauthSecretState(state);
     paint();
   };
 
@@ -4433,6 +4550,8 @@ export async function start(doc, options = {}) {
       await openDocument(target.dataset.id);
     } else if (action === 'select-skill') {
       await openSkill(target.dataset.name);
+    } else if (action === 'select-direct-skill') {
+      await openDirectSkill(target.dataset.id);
     } else if (action === 'doc-ingest-job') {
       await checkDocIngestJob(target.dataset.id);
     } else if (action === 'select-job') {
@@ -5046,6 +5165,7 @@ export async function start(doc, options = {}) {
   // S12-A: the domain consoles, each guarded by its own scope.
   await loadDocuments();
   await loadSkills();
+  await loadDirectSkills();
   await loadJobs();
   await loadAccounts();
   await loadStorage();

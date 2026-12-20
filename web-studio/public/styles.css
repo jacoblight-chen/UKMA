@@ -126,7 +126,7 @@ main,
 .nav-menu {
   display: none;
   list-style: none;
-  margin: 0.25rem 0 0;
+  margin: 0;
   padding: 0.35rem;
   position: absolute;
   top: 100%;

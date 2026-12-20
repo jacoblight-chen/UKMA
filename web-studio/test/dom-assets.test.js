@@ -401,6 +401,123 @@ test('the_asset_boot_issues_no_new_requests_beyond_the_existing_set', async () =
   studio.destroy();
 });
 
+test('selecting_a_memory_passes_the_row_revision_to_retrieve', async () => {
+  const calls = [];
+  const { studio, click } = await bootStudio(IDENTITY.scopes, calls);
+  await click('select', { id: 'mem-1' });
+  const call = calls.find((entry) => entry.operation === 'memory.retrieve');
+  assert.deepEqual(call.input.memory, {
+    id: 'mem-1',
+    kind: 'episodic',
+    revision: 'v1',
+  });
+  studio.destroy();
+});
+
+test('code_symbol_query_supplies_all_schema_required_fields', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['code:read'], calls);
+  await submit('code-find-symbols', {
+    name: 'renderNav',
+    repositoryId: 'default',
+    revision: '@cwd',
+    kind: '',
+  });
+  const call = calls.find((entry) => entry.operation === 'code.find_symbols');
+  assert.deepEqual(call.input, {
+    query: 'renderNav',
+    repository_id: 'default',
+    revision: '@cwd',
+    kinds: [],
+    page: { limit: 20 },
+    language: null,
+    path_glob: null,
+  });
+  studio.destroy();
+});
+
+test('namespace_mutations_carry_idempotency_and_expected_etag_in_context', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(NS_SCOPES, calls);
+  const base = 'ukma://acme/prod/memory/e2e';
+  const expectedEtag = 'etag-1';
+  const writes = [
+    ['ns-write', { uri: base, content_ref: 'artifact:e2e', expected_etag: expectedEtag }, 'namespace.write'],
+    ['ns-edit', { uri: base, old_string: 'old', new_string: 'new', expected_etag: expectedEtag }, 'namespace.edit'],
+    ['ns-mkdir', { uri: `${base}-dir`, expected_etag: expectedEtag }, 'namespace.mkdir'],
+    ['ns-attrs', { uri: base, attrs: 'owner=e2e', expected_etag: expectedEtag }, 'namespace.set_attrs'],
+    ['ns-move', { source: base, target: `${base}-moved`, expected_etag: expectedEtag }, 'namespace.move'],
+    ['ns-copy', { source: base, target: `${base}-copy`, expected_etag: expectedEtag }, 'namespace.copy'],
+    ['ns-remove', { uri: base, confirm_uri: base, expected_etag: expectedEtag }, 'namespace.remove'],
+  ];
+  for (const [form, values, operation] of writes) await submit(form, values);
+  for (const [, , operation] of writes) {
+    const call = calls.find((entry) => entry.operation === operation);
+    assert.ok(call?.context.idempotency_key, `${operation} has an idempotency key`);
+    assert.equal(call.context.expected_etag, expectedEtag, `${operation} carries its CAS token`);
+  }
+  studio.destroy();
+});
+
+test('identity_key_revoke_is_idempotency_keyed', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['system:key_admin'], calls);
+  await submit('key-revoke', { key_id: 'key-e2e' });
+  const call = calls.find((entry) => entry.operation === 'system.key_revoke');
+  assert.ok(call?.context.idempotency_key);
+  studio.destroy();
+});
+
+test('oauth_mutations_are_idempotency_keyed', async () => {
+  const calls = [];
+  const scopes = ['memory:read', 'system:manage', 'system:read'];
+  const { studio, submit } = await bootStudio(scopes, calls);
+  const redirectUri = 'https://e2e.example.test/callback';
+  await submit('oauth-client-register', { name: 'E2E client', redirect_uri: redirectUri });
+  await submit('oauth-consent', { client_id: 'client-e2e', redirect_uri: redirectUri });
+  await submit('oauth-token', {
+    client_id: 'client-e2e',
+    code: 'code-e2e',
+    verifier: 'verifier-e2e',
+    redirect_uri: redirectUri,
+  });
+  for (const operation of ['oauth.client_register', 'oauth.authorize', 'oauth.token']) {
+    const call = calls.find((entry) => entry.operation === operation);
+    assert.ok(call?.context.idempotency_key, `${operation} has an idempotency key`);
+  }
+  studio.destroy();
+});
+
+test('forgetting_the_one_time_oauth_secret_clears_the_disclosure', async () => {
+  const calls = [];
+  const scopes = ['memory:read', 'system:manage', 'system:read'];
+  const { studio, submit, click } = await bootStudio(scopes, calls, {
+    'oauth.token': {
+      status: 'ok',
+      data: { access_token: 'tok-e2e', principal_id: 'p-e2e', scopes: ['memory:read'] },
+    },
+  });
+  await submit('oauth-token', {
+    client_id: 'client-e2e',
+    code: 'code-e2e',
+    verifier: 'verifier-e2e',
+    redirect_uri: 'https://e2e.example.test/callback',
+  });
+  assert.ok(
+    studio.state.oauth?.issuedSecret,
+    'the token exchange records a one-time secret for disclosure',
+  );
+  assert.equal(studio.state.oauth.issuedSecret.secret, 'tok-e2e');
+
+  // Regression: the click wrapper was named `forgetOauthSecret`, the same
+  // identifier as the imported state transition, so the inner call resolved
+  // to the wrapper itself and recursed until it threw — leaving the
+  // disclosure on screen (the live E2E read `forgotten: false`).
+  await click('forget-oauth-secret');
+  assert.equal(studio.state.oauth.issuedSecret, null, 'the disclosure is cleared');
+  studio.destroy();
+});
+
 test('an_unarmed_forget_submit_sends_nothing_and_arms', async () => {
   const calls = [];
   const { studio, submit, click } = await bootStudio(IDENTITY.scopes, calls);
@@ -751,6 +868,43 @@ test('the_skill_find_result_is_stored_and_note_counts_it', async () => {
   assert.deepEqual(call.input, { query: 's' });
   assert.equal(studio.state.assets.skillFind?.length, 1);
   assert.match(studio.state.assets.skillLastAction?.message, /1 hit\(s\)/);
+  studio.destroy();
+});
+
+test('a_direct_skill_can_be_listed_found_and_read_after_create', async () => {
+  const calls = [];
+  const directSkill = {
+    skill_id: 'sk-direct',
+    name: 'E2E direct skill',
+    source: 'test',
+    source_kind: 'data',
+    content: '# E2E direct skill',
+  };
+  const { studio, submit, click } = await bootStudio([...SKILL_SCOPES, 'skill:read'], calls, {
+    'skill.list': () => ({
+      status: 'ok',
+      data: calls.some((entry) => entry.operation === 'skill.create') ? [directSkill] : [],
+    }),
+    'memory.skill_find': { status: 'ok', data: { mode: 'lexical', hits: [] } },
+    'skill.read': { status: 'ok', data: directSkill },
+  });
+
+  await submit('skill-create', {
+    skillId: directSkill.skill_id,
+    name: directSkill.name,
+    source: directSkill.source,
+    content: directSkill.content,
+  });
+  assert.equal(studio.state.directSkills[0]?.skill_id, directSkill.skill_id);
+
+  await submit('skill-find', { query: 'E2E direct', maxResults: '' });
+  assert.equal(studio.state.assets.skillFind?.length, 0, 'MemoryDomain results stay separate');
+  assert.equal(studio.state.assets.skillFindDirect?.[0]?.skill_id, directSkill.skill_id);
+
+  await click('select-direct-skill', { id: directSkill.skill_id });
+  assert.equal(studio.state.selectedDirectSkill?.content, directSkill.content);
+  assert.equal(count(calls, 'skill.list'), 2, 'the direct store reloads after create');
+  assert.equal(count(calls, 'skill.read'), 1);
   studio.destroy();
 });
 

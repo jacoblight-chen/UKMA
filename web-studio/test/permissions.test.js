@@ -2,7 +2,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { allowedNamespaces, capabilities, visibleItems } from '../src/permissions.js';
+import {
+  allowedNamespaces,
+  capabilities,
+  DEFAULT_DEV_SCOPES,
+  visibleItems,
+} from '../src/permissions.js';
 
 test('no scopes means nothing is offered', () => {
   const caps = capabilities([]);
@@ -11,6 +16,67 @@ test('no scopes means nothing is offered', () => {
   assert.equal(caps.canReview, false);
   assert.equal(caps.canDelete, false);
   assert.equal(caps.canExport, false);
+});
+
+test('a standalone local open defaults to the full console scope set', () => {
+  // The development gateway (no API key) trusts the envelope's scopes
+  // (EnvelopeScopes), so the scopes the studio declares are the granted
+  // ones: a bare open is the full console. Every scope the studio reasons
+  // about must be in the set, with no duplicates.
+  for (const scope of [
+    'memory:read',
+    'memory:write',
+    'memory:review',
+    'memory:consolidate',
+    'memory:delegate',
+    'memory:fold',
+    'document:read',
+    'document:index',
+    'document:analyze',
+    'code:read',
+    'code:index',
+    'trace:read',
+    'trace:verify',
+    'trace:approve',
+    'gateway:read',
+  ]) {
+    assert.ok(DEFAULT_DEV_SCOPES.includes(scope), `${scope} is in the default console`);
+  }
+  assert.equal(new Set(DEFAULT_DEV_SCOPES).size, DEFAULT_DEV_SCOPES.length);
+});
+
+test('the default console covers all four management domains', () => {
+  const caps = capabilities(DEFAULT_DEV_SCOPES);
+  // Fractal memory domain.
+  assert.equal(caps.canBrowse, true);
+  assert.equal(caps.canEdit, true);
+  assert.equal(caps.canReview, true);
+  assert.equal(caps.canTriggerConsolidation, true);
+  assert.equal(caps.canDelegateMemory, true);
+  assert.equal(caps.canFoldMemory, true);
+  // Code Intelligence.
+  assert.equal(caps.canReadCode, true);
+  assert.equal(caps.canIndexCode, true);
+  assert.equal(caps.canAdminCodeIndex, true);
+  // Document Intelligence.
+  assert.equal(caps.canBrowseDocuments, true);
+  assert.equal(caps.canIngestDocuments, true);
+  assert.equal(caps.canRemoveSources, true);
+  assert.equal(caps.canAnalyzeDocuments, true);
+  // Traceability.
+  assert.equal(caps.canReadTrace, true);
+  assert.equal(caps.canWriteTrace, true);
+  assert.equal(caps.canVerifyTrace, true);
+  assert.equal(caps.canApproveTrace, true);
+});
+
+test('delegation and folding are separate memory scopes', () => {
+  assert.equal(capabilities([]).canDelegateMemory, false);
+  assert.equal(capabilities([]).canFoldMemory, false);
+  assert.equal(capabilities(['memory:delegate']).canDelegateMemory, true);
+  assert.equal(capabilities(['memory:delegate']).canFoldMemory, false, 'delegate does not fold');
+  assert.equal(capabilities(['memory:fold']).canFoldMemory, true);
+  assert.equal(capabilities(['memory:fold']).canDelegateMemory, false, 'fold does not delegate');
 });
 
 test('read alone is browse-only', () => {
@@ -136,6 +202,8 @@ test('removing a source is an admin scope independent of indexing', () => {
 
 test('skill CRUD is skill:write; registering is procedure_write', () => {
   assert.equal(capabilities(['skill:write']).canManageSkills, true);
+  assert.equal(capabilities(['skill:read']).canReadSkills, true);
+  assert.equal(capabilities(['memory:read']).canReadSkills, false);
   assert.equal(capabilities(['skill:write']).canRegisterSkill, false);
   assert.equal(capabilities(['memory:procedure_write']).canRegisterSkill, true);
 });

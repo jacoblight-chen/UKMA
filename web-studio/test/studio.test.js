@@ -66,6 +66,11 @@ test('an envelope names the operation and carries the context', () => {
   assert.notEqual(envelope.context.request_id, envelope.context.trace_id);
 });
 
+test('a null input is preserved (ops like memory.stats take input: null)', () => {
+  const envelope = buildEnvelope('memory.stats', null, CONTEXT);
+  assert.strictEqual(envelope.input, null);
+});
+
 test('a context without an agent omits the field rather than sending null', () => {
   const context = buildContext(CONTEXT);
   assert.ok(!('agent_id' in context.scope));

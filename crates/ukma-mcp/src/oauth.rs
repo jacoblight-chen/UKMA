@@ -94,13 +94,10 @@ fn base64url(input: &[u8]) -> String {
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let mut out = String::new();
     for chunk in input.chunks(3) {
-        let bytes = [
-            chunk[0],
-            chunk.get(1).copied().unwrap_or(0),
-            chunk.get(2).copied().unwrap_or(0),
-            0,
-        ];
-        let bits = u32::from_be_bytes(bytes);
+        let b0 = u32::from(chunk[0]);
+        let b1 = u32::from(chunk.get(1).copied().unwrap_or(0));
+        let b2 = u32::from(chunk.get(2).copied().unwrap_or(0));
+        let bits = (b0 << 16) | (b1 << 8) | b2;
         out.push(ALPHABET[((bits >> 18) & 0x3f) as usize] as char);
         out.push(ALPHABET[((bits >> 12) & 0x3f) as usize] as char);
         if chunk.len() > 1 {
@@ -357,10 +354,25 @@ mod tests {
         .client_id
     }
 
-    /// The S256 challenge for the fixed verifier below.
-    const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p5rGowF2rXm6qJ";
+    /// RFC 7636 S256 verifier and challenge.
+    const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXw";
+    const CHALLENGE: &str = "LjpMKJRsJ-95DtvIeU9GCxhTWmmqrdNTCHRavuE4Z7U";
+
     fn challenge() -> String {
         base64url(Sha256::digest(VERIFIER.as_bytes()).as_slice())
+    }
+
+    #[test]
+    fn base64url_matches_rfc4648_vectors() {
+        assert_eq!(base64url(b"f"), "Zg");
+        assert_eq!(base64url(b"fo"), "Zm8");
+        assert_eq!(base64url(b"foo"), "Zm9v");
+        assert_eq!(base64url(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn pkce_s256_matches_an_independent_rfc7636_vector() {
+        assert_eq!(challenge(), CHALLENGE);
     }
 
     #[test]

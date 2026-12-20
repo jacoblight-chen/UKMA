@@ -32,6 +32,9 @@ export const SCOPES = {
   procedureWrite: 'memory:procedure_write',
   procedureReview: 'memory:procedure_review',
   consolidate: 'memory:consolidate',
+  // Fractal memory domain (memory-domain): agent-scope grants and folding.
+  delegate: 'memory:delegate',
+  fold: 'memory:fold',
   skillRead: 'skill:read',
   skillWrite: 'skill:write',
   // Code intelligence (code-intelligence/src/service/mod.rs)
@@ -45,6 +48,23 @@ export const SCOPES = {
   traceApprove: 'trace:approve',
   traceAdmin: 'trace:admin',
 };
+
+/**
+ * The scope set a standalone (hand-opened, no injection, no `?scopes=`) local
+ * studio acts with: the union of every scope the studio reasons about.
+ *
+ * Why this is honest (I-4): the local/development gateway
+ * (`ukma_mcp::default_gateway`) uses the default `ScopeResolver`,
+ * `EnvelopeScopes` — documented as a development profile that trusts the
+ * envelope's scopes. With no API key the server does not override the
+ * envelope (`apply_principal` runs only for a resolved key), so the scopes the
+ * studio declares are exactly what the gateway grants: offering the full
+ * console is offering exactly what works. A real deployment opens the studio
+ * via `/studio/config.json` with a resolved identity (API key / static
+ * grants); the server then overrides the envelope with the granted scopes, so
+ * this default is never the authority there.
+ */
+export const DEFAULT_DEV_SCOPES = [...new Set(Object.values(SCOPES))];
 
 /**
  * @typedef {object} Capabilities
@@ -69,6 +89,7 @@ export const SCOPES = {
  * @property {boolean} canExtractRequirements
  * @property {boolean} canReviewRequirements
  * @property {boolean} canManageSkills
+ * @property {boolean} canReadSkills
  * @property {boolean} canRegisterSkill
  * @property {boolean} canManageWorking
  * @property {boolean} canManagePrivacy
@@ -80,8 +101,8 @@ export const SCOPES = {
  * @property {boolean} canReviewProcedures
  * @property {boolean} canTriggerConsolidation
  * @property {boolean} canReconsolidate
- * @property {boolean} canManageConsolidation
- * @property {boolean} canEvaluateEviction
+ * @property {boolean} canManageConsolidation  * @property {boolean} canDelegateMemory
+  * @property {boolean} canFoldMemory * @property {boolean} canEvaluateEviction
  * @property {boolean} canManageNamespaceWrites
  * @property {boolean} canManageJobs
  * @property {boolean} canManageTemplates
@@ -141,6 +162,7 @@ export function capabilities(scopes) {
     canExtractRequirements: has(SCOPES.analyze),
     canReviewRequirements: has(SCOPES.documentReview),
     canManageSkills: has(SCOPES.skillWrite),
+    canReadSkills: has(SCOPES.skillRead),
     // Registering a skill enters the procedure pipeline; it is not the
     // `skill.create` direct store (the two surfaces are shown side by side).
     canRegisterSkill: has(SCOPES.procedureWrite),
@@ -184,6 +206,11 @@ export function capabilities(scopes) {
     // is gated by its own scope above.
     canManageConsolidation:
       has(SCOPES.consolidate) || has(SCOPES.write),
+    // Fractal memory domain, cross-checked with the Rust `required_scopes`
+    // (memory-domain): `open_agent_scope` / `close_agent_scope` need
+    // `memory:delegate` alone; `memory.fold` needs `memory:fold` alone.
+    canDelegateMemory: has(SCOPES.delegate),
+    canFoldMemory: has(SCOPES.fold),
     // `memory.evaluate_eviction` is a manage-level probe (registry).
     canEvaluateEviction: has(SCOPES.manage),
     canManageNamespaceWrites: has(SCOPES.namespaceWrite) && has(SCOPES.namespaceRead),

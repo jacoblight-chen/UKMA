@@ -50,6 +50,10 @@ export function createState({ scopes }) {
     skills: [],
     /** The skill currently open in the browser. */
     selectedSkill: null,
+    /** Direct-store skills from the `skill` domain. */
+    directSkills: [],
+    /** The direct-store skill currently open in the browser. */
+    selectedDirectSkill: null,
     /** Job records (S12-A). */
     jobs: [],
     /** The job currently open in the browser. */
@@ -103,6 +107,10 @@ export function createState({ scopes }) {
     traceCoverage: null,
     /** Traceability: generic operations results. */
     traceOps: null,
+    /** Document Intelligence: generic operations results. */
+    docOps: null,
+    /** Fractal memory domain: generic operations results. */
+    memoryOps: null,
     /**
      * The knowledge-asset consoles (admin surface). Each family owns its page;
      * nothing here is persisted by the studio — page data lives until the
@@ -185,6 +193,8 @@ export function createState({ scopes }) {
       skillAudit: null,
       /** The skills console: the last `memory.skill_find` hits. */
       skillFind: null,
+      /** Direct-store matches for the current skill search. */
+      skillFindDirect: null,
       /** The documents console: its own audit line (kept separate from the memory console's). */
       docLastAction: null,
       /** The skills console: its own audit line (kept separate from the memory console's). */
