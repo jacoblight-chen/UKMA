@@ -8153,6 +8153,7 @@ operations:
       - NOT_FOUND
       - EVIDENCE_REQUIRED
       - IDEMPOTENCY_CONFLICT
+      - ETAG_MISMATCH
     events: []
     storage_ports: []
     tests:

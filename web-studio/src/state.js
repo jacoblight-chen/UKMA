@@ -745,10 +745,14 @@ export function resolveConflictByKeepingDraft(state, reloaded) {
  * - `card_create` (write, idempotent): `data = { board_id, card_id, status }` →
  *   the new card summary is appended to the board (best-effort) and recorded
  *   in `kanbanLastAction`.
- * - `card_get` (read): `data = { board_id, card_id, card }` → `kanban.selectedCard`.
+ * - `card_get` (read): `data = { board_id, card_id, card, etag }` →
+ *   `kanban.selectedCard` (the card's etag is stored — the guard value
+ *   `card_transition` submits as `expected_etag`).
  * - `card_transition` (write, idempotent, etag gate): `data = { board_id,
  *   card_id, status, owner?, updated }` → the card's status is refreshed in the
- *   board's `cards` and in `selectedCard`, and recorded in `kanbanLastAction`.
+ *   board's `cards` and in `selectedCard` (whose stored etag goes stale — the
+ *   write bumped it and the response carries no new tag), and recorded in
+ *   `kanbanLastAction`.
  *
  * There is **no delete** (registry has none): the console renders no
  * "delete board/card" button (design §5.17, honesty). The transition target is
@@ -795,7 +799,15 @@ export function applyKanban(state, page, op) {
     }
     case "card_get": {
       if (data && data.card_id) {
-        next.assets.kanban.selectedCard = { board_id: data.board_id, card_id: data.card_id, card: data.card || null };
+        next.assets.kanban.selectedCard = {
+          board_id: data.board_id,
+          card_id: data.card_id,
+          card: data.card || null,
+          // The card's etag — the guard value `card_transition` submits as
+          // `expected_etag` (optimistic concurrency). Absent when the
+          // response carries none (the transition is then refused by name).
+          etag: typeof data.etag === "string" && data.etag ? data.etag : null,
+        };
       }
       return next;
     }
@@ -816,6 +828,10 @@ export function applyKanban(state, page, op) {
         if (kanban.selectedCard && kanban.selectedCard.card_id === data.card_id) {
           next.assets.kanban.selectedCard = {
             ...kanban.selectedCard,
+            // The write bumped the card's etag and the response carries no
+            // new tag: the stored guard is stale, so a re-read
+            // (`card_get`) is required before the next transition.
+            etag: null,
             card: {
               ...(kanban.selectedCard.card || {}),
               frontmatter: {

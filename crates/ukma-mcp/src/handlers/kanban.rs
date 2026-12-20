@@ -171,6 +171,9 @@ pub struct CardGetResult {
     pub board_id: String,
     pub card_id: String,
     pub card: CardView,
+    /// The card's etag — the guard value for `card_transition`'s
+    /// `expected_etag` (optimistic concurrency).
+    pub etag: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -391,6 +394,7 @@ impl KanbanStore {
             board_id: request.board_id.clone(),
             card_id: request.card_id.clone(),
             card: card.view.clone(),
+            etag: card.etag.clone(),
         })
     }
 
@@ -1008,5 +1012,215 @@ mod tests {
             )
             .expect_err("a read without the scope is refused");
         assert_eq!(error.code, "FORBIDDEN");
+    }
+
+    /// `card_get` answers the card's etag, and a `card_transition` guarded
+    /// by that very value succeeds — the end-to-end CAS round trip a UI
+    /// performs (read the tag from the response, then write with it).
+    #[test]
+    fn card_get_returns_the_etag_that_guards_the_transition() {
+        let gateway = build_gateway(&[READ, WRITE]);
+        fn data(outcome: &GatewayOutcome) -> &Value {
+            &outcome.data
+        }
+
+        gateway
+            .call(
+                "kanban.board_create",
+                &op(vec![WRITE.into()], keyed("k-board")),
+                &serde_json::json!({ "board_id": "demo" }),
+            )
+            .expect("board");
+        gateway
+            .call(
+                "kanban.card_create",
+                &op(vec![WRITE.into()], keyed("k-card")),
+                &serde_json::json!({
+                    "board_id": "demo",
+                    "card_id": "2026-09-18-short-slug",
+                    "title": "t"
+                }),
+            )
+            .expect("card");
+
+        let result = gateway
+            .call(
+                "kanban.card_get",
+                &op(vec![READ.into()], |_| {}),
+                &serde_json::json!({
+                    "board_id": "demo",
+                    "card_id": "2026-09-18-short-slug"
+                }),
+            )
+            .expect("a scoped card_get");
+        let etag = data(&result)["etag"]
+            .as_str()
+            .expect("card_get answers the card's etag")
+            .to_string();
+        assert!(!etag.is_empty());
+
+        let result = gateway
+            .call(
+                "kanban.card_transition",
+                &op(vec![WRITE.into()], |request| {
+                    request.idempotency_key = Some("k-claim".into());
+                    request.expected_etag = Some(etag.clone());
+                }),
+                &serde_json::json!({
+                    "board_id": "demo",
+                    "card_id": "2026-09-18-short-slug",
+                    "transition": "claim",
+                    "agent_id": "agent-1"
+                }),
+            )
+            .expect("the transition guarded by the read etag succeeds");
+        assert_eq!(data(&result)["status"], "in_progress");
+        assert_eq!(data(&result)["owner"], "agent-1");
+    }
+
+    /// After a write the etag is bumped; a transition guarded by the stale
+    /// tag is refused with `ETAG_MISMATCH`, and a fresh `card_get` answers
+    /// the new tag.
+    #[test]
+    fn a_stale_etag_is_refused_and_a_fresh_read_bumps_it() {
+        let gateway = build_gateway(&[READ, WRITE]);
+        fn data(outcome: &GatewayOutcome) -> &Value {
+            &outcome.data
+        }
+
+        gateway
+            .call(
+                "kanban.board_create",
+                &op(vec![WRITE.into()], keyed("k-board")),
+                &serde_json::json!({ "board_id": "demo" }),
+            )
+            .expect("board");
+        gateway
+            .call(
+                "kanban.card_create",
+                &op(vec![WRITE.into()], keyed("k-card")),
+                &serde_json::json!({
+                    "board_id": "demo",
+                    "card_id": "2026-09-18-short-slug",
+                    "title": "t"
+                }),
+            )
+            .expect("card");
+        let first = gateway
+            .call(
+                "kanban.card_get",
+                &op(vec![READ.into()], |_| {}),
+                &serde_json::json!({
+                    "board_id": "demo",
+                    "card_id": "2026-09-18-short-slug"
+                }),
+            )
+            .expect("a scoped card_get");
+        let stale = data(&first)["etag"]
+            .as_str()
+            .expect("the first read answers an etag")
+            .to_string();
+
+        gateway
+            .call(
+                "kanban.card_transition",
+                &op(vec![WRITE.into()], |request| {
+                    request.idempotency_key = Some("k-claim".into());
+                    request.expected_etag = Some(stale.clone());
+                }),
+                &serde_json::json!({
+                    "board_id": "demo",
+                    "card_id": "2026-09-18-short-slug",
+                    "transition": "claim",
+                    "agent_id": "agent-1"
+                }),
+            )
+            .expect("the claim with the read tag");
+
+        let second = gateway
+            .call(
+                "kanban.card_get",
+                &op(vec![READ.into()], |_| {}),
+                &serde_json::json!({
+                    "board_id": "demo",
+                    "card_id": "2026-09-18-short-slug"
+                }),
+            )
+            .expect("a fresh card_get");
+        let fresh = data(&second)["etag"]
+            .as_str()
+            .expect("the fresh read answers an etag")
+            .to_string();
+        assert_ne!(fresh, stale, "the write bumps the etag");
+
+        let error = gateway
+            .call(
+                "kanban.card_transition",
+                &op(vec![WRITE.into()], |request| {
+                    request.idempotency_key = Some("k-handoff".into());
+                    request.expected_etag = Some(stale.clone());
+                }),
+                &serde_json::json!({
+                    "board_id": "demo",
+                    "card_id": "2026-09-18-short-slug",
+                    "transition": "handoff"
+                }),
+            )
+            .expect_err("the stale tag is refused");
+        assert_eq!(error.code, "ETAG_MISMATCH");
+    }
+
+    /// `card_get` without `kanban:read` is refused.
+    #[test]
+    fn card_get_without_the_read_scope_is_refused() {
+        let gateway = build_gateway(&[WRITE]);
+        let error = gateway
+            .call(
+                "kanban.card_get",
+                &op(Vec::new(), |_| {}),
+                &serde_json::json!({
+                    "board_id": "demo",
+                    "card_id": "any"
+                }),
+            )
+            .expect_err("a read without the scope is refused");
+        assert_eq!(error.code, "FORBIDDEN");
+    }
+
+    /// `card_get` for a missing board (and for a missing card) is
+    /// `NOT_FOUND`.
+    #[test]
+    fn card_get_for_a_missing_board_or_card_is_not_found() {
+        let gateway = build_gateway(&[READ, WRITE]);
+        let error = gateway
+            .call(
+                "kanban.card_get",
+                &op(vec![READ.into()], |_| {}),
+                &serde_json::json!({
+                    "board_id": "absent",
+                    "card_id": "any"
+                }),
+            )
+            .expect_err("a missing board is not found");
+        assert_eq!(error.code, "NOT_FOUND");
+
+        gateway
+            .call(
+                "kanban.board_create",
+                &op(vec![WRITE.into()], keyed("k-board")),
+                &serde_json::json!({ "board_id": "demo" }),
+            )
+            .expect("board");
+        let error = gateway
+            .call(
+                "kanban.card_get",
+                &op(vec![READ.into()], |_| {}),
+                &serde_json::json!({
+                    "board_id": "demo",
+                    "card_id": "absent"
+                }),
+            )
+            .expect_err("a missing card is not found");
+        assert_eq!(error.code, "NOT_FOUND");
     }
 }

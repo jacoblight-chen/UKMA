@@ -202,6 +202,19 @@ mod tests {
         assert!(normalised.warning.unwrap().contains("INVALID_ARGUMENT"));
     }
 
+    /// `kanban.card_transition` is an `expected_etag` operation: its stale
+    /// guard refusal (`ETAG_MISMATCH`) is a declared code, so the wire path
+    /// publishes it as-is rather than folding it into `INTERNAL` (a UI cannot
+    /// distinguish a stale etag from an internal error otherwise).
+    #[test]
+    fn card_transition_publishes_etag_mismatch_on_the_wire() {
+        let spec = spec("kanban.card_transition");
+        assert!(spec.error_codes.contains(&"ETAG_MISMATCH"));
+        let normalised = normalise(spec, "ETAG_MISMATCH");
+        assert_eq!(normalised.code, "ETAG_MISMATCH");
+        assert!(normalised.warning.is_none());
+    }
+
     #[test]
     fn an_unknown_code_becomes_internal_with_a_warning() {
         let spec = spec("code.get_symbol");

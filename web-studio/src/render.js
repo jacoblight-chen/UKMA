@@ -1820,7 +1820,7 @@ ${cardsTable}`;
   const cardTransitionForm = `
 <form data-form="kanban-card-transition" class="asset-form">
   <h3>Transition a card</h3>
-  <p class="muted">The transition target is free-text — the state machine is validated by the server (Q4).</p>
+  <p class="muted">The transition target is free-text — the state machine is validated by the server (Q4). The write is etag-gated: read the card first (<code>kanban.card_get</code>) — its etag is submitted as <code>expected_etag</code>.</p>
   <label for="kanban-ct-board">board id</label>
   <input id="kanban-ct-board" name="board_id" autocomplete="off" required />
   <label for="kanban-ct-card">card id</label>
@@ -1834,13 +1834,23 @@ ${cardsTable}`;
   <button type="submit">Transition</button>
 </form>`;
 
-  // Selected card detail (from card_get).
+  // Selected card detail (from card_get), including the etag — the guard
+  // value the next `card_transition` submits. A write bumps the etag and the
+  // response carries no new tag, so after a transition the stored etag is
+  // shown stale (re-read the card to re-arm the guard).
   const selectedCard = kanban.selectedCard;
+  const etagLine =
+    selectedCard && selectedCard.card
+      ? selectedCard.etag
+        ? `<p>etag <code>${text(selectedCard.etag)}</code> <span class="muted">— the guard for the next transition (read via <code>kanban.card_get</code>)</span></p>`
+        : `<p>etag <span class="muted">— stale: the card was just transitioned; read it again (<code>kanban.card_get</code>) before the next transition</span></p>`
+      : '';
   const cardDetail =
     selectedCard && selectedCard.card
       ? `<h3>Card <code>${text(selectedCard.card_id ?? '—')}</code></h3>
 <p>board <code>${text(selectedCard.board_id ?? '—')}</code> · status ${text(selectedCard.card.frontmatter?.status ?? '—')} · owner ${text(selectedCard.card.frontmatter?.owner ?? '—')}</p>
 <p>archived ${selectedCard.card.archived ? 'yes' : 'no'}</p>
+${etagLine}
 ${selectedCard.card.sections && Array.isArray(selectedCard.card.sections.sections) ? `<p>sections ${selectedCard.card.sections.sections.length}</p>` : ''}`
       : '';
 

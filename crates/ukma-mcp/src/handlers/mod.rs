@@ -483,17 +483,20 @@ impl Services {
     }
 
     /// Like `in_memory`, but the code domain is bound to the given source
-    /// snapshots (e.g. an indexed working directory). The document domain is
-    /// wired with the code architecture facts port, so
+    /// snapshots (e.g. an indexed working directory) and still carries the
+    /// in-process shared graph (so `code.graph_status` answers and
+    /// re-analysis restores from the store, like `in_memory`). The document
+    /// domain is wired with the code architecture facts port, so
     /// `document.generate_architecture_doc` renders from the same index.
     pub fn with_code_sources(
         sources: Arc<dyn code_intelligence::service::SourceSnapshotPort>,
     ) -> Self {
         let mut services = Self::in_memory();
-        let code = Arc::new(CodeIntelligenceService::new(
-            Arc::new(UnifiedParser::new()),
-            sources,
-        ));
+        let code = Arc::new(
+            CodeIntelligenceService::new(Arc::new(UnifiedParser::new()), sources).with_graph_store(
+                Arc::new(code_intelligence::persistence::InMemoryCodeGraphStore::new()),
+            ),
+        );
         services.code = Arc::clone(&code);
         services.document = Arc::new(
             DocumentService::new(
@@ -507,14 +510,19 @@ impl Services {
 
     /// Like `with_code_sources`, but the code domain is built with an
     /// explicit search / embedding policy (CodeGraph `--split-identifiers`,
-    /// `--full-body-embedding`, `--graph-only`).
+    /// `--full-body-embedding`, `--graph-only`). The code domain still
+    /// carries the in-process shared graph (so `code.graph_status` answers
+    /// and re-analysis restores from the store, like `in_memory`).
     pub fn with_code_sources_policy(
         sources: Arc<dyn code_intelligence::service::SourceSnapshotPort>,
         policy: code_intelligence::search::SearchPolicy,
     ) -> Self {
         let code = Arc::new(
             CodeIntelligenceService::new(Arc::new(UnifiedParser::new()), sources)
-                .with_search_policy(policy),
+                .with_search_policy(policy)
+                .with_graph_store(Arc::new(
+                    code_intelligence::persistence::InMemoryCodeGraphStore::new(),
+                )),
         );
         let mut services = Self::in_memory();
         services.code = Arc::clone(&code);
@@ -531,7 +539,9 @@ impl Services {
     /// Like `with_code_sources_policy`, but the code domain is also bound to
     /// an embedding port + selected profile and the effective mode after the
     /// RAM gate (CodeGraph `--embedding-model` +
-    /// `CODEGRAPH_SKIP_MEMORY_CHECK` parity).
+    /// `CODEGRAPH_SKIP_MEMORY_CHECK` parity). The code domain still carries
+    /// the in-process shared graph (so `code.graph_status` answers and
+    /// re-analysis restores from the store, like `in_memory`).
     pub fn with_embedding_backend(
         sources: Arc<dyn code_intelligence::service::SourceSnapshotPort>,
         policy: code_intelligence::search::SearchPolicy,
@@ -543,7 +553,9 @@ impl Services {
 
     /// Like [`Self::with_embedding_backend`], but the parser port is injected
     /// (for example a `CachingParser` over the project's parse cache). `None`
-    /// keeps the built-in unified parser.
+    /// keeps the built-in unified parser. The code domain still carries the
+    /// in-process shared graph (so `code.graph_status` answers and
+    /// re-analysis restores from the store, like `in_memory`).
     pub fn with_embedding_backend_and_parser(
         sources: Arc<dyn code_intelligence::service::SourceSnapshotPort>,
         policy: code_intelligence::search::SearchPolicy,
@@ -556,7 +568,10 @@ impl Services {
         let code = Arc::new(
             CodeIntelligenceService::new(parser, sources)
                 .with_search_policy(policy)
-                .with_embedding_backend(embedder, backend_mode),
+                .with_embedding_backend(embedder, backend_mode)
+                .with_graph_store(Arc::new(
+                    code_intelligence::persistence::InMemoryCodeGraphStore::new(),
+                )),
         );
         let mut services = Self::in_memory();
         services.code = Arc::clone(&code);

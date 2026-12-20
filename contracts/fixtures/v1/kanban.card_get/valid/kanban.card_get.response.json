@@ -33,7 +33,8 @@
       },
       "archived": false,
       "archive": []
-    }
+    },
+    "etag": "v1"
   },
   "warnings": [],
   "partial_reasons": [],

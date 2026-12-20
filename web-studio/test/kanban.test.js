@@ -197,6 +197,62 @@ test('applyKanban card_transition refreshes the card status in the board', () =>
   assert.equal(board.cards[0].owner, 'a1');
 });
 
+test('applyKanban card_get stores the card etag on the selected card', () => {
+  const s0 = applyKanban(createState({ scopes: [] }), { data: {} }, 'board_list');
+  const s1 = applyKanban(
+    s0,
+    {
+      data: {
+        board_id: 'b1',
+        card_id: 'c1',
+        card: { frontmatter: { id: 'c1' } },
+        etag: 'v1',
+      },
+    },
+    'card_get',
+  );
+  assert.equal(s1.assets.kanban.selectedCard.etag, 'v1');
+  // A response without an etag stores null (the transition is then refused
+  // by name rather than sent unguarded).
+  const s2 = applyKanban(
+    s0,
+    { data: { board_id: 'b1', card_id: 'c1', card: { frontmatter: { id: 'c1' } } } },
+    'card_get',
+  );
+  assert.equal(s2.assets.kanban.selectedCard.etag, null);
+});
+
+test('applyKanban card_transition invalidates the stored etag of the transitioned card', () => {
+  const read = applyKanban(
+    applyKanban(createState({ scopes: [] }), { data: {} }, 'board_list'),
+    {
+      data: {
+        board_id: 'b1',
+        card_id: 'c1',
+        card: { frontmatter: { id: 'c1', status: 'open' } },
+        etag: 'v1',
+      },
+    },
+    'card_get',
+  );
+  // The write bumps the card's etag and the response carries no new tag:
+  // the stored guard goes stale for the transitioned card.
+  const s1 = applyKanban(
+    read,
+    { data: { board_id: 'b1', card_id: 'c1', status: 'in_progress', owner: 'a1' } },
+    'card_transition',
+  );
+  assert.equal(s1.assets.kanban.selectedCard.etag, null);
+  assert.equal(s1.assets.kanban.selectedCard.card.frontmatter.status, 'in_progress');
+  // A transition of a different card leaves the stored etag intact.
+  const s2 = applyKanban(
+    read,
+    { data: { board_id: 'b1', card_id: 'c2', status: 'blocked' } },
+    'card_transition',
+  );
+  assert.equal(s2.assets.kanban.selectedCard.etag, 'v1');
+});
+
 test('applyKanban records the last action for an unknown op (default case)', () => {
   const s1 = applyKanban(createState({ scopes: [] }), { data: { foo: 1 } }, 'unknown_op');
   assert.equal(s1.assets.kanbanLastAction.op, 'unknown_op');

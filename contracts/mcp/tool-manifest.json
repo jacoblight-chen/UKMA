@@ -6974,7 +6974,8 @@
         "INTERNAL",
         "NOT_FOUND",
         "EVIDENCE_REQUIRED",
-        "IDEMPOTENCY_CONFLICT"
+        "IDEMPOTENCY_CONFLICT",
+        "ETAG_MISMATCH"
       ]
     },
     {

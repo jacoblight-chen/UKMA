@@ -5649,7 +5649,7 @@ pub const OPERATIONS: &[OperationSpec] = &[
         consistency_modes: &["eventual", "read_your_writes", "snapshot", "strict_generation"],
         idempotency: Idempotency::Required,
         concurrency: Concurrency::ExpectedEtag,
-        error_codes: &["INVALID_SCHEMA", "INVALID_ARGUMENT", "UNAUTHENTICATED", "FORBIDDEN", "INTERNAL", "NOT_FOUND", "EVIDENCE_REQUIRED", "IDEMPOTENCY_CONFLICT"],
+        error_codes: &["INVALID_SCHEMA", "INVALID_ARGUMENT", "UNAUTHENTICATED", "FORBIDDEN", "INTERNAL", "NOT_FOUND", "EVIDENCE_REQUIRED", "IDEMPOTENCY_CONFLICT", "ETAG_MISMATCH"],
         events: &[],
         storage_ports: &[],
         tests: &["KANBAN-05"],

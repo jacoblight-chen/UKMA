@@ -904,6 +904,10 @@ pub struct KanbanCardGetResult {
     pub card_id: String,
     /// The card (frontmatter + sections + archive).
     pub card: KanbanCardView,
+    /// The card's etag — the guard value for `kanban.card_transition`'s
+    /// `expected_etag` (optimistic concurrency; a stale etag is refused
+    /// with `ETAG_MISMATCH`).
+    pub etag: String,
 }
 
 /// `kanban.card_transition` request (KANBAN-05).

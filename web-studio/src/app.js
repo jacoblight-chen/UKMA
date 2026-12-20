@@ -3282,12 +3282,26 @@ export async function start(doc, options = {}) {
       return;
     }
     const prepared = kanbanCardTransitionInput(fields);
+    // Optimistic concurrency: the transition is guarded by the etag read from
+    // `kanban.card_get`. The etag is not a field of the request input (the
+    // request decodes with `deny_unknown_fields`); it rides the call context
+    // (`expected_etag`). Without a fresh read of this exact card, the named
+    // refusal points at the missing read rather than sending an unguarded
+    // write.
+    const selected = state.assets && state.assets.kanban && state.assets.kanban.selectedCard;
+    if (!selected || selected.card_id !== fields.card_id || selected.board_id !== fields.board_id || !selected.etag) {
+      flash(
+        'INVALID_ARGUMENT',
+        'the transition must be guarded by the card etag — read the card first (kanban.card_get); after a transition, re-read it (the write bumped the etag)',
+      );
+      return;
+    }
     state = { ...state, phase: 'saving' };
     paint();
     const result = await client.call(
       'kanban.card_transition',
       prepared.input,
-      { idempotencyKey: prepared.idempotencyKey },
+      { idempotencyKey: prepared.idempotencyKey, expectedEtag: selected.etag },
     );
     const conflicted = !result.ok && assetConflict(result);
     if (result.ok) {

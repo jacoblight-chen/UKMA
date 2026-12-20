@@ -8723,12 +8723,17 @@
         "card_id": {
           "description": "The card id.",
           "type": "string"
+        },
+        "etag": {
+          "description": "The card's etag — the guard value for `kanban.card_transition`'s `expected_etag` (optimistic concurrency; a stale etag is refused with `ETAG_MISMATCH`).",
+          "type": "string"
         }
       },
       "required": [
         "board_id",
         "card",
-        "card_id"
+        "card_id",
+        "etag"
       ],
       "type": "object"
     },
