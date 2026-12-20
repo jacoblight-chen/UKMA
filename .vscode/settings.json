@@ -12,5 +12,5 @@
     "**/target": true
   },
   "terminal.integrated.defaultProfile.windows": "PowerShell",
-  "ukma.serverPath": "e:\\memory\\UKMA\\target\\debug\\ukma.exe"
+  "ukma.serverPath": "e:\\memory\\UKMA\\target\\release\\ukma.exe"
 }
