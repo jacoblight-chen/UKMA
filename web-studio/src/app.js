@@ -83,6 +83,7 @@ import {
   forgetOauthSecret as forgetOauthSecretState,
   isDirty,
   markChatBusy,
+  memoryEtag,
   recordChatTurn,
   rememberGatewayKeySecret,
   rememberGatewayResourceSecret,
@@ -644,7 +645,13 @@ export async function start(doc, options = {}) {
 
   const save = async () => {
     const prepared = editInput(state);
-    if (!prepared) return;
+    if (!prepared) {
+      // The record was read without an observable revision (or nothing is
+      // selected at all). A silent return here made the Save button look
+      // inert; name the refusal instead (Finding #5).
+      flash('INVALID_ARGUMENT', 'no revision was read for this record; reload it before saving');
+      return;
+    }
     if (!capabilities(state.scopes).canEdit) {
       flash('FORBIDDEN', 'editing needs memory:write');
       return;
@@ -1639,7 +1646,7 @@ export async function start(doc, options = {}) {
       flash('INVALID_ARGUMENT', invalid);
       return;
     }
-    if (!state.selected?.reference?.etag) {
+    if (!memoryEtag(state.selected)) {
       flash('INVALID_ARGUMENT', 'select the record you are modifying first');
       return;
     }
@@ -1647,7 +1654,7 @@ export async function start(doc, options = {}) {
     state = { ...state, phase: 'saving' };
     paint();
     const result = await client.call('memory.validity_set', prepared.input, {
-      expectedEtag: state.selected.reference.etag,
+      expectedEtag: memoryEtag(state.selected),
       idempotencyKey: prepared.idempotencyKey,
     });
     const conflicted = !result.ok && assetConflict(result);
@@ -1709,7 +1716,7 @@ export async function start(doc, options = {}) {
       flash('INVALID_ARGUMENT', invalid);
       return;
     }
-    if (!state.selected?.reference?.etag) {
+    if (!memoryEtag(state.selected)) {
       flash('INVALID_ARGUMENT', 'select the linked record first (its etag is the precondition)');
       return;
     }
@@ -1717,7 +1724,7 @@ export async function start(doc, options = {}) {
     state = { ...state, phase: 'saving' };
     paint();
     const result = await client.call('memory.code_unlink', prepared.input, {
-      expectedEtag: state.selected.reference.etag,
+      expectedEtag: memoryEtag(state.selected),
       idempotencyKey: prepared.idempotencyKey,
     });
     const conflicted = !result.ok && assetConflict(result);
@@ -1766,7 +1773,7 @@ export async function start(doc, options = {}) {
       flash('INVALID_ARGUMENT', 'a record id is required');
       return;
     }
-    if (!state.selected?.reference?.etag) {
+    if (!memoryEtag(state.selected)) {
       flash('INVALID_ARGUMENT', 'select the record to forget first');
       return;
     }
@@ -1783,7 +1790,7 @@ export async function start(doc, options = {}) {
     const record = {
       id: state.selected.reference.id ?? id,
       kind: state.selected.reference.kind,
-      etag: state.selected.reference.etag,
+      etag: memoryEtag(state.selected),
     };
     const prepared = memoryForgetInput(fields, record);
     state = {

@@ -8,7 +8,7 @@
 import { attributeValue, escapeHtml, namespaceSegment } from './escape.js';
 import { diffStats } from './diff.js';
 import { describeProposal, isDecidable } from './review.js';
-import { isDirty, stateCapabilities } from './state.js';
+import { isDirty, memoryEtag, stateCapabilities } from './state.js';
 import { NAV, findPage } from './nav.js';
 import {
   CONSOLIDATION_HONESTY_NOTE,
@@ -199,7 +199,7 @@ export function renderEditor(state, who) {
   const caps = stateCapabilities(state);
   const view = state.selected;
   const uri = memoryUri(who.tenantId, who.projectId, view.reference);
-  const etag = view.reference.etag ?? '';
+  const etag = memoryEtag(view) ?? '';
   const conflict = state.conflict
     ? `<div class="alert alert--warn" role="alert">
          <p>${text(state.conflict.message)}</p>
@@ -3416,7 +3416,7 @@ ${
     ? `
 <h3>${text(state.selected.reference?.id)}</h3>
 <p class="muted">kind ${text(state.selected.reference?.kind ?? state.selected.kind)} · etag <code>${text(
-      state.selected.reference?.etag ?? '—',
+      memoryEtag(state.selected) ?? '—',
     )}</code></p>
 <p class="muted">Edit through the editor; the etag is the precondition of the next save.</p>`
     : '<p class="muted">Select a record to see its detail.</p>';

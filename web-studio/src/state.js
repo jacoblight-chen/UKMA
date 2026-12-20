@@ -542,6 +542,22 @@ export function applySearch(state, page, query) {
 }
 
 /**
+ * Resolve a memory view's etag from where the wire actually puts it.
+ *
+ * The wire `MemoryRef` carries only `id`, `kind`, and `revision`; the
+ * record's etag is published as `MemoryView.version` (the server also
+ * mirrors it into `reference.revision`). Reading `reference.etag` is a
+ * silent no-op: that field does not exist on the wire.
+ *
+ * @param {object|null} view
+ * @returns {string|null}
+ */
+export function memoryEtag(view) {
+  if (!view) return null;
+  return view.version ?? view.reference?.revision ?? null;
+}
+
+/**
  * Select a record for viewing and editing.
  *
  * The etag of the selected view is what a later save must present.
@@ -551,7 +567,7 @@ export function applySearch(state, page, query) {
  * @returns {object}
  */
 export function selectMemory(state, view) {
-  const etag = view?.reference?.etag ?? null;
+  const etag = memoryEtag(view);
   return {
     ...state,
     phase: 'idle',
@@ -606,7 +622,7 @@ export function isDirty(state) {
  */
 export function editInput(state) {
   if (!state.draft || !state.selected) return null;
-  const etag = state.selected.reference?.etag;
+  const etag = memoryEtag(state.selected);
   if (!etag) return null;
   const patch = {};
   if (state.draft.summary !== (state.selected.summary ?? '')) {
@@ -617,10 +633,12 @@ export function editInput(state) {
   }
   return {
     input: {
+      // The wire `MemoryRef` is `{ id, kind, revision }` — the observed
+      // revision is the etag; `expected_etag` (context) carries the CAS.
       memory: {
         id: state.selected.reference.id,
         kind: state.selected.kind,
-        etag,
+        revision: etag,
       },
       patch,
       expected_etag: etag,
@@ -727,6 +745,10 @@ export function resolveConflictByKeepingDraft(state, reloaded) {
     ...state,
     phase: 'idle',
     selected: reloaded.data,
+    // The editor's "revision" line mirrors the guard; re-basing without
+    // updating it would show the stale tag beside a save guarded by the new
+    // one.
+    lastSavedRevision: memoryEtag(reloaded.data),
     conflict: null,
     error: null,
   };

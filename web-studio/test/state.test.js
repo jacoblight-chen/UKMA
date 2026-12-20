@@ -26,14 +26,19 @@ import {
   selectMemory,
   selectSession,
   setPendingCode,
+  memoryEtag,
 } from '../src/state.js';
 
 const SCOPES = ['memory:read', 'memory:write'];
 
+// The wire `MemoryRef` is `{ id, kind, revision }`; the etag is published as
+// `MemoryView.version` (mirrored into `reference.revision`). There is no
+// `reference.etag` on the wire — a fixture with one measures nothing.
 function view(overrides = {}) {
   return {
-    reference: { id: 'mem-1', kind: 'episodic', etag: 'etag-1' },
+    reference: { id: 'mem-1', kind: 'episodic', revision: 'etag-1' },
     kind: 'episodic',
+    version: 'etag-1',
     summary: 'the deploy key rotates on fridays',
     content: 'rotate it with the console',
     state: 'active',
@@ -43,6 +48,13 @@ function view(overrides = {}) {
     ...overrides,
   };
 }
+
+test('memoryEtag resolves the wire shape and tolerates a view without one', () => {
+  assert.equal(memoryEtag(view()), 'etag-1');
+  assert.equal(memoryEtag(null), null);
+  assert.equal(memoryEtag({ reference: { revision: 'r-only' } }), 'r-only');
+  assert.equal(memoryEtag({ version: 'v' }), 'v');
+});
 
 function selected() {
   return selectMemory(createState({ scopes: SCOPES }), view());
@@ -66,8 +78,14 @@ test('the save input carries the etag as the precondition', () => {
   assert.ok(prepared);
   assert.equal(prepared.expectedEtag, 'etag-1');
   assert.equal(prepared.input.expected_etag, 'etag-1', 'the registry declares expected_etag');
-  assert.equal(prepared.input.memory.etag, 'etag-1');
+  assert.equal(prepared.input.memory.revision, 'etag-1', 'the wire MemoryRef is { id, kind, revision }');
   assert.deepEqual(prepared.input.patch, { summary: 'new summary' }, 'only the changed field is sent');
+});
+
+test('a view with no etag anywhere refuses to build the save (no silent no-op, no empty CAS)', () => {
+  const state = selectMemory(createState({ scopes: SCOPES }), view({ version: undefined, reference: { id: 'mem-1', kind: 'episodic' } }));
+  assert.equal(state.lastSavedRevision, null);
+  assert.equal(editInput(editDraft(state, { content: 'x' })), null);
 });
 
 test('an unchanged record produces no patch fields', () => {
@@ -87,12 +105,16 @@ test('a successful save clears the draft baseline and records the new revision',
 
 test('a successful save reloads the record so the next edit uses the new etag', async () => {
   const state = editDraft(selected(), { content: 'new' });
-  const reloaded = view({ reference: { id: 'mem-1', kind: 'episodic', etag: 'etag-2' }, content: 'new' });
+  const reloaded = view({
+    reference: { id: 'mem-1', kind: 'episodic', revision: 'etag-2' },
+    version: 'etag-2',
+    content: 'new',
+  });
   const next = await applySave(state, { ok: true, data: { revision: 'r2' } }, async () => ({
     ok: true,
     data: reloaded,
   }));
-  assert.equal(next.selected.reference.etag, 'etag-2');
+  assert.equal(next.selected.version, 'etag-2');
   assert.equal(next.draft.content, 'new');
 });
 
@@ -131,10 +153,14 @@ test('resolving a conflict by reload takes the server text', () => {
 test('resolving a conflict by keeping the draft re-bases on the new etag', () => {
   const state = editDraft(selected(), { content: 'mine' });
   const conflicted = { ...state, phase: 'conflict' };
-  const reloaded = view({ reference: { id: 'mem-1', kind: 'episodic', etag: 'etag-9' } });
+  const reloaded = view({
+    reference: { id: 'mem-1', kind: 'episodic', revision: 'etag-9' },
+    version: 'etag-9',
+  });
   const next = resolveConflictByKeepingDraft(conflicted, { ok: true, data: reloaded });
   assert.equal(next.draft.content, 'mine', 'the operator keeps their text');
-  assert.equal(next.selected.reference.etag, 'etag-9', 'the next save is guarded by the new etag');
+  assert.equal(memoryEtag(next.selected), 'etag-9', 'the next save is guarded by the new etag');
+  assert.equal(next.lastSavedRevision, 'etag-9', 'the displayed revision matches the guard');
   assert.equal(next.conflict, null);
 });
 

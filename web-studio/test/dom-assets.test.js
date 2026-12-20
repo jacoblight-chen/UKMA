@@ -115,10 +115,12 @@ function assetFetch(calls, overrides = {}) {
           return {
             items: [
               {
-                reference: { id: 'mem-1', kind: 'episodic', etag: 'e1' },
+                // The wire MemoryRef is { id, kind, revision }; the etag
+                // travels as `version` (mirrored into reference.revision).
+                reference: { id: 'mem-1', kind: 'episodic', revision: 'e1' },
                 kind: 'episodic',
                 summary: 'deploy key rotates on fridays',
-                version: 'v1',
+                version: 'e1',
                 trust: 0.5,
               },
             ],
@@ -127,11 +129,12 @@ function assetFetch(calls, overrides = {}) {
           };
         case 'memory.retrieve':
           return {
-            reference: { id: 'mem-1', kind: 'episodic', etag: 'e1' },
+            reference: { id: 'mem-1', kind: 'episodic', revision: 'e1' },
             kind: 'episodic',
             summary: 'deploy key rotates on fridays',
             content: 'rotate it with the console',
             state: 'active',
+            version: 'e1',
             key_facts: [],
           };
         case 'memory.store_episode':
@@ -409,7 +412,7 @@ test('selecting_a_memory_passes_the_row_revision_to_retrieve', async () => {
   assert.deepEqual(call.input.memory, {
     id: 'mem-1',
     kind: 'episodic',
-    revision: 'v1',
+    revision: 'e1',
   });
   studio.destroy();
 });

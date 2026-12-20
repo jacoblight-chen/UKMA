@@ -222,8 +222,11 @@ test('the detail block shows the selected record and its etag', () => {
   const state = stateWith(READ, {
     selectedId: 'mem-1',
     selected: {
-      reference: { id: 'mem-1', kind: 'episodic', etag: 'etag-1' },
+      // Wire shape: no `reference.etag`; the etag is `version` (mirrored
+      // into reference.revision).
+      reference: { id: 'mem-1', kind: 'episodic', revision: 'etag-1' },
       kind: 'episodic',
+      version: 'etag-1',
     },
   });
   const html = renderMemoryAssets(state);
