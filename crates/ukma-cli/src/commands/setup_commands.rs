@@ -347,12 +347,14 @@ pub(crate) fn setup_uninit(parsed: &Parsed) -> Result<String, CliError> {
 
 pub(crate) fn setup_install(parsed: &Parsed) -> Result<String, CliError> {
     let ctx = setup_context(parsed)?;
-    // CodeGraph `install` parity: a bare run on a terminal walks the menu
-    // (pick agents, confirm the rules, confirm the apply); `--yes` runs
-    // every default at once, and a non-terminal stdin (CI, a pipe,
-    // `npx ukma-cli`) keeps the historical flag-only path.
+    // CodeGraph `install` parity: a bare run walks the menu (pick agents,
+    // confirm the rules, confirm the apply) unless `--yes` runs every
+    // default at once — CodeGraph's `--target` / `--location` both default
+    // to prompt regardless of the terminal. A script that cannot answer
+    // (CI, a pipe, `npx ukma-cli`) gets the cancelled prompt's named
+    // refusal; `--yes` is the unattended path.
     let index_root = parsed.index_cwd.clone().unwrap_or_else(|| ".".to_string());
-    let menu = setup::interactive::menu_gate(setup::interactive::is_interactive(), parsed.yes);
+    let menu = setup::interactive::menu_gate(parsed.yes);
     let request = if menu {
         match setup::interactive::install_menu(
             &ctx,

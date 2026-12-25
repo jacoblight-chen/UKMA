@@ -14,16 +14,16 @@
 //! 4. a confirm on the apply — answering `n` previews with a dry run;
 //! 5. the same report a flag-driven run prints, plus a closing line.
 //!
-//! The gate is a detection, not a default: the menu runs only when stdin
-//! is an interactive terminal, `--yes` runs every default without prompts,
-//! and a non-terminal stdin (CI, a pipe, `npx ukma-cli`) keeps the
-//! historical non-interactive behaviour so a script can never hang on a
-//! prompt. Each explicit flag skips its own prompt: `--target` the
+//! The gate is one switch, not a detection: a bare run walks the menu
+//! unless `--yes` was passed — CodeGraph parity, whose `--target` and
+//! `--location` both default to prompt on a bare run regardless of the
+//! terminal. A script that cannot answer (CI, a pipe, `npx ukma-cli`)
+//! gets the cancelled prompt's named refusal instead of a silent default,
+//! and `--yes` is the unattended path. Each explicit flag skips its own
+//! prompt: `--target` the
 //! multi-select, `--rules` / `--no-rules` the rules confirm, `--dry-run`
 //! the apply confirm — the same rule CodeGraph's `--target` / `--yes`
 //! follow. A cancelled prompt (Ctrl+C) is a named refusal, not a default.
-
-use std::io::IsTerminal;
 
 use dialoguer::{theme::ColorfulTheme, Confirm, MultiSelect};
 
@@ -31,15 +31,11 @@ use super::agents::{self, Agent};
 use super::install::{self, InstallRequest};
 use super::{SetupContext, SetupError};
 
-/// Whether stdin is an interactive terminal — the menu's only gate.
-pub fn is_interactive() -> bool {
-    std::io::stdin().is_terminal()
-}
-
-/// The pure gate: the menu runs on an interactive terminal unless `--yes`
-/// asked for every default at once.
-pub fn menu_gate(is_tty: bool, yes: bool) -> bool {
-    is_tty && !yes
+/// The pure gate: the menu runs unless `--yes` asked for every default at
+/// once — no TTY test (CodeGraph's `--target` / `--location` default to
+/// prompt on a bare run regardless of the terminal).
+pub fn menu_gate(yes: bool) -> bool {
+    !yes
 }
 
 /// The ids the menu pre-selects: the agents detected on this machine.
@@ -197,16 +193,38 @@ mod tests {
     }
 
     #[test]
-    fn the_gate_needs_a_tty_and_not_yes() {
-        assert!(menu_gate(true, false), "a tty without --yes opens the menu");
+    fn the_gate_is_yes_only() {
         assert!(
-            !menu_gate(false, false),
-            "a piped stdin keeps the flag-only path"
+            menu_gate(false),
+            "a bare run opens the menu even without a tty"
         );
-        assert!(!menu_gate(true, true), "--yes runs every default at once");
+        assert!(!menu_gate(true), "--yes runs every default at once");
+    }
+
+    #[test]
+    fn a_prompt_that_cannot_answer_is_a_named_refusal() {
+        // The parity gate's failure path: a stdin that cannot answer
+        // (EOF) makes `interact_opt()` yield `None`, which settles to a
+        // named refusal — never a silent default.
+        let cancelled: Result<String, SetupError> = settle(Ok(None), "the agent selection");
         assert!(
-            !menu_gate(false, true),
-            "--yes on a pipe is still non-interactive"
+            matches!(cancelled, Err(SetupError::Cancelled(ref detail))
+                if detail.starts_with("installation cancelled")),
+            "EOF must be a named refusal, got {cancelled:?}"
+        );
+        let failed: Result<String, SetupError> = settle(
+            Err(dialoguer::Error::IO(std::io::Error::other("stdin closed"))),
+            "the agent selection",
+        );
+        assert!(
+            matches!(failed, Err(SetupError::Cancelled(_))),
+            "an IO failure must be a named refusal, got {failed:?}"
+        );
+        let answered: Result<String, SetupError> =
+            settle(Ok(Some("ok".to_string())), "the agent selection");
+        assert!(
+            matches!(answered, Ok(ref value) if value == "ok"),
+            "an answered prompt must settle to its value, got {answered:?}"
         );
     }
 
