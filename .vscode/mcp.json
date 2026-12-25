@@ -6,7 +6,7 @@
         "--index-cwd",
         "."
       ],
-      "command": "e:\\memory\\UKMA\\target\\release\\ukma.exe",
+      "command": "C:\\Users\\jacoblight\\AppData\\Local\\UKMA\\bin\\ukma.exe",
       "type": "stdio"
     }
   }
