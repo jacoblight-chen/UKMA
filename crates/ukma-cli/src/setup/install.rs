@@ -249,10 +249,7 @@ pub fn uninstall(
 /// list means every detected agent, `all` every supported one, and a
 /// named id one agent. Shared by `install`, `uninstall` and the
 /// interactive menu so the id space has one parser.
-pub fn select(
-    ctx: &SetupContext,
-    targets: &[String],
-) -> Result<Vec<&'static Agent>, SetupError> {
+pub fn select(ctx: &SetupContext, targets: &[String]) -> Result<Vec<&'static Agent>, SetupError> {
     if targets.is_empty() {
         return Ok(agents::detected(ctx));
     }

@@ -60,6 +60,19 @@ function portForWorkspace(workspacePath) {
     return 20000 + (hash % 10000);
 }
 
+/**
+ * Byte-for-byte mirror of `canonicaliseWorkspaceRoot` in `src/extension.ts`:
+ * fold the drive letter, normalise separators, strip a trailing slash. The
+ * server definition passes this canonical form as `--index-cwd`, so the string
+ * the CLI hashes for its port byte-matches the string the client hashed.
+ */
+function canonicaliseRoot(p) {
+    let out = p.replace(/\\/g, "/");
+    if (/^[A-Za-z]:\//.test(out)) out = out[0].toLowerCase() + out.slice(1);
+    out = out.replace(/\/+$/, "");
+    return out.length > 0 ? out : "/";
+}
+
 /** The `sha256:<hex>` content hash `document.ingest` expects. */
 function sha256Hex(text) {
     return "sha256:" + createHash("sha256").update(text).digest("hex");
@@ -522,15 +535,22 @@ test("the compiled bundle activates and wires every contributed surface", async 
         "the registered commands match the manifest exactly",
     );
     // Every tree view the manifest contributes exists (manifest-driven, so a
-    // new domain view is covered without editing this assertion).
-    const contributedViews = manifest.contributes.views.explorer.map((view) => view.id);
+    // new domain view is covered without editing this assertion). The views
+    // live in the `ukma` sidebar container; flatten every contributed group
+    // so the assertion survives the views moving between containers.
+    const contributedViews = Object.values(manifest.contributes.views)
+        .flat()
+        .map((view) => view.id);
     assert.deepEqual(host.registeredViews.sort(), contributedViews.sort());
     assert.ok(host.contentProviders.has("ukma-memory-preview"));
     // The MCP server definition provider is registered under the manifest id.
     assert.deepEqual(host.registeredProviders, ["ukma"]);
 
     // The provider hands the editor exactly the documented server definition:
-    // the configured binary, spawned with `--mcp --index-cwd <workspace root>`.
+    // the configured binary, spawned with `--mcp --index-cwd <canonicalised
+    // workspace root>`. The arg is canonicalised (drive letter folded, slashes
+    // normalised) so the string the CLI hashes for its port byte-matches the
+    // string the client hashed — a raw Windows path can vary in casing.
     const workspace = scratchWorkspace();
     try {
         host.stub.workspace.workspaceFolders = [{ uri: { fsPath: workspace } }];
@@ -539,7 +559,8 @@ test("the compiled bundle activates and wires every contributed surface", async 
         assert.equal(definitions.length, 1);
         const definition = definitions[0];
         assert.equal(definition.command, binary);
-        assert.deepEqual(definition.args, ["--mcp", "--index-cwd", workspace]);
+        const canonical = canonicaliseRoot(workspace);
+        assert.deepEqual(definition.args, ["--mcp", "--index-cwd", canonical]);
     } finally {
         fs.rmSync(workspace, { recursive: true, force: true });
     }

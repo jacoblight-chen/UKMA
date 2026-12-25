@@ -10,7 +10,7 @@
 // What is verified here (the things the plain-node integration suite cannot):
 //   1. The published extension activates without throwing.
 //   2. Every command the manifest contributes exists; the side-effect-free ones execute.
-//   3. The `ukmaMemory` tree view contribution resolves (activation event).
+//   3. The `ukmaAssets` consolidated tree view contribution resolves.
 //   4. The `ukma-memory-preview` content provider answers document opens.
 //   5. The `ukma.serverPath` setting points at a real binary.
 //   6. The extension's own compiled `client.js` reaches a real gateway spawned
@@ -75,10 +75,11 @@ async function run() {
         await vscode.commands.executeCommand("ukma.indexWorkspace");
     });
 
-    // 3. The tree view lives in the explorer; revealing it proves the view
-    //    contribution (and its activation event) resolve in a real window.
-    await check(results, "the explorer view (home of ukmaMemory) is reachable", async () => {
-        await vscode.commands.executeCommand("workbench.view.explorer");
+    // 3. The consolidated assets tree lives in the UKMA sidebar container;
+    //    revealing it proves the container + view contributions resolve in a
+    //    real window.
+    await check(results, "the UKMA view container (home of ukmaAssets) is reachable", async () => {
+        await vscode.commands.executeCommand("workbench.view.ukma");
     });
 
     // 4. The preview content provider answers.

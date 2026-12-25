@@ -150,8 +150,16 @@ def _request_cls_for(op_id: str):
 
 
 def test_operation_count_matches_registry():
-    assert operation_count() == 231
-    assert len(OPERATIONS) == 231
+    # The count is compared to the registry manifest itself (not a hardcoded
+    # number, which went stale at 231 when the registry grew to 324): the
+    # op table is generated from the manifest, so it must match it exactly.
+    registry = json.loads(
+        (REPO_ROOT / "contracts" / "mcp" / "tool-manifest.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert operation_count() == len(registry["tools"])
+    assert len(OPERATIONS) == len(registry["tools"])
     # Every op has a resolvable spec.
     for op in OPERATIONS:
         assert spec_for(op["id"]) is not None

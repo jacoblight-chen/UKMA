@@ -1,7 +1,7 @@
 // The allow-list must stay in sync with the registry's fixture tree
 // (readonly-query-plan, T1.3). Fixture dirs are the authoritative op-id source.
 import assert from "node:assert/strict";
-import { readdirSync, existsSync } from "node:fs";
+import { readdirSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
@@ -42,6 +42,30 @@ test("every allow-listed op sits in one of the five knowledge-asset domains", ()
         if (!domains.has(domain)) strays.push(opId);
     }
     assert.deepEqual(strays, [], `allow-list ops outside the five domains: ${strays.join(", ")}`);
+});
+
+test("the default scope set covers every domain the consolidated tree queries", () => {
+    const manifest = JSON.parse(
+        readFileSync(path.join(import.meta.dirname, "../package.json"), "utf8"),
+    );
+    const scopes =
+        manifest.contributes.configuration.properties["ukma.scopes"].default;
+    // The gateway gates each domain's list op on its read scope; a default set
+    // missing one of them makes the consolidated tree's row for that domain
+    // refuse with FORBIDDEN instead of listing.
+    const required = [
+        "memory:read",
+        "namespace:read",
+        "skill:read",
+        "document:read",
+        "kanban:read",
+    ];
+    for (const scope of required) {
+        assert.ok(
+            scopes.includes(scope),
+            `default ukma.scopes lacks ${scope}; the ${scope.split(":")[0]} tree row would refuse with FORBIDDEN`,
+        );
+    }
 });
 
 test("the five-domain fixture tree is present and non-trivial", () => {

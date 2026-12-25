@@ -64,6 +64,35 @@ mod honest_unwired {
     }
 
     #[test]
+    fn the_source_bound_profile_llm_block_is_honest_unwired_with_missing_note() {
+        // The pre-fix gap: `with_embedding_backend_and_parser` (the daemon's
+        // warm-gateway constructor) never called `with_llm_from_env`, so its
+        // block stayed the bare `in_memory` default while every other gateway
+        // reported the honest one — a delegated and a local call diverged.
+        let _guard = UnconfiguredGuard::new();
+        let block = Services::with_embedding_backend_and_parser(
+            std::sync::Arc::new(code_intelligence::service::InMemorySources::new()),
+            code_intelligence::search::SearchPolicy::default(),
+            None,
+            ukma_mcp::BackendMode::GraphOnly,
+            None,
+        )
+        .llm;
+        assert_eq!(block.get("status"), Some(&serde_json::json!("unwired")));
+        let note = block
+            .get("note")
+            .and_then(serde_json::Value::as_str)
+            .expect("an unwired block names what is missing");
+        for name in ["UKMA_LLM_BASE_URL", "UKMA_LLM_API_KEY", "UKMA_LLM_MODEL"] {
+            assert!(note.contains(name), "the note must name `{name}`: `{note}`");
+        }
+        assert!(
+            !note.contains('='),
+            "the note must not carry values: `{note}`"
+        );
+    }
+
+    #[test]
     fn the_gateway_llm_block_is_honest_unwired_with_missing_note() {
         let _guard = UnconfiguredGuard::new();
         let block = Services::in_memory().with_llm_from_env().llm;

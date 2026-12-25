@@ -352,10 +352,7 @@ pub(crate) fn setup_install(parsed: &Parsed) -> Result<String, CliError> {
     // every default at once, and a non-terminal stdin (CI, a pipe,
     // `npx ukma-cli`) keeps the historical flag-only path.
     let index_root = parsed.index_cwd.clone().unwrap_or_else(|| ".".to_string());
-    let menu = setup::interactive::menu_gate(
-        setup::interactive::is_interactive(),
-        parsed.yes,
-    );
+    let menu = setup::interactive::menu_gate(setup::interactive::is_interactive(), parsed.yes);
     let request = if menu {
         match setup::interactive::install_menu(
             &ctx,
@@ -367,11 +364,7 @@ pub(crate) fn setup_install(parsed: &Parsed) -> Result<String, CliError> {
         .map_err(setup_error)?
         {
             Some(request) => request,
-            None => {
-                return Ok(
-                    "no agent targets selected — nothing to do.".to_string()
-                )
-            }
+            None => return Ok("no agent targets selected — nothing to do.".to_string()),
         }
     } else {
         setup::install::InstallRequest {
@@ -387,13 +380,9 @@ pub(crate) fn setup_install(parsed: &Parsed) -> Result<String, CliError> {
         // The report's trailing `next:` line already points at `ukma init`;
         // the closing line mirrors CodeGraph's outro.
         if report.dry_run {
-            text.push_str(
-                "\ndone: nothing was written (preview); re-run `ukma install` to apply.",
-            );
+            text.push_str("\ndone: nothing was written (preview); re-run `ukma install` to apply.");
         } else {
-            text.push_str(
-                "\ndone: restart your agents so they reload their MCP servers.",
-            );
+            text.push_str("\ndone: restart your agents so they reload their MCP servers.");
         }
     }
     Ok(text)

@@ -388,6 +388,12 @@ fn install_and_uninstall_run_end_to_end_against_a_scratch_home() {
         project.display().to_string(),
         "--binary".into(),
         binary.display().to_string(),
+        // `--yes` keeps this test on the documented non-interactive path
+        // in every environment: the in-process call inherits the test
+        // harness's stdin, and a console-attached-but-piped stdin makes
+        // the TTY gate detect an interactive terminal that dialoguer then
+        // cannot actually prompt on (a named refusal, not a hang).
+        "--yes".into(),
     ];
     let report = run(
         &gateway,
@@ -460,9 +466,14 @@ fn uninstall_removes_the_cli_by_default_and_keeps_it_with_keep_cli() {
             binary.display().to_string(),
         ]
     };
+    // `--yes`: same deterministic non-interactive path as the other
+    // install test (the in-process TTY gate would otherwise depend on
+    // the test harness's stdin).
+    let mut install_line = base_args("install");
+    install_line.push("--yes".into());
     run(
         &gateway,
-        &ukma_cli::parse(&base_args("install")).expect("parses"),
+        &ukma_cli::parse(&install_line).expect("parses"),
         None,
     )
     .expect("install");

@@ -154,7 +154,12 @@ export function createClient(
                     data: null,
                     error: {
                         code: "TRANSPORT",
-                        message: error instanceof Error ? error.message : String(error),
+                        // Name the unreachable URL: a bare "fetch failed"
+                        // hides which endpoint refused the connection, and
+                        // the port is derived per workspace.
+                        message: `${
+                            error instanceof Error ? error.message : String(error)
+                        } — could not reach ${config.baseUrl}${path}`,
                         retryable: true,
                     },
                 } as CallResult<T>;

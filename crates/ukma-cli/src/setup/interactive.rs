@@ -78,10 +78,7 @@ fn refused(cause: &str) -> SetupError {
 
 /// Settle one `interact_opt()` call: `Ok(value)`, a cancelled prompt
 /// (`Ok(None)`), or a terminal failure — each a named outcome.
-fn settle<T>(
-    prompt: dialoguer::Result<Option<T>>,
-    what: &str,
-) -> Result<T, SetupError> {
+fn settle<T>(prompt: dialoguer::Result<Option<T>>, what: &str) -> Result<T, SetupError> {
     match prompt {
         Ok(Some(value)) => Ok(value),
         Ok(None) => Err(refused(&format!("{what} was cancelled"))),
@@ -105,8 +102,10 @@ pub fn install_menu(
 
     // Step 1: which agents — an explicit `--target` wins (CodeGraph-style).
     let selected_ids: Vec<String> = if targets.is_empty() {
-        let supported: Vec<&Agent> =
-            agents::AGENTS.iter().filter(|agent| agent.is_supported()).collect();
+        let supported: Vec<&Agent> = agents::AGENTS
+            .iter()
+            .filter(|agent| agent.is_supported())
+            .collect();
         let pairs: Vec<(String, bool)> = supported
             .iter()
             .map(|agent| {
@@ -200,9 +199,15 @@ mod tests {
     #[test]
     fn the_gate_needs_a_tty_and_not_yes() {
         assert!(menu_gate(true, false), "a tty without --yes opens the menu");
-        assert!(!menu_gate(false, false), "a piped stdin keeps the flag-only path");
+        assert!(
+            !menu_gate(false, false),
+            "a piped stdin keeps the flag-only path"
+        );
         assert!(!menu_gate(true, true), "--yes runs every default at once");
-        assert!(!menu_gate(false, true), "--yes on a pipe is still non-interactive");
+        assert!(
+            !menu_gate(false, true),
+            "--yes on a pipe is still non-interactive"
+        );
     }
 
     #[test]
@@ -239,7 +244,10 @@ mod tests {
     fn the_rules_confirm_applies_only_to_agents_with_a_rules_file() {
         let claude = agents::find("claude-code").expect("claude");
         let hermes = agents::find("hermes").expect("hermes");
-        assert!(rules_prompt_needed(&[claude]), "claude-code has a rules file");
+        assert!(
+            rules_prompt_needed(&[claude]),
+            "claude-code has a rules file"
+        );
         assert!(!rules_prompt_needed(&[hermes]), "hermes has none");
         assert!(
             rules_prompt_needed(&[claude, hermes]),

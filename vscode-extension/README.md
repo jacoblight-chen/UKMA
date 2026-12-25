@@ -68,7 +68,8 @@ wire schemas will silently be the older ones. Point `ukma.serverPath` at the
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `UKMA: Re-index Workspace`     | Asks the editor to restart the server with a fresh index of the current tree.                                                       |
 | `UKMA: Show Status`            | Opens the `UKMA` output channel (server diagnostics go to stderr and land here).                                                    |
-| `UKMA: Refresh Memory`         | Searches memory and fills the **UKMA Memory** tree.                                                                                 |
+| `UKMA: Refresh All Assets`     | Reloads every domain row (Memory, Namespace, Skills, Documents, Kanban) in the **Knowledge Assets** tree.                           |
+| `UKMA: Refresh Memory`         | Searches memory and fills the **Memory** row of the Knowledge Assets tree.                                                          |
 | `UKMA: Search Memory`          | Same, always prompting for a query.                                                                                                 |
 | `UKMA: Open Memory Record`     | Opens the selected record as a Markdown preview (id, kind, etag, trust, body, key facts).                                           |
 | `UKMA: Preview Memory Context` | Renders what an agent would actually be handed — the summaries and key facts that fit the budget, plus what was dropped for budget. |

@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { spawn, type ChildProcess } from "node:child_process";
 
 import { createClient, type CallResult, type ClientConfig } from "./client";
 import { buildContextPreview } from "./contextPreview";
@@ -45,13 +46,53 @@ function portForWorkspace(path: string): number {
 }
 
 /**
+ * Canonicalise a workspace-root path string before hashing it for the port.
+ *
+ * The CLI hashes the raw bytes of the `--index-cwd` argument, so the client and
+ * the server only agree on the port when both hash the *same string*. On
+ * Windows that string is not stable: `uri.fsPath` can hand back `e:\memory\UKMA`
+ * or `E:\memory\UKMA`, and a project `.vscode/mcp.json` may pass `.` or a
+ * forward-slash variant. A casing or separator drift splits the derivation into
+ * two ports — the server binds one, the client knocks on the other, and every
+ * tree load fails with a TRANSPORT error.
+ *
+ * The canonical form folds the drive letter to lower case, converts backslashes
+ * to forward slashes, and strips a trailing separator. A relative root (`.`) has
+ * no drive letter and passes through untouched — both sides must agree on the
+ * *same* string, and the CLI's own fallback is also `"."`.
+ */
+function canonicaliseWorkspaceRoot(p: string): string {
+    let out = p.replace(/\\/g, "/");
+    // Fold the drive letter: `E:/x` and `e:/x` are the same directory on
+    // Windows, so they must hash to the same port.
+    if (/^[A-Za-z]:\//.test(out)) {
+        out = out[0].toLowerCase() + out.slice(1);
+    }
+    // A trailing separator is cosmetic; strip it (but keep a bare "/" root).
+    out = out.replace(/\/+$/, "");
+    return out.length > 0 ? out : "/";
+}
+
+/**
  * The workspace-root string the spawned CLI will hash for its port. It must
- * match the `--index-cwd` argument in `provideMcpServerDefinitions` exactly;
- * the CLI falls back to `"."` when `--index-cwd` is absent, so we do the same
- * when the window has no folder.
+ * match the `--index-cwd` argument in `provideMcpServerDefinitions` exactly —
+ * both go through `canonicaliseWorkspaceRoot` so casing/separator drift cannot
+ * split the derivation. The CLI falls back to `"."` when `--index-cwd` is
+ * absent, so we do the same when the window has no folder.
  */
 function workspaceRootForPort(): string {
-    return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? ".";
+    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    return root === undefined ? "." : canonicaliseWorkspaceRoot(root);
+}
+
+/**
+ * The `--index-cwd` argument for the server definition. Canonicalised through
+ * the same rule as the port derivation, so the string the CLI hashes and the
+ * string the client hashed are byte-identical.
+ */
+function indexCwdArg(): string | undefined {
+    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    return root === undefined ? undefined : canonicaliseWorkspaceRoot(root);
 }
 
 /** The gateway configuration this window acts with. */
@@ -73,7 +114,20 @@ function clientConfig(): ClientConfig {
     // never widen its own view. Default off: the strict per-session view is
     // the safe default.
     const memoryTenantWide = configuration.get<boolean>("memoryTenantWide") ?? false;
-    const scopes = [...(configuration.get<string[]>("scopes") ?? ["memory:read"])];
+    // The consolidated tree queries all five domains, so the default scope set
+    // grants every domain's read scope (each list op is gated by it); an
+    // explicit `ukma.scopes` still overrides.
+    const scopes = [
+        ...(
+            configuration.get<string[]>("scopes") ?? [
+                "memory:read",
+                "namespace:read",
+                "skill:read",
+                "document:read",
+                "kanban:read",
+            ]
+        ),
+    ];
     if (memoryTenantWide && !scopes.includes("memory:tenant_admin")) {
         scopes.push("memory:tenant_admin");
     }
@@ -87,93 +141,161 @@ function clientConfig(): ClientConfig {
     };
 }
 
-/** The memory tree. */
-class MemoryTreeProvider implements vscode.TreeDataProvider<TreeNode> {
-    private nodes: TreeNode[] = [];
-    private lastError: string | null = null;
-    private readonly changed = new vscode.EventEmitter<TreeNode | undefined>();
+/** The five knowledge-asset domains the consolidated tree groups by. */
+type DomainName = "memory" | "namespace" | "skill" | "document" | "kanban";
 
-    readonly onDidChangeTreeData = this.changed.event;
-
-    /** Replace the tree from a search page. */
-    setPage(page: SearchPage | null): void {
-        this.nodes = buildTree(page);
-        this.lastError = null;
-        this.changed.fire(undefined);
-    }
-
-    /** Report a failure as a message rather than an empty tree. */
-    setError(message: string): void {
-        this.nodes = [];
-        this.lastError = message;
-        this.changed.fire(undefined);
-    }
-
-    /** The message the view shows when it has nothing to offer. */
-    get errorMessage(): string | undefined {
-        return this.lastError ?? undefined;
-    }
-
-    getTreeItem(node: TreeNode): vscode.TreeItem {
-        const item = new vscode.TreeItem(
-            node.label,
-            node.type === "kind"
-                ? vscode.TreeItemCollapsibleState.Expanded
-                : vscode.TreeItemCollapsibleState.None,
-        );
-        item.id = node.id;
-        item.description = node.description;
-        item.contextValue = node.type;
-        if (node.type === "memory") {
-            item.command = {
-                command: "ukma.memory.openMemory",
-                title: "Open memory",
-                arguments: [node],
-            };
-            item.tooltip = `${node.kind} ${node.memoryId}\netag ${node.etag}`;
-        }
-        return item;
-    }
-
-    getChildren(node?: TreeNode): TreeNode[] {
-        if (this.lastError) {
-            return [];
-        }
-        return childrenOf(this.nodes, node ? node.id : null);
-    }
-}
+/** Sidebar order and labels of the domain rows. */
+const DOMAIN_ROWS: ReadonlyArray<{ domain: DomainName; label: string }> = [
+    { domain: "memory", label: "Memory" },
+    { domain: "namespace", label: "Namespace" },
+    { domain: "skill", label: "Skills" },
+    { domain: "document", label: "Documents" },
+    { domain: "kanban", label: "Kanban" },
+];
 
 /**
- * A domain tree backed by one allow-listed read op (readonly-query-plan, T5.1).
- * The model comes from `buildDomainTree`; the provider only feeds it the tree
- * shape VS Code wants and opens items through the read-only guard.
+ * One row of the consolidated tree: a domain group row, a memory row (the
+ * memoryTree model) or an asset row of one of the four query domains (the
+ * queryTree model). Keeping the two models separate avoids a lossy union —
+ * each domain's children come from its own `childrenOf` helper.
  */
-class DomainTreeProvider implements vscode.TreeDataProvider<QueryTreeNode> {
-    private nodes: QueryTreeNode[] = [];
-    private lastError: string | null = null;
-    private readonly changed = new vscode.EventEmitter<QueryTreeNode | undefined>();
+type AssetRow =
+    | { kind: "domain"; domain: DomainName }
+    | { kind: "memory"; node: TreeNode }
+    | { kind: "asset"; domain: DomainName; node: QueryTreeNode };
+
+/**
+ * The single consolidated assets tree (one sidebar view instead of five).
+ *
+ * The five domains are top-level rows that lazy-load on first expand through
+ * the `loader` wired in `activate`; each domain keeps its own node list and
+ * error message, so one domain's failure never blanks the others. Item rows
+ * carry the same commands the per-domain views had (`ukma.memory.openMemory`,
+ * `ukma.<domain>.openItem`), and domain rows carry `ukmaDomain-<name>`
+ * context values so the manifest's per-domain context menus still resolve.
+ */
+class AssetsTreeProvider implements vscode.TreeDataProvider<AssetRow> {
+    private memoryNodes: TreeNode[] = [];
+    private memoryError: string | null = null;
+    private readonly domainNodes = new Map<string, QueryTreeNode[]>();
+    private readonly domainErrors = new Map<string, string>();
+    private readonly loaded = new Set<string>();
+    private readonly loading = new Set<string>();
+    private loader: ((domain: DomainName) => Promise<void>) | null = null;
+    private readonly changed = new vscode.EventEmitter<AssetRow | undefined>();
+
     readonly onDidChangeTreeData = this.changed.event;
 
-    constructor(private readonly domain: string) {}
+    /** Set the lazy loader invoked when a domain row is first expanded. */
+    setLoader(loader: (domain: DomainName) => Promise<void>): void {
+        this.loader = loader;
+    }
 
-    setPage(result: unknown): void {
-        const spec = DOMAIN_SPECS[this.domain];
-        this.nodes = buildDomainTree(spec, result);
-        this.lastError = null;
+    /** Replace the memory rows from a search page's built tree. */
+    setMemoryNodes(nodes: TreeNode[]): void {
+        this.memoryNodes = nodes;
+        this.memoryError = null;
+        this.loaded.add("memory");
         this.changed.fire(undefined);
     }
 
-    setError(message: string): void {
-        this.nodes = [];
-        this.lastError = message;
+    /** Report a memory failure on the Memory row rather than blanking it. */
+    setMemoryError(message: string): void {
+        this.memoryNodes = [];
+        this.memoryError = message;
+        this.loaded.add("memory");
         this.changed.fire(undefined);
     }
 
-    get errorMessage(): string | undefined {
-        return this.lastError ?? undefined;
+    /** Replace one query domain's rows from its built tree. */
+    setDomainNodes(domain: string, nodes: QueryTreeNode[]): void {
+        this.domainNodes.set(domain, nodes);
+        this.domainErrors.delete(domain);
+        this.loaded.add(domain);
+        this.changed.fire(undefined);
     }
 
-    getTreeItem(node: QueryTreeNode): vscode.TreeItem {
+    /** Report one domain's failure on its row only. */
+    setDomainError(domain: string, message: string): void {
+        this.domainNodes.set(domain, []);
+        this.domainErrors.set(domain, message);
+        this.loaded.add(domain);
+        this.changed.fire(undefined);
+    }
+
+    /** Kick the lazy load for a domain once (guarded against re-entry). */
+    private ensureLoaded(domain: DomainName): void {
+        const state = this.loaded.has(domain) || this.loading.has(domain);
+        if (state || !this.loader) {
+            return;
+        }
+        this.loading.add(domain);
+        this.loader(domain)
+            .catch((error: unknown) => {
+                const message = error instanceof Error ? error.message : String(error);
+                if (domain === "memory") {
+                    this.setMemoryError(message);
+                } else {
+                    this.setDomainError(domain, message);
+                }
+            })
+            .finally(() => {
+                this.loading.delete(domain);
+                this.changed.fire(undefined);
+            });
+    }
+
+    private countOf(domain: DomainName): number {
+        if (domain === "memory") {
+            return this.memoryNodes.filter((node) => node.type === "memory").length;
+        }
+        return (this.domainNodes.get(domain) ?? []).filter((node) => node.type === "item").length;
+    }
+
+    private errorOf(domain: DomainName): string | undefined {
+        return domain === "memory" ? (this.memoryError ?? undefined) : this.domainErrors.get(domain);
+    }
+
+    getTreeItem(row: AssetRow): vscode.TreeItem {
+        if (row.kind === "domain") {
+            const label = DOMAIN_ROWS.find((entry) => entry.domain === row.domain)?.label ?? row.domain;
+            const item = new vscode.TreeItem(label, vscode.TreeItemCollapsibleState.Collapsed);
+            item.id = `domain/${row.domain}`;
+            item.contextValue = `ukmaDomain-${row.domain}`;
+            const error = this.errorOf(row.domain);
+            if (this.loading.has(row.domain)) {
+                item.description = "loading…";
+            } else if (error) {
+                item.description = error;
+            } else if (this.loaded.has(row.domain)) {
+                item.description = `${this.countOf(row.domain)} item(s)`;
+            } else {
+                item.description = "expand to load";
+            }
+            return item;
+        }
+        if (row.kind === "memory") {
+            const node = row.node;
+            const item = new vscode.TreeItem(
+                node.label,
+                node.type === "kind"
+                    ? vscode.TreeItemCollapsibleState.Expanded
+                    : vscode.TreeItemCollapsibleState.None,
+            );
+            item.id = node.id;
+            item.description = node.description;
+            item.contextValue = node.type;
+            if (node.type === "memory") {
+                item.command = {
+                    command: "ukma.memory.openMemory",
+                    title: "Open memory",
+                    arguments: [node],
+                };
+                item.tooltip = `${node.kind} ${node.memoryId}\netag ${node.etag}`;
+            }
+            return item;
+        }
+        const node = row.node;
         const item = new vscode.TreeItem(
             node.label,
             node.type === "group"
@@ -185,7 +307,7 @@ class DomainTreeProvider implements vscode.TreeDataProvider<QueryTreeNode> {
         item.contextValue = node.type;
         if (node.type === "item") {
             item.command = {
-                command: `ukma.${this.domain}.openItem`,
+                command: `ukma.${row.domain}.openItem`,
                 title: "Open item",
                 arguments: [node],
             };
@@ -193,11 +315,42 @@ class DomainTreeProvider implements vscode.TreeDataProvider<QueryTreeNode> {
         return item;
     }
 
-    getChildren(node?: QueryTreeNode): QueryTreeNode[] {
-        if (this.lastError) {
+    getChildren(element?: AssetRow): AssetRow[] {
+        if (element === undefined) {
+            return DOMAIN_ROWS.map((entry) => ({ kind: "domain", domain: entry.domain }));
+        }
+        if (element.kind === "domain") {
+            this.ensureLoaded(element.domain);
+            if (element.domain === "memory") {
+                if (this.memoryError) {
+                    return [];
+                }
+                return childrenOf(this.memoryNodes, null).map((node) => ({ kind: "memory", node }));
+            }
+            if (this.domainErrors.has(element.domain)) {
+                return [];
+            }
+            return domainChildrenOf(this.domainNodes.get(element.domain) ?? [], null).map((node) => ({
+                kind: "asset" as const,
+                domain: element.domain,
+                node,
+            }));
+        }
+        if (element.kind === "memory") {
+            if (element.node.type !== "kind") {
+                return [];
+            }
+            return childrenOf(this.memoryNodes, element.node.id).map((node) => ({
+                kind: "memory" as const,
+                node,
+            }));
+        }
+        if (element.node.type !== "group") {
             return [];
         }
-        return domainChildrenOf(this.nodes, node ? node.id : null);
+        return domainChildrenOf(this.domainNodes.get(element.domain) ?? [], element.node.id).map(
+            (node) => ({ kind: "asset" as const, domain: element.domain, node }),
+        );
     }
 }
 
@@ -225,9 +378,12 @@ export function activate(context: vscode.ExtensionContext): void {
     const provider = vscode.lm.registerMcpServerDefinitionProvider("ukma", {
         onDidChangeMcpServerDefinitions: changed.event,
         provideMcpServerDefinitions: (_token: vscode.CancellationToken) => {
-            const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+            // Canonicalised through the same rule as the port derivation, so
+            // the string the CLI hashes and the string the client hashed are
+            // byte-identical (a casing drift splits the port in two).
+            const root = indexCwdArg();
             const args: string[] = ["--mcp"];
-            if (root) {
+            if (root !== undefined) {
                 args.push("--index-cwd", root);
             }
             return [new vscode.McpStdioServerDefinition("UKMA", binary(), args, undefined, "1.3.0")];
@@ -235,9 +391,77 @@ export function activate(context: vscode.ExtensionContext): void {
     });
     context.subscriptions.push(provider);
 
+    // -- owning the gateway's lifecycle -------------------------------------
+    // The tree surfaces read the embedded HTTP gateway, but VS Code only
+    // spawns the stdio MCP server lazily (when chat uses it) — and until
+    // something spawns `ukma --mcp`, nothing listens on the derived port and
+    // every fetch fails with TRANSPORT "fetch failed". The extension
+    // therefore spawns the server itself on activation (`ukma.autoStart`, on
+    // by default) and owns it for the window's lifetime. When chat later
+    // spawns its own instance it degrades to stdio-only (the port is already
+    // bound by this one) — both processes stay honest: this one serves the
+    // HTTP surfaces, that one serves the chat tools.
+    let serverChild: ChildProcess | null = null;
+
+    const startServer = (): void => {
+        const root = indexCwdArg();
+        if (root === undefined) {
+            output.appendLine("No workspace folder; UKMA gateway not started.");
+            return;
+        }
+        // stdin MUST stay a live pipe: the CLI's stdio session exits on EOF,
+        // so an `"ignore"`/closed stdin would kill the gateway the moment it
+        // started (the process the tree reads through). We never write to it;
+        // we only keep it open, and kill the child on dispose.
+        const child = spawn(binary(), ["--mcp", "--index-cwd", root], {
+            stdio: ["pipe", "ignore", "pipe"],
+        });
+        serverChild = child;
+        // The CLI logs its HTTP-surface state (bound port, or the
+        // degrade-to-stdio-only reason) to stderr; keep it in the channel.
+        child.stderr?.on("data", (chunk: Buffer) =>
+            output.appendLine(chunk.toString().trimEnd()),
+        );
+        child.on("error", (error: Error) => {
+            output.appendLine(`UKMA server failed to start: ${error.message}`);
+            serverChild = null;
+        });
+        child.on("exit", (code: number | null) => {
+            output.appendLine(`UKMA server exited (code ${code ?? "null"}).`);
+            serverChild = null;
+        });
+        output.appendLine(
+            `Starting UKMA gateway: ${binary()} --mcp --index-cwd ${root} (port ${portForWorkspace(root)}).`,
+        );
+    };
+
+    const stopServer = (): void => {
+        if (serverChild) {
+            // Close the stdin pipe first, then kill: the CLI exits on stdin
+            // EOF, so either order ends the child — closing first is the
+            // graceful path, the kill is the guarantee.
+            serverChild.stdin?.end();
+            serverChild.kill();
+            serverChild = null;
+        }
+    };
+
+    // Killed with the window so the child never outlives the extension host.
+    context.subscriptions.push({ dispose: stopServer });
+
+    if (vscode.workspace.getConfiguration("ukma").get<boolean>("autoStart") ?? true) {
+        startServer();
+    }
+
     context.subscriptions.push(
         vscode.commands.registerCommand("ukma.indexWorkspace", () => {
-            output.appendLine("Asking the editor to restart the UKMA server with a fresh index...");
+            output.appendLine("Restarting the UKMA server with a fresh index...");
+            // Restart the owned gateway too — the tree reads through it, and
+            // it is the process whose index must be refreshed.
+            stopServer();
+            startServer();
+            // Firing the event asks the editor to re-provide the server
+            // definitions, restarting the chat's stdio instance as well.
             changed.fire();
         }),
     );
@@ -248,11 +472,11 @@ export function activate(context: vscode.ExtensionContext): void {
         }),
     );
 
-    // -- memory surfaces (M9-S12) ------------------------------------------
+    // -- consolidated assets tree (one view for all five domains) ----------
 
-    const tree = new MemoryTreeProvider();
-    const treeView = vscode.window.createTreeView("ukmaMemory", {
-        treeDataProvider: tree,
+    const assets = new AssetsTreeProvider();
+    const treeView = vscode.window.createTreeView("ukmaAssets", {
+        treeDataProvider: assets,
         showCollapseAll: true,
     });
     context.subscriptions.push(treeView);
@@ -277,7 +501,7 @@ export function activate(context: vscode.ExtensionContext): void {
         result: CallResult<SearchPage>,
     ): void => {
         if (!result.ok) {
-            tree.setError(`${result.error?.code}: ${result.error?.message}`);
+            assets.setMemoryError(`${result.error?.code}: ${result.error?.message}`);
             output.appendLine(
                 `${source} failed: ${result.error?.code} ${result.error?.message}`,
             );
@@ -285,7 +509,7 @@ export function activate(context: vscode.ExtensionContext): void {
             return;
         }
         lastPage = result.data;
-        tree.setPage(result.data);
+        assets.setMemoryNodes(buildTree(result.data));
         status.text = "$(check) UKMA";
         output.appendLine(
             `${source} ${label}: ${result.data?.items?.length ?? 0} record(s)`,
@@ -490,41 +714,48 @@ export function activate(context: vscode.ExtensionContext): void {
     // and a banner rather than a silent blank when a domain has no read scope.
     const queryClient = () => createClient(clientConfig());
 
-    /** Refresh one domain tree from its allow-listed list op. */
-    const refreshDomain = async (
-        domain: string,
-        provider: DomainTreeProvider,
-    ): Promise<void> => {
+    /**
+     * Load one domain's rows into the consolidated tree. Memory goes through
+     * the search path (empty query = `memory.list`, which honours the opt-in
+     * `tenant_wide` flag — only `memory.list` carries that field); the other
+     * four domains load through their allow-listed list op.
+     */
+    const loadDomain = async (domain: DomainName): Promise<void> => {
+        if (domain === "memory") {
+            await search("");
+            return;
+        }
         const spec = DOMAIN_SPECS[domain];
-        // Tenant-wide memory read (opt-in): only `memory.list` carries the
-        // `tenant_wide` field — the other domains' list inputs do not, so the
-        // flag is applied to the memory domain alone.
-        const tenantWide =
-            domain === "memory" &&
-            (vscode.workspace.getConfiguration("ukma").get<boolean>("memoryTenantWide") ?? false);
-        const input = tenantWide ? { tenant_wide: true } : {};
-        const result = await callReadonly<unknown>(queryClient(), spec.listOp, input);
+        // The list input is schema-pinned per spec: a bare `{}` is refused
+        // with INVALID_SCHEMA by the schema-gated ops (`namespace.glob`
+        // requires `pattern`; `document.list_doc_sources` requires
+        // `page.limit`).
+        const result = await callReadonly<unknown>(queryClient(), spec.listOp, spec.listInput());
         if (!result.ok) {
-            provider.setError(`${result.error?.code}: ${result.error?.message}`);
+            assets.setDomainError(domain, `${result.error?.code}: ${result.error?.message}`);
             output.appendLine(`${domain}.${spec.listOp} failed: ${result.error?.code} ${result.error?.message}`);
             return;
         }
-        provider.setPage(result.data);
+        assets.setDomainNodes(domain, buildDomainTree(spec, result.data));
         output.appendLine(`${domain}.${spec.listOp}: ${result.data ? "ok" : "empty"}`);
     };
 
-    /** Register one domain's tree view + refresh/open commands. */
-    const registerDomain = (domain: string, viewId: string): void => {
-        const provider = new DomainTreeProvider(domain);
-        const view = vscode.window.createTreeView(viewId, {
-            treeDataProvider: provider,
-            showCollapseAll: true,
-        });
-        context.subscriptions.push(view);
+    // The lazy loader the tree calls when a domain row is first expanded.
+    assets.setLoader(loadDomain);
 
+    context.subscriptions.push(
+        vscode.commands.registerCommand("ukma.assets.refreshAll", async () => {
+            await Promise.all(DOMAIN_ROWS.map((entry) => loadDomain(entry.domain)));
+        }),
+    );
+
+    /** Register one domain's refresh/open commands (the rows live in the
+     *  consolidated tree; the manifest's context menus target them through
+     *  the `ukmaDomain-<name>` context values). */
+    const registerDomain = (domain: string): void => {
         context.subscriptions.push(
             vscode.commands.registerCommand(`ukma.${domain}.refresh`, async () => {
-                await refreshDomain(domain, provider);
+                await loadDomain(domain as DomainName);
             }),
         );
 
@@ -534,11 +765,20 @@ export function activate(context: vscode.ExtensionContext): void {
                     return;
                 }
                 const spec = DOMAIN_SPECS[domain];
-                const result = await callReadonly<unknown>(queryClient(), spec.getOp, {
-                    id: node.itemId,
-                    uri: node.itemId,
-                    name: node.itemId,
-                });
+                if (!spec.toGetInput) {
+                    vscode.window.showWarningMessage(
+                        `UKMA: ${domain} exposes no open-item op in the consolidated tree`,
+                    );
+                    return;
+                }
+                // The get input is schema-pinned per spec (`namespace.read`
+                // takes `uris`; `skill.read` takes `skill_ref`; …) — a
+                // catch-all `{id, uri, name}` blob matches none of them.
+                const result = await callReadonly<unknown>(
+                    queryClient(),
+                    spec.getOp,
+                    spec.toGetInput(node.itemId ?? ""),
+                );
                 if (!result.ok) {
                     vscode.window.showWarningMessage(
                         `UKMA: ${result.error?.code} ${result.error?.message}`,
@@ -563,10 +803,10 @@ export function activate(context: vscode.ExtensionContext): void {
         );
     };
 
-    registerDomain("namespace", "ukmaNamespace");
-    registerDomain("skill", "ukmaSkill");
-    registerDomain("document", "ukmaDocument");
-    registerDomain("kanban", "ukmaKanban");
+    registerDomain("namespace");
+    registerDomain("skill");
+    registerDomain("document");
+    registerDomain("kanban");
 
     // The cross-domain read search: one box, five domains, aggregated.
     context.subscriptions.push(
@@ -602,11 +842,11 @@ export function activate(context: vscode.ExtensionContext): void {
     );
 
     output.appendLine(
-        "UKMA extension active: the editor will spawn `ukma --mcp --index-cwd <workspace>`.",
+        "UKMA extension active: the extension owns the `ukma --mcp --index-cwd <workspace>` process; the editor spawns a second stdio-only instance for chat.",
     );
 }
 
 export function deactivate(): void {
-    // The spawned server is a child of the extension host process group and
-    // exits with it; nothing else to dispose here.
+    // The owned gateway child is killed by the `context.subscriptions`
+    // disposable registered in `activate`; nothing else to dispose here.
 }

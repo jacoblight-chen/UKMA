@@ -582,7 +582,14 @@ impl Services {
             )
             .with_architecture_port(Arc::new(ArchitectureFactsAdapter { code })),
         );
-        services
+        // A gateway built through this constructor must report the same
+        // honest LLM block as the other constructors: in a non-profile build
+        // `with_llm_from_env` is a no-op, and in a profile build it replaces
+        // the bare `unwired` with the runtime's block (naming the missing
+        // variables when unconfigured) — so a delegated call (the daemon's
+        // warm gateway, built through `cache::gateway`) and a local call
+        // cannot diverge on `system.capabilities.llm`.
+        services.with_llm_from_env()
     }
 }
 
