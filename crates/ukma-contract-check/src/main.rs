@@ -1,14 +1,15 @@
-//! UKMA v1.2.3 contract-closure validator (P0-WP5).
+//! UKMA contract-closure validator (P0-WP5).
 //!
 //! Enforces the machine-checkable gates the specification requires:
-//! - **DOC-01** 81 domain operations + 4 system operations, ids unique (§43)
+//! - **DOC-01** per-domain operation counts match the registry counts block
+//!   (currently 324 = 275 domain + 49 system), ids unique (§43)
 //! - **DOC-02** every error code / scope / event is a member of a closed set
 //! - **DOC-03** a single registry declares each operation once, with the 15
 //!   fields §41.1 requires (§31.1, ADR-034)
 //! - **DOC-04** job responses expose orthogonal execution/commit/projection
 //!   phases (ADR-037, §40.4)
-//! - **SCHEMA-01** all 85 request+response schemas exist, are closed, and their
-//!   `$ref`s resolve (§41.2)
+//! - **SCHEMA-01** all 648 request+response schemas exist (324 operations × 2),
+//!   are closed, and their `$ref`s resolve (§41.2)
 //! - **SCHEMA-02** every event carries the 11 registry fields and a closed
 //!   payload schema (§40.6)
 //! - positive/negative fixtures behave as declared (§41.3)

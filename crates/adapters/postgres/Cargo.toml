@@ -4,7 +4,7 @@ version = "0.2.0"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
-description = "PostgreSQL canonical adapter: MetadataPort, OutboxPort, canonical schema version and capability probing (profile C)"
+description = "PostgreSQL canonical adapter: MetadataPort, OutboxPort, FullTextPort, VectorPort, canonical schema version and capability probing (profile C)"
 
 [dependencies]
 code-intelligence = { path = "../../code-intelligence" }

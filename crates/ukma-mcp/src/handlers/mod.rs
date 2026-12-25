@@ -1,4 +1,4 @@
-//! Handlers for the 197 domain operations and the 40 system operations.
+//! Handlers for the 275 domain operations and the 49 system operations.
 //!
 //! Each handler is a thin adapter: decode the input into the canonical request
 //! type, call the domain service with the trusted context, encode the response.

@@ -1,8 +1,11 @@
 //! Code Intelligence domain — canonical types (§32.1) and the parser port.
 //!
-//! **Status:** types + port + language registry only. No grammar is ported yet,
-//! so every language reports [`SupportLevel::NotPorted`] and parsing returns a
-//! typed `CAPABILITY_UNAVAILABLE` instead of an empty result (the spec forbids
+//! **Status:** the 38-language Track A baseline is ported
+//! (`PORTED_LANGUAGES`, golden: `tests/s2_rust_parity.rs`) and the Track B
+//! work packages ride the tri-stream slices (`tristream.rs`,
+//! `B2_PORTED_SLICES` / `C2_PORTED_SLICES`). A language outside those lists
+//! reports [`SupportLevel::NotPorted`] and parsing returns a typed
+//! `CAPABILITY_UNAVAILABLE` instead of an empty result (the spec forbids
 //! swallowing a parse failure into an empty document, §7.1).
 //!
 //! Honesty rules encoded here:

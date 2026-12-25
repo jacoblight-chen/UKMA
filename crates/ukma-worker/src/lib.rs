@@ -8,7 +8,7 @@
 //! - `JobStore` makes the queue durable through a `MetadataPort`;
 //! - `Worker` leases due jobs, runs them, and completes or fails them with a
 //!   checkpoint, so a restart resumes instead of repeating work;
-//! - `Maintenance` maps each of the nine registered `JobKind`s onto the domain.
+//! - `Maintenance` maps each of the ten registered `JobKind`s onto the domain.
 //!   A kind whose algorithm does not exist yet is reported as
 //!   `CAPABILITY_UNAVAILABLE`, never as a successful no-op (INV-06).
 
@@ -39,7 +39,7 @@ pub struct MaintenanceOutcome {
     pub checkpoint: Option<String>,
 }
 
-/// The nine maintenance actions.
+/// The ten maintenance actions.
 ///
 /// `available` is the honesty gate: a kind whose algorithm is not implemented
 /// still gets a runner, and that runner fails loudly.
@@ -216,7 +216,7 @@ pub struct PassReport {
     /// Ids of the jobs that were touched, in order.
     pub jobs: Vec<String>,
     /// Jobs that failed, with the reason. A failed job never aborts the pass:
-    /// one unavailable algorithm must not starve the other eight.
+    /// one unavailable algorithm must not starve the other nine.
     pub failures: Vec<JobFailure>,
 }
 

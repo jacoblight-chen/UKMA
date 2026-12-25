@@ -4,7 +4,7 @@ version = "0.2.0"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
-description = "Six storage ports + capability negotiation (禮6.2/禮6.3, ADR-021/022/038)"
+description = "Six storage ports + capability negotiation (§6.2/§6.3, ADR-021/022/038)"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

@@ -1,9 +1,9 @@
 //! ukma-types — Shared domain-neutral value types (Ref, Span, Evidence, Hash, Page, Job, ValidityVector).
 //!
 //! **STATUS: skeleton (deliberate).** No behaviour is implemented yet, and this
-//! is now a *documented decision* rather than an open gap. Progress and
-//! evidence are tracked in `docs/implementation-status.yaml`; the plan is
-//! `docs/UKMA_v1.2.3_IMPLEMENTATION_PLAN.md`.
+//! is now a *documented decision* rather than an open gap: the crate hosts
+//! exactly one domain-neutral type (`Page<T>`), and the same-named types stay
+//! in their owning domain crates for the reasons below.
 //!
 //! **Why the same-named value types are not unified here (deliberate, 2025):**
 //! an audit of the `Ref` / `Evidence` / `Page<T>` / `Span` / `ValidityVector`

@@ -25,7 +25,7 @@
 //
 // Tool surface (config `surface`, default 'core'):
 //   always  — status/init/sync/uninit (setup) + capabilities + describe +
-//            the `ukma_call` escape hatch (any of the 243 operations)
+//            the `ukma_call` escape hatch (any registered operation)
 //   core    — + search/symbol/explore/search_pattern (code) +
 //            memory_search/memory_store (memory)
 //   full    — + structural pass-throughs (callers/callees/impact/...) +
@@ -708,7 +708,7 @@ export function apply(ctx, config = {}) {
     { callDescription: 'Describe one operation (schema self-serve)' }
   )
 
-  // ---- the escape hatch: any of the 243 operations -----------------------
+  // ---- the escape hatch: any registered operation ------------------------
 
   registerTool(
     'ukma_call',

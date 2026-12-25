@@ -4,7 +4,7 @@ version = "0.2.0"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
-description = "Contract-closure validator for UKMA v1.2.3 (registry, schemas, fixtures, drift)"
+description = "Contract-closure validator for UKMA (registry, schemas, fixtures, drift)"
 
 [dependencies]
 jsonschema = "0.18"

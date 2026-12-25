@@ -155,9 +155,9 @@ const GRAPH_OPERATIONS: &[&str] = &[
     "code.find_references",
 ];
 
-/// CodeGraph Pro security analyzers (the 27 `pro.security_*` /
-/// `pro.scan_security` tools; the 8 Tier-3 bounty detectors close the A-r2
-/// documented gap).
+/// CodeGraph Pro security analyzers — the 31 `pro.security_*` /
+/// `pro.scan_security` tools (the count is pinned by the stdio
+/// security-profile test, not by this comment).
 const PRO_SECURITY_OPERATIONS: &[&str] = &[
     "pro.scan_security",
     "pro.security_control_flow",
@@ -204,7 +204,7 @@ pub enum ToolProfile {
     Graph,
     /// Memory + document tools.
     Memory,
-    /// Security tools only (the 27 CodeGraph Pro analyzers).
+    /// Security tools only (the 31 CodeGraph Pro analyzers).
     Security,
 }
 

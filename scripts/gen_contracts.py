@@ -1,4 +1,4 @@
-"""P0-WP4 codegen (deleted after run). Single source: operation registry.
+"""P0-WP4 codegen. Single source: operation registry.
 
 Emits:
   crates/ukma-contracts/src/generated/operations.rs   Rust OperationId + spec table
@@ -6,6 +6,8 @@ Emits:
   contracts/mcp/tool-manifest.json                    all registry operations (count registry-derived)
   contracts/mcp/tools/<tool>.input.schema.json        self-contained inputSchema per tool
   sdk/typescript/ukma-operations.ts                   TS operation-id union + spec table
+  sdk/go/ukma_operations.go                           Go operation table
+  sdk/python/ukma_operations.py                       Python operation table
 """
 
 import json

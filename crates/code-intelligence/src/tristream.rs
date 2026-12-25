@@ -15,9 +15,12 @@
 //! list without the paperwork and the golden evidence fails the build, for
 //! the same reason the S2 `PORTED_LANGUAGES` list is guarded.
 //!
-//! At the P0.5 scaffold both ported lists are **empty**: every slice is
-//! identified (upstream paths recorded in its ledger) but not yet ported,
-//! and both gates must be green on those empty sets.
+//! Both ported lists are populated (B2: 19/19 slices, C2: 6/6). Every
+//! listed slice is backed by a passing golden parity test and its ledger
+//! record; the coverage unit test cross-checks each list against the
+//! registry and the ledger, so editing a list without the evidence fails
+//! the build. A slice present in `B2_SLICES` / `C2_SLICES` but absent from
+//! the ported lists is `NotPorted` (identified and pinned, not yet ported).
 
 use serde::{Deserialize, Serialize};
 

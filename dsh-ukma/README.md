@@ -107,7 +107,7 @@ registered. `surface: 'core'` (default) adds the curated memory + code tools;
 | `ukma_status` | — (one-shot `ukma status`) | Report the current revision + manifest state. |
 | `ukma_capabilities` | `system.capabilities` | Domain + operation counts (the "what can I do" entry point). |
 | `ukma_describe` | `system.get_operation` | Self-serve the exact request schema of any operation (by `operation_id`). |
-| `ukma_call` | any of the 244 | Escape hatch: dispatch any operation with a free-form `args` object. |
+| `ukma_call` | any registered op | Escape hatch: dispatch any operation with a free-form `args` object. |
 | `ukma_search` | `code.find_symbols` | Search symbols by name (auto-indexes on first use). |
 | `ukma_symbol` | `code.find_symbols` | Look up a specific symbol by name + kind. |
 | `ukma_explore` | `code.get_ai_context` | Assemble AI context around a set of target refs. |
