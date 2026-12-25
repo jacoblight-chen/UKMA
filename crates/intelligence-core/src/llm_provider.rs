@@ -251,6 +251,29 @@ impl OpenAiLlm {
     }
 }
 
+/// Serialize tools into the OpenAI-compatible request shape:
+/// `[{"type": "function", "function": {"name": …, "parameters": …}}]`.
+/// Every standard OpenAI-compatible server (OpenAI, vLLM, SGLang)
+/// requires the `type` field — a bare `{"name", "parameters"}` entry
+/// is rejected with `tools entries must contain a string type`
+/// (`param: tools[0].type`), which a chat turn would surface as
+/// `MODEL_UNAVAILABLE`.
+#[cfg(any(test, feature = "openai"))]
+fn tools_for_request(tools: &[ToolDefinition]) -> Vec<serde_json::Value> {
+    tools
+        .iter()
+        .map(|tool| {
+            serde_json::json!({
+                "type": "function",
+                "function": {
+                    "name": tool.name,
+                    "parameters": tool.parameters,
+                },
+            })
+        })
+        .collect()
+}
+
 #[cfg(feature = "openai")]
 impl LlmProvider for OpenAiLlm {
     fn chat(
@@ -265,7 +288,7 @@ impl LlmProvider for OpenAiLlm {
             "messages": messages,
         });
         if !tools.is_empty() {
-            body["tools"] = serde_json::json!(tools);
+            body["tools"] = serde_json::json!(tools_for_request(tools));
         }
         if let Some(t) = max_tokens {
             body["max_tokens"] = serde_json::json!(t);
@@ -340,7 +363,7 @@ impl LlmProvider for OpenAiLlm {
             "stream": true,
         });
         if !tools.is_empty() {
-            body["tools"] = serde_json::json!(tools);
+            body["tools"] = serde_json::json!(tools_for_request(tools));
         }
         if let Some(t) = max_tokens {
             body["max_tokens"] = serde_json::json!(t);
@@ -512,5 +535,82 @@ mod tests {
         let items: Vec<_> = stream.collect::<Vec<_>>();
         assert_eq!(items.len(), 1);
         assert!(items[0].is_err());
+    }
+
+    // The OpenAI-compatible tool wire shape (the conformance guard: a
+    // server-side 400 "tools entries must contain a string type" is the
+    // failure this pins against).
+    fn search_tool() -> ToolDefinition {
+        ToolDefinition {
+            name: "search_memory".to_string(),
+            parameters: serde_json::json!({
+                "type": "object",
+                "properties": { "query": { "type": "string" } },
+                "required": ["query"],
+            }),
+        }
+    }
+
+    #[test]
+    fn tools_serialize_to_the_openai_compatible_shape() {
+        let body_tools = tools_for_request(&[search_tool()]);
+        assert_eq!(body_tools.len(), 1);
+        let entry = &body_tools[0];
+        // The field the server rejects when missing.
+        assert_eq!(
+            entry.get("type").and_then(serde_json::Value::as_str),
+            Some("function")
+        );
+        let function = entry.get("function").expect("the function wrapper");
+        assert_eq!(
+            function.get("name").and_then(serde_json::Value::as_str),
+            Some("search_memory")
+        );
+        // The parameter schema passes through verbatim.
+        assert_eq!(
+            function.get("parameters"),
+            Some(&serde_json::json!({
+                "type": "object",
+                "properties": { "query": { "type": "string" } },
+                "required": ["query"],
+            }))
+        );
+        // No stray top-level `name`/`parameters` (the legacy bare shape).
+        assert!(entry.get("name").is_none());
+        assert!(entry.get("parameters").is_none());
+    }
+
+    #[test]
+    fn multiple_tools_keep_order_and_shape() {
+        let second = ToolDefinition {
+            name: "second_tool".to_string(),
+            parameters: serde_json::json!({ "type": "object" }),
+        };
+        let body_tools = tools_for_request(&[search_tool(), second]);
+        assert_eq!(
+            body_tools[0]
+                .get("function")
+                .and_then(|f| f.get("name"))
+                .and_then(serde_json::Value::as_str),
+            Some("search_memory")
+        );
+        assert_eq!(
+            body_tools[1]
+                .get("function")
+                .and_then(|f| f.get("name"))
+                .and_then(serde_json::Value::as_str),
+            Some("second_tool")
+        );
+        assert_eq!(
+            body_tools[1]
+                .get("type")
+                .and_then(serde_json::Value::as_str),
+            Some("function")
+        );
+    }
+
+    #[test]
+    fn the_empty_tool_set_serializes_to_an_empty_array() {
+        assert!(tools_for_request(&[]).is_empty());
     }
 }

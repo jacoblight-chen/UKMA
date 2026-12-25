@@ -2,8 +2,8 @@
 //!
 //! Contract-first native refactoring ported from CodeGraph Graph Core
 //! (upstream SHA `590c2ca7dd7b37bd1d41caf45fac535b6522f969`, Apache-2.0;
-//! attribution preserved per `docs/migration/license-audit.md` and the source
-//! migration manifest in `docs/migration/source-map.yaml`).
+//! attribution preserved per the license audit and source migration manifest
+//! in the retired migration records, 2026-12; git history).
 //!
 //! Guarantees (per ADR-021..024, ADR-029, ADR-031 and spec PROP-02/PROP-03):
 //! - **Database-agnostic**: the `GraphStore` port has no dependency on any

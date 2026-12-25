@@ -17,6 +17,7 @@ pub mod daemon;
 pub mod daemon_lru;
 pub mod git_state;
 pub mod install;
+pub mod interactive;
 pub mod model;
 pub mod project;
 pub mod snapshot;
@@ -140,6 +141,8 @@ pub enum SetupError {
     UnknownTarget(String),
     /// A destructive command ran without `--yes`.
     ConfirmationRequired(String),
+    /// An interactive prompt was cancelled (Ctrl+C).
+    Cancelled(String),
     /// A required input or path is missing.
     Missing(String),
     /// A network step failed (or `curl` is unavailable).
@@ -174,6 +177,7 @@ impl std::fmt::Display for SetupError {
             }
             SetupError::UnknownTarget(detail) => write!(f, "{detail}"),
             SetupError::ConfirmationRequired(detail) => write!(f, "{detail}"),
+            SetupError::Cancelled(detail) => write!(f, "{detail}"),
             SetupError::Missing(detail) => write!(f, "{detail}"),
             SetupError::Network(detail) => write!(f, "{detail}"),
             SetupError::Integrity(detail) => write!(f, "{detail}"),

@@ -223,6 +223,12 @@ function stringField(record: Record<string, unknown>, keys: string[]): string | 
 }
 
 function arrayField(result: unknown, keys: string[]): unknown[] | null {
+    // The live `skill.list` handler answers a *bare* array (no wrapping key)
+    // — a keyed read alone would render the skill tree empty with skills
+    // present (F3).
+    if (Array.isArray(result)) {
+        return result;
+    }
     const record = asRecord(result);
     for (const key of keys) {
         const value = record[key];

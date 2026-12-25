@@ -16,6 +16,14 @@ export interface ClientConfig {
     projectId: string;
     principalId: string;
     scopes: string[];
+    /**
+     * Tenant-wide (superuser) memory read (MAPI-31). Opt-in: widens the
+     * per-session sandbox to tenant/project so a `None`-scoped reader lists
+     * and searches every sandbox in the tenant. Gated on the elevated
+     * `memory:tenant_admin` scope, which `clientConfig` adds when this is on.
+     * Carried for the memory surfaces; not part of the wire context.
+     */
+    memoryTenantWide?: boolean;
 }
 
 /** A typed failure. `TRANSPORT` means the request never reached the gateway. */

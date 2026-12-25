@@ -1087,8 +1087,9 @@ pub static ZIG: LanguageSpec = LanguageSpec {
 // Each is a data change: a spec plus (for the four crates.io-grammar
 // languages) a pinned grammar crate. The dialects that ride an already-ported
 // grammar (metal/cuda -> cpp, terraform -> hcl) reuse that grammar in
-// `grammar_for`, mirroring the upstream `detectLanguage` map. Provenance is
-// recorded per slice in `docs/migration/ledger/tb2-*.yaml` (ADR-049 O-08).
+// `grammar_for`, mirroring the upstream `detectLanguage` map. Provenance was
+// recorded per slice in the migration ledger (retired 2026-12; git history;
+// ADR-049 O-08).
 
 /// JavaScript (B1, TB2-javascript).
 #[cfg(feature = "parser-b2-batch1")]

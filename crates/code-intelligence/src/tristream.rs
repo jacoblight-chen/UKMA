@@ -4,10 +4,10 @@
 //! enforce the same three-way agreement the S2 gate enforces for the 38
 //! baseline languages, applied to the tripstream work packages:
 //!
-//! - **B2 gate**: registry `Ported(B)` ↔ `docs/migration/ledger/tb2-*.yaml`
-//!   ↔ `docs/migration/b2-parity-report.yaml`
-//! - **C2 gate**: registry `Ported(C)` ↔ `docs/migration/ledger/tc2-*.yaml`
-//!   ↔ `docs/migration/c2-parity-report.yaml`
+//! - **B2 gate**: registry `Ported(B)` ↔ the migration ledger's `tb2-*.yaml`
+//!   slices ↔ the B2 parity report (ledger retired 2026-12; git history)
+//! - **C2 gate**: registry `Ported(C)` ↔ the migration ledger's `tc2-*.yaml`
+//!   slices ↔ the C2 parity report (ledger retired 2026-12; git history)
 //!
 //! Honesty (INV-11 / plan §7): a slice may only be listed in
 //! `B2_PORTED_SLICES` / `C2_PORTED_SLICES` when its ledger slice records
@@ -68,8 +68,8 @@ impl PortSlice {
 /// The 19 work packages of Track B (pin `2571b3d1`, 2026-12-05).
 ///
 /// B1: the 15 languages unique to this upstream (README 35-language table
-/// minus the ~20 shared with the first upstream — recorded verbatim in
-/// `docs/migration/s0-colbymchenry-baseline.md` §3).
+/// minus the ~20 shared with the first upstream — recorded in the S0 baseline
+/// report, retired 2026-12; git history).
 /// B2–B5: the bridging, framework-route, FTS5-retrieval and
 /// resolution-engine packages.
 pub const B2_SLICES: &[PortSlice] = &[
@@ -235,8 +235,8 @@ pub const C2_SLICES: &[PortSlice] = &[
 
 /// Track B slices whose design is actually ported in this build.
 ///
-/// A slice may only be listed here when its ledger slice under
-/// `docs/migration/ledger/` records `status.ported: true` with a passing
+/// A slice may only be listed here when its migration-ledger slice (ledger
+/// retired 2026-12; git history) records `status.ported: true` with a passing
 /// golden parity test. The registry and the migration paperwork are
 /// cross-checked by the `registry_covers_all_b2_and_c2_slices` unit test
 /// (there is **no standalone `tests/b2_coverage.rs`** — the gate is the
@@ -283,8 +283,8 @@ pub const B2_PORTED_SLICES: &[&str] = &[
 ///
 /// The guard is the `registry_covers_all_b2_and_c2_slices` unit test
 /// (which asserts this exact list and cross-checks the registry) plus the
-/// `docs/migration/ledger/tc2-*.yaml` slices and
-/// `docs/migration/c2-parity-report.yaml`. There is **no standalone
+/// migration ledger's `tc2-*.yaml` slices and C2 parity report (ledger
+/// retired 2026-12; git history). There is **no standalone
 /// `tests/c2_coverage.rs`** (the same is true of `tests/b2_coverage.rs`):
 /// the coverage gate is documentation + the unit test, not a separate test
 /// binary. Editing this list without the ledger evidence fails the unit test.

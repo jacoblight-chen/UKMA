@@ -68,13 +68,38 @@ const READONLY_REFUSAL = {
 } as const;
 
 /**
+ * The deterministic idempotency key the guard mints for a read.
+ *
+ * Some allow-listed operations are `Idempotency::Required` on the gateway
+ * (`document.describe_media` — a read whose execution has a cost). The
+ * protocol requires a key for them, and this function takes no caller
+ * preconditions by design, so the guard mints its own: a pure function of
+ * the operation and the input (FNV-1a 32 over the canonical JSON, the same
+ * hash family as `portForWorkspace`). A retry of the same read is therefore
+ * a *replay* — the gateway returns the stored result instead of re-running a
+ * cost-bearing read — and never a new effect. No etag is ever minted: a
+ * read carries no concurrency precondition.
+ */
+export function readonlyIdempotencyKey(operation: string, input: unknown): string {
+    const canonical = JSON.stringify(input ?? null);
+    let hash = 2166136261;
+    for (const byte of new TextEncoder().encode(canonical)) {
+        hash = Math.imul(hash ^ byte, 16777619) >>> 0;
+    }
+    return `readonly-${operation}-${hash.toString(16)}`;
+}
+
+/**
  * Issue an operation *only if* it is on the read-only allow-list.
  *
  * The refusal is local: a refused operation never reaches `client.call`, so no
- * envelope is built and no request leaves the extension. An allowed operation is
- * issued with an *empty* extra envelope — read-only paths never carry etag or
- * idempotency preconditions, and a caller's attempt to pass them is dropped
- * rather than forwarded.
+ * envelope is built and no request leaves the extension. An allowed operation
+ * is issued with the guard's own deterministic idempotency key (a function of
+ * the operation and input) and no other precondition: a caller's attempt to
+ * pass etag or idempotency is dropped rather than forwarded — this function
+ * takes none — so an `Idempotency::Required` read (e.g.
+ * `document.describe_media`) can complete through the guard, and a retry of
+ * the same read is a safe replay, never a new effect (F2).
  */
 export function callReadonly<T>(
     client: Client,
@@ -88,5 +113,7 @@ export function callReadonly<T>(
             error: { ...READONLY_REFUSAL, message: `${READONLY_REFUSAL.message}: ${operation}` },
         });
     }
-    return client.call<T>(operation, input, {});
+    return client.call<T>(operation, input, {
+        idempotencyKey: readonlyIdempotencyKey(operation, input),
+    });
 }

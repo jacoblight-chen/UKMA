@@ -34,6 +34,27 @@ test("skill: a list response maps name/description to rows", () => {
     assert.equal(item.etag, "r2");
 });
 
+test("skill: the live bare-array list response maps to rows (F3)", () => {
+    // The live `skill.list` handler answers a *bare* array of
+    // `{skill_id, name, source, source_kind, content}` (no wrapping key);
+    // a keyed read alone would render the skill tree empty with skills
+    // present.
+    const tree = buildDomainTree(DOMAIN_SPECS.skill, [
+        {
+            skill_id: "ukma-live-verify-skill",
+            name: "ukma-live-verify-skill",
+            source: "",
+            source_kind: "data",
+            content: "Verify the live matrix end to end.",
+        },
+    ]);
+    const item = tree.find((n) => n.type === "item");
+    assert.ok(item, "a bare-array response must not render an empty tree");
+    assert.equal(item.id, "skill/ukma-live-verify-skill");
+    assert.equal(item.label, "ukma-live-verify-skill");
+    assert.equal(item.kind, "skill");
+});
+
 test("document: list_doc_sources response maps to rows under 'items'", () => {
     const tree = buildDomainTree(DOMAIN_SPECS.document, {
         items: [{ source_id: "runbook", title: "Runbook", media_type: "text" }],

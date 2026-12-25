@@ -11,16 +11,17 @@ This product includes software developed by
 Andrey Vasilevsky <anvanster@gmail.com> (https://github.com/codegraph-ai/codegraph),
 licensed under the Apache License, Version 2.0. The CodeGraph source this
 workspace references is locked at commit
-590c2ca7dd7b37bd1d41caf45fac535b6522f969 and recorded in
-docs/migration/upstream-lock.yaml; the Graph Engine port keeps the upstream
-copyright notice and SPDX-License-Identifier headers on every migrated file.
+590c2ca7dd7b37bd1d41caf45fac535b6522f969 (the lock record formerly lived at
+docs/migration/upstream-lock.yaml, retired 2026-12; retained in git history);
+the Graph Engine port keeps the upstream copyright notice and
+SPDX-License-Identifier headers on every migrated file.
 
 The workspace vendors no third-party source. Every external crate used to
 build it is listed, with its declared licence and the compliance decision, in
 contracts/testing/third-party-inventory.json (generated from
-`cargo metadata --locked --format-version 1`; audit narrative in
-docs/migration/license-audit.md, gate in
-crates/ukma-integration/tests/release_evidence.rs).
+`cargo metadata --locked --format-version 1`; the audit narrative formerly
+lived at docs/migration/license-audit.md (retired 2026-12; git history), gate
+in crates/ukma-integration/tests/release_evidence.rs).
 
 No GPL, AGPL, SSPL, BUSL, Elastic or Commons-Clause dependency is used. The one
 file-level copyleft licence (MPL-2.0) offered as an option by some crates is not
@@ -38,9 +39,9 @@ distinct licence postures:
   590c2ca7dd7b37bd1d41caf45fac535b6522f969) is preserved unchanged.
 
 - Track B (colbymchenry/codegraph, MIT): a regular source port. The CodeGraph
-  source is locked at commit 2571b3d1 (recorded in
-  docs/migration/upstream-lock.yaml). Its MIT licence is preserved for the
-  ported code.
+  source is locked at commit 2571b3d1 (record in
+  docs/migration/upstream-lock.yaml retired 2026-12; git history). Its MIT
+  licence is preserved for the ported code.
 
 - Track C (volcengine/OpenViking, AGPL): a clean-room design port only (D6
   decision C-a). No OpenViking source code is copied, vendored, or linked; the

@@ -2,8 +2,8 @@
 //!
 //! Reference semantics: upstream `crates/codegraph/src/export/{csv,dot,json,
 //! triples}.rs` (upstream SHA `590c2ca7dd7b37bd1d41caf45fac535b6522f969`,
-//! Apache-2.0; recorded in `docs/migration/ledger/s8-gap-closure.yaml`).
-//! This is a UKMA-native re-implementation, not a copy.
+//! Apache-2.0; recorded in the migration ledger, retired 2026-12; git
+//! history). This is a UKMA-native re-implementation, not a copy.
 //!
 //! UKMA-mandated changes (recorded in the migration manifest):
 //! - **Scope isolation**: the export function operates on a *pre-filtered*

@@ -3,7 +3,8 @@
 //!
 //! Pins the ported contract of the two-stage extraction -> resolution
 //! engine (`resolution.rs` + `resolution_specs/`), per the ledger slice
-//! `docs/migration/ledger/tb2-resolution-engine.yaml` (ported: true). What
+//! `tb2-resolution-engine.yaml` (ported: true; ledger retired 2026-12; git
+//! history). What
 //! is pinned here is the engine's *shared* behaviour — the evidence rules,
 //! the confidence lines, the negative gates, the tie-breaks, and the
 //! 38-language static-exact coverage table. The per-language dynamic

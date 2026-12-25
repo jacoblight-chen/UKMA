@@ -58,7 +58,7 @@ jobs:
         run: |
           if find . -name 'conftest.py' -o -name 'pytest.ini' | head -n 1 | grep -q .; then
             echo "Python test config found; gates must be Rust-only"
-            echo "see docs/migration/legacy-python-retirement.md"
+            echo "see the retired legacy-python-retirement record (git history)"
             exit 1
           fi
           echo "OK: no Python test harness in the gate path"

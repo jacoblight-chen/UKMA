@@ -5,9 +5,9 @@
 //
 // Each grammar directory is the upstream kernel's `grammars/<lang>` (MIT, pin
 // 2571b3d1), byte-identical to the kernel's vendored sources; the per-grammar
-// provenance (sha256 of the generated C) is recorded in docs/migration/ledger/
-// tb2-<lang>.yaml. Compilation is feature-gated on `parser-b2-batch2` so the
-// default build only pays for it when opted in.
+// provenance (sha256 of the generated C) was recorded in the migration ledger
+// (retired 2026-12; retained in git history). Compilation is feature-gated on
+// `parser-b2-batch2` so the default build only pays for it when opted in.
 //
 // `char` is signed on this target family (x86_64, Windows), matching the
 // kernel's `c_build()` (the kernel probes the compiler and refuses an unsigned

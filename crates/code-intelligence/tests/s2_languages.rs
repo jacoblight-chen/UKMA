@@ -5,9 +5,9 @@
 //! asserted here are identical for every language, which is the point — a
 //! language may not quietly behave differently from the others.
 //!
-//! Parity scope (recorded per language in `docs/migration/s2-parity-report.yaml`):
-//! symbol identity + 1-based spans + containment/import/call edge kinds and
-//! resolutions. Cross-file resolution, macro expansion and type inference are out
+//! Parity scope (recorded per language in the S2 parity report, retired
+//! 2026-12; git history): symbol identity + 1-based spans +
+//! containment/import/call edge kinds and resolutions. Cross-file resolution, macro expansion and type inference are out
 //! of scope, so call edges are never `static_exact`.
 
 #![cfg(any(

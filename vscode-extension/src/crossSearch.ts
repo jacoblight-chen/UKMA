@@ -14,6 +14,23 @@ import { callReadonly } from "./readonly";
 /** The query text, trimmed; an empty query is refused, never fanned out. */
 export interface SearchRequest {
     query: string;
+    /** The tenant the document domain searches (defaults to "default"). */
+    tenantId?: string;
+    /** The project the document domain searches (defaults to "default"). */
+    projectId?: string;
+    /**
+     * Tenant-wide (superuser) memory read (MAPI-31): when true, the memory
+     * domain's `memory.search` sets `tenant_wide`, widening the per-session
+     * sandbox to tenant/project. Gated on `memory:tenant_admin` (added by
+     * `clientConfig` when on). The other domains' inputs do not carry it.
+     */
+    memoryTenantWide?: boolean;
+}
+
+/** The scope the document domain's search reads (its wire shape carries tenant/project explicitly). */
+interface SearchScope {
+    tenantId: string;
+    projectId: string;
 }
 
 /** One domain's outcome. */
@@ -40,7 +57,7 @@ export interface CrossSearchResult {
 const DOMAIN_SEARCH: Array<{
     domain: string;
     op: string;
-    input: (query: string) => unknown;
+    input: (query: string, scope: SearchScope, tenantWide: boolean) => unknown;
     itemsOf: (result: unknown) => unknown[];
 }> = [
     {
@@ -51,7 +68,7 @@ const DOMAIN_SEARCH: Array<{
         // `INVALID_SCHEMA` on the live gateway. The defaults mirror the
         // memory tree's search (max_results 25 = the default
         // `ukma.searchLimit`).
-        input: (query) => ({
+        input: (query, _scope, tenantWide) => ({
             query: {
                 query,
                 kinds: [],
@@ -59,6 +76,7 @@ const DOMAIN_SEARCH: Array<{
                 detail: "summary",
                 max_tokens: 20000,
                 plan: false,
+                tenant_wide: tenantWide,
             },
         }),
         itemsOf: (result) => arrayField(result, ["items"]),
@@ -66,7 +84,19 @@ const DOMAIN_SEARCH: Array<{
     {
         domain: "document",
         op: "document.search",
-        input: (query) => ({ query }),
+        // The wire schema's `DocumentSearch` (and the live gateway) require
+        // all seven fields; `tenant_id`/`project_id` are cross-checked
+        // against the context scope (`CrossScopeDenied`), so they come from
+        // the request — the client's configured scope — not a constant.
+        input: (query, scope) => ({
+            query,
+            tenant_id: scope.tenantId,
+            project_id: scope.projectId,
+            block_kinds: [],
+            document_refs: [],
+            languages: [],
+            page: { limit: 25 },
+        }),
         itemsOf: (result) => arrayField(result, ["items", "results", "documents"]),
     },
     {
@@ -102,12 +132,16 @@ export async function crossSearch(
     if (query.length === 0) {
         return { query, domains: [] };
     }
+    const scope: SearchScope = {
+        tenantId: request.tenantId ?? "default",
+        projectId: request.projectId ?? "default",
+    };
     const settled = await Promise.all(
         DOMAIN_SEARCH.map(async (entry) => {
             const outcome: CallResult<unknown> = await callReadonly<unknown>(
                 client,
                 entry.op,
-                entry.input(query),
+                entry.input(query, scope, request.memoryTenantWide ?? false),
             );
             const result: DomainResult = {
                 domain: entry.domain,
@@ -133,7 +167,12 @@ export function failedDomains(result: CrossSearchResult): DomainResult[] {
 }
 
 function arrayField(result: unknown, keys: string[]): unknown[] {
-    const record = result && typeof result === "object" && !Array.isArray(result)
+    // The live `skill.list` handler answers a *bare* array (no wrapping key)
+    // — a keyed read alone would report 0 items with skills present (F3).
+    if (Array.isArray(result)) {
+        return result;
+    }
+    const record = result && typeof result === "object"
         ? (result as Record<string, unknown>)
         : {};
     for (const key of keys) {

@@ -71,7 +71,7 @@ fn parse_args() -> Result<Config, String> {
 }
 
 fn gateway() -> Gateway {
-    let services = Services::in_memory();
+    let services = Services::in_memory().with_llm_from_env();
     let scopes = ukma_mcp::manifest::tools()
         .iter()
         .flat_map(|tool| tool.required_scopes.iter().copied())

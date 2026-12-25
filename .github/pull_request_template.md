@@ -1,22 +1,14 @@
 # UKMA Phase 7 Migration PR — Pre-merge Checklist
 
-> Per `docs/PHASE7_CODEGRAPH_MIGRATION_PLAN.md` §5: S1+ pull requests must include a
-> migration ledger entry, license preservation, and tests. **Reject PRs missing any
-> of the items below** (reviewer-enforced; see S0 report §6/§7).
+> S1+ pull requests must include slice identification, license preservation, and
+> tests. **Reject PRs missing any of the items below** (reviewer-enforced).
+> (The migration ledger was retired 2026-12; historical entries live in git
+> history.)
 
 ## Slice identification
 
 - [ ] `slice_id` (e.g. `S1-graph-minimal`) matches a plan slice (S1–S7)
 - [ ] Single verifiable slice only (no multi-slice PRs)
-
-## Migration ledger (required)
-
-- [ ] `docs/migration/ledger/<slice_id>.yaml` added/updated:
-  - [ ] upstream commit SHA + paths (from `upstream-lock.yaml`)
-  - [ ] license: identified + notices_preserved
-  - [ ] `changes` / `behavior` (preserved + intentional_breaking) listed
-  - [ ] `tests`: golden/contract/integration status with **executed** results
-  - [ ] review owner + status
 
 ## License (required)
 

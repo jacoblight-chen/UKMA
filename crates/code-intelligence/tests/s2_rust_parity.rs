@@ -4,9 +4,9 @@
 //! from the implementation, so it is a real check: symbol identity, kind, spans
 //! and edge kind/resolution must match exactly.
 //!
-//! Parity scope (see `docs/migration/s2-parity-report.yaml`): symbol identity +
-//! 1-based spans + containment/import/call edges over the same tree-sitter
-//! grammar version as the locked upstream baseline. This is **not** a claim of
+//! Parity scope (see the S2 parity report, retired 2026-12; git history):
+//! symbol identity + 1-based spans + containment/import/call edges over the
+//! same tree-sitter grammar version as the locked upstream baseline. This is **not** a claim of
 //! cross-file name resolution — call edges are never `static_exact`.
 
 #![cfg(feature = "parser-rust")]

@@ -9,6 +9,9 @@ description = "MCP/REST gateway: registry-driven dispatch of 108 domain + 4 syst
 [features]
 # Propagates the real ONNX Runtime into the gateway (off by default).
 onnx = ["embedding-engine/onnx"]
+# Propagates the OpenAI-compatible model adapter into the gateway (off by
+# default; `LlmRuntime` stays honestly `unwired` in a non-openai build).
+openai = ["ukma-composition/openai"]
 # Real OSV dependency audit (network). Off by default; the offline manifest is
 # the fallback when off or when the network is unavailable. Enabled by `--online`.
 osv = ["code-intelligence/osv"]
@@ -19,7 +22,11 @@ profiles = ["dep:ukma-composition"]
 # and the process-wide LLM/VLM runtimes. Off by default: a non-profile build
 # has no model, so the operation answers `MODEL_UNAVAILABLE` rather than
 # pretending one exists.
-chat = ["dep:memory-extraction", "dep:intelligence-core", "dep:ukma-composition"]
+chat = [
+    "dep:memory-extraction",
+    "dep:intelligence-core",
+    "dep:ukma-composition",
+]
 # Concrete media adapters (M9-S15-T5/T6). Off by default: a deployment opts in
 # to a local Tesseract binary and/or an HTTP media service.
 media = [

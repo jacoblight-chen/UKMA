@@ -145,7 +145,8 @@ pub fn gateway_with_indexed_policy(
     let revision = indexed.index.commit_sha.clone();
     let services = Services::with_code_sources_policy(sources.clone(), policy)
         .with_file_documents()
-        .with_pro_from(sources, &revision, None);
+        .with_pro_from(sources, &revision, None)
+        .with_llm_from_env();
     let gateway = build(&services)?;
     Ok((gateway, indexed.index))
 }
@@ -172,7 +173,8 @@ pub fn gateway_with_indexed_embedding(
     let services =
         Services::with_embedding_backend(sources.clone(), policy, embedder, backend_mode)
             .with_file_documents()
-            .with_pro_from(sources, &revision, vuln);
+            .with_pro_from(sources, &revision, vuln)
+            .with_llm_from_env();
     let gateway = build(&services)?;
     Ok((gateway, indexed.index))
 }
@@ -317,7 +319,8 @@ pub fn gateway_hot(snapshot: HotSnapshot) -> Result<(Gateway, SwappableIndexHand
         backend_mode,
         parser,
     )
-    .with_pro(std::sync::Arc::clone(&pro));
+    .with_pro(std::sync::Arc::clone(&pro))
+    .with_llm_from_env();
     let gateway = build(&services)?;
     let handle = SwappableIndexHandle {
         sources: swappable,

@@ -617,11 +617,11 @@ pub const UPSTREAM_LANGUAGES: [&str; 38] = [
 
 /// Languages whose grammar is actually ported in this build.
 ///
-/// A language may only be listed here when its ledger slice under
-/// `docs/migration/ledger/` records `grammar_ported: true` with a passing
-/// golden parity test (see `tests/s2_rust_parity.rs`). The registry and the
-/// migration paperwork are cross-checked by `tests/s2_coverage.rs`, so editing
-/// this list without the evidence fails the build.
+/// A language may only be listed here when its migration-ledger slice (the
+/// ledger was retired 2026-12; retained in git history) records
+/// `grammar_ported: true` with a passing golden parity test (see
+/// `tests/s2_rust_parity.rs`). The registry and the migration paperwork are
+/// cross-checked, so editing this list without the evidence fails the build.
 pub const PORTED_LANGUAGES: &[&str] = &[
     "bash",
     "c",

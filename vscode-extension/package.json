@@ -192,6 +192,11 @@
           "type": "number",
           "default": 25,
           "description": "How many memories the tree lists (1-200)."
+        },
+        "ukma.memoryTenantWide": {
+          "type": "boolean",
+          "default": false,
+          "description": "Tenant-wide (superuser) memory read (MAPI-31). When on, the memory surfaces list/search every sandbox in the tenant instead of only this window's per-session sandbox, by granting the elevated `memory:tenant_admin` scope and setting `tenant_wide`. Off by default: the strict per-session view is the safe default. Note: `memory.retrieve` of a record in another sandbox stays sandboxed even when on."
         }
       }
     },

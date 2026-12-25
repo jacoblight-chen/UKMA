@@ -245,7 +245,14 @@ pub fn uninstall(
     })
 }
 
-fn select(ctx: &SetupContext, targets: &[String]) -> Result<Vec<&'static Agent>, SetupError> {
+/// Resolve a `--target` list (or the menu's pick) to agents: an empty
+/// list means every detected agent, `all` every supported one, and a
+/// named id one agent. Shared by `install`, `uninstall` and the
+/// interactive menu so the id space has one parser.
+pub fn select(
+    ctx: &SetupContext,
+    targets: &[String],
+) -> Result<Vec<&'static Agent>, SetupError> {
     if targets.is_empty() {
         return Ok(agents::detected(ctx));
     }

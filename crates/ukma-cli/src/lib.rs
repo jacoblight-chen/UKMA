@@ -764,8 +764,12 @@ fn add_resource(url: &str, options: &Options) -> Result<String, CliError> {
     let content_hash = sha256_hex(&bytes);
     // Build a gateway whose document service reads from the file system /
     // URLs, so the ingest's re-read can serve the remote artifact.
-    let gw = ukma_mcp::build(&ukma_mcp::Services::in_memory().with_file_documents())
-        .map_err(CliError::Setup)?;
+    let gw = ukma_mcp::build(
+        &ukma_mcp::Services::in_memory()
+            .with_file_documents()
+            .with_llm_from_env(),
+    )
+    .map_err(CliError::Setup)?;
     let input = serde_json::json!({
         "source": {
             "source_uri": url,

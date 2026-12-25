@@ -2,9 +2,10 @@
 # protection, which is BLOCKED on the GitHub free plan for private repos).
 #
 # Enforces the S1+ pre-merge checklist from .github/pull_request_template.md:
-# a PR to main must reference a slice id, a migration ledger entry, license
-# preservation, and test results. Failures here are explicit, recorded, and
-# not marked as success. See docs/migration/upstream-baseline-report.md §7.
+# a PR to main must reference a slice id, license preservation, and test
+# results. (The migration-ledger item was retired 2026-12; the ledger lives in
+# git history.) Failures here are explicit, recorded, and not marked as
+# success. See the retired upstream-baseline report §7 (git history).
 
 name: S1+ Merge Gate (CI-based protection)
 
@@ -30,9 +31,6 @@ jobs:
           # slice identification
           echo "$body" | grep -qiE "slice[ _-]*(id)?[[:space:]:=]*[A-Z0-9-]+" \
             || missing="$missing slice-identification"
-          # migration ledger reference
-          echo "$body" | grep -qi "docs/migration/ledger/" \
-            || missing="$missing ledger-reference"
           # license section
           echo "$body" | grep -qi "license" \
             || missing="$missing license-section"

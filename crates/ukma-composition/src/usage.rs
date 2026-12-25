@@ -3,8 +3,8 @@
 //! A best-effort, append-only JSONL audit of model calls. Each entry records
 //! the operation, provider, model, token counts, and wall-time latency. The
 //! log is the source of truth for "how many tokens were spent and on what";
-//! a thin exporter can expose it to Prometheus (the `docs/grafana` example
-//! visualizes exactly these counters).
+//! a thin exporter can expose it to Prometheus (the retired `docs/grafana`
+//! example visualized exactly these counters; git history).
 //!
 //! Log hygiene (INV-18): the record carries no credential field — the API key
 //! is structurally absent, so it can never leak into the log.

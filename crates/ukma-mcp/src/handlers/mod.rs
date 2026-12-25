@@ -784,7 +784,8 @@ pub fn default_gateway() -> Gateway {
     build(
         &Services::in_memory()
             .with_media_from_env()
-            .with_packs_from_env(),
+            .with_packs_from_env()
+            .with_llm_from_env(),
     )
     .expect("the default handler set registers cleanly")
 }

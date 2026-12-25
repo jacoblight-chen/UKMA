@@ -347,15 +347,56 @@ pub(crate) fn setup_uninit(parsed: &Parsed) -> Result<String, CliError> {
 
 pub(crate) fn setup_install(parsed: &Parsed) -> Result<String, CliError> {
     let ctx = setup_context(parsed)?;
-    let request = setup::install::InstallRequest {
-        targets: parsed.targets.clone(),
-        dry_run: parsed.dry_run,
-        rules: parsed.rules.unwrap_or(true),
-        index_root: parsed.index_cwd.clone().unwrap_or_else(|| ".".to_string()),
+    // CodeGraph `install` parity: a bare run on a terminal walks the menu
+    // (pick agents, confirm the rules, confirm the apply); `--yes` runs
+    // every default at once, and a non-terminal stdin (CI, a pipe,
+    // `npx ukma-cli`) keeps the historical flag-only path.
+    let index_root = parsed.index_cwd.clone().unwrap_or_else(|| ".".to_string());
+    let menu = setup::interactive::menu_gate(
+        setup::interactive::is_interactive(),
+        parsed.yes,
+    );
+    let request = if menu {
+        match setup::interactive::install_menu(
+            &ctx,
+            &parsed.targets,
+            parsed.rules,
+            parsed.dry_run,
+            index_root.clone(),
+        )
+        .map_err(setup_error)?
+        {
+            Some(request) => request,
+            None => {
+                return Ok(
+                    "no agent targets selected — nothing to do.".to_string()
+                )
+            }
+        }
+    } else {
+        setup::install::InstallRequest {
+            targets: parsed.targets.clone(),
+            dry_run: parsed.dry_run,
+            rules: parsed.rules.unwrap_or(true),
+            index_root,
+        }
     };
-    setup::install::install(&ctx, &request)
-        .map(|report| report.text())
-        .map_err(setup_error)
+    let report = setup::install::install(&ctx, &request).map_err(setup_error)?;
+    let mut text = report.text();
+    if menu {
+        // The report's trailing `next:` line already points at `ukma init`;
+        // the closing line mirrors CodeGraph's outro.
+        if report.dry_run {
+            text.push_str(
+                "\ndone: nothing was written (preview); re-run `ukma install` to apply.",
+            );
+        } else {
+            text.push_str(
+                "\ndone: restart your agents so they reload their MCP servers.",
+            );
+        }
+    }
+    Ok(text)
 }
 
 pub(crate) fn setup_uninstall(parsed: &Parsed) -> Result<String, CliError> {

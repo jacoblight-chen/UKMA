@@ -45,6 +45,7 @@ ukma-bot = { path = "../../apps/ukma-bot" }
 # `ukma-mcp` to `profiles + chat` in this build.
 ukma-server = { path = "../../apps/ukma-server" }
 ureq = { version = "2", features = ["json"] }
+dialoguer = "0.11"
 
 [dev-dependencies]
 # Test rig for `ukma chat` (mirrors the bot's evolution_chain rig).

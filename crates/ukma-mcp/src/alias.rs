@@ -6,7 +6,8 @@
 
 use std::collections::BTreeMap;
 
-/// Upstream commit recorded in `docs/migration/upstream-lock.yaml`.
+/// Upstream commit (the lock file was retired 2026-12; git history; the
+/// constant itself is the pin).
 pub const PINNED_UPSTREAM_COMMIT: &str = "590c2ca7dd7b37bd1d41caf45fac535b6522f969";
 
 /// One legacy tool name mapped onto a UKMA operation.

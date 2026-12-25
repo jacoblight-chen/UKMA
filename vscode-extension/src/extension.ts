@@ -66,12 +66,24 @@ function clientConfig(): ClientConfig {
         explicit.length > 0
             ? explicit
             : `http://127.0.0.1:${portForWorkspace(workspaceRootForPort())}`;
+    // Tenant-wide (superuser) memory read: an opt-in that widens the
+    // per-session sandbox to tenant/project so a `None`-scoped reader (this
+    // window) lists/searches every sandbox in the tenant. Gated on the
+    // elevated `memory:tenant_admin` scope (MAPI-31) — a normal reader can
+    // never widen its own view. Default off: the strict per-session view is
+    // the safe default.
+    const memoryTenantWide = configuration.get<boolean>("memoryTenantWide") ?? false;
+    const scopes = [...(configuration.get<string[]>("scopes") ?? ["memory:read"])];
+    if (memoryTenantWide && !scopes.includes("memory:tenant_admin")) {
+        scopes.push("memory:tenant_admin");
+    }
     return {
         baseUrl,
         tenantId: configuration.get<string>("tenantId") ?? "default",
         projectId: configuration.get<string>("projectId") ?? "default",
         principalId: process.env.UKMA_PRINCIPAL_ID ?? "vscode",
-        scopes: configuration.get<string[]>("scopes") ?? ["memory:read"],
+        scopes,
+        memoryTenantWide,
     };
 }
 
@@ -283,6 +295,10 @@ export function activate(context: vscode.ExtensionContext): void {
     const search = async (query: string): Promise<void> => {
         const configuration = vscode.workspace.getConfiguration("ukma");
         const limit = clampLimit(configuration.get<number>("searchLimit") ?? 25);
+        // Tenant-wide (superuser) memory read: opt-in, gated on
+        // `memory:tenant_admin` (added by `clientConfig`); widens the
+        // per-session sandbox to tenant/project (MAPI-31). Default off.
+        const tenantWide = configuration.get<boolean>("memoryTenantWide") ?? false;
         if (query.trim().length === 0) {
             // `memory.search` requires a non-empty query; listing the live
             // records is `memory.list` (cursor-paged). Both pages share the
@@ -290,6 +306,7 @@ export function activate(context: vscode.ExtensionContext): void {
             const result = await client().call<SearchPage>("memory.list", {
                 kinds: [],
                 page: { limit, cursor: null },
+                tenant_wide: tenantWide,
             });
             showPage("memory.list", "(list)", result);
             return;
@@ -302,6 +319,7 @@ export function activate(context: vscode.ExtensionContext): void {
                 detail: "summary",
                 max_tokens: 20000,
                 plan: false,
+                tenant_wide: tenantWide,
             },
         });
         showPage("memory.search", `"${query}"`, result);
@@ -478,7 +496,14 @@ export function activate(context: vscode.ExtensionContext): void {
         provider: DomainTreeProvider,
     ): Promise<void> => {
         const spec = DOMAIN_SPECS[domain];
-        const result = await callReadonly<unknown>(queryClient(), spec.listOp, {});
+        // Tenant-wide memory read (opt-in): only `memory.list` carries the
+        // `tenant_wide` field — the other domains' list inputs do not, so the
+        // flag is applied to the memory domain alone.
+        const tenantWide =
+            domain === "memory" &&
+            (vscode.workspace.getConfiguration("ukma").get<boolean>("memoryTenantWide") ?? false);
+        const input = tenantWide ? { tenant_wide: true } : {};
+        const result = await callReadonly<unknown>(queryClient(), spec.listOp, input);
         if (!result.ok) {
             provider.setError(`${result.error?.code}: ${result.error?.message}`);
             output.appendLine(`${domain}.${spec.listOp} failed: ${result.error?.code} ${result.error?.message}`);
@@ -553,7 +578,13 @@ export function activate(context: vscode.ExtensionContext): void {
             if (input === undefined) {
                 return;
             }
-            const result = await crossSearch(queryClient(), { query: input });
+            const configuration = clientConfig();
+        const result = await crossSearch(queryClient(), {
+            query: input,
+            tenantId: configuration.tenantId,
+            projectId: configuration.projectId,
+            memoryTenantWide: configuration.memoryTenantWide,
+        });
             if (result.domains.length === 0) {
                 vscode.window.showInformationMessage("UKMA: empty query, nothing to search.");
                 return;
