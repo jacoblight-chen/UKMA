@@ -4,17 +4,33 @@
 package ukma
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
-// registryTotal mirrors `counts.total` in contracts/api/operation-registry.yaml
-// (the single source). A change here is a deliberate surface change and must
-// be paired with the registry + a regeneration.
-const registryTotal = 183
-
+// TestOperationCountMatchesRegistry compares the generated table to the
+// registry-derived tool manifest (not a hardcoded count, which went stale
+// at 183 when the registry grew to 324): the table is generated from the
+// registry, so it must match the manifest's tool list exactly.
 func TestOperationCountMatchesRegistry(t *testing.T) {
-	if got := len(OPERATIONS); got != registryTotal {
-		t.Fatalf("len(OPERATIONS) = %d, want %d (registry counts.total)", got, registryTotal)
+	manifestPath, err := filepath.Abs(filepath.Join("..", "..", "contracts", "mcp", "tool-manifest.json"))
+	if err != nil {
+		t.Fatalf("resolve the manifest path: %v", err)
+	}
+	data, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatalf("read the tool manifest: %v", err)
+	}
+	var manifest struct {
+		Tools []map[string]any `json:"tools"`
+	}
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatalf("parse the tool manifest: %v", err)
+	}
+	if got, want := len(OPERATIONS), len(manifest.Tools); got != want {
+		t.Fatalf("len(OPERATIONS) = %d, want %d (tool-manifest tools)", got, want)
 	}
 }
 

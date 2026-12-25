@@ -301,7 +301,11 @@ def generate_rust(ops):
 
 
 def generate_go(ops):
-    entries = ",\n".join(
+    # The template ends `},` (the trailing comma on the final element is
+    # REQUIRED for a multi-line Go composite literal, and gofmt keeps it);
+    # the joiner must therefore not add another comma, or every line comes
+    # out `},,` (a Go syntax error).
+    entries = "\n".join(
         '\t{ID: "%s", URI: "%s", MCP: "%s", Scopes: []string{%s}, Idempotency: "%s"},'
         % (
             op["operation_id"],
