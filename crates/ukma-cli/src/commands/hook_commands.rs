@@ -30,9 +30,46 @@ pub(crate) fn hook(parsed: &Parsed) -> Result<String, CliError> {
     let mut raw = String::new();
     std::io::Read::read_to_string(&mut std::io::stdin(), &mut raw)
         .map_err(|error| CliError::Usage(format!("cannot read the event from stdin: {error}")))?;
-    // An empty stdin is a valid event: the plugin passes the kind on the command
-    // line and the details in the body, and a start hook can carry no query.
-    let mut event = if raw.trim().is_empty() {
+    // Two input modes: with `--platform`, the native payload is on stdin and the
+    // bridge translates it; without, the canonical `HookEvent` is on stdin (or
+    // absent, in which case the kind alone is a valid event).
+    let mut event = if let Some(platform) = &parsed.hook_platform {
+        if raw.trim().is_empty() {
+            // An empty payload in platform mode is a named refusal: the platform
+            // is supposed to pipe its native payload.
+            return Ok(serde_json::to_string(&ukma_hooks::HookOutcome::degraded(
+                kind,
+                "NO_PAYLOAD",
+                format!("--platform {platform} needs the native payload on stdin"),
+            ))
+            .unwrap_or_else(|_| "{}".into()));
+        }
+        // The state bridge (WP2): a turn_end reads the user message the prompt
+        // event parked, so the turn appends both sides.
+        let prior = if kind == ukma_hooks::HookEventKind::TurnEnd {
+            hook_state_read(&raw)
+        } else {
+            None
+        };
+        match ukma_hooks::bridge::translate(platform, kind, &raw, prior.as_deref()) {
+            Ok(event) => {
+                // The state bridge: park the prompt so a later turn_end reads it.
+                if kind == ukma_hooks::HookEventKind::Prompt {
+                    hook_state_write(&event);
+                }
+                event
+            }
+            // A malformed payload is the bridge's degraded outcome, not a crash:
+            // the agent must survive a bad payload. The error is a boxed
+            // degraded outcome; the fields are read through `Deref`.
+            Err(outcome) => {
+                return Ok(serde_json::to_string(&*outcome).unwrap_or_else(|_| "{}".into()));
+            }
+        }
+    } else if raw.trim().is_empty() {
+        // An empty stdin is a valid event: the plugin passes the kind on the
+        // command line and the details in the body, and a start hook can carry
+        // no query.
         ukma_hooks::HookEvent {
             event: kind,
             session_id: std::env::var("UKMA_SESSION_ID")
@@ -189,6 +226,78 @@ pub(crate) fn hook_context() -> ukma_contracts::RequestContext {
     }
 }
 
+/// The state directory for the turn bridge (WP2): where a `prompt` event parks
+/// its user message so a later `turn_end` can read it back. Overridable by
+/// `UKMA_HOOK_STATE_DIR` so tests point it at a temp directory.
+fn hook_state_dir() -> std::path::PathBuf {
+    if let Some(dir) = std::env::var_os("UKMA_HOOK_STATE_DIR") {
+        return std::path::PathBuf::from(dir);
+    }
+    let home = std::env::var_os("UKMA_HOME")
+        .or_else(|| std::env::var_os("HOME"))
+        .or_else(|| std::env::var_os("USERPROFILE"));
+    match home {
+        Some(home) => std::path::PathBuf::from(home)
+            .join(".ukma")
+            .join("hook-state"),
+        None => std::path::PathBuf::from(".ukma").join("hook-state"),
+    }
+}
+
+/// A session id may carry characters that are not safe in a file name; map
+/// them to a safe key. The mapping is deterministic, so a `prompt` and its
+/// `turn_end` resolve to the same file.
+fn sanitize_session(session: &str) -> String {
+    session
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+/// Read the user message a `prompt` event parked for the session named in
+/// `raw` (the turn bridge). A missing or empty file is `None`, which the
+/// bridge turns into a user-only turn — not a failure.
+fn hook_state_read(raw: &str) -> Option<String> {
+    hook_state_read_in(&hook_state_dir(), raw)
+}
+
+/// The state-bridge read against an explicit directory (the testable core).
+fn hook_state_read_in(dir: &std::path::Path, raw: &str) -> Option<String> {
+    let session = ukma_hooks::bridge::peek_session_id(raw)?;
+    let path = dir.join(sanitize_session(&session));
+    let text = std::fs::read_to_string(path).ok()?;
+    if text.trim().is_empty() {
+        None
+    } else {
+        Some(text)
+    }
+}
+
+/// Park the user message from `event` so a later `turn_end` can read it (the
+/// turn bridge). A best-effort write: a failure here means the turn will simply
+/// be user-side-less, not a crash.
+fn hook_state_write(event: &ukma_hooks::HookEvent) {
+    hook_state_write_in(&hook_state_dir(), event);
+}
+
+/// The state-bridge write against an explicit directory (the testable core).
+fn hook_state_write_in(dir: &std::path::Path, event: &ukma_hooks::HookEvent) {
+    let Some(text) = &event.user_message else {
+        return;
+    };
+    let path = dir.join(sanitize_session(&event.session_id));
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(path, text);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -272,5 +381,82 @@ mod tests {
             "an in-memory append must succeed without a flush: {:?}",
             outcome.reason
         );
+    }
+
+    /// The turn bridge (WP2): a `prompt` event parks its user message so a
+    /// later `turn_end` (whose platform payload carries only the assistant
+    /// side) can read it back. The write and the read must resolve to the
+    /// same file for the same session id.
+    #[test]
+    fn the_state_bridge_round_trips_a_prompt_into_a_turn_end() {
+        let dir = temp_state_dir("roundtrip");
+        // A prompt event parks its user message under the session id.
+        let prompt = ukma_hooks::HookEvent {
+            event: ukma_hooks::HookEventKind::Prompt,
+            session_id: "s-bridge".into(),
+            agent_id: None,
+            user_message: Some("rotate the deploy key".into()),
+            assistant_message: None,
+            error: None,
+        };
+        hook_state_write_in(&dir, &prompt);
+
+        // A later turn_end payload names the same session; the read returns
+        // the parked message.
+        let turn_end_raw = r#"{"sessionId":"s-bridge","message":"done"}"#;
+        let prior = hook_state_read_in(&dir, turn_end_raw);
+        assert_eq!(
+            prior.as_deref(),
+            Some("rotate the deploy key"),
+            "the turn bridge must hand the prompt's user message to the turn_end"
+        );
+
+        // Negative: a session that never had a prompt event has no parked
+        // message, so the read is None (a user-only turn, not a failure).
+        assert_eq!(
+            hook_state_read_in(&dir, r#"{"sessionId":"s-absent","message":"done"}"#),
+            None,
+            "an absent state file must be None, not an error"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A session id with characters that are not safe in a file name must
+    /// sanitize to the same key on write and on read, so the round trip still
+    /// resolves.
+    #[test]
+    fn the_state_bridge_sanitizes_unsafe_session_ids_consistently() {
+        let dir = temp_state_dir("sanitize");
+        let prompt = ukma_hooks::HookEvent {
+            event: ukma_hooks::HookEventKind::Prompt,
+            session_id: "s/bridge:weird".into(),
+            agent_id: None,
+            user_message: Some("a message".into()),
+            assistant_message: None,
+            error: None,
+        };
+        hook_state_write_in(&dir, &prompt);
+        // The read peeks the session id from the payload and sanitizes it the
+        // same way the write did, so it resolves to the same file.
+        let prior = hook_state_read_in(&dir, r#"{"session_id":"s/bridge:weird"}"#);
+        assert_eq!(prior.as_deref(), Some("a message"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn temp_state_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "ukma-hook-state-{}-{}-{}",
+            std::process::id(),
+            tag,
+            std::thread::current()
+                .name()
+                .unwrap_or("test")
+                .replace(':', "_")
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("state dir");
+        dir
     }
 }

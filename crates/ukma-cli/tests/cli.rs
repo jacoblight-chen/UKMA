@@ -122,22 +122,43 @@ fn the_worker_runs_one_pass_and_reports_the_gaps() {
     let output = run(&default_gateway(), &parsed, None).expect("pass runs");
     let report: serde_json::Value = serde_json::from_str(&output).expect("report is JSON");
     assert_eq!(report["profile"], "sqlite");
-    assert_eq!(
-        report["completed"], 7,
-        "the seven runnable kinds run: {report}"
-    );
     assert_eq!(report["retried"], 0);
-    // The default worker wires no ports: the two port-gated kinds plus
-    // `watch_refresh` (a loud refusal in the domain, ADR-084 — it runs in
-    // the document service, which this service cannot reach) are the
-    // unavailable kinds.
-    let unavailable = report["unavailable_kinds"]
+    // The worker runs exactly the kinds its service can execute and names the
+    // rest. The report's availability is a fact about the ports this build
+    // wired, so the assertion checks the build-independent structure of that
+    // set rather than a fixed count:
+    // - `translation_cache_warm` is always unavailable: the worker service
+    //   wires no translation-cache port.
+    // - `watch_refresh` is always unavailable: a loud refusal in the domain
+    //   (ADR-084 — it runs in the document service, which this service cannot
+    //   reach).
+    // - `consolidation` is the only build-dependent kind: available iff the
+    //   LLM runtime is wired (the `openai` feature plus a configured model;
+    //   `--workspace` feature-unification can turn that on via
+    //   `tools/memory-eval`).
+    let completed = report["completed"].as_u64().expect("completed is a number");
+    let unavailable: Vec<String> = report["unavailable_kinds"]
         .as_array()
-        .expect("unavailable list");
+        .expect("unavailable list")
+        .iter()
+        .map(|value| value.as_str().expect("a kind name").to_string())
+        .collect();
+    // `JobKind::ALL` has 10 kinds; every one is either run or reported.
     assert_eq!(
-        unavailable.len(),
-        3,
-        "the kinds needing a missing port are named: {report}"
+        completed + unavailable.len() as u64,
+        10,
+        "every kind is either run or reported: {report}"
+    );
+    let mut build_independent = unavailable.clone();
+    build_independent.retain(|kind| kind != "consolidation");
+    build_independent.sort();
+    assert_eq!(
+        build_independent,
+        vec![
+            "translation_cache_warm".to_string(),
+            "watch_refresh".to_string()
+        ],
+        "only `consolidation` may be build-dependent: {report}"
     );
 
     // A second pass in the same time bucket must not re-run the same jobs.
@@ -148,7 +169,10 @@ fn the_worker_runs_one_pass_and_reports_the_gaps() {
     )
     .expect("second pass");
     let second: serde_json::Value = serde_json::from_str(&again).expect("report is JSON");
-    assert_eq!(second["recovered"], 7, "the queue is durable: {second}");
+    assert_eq!(
+        second["recovered"], completed,
+        "the queue is durable: {second}"
+    );
     assert_eq!(second["completed"], 0, "same bucket, nothing new: {second}");
 
     // Remove the database directory (main file, WAL and -shm sidecars) so a

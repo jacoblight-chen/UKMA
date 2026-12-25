@@ -137,6 +137,11 @@ fn class_configured() {
 #[test]
 fn class_no_env() {
     let _guard = lock_state();
+    // Isolate the config-file fallback: point `UKMA_LLM_CONFIG` at a path
+    // that does not exist, so `from_env()` cannot resolve a provider from a
+    // developer's local `~/.ukma/llm.json` and the test stays hermetic.
+    let previous_config = std::env::var("UKMA_LLM_CONFIG");
+    std::env::set_var("UKMA_LLM_CONFIG", "C:\\does-not-exist-ukma-test.json");
     for name in [
         "UKMA_LLM_BASE_URL",
         "UKMA_LLM_API_KEY",
@@ -174,6 +179,10 @@ fn class_no_env() {
         !message.contains("sk-"),
         "never includes credential material: {message}"
     );
+    match previous_config {
+        Ok(value) => std::env::set_var("UKMA_LLM_CONFIG", value),
+        Err(_) => std::env::remove_var("UKMA_LLM_CONFIG"),
+    }
 }
 
 /// Class 3: unreachable — transport errors map to hard errors; no fake

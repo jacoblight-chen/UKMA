@@ -47,6 +47,17 @@
 // cordis.patch.yml if you want the pre-run of ukma_search on structural
 // prompts. Every failure path is a silent no-op.
 //
+// UKMA lifecycle hooks (config `hooks`, default FALSE): drive UKMA's
+// session_start / prompt / error hooks from the DSH host events, so a DSH
+// session recalls UKMA memory per prompt, gets the skill catalog at session
+// start, and reports tool failures — without the agent calling anything.
+// The plugin spawns a one-shot `ukma hook --event <kind> --platform dsh`
+// per event (the `--platform dsh` makes the one-shot translate the DSH
+// payload through the UKMA bridge). Every failure path is a silent no-op.
+// `turn_end` / `session_end` are honest deviations: the DSH host's
+// turn-boundary and session-end event names are not verifiable in this
+// codebase, so the plugin does not claim them.
+//
 // Execution: this plugin is a node module, so it spawns the `ukma` binary
 // directly via node:child_process (resolved from PATH, or the `bin` config).
 // That is what lets it hold a long-lived `--mcp` child AND run one-shot
@@ -84,11 +95,18 @@ export const inject = ['tools', 'systemPrompt']
 // - frontload (default false): pre-run ukma_search on structural prompts and
 //   steer the result into the turn as <ukma_context>. Off by default (the
 //   injected message is visible in the transcript).
+// - hooks (default false): drive UKMA's lifecycle hooks (session_start,
+//   prompt, error) from the DSH host events, so a DSH session recalls UKMA
+//   memory per prompt, gets the skill catalog at session start, and reports
+//   tool failures — without the agent calling anything. Off by default;
+//   enable in cordis.patch.yml. Every failure path is a silent no-op (a hook
+//   never blocks the agent).
 export const Config = z.object({
   guideSearch: z.boolean().default(true),
   surface: z.union([z.const('core'), z.const('full')]).default('core'),
   bin: z.string().default(''),
-  frontload: z.boolean().default(false)
+  frontload: z.boolean().default(false),
+  hooks: z.boolean().default(false)
 })
 
 // The repository_id this plugin binds every code revision to. UKMA keys its
@@ -282,6 +300,49 @@ function runUkmaOneShot({ argv, cwd, bin, signal, timeoutMs }) {
       }
     })
   })
+}
+
+// One-shot lifecycle hook (W-114 WP3): spawn `ukma hook --event <kind>
+// --platform dsh`, pipe the payload JSON on stdin, and forget the result.
+// This is a SILENT NO-OP by design: a hook is best-effort and must never
+// block or break the agent. A missing binary, a spawn error, a timeout, a
+// non-zero exit — all are swallowed. The hook's own degraded outcome (ok:
+// false) is the correct behaviour when it cannot do its memory work.
+function fireHook(kind, payload, cwd, bin, timeoutMs = 5000) {
+  const binPath = ukmaBin(bin)
+  let child
+  try {
+    child = spawn(binPath, ['hook', '--event', kind, '--platform', 'dsh'], {
+      cwd: cwd || process.cwd(),
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true
+    })
+  } catch {
+    return // cannot spawn — silent no-op
+  }
+  let settled = false
+  const timer = setTimeout(() => {
+    if (!settled) {
+      settled = true
+      try { child.kill() } catch { /* already gone */ }
+    }
+  }, timeoutMs)
+  const settle = () => {
+    if (!settled) {
+      settled = true
+      clearTimeout(timer)
+    }
+  }
+  child.on('error', settle)
+  child.on('close', settle)
+  try {
+    child.stdin.write(JSON.stringify(payload))
+    child.stdin.end()
+  } catch {
+    // stdin write failed (the process died early) — silent no-op.
+    settle()
+    try { child.kill() } catch { /* already gone */ }
+  }
 }
 
 // ---- persistent `ukma --mcp` child (the code index lives here) -------------
@@ -525,7 +586,8 @@ export function apply(ctx, config = {}) {
     guideSearch = true,
     surface = 'core',
     bin = '',
-    frontload = false
+    frontload = false,
+    hooks = false
   } = config
 
   const toolEnabled = (toolName) =>
@@ -607,6 +669,57 @@ export function apply(ctx, config = {}) {
       })
   }
 
+  // ---- UKMA lifecycle hooks (W-114 WP3) ----------------------------------
+  // Best-effort: drive UKMA's session_start / prompt / error hooks from the
+  // DSH host so a DSH session recalls UKMA memory per prompt, gets the skill
+  // catalog at session start, and reports tool failures — without the agent
+  // calling anything. Every failure path is a silent no-op (a hook never
+  // blocks the agent). `turn_end` / `session_end` are honest deviations: the
+  // DSH host's turn-boundary and session-end event names are not verifiable
+  // in this codebase, so the plugin does not claim them.
+  const hookEnabled = hooks !== false
+  const sessionStartFired = new Set()
+  const sessionKeyOf = (agent) => {
+    const header = agent && agent.session && agent.session.header
+    return (header && (header.sessionId || header.session_id)) || (agent && agent.id) || 'dsh'
+  }
+  const agentIdOf = (agent) => (agent && agent.id) || undefined
+  const cwdOfAgent = (agent) => {
+    const header = agent && agent.session && agent.session.header
+    return header && header.cwd ? header.cwd : undefined
+  }
+  // Fire session_start (once per session) + prompt (every user message).
+  const onUserMessage = (agent, message) => {
+    if (!hookEnabled) return
+    if (!message || message.role !== 'user' || !agent) return
+    const sessionKey = String(sessionKeyOf(agent))
+    const base = { session_id: sessionKey, agent_id: agentIdOf(agent) }
+    const cwd = cwdOfAgent(agent)
+    if (!sessionStartFired.has(sessionKey)) {
+      sessionStartFired.add(sessionKey)
+      fireHook('session_start', base, cwd, bin)
+    }
+    const text = (Array.isArray(message.content) ? message.content : [])
+      .filter((b) => b && b.type === 'text')
+      .map((b) => b.text)
+      .join('\n')
+      .trim()
+    if (text.length > 0) {
+      fireHook('prompt', { ...base, message: text }, cwd, bin)
+    }
+  }
+  // Report a tool failure to UKMA (the `error` lifecycle point).
+  const maybeFireError = (exec, error) => {
+    if (!hookEnabled) return
+    const agent = exec && exec.agent
+    const base = {
+      session_id: String(agent ? sessionKeyOf(agent) : 'dsh'),
+      agent_id: agent ? agentIdOf(agent) : undefined
+    }
+    const msg = String((error && error.message) || error)
+    fireHook('error', { ...base, error: msg }, agent ? cwdOfAgent(agent) : undefined, bin)
+  }
+
   function registerTool(name, description, parameters, executeFn, opts) {
     if (!toolEnabled(name)) return
     opts = opts || {}
@@ -621,7 +734,14 @@ export function apply(ctx, config = {}) {
       ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
       async execute(args, exec) {
         exec.signal.throwIfAborted()
-        return executeFn(args, exec)
+        try {
+          return await executeFn(args, exec)
+        } catch (error) {
+          // Best-effort: report the failure to UKMA, then re-throw so the
+          // agent still sees the tool error.
+          maybeFireError(exec, error)
+          throw error
+        }
       },
       presentCall: (args) => ({
         card: 'terminal',
@@ -1029,6 +1149,24 @@ export function apply(ctx, config = {}) {
   tracePassthrough('ukma_trace_design_gaps', 'traceability.find_design_gaps', 'Find design gaps: requirements that have no accepted trace link to an implementation artifact. Use ukma_describe for the exact request shape.', 'Find design gaps')
   tracePassthrough('ukma_trace_compare_revisions', 'traceability.compare_revisions', 'Compare two revisions of a trace link (what changed in the evidence or state). Use ukma_describe for the exact request shape.', 'Compare trace link revisions')
   tracePassthrough('ukma_trace_explain_evidence', 'traceability.explain_with_evidence', 'Explain a trace link with its supporting evidence (the why behind the link). Use ukma_describe for the exact request shape.', 'Explain a trace link with evidence')
+
+  // ---- UKMA lifecycle hooks (off by default) ----------------------------
+  // Drive UKMA's session_start / prompt / error hooks from the DSH host
+  // events. session_start fires once per session (the skill catalog recall),
+  // prompt fires on every user message (per-prompt memory recall), and error
+  // fires on tool failure (wired in the registerTool wrapper above). Every
+  // failure path is a silent no-op; it never breaks or blocks the user's
+  // prompt. `turn_end` / `session_end` are honest deviations (the DSH host's
+  // turn-boundary and session-end event names are not verifiable here).
+  if (hookEnabled) {
+    ctx.on('agent/inbox/inserted', ({ agent, message }) => {
+      try {
+        onUserMessage(agent, message)
+      } catch {
+        // silent no-op: a hook must never break the host
+      }
+    })
+  }
 
   // ---- prompt front-load (off by default) --------------------------------
   // The dsh-codegraph prompt-hook equivalent: listen for user prompts entering

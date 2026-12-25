@@ -16,6 +16,7 @@
 //! - **An install is idempotent.** `install` reports what it changed and re-running
 //!   it changes nothing.
 
+pub mod bridge;
 pub mod capture;
 pub mod gateway_ingest;
 pub mod installer;

@@ -9,10 +9,10 @@
 //! The ten targets cover the runtimes an agent developer actually ships to: the
 //! three that predate this extension (Claude Code, VS Code Copilot, Codex) plus
 //! Cursor, Trae, Antigravity, ZCode, KimiCode, CodeBuddy and Qoder. A target
-//! with a native lifecycle hook file (Claude Code, Cursor) gets one; every
-//! target gets its MCP server registered; a target with neither a hook file nor
-//! an instruction convention gets MCP only, because the MCP server is the one
-//! mechanism every runtime shares.
+//! with a native lifecycle hook file (Claude Code, Cursor, Copilot) gets one;
+//! every target gets its MCP server registered; a target with neither a hook
+//! file nor an instruction convention gets MCP only, because the MCP server is
+//! the one mechanism every runtime shares.
 
 use serde_json::{json, Map, Value};
 
@@ -24,7 +24,8 @@ use crate::HOOK_COMMAND;
 pub enum HookTarget {
     /// Claude Code: lifecycle hooks plus an MCP server.
     ClaudeCode,
-    /// Copilot in VS Code: an MCP server only.
+    /// Copilot in VS Code: an MCP server plus a native hook file (Preview),
+    /// which the one-shot translates with `--platform copilot`.
     Copilot,
     /// Codex: an MCP server only.
     Codex,
@@ -95,12 +96,12 @@ impl HookTarget {
     /// Whether this runtime exposes a native lifecycle hook file a plugin can
     /// register into.
     ///
-    /// Only Claude Code and Cursor give a plugin a lifecycle callback. The rest
-    /// are driven through their MCP server (every runtime shares that) and, for
-    /// Copilot and Codex, an instruction file that tells the agent when to call
-    /// `ukma hook` (M9-S13-T7).
+    /// Claude Code, Cursor and Copilot give a plugin a lifecycle callback. The
+    /// rest are driven through their MCP server (every runtime shares that) and,
+    /// for Codex, an instruction file that tells the agent when to call `ukma
+    /// hook` (M9-S13-T7).
     pub fn hooks_supported(self) -> bool {
-        matches!(self, Self::ClaudeCode | Self::Cursor)
+        matches!(self, Self::ClaudeCode | Self::Cursor | Self::Copilot)
     }
 
     /// Whether the runtime can be driven through *some* lifecycle mechanism.
@@ -115,7 +116,11 @@ impl HookTarget {
     pub fn files(self) -> &'static [&'static str] {
         match self {
             Self::ClaudeCode => &[".claude/settings.json", ".mcp.json"],
-            Self::Copilot => &[".vscode/mcp.json", ".github/copilot-instructions.md"],
+            Self::Copilot => &[
+                ".vscode/mcp.json",
+                ".github/hooks/ukma.json",
+                ".github/copilot-instructions.md",
+            ],
             Self::Codex => &[".codex/mcp.json", "AGENTS.md"],
             Self::Cursor => &[".cursor/hooks.json", ".cursor/mcp.json"],
             Self::Trae => &[".trae/mcp.json"],
@@ -257,22 +262,18 @@ pub fn plan_install(target: HookTarget, binary: &str) -> InstallPlan {
         action: FileAction::Mcp,
         content: mcp_block(binary, server_key),
     });
-    // M9-S13-T7: Copilot and Codex have no lifecycle callback, so the installer
-    // adds a fenced instruction block that tells the agent when to call the
-    // hook command. It is a real mechanism (the agent reads the file), not a
-    // capability claim.
-    match target {
-        HookTarget::Copilot => files.push(PlannedFile {
-            path: ".github/copilot-instructions.md".to_string(),
-            action: FileAction::Instructions,
-            content: Value::String(instructions_block(binary)),
-        }),
-        HookTarget::Codex => files.push(PlannedFile {
+    // M9-S13-T7: Codex has no lifecycle callback, so the installer adds a
+    // fenced instruction block that tells the agent when to call the hook
+    // command. It is a real mechanism (the agent reads the file), not a
+    // capability claim. Copilot is no longer given the instruction block: it
+    // now gets a native hook file (above), and writing both would double-
+    // capture every turn (the hook fires and the agent also calls it).
+    if target == HookTarget::Codex {
+        files.push(PlannedFile {
             path: "AGENTS.md".to_string(),
             action: FileAction::Instructions,
             content: Value::String(instructions_block(binary)),
-        }),
-        _ => {}
+        });
     }
     InstallPlan {
         target,
@@ -282,8 +283,8 @@ pub fn plan_install(target: HookTarget, binary: &str) -> InstallPlan {
 }
 
 /// The hook file and its content, for the targets that expose a native hook
-/// file. The rest are driven through the shared MCP server and (for Copilot
-/// and Codex) an instruction file, so they have no hook file.
+/// file. The rest are driven through the shared MCP server and (for Codex) an
+/// instruction file, so they have no hook file.
 fn hooks_plan(target: HookTarget, binary: &str) -> Option<(String, Value)> {
     match target {
         HookTarget::ClaudeCode => Some((
@@ -291,6 +292,13 @@ fn hooks_plan(target: HookTarget, binary: &str) -> Option<(String, Value)> {
             claude_hooks_block(binary),
         )),
         HookTarget::Cursor => Some((".cursor/hooks.json".to_string(), cursor_hooks_block(binary))),
+        // Copilot's hooks are Preview and read `.github/hooks/*.json` in the
+        // workspace (or `~/.copilot/hooks/` at user level); the command carries
+        // `--platform copilot` so the one-shot translates the native payload.
+        HookTarget::Copilot => Some((
+            ".github/hooks/ukma.json".to_string(),
+            copilot_hooks_block(binary),
+        )),
         _ => None,
     }
 }
@@ -356,6 +364,43 @@ fn cursor_hooks_block(binary: &str) -> Value {
         "hooks": {
             "beforeSubmitPrompt": entry(HookEventKind::Prompt),
             "afterAgentResponse": entry(HookEventKind::TurnEnd),
+        }
+    })
+}
+
+/// Copilot's lifecycle hook block.
+///
+/// Copilot's hooks are Preview and use the shared format `{"version": 1,
+/// "hooks": {"<event>": [{"type": "command", "command": "...", "timeoutSec":
+/// N}]}}`, read from `.github/hooks/*.json` in the workspace (or
+/// `~/.copilot/hooks/` at user level). The mapping is: `sessionStart` →
+/// `session_start` (inject context and the skill catalog),
+/// `userPromptSubmitted` → `prompt` (per-prompt recall), `agentStop` →
+/// `turn_end` (append the turn), `sessionEnd` → `session_end` (commit the
+/// transcript). There is no native `error` hook on any platform, so the
+/// `error` event stays plugin-synthesized (W-114 WP2).
+///
+/// Each command carries `--platform copilot` so the one-shot process
+/// translates the native payload rather than expecting the canonical shape.
+/// `timeoutSec` is whole seconds (not ms like Claude/Cursor); it is 3 so the
+/// hook's 1.5 s budget has room to finish, and a kill at 3 s still degrades
+/// cleanly (a hook never blocks the agent).
+fn copilot_hooks_block(binary: &str) -> Value {
+    let command = HOOK_COMMAND.replace("{{binary}}", binary);
+    let entry = |event: HookEventKind| {
+        json!([{
+            "type": "command",
+            "command": format!("{command} --event {} --platform copilot", event.as_str()),
+            "timeoutSec": 3,
+        }])
+    };
+    json!({
+        "version": 1,
+        "hooks": {
+            "sessionStart": entry(HookEventKind::SessionStart),
+            "userPromptSubmitted": entry(HookEventKind::Prompt),
+            "agentStop": entry(HookEventKind::TurnEnd),
+            "sessionEnd": entry(HookEventKind::SessionEnd),
         }
     })
 }
@@ -533,21 +578,35 @@ mod tests {
     }
 
     #[test]
-    fn only_claude_code_and_cursor_get_a_hooks_block() {
+    fn claude_cursor_and_copilot_get_a_hooks_block() {
         assert!(HookTarget::ClaudeCode.hooks_supported());
         assert!(HookTarget::Cursor.hooks_supported());
-        assert!(!HookTarget::Copilot.hooks_supported());
+        // W-114: Copilot now exposes a native hook file (Preview), so it joins
+        // Claude Code and Cursor as a native-hook target.
+        assert!(HookTarget::Copilot.hooks_supported());
         assert!(!HookTarget::Codex.hooks_supported());
         assert!(!HookTarget::Trae.hooks_supported());
-        // M9-S13-T7: Copilot and Codex are still driven by an instruction file.
-        assert!(HookTarget::Copilot.lifecycle_supported());
+        // M9-S13-T7: Codex has no lifecycle callback, so it is still driven by
+        // an instruction file; every target is drivable.
         assert!(HookTarget::Codex.lifecycle_supported());
+        // Copilot gets a hook file and no instruction file (writing both would
+        // double-capture every turn).
         let copilot = plan_install(HookTarget::Copilot, "ukma");
-        assert!(!copilot
+        assert!(copilot
             .files
             .iter()
             .any(|file| file.action == FileAction::Hooks));
-        assert!(copilot
+        assert!(!copilot
+            .files
+            .iter()
+            .any(|file| file.action == FileAction::Instructions));
+        // Codex still gets an instruction file and no hook file.
+        let codex = plan_install(HookTarget::Codex, "ukma");
+        assert!(!codex
+            .files
+            .iter()
+            .any(|file| file.action == FileAction::Hooks));
+        assert!(codex
             .files
             .iter()
             .any(|file| file.action == FileAction::Instructions));
@@ -596,19 +655,19 @@ mod tests {
     }
 
     #[test]
-    fn mc_hook_t7_copilot_instruction_install_is_idempotent_and_keeps_prose() {
+    fn the_instruction_install_is_idempotent_and_keeps_prose() {
+        // M9-S13-T7: Codex has no lifecycle callback, so the installer writes a
+        // fenced instruction block into AGENTS.md. A re-run must change nothing
+        // and must keep operator prose around the block.
         let mut workspace = MemoryWorkspace::default();
         workspace.files.insert(
-            ".github/copilot-instructions.md".to_string(),
+            "AGENTS.md".to_string(),
             "# House rules\n\nBe concise.\n".to_string(),
         );
-        let plan = plan_install(HookTarget::Copilot, "ukma");
+        let plan = plan_install(HookTarget::Codex, "ukma");
         let first = install(&plan, &mut workspace);
         assert!(first.ok(), "{first:?}");
-        let text = workspace
-            .files
-            .get(".github/copilot-instructions.md")
-            .expect("written");
+        let text = workspace.files.get("AGENTS.md").expect("written");
         assert!(text.contains("# House rules"), "operator prose is kept");
         assert!(text.contains("ukma hook --event session_start"));
         assert!(text.contains(INSTRUCTIONS_START));
@@ -620,7 +679,7 @@ mod tests {
         // duplicates it.
         let occurrences = workspace
             .files
-            .get(".github/copilot-instructions.md")
+            .get("AGENTS.md")
             .unwrap()
             .matches(INSTRUCTIONS_START)
             .count();

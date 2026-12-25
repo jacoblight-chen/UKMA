@@ -922,6 +922,58 @@ section('11. registry cross-check')
 }
 
 // ============================================================================
+// Section 12 — UKMA lifecycle hooks (W-114 WP3)
+// ============================================================================
+section('12. UKMA lifecycle hooks')
+{
+  // hooks defaults to false: with frontload also off, no inbox listener.
+  const off = makeCtx()
+  apply(off, { bin: ukmaBin })
+  ok('hooks defaults to false (no inbox listener)', !off.listeners['agent/inbox/inserted'])
+
+  // hooks: true registers the inbox listener.
+  const on = makeCtx()
+  apply(on, { bin: ukmaBin, hooks: true })
+  const handler = on.listeners['agent/inbox/inserted']
+  ok('hooks=true registers the inbox handler', !!handler)
+
+  // The handler is a silent no-op: a user message must not throw (fireHook
+  // is fire-and-forget; a spawn failure is swallowed).
+  if (handler) {
+    let threw = false
+    try {
+      handler({
+        agent: { id: 'agent-hooks', session: { header: { cwd: process.cwd() } } },
+        message: { id: 'msg-hooks', role: 'user', content: [{ type: 'text', text: 'explain the deploy flow' }] }
+      })
+    } catch {
+      threw = true
+    }
+    ok('the hooks handler is a silent no-op for a user message', !threw)
+
+    // A non-user message is ignored (no throw).
+    let threw2 = false
+    try {
+      handler({
+        agent: { id: 'agent-hooks', session: { header: { cwd: process.cwd() } } },
+        message: { id: 'msg-hooks-2', role: 'assistant', content: [{ type: 'text', text: 'here it is' }] }
+      })
+    } catch {
+      threw2 = true
+    }
+    ok('the hooks handler ignores non-user messages', !threw2)
+  }
+
+  // hooks defaults to false via Config.parse (valid in stub and real-zod modes).
+  const parsedDefault = Config.parse({})
+  ok('hooks defaults to false', parsedDefault.hooks === false)
+
+  // An explicit hooks=true override is honored by Config.parse.
+  const parsedOn = Config.parse({ hooks: true })
+  ok('Config.parse honors an explicit hooks=true', parsedOn.hooks === true)
+}
+
+// ============================================================================
 // summary
 // ============================================================================
 console.log(`\n=== ${passed} passed, ${failed} failed ===`)

@@ -202,6 +202,9 @@ pub struct Parsed {
     pub hook_event: Option<String>,
     /// `ukma hook install --target <runtime>`: the runtime to configure.
     pub hook_target: Option<String>,
+    /// `ukma hook --platform <name>`: the runtime whose native payload is on
+    /// stdin, so the bridge translates it before the runner sees it.
+    pub hook_platform: Option<String>,
     /// Skip the persisted snapshot cache and rescan the tree (`--no-cache`).
     pub no_cache: bool,
     /// Enable online OSV dependency lookups (`--online`). A network operation;

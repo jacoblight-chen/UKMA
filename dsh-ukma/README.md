@@ -29,7 +29,7 @@ works for CodeGraph because its index is a **persistent on-disk SQLite**
 database. UKMA is different: the **code parse index is built per-process and
 is not persisted** — only the parse cache (`.ukma/index.db`) is. Empirically
 verified: `code.analyze_repository` in one `ukma` process does **not** make
-`code.find_symbols` work in a *different* `ukma` process (the `RevisionIndex`
+`code.find_symbols` work in a _different_ `ukma` process (the `RevisionIndex`
 is keyed by `scope + repository_id + commit_sha` and lives only in the
 process that ran the analyze).
 
@@ -73,6 +73,7 @@ dsh plugin --profile web add @jacoblight-chen/dsh-ukma
 profile's `dsh-llm` / `dsh-tools` versions are outside the supported range.
 
 Prerequisites:
+
 - A working `ukma` executable on `PATH`, or set the `bin` config (below) to
   its absolute path.
 - The target project initialised with `ukma init` (or the `ukma_init` tool).
@@ -83,12 +84,13 @@ Prerequisites:
 
 The plugin reads its config from the dsh bundle config object.
 
-| key | type | default | meaning |
-| --- | --- | --- | --- |
-| `bin` | `string` | `""` (→ `ukma` on `PATH`) | Absolute path to the `ukma` executable. |
-| `surface` | `'core' \| 'full'` | `'core'` | `core` registers the curated 13 tools; `full` adds the 17 structural + 11 traceability pass-throughs (41 total). |
-| `guideSearch` | `boolean` | `true` | Register the `tool:ukma` system-prompt section (order 98, below the built-in 100–104 block). Set `false` to disable. |
-| `frontload` | `boolean` | `false` | Listen for user prompts entering an agent's inbox, gate by a confidence keyword, pre-run `ukma_search`, and steer the result into the turn as `<ukma_context>`. Off by default (it injects a visible steer message); enable deliberately. |
+| key           | type               | default                   | meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------- | ------------------ | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bin`         | `string`           | `""` (→ `ukma` on `PATH`) | Absolute path to the `ukma` executable.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `surface`     | `'core' \| 'full'` | `'core'`                  | `core` registers the curated 13 tools; `full` adds the 17 structural + 11 traceability pass-throughs (41 total).                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `guideSearch` | `boolean`          | `true`                    | Register the `tool:ukma` system-prompt section (order 98, below the built-in 100–104 block). Set `false` to disable.                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `frontload`   | `boolean`          | `false`                   | Listen for user prompts entering an agent's inbox, gate by a confidence keyword, pre-run `ukma_search`, and steer the result into the turn as `<ukma_context>`. Off by default (it injects a visible steer message); enable deliberately.                                                                                                                                                                                                                                                                                   |
+| `hooks`       | `boolean`          | `false`                   | Drive UKMA's lifecycle hooks (`session_start`, `prompt`, `error`) from the DSH host events: `session_start` fires once per session (skill-catalog recall), `prompt` on every user message (per-prompt memory recall), `error` on tool failure. Each event spawns a one-shot `ukma hook --event <kind> --platform dsh`. Off by default; every failure path is a silent no-op. `turn_end` / `session_end` are honest deviations (the DSH host's turn-boundary / session-end event names are not verifiable in this codebase). |
 
 ---
 
@@ -99,21 +101,21 @@ The plugin reads its config from the dsh bundle config object.
 registered. `surface: 'core'` (default) adds the curated memory + code tools;
 `surface: 'full'` adds the 17 structural pass-throughs.
 
-| tool | operation | purpose |
-| --- | --- | --- |
-| `ukma_init` | — (one-shot `ukma init`) | Initialise `.ukma/` for a project (idempotent). |
-| `ukma_sync` | — (one-shot `ukma sync`) | Re-scan / re-index the project. |
-| `ukma_uninit` | — (one-shot `ukma uninit`) | Remove the `.ukma/` state. |
-| `ukma_status` | — (one-shot `ukma status`) | Report the current revision + manifest state. |
-| `ukma_capabilities` | `system.capabilities` | Domain + operation counts (the "what can I do" entry point). |
-| `ukma_describe` | `system.get_operation` | Self-serve the exact request schema of any operation (by `operation_id`). |
-| `ukma_call` | any registered op | Escape hatch: dispatch any operation with a free-form `args` object. |
-| `ukma_search` | `code.find_symbols` | Search symbols by name (auto-indexes on first use). |
-| `ukma_symbol` | `code.find_symbols` | Look up a specific symbol by name + kind. |
-| `ukma_explore` | `code.get_ai_context` | Assemble AI context around a set of target refs. |
-| `ukma_search_pattern` | `code.search_by_pattern` | Text/pattern search across the codebase. |
-| `ukma_memory_search` | `memory.search` | Search persistent Fractal Memory (trust-graded). |
-| `ukma_memory_store` | `memory.store_episode` | Store a durable episode (decision / fact / procedure). |
+| tool                  | operation                  | purpose                                                                   |
+| --------------------- | -------------------------- | ------------------------------------------------------------------------- |
+| `ukma_init`           | — (one-shot `ukma init`)   | Initialise `.ukma/` for a project (idempotent).                           |
+| `ukma_sync`           | — (one-shot `ukma sync`)   | Re-scan / re-index the project.                                           |
+| `ukma_uninit`         | — (one-shot `ukma uninit`) | Remove the `.ukma/` state.                                                |
+| `ukma_status`         | — (one-shot `ukma status`) | Report the current revision + manifest state.                             |
+| `ukma_capabilities`   | `system.capabilities`      | Domain + operation counts (the "what can I do" entry point).              |
+| `ukma_describe`       | `system.get_operation`     | Self-serve the exact request schema of any operation (by `operation_id`). |
+| `ukma_call`           | any registered op          | Escape hatch: dispatch any operation with a free-form `args` object.      |
+| `ukma_search`         | `code.find_symbols`        | Search symbols by name (auto-indexes on first use).                       |
+| `ukma_symbol`         | `code.find_symbols`        | Look up a specific symbol by name + kind.                                 |
+| `ukma_explore`        | `code.get_ai_context`      | Assemble AI context around a set of target refs.                          |
+| `ukma_search_pattern` | `code.search_by_pattern`   | Text/pattern search across the codebase.                                  |
+| `ukma_memory_search`  | `memory.search`            | Search persistent Fractal Memory (trust-graded).                          |
+| `ukma_memory_store`   | `memory.store_episode`     | Store a durable episode (decision / fact / procedure).                    |
 
 `surface: 'full'` additionally registers 17 structural pass-throughs
 (`ukma_callers`, `ukma_callees`, `ukma_impact`, `ukma_dependencies`,
@@ -186,7 +188,7 @@ way, so it works in a DSH profile, in CI, or standalone. The 12 sections
   fill + auto-index), and a no-binding op.
 - **Section 6** — `Config` validation (rejects an invalid `surface` value) and
   explicit overrides end-to-end (`full` + `guideSearch: false` + `frontload:
-  true`).
+true`).
 - **Section 7** — error paths + robustness: unknown op via `ukma_describe` /
   `ukma_call`, an invalid `detail` level (schema error), a missing binary
   (actionable install hint), and repeated `apply()` (×3) does not throw.

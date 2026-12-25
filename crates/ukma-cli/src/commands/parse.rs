@@ -20,6 +20,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, CliError> {
         worker_backup_retention: None,
         hook_event: None,
         hook_target: None,
+        hook_platform: None,
         lsp: false,
         index_cwd: None,
         workspaces: Vec::new(),
@@ -198,6 +199,9 @@ pub fn parse(args: &[String]) -> Result<Parsed, CliError> {
             }
             "--hook-target" => {
                 parsed.hook_target = Some(take(args, &mut index, "--hook-target")?);
+            }
+            "--platform" => {
+                parsed.hook_platform = Some(take(args, &mut index, "--platform")?);
             }
             "--backup-interval" => {
                 let raw = take(args, &mut index, "--backup-interval")?;
