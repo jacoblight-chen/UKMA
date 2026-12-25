@@ -1,3 +1,9 @@
+# Every text file is committed AND checked out with LF on all platforms:
+# the committed blobs are LF (a CRLF working tree is a local `core.autocrlf`
+# artifact), and the formatting gates (gofmt, rustfmt) expect an LF working
+# tree — a CRLF checkout makes `gofmt -l` flag clean files. Binaries are
+# unaffected (`text=auto` only).
+* text=auto eol=lf
 # Shell scripts must keep LF endings: a CRLF `#!/bin/sh` line fails on Unix.
 *.sh text eol=lf
 # The npm launcher is executed directly by `npx`; a CRLF `#!/usr/bin/env node`

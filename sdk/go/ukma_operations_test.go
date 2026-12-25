@@ -6,7 +6,9 @@ package ukma
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -82,5 +84,41 @@ func TestErrorRetryableSemantics(t *testing.T) {
 	// INTERNAL is retryable=true in the registry.
 	if !Retryable(ECInternal) {
 		t.Fatal("INTERNAL must be retryable")
+	}
+}
+
+// TestSourcesAreGofmtClean pins the codegen contract: the committed Go
+// sources (the generated table, the hand-written client, and this test)
+// must be gofmt-clean, so `gofmt -l .` in sdk/go reports nothing. An
+// LF copy is checked, so the assertion is independent of the working
+// tree's line endings (a CRLF checkout is a local autocrlf artifact,
+// not a formatting defect). Skipped when no gofmt binary is reachable
+// (the suite stays runnable on a toolchain-less machine).
+func TestSourcesAreGofmtClean(t *testing.T) {
+	gofmtPath, err := exec.LookPath("gofmt")
+	if err != nil {
+		if root := os.Getenv("GOROOT"); root != "" {
+			gofmtPath = filepath.Join(root, "bin", "gofmt")
+		} else {
+			t.Skip("gofmt is not on PATH and GOROOT is unset; run with a Go toolchain")
+		}
+	}
+	for _, name := range []string{"ukma_client.go", "ukma_operations.go", "ukma_operations_test.go"} {
+		src, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		lf := []byte(strings.ReplaceAll(string(src), "\r\n", "\n"))
+		tmp := filepath.Join(t.TempDir(), name)
+		if err := os.WriteFile(tmp, lf, 0o644); err != nil {
+			t.Fatalf("write the LF copy of %s: %v", name, err)
+		}
+		out, err := exec.Command(gofmtPath, "-l", tmp).Output()
+		if err != nil {
+			t.Fatalf("gofmt -l on %s: %v", name, err)
+		}
+		if listed := strings.TrimSpace(string(out)); listed != "" {
+			t.Fatalf("%s is not gofmt-clean", name)
+		}
 	}
 }
