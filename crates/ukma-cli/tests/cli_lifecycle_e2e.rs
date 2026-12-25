@@ -52,7 +52,7 @@ fn full_cli_session_lifecycle_on_one_gateway() {
 
     // --- health: the registry describes itself -----------------------------
     let health = run_on(&gateway, "health").expect("health");
-    assert!(health.contains("\"spec_version\":\"1.6.0\""), "{health}");
+    assert!(health.contains("\"spec_version\":\"0.2.0\""), "{health}");
     assert!(health.contains(&format!("\"operations\":{}", OPERATIONS.len())));
 
     // --- capabilities: the domain/system split -----------------------------

@@ -3,7 +3,7 @@
 | 項目 | 內容 |
 | --- | --- |
 | 文件狀態 | 現行版本（2026-12-25 依程式碼實作重新掃描改寫） |
-| 契約版本 | `spec_version 1.7.0`・`api_major 1`・`SCHEMA_CLOSED` |
+| 契約版本 | `spec_version 0.2.0`・`api_major 1`・`SCHEMA_CLOSED` |
 | 機器可讀權威 | `contracts/`（operation / error / scope / event registry、JSON Schema、fixtures、MCP manifest） |
 | 歷史版本 | 旧版 v0.2.0 Full Spec（43 節結構）保留於 git 歷史；各 registry 後設資料中殘留的舊 §N 引用屬歷史指涉，機器闸門不以本文件為輸入 |
 

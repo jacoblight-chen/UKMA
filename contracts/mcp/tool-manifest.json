@@ -1,5 +1,5 @@
 {
-  "spec_version": "1.7.0",
+  "spec_version": "0.2.0",
   "api_major": 1,
   "generated_from": "contracts/api/operation-registry.yaml",
   "source": "docs/UKMA_v0.2.0_Full_Spec.md §36.4 (MCP operation mapping)",

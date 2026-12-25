@@ -325,7 +325,7 @@ pub fn manifest_json() -> String {
         })
         .collect();
     serde_json::json!({
-        "spec_version": "1.6.0",
+        "spec_version": "0.2.0",
         "api_major": 1,
         "source": "contracts/api/operation-registry.yaml",
         "domain_operations": DOMAIN_OPERATION_COUNT,

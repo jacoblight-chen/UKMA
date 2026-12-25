@@ -398,10 +398,9 @@ fn the_committed_parity_report_matches_the_adapters() {
     seen.sort();
     assert_eq!(seen, vec!["A", "B", "C"]);
     assert_eq!(report["rocksdb_loaded"], false);
-    // The report's `spec_version` tracks the contract registry version, which
-    // was raised to 1.7.0 (the parity report was regenerated to match; the
-    // workspace health surface reports its own, separate spec version).
-    assert_eq!(report["spec_version"], "1.7.0");
+    // The report's `spec_version` tracks the contract registry version
+    // (0.2.0); the parity report is regenerated to match the registry.
+    assert_eq!(report["spec_version"], "0.2.0");
     assert_eq!(
         report["two_way_equivalence"]["verified"], true,
         "the report must state whether the two available profiles were compared"

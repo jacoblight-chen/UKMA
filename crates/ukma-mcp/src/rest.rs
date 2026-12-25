@@ -158,7 +158,7 @@ pub fn operation_of_path(path: &str) -> Option<&'static str> {
 /// Health payload.
 pub fn health_json() -> String {
     serde_json::json!({
-        "spec_version": "1.6.0",
+        "spec_version": "0.2.0",
         "api_major": 1,
         "status": "ok",
         "operations": OPERATIONS.len(),
