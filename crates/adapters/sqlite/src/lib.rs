@@ -32,6 +32,7 @@ use storage_ports::{
 };
 use ukma_contracts::ScopeRef;
 
+pub mod delegation;
 pub mod graph_persistence;
 pub mod snapshot;
 pub mod wal_valve;
