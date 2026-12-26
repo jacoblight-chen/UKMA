@@ -830,6 +830,8 @@ export function renderRulesConsole(state) {
     ${RECALL_MODES.map((m) => `<option value="${attributeValue(m)}">${text(m)}</option>`).join('')}
   </select>
   <label><input type="checkbox" name="fallback_allowed" /> allow fallback (absent defaults to false)</label>
+  <label for="rp-etag">observed etag (optional — a lost-update guard; the service refuses a stale one)</label>
+  <input id="rp-etag" name="etag" autocomplete="off" />
   <button type="submit">Apply</button>
 </form>`
     : '';
@@ -934,6 +936,8 @@ export function renderProceduresConsole(state) {
   <input id="pr-evidence-confidence" name="evidence_confidence" type="number" step="0.01" min="0" max="1" value="0.5" />
   <label for="pr-evidence-group">evidence source group (optional)</label>
   <input id="pr-evidence-group" name="evidence_source_group" autocomplete="off" />
+  <label for="pr-source-episodes">source episodes (comma-separated ids; each may carry its observed revision as <code>id@revision</code> — the wire ref is kind episodic and the revision defaults to 1, which the service currently reads only its id)</label>
+  <input id="pr-source-episodes" name="source_episodes" autocomplete="off" required />
   <button type="submit">Register</button>
 </form>`
     : '';
@@ -1911,7 +1915,7 @@ export function renderConnection(state, who) {
   <span class="row__main">
     <span class="row__kind">key</span>
     <span class="row__summary">${text(key.label || key.key_id)}</span>
-    <span class="row__meta"><code>${text(key.key_id)}</code>${key.status ? ` 繚 ${text(key.status)}` : ''}</span>
+    <span class="row__meta"><code>${text(key.key_id)}</code>${key.status ? ` · ${text(key.status)}` : ''}</span>
   </span>
   ${caps.canGatewayWrite ? `<button data-action="revoke-gateway-key" data-id="${id}">revoke</button>` : ''}
 </li>`;
@@ -1931,7 +1935,7 @@ export function renderConnection(state, who) {
   <span class="row__main">
     <span class="row__kind">oauth client</span>
     <span class="row__summary">${text(client.name)}</span>
-    <span class="row__meta"><code>${text(client.client_id)}</code> 繚 ${text(client.redirect_uri)}</span>
+    <span class="row__meta"><code>${text(client.client_id)}</code> · ${text(client.redirect_uri)}</span>
   </span>
 </li>`)
     .join('');
@@ -1965,6 +1969,16 @@ export function renderConnection(state, who) {
   <button type="submit">Register client</button>
 </form>`
       : '<p class="badge badge--warn">Registering clients needs <code>system:manage</code>.</p>'
+  }
+  ${
+    // The key issue/revoke handlers record their outcome in `state.lastAction`
+    // (the shared admin audit line, also shown on the identity page). Without
+    // this line a refused `gateway.key_issue` was invisible on this page.
+    state.lastAction
+      ? `<p class="muted">Last action: <code>${text(state.lastAction.op)}</code> — ${text(
+          state.lastAction.message,
+        )}</p>`
+      : ''
   }
 </section>`;
 }
@@ -2054,7 +2068,7 @@ export function renderGatewayResources(state, who) {
       const action = caps.canManageGateway
         ? `<button data-action="revoke-gateway-resource-key" data-id="${id}">revoke</button>`
         : '';
-      return `<li class="row"><span class="row__main"><span class="row__kind">key</span><span class="row__summary">${text(key.label || key.key_id)}</span><span class="row__meta"><code>${id}</code> 繚 ${text(key.status || 'active')}</span></span>${action}</li>`;
+      return `<li class="row"><span class="row__main"><span class="row__kind">key</span><span class="row__summary">${text(key.label || key.key_id)}</span><span class="row__meta"><code>${id}</code> · ${text(key.status || 'active')}</span></span>${action}</li>`;
     })
     .join('');
   const issueForm = caps.canManageGateway
@@ -3616,10 +3630,16 @@ export function resolveActiveView(state, caps) {
  * are all unoffered is hidden. The requirements item carries the pending
  * candidate count — shown only when > 0 (the nav does not fabricate attention).
  *
- * A group is a dropdown submenu: its toggle is itself a page link (to the
- * group's first offered page), so a touch tap enters the group, and the
- * submenu is revealed by CSS on hover / keyboard focus. No script is required
- * to open it, keeping the markup fully declarative under the strict CSP.
+ * Each group's toggle is a real toggle button (`data-action="nav-toggle"`):
+ * clicking it opens that group's submenu and closes every other group;
+ * clicking the open group's toggle again closes it. At most one submenu is
+ * open at a time — the single `state.navOpen` field makes exclusivity
+ * structural, not just visual. The toggle's *selected* highlight follows the
+ * single `state.navSelected` field — set on every toggle click and kept in
+ * sync with the page on screen by `setView` — so exactly one group is
+ * selected at a time and clicking a menu option always moves the visible
+ * selection. The open/selected state lives in the app state, so it survives
+ * every repaint.
  *
  * @param {object} state
  * @param {string} activeView  the resolved page id (for the active highlight)
@@ -3639,20 +3659,40 @@ export function renderNav(state, activeView) {
     if (entry.pages) {
       const pages = entry.pages.filter((p) => p.offered(caps));
       if (pages.length === 0) continue;
-      const activeInGroup = pages.some((p) => p.id === activeView);
+      // Submenu items follow the selection like every other option: the
+      // selected page is the one highlighted. (The selection is the page's
+      // own id once navigated to, so this lights exactly the current page.)
       const submenu = pages
         .map(
           (p) =>
-            `<li><button type="button" class="nav-link${p.id === activeView ? ' nav-link--active' : ''}" data-action="nav" data-view="${attributeValue(p.id)}">${text(p.label)}${badgeFor(p.id)}</button></li>`,
+            `<li><button type="button" class="nav-link${state.navSelected === p.id ? ' nav-link--active' : ''}" data-action="nav" data-view="${attributeValue(p.id)}" aria-current="${state.navSelected === p.id ? 'true' : 'false'}">${text(p.label)}${badgeFor(p.id)}</button></li>`,
         )
         .join('');
+      // The toggle is a real toggle: data-action="nav-toggle" carries the
+      // group id, app.js flips state.navOpen (open this / close that / close
+      // this). The toggle's selected highlight follows the single navSelected
+      // field (the selected *page* id): the group is selected when the
+      // selected page lives inside it. setView stores the page id on every
+      // navigation, and the toggle click selects the group's first page — so
+      // exactly one option is selected at a time and clicking a menu option
+      // always moves the visible selection. aria-expanded reports the open
+      // state (not the selection): the attribute describes what the button
+      // does.
+      const open = state.navOpen === entry.id;
+      const selected = pages.some((p) => p.id === state.navSelected);
       items.push(`
-<li class="nav-group">
-  <button type="button" class="nav-toggle${activeInGroup ? ' nav-toggle--active' : ''}" data-action="nav" data-view="${attributeValue(pages[0].id)}" aria-haspopup="true" aria-expanded="${activeInGroup ? 'true' : 'false'}">${text(entry.label)}<span class="nav-caret" aria-hidden="true">▾</span></button>
+<li class="nav-group${open ? ' nav-group--open' : ''}" id="nav-${attributeValue(entry.id)}">
+  <button type="button" class="nav-toggle${selected ? ' nav-toggle--active' : ''}" data-action="nav-toggle" data-group="${attributeValue(entry.id)}" aria-haspopup="true" aria-expanded="${open ? 'true' : 'false'}" aria-current="${selected ? 'true' : 'false'}">${text(entry.label)}<span class="nav-caret" aria-hidden="true">▾</span></button>
   <ul class="nav-menu" role="menu">${submenu}</ul>
 </li>`);
     } else if (entry.offered(caps)) {
-      items.push(`<li><button type="button" class="nav-link${entry.id === activeView ? ' nav-link--active' : ''}" data-action="nav" data-view="${attributeValue(entry.id)}">${text(entry.label)}${badgeFor(entry.id)}</button></li>`);
+      // A direct page's highlight follows the selection, not the rendered
+      // page: the dashboard is the default view, so keying on activeView
+      // would light it on every page that has not been navigated to yet.
+      // navSelected names the last clicked option (setView clears it for
+      // direct pages, so clicking Dashboard selects it and nothing else).
+      const selected = state.navSelected === entry.id;
+      items.push(`<li><button type="button" class="nav-link${selected ? ' nav-link--active' : ''}" data-action="nav" data-view="${attributeValue(entry.id)}" aria-current="${selected ? 'true' : 'false'}">${text(entry.label)}${badgeFor(entry.id)}</button></li>`);
     }
   }
   return `
@@ -3681,7 +3721,234 @@ function renderExtractionOpen() {
 }
 
 /**
- * Generic operation panel: a form for any operation with JSON input.
+ * Closed value sets — fields whose domain is exactly this list render as a
+ * dropdown. Only exhaustive sets belong here (the three compiled db drivers;
+ * the two graph query directions); a partial list would lock the operator out
+ * of valid values, so partial suggestions use a datalist instead.
+ */
+const FIELD_SELECTS = {
+  engine: ['sqlite', 'postgres', 'mysql'],
+  direction: ['in', 'out'],
+};
+
+/**
+ * Suggested values by field name (last path segment). Rendered as a
+ * `<datalist>`: the operator gets a dropdown of known values but can still
+ * type any other string. Only values the operation templates / gateway
+ * contracts are known to accept are listed.
+ */
+const FIELD_SUGGESTIONS = {
+  kind: ['episodic', 'semantic', 'working'],
+  format: ['json', 'markdown'],
+  parser_profile: ['default', 'rust'],
+  mine_kind: ['hotspots'],
+  decision: ['verify', 'accept'],
+  trigger: ['turn_end'],
+  dimension: ['code'],
+  scope: ['all'],
+  dirty_policy: ['snapshot'],
+  method: ['derive'],
+};
+
+/**
+ * One cell control inside a record-row table: the same type rules as
+ * `renderOpField`, but without a `<label for>` (the table header names the
+ * column; the control carries an `aria-label` with its full path) and without
+ * emitting a datalist — suggestion datalists are emitted once per table by
+ * `renderRecordTable`.
+ *
+ * @param {unknown} value  the template value of this record field
+ * @param {string} path    dotted field name (also the FormData name)
+ * @param {string} stateKey
+ * @returns {string}
+ */
+function renderOpCell(value, path, stateKey) {
+  const last = path.split('.').pop();
+  if (value !== null && typeof value === 'object') {
+    // A record field whose value is itself an object/array has no faithful
+    // cell control — an honest JSON textarea (the only escape hatch).
+    return `<textarea aria-label="${attributeValue(path)}" name="${attributeValue(path)}" rows="2">${text(JSON.stringify(value, null, 2))}</textarea>`;
+  }
+  if (typeof value === 'boolean') {
+    const opts = ['true', 'false']
+      .map((v) => `<option value="${v}"${String(value) === v ? ' selected' : ''}>${v}</option>`)
+      .join('');
+    return `<select aria-label="${attributeValue(path)}" name="${attributeValue(path)}">${opts}</select>`;
+  }
+  if (typeof value === 'number') {
+    return `<input aria-label="${attributeValue(path)}" name="${attributeValue(path)}" type="number" step="any" value="${attributeValue(value)}" autocomplete="off" />`;
+  }
+  if (value === null) {
+    return `<input aria-label="${attributeValue(path)}" name="${attributeValue(path)}" value="" autocomplete="off" placeholder="optional" />`;
+  }
+  if (FIELD_SELECTS[last]) {
+    const opts = FIELD_SELECTS[last]
+      .map((v) => `<option value="${v}"${value === v ? ' selected' : ''}>${v}</option>`)
+      .join('');
+    return `<select aria-label="${attributeValue(path)}" name="${attributeValue(path)}">${opts}</select>`;
+  }
+  if (FIELD_SUGGESTIONS[last]) {
+    // The datalist lives outside the table (one per suggestion set), so every
+    // row's input references the shared id.
+    return `<input aria-label="${attributeValue(path)}" name="${attributeValue(path)}" value="${attributeValue(value)}" list="${attributeValue(`${stateKey}-dl-${last}`)}" autocomplete="off" />`;
+  }
+  return `<input aria-label="${attributeValue(path)}" name="${attributeValue(path)}" value="${attributeValue(value)}" autocomplete="off" />`;
+}
+
+/**
+ * A list of records as a table: one row per record, one input control per
+ * field (text inputs, number inputs, dropdowns for closed sets, datalist
+ * inputs for suggested sets). Row add/remove buttons carry `data-action`
+ * (`op-row-add` / `op-row-remove`); the invoke handler's `buildGenericInput`
+ * reads the indexed field names (`<path>.<row>.<field>`) back into an array.
+ *
+ * @param {Array<object>} records  the template's records (the shape source)
+ * @param {string} path            dotted path of the list field
+ * @param {string} stateKey
+ * @returns {string}
+ */
+function renderRecordTable(records, path, stateKey) {
+  const columns = [];
+  for (const record of records) {
+    for (const key of Object.keys(record)) {
+      if (!columns.includes(key)) columns.push(key);
+    }
+  }
+  const head = columns
+    .map((column) => `<th scope="col">${text(column)}</th>`)
+    .join('');
+  const rows = records
+    .map((record, rowIndex) => {
+      const cells = columns
+        .map((column) => {
+          const fieldPath = `${path}.${rowIndex}.${column}`;
+          return `<td>${renderOpCell(record[column], fieldPath, stateKey)}</td>`;
+        })
+        .join('\n');
+      return `<tr data-op-row="${rowIndex}">\n${cells}\n<td class="op-rows__actions"><button type="button" data-action="op-row-remove" data-path="${attributeValue(path)}">remove</button></td>\n</tr>`;
+    })
+    .join('\n');
+  // One datalist per suggested set used by a column (deduped: two tables of
+  // the same panel may share a suggestion key).
+  const datalists = [
+    ...new Set(columns.filter((column) => FIELD_SUGGESTIONS[column])),
+  ]
+    .map(
+      (column) =>
+        `<datalist id="${attributeValue(`${stateKey}-dl-${column}`)}">${FIELD_SUGGESTIONS[column]
+          .map((v) => `<option value="${v}"></option>`)
+          .join('')}</datalist>`,
+    )
+    .join('\n');
+  return `<label>${text(path)} (one row per record)</label>
+<table class="op-rows" data-op-rows="${attributeValue(path)}">
+<thead>
+<tr>${head}<th scope="col" class="op-rows__actions"><span class="muted">row</span></th></tr>
+</thead>
+<tbody>
+${rows}
+</tbody>
+</table>
+${datalists}
+<button type="button" data-action="op-row-add" data-path="${attributeValue(path)}">Add row</button>`;
+}
+
+/**
+ * One input control for one template field. The control type follows the
+ * template value's type: booleans and closed sets are dropdowns, numbers are
+ * number inputs, strings of a suggested set carry a datalist, null fields are
+ * optional text inputs (empty sends null), string lists are comma-separated,
+ * and lists of records render as an input-per-field table (the JSON textarea
+ * remains only for lists with no record shape to derive columns from).
+ *
+ * @param {unknown} value  the template value at this path
+ * @param {string} path    dotted field name (also the FormData name)
+ * @param {string} stateKey
+ * @returns {string}
+ */
+function renderOpField(value, path, stateKey) {
+  const id = `${stateKey}-f-${path}`;
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+    const inner = Object.entries(value)
+      .map(([k, v]) => renderOpField(v, `${path}.${k}`, stateKey))
+      .join('\n');
+    return `<fieldset class="op-fields"><legend>${text(path)}</legend>\n${inner}\n</fieldset>`;
+  }
+  if (Array.isArray(value)) {
+    if (value.every((v) => typeof v === 'string')) {
+      return `<label for="${attributeValue(id)}">${text(path)} (comma-separated list)</label>
+<input id="${attributeValue(id)}" name="${attributeValue(path)}" value="${attributeValue(value.join(', '))}" autocomplete="off" placeholder="a, b, c" />`;
+    }
+    if (
+      value.length > 0 &&
+      value.every((v) => v !== null && typeof v === 'object' && !Array.isArray(v))
+    ) {
+      return renderRecordTable(value, path, stateKey);
+    }
+    // No record shape to derive columns from (an empty list or a mixed
+    // array): the JSON textarea is the honest boundary.
+    return `<label for="${attributeValue(id)}">${text(path)} (JSON array of records)</label>
+<textarea id="${attributeValue(id)}" name="${attributeValue(path)}" rows="3">${text(JSON.stringify(value, null, 2))}</textarea>`;
+  }
+  const last = path.split('.').pop();
+  if (typeof value === 'boolean') {
+    const opts = ['true', 'false']
+      .map((v) => `<option value="${v}"${String(value) === v ? ' selected' : ''}>${v}</option>`)
+      .join('');
+    return `<label for="${attributeValue(id)}">${text(path)}</label>
+<select id="${attributeValue(id)}" name="${attributeValue(path)}">${opts}</select>`;
+  }
+  if (typeof value === 'number') {
+    return `<label for="${attributeValue(id)}">${text(path)}</label>
+<input id="${attributeValue(id)}" name="${attributeValue(path)}" type="number" step="any" value="${attributeValue(value)}" />`;
+  }
+  if (value === null) {
+    return `<label for="${attributeValue(id)}">${text(path)} (optional — empty sends null)</label>
+<input id="${attributeValue(id)}" name="${attributeValue(path)}" value="" autocomplete="off" />`;
+  }
+  if (FIELD_SELECTS[last]) {
+    const opts = FIELD_SELECTS[last]
+      .map((v) => `<option value="${v}"${value === v ? ' selected' : ''}>${v}</option>`)
+      .join('');
+    return `<label for="${attributeValue(id)}">${text(path)}</label>
+<select id="${attributeValue(id)}" name="${attributeValue(path)}">${opts}</select>`;
+  }
+  if (FIELD_SUGGESTIONS[last]) {
+    const dlId = `${stateKey}-dl-${path}`;
+    return `<label for="${attributeValue(id)}">${text(path)}</label>
+<input id="${attributeValue(id)}" name="${attributeValue(path)}" value="${attributeValue(value)}" list="${attributeValue(dlId)}" autocomplete="off" />
+<datalist id="${attributeValue(dlId)}">${FIELD_SUGGESTIONS[last].map((v) => `<option value="${v}"></option>`).join('')}</datalist>`;
+  }
+  return `<label for="${attributeValue(id)}">${text(path)}</label>
+<input id="${attributeValue(id)}" name="${attributeValue(path)}" value="${attributeValue(value)}" autocomplete="off" />`;
+}
+
+/**
+ * The fields for a whole operation template: top-level fields directly, a
+ * nested object becomes a fieldset. A `null` template (operations that take
+ * no input, e.g. memory.stats) renders no fields at all.
+ *
+ * @param {unknown} template
+ * @param {string} stateKey
+ * @returns {string}
+ */
+function renderGenericFields(template, stateKey) {
+  if (template === null || template === undefined) return '';
+  if (typeof template === 'object' && !Array.isArray(template)) {
+    return Object.entries(template)
+      .map(([k, v]) => renderOpField(v, k, stateKey))
+      .join('\n');
+  }
+  return renderOpField(template, 'input', stateKey);
+}
+
+/**
+ * Generic operation panel: a form for any operation, with one input control
+ * per template field (dropdowns for closed value sets, number inputs for
+ * numbers, booleans as true/false dropdowns) instead of one JSON textarea.
+ * The template itself travels on the form (`data-template`) so the invoke
+ * handler can rebuild the request body with the right types for each field —
+ * untouched fields keep their template value.
  *
  * `resultSlot` names the state property the result is stored in, so the page
  * that owns the panel renders it (the invoke handler reads `data-result`).
@@ -3694,13 +3961,19 @@ function renderExtractionOpen() {
  * @returns {string}
  */
 function renderGenericOpPanel(stateKey, operationId, label, defaultInput = '{}', resultSlot) {
+  let template;
+  try {
+    template = JSON.parse(defaultInput);
+  } catch {
+    template = {};
+  }
+  const fields = renderGenericFields(template, stateKey);
   return `
 <section class="card">
   <h2>${text(label)}</h2>
-  <p class="muted">Operation: <code>${text(operationId)}</code></p>
-  <form data-form="${stateKey}" data-op="${attributeValue(operationId)}" data-result="${attributeValue(resultSlot ?? '')}" class="asset-form">
-    <label for="${stateKey}-input">Input (JSON)</label>
-    <textarea id="${stateKey}-input" name="input" rows="6" required>${text(defaultInput)}</textarea>
+  <p class="muted">Operation: <code>${text(operationId)}</code> — one field per part of the request; unchanged fields are sent with their template value.</p>
+  <form data-form="${stateKey}" data-op="${attributeValue(operationId)}" data-result="${attributeValue(resultSlot ?? '')}" data-template="${attributeValue(defaultInput)}" class="asset-form">
+${fields}
     <button type="submit">Invoke</button>
   </form>
 </section>`;
@@ -3985,6 +4258,555 @@ function renderTraceOps(state) {
 }
 
 /**
+ * Database Intelligence: the connections & queries console.
+ *
+ * Typed forms for the six registry operations (DBAPI-01..06). Each form is
+ * gated by its own registry scope — the console never offers a button the
+ * gateway would refuse (I-4). The connection list is credential-free: the
+ * wire `ConnectionView` never carries the credential, and the connect form
+ * sends its credential over the wire only (never persisted by the studio).
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+function renderDatabaseConsole(state) {
+  const caps = stateCapabilities(state);
+  if (!caps.canReadDatabase && !caps.canConnectDatabase && !caps.canQueryDatabase) {
+    return '<section class="card"><h2>Database</h2><p class="badge badge--warn">You do not have <code>database:read</code>, <code>database:connect</code>, or <code>database:query</code>.</p></section>';
+  }
+  const connections = Array.isArray(state.dbConnections) ? state.dbConnections : [];
+  // The connection selector every per-connection form submits. An empty list
+  // disables the selector rather than offering a submit that cannot work.
+  const connectionSelect = (name, required = true) => `
+  <label for="db-${attributeValue(name)}">connection</label>
+  <select id="db-${attributeValue(name)}" name="${attributeValue(name)}"${required && connections.length === 0 ? ' disabled' : ''}>
+    <option value=""${required ? ' selected disabled' : ''}>— select —</option>
+    ${connections
+      .map(
+        (conn) => `<option value="${attributeValue(conn.connection_id ?? '')}">${text(conn.connection_id ?? '?')} (${text(conn.engine ?? '?')})</option>`,
+      )
+      .join('')}
+  </select>`;
+
+  const listForm = caps.canReadDatabase
+    ? `
+<form data-form="db-connections-list" class="asset-form">
+  <h3>Registered connections</h3>
+  <label class="row"><input type="checkbox" name="include_profiles" /> include cached profile summaries</label>
+  <button type="submit">Refresh list</button>
+</form>`
+    : '';
+
+  const connectionsTable =
+    connections.length > 0
+      ? `<table class="asset-table">
+  <thead><tr><th>connection</th><th>engine</th><th>endpoint</th><th>database</th><th>profile</th><th>last probe</th></tr></thead>
+  <tbody>
+    ${connections
+      .map(
+        (conn) => `<tr>
+  <td><code>${text(conn.connection_id ?? '—')}</code></td>
+  <td>${text(conn.engine ?? '—')}</td>
+  <td><code>${text(conn.endpoint ?? '—')}</code></td>
+  <td>${text(conn.database || '—')}</td>
+  <td>${conn.profile_built ? 'built' : 'not built'}</td>
+  <td>${text(conn.last_probe ?? '—')}</td>
+</tr>`,
+      )
+      .join('')}
+  </tbody>
+</table>`
+      : '<p class="muted">No connections registered in this scope yet.</p>';
+
+  const connectForm = caps.canConnectDatabase
+    ? `
+<form data-form="db-connect" class="asset-form">
+  <h3>Register a connection</h3>
+  <p class="muted">The credential travels over the wire for this call only — the studio never persists it, and the server never logs or echoes it. For the boot-time file config (<code>~/.ukma/db.json</code>, auto-connected at the next gateway start) use the Models &amp; configuration page or <code>ukma db-setup</code> on the server host.</p>
+  <label for="db-connect-engine">engine</label>
+  <select id="db-connect-engine" name="engine" required>
+    <option value="sqlite">sqlite</option>
+    <option value="postgres">postgres</option>
+    <option value="mysql">mysql</option>
+  </select>
+  <label for="db-connect-endpoint">endpoint (host:port, or a SQLite file path)</label>
+  <input id="db-connect-endpoint" name="endpoint" autocomplete="off" required />
+  <label for="db-connect-database">database / schema (optional; empty for SQLite)</label>
+  <input id="db-connect-database" name="database" autocomplete="off" />
+  <label for="db-connect-connection-id">connection id (optional; generated when absent)</label>
+  <input id="db-connect-connection-id" name="connection_id" autocomplete="off" />
+  <label for="db-connect-credential">credential (optional)</label>
+  <input id="db-connect-credential" name="credential" type="password" autocomplete="new-password" />
+  <button type="submit">Connect</button>
+</form>`
+    : '<p class="badge badge--warn">Registering connections needs <code>database:connect</code>.</p>';
+
+  const disconnectForm = caps.canConnectDatabase
+    ? `
+<form data-form="db-disconnect" class="asset-form">
+  <h3>Remove a connection</h3>
+  ${connectionSelect('disconnect')}
+  <button type="submit"${connections.length === 0 ? ' disabled' : ''}>Disconnect</button>
+</form>`
+    : '';
+
+  const profileForm = caps.canReadDatabase
+    ? `
+<form data-form="db-profile" class="asset-form">
+  <h3>Read or rebuild a profile</h3>
+  <p class="muted"><code>refresh</code> off returns the cached profile; on forces a fresh introspection round-trip.</p>
+  ${connectionSelect('profile')}
+  <label class="row"><input type="checkbox" name="refresh" /> refresh (force re-introspection)</label>
+  <button type="submit"${connections.length === 0 ? ' disabled' : ''}>Get profile</button>
+</form>`
+    : '';
+
+  const queryForm = caps.canQueryDatabase
+    ? `
+<form data-form="db-query" class="asset-form">
+  <h3>Query</h3>
+  <p class="muted">A natural-language question or a <code>SELECT</code> statement (validated against the connection's profile). The plan is shown with the rows — truncation is reported, never silent.</p>
+  ${connectionSelect('connection')}
+  <label for="db-query-q">question or SELECT</label>
+  <textarea id="db-query-q" name="query" rows="3" required></textarea>
+  <label for="db-query-max">max rows (optional; service default when absent)</label>
+  <input id="db-query-max" name="max_rows" type="number" min="0" step="1" />
+  <button type="submit"${connections.length === 0 ? ' disabled' : ''}>Run query</button>
+</form>`
+    : '';
+
+  const generateForm = caps.canQueryDatabase
+    ? `
+<form data-form="db-generate" class="asset-form">
+  <h3>Generate grounded content</h3>
+  <p class="muted">Queries the connection, then generates content grounded in the rows. The generator is reported honestly (the development build is <code>rule-based/1</code>).</p>
+  ${connectionSelect('connection')}
+  <label for="db-generate-q">question or SELECT</label>
+  <textarea id="db-generate-q" name="query" rows="3" required></textarea>
+  <label for="db-generate-instruction">instruction (optional)</label>
+  <textarea id="db-generate-instruction" name="instruction" rows="2"></textarea>
+  <label for="db-generate-max">max rows (optional)</label>
+  <input id="db-generate-max" name="max_rows" type="number" min="0" step="1" />
+  <button type="submit"${connections.length === 0 ? ' disabled' : ''}>Generate</button>
+</form>`
+    : '';
+
+  const audit = state.assets?.dbLastAction
+    ? `<p class="muted">Last action: <code>${text(state.assets.dbLastAction.op)}</code> — ${text(state.assets.dbLastAction.message)}</p>`
+    : '';
+
+  return `
+<section class="card" id="asset-database">
+  <h2>Database</h2>
+  <p class="muted">Registered connections, schema profiles, and grounded queries (registry DBAPI-01..06).</p>
+  ${listForm}
+  <h3>Connections (${connections.length})</h3>
+  ${connectionsTable}
+  ${connectForm}
+  ${disconnectForm}
+  ${profileForm}
+  ${queryForm}
+  ${generateForm}
+  ${renderDbResult(state.dbResult)}
+  ${audit}
+</section>`;
+}
+
+/**
+ * One `database.*` result, typed by its wire shape:
+ * generate (`GeneratedContent`), query (`QueryExecution`), profile
+ * (`DatabaseProfile`), or a JSON dump for anything else.
+ *
+ * @param {object|null} result
+ * @returns {string}
+ */
+function renderDbResult(result) {
+  if (!result || typeof result !== 'object') return '<p class="muted">No result yet.</p>';
+  if (typeof result.content === 'string' && result.plan && result.result) {
+    // GeneratedContent: the content plus its grounding evidence.
+    return `
+<h3>Generated content</h3>
+<p class="muted">generator <code>${text(result.generator ?? '—')}</code> · strategy ${text(result.plan.strategy ?? '—')} · SQL <code>${text(result.plan.sql ?? '—')}</code></p>
+<pre class="result">${text(result.content)}</pre>
+${renderDbRows(result.result)}`;
+  }
+  if (result.plan && result.result) {
+    // QueryExecution: the plan plus its executed rows.
+    return `
+<h3>Query result</h3>
+<p class="muted">strategy ${text(result.plan.strategy ?? '—')} · row limit ${text(result.plan.row_limit ?? '—')} · tables ${text((result.plan.tables ?? []).join(', ') || '—')}</p>
+<p>SQL: <code>${text(result.plan.sql ?? '—')}</code></p>
+${renderDbRows(result.result)}`;
+  }
+  if (Array.isArray(result.tables) && result.connection_id) {
+    // DatabaseProfile: the live schema as introspected.
+    const rows = result.tables
+      .map(
+        (table) => `<tr>
+  <td><code>${text(table.table ?? table.name ?? '—')}</code></td>
+  <td>${Array.isArray(table.columns) ? table.columns.map((col) => text(typeof col === 'string' ? col : (col.name ?? '?'))).join(', ') : '—'}</td>
+</tr>`,
+      )
+      .join('');
+    return `
+<h3>Profile of <code>${text(result.connection_id)}</code></h3>
+<p class="muted">engine ${text(result.engine ?? '—')} · database ${text(result.database || '—')} · built ${text(result.built_at ?? '—')}</p>
+<table class="asset-table">
+  <thead><tr><th>table</th><th>columns</th></tr></thead>
+  <tbody>${rows}</tbody>
+</table>`;
+  }
+  return `<h3>Result</h3><pre class="result">${text(JSON.stringify(result, null, 2))}</pre>`;
+}
+
+/**
+ * A `DbClientResult` as a table (columns in order; `null` is SQL NULL).
+ *
+ * @param {{columns?: unknown, rows?: unknown, truncated?: boolean}} result
+ * @returns {string}
+ */
+function renderDbRows(result) {
+  const columns = Array.isArray(result?.columns) ? result.columns : [];
+  const rows = Array.isArray(result?.rows) ? result.rows : [];
+  const body = rows
+    .map(
+      (row) => `<tr>${(Array.isArray(row) ? row : [row])
+        .map((cell) => `<td>${cell === null ? '<span class="muted">NULL</span>' : text(String(cell))}</td>`)
+        .join('')}</tr>`,
+    )
+    .join('');
+  return `
+${rows.length > 0
+    ? `<table class="asset-table">
+  <thead><tr>${columns.map((col) => `<th>${text(String(col))}</th>`).join('')}</tr></thead>
+  <tbody>${body}</tbody>
+</table>`
+    : '<p class="muted">No rows returned.</p>'}
+${result?.truncated ? '<p class="badge badge--warn">truncated — the driver stopped at the row ceiling</p>' : ''}`;
+}
+
+/**
+ * Database Intelligence: generic panels for all six operations, each gated by
+ * its registry scope. This is the surface an operator uses when the typed
+ * console does not cover a field they need (each panel is a structured form —
+ * one input control per request field, no hand-written JSON).
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+function renderDatabaseOps(state) {
+  const caps = stateCapabilities(state);
+  if (!caps.canReadDatabase && !caps.canConnectDatabase && !caps.canQueryDatabase) {
+    return '<section class="card"><h2>Database operations</h2><p class="badge badge--warn">You do not have any <code>database:*</code> scope.</p></section>';
+  }
+  const result = state.dbOps;
+  const resultHtml = result
+    ? `<h3>Result</h3><pre class="result">${text(JSON.stringify(result, null, 2))}</pre>`
+    : '<p class="muted">No result yet.</p>';
+  const listPanel = caps.canReadDatabase
+    ? renderGenericOpPanel('db-ops-connections', 'database.connections', 'List connections', '{"include_profiles": false}', 'dbOps')
+    : '';
+  const profilePanel = caps.canReadDatabase
+    ? renderGenericOpPanel('db-ops-profile', 'database.profile', 'Get / rebuild profile', '{"connection_id": "...", "refresh": false}', 'dbOps')
+    : '';
+  const connectPanel = caps.canConnectDatabase
+    ? renderGenericOpPanel('db-ops-connect', 'database.connect', 'Register connection', '{"engine": "sqlite", "endpoint": "...", "database": "", "connection_id": null, "credential": null}', 'dbOps')
+    : '';
+  const disconnectPanel = caps.canConnectDatabase
+    ? renderGenericOpPanel('db-ops-disconnect', 'database.disconnect', 'Remove connection', '{"connection_id": "..."}', 'dbOps')
+    : '';
+  const queryPanel = caps.canQueryDatabase
+    ? renderGenericOpPanel('db-ops-query', 'database.query', 'Query', '{"connection_id": "...", "query": "...", "max_rows": null}', 'dbOps')
+    : '';
+  const generatePanel = caps.canQueryDatabase
+    ? renderGenericOpPanel('db-ops-generate', 'database.generate', 'Generate grounded content', '{"connection_id": "...", "query": "...", "instruction": null, "max_rows": null}', 'dbOps')
+    : '';
+  return `
+<section class="card">
+  <h2>Database operations</h2>
+  <p class="muted">Structured panels for every registry database operation (DBAPI-01..06) — one input per request field, including the fields the typed console does not cover. Panels appear only for the scopes this principal holds; the gateway enforces the same scopes either way.</p>
+  ${listPanel}
+  ${connectPanel}
+  ${disconnectPanel}
+  ${profilePanel}
+  ${queryPanel}
+  ${generatePanel}
+  ${resultHtml}
+</section>`;
+}
+
+/**
+ * The `~/.ukma/llm.json` file view (`system.llm_config_get` result), with
+ * the credential state stated as the wire reports it: `api_key_set` plus
+ * the fixed mask — the secret itself never crosses the wire, so there is
+ * nothing to mask on the client.
+ *
+ * @param {object|null} view
+ * @returns {string}
+ */
+function renderLlmConfigFile(view) {
+  if (!view || typeof view !== 'object') return '<p class="muted">No file read yet.</p>';
+  if (!view.configured) {
+    return `<p class="muted">Not configured — no readable config at <code>${text(view.path ?? '—')}</code>.</p>`;
+  }
+  return `
+<p><span class="badge">configured</span> <code>${text(view.path ?? '—')}</code></p>
+<ul>
+  <li>base_url: <code>${text(view.base_url ?? '—')}</code></li>
+  <li>model: <code>${text(view.model ?? '—')}</code></li>
+  <li>timeout: ${text(view.timeout_secs ?? '—')}s</li>
+  <li>api_key: ${view.api_key_set ? `set (${text(view.api_key_masked ?? '***')}) — never shown in full` : 'not set'}</li>
+</ul>`;
+}
+
+/**
+ * The `~/.ukma/db.json` file view (`system.db_config_get` result). The
+ * wire view is credential-free by construction: each connection names the
+ * environment variable holding its credential (`credential_env`), never the
+ * secret.
+ *
+ * @param {object|null} view
+ * @returns {string}
+ */
+function renderDbConfigFile(view) {
+  if (!view || typeof view !== 'object') return '<p class="muted">No file read yet.</p>';
+  if (!view.configured) {
+    return `<p class="muted">Not configured — no readable config at <code>${text(view.path ?? '—')}</code>.</p>`;
+  }
+  const connections = Array.isArray(view.connections) ? view.connections : [];
+  const rows = connections
+    .map(
+      (conn) => `<tr>
+  <td><code>${text(conn.connection_id ?? '(derived)')}</code></td>
+  <td>${text(conn.engine ?? '—')}</td>
+  <td><code>${text(conn.endpoint ?? '—')}</code></td>
+  <td>${text(conn.database || '—')}</td>
+  <td><code>${text(conn.credential_env ?? '—')}</code></td>
+</tr>`,
+    )
+    .join('');
+  return `
+<p><span class="badge">configured</span> <code>${text(view.path ?? '—')}</code> · scope ${text(view.tenant_id ?? 'default')}/${text(view.project_id ?? 'default')}</p>
+${connections.length > 0
+    ? `<table class="asset-table">
+  <thead><tr><th>connection</th><th>engine</th><th>endpoint</th><th>database</th><th>credential_env</th></tr></thead>
+  <tbody>${rows}</tbody>
+</table>`
+    : '<p class="muted">No connections declared.</p>'}`;
+}
+
+/**
+ * Models & configuration: what the gateway reports about its model wiring,
+ * the host config files it reads, and the runtime configuration keys it
+ * accepts.
+ *
+ * The file surface (SYS-49..52): this page reads and writes the server
+ * host's `~/.ukma/llm.json` (`system.llm_config_get` / `system.llm_config_set`)
+ * and `~/.ukma/db.json` (`system.db_config_get` / `system.db_config_set`).
+ * Two honest boundaries stay on the page:
+ * - **writes take effect at the next boot** — the runtime reads each file
+ *   once per process; the response says so (`restart_required`).
+ * - **the LLM credential is masked on the read path** — `api_key_set` plus
+ *   the fixed mask `***`; the secret only travels on a write, into the
+ *   host file, and is never echoed. The db config is credential-free by
+ *   construction (`credential_env` names an environment variable).
+ * The CLI wizards (`ukma llm-setup` / `ukma db-setup`) manage the same
+ * files; the wire surface exists so a remote operator does not need shell
+ * access to the host.
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+function renderSettings(state) {
+  const caps = stateCapabilities(state);
+  const settings = state.settings ?? { capabilities: null, lastAction: null };
+  const caps_ = settings.capabilities;
+  const llm = caps_ && typeof caps_ === 'object' ? caps_.llm : null;
+
+  if (!caps.canReadSystem && !caps.canManageConfig) {
+    return '<section class="card"><h2>Models &amp; configuration</h2><p class="badge badge--warn">You do not have <code>system:read</code> or <code>system:manage</code>.</p></section>';
+  }
+
+  const llmBlock = !llm
+    ? ''
+    : llm && llm.status === 'wired'
+      ? `<h3>AI model wiring</h3>
+<p><span class="badge">wired</span> provider <code>${text(llm.provider ?? '—')}</code> · model ${text(llm.model ?? '—')} · timeout ${text(llm.timeout_secs ?? '—')}s</p>`
+      : `<h3>AI model wiring</h3>
+<p><span class="badge badge--warn">unwired</span> ${text(llm?.note ?? 'no model provider is configured in this build')}</p>`;
+
+  const adaptersTable =
+    Array.isArray(caps_?.adapters) && caps_.adapters.length > 0
+      ? `<h3>Storage adapters</h3>
+<table class="asset-table">
+  <thead><tr><th>adapter</th><th>version</th><th>backend</th><th>ports</th></tr></thead>
+  <tbody>
+    ${caps_.adapters
+      .map(
+        (adapter) => `<tr>
+  <td><code>${text(adapter.adapter_id ?? '—')}</code></td>
+  <td>${text(adapter.adapter_version ?? '—')}</td>
+  <td>${text(adapter.backend_kind ?? '—')}</td>
+  <td>${(adapter.supported_ports ?? []).map((port) => `<code>${text(port)}</code>`).join(' ')}</td>
+</tr>`,
+      )
+      .join('')}
+  </tbody>
+</table>`
+      : '';
+
+  const domainsTable =
+    caps_ && typeof caps_.domains === 'object'
+      ? `<h3>Operations by domain</h3>
+<p class="muted">${Object.entries(caps_.domains)
+          .map(([domain, count]) => `${text(domain)}: ${text(count)}`)
+          .join(' · ')}</p>`
+      : '';
+
+  const capsButton = caps.canReadSystem
+    ? `
+<form data-form="settings-capabilities" class="asset-form">
+  <h3>Gateway capabilities</h3>
+  <p class="muted">Reads <code>system.capabilities</code>: the model wiring block, storage adapters, and per-domain operation counts. A snapshot is not polled — press to refresh.</p>
+  <button type="submit">Refresh capabilities</button>
+</form>`
+    : '';
+
+  // ---- the host config files (SYS-49..52) ----
+  const llmFileReadForm = caps.canReadSystem
+    ? `
+<form data-form="settings-llm-config-get" data-op="system.llm_config_get" data-result="llmConfigFile" class="asset-form">
+  <h3>Read the model config file</h3>
+  <p class="muted">Reads the server host's <code>~/.ukma/llm.json</code> (<code>system.llm_config_get</code>). The credential is masked on the wire — only <code>api_key_set</code> and the fixed mask <code>***</code> come back, never the secret.</p>
+  <button type="submit">Read llm.json</button>
+</form>
+${state.llmConfigFile
+    ? `<h3>llm.json</h3>${renderLlmConfigFile(state.llmConfigFile)}`
+    : ''}`
+    : '';
+
+  const llmFileWriteForm = caps.canManageConfig
+    ? `
+<form data-form="settings-llm-config-set" class="asset-form">
+  <h3>Write the model config file</h3>
+  <p class="muted">Merges over <code>~/.ukma/llm.json</code> (<code>system.llm_config_set</code>, SYS-50; needs <code>system:manage</code>). Absent fields keep their current values. <strong>Takes effect at the next gateway boot</strong> — the runtime reads the file once per process. The API key travels in this request only; it is written to the host file and never echoed back.</p>
+  <label for="settings-llm-base-url">base_url (optional)</label>
+  <input id="settings-llm-base-url" name="base_url" autocomplete="off" placeholder="https://api.openai.com/v1" />
+  <label for="settings-llm-api-key">api_key (optional; leave empty to keep the current key)</label>
+  <input id="settings-llm-api-key" name="api_key" type="password" autocomplete="new-password" />
+  <label for="settings-llm-model">model (optional)</label>
+  <input id="settings-llm-model" name="model" autocomplete="off" placeholder="gpt-4o-mini" />
+  <label for="settings-llm-timeout">timeout_secs (optional)</label>
+  <input id="settings-llm-timeout" name="timeout_secs" type="number" min="1" step="1" />
+  <button type="submit">Write llm.json</button>
+</form>`
+    : '';
+
+  const dbFileReadForm = caps.canReadSystem
+    ? `
+<form data-form="settings-db-config-get" data-op="system.db_config_get" data-result="dbConfigFile" class="asset-form">
+  <h3>Read the database config file</h3>
+  <p class="muted">Reads the server host's <code>~/.ukma/db.json</code> (<code>system.db_config_get</code>). Credential-free by construction: each connection names the environment variable holding its credential.</p>
+  <button type="submit">Read db.json</button>
+</form>
+${state.dbConfigFile
+    ? `<h3>db.json</h3>${renderDbConfigFile(state.dbConfigFile)}`
+    : ''}`
+    : '';
+
+  // The connections are one fieldset per connection (engine is a dropdown of
+  // the compiled drivers), not a hand-written JSON array. Rows live in
+  // `settings.dbConnRows` so Add/Remove survives the repaint; the defaults
+  // seed one empty sqlite row.
+  const dbConnRows = state.settings?.dbConnRows?.length
+    ? state.settings.dbConnRows
+    : [{ engine: 'sqlite', endpoint: '', database: '', credential_env: '' }];
+  const dbConnFields = dbConnRows
+    .map((row, i) => {
+      const engines = ['sqlite', 'postgres', 'mysql']
+        .map((v) => `<option value="${v}"${row.engine === v ? ' selected' : ''}>${v}</option>`)
+        .join('');
+      return `<fieldset class="op-fields">
+  <legend>Connection ${i + 1}</legend>
+  <label for="dbconn${i}_engine">engine</label>
+  <select id="dbconn${i}_engine" name="dbconn${i}_engine">${engines}</select>
+  <label for="dbconn${i}_endpoint">endpoint (host:port, or a SQLite file path)</label>
+  <input id="dbconn${i}_endpoint" name="dbconn${i}_endpoint" value="${attributeValue(row.endpoint)}" autocomplete="off" required />
+  <label for="dbconn${i}_database">database / schema (optional; empty for SQLite)</label>
+  <input id="dbconn${i}_database" name="dbconn${i}_database" value="${attributeValue(row.database)}" autocomplete="off" />
+  <label for="dbconn${i}_credential_env">credential_env (optional; the environment variable holding the credential — never the secret itself)</label>
+  <input id="dbconn${i}_credential_env" name="dbconn${i}_credential_env" value="${attributeValue(row.credential_env)}" autocomplete="off" />
+  <button type="button" data-action="db-conn-remove" data-index="${attributeValue(i)}">Remove this connection</button>
+</fieldset>`;
+    })
+    .join('\n');
+  const dbFileWriteForm = caps.canManageConfig
+    ? `
+<form data-form="settings-db-config-set" class="asset-form">
+  <h3>Write the database config file</h3>
+  <p class="muted">Replaces <code>~/.ukma/db.json</code> (<code>system.db_config_set</code>, SYS-52; needs <code>system:manage</code>). <strong>Takes effect at the next gateway boot</strong> — boot-time connections are auto-connected once at startup; live connections are managed on the Database page (<code>database.connect</code>). A <code>credential</code> key is refused — the config file names the environment variable (<code>credential_env</code>), never the secret.</p>
+${dbConnFields}
+  <button type="button" data-action="db-conn-add">Add another connection</button>
+  <label for="settings-db-tenant">tenant_id (optional)</label>
+  <input id="settings-db-tenant" name="tenant_id" autocomplete="off" />
+  <label for="settings-db-project">project_id (optional)</label>
+  <input id="settings-db-project" name="project_id" autocomplete="off" />
+  <button type="submit">Write db.json</button>
+</form>`
+    : '';
+
+  const manageWarn = caps.canManageConfig
+    ? ''
+    : '<p class="badge badge--warn">Writing configuration needs <code>system:manage</code>.</p>';
+
+  const configForm = caps.canManageConfig
+    ? `
+<form data-form="settings-config-set" class="asset-form">
+  <h3>Set a gateway runtime key</h3>
+  <p class="muted">Writes one gateway runtime configuration key (<code>system.update_configuration</code>, SYS-47; needs <code>system:manage</code>). The call is idempotent and etag-gated: submit the current <code>expected_etag</code> when you know it — the gateway promotes an inline <code>expected_etag</code> into the request context. This is the gateway's in-memory runtime store, distinct from the host config files above.</p>
+  <label for="settings-config-key">key</label>
+  <input id="settings-config-key" name="key" autocomplete="off" required />
+  <label for="settings-config-value-type">value type</label>
+  <select id="settings-config-value-type" name="value_type">
+    <option value="string" selected>string</option>
+    <option value="number">number</option>
+    <option value="boolean">boolean</option>
+    <option value="json">json (for objects / arrays)</option>
+  </select>
+  <label for="settings-config-value">value</label>
+  <input id="settings-config-value" name="value" autocomplete="off" />
+  <label for="settings-config-value-json">value — JSON (used only when the type is "json")</label>
+  <textarea id="settings-config-value-json" name="value_json" rows="2" hidden>{}</textarea>
+  <p class="muted">The typed fields cover strings, numbers and booleans; objects and arrays need the JSON field — switch the type to "json" to use it.</p>
+  <label for="settings-config-etag">expected_etag (the gateway requires it — e.g. <code>config-v0</code>; each successful set advances it)</label>
+  <input id="settings-config-etag" name="expected_etag" autocomplete="off" />
+  <button type="submit">Set key</button>
+</form>`
+    : '';
+
+  const audit = settings.lastAction
+    ? `<p class="muted">Last action: <code>${text(settings.lastAction.op)}</code> — ${text(settings.lastAction.message)}</p>`
+    : '';
+
+  return `
+<section class="card" id="asset-settings">
+  <h2>Models &amp; configuration</h2>
+  <p class="muted">Model wiring status, the host config files (<code>~/.ukma/llm.json</code>, <code>~/.ukma/db.json</code>), and gateway runtime keys. File writes take effect at the next gateway boot; the CLI wizards (<code>ukma llm-setup</code> / <code>ukma db-setup</code>) manage the same files from the host shell.</p>
+  ${capsButton}
+  ${llmBlock}
+  ${llmFileReadForm}
+  ${llmFileWriteForm}
+  ${dbFileReadForm}
+  ${dbFileWriteForm}
+  ${manageWarn}
+  ${adaptersTable}
+  ${domainsTable}
+  ${configForm}
+  ${audit}
+</section>`;
+}
+
+/**
  * Map from a page id (nav.js) to the markup it renders. Every page is an
  * existing section builder; only the active page renders per navigation. The
  * review page wraps the extraction (rendering its empty state when none is
@@ -4031,12 +4853,21 @@ const PAGE_RENDERERS = {
   'trace-links': (s) => renderTraceLinks(s),
   'trace-coverage': (s) => renderTraceCoverage(s),
   'trace-ops': (s) => renderTraceOps(s),
+  database: (s) => renderDatabaseConsole(s),
+  'database-ops': (s) => renderDatabaseOps(s),
+  settings: (s) => renderSettings(s),
 };
 
 /**
  * The whole page body for the current state: the function menu, then only the
  * active page (plus the diff overlay when present). The old anchor nav is gone
  * — the function menu replaces it, and same-domain pages live in one submenu.
+ *
+ * The menu and the page live in a two-column `.layout`: on wide screens the
+ * menu becomes a sticky left sidebar with always-expanded group lists
+ * (styles.css media query); on narrow screens it falls back to the wrapping
+ * top bar with hover-revealed dropdowns. The markup is identical either way —
+ * only CSS switches, so no script and no state is involved.
  *
  * @param {object} state
  * @param {{who: object, health: object, extraction?: object, diff?: object}} options
@@ -4060,8 +4891,13 @@ export function renderStudio(state, options) {
           <button type="button" class="banner__dismiss" data-action="dismiss-error" aria-label="Dismiss error">&#10005;</button>
         </div>`
       : '';
-  return `${renderNav(state, activeView)}
+  return `
+<div class="layout">
+${renderNav(state, activeView)}
+<div class="layout__content">
 ${errorBanner}
 ${pageHtml}
-${diffHtml}`.trim();
+${diffHtml}
+</div>
+</div>`.trim();
 }

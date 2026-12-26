@@ -8726,6 +8726,110 @@
       ]
     },
     {
+      "name": "ukma_system_llm_config_get_v1",
+      "description": "system.llm_config_get (api v1)",
+      "operation_id": "system.llm_config_get",
+      "operation_uri": "ukma.system.llm_config_get.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_llm_config_get_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.llm_config_get.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.llm_config_get.response.schema.json",
+      "required_scopes": [
+        "system:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL"
+      ]
+    },
+    {
+      "name": "ukma_system_llm_config_set_v1",
+      "description": "system.llm_config_set (api v1)",
+      "operation_id": "system.llm_config_set",
+      "operation_uri": "ukma.system.llm_config_set.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_llm_config_set_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.llm_config_set.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.llm_config_set.response.schema.json",
+      "required_scopes": [
+        "system:manage"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "INVALID_ARGUMENT",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "IDEMPOTENCY_CONFLICT"
+      ]
+    },
+    {
+      "name": "ukma_system_db_config_get_v1",
+      "description": "system.db_config_get (api v1)",
+      "operation_id": "system.db_config_get",
+      "operation_uri": "ukma.system.db_config_get.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_db_config_get_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.db_config_get.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.db_config_get.response.schema.json",
+      "required_scopes": [
+        "system:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL"
+      ]
+    },
+    {
+      "name": "ukma_system_db_config_set_v1",
+      "description": "system.db_config_set (api v1)",
+      "operation_id": "system.db_config_set",
+      "operation_uri": "ukma.system.db_config_set.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_db_config_set_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.db_config_set.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.db_config_set.response.schema.json",
+      "required_scopes": [
+        "system:manage"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "INVALID_ARGUMENT",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "IDEMPOTENCY_CONFLICT"
+      ]
+    },
+    {
       "name": "ukma_hooks_prompt_inject_v1",
       "description": "hooks.prompt_inject (api v1)",
       "operation_id": "hooks.prompt_inject",
@@ -8750,6 +8854,175 @@
         "FORBIDDEN",
         "INTERNAL",
         "NOT_FOUND"
+      ]
+    },
+    {
+      "name": "ukma_database_connect_v1",
+      "description": "database.connect (api v1)",
+      "operation_id": "database.connect",
+      "operation_uri": "ukma.database.connect.v1",
+      "input_schema": "contracts/mcp/tools/ukma_database_connect_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/database.connect.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/database.connect.response.schema.json",
+      "required_scopes": [
+        "database:connect"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "INVALID_ARGUMENT",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "IDEMPOTENCY_CONFLICT"
+      ]
+    },
+    {
+      "name": "ukma_database_disconnect_v1",
+      "description": "database.disconnect (api v1)",
+      "operation_id": "database.disconnect",
+      "operation_uri": "ukma.database.disconnect.v1",
+      "input_schema": "contracts/mcp/tools/ukma_database_disconnect_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/database.disconnect.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/database.disconnect.response.schema.json",
+      "required_scopes": [
+        "database:connect"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "INVALID_ARGUMENT",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND",
+        "IDEMPOTENCY_CONFLICT"
+      ]
+    },
+    {
+      "name": "ukma_database_connections_v1",
+      "description": "database.connections (api v1)",
+      "operation_id": "database.connections",
+      "operation_uri": "ukma.database.connections.v1",
+      "input_schema": "contracts/mcp/tools/ukma_database_connections_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/database.connections.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/database.connections.response.schema.json",
+      "required_scopes": [
+        "database:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL"
+      ]
+    },
+    {
+      "name": "ukma_database_profile_v1",
+      "description": "database.profile (api v1)",
+      "operation_id": "database.profile",
+      "operation_uri": "ukma.database.profile.v1",
+      "input_schema": "contracts/mcp/tools/ukma_database_profile_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/database.profile.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/database.profile.response.schema.json",
+      "required_scopes": [
+        "database:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "INVALID_ARGUMENT",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND",
+        "CAPABILITY_UNAVAILABLE",
+        "SOURCE_UNAVAILABLE"
+      ]
+    },
+    {
+      "name": "ukma_database_query_v1",
+      "description": "database.query (api v1)",
+      "operation_id": "database.query",
+      "operation_uri": "ukma.database.query.v1",
+      "input_schema": "contracts/mcp/tools/ukma_database_query_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/database.query.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/database.query.response.schema.json",
+      "required_scopes": [
+        "database:query"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "INVALID_ARGUMENT",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND",
+        "CAPABILITY_UNAVAILABLE",
+        "SOURCE_UNAVAILABLE",
+        "RESOURCE_LIMIT"
+      ]
+    },
+    {
+      "name": "ukma_database_generate_v1",
+      "description": "database.generate (api v1)",
+      "operation_id": "database.generate",
+      "operation_uri": "ukma.database.generate.v1",
+      "input_schema": "contracts/mcp/tools/ukma_database_generate_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/database.generate.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/database.generate.response.schema.json",
+      "required_scopes": [
+        "database:query"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "INVALID_ARGUMENT",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "NOT_FOUND",
+        "CAPABILITY_UNAVAILABLE",
+        "SOURCE_UNAVAILABLE",
+        "RESOURCE_LIMIT"
       ]
     }
   ]

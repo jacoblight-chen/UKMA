@@ -85,6 +85,7 @@ fn gateway(scopes: &[&str], vector: Option<Arc<dyn VectorPort>>) -> ukma_mcp::Ga
             Arc::new(InMemoryDocuments::new()),
         )),
         memory: Arc::new(memory),
+        database: Arc::new(database_intelligence::service::DatabaseService::new()),
         trace: Arc::new(TraceabilityService::new()),
         jobs: JobIndex::new(),
         pro: Arc::new(ProService::new()),

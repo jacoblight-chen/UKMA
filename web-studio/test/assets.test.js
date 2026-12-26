@@ -1417,6 +1417,8 @@ test('the recall-policy-set envelope is flat; fallback is sent only when true', 
   assert.match(off.idempotencyKey, /^studio-admin-memory-recall_policy_set-relevance$/);
   const on = recallPolicySetInput({ mode: 'exact_identity', fallback_allowed: true });
   assert.deepEqual(on.input, { mode: 'exact_identity', fallback_allowed: true });
+  // The observed etag never enters the input (the wire struct has no such
+  // field); it rides in the request context — pinned in the DOM test.
 });
 
 test('the rule-search applier lands the result or clears on null', () => {
@@ -1489,11 +1491,12 @@ test('procedure gates: register + outcome need write alone; review needs review 
   assert.equal(canReviewProcedure([]), false);
 });
 
-test('a register form fails on a missing name / language / steps / evidence / bad confidence', () => {
+test('a register form fails on a missing name / language / steps / episodes / evidence / bad confidence', () => {
   const base = {
     name: 'r2',
     language: 'zh-TW',
     steps: 'step one\nstep two',
+    source_episodes: 'mem:default:default:1',
     evidence_id: 'ev-1',
     evidence_source_ref: 'ref-1',
     evidence_confidence: '0.8',
@@ -1501,6 +1504,9 @@ test('a register form fails on a missing name / language / steps / evidence / ba
   assert.match(validateProcedureRegister({ ...base, name: '' }), /name/);
   assert.match(validateProcedureRegister({ ...base, language: '' }), /language/);
   assert.match(validateProcedureRegister({ ...base, steps: '  \n ' }), /at least one step/);
+  // The service refuses an empty source list ("a procedure must name the
+  // episodes it was learned from") — the form must refuse it client-side too.
+  assert.match(validateProcedureRegister({ ...base, source_episodes: '' }), /source episode/);
   assert.match(validateProcedureRegister({ ...base, evidence_id: '' }), /evidence id/);
   assert.match(validateProcedureRegister({ ...base, evidence_source_ref: '' }), /source ref/);
   assert.match(validateProcedureRegister({ ...base, evidence_confidence: '1.5' }), /\[0, 1\]/);
@@ -1532,13 +1538,14 @@ test('an outcome form fails on a missing id / etag', () => {
   assert.equal(validateProcedureOutcome({ procedureId: 'p1', etag: 'e1', success: true }), null);
 });
 
-test('the register envelope is wrapped with a draft; the evidence is a single Evidence object', () => {
+test('the register envelope is wrapped with a draft; the evidence is a single Evidence object; source episodes are MemoryRefs', () => {
   const prepared = procedureRegisterInput({
     name: 'r2',
     language: 'zh-TW',
     steps: 'step one\nstep two',
     preconditions: 'pre one',
     permissions: 'memory:read, memory:write',
+    source_episodes: 'mem:default:default:1, mem:default:default:2@"7"',
     evidence_id: 'ev-1',
     evidence_source_ref: 'ref-1',
     evidence_confidence: '0.8',
@@ -1553,7 +1560,12 @@ test('the register envelope is wrapped with a draft; the evidence is a single Ev
         { evidence_id: 'ev-1', source_ref: 'ref-1', confidence: 0.8, source_group: 'g1' },
       ],
       permissions: ['memory:read', 'memory:write'],
-      source_episodes: [],
+      // The wire shape is MemoryRef {id, kind, revision}; a bare id defaults
+      // to revision '1', `id@revision` carries the observed revision.
+      source_episodes: [
+        { id: 'mem:default:default:1', kind: 'episodic', revision: '1' },
+        { id: 'mem:default:default:2', kind: 'episodic', revision: '"7"' },
+      ],
       language: 'zh-TW',
     },
   });

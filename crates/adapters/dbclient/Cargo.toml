@@ -1,0 +1,26 @@
+[package]
+name = "ukma-adapter-dbclient"
+version = "0.2.1"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "External database client drivers (L1): SQLite/PostgreSQL/MySQL behind the database-intelligence driver port."
+
+[features]
+default = ["sqlite"]
+# SQLite file / :memory: targets (rusqlite, bundled — no system SQLite).
+sqlite = ["dep:rusqlite"]
+# PostgreSQL servers (pure-Rust client; TLS off by default: the deployment
+# terminates TLS at the network edge, stated plainly).
+postgres = ["dep:postgres"]
+# MySQL / MariaDB servers (pure-Rust client).
+mysql = ["dep:mysql"]
+
+[dependencies]
+database-intelligence = { path = "../../database-intelligence" }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"], optional = true }
+postgres = { version = "0.19", optional = true, default-features = false }
+mysql = { version = "25", optional = true, default-features = false, features = [
+    "minimal",
+] }

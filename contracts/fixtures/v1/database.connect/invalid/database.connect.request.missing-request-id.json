@@ -1,0 +1,21 @@
+{
+  "api_version": "1",
+  "operation": "ukma.database.connect.v1",
+  "context": {
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "connection_id": "main",
+    "engine": "sqlite",
+    "endpoint": "db.internal:5432",
+    "database": "app",
+    "credential": null
+  }
+}

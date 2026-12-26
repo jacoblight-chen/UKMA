@@ -110,6 +110,7 @@ import {
   validateTokenExchange,
   validateVerifyToken,
 } from './consent.js';
+import { NAV } from './nav.js';
 import {
   applyEvictionPlan,
   applyMemoryList,
@@ -167,7 +168,10 @@ import {
   docSetAttrsInput,
   docSetTagsInput,
   evaluateEvictionInput,
+  buildGenericInput,
+  collectDbConnRows,
   genericInvokeKey,
+  parseConfigValue,
   getIngestJobInput,
   memoryCodeLinkInput,
   memoryCodeUnlinkInput,
@@ -1279,13 +1283,19 @@ export async function start(doc, options = {}) {
       return;
     }
     const apiKey = String(data.get('api_key') ?? '').trim();
-    const result = await client.call('gateway.upstream_create', {
-      identifier,
-      base_url: baseUrl,
-      api_key: apiKey || undefined,
-      model_aliases: gwSplitList(data.get('model_aliases')),
-      capability_tags: gwSplitList(data.get('capability_tags')),
-    });
+    // Every registry write requires an idempotency key (K5 browser test:
+    // without one the gateway answers 400 INVALID_SCHEMA).
+    const result = await client.call(
+      'gateway.upstream_create',
+      {
+        identifier,
+        base_url: baseUrl,
+        api_key: apiKey || undefined,
+        model_aliases: gwSplitList(data.get('model_aliases')),
+        capability_tags: gwSplitList(data.get('capability_tags')),
+      },
+      { idempotencyKey: `studio-gw-upstream-create-${identifier}-${Date.now()}` },
+    );
     gwNote('gateway.upstream_create', result, `upstream ${identifier} created`);
     if (result.ok) state = applyGatewayUpstream(state, result.data?.upstream);
     paint();
@@ -1325,7 +1335,11 @@ export async function start(doc, options = {}) {
     if (!caps.canManageGateway) return;
     const armed = state.gatewayResources?.upstreamDeleteArmed;
     if (armed && armed.id === id && Date.now() < armed.until) {
-      const result = await client.call('gateway.upstream_delete', { identifier: id });
+      const result = await client.call(
+        'gateway.upstream_delete',
+        { identifier: id },
+        { idempotencyKey: `studio-gw-upstream-delete-${id}-${Date.now()}` },
+      );
       gwNote('gateway.upstream_delete', result, `upstream ${id} deleted`);
       if (result.ok) state = applyGatewayUpstreamDelete(state, id);
       state = { ...state, gatewayResources: { ...state.gatewayResources, upstreamDeleteArmed: null } };
@@ -1347,14 +1361,18 @@ export async function start(doc, options = {}) {
     }
     const budget = Number(data.get('token_budget') ?? '');
     const timeout = Number(data.get('timeout_seconds') ?? '');
-    const result = await client.call('gateway.profile_upsert', {
-      identifier,
-      capability_tags: gwSplitList(data.get('capability_tags')),
-      primary_upstream: primary,
-      fallback_chain: gwSplitList(data.get('fallback_chain')),
-      token_budget: Number.isFinite(budget) && budget > 0 ? budget : undefined,
-      timeout_seconds: Number.isFinite(timeout) && timeout > 0 ? timeout : undefined,
-    });
+    const result = await client.call(
+      'gateway.profile_upsert',
+      {
+        identifier,
+        capability_tags: gwSplitList(data.get('capability_tags')),
+        primary_upstream: primary,
+        fallback_chain: gwSplitList(data.get('fallback_chain')),
+        token_budget: Number.isFinite(budget) && budget > 0 ? budget : undefined,
+        timeout_seconds: Number.isFinite(timeout) && timeout > 0 ? timeout : undefined,
+      },
+      { idempotencyKey: `studio-gw-profile-${identifier}-${Date.now()}` },
+    );
     gwNote('gateway.profile_upsert', result, `profile ${identifier} upserted`);
     if (result.ok) state = applyGatewayProfile(state, result.data?.profile);
     paint();
@@ -1364,7 +1382,11 @@ export async function start(doc, options = {}) {
     if (!caps.canManageGateway) return;
     const armed = state.gatewayResources?.profileDeleteArmed;
     if (armed && armed.id === id && Date.now() < armed.until) {
-      const result = await client.call('gateway.profile_delete', { identifier: id });
+      const result = await client.call(
+        'gateway.profile_delete',
+        { identifier: id },
+        { idempotencyKey: `studio-gw-profile-delete-${id}-${Date.now()}` },
+      );
       gwNote('gateway.profile_delete', result, `profile ${id} deleted`);
       if (result.ok) state = applyGatewayProfileDelete(state, id);
       state = { ...state, gatewayResources: { ...state.gatewayResources, profileDeleteArmed: null } };
@@ -1379,10 +1401,16 @@ export async function start(doc, options = {}) {
     if (!caps.canManageGateway) return;
     const data = new win.FormData(form);
     const label = String(data.get('label') ?? '').trim();
-    const result = await client.call('gateway.key_issue', {
-      label: label || undefined,
-      capture_enabled: false,
-    });
+    // The registry requires an idempotency key on this write; without one the
+    // gateway answers 400 INVALID_SCHEMA on every attempt (K5 browser test).
+    const result = await client.call(
+      'gateway.key_issue',
+      {
+        label: label || undefined,
+        capture_enabled: false,
+      },
+      { idempotencyKey: `studio-gw-key-${Date.now()}-${Math.random().toString(36).slice(2, 10)}` },
+    );
     gwNote('gateway.key_issue', result, 'gateway key issued');
     if (result.ok) {
       state = rememberGatewayResourceSecret(state, {
@@ -1398,7 +1426,11 @@ export async function start(doc, options = {}) {
     if (!caps.canManageGateway) return;
     const armed = state.gatewayResources?.keyRevokeArmed;
     if (armed && armed.id === id && Date.now() < armed.until) {
-      const result = await client.call('gateway.key_revoke', { key_id: id });
+      const result = await client.call(
+        'gateway.key_revoke',
+        { key_id: id },
+        { idempotencyKey: `studio-gw-key-revoke-${id}-${Date.now()}` },
+      );
       gwNote('gateway.key_revoke', result, `gateway key ${id} revoked`);
       if (result.ok) state = applyGatewayKeyRevoke(state, id);
       state = { ...state, gatewayResources: { ...state.gatewayResources, keyRevokeArmed: null } };
@@ -2336,6 +2368,7 @@ export async function start(doc, options = {}) {
     const fields = {
       mode: String(data.get('mode') ?? '').trim(),
       fallback_allowed: data.get('fallback_allowed') === 'on',
+      etag: String(data.get('etag') ?? '').trim(),
     };
     const invalid = validateRecallPolicySet(fields);
     if (invalid) {
@@ -2345,9 +2378,13 @@ export async function start(doc, options = {}) {
     const prepared = recallPolicySetInput(fields);
     state = { ...state, phase: 'saving' };
     paint();
-    const result = await client.call('memory.recall_policy_set', prepared.input, {
-      idempotencyKey: prepared.idempotencyKey,
-    });
+    // The etag rides in the request context (the wire input struct has no
+    // etag field). The registry declares this op `concurrency: not_applicable`
+    // — the service applies the etag as an optional lost-update guard — so the
+    // field is sent only when the operator observed one.
+    const extra = { idempotencyKey: prepared.idempotencyKey };
+    if (fields.etag) extra.expectedEtag = fields.etag;
+    const result = await client.call('memory.recall_policy_set', prepared.input, extra);
     if (result.ok) {
       state = applyRecallPolicySet(state, result.data ?? {});
       state = { ...state, phase: 'idle' };
@@ -2381,6 +2418,7 @@ export async function start(doc, options = {}) {
       evidence_source_ref: String(data.get('evidence_source_ref') ?? '').trim(),
       evidence_confidence: data.get('evidence_confidence'),
       evidence_source_group: String(data.get('evidence_source_group') ?? '').trim(),
+      source_episodes: String(data.get('source_episodes') ?? '').trim(),
     };
     const invalid = validateProcedureRegister(fields);
     if (invalid) {
@@ -3427,13 +3465,22 @@ export async function start(doc, options = {}) {
    * @param {string} operationId
    */
   const invokeGenericOp = async (form, operationId) => {
+    // The panel renders one input control per template field (no JSON
+    // textarea); the request body is rebuilt from the template so untouched
+    // fields keep their default and every field carries its template type.
+    let template;
+    try {
+      template = JSON.parse(form.dataset.template ?? '{}');
+    } catch {
+      flash('INVALID_ARGUMENT', 'the operation template is not valid');
+      return;
+    }
     const data = new win.FormData(form);
-    const inputText = String(data.get('input') ?? '{}').trim();
     let input;
     try {
-      input = JSON.parse(inputText);
+      input = buildGenericInput(template, data.entries());
     } catch {
-      flash('INVALID_ARGUMENT', 'input is not valid JSON');
+      flash('INVALID_ARGUMENT', 'a field value is invalid — numbers must be numeric, JSON record lists must be arrays, and row cells must match their column type');
       return;
     }
     state = { ...state, phase: 'saving' };
@@ -3460,6 +3507,373 @@ export async function start(doc, options = {}) {
     }
     state = { ...state, phase: 'idle' };
     note(operationId, result, 'operation invoked');
+    paint();
+  };
+
+  // ---- Database Intelligence console (DBAPI-01..06) ----
+  // The console reports its mutations on its own audit line, like the other
+  // domain consoles, so the operator can tell which console acted last.
+  const dbNote = (op, result, okMessage) => {
+    state = {
+      ...state,
+      assets: {
+        ...state.assets,
+        dbLastAction: {
+          op,
+          message:
+            result.ok ? okMessage : `${result.error?.code ?? 'error'}: ${result.error?.message ?? 'failed'}`,
+        },
+      },
+    };
+  };
+
+  // The boot list loader, guarded by its own scope. A failure here is silent
+  // by design (the console's Refresh button is the explicit retry); the
+  // gateway is the authority either way.
+  const loadDatabaseConnections = async () => {
+    if (!caps.canReadDatabase) return;
+    const result = await client.call('database.connections', { include_profiles: false });
+    if (!result.ok) return;
+    const connections = Array.isArray(result.data?.connections) ? result.data.connections : [];
+    state = { ...state, dbConnections: connections };
+  };
+
+  const dbConnectionsList = async (form) => {
+    if (!caps.canReadDatabase) {
+      flash('FORBIDDEN', 'listing database connections needs database:read');
+      return;
+    }
+    const data = new win.FormData(form);
+    const input = { include_profiles: data.get('include_profiles') === 'on' };
+    const result = await client.call('database.connections', input);
+    if (result.ok) {
+      const connections = Array.isArray(result.data?.connections) ? result.data.connections : [];
+      state = { ...state, dbConnections: connections };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    dbNote('database.connections', result, 'connections listed');
+    paint();
+  };
+
+  const dbConnect = async (form) => {
+    if (!caps.canConnectDatabase) {
+      flash('FORBIDDEN', 'registering a database connection needs database:connect');
+      return;
+    }
+    const data = new win.FormData(form);
+    const engine = String(data.get('engine') ?? '').trim();
+    const endpoint = String(data.get('endpoint') ?? '').trim();
+    if (!engine || !endpoint) {
+      flash('INVALID_ARGUMENT', 'engine and endpoint are required');
+      return;
+    }
+    /** @type {Record<string, unknown>} */
+    const input = { engine, endpoint, database: String(data.get('database') ?? '').trim() };
+    const connectionId = String(data.get('connection_id') ?? '').trim();
+    if (connectionId) input.connection_id = connectionId;
+    // The credential travels over the wire for this call only; it is never
+    // stored in state and never rendered.
+    const credential = String(data.get('credential') ?? '');
+    if (credential) input.credential = credential;
+    state = { ...state, phase: 'saving' };
+    paint();
+    // Each submit is a new intent: a deterministic key would collide with an
+    // earlier connect (same operation + payload) and replay its cached
+    // result after a disconnect instead of registering again.
+    const result = await client.call('database.connect', input, {
+      idempotencyKey: `studio-db-connect-${Date.now()}`,
+    });
+    if (result.ok) {
+      state = { ...state, phase: 'idle' };
+      await loadDatabaseConnections();
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    dbNote('database.connect', result, 'connection registered');
+    paint();
+  };
+
+  const dbDisconnect = async (form) => {
+    if (!caps.canConnectDatabase) {
+      flash('FORBIDDEN', 'removing a database connection needs database:connect');
+      return;
+    }
+    const data = new win.FormData(form);
+    const connectionId = String(data.get('disconnect') ?? '').trim();
+    if (!connectionId) {
+      flash('INVALID_ARGUMENT', 'a connection is required');
+      return;
+    }
+    const input = { connection_id: connectionId };
+    const result = await client.call('database.disconnect', input, {
+      idempotencyKey: `studio-db-disconnect-${Date.now()}`,
+    });
+    if (result.ok) {
+      state = { ...state, dbConnections: (state.dbConnections ?? []).filter((c) => c.connection_id !== connectionId) };
+      await loadDatabaseConnections();
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    dbNote('database.disconnect', result, 'connection removed');
+    paint();
+  };
+
+  const dbProfile = async (form) => {
+    if (!caps.canReadDatabase) {
+      flash('FORBIDDEN', 'reading a database profile needs database:read');
+      return;
+    }
+    const data = new win.FormData(form);
+    const connectionId = String(data.get('profile') ?? '').trim();
+    if (!connectionId) {
+      flash('INVALID_ARGUMENT', 'a connection is required');
+      return;
+    }
+    const input = { connection_id: connectionId, refresh: data.get('refresh') === 'on' };
+    const result = await client.call('database.profile', input);
+    if (result.ok) {
+      state = { ...state, dbResult: result.data ?? null };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    dbNote('database.profile', result, 'profile read');
+    paint();
+  };
+
+  const dbQuery = async (form) => {
+    if (!caps.canQueryDatabase) {
+      flash('FORBIDDEN', 'querying a database needs database:query');
+      return;
+    }
+    const data = new win.FormData(form);
+    const connectionId = String(data.get('connection') ?? '').trim();
+    const query = String(data.get('query') ?? '').trim();
+    if (!connectionId || !query) {
+      flash('INVALID_ARGUMENT', 'a connection and a question (or SELECT) are required');
+      return;
+    }
+    /** @type {Record<string, unknown>} */
+    const input = { connection_id: connectionId, query };
+    const maxRowsRaw = String(data.get('max_rows') ?? '').trim();
+    if (maxRowsRaw) {
+      const maxRows = Number(maxRowsRaw);
+      if (!Number.isInteger(maxRows) || maxRows < 0) {
+        flash('INVALID_ARGUMENT', 'max_rows must be a non-negative integer');
+        return;
+      }
+      input.max_rows = maxRows;
+    }
+    const result = await client.call('database.query', input);
+    if (result.ok) {
+      state = { ...state, dbResult: result.data ?? null };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    dbNote('database.query', result, 'query executed');
+    paint();
+  };
+
+  const dbGenerate = async (form) => {
+    if (!caps.canQueryDatabase) {
+      flash('FORBIDDEN', 'generating grounded content needs database:query');
+      return;
+    }
+    const data = new win.FormData(form);
+    const connectionId = String(data.get('connection') ?? '').trim();
+    const query = String(data.get('query') ?? '').trim();
+    if (!connectionId || !query) {
+      flash('INVALID_ARGUMENT', 'a connection and a question (or SELECT) are required');
+      return;
+    }
+    /** @type {Record<string, unknown>} */
+    const input = { connection_id: connectionId, query };
+    const instruction = String(data.get('instruction') ?? '').trim();
+    if (instruction) input.instruction = instruction;
+    const maxRowsRaw = String(data.get('max_rows') ?? '').trim();
+    if (maxRowsRaw) {
+      const maxRows = Number(maxRowsRaw);
+      if (!Number.isInteger(maxRows) || maxRows < 0) {
+        flash('INVALID_ARGUMENT', 'max_rows must be a non-negative integer');
+        return;
+      }
+      input.max_rows = maxRows;
+    }
+    const result = await client.call('database.generate', input);
+    if (result.ok) {
+      state = { ...state, dbResult: result.data ?? null };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    dbNote('database.generate', result, 'content generated');
+    paint();
+  };
+
+  // ---- Models & configuration console ----
+  const settingsNote = (op, result, okMessage) => {
+    state = {
+      ...state,
+      settings: {
+        ...(state.settings ?? {}),
+        lastAction: {
+          op,
+          message:
+            result.ok ? okMessage : `${result.error?.code ?? 'error'}: ${result.error?.message ?? 'failed'}`,
+        },
+      },
+    };
+  };
+
+  const settingsCapabilities = async () => {
+    if (!caps.canReadSystem) {
+      flash('FORBIDDEN', 'reading gateway capabilities needs system:read');
+      return;
+    }
+    const result = await client.call('system.capabilities', {});
+    if (result.ok) {
+      state = {
+        ...state,
+        settings: { ...(state.settings ?? {}), capabilities: result.data ?? null },
+      };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    settingsNote('system.capabilities', result, 'capabilities refreshed');
+    paint();
+  };
+
+  const settingsConfigSet = async (form) => {
+    if (!caps.canManageConfig) {
+      flash('FORBIDDEN', 'writing configuration keys needs system:manage');
+      return;
+    }
+    const data = new win.FormData(form);
+    const key = String(data.get('key') ?? '').trim();
+    if (!key) {
+      flash('INVALID_ARGUMENT', 'a configuration key is required');
+      return;
+    }
+    // The value form is typed: a dropdown picks string/number/boolean/json,
+    // the typed field covers the scalars, and the JSON field only applies to
+    // type "json" (objects/arrays).
+    const valueType = String(data.get('value_type') ?? 'string');
+    let value;
+    try {
+      value = parseConfigValue(
+        valueType,
+        data.get('value') ?? '',
+        data.get('value_json') ?? '',
+      );
+    } catch {
+      flash('INVALID_ARGUMENT', 'the value is not valid for the selected type');
+      return;
+    }
+    /** @type {Record<string, unknown>} */
+    const input = { key, value };
+    // The gateway promotes an inline `expected_etag` into the request context
+    // (gateway.rs), which is how an etag-gated op gets its guard from a form.
+    const etag = String(data.get('expected_etag') ?? '').trim();
+    if (etag) input.expected_etag = etag;
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('system.update_configuration', input, {
+      idempotencyKey: `studio-config-${Date.now()}`,
+    });
+    if (!result.ok) {
+      flash(result.error.code, result.error.message);
+    }
+    settingsNote('system.update_configuration', result, `configuration key ${key} set`);
+    state = { ...state, phase: result.ok ? 'idle' : state.phase };
+    paint();
+  };
+
+  // The host config-file writes (SYS-50 / SYS-52). The reads are generic
+  // `data-op` forms (system.llm_config_get / system.db_config_get); the
+  // writes are dedicated because each submit is a new intent: a
+  // deterministic key would replay the recorded result after a later edit
+  // instead of writing again.
+  const settingsLlmConfigSet = async (form) => {
+    if (!caps.canManageConfig) {
+      flash('FORBIDDEN', 'writing the model config file needs system:manage');
+      return;
+    }
+    const data = new win.FormData(form);
+    /** @type {Record<string, unknown>} */
+    const input = {};
+    const base = String(data.get('base_url') ?? '').trim();
+    if (base) input.base_url = base;
+    const model = String(data.get('model') ?? '').trim();
+    if (model) input.model = model;
+    const timeoutRaw = String(data.get('timeout_secs') ?? '').trim();
+    if (timeoutRaw) {
+      const timeout = Number(timeoutRaw);
+      if (!Number.isInteger(timeout) || timeout < 1) {
+        flash('INVALID_ARGUMENT', 'timeout_secs must be an integer >= 1');
+        return;
+      }
+      input.timeout_secs = timeout;
+    }
+    // The api key is only sent when the operator typed one; an empty field
+    // keeps the file's current key (the merge semantics of the operation).
+    const apiKey = String(data.get('api_key') ?? '');
+    if (apiKey) input.api_key = apiKey;
+    if (Object.keys(input).length === 0) {
+      flash('INVALID_ARGUMENT', 'fill at least one field to write');
+      return;
+    }
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('system.llm_config_set', input, {
+      idempotencyKey: `studio-llm-config-${Date.now()}`,
+    });
+    if (result.ok) {
+      // The write response is the masked view; show it as the file state.
+      state = { ...state, llmConfigFile: result.data ?? null };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    settingsNote('system.llm_config_set', result, 'model config file written (effective at next boot)');
+    state = { ...state, phase: result.ok ? 'idle' : state.phase };
+    paint();
+  };
+
+  const settingsDbConfigSet = async (form) => {
+    if (!caps.canManageConfig) {
+      flash('FORBIDDEN', 'writing the database config file needs system:manage');
+      return;
+    }
+    const data = new win.FormData(form);
+    // One fieldset per connection (engine dropdown + text fields); the rows
+    // are collected from their `dbconn<i>_<field>` names, not a JSON array.
+    const connections = collectDbConnRows(data.entries());
+    if (connections.length === 0) {
+      flash('INVALID_ARGUMENT', 'at least one connection is required');
+      return;
+    }
+    for (const conn of connections) {
+      if (!conn.endpoint) {
+        flash('INVALID_ARGUMENT', 'every connection needs an endpoint');
+        return;
+      }
+    }
+    /** @type {Record<string, unknown>} */
+    const input = { connections };
+    const tenant = String(data.get('tenant_id') ?? '').trim();
+    if (tenant) input.tenant_id = tenant;
+    const project = String(data.get('project_id') ?? '').trim();
+    if (project) input.project_id = project;
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('system.db_config_set', input, {
+      idempotencyKey: `studio-db-config-${Date.now()}`,
+    });
+    if (result.ok) {
+      state = { ...state, dbConfigFile: { configured: true, connections, ...(input.tenant_id ? { tenant_id: input.tenant_id } : {}), ...(input.project_id ? { project_id: input.project_id } : {}) } };
+    } else {
+      flash(result.error.code, result.error.message);
+    }
+    settingsNote('system.db_config_set', result, 'database config file written (effective at next boot)');
+    state = { ...state, phase: result.ok ? 'idle' : state.phase };
     paint();
   };
 
@@ -3496,15 +3910,21 @@ export async function start(doc, options = {}) {
     paint();
     const result = await client.call('code.find_symbols', input);
     if (!result.ok) {
+      // `flash` paints the error banner — no repaint after it (see the pin
+      // note below `codeFindSymbols`).
       flash(result.error.code, result.error.message);
-      state = { ...state, phase: 'idle' };
-      paint();
       return;
     }
     state = { ...state, codeSymbols: result.data, phase: 'idle' };
     note('code.find_symbols', result, `${result.data?.items?.length ?? 0} symbol(s) found`);
     paint();
   };
+
+  // Regression pin (browser test K5): the two failure paths above must not
+  // repaint after `flash` — a second paint with `phase: 'idle'` wipes the
+  // error banner the flash just rendered, so a refused lookup looked like an
+  // empty result ("No result yet") with no explanation. `flash` paints; the
+  // handlers stop there.
 
   const docReindex = async (form) => {
     if (!caps.canIngestDocuments) {
@@ -4260,10 +4680,16 @@ export async function start(doc, options = {}) {
     }
     const data = new win.FormData(form);
     const label = String(data.get('label') ?? '').trim();
-    const result = await client.call('gateway.key_issue', {
-      label: label || undefined,
-      capture_enabled: false,
-    });
+    // Same registry requirement as the gateway-resources console: the write
+    // is refused with INVALID_SCHEMA unless it carries an idempotency key.
+    const result = await client.call(
+      'gateway.key_issue',
+      {
+        label: label || undefined,
+        capture_enabled: false,
+      },
+      { idempotencyKey: `studio-gw-key-${Date.now()}-${Math.random().toString(36).slice(2, 10)}` },
+    );
     note('gateway.key_issue', result, 'gateway key issued');
     if (result.ok) {
       state = rememberGatewayKeySecret(state, {
@@ -4280,7 +4706,11 @@ export async function start(doc, options = {}) {
       flash('FORBIDDEN', 'revoking a gateway key needs gateway:write');
       return;
     }
-    const result = await client.call('gateway.key_revoke', { key_id: keyId });
+    const result = await client.call(
+      'gateway.key_revoke',
+      { key_id: keyId },
+      { idempotencyKey: `studio-gw-key-revoke-${keyId}-${Date.now()}` },
+    );
     note('gateway.key_revoke', result, `gateway key ${keyId} revoked`);
     if (result.ok) await loadGatewayKeys();
     paint();
@@ -4525,9 +4955,10 @@ export async function start(doc, options = {}) {
       idempotencyKey: prepared.idempotencyKey,
     });
     if (!result.ok) {
+      // `flash` paints the error banner — no repaint after it (a second paint
+      // with `phase: 'idle'` would wipe the banner and the refusal would look
+      // like a silent success).
       flash(result.error.code, result.error.message);
-      state = { ...state, phase: 'idle' };
-      paint();
       return;
     }
     state = { ...state, phase: 'idle' };
@@ -4542,6 +4973,92 @@ export async function start(doc, options = {}) {
     const action = target.dataset.action;
     if (action === 'nav') {
       state = setView(state, target.dataset.view);
+      paint();
+      return;
+    }
+    if (action === 'op-row-add' || action === 'op-row-remove') {
+      // A record-row table's Add/remove buttons. The rows live in the DOM
+      // only (the panel's form is static; nothing repaints between row edits
+      // and Invoke), so the table is edited in place and the indexed field
+      // names are renumbered — `buildGenericInput` reads them back into the
+      // array on submit.
+      const form = target.closest('form');
+      const path = target.dataset.path;
+      const table = form?.querySelector(`table[data-op-rows="${path}"]`);
+      if (!table) return;
+      const rows = [...table.querySelectorAll('tbody tr')];
+      const clearRow = (row) => {
+        row.querySelectorAll('input, textarea').forEach((el) => {
+          el.value = '';
+        });
+        row.querySelectorAll('select').forEach((el) => {
+          el.selectedIndex = 0;
+        });
+      };
+      if (action === 'op-row-remove') {
+        const row = target.closest('tr');
+        if (rows.length > 1) {
+          row.remove();
+        } else {
+          // The table always keeps one row: removing the last one clears it
+          // (an all-blank row is dropped when the body is built).
+          clearRow(row);
+        }
+      } else {
+        const clone = rows[rows.length - 1].cloneNode(true);
+        clearRow(clone);
+        rows[rows.length - 1].after(clone);
+      }
+      [...table.querySelectorAll('tbody tr')].forEach((row, index) => {
+        row.dataset.opRow = String(index);
+        row.querySelectorAll('[name]').forEach((el) => {
+          const parts = el.name.split('.');
+          parts[parts.length - 2] = String(index);
+          el.name = parts.join('.');
+        });
+      });
+      return;
+    }
+    if (action === 'db-conn-add' || action === 'db-conn-remove') {
+      // The db-config connection rows live in state so Add/Remove survives
+      // the repaint; the rows currently on screen (including typed values)
+      // are collected from the form first, so nothing the operator entered
+      // is lost by the re-render.
+      const form = target.closest('form');
+      if (!form) return;
+      const rows = collectDbConnRows(new win.FormData(form).entries());
+      const blank = { engine: 'sqlite', endpoint: '', database: '', credential_env: '' };
+      let next;
+      if (action === 'db-conn-add') {
+        next = [...rows, blank];
+      } else {
+        const idx = Number(target.dataset.index);
+        next = rows.filter((_, i) => i !== idx);
+        if (next.length === 0) next = [blank];
+      }
+      state = { ...state, settings: { ...(state.settings ?? {}), dbConnRows: next } };
+      paint();
+      return;
+    }
+    if (action === 'nav-toggle') {
+      // The sidebar accordion: clicking a group toggle opens its submenu and
+      // closes every other group; clicking the open one closes it. A single
+      // field makes "at most one submenu open" structural. Clicking a toggle
+      // also selects the group — navSelected names the selected *page*, and
+      // a group's selection is its first offered page (the same page its
+      // toggle used to navigate to), so the highlight moves to the clicked
+      // group and stays exclusive.
+      const group = target.dataset.group;
+      const caps = capabilities(state.scopes);
+      const entry = NAV.find((e) => e.id === group);
+      const firstPage = entry?.pages
+        ?.filter((p) => p.offered(caps))
+        .map((p) => p.id)[0];
+      state = {
+        ...state,
+        navOpen: state.navOpen === group ? null : group,
+        navSelected: firstPage ?? group,
+      };
       paint();
       return;
     }
@@ -5163,6 +5680,58 @@ export async function start(doc, options = {}) {
       await kanbanCardTransition(form);
       return;
     }
+    // Database Intelligence console (DBAPI-01..06) and the models &
+    // configuration console.
+    if (form.dataset.form === 'db-connections-list') {
+      event.preventDefault();
+      await dbConnectionsList(form);
+      return;
+    }
+    if (form.dataset.form === 'db-connect') {
+      event.preventDefault();
+      await dbConnect(form);
+      return;
+    }
+    if (form.dataset.form === 'db-disconnect') {
+      event.preventDefault();
+      await dbDisconnect(form);
+      return;
+    }
+    if (form.dataset.form === 'db-profile') {
+      event.preventDefault();
+      await dbProfile(form);
+      return;
+    }
+    if (form.dataset.form === 'db-query') {
+      event.preventDefault();
+      await dbQuery(form);
+      return;
+    }
+    if (form.dataset.form === 'db-generate') {
+      event.preventDefault();
+      await dbGenerate(form);
+      return;
+    }
+    if (form.dataset.form === 'settings-capabilities') {
+      event.preventDefault();
+      await settingsCapabilities();
+      return;
+    }
+    if (form.dataset.form === 'settings-config-set') {
+      event.preventDefault();
+      await settingsConfigSet(form);
+      return;
+    }
+    if (form.dataset.form === 'settings-llm-config-set') {
+      event.preventDefault();
+      await settingsLlmConfigSet(form);
+      return;
+    }
+    if (form.dataset.form === 'settings-db-config-set') {
+      event.preventDefault();
+      await settingsDbConfigSet(form);
+      return;
+    }
     if (form.dataset.form === 'extraction') {
       // The form is part of the review page (rendered on navigation), so it
       // is handled by the delegation rather than a boot-time binding.
@@ -5173,7 +5742,8 @@ export async function start(doc, options = {}) {
       return;
     }
     // Generic operation handler for code/trace pages: any form with a
-    // `data-op` attribute invokes that operation with the JSON input.
+    // `data-op` attribute invokes that operation with the structured input
+    // rebuilt from its template.
     const opAttr = form.dataset.op;
     if (opAttr) {
       event.preventDefault();
@@ -5192,9 +5762,25 @@ export async function start(doc, options = {}) {
     await search(String(data.get('q') ?? ''), data.get('plan') === 'on');
   };
 
+  // The runtime-key value form: the JSON field only applies when the type
+  // dropdown says "json" — hide whichever field does not (an external module
+  // listener, so the strict CSP is untouched).
+  const onChange = (event) => {
+    const target = event.target;
+    if (target?.name !== 'value_type') return;
+    const form = target.closest('form');
+    if (!form) return;
+    const isJson = target.value === 'json';
+    const typed = form.querySelector('#settings-config-value');
+    const json = form.querySelector('#settings-config-value-json');
+    if (typed) typed.hidden = isJson;
+    if (json) json.hidden = !isJson;
+  };
+
   doc.addEventListener('input', onInput);
   doc.addEventListener('click', onClick);
   doc.addEventListener('submit', onSubmit);
+  doc.addEventListener('change', onChange);
 
   await loadHealth();
   await loadSessions();
@@ -5217,6 +5803,8 @@ export async function start(doc, options = {}) {
   await loadWatches();
   await loadLogs();
   await loadGatewayResources();
+  // Database Intelligence: the boot connection list, guarded by its scope.
+  await loadDatabaseConnections();
   // T5.3 (optional): deep-link an asset family. loadConfig reads `asset` + `id`;
   // resolveAssetDeepLink (exported, unit-tested) decides whether to open the
   // named family's record. The list is already loaded above (working blocks are
@@ -5283,6 +5871,7 @@ export async function start(doc, options = {}) {
       doc.removeEventListener('input', onInput);
       doc.removeEventListener('click', onClick);
       doc.removeEventListener('submit', onSubmit);
+      doc.removeEventListener('change', onChange);
     },
   };
 }

@@ -115,7 +115,44 @@ fn main() {
                 std::process::exit(2);
             }
         },
-        None => Server::in_memory(),
+        None => {
+            // A durable profile (`UKMA_PROFILE=sqlite` + `UKMA_DB_PATH`) binds
+            // the gateway to the composition-root service. Without this, the
+            // in-memory gateway ignores the profile entirely — its memory
+            // service never carries the configured encryption, so every
+            // gateway secret write refuses even with `UKMA_ENCRYPTION_KEY` set
+            // (the K5 browser-test finding). A profile build failure is fatal:
+            // a deployment must not silently serve from an in-memory domain.
+            match ukma_composition::shared_memory_from_env() {
+                Ok(Some(memory)) => {
+                    // The same boot wiring `Server::in_memory()` builds, with
+                    // the memory service replaced by the durable one (the
+                    // gateway then flushes it after every mutating operation).
+                    let services = ukma_mcp::Services::in_memory()
+                        .with_media_from_env()
+                        .with_db_drivers_from_env()
+                        .with_db_connections_from_config()
+                        .with_packs_from_env()
+                        .with_llm_from_env()
+                        .with_memory(std::sync::Arc::clone(&memory));
+                    match ukma_mcp::build(&services) {
+                        Ok(gateway) => {
+                            eprintln!("ukma-server: memory bound to the durable profile");
+                            Server::new(gateway)
+                        }
+                        Err(error) => {
+                            eprintln!("ukma-server: {error}");
+                            std::process::exit(2);
+                        }
+                    }
+                }
+                Ok(None) => Server::in_memory(),
+                Err(error) => {
+                    eprintln!("ukma-server: durable memory unavailable: {error}");
+                    std::process::exit(2);
+                }
+            }
+        }
     };
     server = server.with_pool_config(pool);
     if let Some(capacity) = rate_limit {

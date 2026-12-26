@@ -350,8 +350,38 @@ pub fn memory_service_on(
     // plaintext, because a silent fallback would be a false encryption claim.
     let mut metadata_backend =
         MetadataBackend::new(scope.clone(), Arc::clone(composed.router.metadata()));
+    // The gateway port seals upstream/API secrets at rest (INV-18) with the
+    // same key material. Without this attachment every gateway secret write
+    // fails closed (`GATEWAY_UNAVAILABLE`, INV-06) even with a configured key
+    // (K5 browser test finding): the fail-closed message then names a key the
+    // deployment *did* set, which is a lie about the deployment, not about the
+    // environment.
+    let mut gateway_encryption: Option<Arc<dyn memory_domain::service::AtRestEncryption>> = None;
     match ukma_crypto::Cipher::from_env() {
-        Ok(Some(cipher)) => metadata_backend = metadata_backend.with_cipher(Arc::new(cipher)),
+        Ok(Some(cipher)) => {
+            // One key, two owners: the persistence backend seals stored
+            // values, the gateway port seals gateway secrets. `Cipher` is not
+            // `Clone`; the process environment is stable for the process, so
+            // the gateway consumer loads its own instance. A second load that
+            // no longer yields a key is a misconfiguration — named, never a
+            // silent fallback to the unwired (fail-closed) state.
+            let gateway_cipher = match ukma_crypto::Cipher::from_env() {
+                Ok(Some(cipher)) => cipher,
+                Ok(None) => {
+                    return Err(
+                        "the encryption configuration changed between loads; refusing to start"
+                            .to_string(),
+                    );
+                }
+                Err(error) => {
+                    return Err(format!("at-rest encryption is misconfigured: {error}"));
+                }
+            };
+            metadata_backend = metadata_backend.with_cipher(Arc::new(cipher));
+            gateway_encryption = Some(Arc::new(memory_domain::service::CipherEncryption::new(
+                gateway_cipher,
+            )));
+        }
         Ok(None) if required() => {
             return Err(
                 "UKMA_ENCRYPTION_REQUIRED is set but no encryption key is configured".to_string(),
@@ -367,11 +397,15 @@ pub fn memory_service_on(
     // records its events, so a restart neither loses nor duplicates them.
     // ADR-064: the same durable artifact store is where archived turn bodies
     // are written before they are scrubbed from the live session.
+    let mut service = MemoryService::new()
+        .with_persistence(backend)
+        .with_artifacts(Arc::clone(composed.router.artifact()))
+        .with_outbox(Arc::clone(composed.router.outbox()), scope);
+    if let Some(port) = gateway_encryption {
+        service = service.with_at_rest_encryption(port);
+    }
     let service = attach_llm_ports(
-        MemoryService::new()
-            .with_persistence(backend)
-            .with_artifacts(Arc::clone(composed.router.artifact()))
-            .with_outbox(Arc::clone(composed.router.outbox()), scope),
+        service,
         llm::llm_runtime(),
         std::env::var_os("UKMA_COMPILE_MODEL").is_some(),
     );
@@ -507,20 +541,12 @@ fn shared() -> Result<Option<&'static SharedRuntime>, String> {
     };
     let composed = build(&config)?;
     let status = storage_status(&composed);
-    let scope = Composed::scope(&config);
-    let backend: Arc<dyn PersistenceBackend> = Arc::new(MetadataBackend::new(
-        scope.clone(),
-        Arc::clone(composed.router.metadata()),
-    ));
-    let service = attach_llm_ports(
-        MemoryService::new()
-            .with_persistence(backend)
-            .with_artifacts(Arc::clone(composed.router.artifact()))
-            .with_outbox(Arc::clone(composed.router.outbox()), scope),
-        llm::llm_runtime(),
-        std::env::var_os("UKMA_COMPILE_MODEL").is_some(),
-    );
-    service.restore().map_err(|error| error.to_string())?;
+    // One construction path for every durable `MemoryService`: the shared
+    // runtime used to build its own service here and had drifted away from
+    // `memory_service_on` (no persistence cipher, no gateway encryption port
+    // — the K5 browser test finding). Both consumers must wire encryption
+    // identically, so the shared runtime delegates.
+    let service = memory_service_on(&composed, &config)?;
     // A concurrent first call may have won the race; both runtimes are
     // equivalent, so prefer the installed one to keep a single writer owner.
     let installed = SHARED.get_or_init(|| SharedRuntime {

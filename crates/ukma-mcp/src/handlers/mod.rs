@@ -1,4 +1,4 @@
-//! Handlers for the 275 domain operations and the 49 system operations.
+//! Handlers for the 281 domain operations and the 49 system operations.
 //!
 //! Each handler is a thin adapter: decode the input into the canonical request
 //! type, call the domain service with the trusted context, encode the response.
@@ -8,12 +8,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
-use ukma_contracts::{RequestContext, StorageStatus};
+use ukma_contracts::{Consistency, RequestContext, ScopeRef, StorageStatus};
 
 use embedding_engine::{BackendMode, EmbeddingPort};
 
 use code_intelligence::parsers::engine::UnifiedParser;
 use code_intelligence::service::{CodeIntelligenceService, InMemorySources};
+use database_intelligence::service::DatabaseService;
 use document_intelligence::parsers::DocumentParsers;
 use document_intelligence::service::{DocumentService, InMemoryDocuments};
 use memory_domain::service::MemoryService;
@@ -89,6 +90,18 @@ impl DomainFailure for memory_domain::MemoryError {
     }
     fn retryable(&self) -> bool {
         memory_domain::MemoryError::retryable(self)
+    }
+}
+
+impl DomainFailure for database_intelligence::domain::DatabaseError {
+    fn code(&self) -> &'static str {
+        database_intelligence::domain::DatabaseError::code(self)
+    }
+    fn message(&self) -> String {
+        self.to_string()
+    }
+    fn retryable(&self) -> bool {
+        retryable_code(database_intelligence::domain::DatabaseError::code(self))
     }
 }
 
@@ -260,6 +273,9 @@ pub struct Services {
     pub code: Arc<CodeIntelligenceService>,
     /// Document intelligence.
     pub document: Arc<DocumentService>,
+    /// Database intelligence (external database connections, profiles,
+    /// grounded queries and content generation).
+    pub database: Arc<DatabaseService>,
     /// Fractal memory.
     pub memory: Arc<MemoryService>,
     /// Traceability.
@@ -342,6 +358,9 @@ impl Services {
                 Arc::new(DocumentParsers::new()),
                 Arc::new(InMemoryDocuments::new()),
             )),
+            // No driver is attached by default: a connection whose engine has
+            // no driver answers `CAPABILITY_UNAVAILABLE` — never empty rows.
+            database: Arc::new(DatabaseService::new()),
             memory: default_memory(),
             trace: Arc::new(TraceabilityService::new()),
             jobs: JobIndex::new(),
@@ -365,6 +384,23 @@ impl Services {
     /// Replace the document service (e.g. one wired with media capabilities).
     pub fn with_document(mut self, document: Arc<DocumentService>) -> Self {
         self.document = document;
+        self
+    }
+
+    /// Replace the database service (e.g. one wired with concrete drivers).
+    pub fn with_database(mut self, database: Arc<DatabaseService>) -> Self {
+        self.database = database;
+        self
+    }
+
+    /// Attach one external database driver (SQLite/PostgreSQL/MySQL) to the
+    /// database service. The service keeps it per engine; an engine without
+    /// one stays `CAPABILITY_UNAVAILABLE`.
+    pub fn with_db_driver(
+        self,
+        driver: Arc<dyn database_intelligence::service::DatabaseDriverPort>,
+    ) -> Self {
+        self.database.attach_driver(driver);
         self
     }
 
@@ -401,6 +437,50 @@ impl Services {
             Arc::new(document_intelligence::InMemoryDerivedArtifacts::new()),
         );
         self.document = Arc::new(document);
+        self
+    }
+
+    /// Attach the external database drivers the deployment configured
+    /// (DBAPI-01..06). With the `dbclients` feature, drivers attach per engine
+    /// when the matching endpoint variable is set:
+    /// - `UKMA_DB_SQLITE_ENDPOINT` — sqlite (a file path or `:memory:`; a
+    ///   SQLite driver is engine-scoped, so this variable also makes sqlite
+    ///   connections available through `database.connect`);
+    /// - `UKMA_DB_POSTGRES_ENDPOINT` — postgres;
+    /// - `UKMA_DB_MYSQL_ENDPOINT` — mysql.
+    ///
+    /// The driver is engine-scoped: the per-connection endpoint and credential
+    /// still arrive through `database.connect`. Without the feature (or with
+    /// no variable set) nothing attaches: an engine stays
+    /// `CAPABILITY_UNAVAILABLE` — never empty rows.
+    pub fn with_db_drivers_from_env(self) -> Self {
+        #[cfg(feature = "dbclients")]
+        ukma_adapter_dbclient::attach_drivers_from_env(&self.database);
+        self
+    }
+
+    /// Auto-connect the deployment's declared database connections at boot
+    /// (`~/.ukma/db.json`, or the file `UKMA_DB_CONFIG` names — the database
+    /// analogue of the LLM config file).
+    ///
+    /// Honest boundaries:
+    /// - credentials are read from the environment variable each entry names
+    ///   (`credential_env`); an entry whose variable is unset is **skipped with
+    ///   a reason on stderr**, never connected credential-less;
+    /// - a config file that carries a `credential` field fails to parse (the
+    ///   domain config refuses it), so a secret can never be booted from disk;
+    /// - registration does not need a driver: a connection whose engine has no
+    ///   compiled driver registers without a probe and answers
+    ///   `CAPABILITY_UNAVAILABLE` on profile/query — reported, never faked;
+    /// - connections land in the `(tenant_id, project_id)` scope the file
+    ///   declares (default `tenant-dev`/`project-dev`, the CLI's default).
+    pub fn with_db_connections_from_config(self) -> Self {
+        let Some(config) = database_intelligence::config::read_db_config(
+            &database_intelligence::config::db_config_path(),
+        ) else {
+            return self;
+        };
+        auto_connect_configured(&self.database, &config);
         self
     }
 
@@ -594,8 +674,37 @@ impl Services {
 }
 
 /// Adapter: fetch architecture facts from the code service.
-struct ArchitectureFactsAdapter {
+///
+/// Public so CLI-side pipelines (`ukma init`'s document stage) can render the
+/// same facts through the same adapter the gateway wires — one renderer, not
+/// two that can drift.
+pub struct ArchitectureFactsAdapter {
     code: Arc<CodeIntelligenceService>,
+}
+
+impl ArchitectureFactsAdapter {
+    /// Wrap a code service as an architecture-facts port.
+    pub fn new(code: Arc<CodeIntelligenceService>) -> Self {
+        Self { code }
+    }
+
+    /// Map a code-service failure into the document domain: a `NotFound`
+    /// (the bound revision cannot be materialized — for example the snapshot
+    /// has no ported-language code) is a *named refusal* about the revision,
+    /// not a model gap; every other failure stays an honest
+    /// `ModelUnavailable`.
+    fn map_error(
+        error: code_intelligence::CodeError,
+    ) -> document_intelligence::domain::DocumentError {
+        match error {
+            code_intelligence::CodeError::NotFound { resource } => {
+                document_intelligence::domain::DocumentError::NotFound { resource }
+            }
+            other => document_intelligence::domain::DocumentError::ModelUnavailable {
+                profile: other.to_string(),
+            },
+        }
+    }
 }
 
 impl document_intelligence::service::ArchitectureFactsPort for ArchitectureFactsAdapter {
@@ -640,11 +749,7 @@ impl document_intelligence::service::ArchitectureFactsPort for ArchitectureFacts
                     page: code_intelligence::domain::PageRequest::default(),
                 },
             )
-            .map_err(
-                |error| document_intelligence::domain::DocumentError::ModelUnavailable {
-                    profile: error.to_string(),
-                },
-            )?;
+            .map_err(ArchitectureFactsAdapter::map_error)?;
         let entry_points = self
             .code
             .find_entry_points(
@@ -655,11 +760,7 @@ impl document_intelligence::service::ArchitectureFactsPort for ArchitectureFacts
                     page: code_intelligence::domain::PageRequest::default(),
                 },
             )
-            .map_err(
-                |error| document_intelligence::domain::DocumentError::ModelUnavailable {
-                    profile: error.to_string(),
-                },
-            )?;
+            .map_err(ArchitectureFactsAdapter::map_error)?;
         let hot_paths = self
             .code
             .find_hot_paths(
@@ -670,11 +771,7 @@ impl document_intelligence::service::ArchitectureFactsPort for ArchitectureFacts
                     max_results: 10,
                 },
             )
-            .map_err(
-                |error| document_intelligence::domain::DocumentError::ModelUnavailable {
-                    profile: error.to_string(),
-                },
-            )?;
+            .map_err(ArchitectureFactsAdapter::map_error)?;
 
         let mut section_titles = Vec::new();
         let mut sections = Vec::new();
@@ -734,6 +831,7 @@ pub fn build(services: &Services) -> Result<Gateway, String> {
     let mut gateway = Gateway::new().with_directory(Arc::clone(&services.directory));
     register_code(&mut gateway, &services.code, &services.jobs)?;
     register_document(&mut gateway, &services.document, &services.jobs)?;
+    register_database(&mut gateway, &services.database, &services.jobs)?;
     register_memory(&mut gateway, &services.memory, &services.jobs)?;
     // ADR-093: the chat surface (feature-gated; without the feature the
     // operation is absent and the registry's error set covers the rest).
@@ -791,10 +889,78 @@ pub fn default_gateway() -> Gateway {
     build(
         &Services::in_memory()
             .with_media_from_env()
+            .with_db_drivers_from_env()
+            .with_db_connections_from_config()
             .with_packs_from_env()
             .with_llm_from_env(),
     )
     .expect("the default handler set registers cleanly")
+}
+
+/// Connect every well-formed entry of the deployment database config under the
+/// scope the file declares. Each outcome — connected, skipped for a missing
+/// credential, refused by the service — is reported on stderr with a safe
+/// reason; one bad entry never aborts the boot, and no line ever renders a
+/// credential value.
+fn auto_connect_configured(
+    service: &DatabaseService,
+    config: &database_intelligence::config::DbConfig,
+) {
+    let (tenant_id, project_id) = config.scope();
+    let ctx = RequestContext {
+        request_id: "db-config-boot".to_string(),
+        trace_id: "trace-db-config".to_string(),
+        scope: ScopeRef {
+            tenant_id,
+            project_id,
+            repo_id: None,
+            workspace_id: None,
+            agent_id: None,
+            session_id: None,
+        },
+        principal_id: "deployment-config".to_string(),
+        scopes: vec![
+            database_intelligence::service::SCOPE_CONNECT.to_string(),
+            database_intelligence::service::SCOPE_READ.to_string(),
+            database_intelligence::service::SCOPE_QUERY.to_string(),
+        ],
+        deadline_at: None,
+        consistency: Consistency::Eventual,
+        required_generation: None,
+        snapshot_id: None,
+        idempotency_key: None,
+        expected_etag: None,
+        delegation_token: None,
+    };
+    for entry in &config.connections {
+        if let Err(reason) = entry.validate() {
+            eprintln!("ukma: db config entry skipped ({reason})");
+            continue;
+        }
+        let credential = match entry.resolve_credential() {
+            Ok(credential) => credential,
+            Err(reason) => {
+                eprintln!("ukma: db config entry skipped ({reason})");
+                continue;
+            }
+        };
+        let request = database_intelligence::domain::DatabaseConnect {
+            connection_id: entry.connection_id.clone(),
+            engine: entry.engine.clone(),
+            endpoint: entry.endpoint.clone(),
+            database: entry.database.clone(),
+            credential,
+        };
+        match service.connect(&ctx, &request) {
+            Ok(ack) => eprintln!(
+                "ukma: db config connection `{}` ({}) ready (probe: {})",
+                ack.connection.connection_id,
+                entry.engine,
+                ack.connection.last_probe.as_deref().unwrap_or("not probed")
+            ),
+            Err(error) => eprintln!("ukma: db config connection refused ({error})"),
+        }
+    }
 }
 
 macro_rules! bind {
@@ -840,6 +1006,8 @@ macro_rules! bind_pro {
 
 // One module per register_* group (GOD_FILE_REFACTOR_PLAN P4a).
 mod code;
+mod config_files;
+mod database;
 mod document;
 pub mod hooks;
 pub mod kanban;
@@ -852,6 +1020,7 @@ pub mod system;
 mod trace;
 
 use code::register_code;
+use database::register_database;
 use document::register_document;
 use mcp_tool::{register_mcp_tool, McpToolRegistry};
 #[cfg(feature = "chat")]

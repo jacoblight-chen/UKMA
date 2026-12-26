@@ -32,16 +32,34 @@ pub(crate) fn setup_root(parsed: &Parsed) -> String {
 
 pub(crate) fn setup_init(parsed: &Parsed) -> Result<String, CliError> {
     let root = setup_root(parsed);
-    let report = setup::project::init(
+    let report = setup::project::init_with_documents(
         std::path::Path::new(&root),
         &parsed.workspaces,
         &parsed.index_options(),
+        !parsed.no_documents,
     )
     .map_err(setup_error)?;
     let git = setup::git_state::capture(&report.root);
     setup::git_state::persist(&report.root, &git).map_err(setup_error)?;
+    // The document stage's honest line: what it parsed, or why it could not.
+    let documents = match &report.documents {
+        None => "documents  skipped (--no-documents)".to_string(),
+        Some(Ok(stage)) => format!(
+            "documents  {} ({} parsed, {} unchanged, {} failed, {} removed @ rev {})\nanalysis   {}",
+            setup::documents::documents_db_path(&report.root).display(),
+            stage.parsed,
+            stage.unchanged,
+            stage.failed.len(),
+            stage.removed,
+            stage.revision,
+            stage.analysis,
+        ),
+        Some(Err(error)) => format!(
+            "documents  FAILED: {error} — the code snapshot above is unaffected"
+        ),
+    };
     Ok(format!(
-        "project   {}\nmanifest  {}\nsnapshot  {}\nrevision  {} ({} files, {} read)\nstate     {}\ngit       {}\nnext: run `ukma install` to wire your agents; a bare `ukma --mcp` in the project picks the manifest up.",
+        "project   {}\nmanifest  {}\nsnapshot  {}\nrevision  {} ({} files, {} read)\n{documents}\nstate     {}\ngit       {}\nnext: run `ukma install` to wire your agents; a bare `ukma --mcp` in the project picks the manifest up.",
         report.root.display(),
         report
             .project_dir

@@ -51,12 +51,15 @@ const ALL_SCOPES = [
   'trace:verify',
   'trace:approve',
   'trace:admin',
+  'database:read',
+  'database:connect',
+  'database:query',
 ];
 
 const capsFor = (scopes) => stateCapabilities(createState({ scopes }));
 
-test('the_menu_is_one_direct_page_and_seven_domain_groups', () => {
-  assert.equal(NAV.length, 8);
+test('the_menu_is_one_direct_page_and_eight_domain_groups', () => {
+  assert.equal(NAV.length, 9);
   const direct = NAV.filter((e) => !e.pages);
   const groups = NAV.filter((e) => e.pages);
   assert.deepEqual(
@@ -65,7 +68,7 @@ test('the_menu_is_one_direct_page_and_seven_domain_groups', () => {
   );
   assert.deepEqual(
     groups.map((g) => g.id),
-    ['memory', 'memory-governance', 'documents-skills', 'system', 'access', 'code', 'traceability'],
+    ['memory', 'memory-governance', 'documents-skills', 'system', 'access', 'code', 'traceability', 'database'],
   );
   for (const group of groups) {
     assert.ok(group.pages.length > 0, `group ${group.id} has pages`);
@@ -74,7 +77,7 @@ test('the_menu_is_one_direct_page_and_seven_domain_groups', () => {
 
 test('every_page_id_is_unique_and_findable', () => {
   const pages = allPages();
-  assert.equal(pages.length, 38);
+  assert.equal(pages.length, 41);
   const ids = pages.map((p) => p.id);
   assert.equal(new Set(ids).size, ids.length, 'ids are unique');
   for (const page of pages) {
@@ -92,7 +95,7 @@ test('the_broadest_principal_sees_every_page', () => {
     offered.map((p) => p.id),
     allPages().map((p) => p.id),
   );
-  assert.equal(offered.length, 38);
+  assert.equal(offered.length, 41);
 });
 
 test('a_read_only_principal_sees_only_the_pages_read_can_back', () => {
@@ -125,14 +128,117 @@ test('a_principal_with_no_scopes_sees_only_the_dashboard', () => {
 });
 
 test('the_menu_marks_the_active_page', () => {
-  const state = {
-    ...createState({ scopes: ['memory:read'] }),
-    view: 'tree',
-  };
+  // The selection is produced by setView (the real navigation path): the
+  // selected page is highlighted, and its group's toggle follows (the group
+  // is selected when the selected page lives inside it).
+  const state = setView(createState({ scopes: ['memory:read'] }), 'tree');
   const nav = renderNav(state, 'tree');
+  assert.equal(state.navSelected, 'tree');
   assert.match(nav, /class="nav-link nav-link--active"[^>]*data-view="tree"/);
-  // The group whose active page it is gets the toggle highlight.
   assert.match(nav, /nav-toggle--active/);
+});
+
+test('every_group_toggle_is_a_real_toggle_with_exclusive_open_state', () => {
+  // The sidebar accordion: each group's toggle is a button with
+  // data-action="nav-toggle" + data-group (app.js flips state.navOpen), and
+  // the single navOpen field makes "at most one submenu open" structural.
+  const nav = renderNav({ ...createState({ scopes: ['memory:read'] }) }, 'dashboard');
+  const renderedIds = [...nav.matchAll(/id="nav-([a-z-]+)"/g)].map((m) => m[1]);
+  assert.ok(renderedIds.length > 0, 'some groups rendered');
+  for (const id of renderedIds) {
+    assert.match(
+      nav,
+      new RegExp(`data-action="nav-toggle" data-group="${id}"[\\s\\S]*?aria-expanded="false"`),
+      `group ${id} has a collapsed toggle button`,
+    );
+  }
+  assert.equal(nav.includes('nav-group--open'), false, 'all groups start collapsed');
+  assert.equal(nav.includes('href="#nav-'), false, 'the toggle is not a fragment anchor');
+});
+
+test('opening_a_group_marks_it_open_and_leaves_the_others_collapsed', () => {
+  const state = { ...createState({ scopes: ['memory:read'] }), navOpen: 'memory' };
+  const nav = renderNav(state, 'dashboard');
+  assert.match(
+    nav,
+    /class="nav-group nav-group--open" id="nav-memory"[\s\S]*?aria-expanded="true"/,
+    'the opened group carries --open and aria-expanded=true',
+  );
+  // Every other rendered group stays collapsed: exactly one --open in total.
+  const openCount = (nav.match(/nav-group--open/g) ?? []).length;
+  assert.equal(openCount, 1, 'at most one submenu is open');
+});
+
+test('clicking_a_group_toggle_moves_the_selected_highlight_to_it', () => {
+  // A toggle click selects the group's first offered page (the app.js
+  // nav-toggle branch): the group's toggle is the only one selected, and
+  // aria-current marks it for assistive tech.
+  const state = { ...createState({ scopes: ['memory:read'] }), navSelected: 'browser' };
+  const nav = renderNav(state, 'dashboard');
+  const selectedCount = (nav.match(/nav-toggle--active/g) ?? []).length;
+  assert.equal(selectedCount, 1, 'exactly one toggle is selected');
+  assert.match(
+    nav,
+    /class="nav-toggle nav-toggle--active"[^>]*data-group="memory"[^>]*aria-current="true"/,
+    'the selected group carries the highlight and aria-current',
+  );
+  // Exactly one toggle and exactly one page item carry the selection; the
+  // page item is the group's first offered page (what the toggle selected).
+  assert.equal(
+    (nav.match(/nav-toggle--active/g) ?? []).length,
+    1,
+    'exactly one toggle is selected',
+  );
+  assert.equal(
+    (nav.match(/nav-link--active/g) ?? []).length,
+    1,
+    'exactly one page item is selected',
+  );
+  assert.match(
+    nav,
+    /class="nav-link nav-link--active"[^>]*data-view="browser"/,
+    'the selected page is the first offered page of the group',
+  );
+});
+
+test('navigating_into_a_page_selects_its_group', () => {
+  // setView keeps the menu's selection in sync with the page on screen: the
+  // selection is the page id, and a group's toggle highlights when the
+  // selected page lives inside it.
+  const base = createState({ scopes: ['memory:read'] });
+  const inGroup = setView(base, 'tree');
+  assert.equal(inGroup.view, 'tree');
+  assert.equal(inGroup.navSelected, 'tree', 'the selection is the page id');
+  const direct = setView(inGroup, 'dashboard');
+  assert.equal(direct.navSelected, 'dashboard', 'the dashboard selects itself');
+  // And the rendered menu reflects it: the Memory toggle is highlighted.
+  assert.match(
+    renderNav(inGroup, 'tree'),
+    /class="nav-toggle nav-toggle--active"[^>]*data-group="memory"/,
+  );
+});
+
+test('the_dashboard_is_not_selected_until_it_is_chosen', () => {
+  // The dashboard is the default view, so keying its highlight on the
+  // rendered page lit it on every page. The highlight follows the selection:
+  // nothing is selected on a fresh state, and only choosing Dashboard (or
+  // navigating to it) selects it.
+  const fresh = renderNav(createState({ scopes: ['memory:read'] }), 'dashboard');
+  assert.equal(fresh.includes('nav-link--active'), false, 'nothing selected on a fresh state');
+  const chosen = setView(createState({ scopes: ['memory:read'] }), 'dashboard');
+  assert.match(
+    renderNav(chosen, 'dashboard'),
+    /class="nav-link nav-link--active"[^>]*data-view="dashboard"[^>]*aria-current="true"/,
+    'choosing Dashboard selects it',
+  );
+  // Selecting another option moves the selection away from Dashboard.
+  const elsewhere = setView(chosen, 'tree');
+  assert.equal(renderNav(elsewhere, 'tree').includes('data-view="dashboard" class'), false);
+  assert.match(
+    renderNav(elsewhere, 'tree'),
+    /class="nav-link"[^>]*data-view="dashboard"[^>]*aria-current="false"/,
+    'Dashboard is no longer selected',
+  );
 });
 
 test('the_menu_hides_groups_whose_pages_are_all_unoffered', () => {

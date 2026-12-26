@@ -182,6 +182,12 @@ impl MemoryPersistence {
     fn skill_audit_key(id: &str) -> String {
         format!("{KEY_PREFIX}skill_audit/{id}")
     }
+    fn gateway_key_key(id: &str) -> String {
+        format!("{KEY_PREFIX}gwkey/{id}")
+    }
+    fn key_sequence_key() -> String {
+        format!("{KEY_PREFIX}gwkeyseq")
+    }
     fn privacy_key() -> String {
         format!("{KEY_PREFIX}privacy")
     }
@@ -297,6 +303,16 @@ impl MemoryPersistence {
             self.put(port, &Self::skill_audit_key(id), value)?;
             count += 1;
         }
+        for (id, value) in &state.gateway_keys {
+            self.put(port, &Self::gateway_key_key(id), value)?;
+            count += 1;
+        }
+        self.put(
+            port,
+            &Self::key_sequence_key(),
+            &Value::from(state.key_sequence),
+        )?;
+        count += 1;
         if let Some(value) = state.privacy.as_ref() {
             self.put(port, &Self::privacy_key(), value)?;
             count += 1;
@@ -366,6 +382,14 @@ impl MemoryPersistence {
             Some(entry) => self.open(&entry.value)?.as_u64().unwrap_or(0),
             None => 0,
         };
+        // The gateway key sequence (ADR-103). A store written before this
+        // field loads as 0: the first issue after an upgrade continues from
+        // there, and an id collision with a retired key is impossible because
+        // retired keys are not re-issued (the sequence only advances).
+        let key_sequence = match port.get(&self.scope, &Self::key_sequence_key())? {
+            Some(entry) => self.open(&entry.value)?.as_u64().unwrap_or(0),
+            None => 0,
+        };
 
         // Load all entries by prefix scan. We use a large limit since the
         // metadata port's list is cursor-paged; for the initial load we
@@ -391,6 +415,7 @@ impl MemoryPersistence {
         let mut skills = BTreeMap::new();
         let mut rules = BTreeMap::new();
         let mut skill_audit_log = BTreeMap::new();
+        let mut gateway_keys = BTreeMap::new();
 
         let mut cursor: Option<String> = None;
         loop {
@@ -463,6 +488,9 @@ impl MemoryPersistence {
                         Some(("skill_audit", id)) => {
                             skill_audit_log.insert(id.to_string(), value.clone());
                         }
+                        Some(("gwkey", id)) => {
+                            gateway_keys.insert(id.to_string(), value.clone());
+                        }
                         _ => {}
                     }
                 }
@@ -497,6 +525,8 @@ impl MemoryPersistence {
             skills,
             rules,
             skill_audit_log,
+            gateway_keys,
+            key_sequence,
             privacy,
             privacy_enabled,
             privacy_config,
@@ -562,6 +592,14 @@ pub struct PersistedState {
     /// Skill change history (Phase 12 S11, ADR-110), keyed by skill name;
     /// the value is the append-only entry array.
     pub skill_audit_log: BTreeMap<String, Value>,
+    /// Gateway keys (Phase 12 S03, ADR-103), keyed by the storage key. The
+    /// secret is already sealed at issue (INV-18); the whole record is
+    /// sealed again at the metadata boundary like every other value.
+    /// Additive field: a store written before this field loads as empty.
+    pub gateway_keys: BTreeMap<String, Value>,
+    /// The gateway key identifier sequence (continues across restarts so a
+    /// restarted process never re-issues `gk-000000` over a retired id).
+    pub key_sequence: u64,
     /// Whether masking is on.
     pub privacy_enabled: bool,
     /// Masking policy (M9-S08-T7).
@@ -693,7 +731,9 @@ mod tests {
             ..PersistedState::default()
         };
         let count = persistence.save(&port, &state).unwrap();
-        assert_eq!(count, 4); // 2 items + sequence + generation
+        // 2 items + sequence + generation + the gateway key sequence counter
+        // (written unconditionally, like the other two counters).
+        assert_eq!(count, 5);
 
         // Load.
         let loaded = persistence.load(&port).unwrap().expect("state");

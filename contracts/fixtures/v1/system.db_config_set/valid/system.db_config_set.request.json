@@ -1,0 +1,28 @@
+{
+  "api_version": "1",
+  "operation": "ukma.system.db_config_set.v1",
+  "context": {
+    "request_id": "x",
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "connections": [
+      {
+        "connection_id": "main",
+        "engine": "sqlite",
+        "endpoint": "data/app.db",
+        "database": "",
+        "credential_env": null
+      }
+    ],
+    "tenant_id": "tenant-dev",
+    "project_id": "project-dev"
+  }
+}

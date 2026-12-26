@@ -1314,6 +1314,25 @@ test('a_recall_policy_without_fallback_omits_the_field', async () => {
     { mode: 'exact_identity' },
     'fallback_allowed is absent (defaults to false)',
   );
+  assert.equal(
+    call.context.expected_etag,
+    undefined,
+    'a blank observed-etag field sends no expected_etag (the registry declares the op concurrency: not_applicable — the guard is optional)',
+  );
+  studio.destroy();
+});
+
+test('a_recall_policy_with_an_observed_etag_sends_it_in_the_context', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(['memory:manage'], calls);
+  await submit('recall-policy-set', { mode: 'relevance', etag: 'recall-policy-v3' });
+  const call = calls.find((entry) => entry.operation === 'memory.recall_policy_set');
+  assert.equal(call.context.expected_etag, 'recall-policy-v3');
+  assert.deepEqual(
+    call.input,
+    { mode: 'relevance' },
+    'the etag rides in the context, never in the wire input struct',
+  );
   studio.destroy();
 });
 
@@ -1376,6 +1395,7 @@ test('a_write_only_principal_registers_a_candidate', async () => {
     steps: 'step one\nstep two',
     preconditions: '',
     permissions: 'memory:read',
+    source_episodes: 'mem:default:default:1',
     evidence_id: 'ev-1',
     evidence_source_ref: 'ref-1',
     evidence_confidence: '0.8',
@@ -1392,7 +1412,7 @@ test('a_write_only_principal_registers_a_candidate', async () => {
         { evidence_id: 'ev-1', source_ref: 'ref-1', confidence: 0.8, source_group: 'g1' },
       ],
       permissions: ['memory:read'],
-      source_episodes: [],
+      source_episodes: [{ id: 'mem:default:default:1', kind: 'episodic', revision: '1' }],
       language: 'zh-TW',
     },
   });

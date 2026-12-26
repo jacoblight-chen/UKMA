@@ -54,10 +54,14 @@ main,
   margin: 0 auto;
 }
 
-/* Function menu (multi-page navigation). Same-domain pages share one dropdown
-   submenu; a page only appears when offered to the current principal (I-4).
-   The submenu is revealed by CSS on hover / keyboard focus, so opening it
-   needs no script (strict CSP). */
+/* Function menu (multi-page navigation). Same-domain pages share one submenu;
+   a page only appears when offered to the current principal (I-4). Narrow
+   screens: a wrapping top bar whose submenus are dropdowns. Wide screens: a
+   sticky left sidebar. In both, a submenu opens ONLY through its group's
+   toggle button — hover never reveals a submenu (state.navOpen names the one
+   open group, renderNav stamps it --open), so exactly one submenu shows at a
+   time and a second click closes it. The toggle is handled by app.js state,
+   which the strict CSP permits (external module). */
 .nav {
   max-width: 68rem;
   margin: 0 auto;
@@ -150,10 +154,83 @@ main,
   border-radius: 8px;
 }
 
-/* Reveal on hover or keyboard focus (no script needed to open). */
-.nav-group:hover > .nav-menu,
-.nav-group:focus-within > .nav-menu {
+/* A submenu is shown only when its group is open (state.navOpen → renderNav
+   stamps --open). No hover or focus reveal: the toggle is the only door. */
+.nav-group--open > .nav-menu {
   display: block;
+}
+
+/* Two-column layout: the function menu and the page body are siblings so the
+   menu can become a sticky left sidebar on wide screens (CSS only — the same
+   markup serves both layouts, and narrow screens keep the top-bar dropdowns). */
+.layout {
+  max-width: 68rem;
+  margin: 0 auto;
+}
+
+.layout__content {
+  min-width: 0;
+}
+
+@media (min-width: 62rem) {
+  .layout {
+    display: flex;
+    align-items: flex-start;
+    gap: 1.25rem;
+  }
+
+  .nav {
+    flex: 0 0 13.5rem;
+    position: sticky;
+    top: 0.75rem;
+    max-height: calc(100vh - 1.5rem);
+    overflow-y: auto;
+    margin: 0;
+    padding: 0.5rem 0.25rem 0.75rem 0;
+  }
+
+  .nav-bar {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 0.15rem;
+  }
+
+  .nav-link,
+  .nav-toggle {
+    width: 100%;
+    text-align: left;
+  }
+
+  .nav-toggle {
+    justify-content: space-between;
+  }
+
+  /* In the sidebar the submenu is an inline indented list under its toggle,
+     not a floating dropdown; visibility itself is the base --open rule. */
+  .nav-group > .nav-menu {
+    position: static;
+    min-width: 0;
+    padding: 0.15rem 0 0.35rem 0.9rem;
+    background: transparent;
+    border: none;
+    border-left: 1px solid var(--line);
+    border-radius: 0;
+    margin-left: 0.85rem;
+    box-shadow: none;
+  }
+
+  .layout__content {
+    flex: 1 1 auto;
+  }
+
+  /* Cards centre themselves inside the content column with auto margins;
+     in the sidebar layout they should fill the column instead. (`main .card`
+     outranks the later `.card` rule, so the source order does not matter.) */
+  main .card {
+    margin-left: 0;
+    margin-right: 0;
+  }
 }
 
 .card {
@@ -163,6 +240,84 @@ main,
   padding: 1rem 1.25rem;
   margin: 1rem auto 0;
   max-width: 68rem;
+}
+
+/* A nested request-body group in a structured op form (one fieldset per
+   nested object, e.g. `page` or `span`). */
+.op-fields {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin: 0.5rem 0;
+  padding: 0.35rem 0.75rem 0.6rem;
+}
+
+/* Inside a fieldset the generic label margin (0.75rem top) squeezes the
+   first control against the legend; a smaller rhythm keeps the group airy. */
+.op-fields label {
+  margin-top: 0.5rem;
+}
+
+.op-fields label:first-of-type {
+  margin-top: 0.25rem;
+}
+
+/* A checkbox keeps its inline label beside it (the generic label rule makes
+   every label a block above its control, which would orphan the text). */
+input[type="checkbox"] {
+  margin-right: 0.35rem;
+  vertical-align: middle;
+}
+
+label:has(> input[type="checkbox"]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.op-fields legend {
+  font-size: 0.85rem;
+  color: var(--muted);
+  padding: 0 0.35rem;
+}
+
+/* A record-list field rendered as a table: one row per record, one input per
+   field (the header names the column). The global control rules already give
+   the inputs their border/padding; the table only needs layout. */
+.op-rows {
+  border-collapse: collapse;
+  margin: 0.25rem 0 0.5rem;
+  max-width: 100%;
+}
+
+.op-rows th,
+.op-rows td {
+  border: 1px solid var(--line);
+  padding: 0.3rem 0.45rem;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.op-rows th {
+  font-size: 0.82rem;
+  color: var(--muted);
+  background: var(--bg-soft, rgba(0, 0, 0, 0.03));
+}
+
+/* Cell controls sit inside table cells: the page-level "width: 100%" rule
+   (keyed on the control type, later in this file) would stretch one column
+   across the table. The type-keyed selectors below out-specify it and keep
+   rows compact. */
+.op-rows input[type="text"],
+.op-rows input[type="number"],
+.op-rows input:not([type]),
+.op-rows select {
+  width: 12rem;
+  max-width: 100%;
+}
+
+.op-rows__actions {
+  border: none;
+  white-space: nowrap;
 }
 
 .card h2 {
@@ -193,16 +348,56 @@ pre {
   color: var(--muted);
 }
 
+/* The search bar's own input rule is gone: the generic control rule above
+   gives every input the same box, so the search bar can no longer drift
+   from the rest of the studio. Its flex sizing stays here. */
 .search input[type="text"],
 .search input:not([type]),
 .search input[name="q"],
 .search input[name="extraction_id"] {
   flex: 1 1 18rem;
-  padding: 0.5rem;
+}
+
+/* One box style for every text-like input and select, wherever it is
+   rendered: the search bar, the generic asset forms and the structured op
+   panels all share this rule, so the same control type never looks different
+   between pages. (The markup carries no container class on every form —
+   keying the box on the control type is what keeps the two consistent. The
+   type list is exhaustive for the text-like inputs the studio renders —
+   text, number, no-type and password; a new input type must be added here
+   or it falls back to the browser's default box.) */
+input[type="text"],
+input[type="number"],
+input[type="password"],
+input:not([type]),
+select {
+  padding: 0.5rem 0.6rem;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--bg);
   color: var(--fg);
+  font: inherit;
+}
+
+input[type="text"],
+input[type="number"],
+input[type="password"],
+input:not([type]) {
+  width: 100%;
+  max-width: 34rem;
+}
+
+select {
+  min-width: 8rem;
+  max-width: 34rem;
+}
+
+/* The small fixed-width fields keep their declared width (they set their own
+   px widths further down the file); the generic rule must not stretch them. */
+#ns-depth,
+#watch-schedule {
+  width: auto;
+  max-width: none;
 }
 
 label.inline {
@@ -309,9 +504,12 @@ label {
   color: var(--muted);
 }
 
+/* One box style for every textarea (same padding/border/radius as inputs;
+   only the monospace font differs — that is the one intentional
+   per-type difference). */
 textarea {
   width: 100%;
-  padding: 0.5rem;
+  padding: 0.5rem 0.6rem;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--bg);
@@ -320,14 +518,21 @@ textarea {
   font-size: 0.85rem;
 }
 
-#summary {
-  width: 100%;
-  padding: 0.5rem;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--fg);
+/* A focused control is unmistakable: the browser outline alone is thin on
+   the dark background; the ring uses the accent colour on every control of
+   every form (keyed on the control type, not on a container class, so no
+   form can drift). */
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-color: var(--accent);
 }
+
+/* #summary had its own duplicate box rule (a slightly different padding);
+   the generic input rule above now covers it — the id rule is removed so
+   the two text inputs on the editor page cannot diverge. */
 
 .actions {
   display: flex;

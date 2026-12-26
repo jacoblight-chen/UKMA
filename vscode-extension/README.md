@@ -7,7 +7,7 @@ editor as an **MCP stdio server** — VS Code spawns
 ukma --mcp --index-cwd <workspace root>
 ```
 
-and speaks MCP `2024-11-05` over stdin/stdout. All 324 UKMA tools (code,
+and speaks MCP `2024-11-05` over stdin/stdout. All 334 UKMA tools (code,
 compile, document, memory, traceability, system, pro, namespace, kanban,
 live, peers, gateway, oauth, skill, mcp, hooks domains) become available to
 Copilot in the chat panel;

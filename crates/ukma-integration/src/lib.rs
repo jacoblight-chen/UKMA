@@ -81,6 +81,7 @@ fn services_with(code: CodeIntelligenceService, document: DocumentService) -> Se
     Services {
         code: Arc::new(code),
         document: Arc::new(document),
+        database: Arc::new(database_intelligence::service::DatabaseService::new()),
         memory: Arc::new(MemoryService::new()),
         trace: Arc::new(TraceabilityService::new()),
         jobs: JobIndex::new(),
@@ -117,6 +118,12 @@ fn env_of(services: Services) -> Env {
     Env { gateway, services }
 }
 
+/// Environment over an arbitrary service set with full authority (the
+/// database-surface scenarios attach a concrete driver this way).
+pub fn env_with_services(services: Services) -> Env {
+    env_of(services)
+}
+
 /// Environment with the in-memory defaults and full authority.
 pub fn env() -> Env {
     env_of(services_with(empty_code(), empty_documents()))
@@ -138,6 +145,7 @@ pub fn env_with_code_service(code: Arc<CodeIntelligenceService>) -> Env {
     let services = Services {
         code,
         document: Arc::new(empty_documents()),
+        database: Arc::new(database_intelligence::service::DatabaseService::new()),
         memory: Arc::new(MemoryService::new()),
         trace: Arc::new(TraceabilityService::new()),
         jobs: JobIndex::new(),
@@ -189,6 +197,7 @@ pub fn env_with_clock_and_sources(
     let services = Services {
         code: Arc::new(code),
         document: Arc::new(document),
+        database: Arc::new(database_intelligence::service::DatabaseService::new()),
         memory: Arc::new(memory),
         trace: Arc::new(TraceabilityService::new()),
         jobs: JobIndex::new(),

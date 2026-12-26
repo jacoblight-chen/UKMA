@@ -1,7 +1,7 @@
 /**
  * The domain-parameterised tree model (readonly-query-plan, Phase 2).
  *
- * One template, five domains. A `DomainSpec` says which list op builds the tree
+ * One template, six domains. A `DomainSpec` says which list op builds the tree
  * and which get/read op opens a node; everything else — grouping, stable node
  * ids, the `TreeNode` shape the provider consumes — is shared. The model stays
  * editor-free so it can be tested with an injected fake client.
@@ -70,7 +70,7 @@ export interface DomainSpec {
     kindOf(item: unknown): string;
 }
 
-/** The five knowledge-asset domain specs. */
+/** The six knowledge-asset domain specs. */
 export const DOMAIN_SPECS: Record<string, DomainSpec> = {
     namespace: {
         domain: "namespace",
@@ -250,6 +250,41 @@ export const DOMAIN_SPECS: Record<string, DomainSpec> = {
                 type: "item",
                 kind: boardId,
                 itemId: `${boardId}/${cardId}`,
+            };
+        },
+    },
+    database: {
+        domain: "database",
+        listOp: "database.connections",
+        getOp: "database.profile",
+        // `DatabaseConnections` takes an optional `include_profiles`; `{}` is
+        // schema-valid (the guard's own input for the list).
+        listInput: () => ({ include_profiles: false }),
+        // `DatabaseProfileQuery` requires `connection_id`; `refresh` is
+        // optional and the tree opens the *cached* profile — a rebuild is a
+        // deliberate act (the `ukma.database.refreshProfile` command), not a
+        // tree-open side effect.
+        toGetInput: (itemId) => ({ connection_id: itemId, refresh: false }),
+        itemsOf: (result) => arrayField(result, ["connections", "items"]),
+        // Group by engine: the engine is the kind a connection is typed by.
+        kindOf: (item) => stringField(asRecord(item), ["engine"]) ?? "unknown",
+        toItem: (item, domain) => {
+            const record = asRecord(item);
+            const id = stringField(record, ["connection_id", "id"]) ?? "connection";
+            const probe = stringField(record, ["last_probe"]);
+            return {
+                id: `${domain}/${id}`,
+                label: id,
+                description: [
+                    stringField(record, ["endpoint"]),
+                    stringField(record, ["database"]),
+                    probe ? `probe: ${probe}` : undefined,
+                ]
+                    .filter((part) => part !== undefined && part.length > 0)
+                    .join(" · "),
+                type: "item",
+                kind: stringField(record, ["engine"]) ?? "unknown",
+                itemId: id,
             };
         },
     },

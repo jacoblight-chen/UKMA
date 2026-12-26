@@ -1,0 +1,20 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "connection": {
+      "connection_id": "main",
+      "engine": "sqlite",
+      "endpoint": "db.internal:5432",
+      "database": "app",
+      "profile_built": false,
+      "last_probe": "ok"
+    },
+    "created": true
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "unknown"
+}

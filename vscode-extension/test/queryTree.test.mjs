@@ -209,7 +209,7 @@ test("a malformed item field is empty, never a throw", () => {
 test("every list input satisfies its published request schema", () => {
     // A bare `{}` is what the consolidated tree used to send; the
     // schema-gated ops refuse it with INVALID_SCHEMA on the live gateway.
-    for (const domain of ["memory", "namespace", "skill", "document", "kanban"]) {
+    for (const domain of ["memory", "namespace", "skill", "document", "kanban", "database"]) {
         const spec = DOMAIN_SPECS[domain];
         assert.deepEqual(
             inputProblems(spec.listOp, spec.listInput()),
@@ -225,7 +225,7 @@ test("every get input satisfies its published request schema", () => {
     // would be wrong there. The live shape is pinned in its own cell
     // below; the other three domains' published schemas still match the
     // live decode and stay guarded here.
-    for (const domain of ["namespace", "document", "kanban"]) {
+    for (const domain of ["namespace", "document", "kanban", "database"]) {
         const spec = DOMAIN_SPECS[domain];
         assert.ok(spec.toGetInput, `${domain} registers an open-item op without a get input`);
         assert.deepEqual(
@@ -263,6 +263,42 @@ test("the list/get inputs carry the required fields, not a tolerated shape", () 
     assert.deepEqual(card, { board_id: "b-1", card_id: "c-1" });
     // The live handler's shape (see the dedicated cell above).
     assert.deepEqual(DOMAIN_SPECS.skill.toGetInput("s-1"), { skill_id: "s-1" });
+    const database = DOMAIN_SPECS.database;
+    assert.deepEqual(database.toGetInput("main"), { connection_id: "main", refresh: false });
+});
+
+test("database: connections response maps to engine-grouped rows", () => {
+    // The published `ConnectionListView` is `{connections: [...]}`; the tree
+    // groups by engine and the open-item op takes the `connection_id`.
+    const tree = buildDomainTree(DOMAIN_SPECS.database, {
+        connections: [
+            {
+                connection_id: "main",
+                engine: "sqlite",
+                endpoint: "./data/app.db",
+                database: "",
+                profile_built: true,
+                last_probe: "ok",
+            },
+            {
+                connection_id: "prod",
+                engine: "postgres",
+                endpoint: "db.example.com:5432",
+                database: "appdb",
+                profile_built: false,
+                last_probe: "unreachable",
+            },
+        ],
+    });
+    const groups = tree.filter((n) => n.type === "group");
+    assert.deepEqual(groups.map((n) => n.kind).sort(), ["postgres", "sqlite"]);
+    const main = tree.find((n) => n.id === "database/main");
+    assert.equal(main.kind, "sqlite");
+    assert.equal(main.itemId, "main");
+    assert.ok(main.description.includes("./data/app.db"), main.description);
+    const prod = tree.find((n) => n.id === "database/prod");
+    assert.equal(prod.kind, "postgres");
+    assert.ok(prod.description.includes("appdb"), prod.description);
 });
 
 test("namespace string paths map to distinct rows (no collapsed ids)", () => {

@@ -2661,6 +2661,84 @@
         }
       ]
     },
+    "ConnectionAck": {
+      "description": "`database.connect` response.",
+      "properties": {
+        "connection": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/ConnectionView"
+            }
+          ],
+          "description": "The registered connection (credential-free)."
+        },
+        "created": {
+          "description": "Whether this call created the connection (vs. replaced an existing id).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "connection",
+        "created"
+      ],
+      "type": "object"
+    },
+    "ConnectionListView": {
+      "description": "`database.connections` response.",
+      "properties": {
+        "connections": {
+          "description": "Connections visible in the caller's scope.",
+          "items": {
+            "$ref": "#/$defs/ConnectionView"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "connections"
+      ],
+      "type": "object"
+    },
+    "ConnectionView": {
+      "description": "One registered connection as the caller sees it (credential-free).",
+      "properties": {
+        "connection_id": {
+          "description": "Connection identity.",
+          "type": "string"
+        },
+        "database": {
+          "description": "Database / schema name.",
+          "type": "string"
+        },
+        "endpoint": {
+          "description": "Network location (never contains the credential).",
+          "type": "string"
+        },
+        "engine": {
+          "description": "Engine token.",
+          "type": "string"
+        },
+        "last_probe": {
+          "description": "Outcome of the most recent probe (`ok` / `unreachable`), when probed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "profile_built": {
+          "description": "Whether a schema profile has been built for this connection.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "connection_id",
+        "database",
+        "endpoint",
+        "engine",
+        "profile_built"
+      ],
+      "type": "object"
+    },
     "ConsistencyCategory": {
       "description": "Category of a consistency finding.",
       "oneOf": [
@@ -3450,6 +3528,235 @@
       "required": [
         "key_id",
         "purged_records"
+      ],
+      "type": "object"
+    },
+    "DatabaseAck": {
+      "description": "`database.disconnect` response.",
+      "properties": {
+        "connection_id": {
+          "description": "The removed connection id.",
+          "type": "string"
+        },
+        "profile_dropped": {
+          "description": "Whether a profile was dropped with the connection.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "connection_id",
+        "profile_dropped"
+      ],
+      "type": "object"
+    },
+    "DatabaseConnect": {
+      "description": "`database.connect` (DBAPI-01): register a network connection.",
+      "properties": {
+        "connection_id": {
+          "default": null,
+          "description": "Caller-chosen connection id; a non-empty id is generated when absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "credential": {
+          "default": null,
+          "description": "Secret credential. Never logged or echoed back.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "database": {
+          "default": "",
+          "description": "Database / schema name (empty for SQLite).",
+          "type": "string"
+        },
+        "endpoint": {
+          "description": "Network location: `host:port` or a SQLite file path.",
+          "type": "string"
+        },
+        "engine": {
+          "description": "Engine token (`sqlite`, `postgres`, `mysql`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "endpoint",
+        "engine"
+      ],
+      "type": "object"
+    },
+    "DatabaseConnections": {
+      "description": "`database.connections` (DBAPI-03): list the connections in scope.",
+      "properties": {
+        "include_profiles": {
+          "default": false,
+          "description": "Whether each view carries its cached profile summary.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "DatabaseDisconnect": {
+      "description": "`database.disconnect` (DBAPI-02): remove a registered connection.",
+      "properties": {
+        "connection_id": {
+          "description": "Connection to remove.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connection_id"
+      ],
+      "type": "object"
+    },
+    "DatabaseGenerate": {
+      "description": "`database.generate` (DBAPI-06): query, then generate grounded content.",
+      "properties": {
+        "connection_id": {
+          "description": "Connection to query.",
+          "type": "string"
+        },
+        "instruction": {
+          "default": null,
+          "description": "Optional authoring instruction handed to the content generator.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max_rows": {
+          "default": null,
+          "description": "Row ceiling; `None` uses the service default (capped, never silent).",
+          "format": "uint",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "query": {
+          "description": "Natural-language question, or a `SELECT` statement to pass through.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connection_id",
+        "query"
+      ],
+      "type": "object"
+    },
+    "DatabaseProfile": {
+      "description": "The profile of one connection: the live schema as introspected.",
+      "properties": {
+        "built_at": {
+          "description": "RFC 3339 UTC instant the introspection completed.",
+          "type": "string"
+        },
+        "connection_id": {
+          "description": "Connection the profile describes.",
+          "type": "string"
+        },
+        "database": {
+          "description": "Database / schema name.",
+          "type": "string"
+        },
+        "engine": {
+          "description": "Engine token.",
+          "type": "string"
+        },
+        "tables": {
+          "description": "Tables in the profile.",
+          "items": {
+            "$ref": "#/$defs/SchemaTable"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "built_at",
+        "connection_id",
+        "database",
+        "engine",
+        "tables"
+      ],
+      "type": "object"
+    },
+    "DatabaseProfileQuery": {
+      "description": "`database.profile` (DBAPI-04): read or (re)build one connection's profile.",
+      "properties": {
+        "connection_id": {
+          "description": "Connection to introspect.",
+          "type": "string"
+        },
+        "refresh": {
+          "default": false,
+          "description": "`false` returns the cached profile when one exists; `true` forces a fresh introspection round-trip.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "connection_id"
+      ],
+      "type": "object"
+    },
+    "DatabaseQuery": {
+      "description": "`database.query` (DBAPI-05): plan and execute one database query.",
+      "properties": {
+        "connection_id": {
+          "description": "Connection to query.",
+          "type": "string"
+        },
+        "max_rows": {
+          "default": null,
+          "description": "Row ceiling; `None` uses the service default (capped, never silent).",
+          "format": "uint",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "query": {
+          "description": "Natural-language question, or a `SELECT` statement to pass through.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connection_id",
+        "query"
+      ],
+      "type": "object"
+    },
+    "DbClientResult": {
+      "description": "Raw rows a driver returns.",
+      "properties": {
+        "columns": {
+          "description": "Column names in returned order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "rows": {
+          "description": "Rows as JSON scalars; `null` for SQL NULL.",
+          "items": {
+            "items": true,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "truncated": {
+          "description": "Whether the driver stopped at the ceiling (more rows exist).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "columns",
+        "rows",
+        "truncated"
       ],
       "type": "object"
     },
@@ -7062,6 +7369,42 @@
       "required": [
         "repository_id",
         "revision"
+      ],
+      "type": "object"
+    },
+    "GeneratedContent": {
+      "description": "`database.generate` response: grounded content plus its evidence.",
+      "properties": {
+        "content": {
+          "description": "The generated content (markdown).",
+          "type": "string"
+        },
+        "generator": {
+          "description": "Which generator produced it (`rule-based/1` in the development build).",
+          "type": "string"
+        },
+        "plan": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/QueryPlan"
+            }
+          ],
+          "description": "The plan the content is grounded in."
+        },
+        "result": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/DbClientResult"
+            }
+          ],
+          "description": "Rows the content was grounded in."
+        }
+      },
+      "required": [
+        "content",
+        "generator",
+        "plan",
+        "result"
       ],
       "type": "object"
     },
@@ -15062,6 +15405,88 @@
       ],
       "type": "object"
     },
+    "QueryExecution": {
+      "description": "`database.query` response: the plan plus its executed result.",
+      "properties": {
+        "plan": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/QueryPlan"
+            }
+          ],
+          "description": "The plan that produced these rows."
+        },
+        "result": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/DbClientResult"
+            }
+          ],
+          "description": "Rows as executed (truncation is reported, never silent)."
+        }
+      },
+      "required": [
+        "plan",
+        "result"
+      ],
+      "type": "object"
+    },
+    "QueryPlan": {
+      "description": "The SQL plan a query resolved to.",
+      "properties": {
+        "row_limit": {
+          "description": "Row ceiling the plan enforces.",
+          "format": "uint",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "sql": {
+          "description": "The SQL that will (or did) execute.",
+          "type": "string"
+        },
+        "strategy": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/QueryStrategy"
+            }
+          ],
+          "description": "How the plan was produced."
+        },
+        "tables": {
+          "description": "Tables the plan reads.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "row_limit",
+        "sql",
+        "strategy",
+        "tables"
+      ],
+      "type": "object"
+    },
+    "QueryStrategy": {
+      "description": "How a query plan was produced.",
+      "oneOf": [
+        {
+          "description": "The caller's `SELECT` passed through, validated against the profile.",
+          "enum": [
+            "passthrough"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The planner matched the question against the profile's tables/columns.",
+          "enum": [
+            "profile_match"
+          ],
+          "type": "string"
+        }
+      ]
+    },
     "ReadContextResult": {
       "description": "Response: assembled read context.",
       "properties": {
@@ -16876,6 +17301,63 @@
       "required": [
         "ok",
         "tool_ref"
+      ],
+      "type": "object"
+    },
+    "SchemaColumn": {
+      "description": "One column of a schema table.",
+      "properties": {
+        "data_type": {
+          "description": "Declared data type (engine dialect text).",
+          "type": "string"
+        },
+        "name": {
+          "description": "Column name.",
+          "type": "string"
+        },
+        "nullable": {
+          "description": "Whether the column accepts NULL.",
+          "type": "boolean"
+        },
+        "primary_key": {
+          "description": "Whether the column is part of the primary key.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "data_type",
+        "name",
+        "nullable",
+        "primary_key"
+      ],
+      "type": "object"
+    },
+    "SchemaTable": {
+      "description": "One table of a schema profile.",
+      "properties": {
+        "columns": {
+          "description": "Columns in declared order.",
+          "items": {
+            "$ref": "#/$defs/SchemaColumn"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "Table name.",
+          "type": "string"
+        },
+        "primary_key": {
+          "description": "Primary-key column names (empty when the table declares none).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "columns",
+        "name",
+        "primary_key"
       ],
       "type": "object"
     },
@@ -20439,6 +20921,30 @@
     "compile.memory_consolidate": {
       "request": "CompileMemoryConsolidate",
       "response": "CompileMemoryConsolidateResult"
+    },
+    "database.connect": {
+      "request": "DatabaseConnect",
+      "response": "ConnectionAck"
+    },
+    "database.connections": {
+      "request": "DatabaseConnections",
+      "response": "ConnectionListView"
+    },
+    "database.disconnect": {
+      "request": "DatabaseDisconnect",
+      "response": "DatabaseAck"
+    },
+    "database.generate": {
+      "request": "DatabaseGenerate",
+      "response": "GeneratedContent"
+    },
+    "database.profile": {
+      "request": "DatabaseProfileQuery",
+      "response": "DatabaseProfile"
+    },
+    "database.query": {
+      "request": "DatabaseQuery",
+      "response": "QueryExecution"
     },
     "document.batch_set_tags": {
       "request": "BatchSetDocTags",

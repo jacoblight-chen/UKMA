@@ -1,0 +1,30 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "plan": {
+      "sql": "SELECT \"email\" FROM \"users\" LIMIT 50",
+      "tables": [
+        "users"
+      ],
+      "strategy": "profile_match",
+      "row_limit": 50
+    },
+    "result": {
+      "columns": [
+        "email"
+      ],
+      "rows": [
+        [
+          "ada@example.com"
+        ]
+      ],
+      "truncated": false
+    }
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "unknown"
+}

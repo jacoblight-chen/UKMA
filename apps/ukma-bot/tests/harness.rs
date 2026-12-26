@@ -77,6 +77,7 @@ fn build_rig(scopes: &[&str], session: &str) -> Rig {
             Arc::new(DocumentParsers::new()),
             Arc::new(InMemoryDocuments::new()),
         )),
+        database: Arc::new(database_intelligence::service::DatabaseService::new()),
         memory: Arc::new(MemoryService::new()),
         trace: Arc::new(TraceabilityService::new()),
         jobs: JobIndex::new(),

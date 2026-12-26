@@ -14,6 +14,7 @@ use schemars::{schema_for, JsonSchema};
 use serde_json::{json, Map, Value};
 
 use code_intelligence as ci;
+use database_intelligence as dbi;
 use document_intelligence as di;
 use memory_domain as mem;
 use traceability_engine as tr;
@@ -131,6 +132,19 @@ macro_rules! wire_table {
         // `ee::EmbeddingModelProfile` is a registry extension type (W-1.12),
         // not a registered operation payload, so it has no wire-table row
         // (SCHEMA_CLOSED: no unregistered operation id is minted for it).
+        // Database Intelligence (DBAPI-01..06): connections, profiles, grounded queries.
+        ("database.connect", "request", dbi::domain::DatabaseConnect),
+        ("database.connect", "response", dbi::domain::ConnectionAck),
+        ("database.connections", "request", dbi::domain::DatabaseConnections),
+        ("database.connections", "response", dbi::domain::ConnectionListView),
+        ("database.disconnect", "request", dbi::domain::DatabaseDisconnect),
+        ("database.disconnect", "response", dbi::domain::DatabaseAck),
+        ("database.generate", "request", dbi::domain::DatabaseGenerate),
+        ("database.generate", "response", dbi::domain::GeneratedContent),
+        ("database.profile", "request", dbi::domain::DatabaseProfileQuery),
+        ("database.profile", "response", dbi::domain::DatabaseProfile),
+        ("database.query", "request", dbi::domain::DatabaseQuery),
+        ("database.query", "response", dbi::domain::QueryExecution),
         ("compile.compile", "request", mem::domain::Compile),
         ("compile.compile", "response", mem::domain::CompileResult),
         ("compile.memory_consolidate", "request", mem::domain::CompileMemoryConsolidate),

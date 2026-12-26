@@ -20,18 +20,22 @@ use crate::rest;
 /// namespace 19 (+ namespace.edit, OpenViking parity; + namespace.read,
 /// gap-fill) + peers 4 + gateway 24 (+ new_context / context_remaining,
 /// gap-fill) + oauth 5 (ADR-094) + skill 5 + mcp_tool 4 + kanban 5 (W-1.4) +
-/// compile 2 + hooks 2 (+ prompt_inject, gap-fill)).
-pub const DOMAIN_OPERATION_COUNT: usize = 275;
+/// compile 2 + hooks 2 (+ prompt_inject, gap-fill) + database 6
+/// (DBAPI-01..06, 2026-12-26)).
+pub const DOMAIN_OPERATION_COUNT: usize = 281;
 /// Registered system operations (`capabilities`, `get_operation`, `get_job`,
 /// `cancel_job`, `metrics`, `storage_status`, `list_jobs`, `run_job`, the four
 /// `namespace_*` readers, the eight identity operations, the four group
 /// operations (S13, ADR-112), the four `template_*` operations and
 /// `user_freeze` (S14, ADR-112), the eight `snapshot_*` operations (S05,
 /// ADR-105/ADR-106), the `pack_export` / `pack_import` pair, the
-/// `system.reindex` pass (S08, ADR-107), and the eight gap-filling operations
+/// `system.reindex` pass (S08, ADR-107), the eight gap-filling operations
 /// (2026-12-17: `health`, `daemon`, `unlock_index`, `telemetry`, `upgrade`,
-/// `uninit`, `update_configuration`, `parser_metrics`).
-pub const SYSTEM_OPERATION_COUNT: usize = 49;
+/// `uninit`, `update_configuration`, `parser_metrics`), and the four
+/// config-file operations (SYS-49..52: `llm_config_get` / `llm_config_set` /
+/// `db_config_get` / `db_config_set` over `~/.ukma/llm.json` and
+/// `~/.ukma/db.json`).
+pub const SYSTEM_OPERATION_COUNT: usize = 53;
 /// Prefix shared by every MCP tool name.
 pub const TOOL_PREFIX: &str = "ukma_";
 

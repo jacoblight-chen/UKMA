@@ -10,9 +10,11 @@ members = [
     "crates/adapters/qdrant",
     "crates/adapters/neo4j",
     "crates/adapters/embedded",
+    "crates/adapters/dbclient",
     "crates/adapters/sqlite",
     "crates/code-intelligence",
     "crates/context-engine",
+    "crates/database-intelligence",
     "crates/document-intelligence",
     "crates/embedding-engine",
     "crates/graph-engine",
@@ -41,5 +43,3 @@ members = [
     "crates/ukma-napi",
 ]
 resolver = "2"
-
-

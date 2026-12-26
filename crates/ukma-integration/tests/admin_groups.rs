@@ -75,6 +75,7 @@ fn gateway(scopes: &[&str]) -> (Arc<Mutex<Directory>>, ukma_mcp::Gateway) {
             Arc::new(InMemoryDocuments::new()),
         )),
         memory: Arc::new(MemoryService::new()),
+        database: Arc::new(database_intelligence::service::DatabaseService::new()),
         trace: Arc::new(TraceabilityService::new()),
         jobs: JobIndex::new(),
         pro: Arc::new(code_intelligence::pro::ProService::new()),

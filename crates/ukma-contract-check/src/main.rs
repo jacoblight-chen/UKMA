@@ -2,13 +2,13 @@
 //!
 //! Enforces the machine-checkable gates the specification requires:
 //! - **DOC-01** per-domain operation counts match the registry counts block
-//!   (currently 324 = 275 domain + 49 system), ids unique (§43)
+//!   (currently 330 = 281 domain + 49 system), ids unique (§43)
 //! - **DOC-02** every error code / scope / event is a member of a closed set
 //! - **DOC-03** a single registry declares each operation once, with the 15
 //!   fields §41.1 requires (§31.1, ADR-034)
 //! - **DOC-04** job responses expose orthogonal execution/commit/projection
 //!   phases (ADR-037, §40.4)
-//! - **SCHEMA-01** all 648 request+response schemas exist (324 operations × 2),
+//! - **SCHEMA-01** all 660 request+response schemas exist (330 operations × 2),
 //!   are closed, and their `$ref`s resolve (§41.2)
 //! - **SCHEMA-02** every event carries the 11 registry fields and a closed
 //!   payload schema (§40.6)
@@ -72,6 +72,7 @@ const REQUIRED_EVENT_FIELDS: [&str; 11] = [
 fn expected_counts() -> BTreeMap<&'static str, usize> {
     BTreeMap::from([
         ("code", 48),      // gap-fill 2026-12-17: + list_file_tree, control_flow
+        ("database", 6),   // Database Intelligence (DBAPI-01..06), 2026-12-26
         ("document", 29),  // + document.download (OpenViking parity)
         ("memory", 60),    // ADR-093: + memory.chat
         ("namespace", 19), // + namespace.edit (OpenViking parity), + namespace.read
@@ -79,7 +80,7 @@ fn expected_counts() -> BTreeMap<&'static str, usize> {
         ("peers", 4),
         ("gateway", 24), // gap-fill: + new_context, context_remaining
         ("traceability", 17),
-        ("system", 49), // gap-fill: + 8 ops (health..parser_metrics)
+        ("system", 53), // + 4 config-file ops (llm/db config get/set, SYS-49..52)
         ("pro", 41), // A-r2 gap closure: + 8 Tier-3 bounty detectors; W-1.4: + 4 harness-only detectors
         ("oauth", 5), // ADR-094
         ("skill", 5),

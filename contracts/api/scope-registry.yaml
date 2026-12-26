@@ -13,6 +13,15 @@ scopes:
   - scope: code:index_admin
     domain: code
     grants: Invalidate/publish code index generations.
+  - scope: database:connect
+    domain: database
+    grants: Register/remove external database connections (dynamic network registry).
+  - scope: database:read
+    domain: database
+    grants: Read database connections and schema profiles.
+  - scope: database:query
+    domain: database
+    grants: Execute database queries and generate grounded content from results.
   - scope: document:read
     domain: document
     grants: Read documents, blocks, search hits, source spans.

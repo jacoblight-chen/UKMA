@@ -1059,18 +1059,27 @@ fn is_identifier_like(token: &str) -> bool {
         .all(|c| c.is_alphanumeric() || c == '_' || c == '.' || c == ':' || c == '#')
 }
 
-/// Whether the text is a quoted string literal.
+/// Whether the text is a quoted string literal. A single quote character is
+/// **not** a literal: there is no closing quote to strip, and treating it as
+/// one made `unquote` slice `text[1..0]` — a panic ("byte range starts at 1
+/// but ends at 0") that poisoned the code service's state mutex and took down
+/// every later `code.*` call on the process (the live `list_routes` finding).
+/// A literal needs both an opening and a closing quote (`len >= 2`).
 fn is_string_literal(text: &str) -> bool {
     let text = text.trim();
-    (text.starts_with('"') && text.ends_with('"'))
-        || (text.starts_with('\'') && text.ends_with('\''))
+    text.len() >= 2
+        && ((text.starts_with('"') && text.ends_with('"'))
+            || (text.starts_with('\'') && text.ends_with('\'')))
 }
 
-/// Strip a single layer of surrounding quotes.
+/// Strip a single layer of surrounding quotes. Defence in depth: the length
+/// guard mirrors [`is_string_literal`], so a caller that reaches this without
+/// the check still gets the text back instead of a panicking slice.
 fn unquote(text: &str) -> String {
     let text = text.trim();
-    if (text.starts_with('"') && text.ends_with('"'))
-        || (text.starts_with('\'') && text.ends_with('\''))
+    if text.len() >= 2
+        && ((text.starts_with('"') && text.ends_with('"'))
+            || (text.starts_with('\'') && text.ends_with('\'')))
     {
         text[1..text.len() - 1].to_string()
     } else {

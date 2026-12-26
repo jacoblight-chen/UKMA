@@ -14,6 +14,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use storage_ports::snapshot::SnapshotStore;
 
 use super::{io_error, now_rfc3339, SetupError};
 
@@ -62,7 +63,7 @@ pub struct IndexSummary {
 }
 
 /// The outcome of `ukma init`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct InitReport {
     /// The project root.
     pub root: PathBuf,
@@ -78,6 +79,11 @@ pub struct InitReport {
     pub cached: bool,
     /// How many files this run read from disk.
     pub read: usize,
+    /// The document stage (`.ukma/documents.db`). `None` when the run asked
+    /// for no documents (`--no-documents`); `Err` carries the stage's honest
+    /// failure — the code snapshot above is unaffected, and the setup command
+    /// prints the failure instead of hiding it.
+    pub documents: Option<Result<super::documents::DocumentStageReport, SetupError>>,
 }
 
 /// The outcome of `ukma uninit`.
@@ -123,11 +129,24 @@ impl DiscoveredProject {
     }
 }
 
-/// Create (or refresh) the `.ukma/` directory of a project and index it.
+/// Create (or refresh) the `.ukma/` directory of a project and index it,
+/// including the document stage (`.ukma/documents.db`).
 pub fn init(
     root: &Path,
     workspaces: &[String],
     options: &ukma_mcp::index::IndexOptions,
+) -> Result<InitReport, SetupError> {
+    init_with_documents(root, workspaces, options, true)
+}
+
+/// [`init`] with the document stage under the caller's control: `false`
+/// (`--no-documents`) skips the stage entirely (`InitReport.documents` stays
+/// `None`); the code snapshot is identical either way.
+pub fn init_with_documents(
+    root: &Path,
+    workspaces: &[String],
+    options: &ukma_mcp::index::IndexOptions,
+    run_documents: bool,
 ) -> Result<InitReport, SetupError> {
     let root = resolve_root(root)?;
     if !root.is_dir() {
@@ -174,6 +193,28 @@ pub fn init(
         })?;
     let (revision, files, cached, read) = (report.revision, report.files, true, report.read);
 
+    // The document stage (1C/2B/3B): runs after the code snapshot so the
+    // architecture gate can read the snapshot's rows. A stage failure never
+    // fails the init — it lands in the report as `Err` and the setup command
+    // prints it (ADR-022: reported, never silent, never fatal to the other
+    // half).
+    let documents = if run_documents {
+        let rows = store.rows().map_err(|error| SetupError::Documents {
+            path: super::documents::documents_db_path(&root),
+            detail: error.to_string(),
+        })?;
+        let stage_options = super::documents::resolve_stage_options(
+            &root_paths,
+            options,
+            &rows,
+            &revision,
+            &root.display().to_string(),
+        );
+        Some(super::documents::run(&root, &stage_options))
+    } else {
+        None
+    };
+
     let summary = IndexSummary {
         revision: revision.clone(),
         files,
@@ -190,6 +231,7 @@ pub fn init(
         created: previous.is_none(),
         cached,
         read,
+        documents,
     })
 }
 

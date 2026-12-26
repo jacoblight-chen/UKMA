@@ -114,7 +114,7 @@ function clientConfig(): ClientConfig {
     // never widen its own view. Default off: the strict per-session view is
     // the safe default.
     const memoryTenantWide = configuration.get<boolean>("memoryTenantWide") ?? false;
-    // The consolidated tree queries all five domains, so the default scope set
+    // The consolidated tree queries all six domains, so the default scope set
     // grants every domain's read scope (each list op is gated by it); an
     // explicit `ukma.scopes` still overrides.
     const scopes = [
@@ -125,6 +125,9 @@ function clientConfig(): ClientConfig {
                 "skill:read",
                 "document:read",
                 "kanban:read",
+                "database:read",
+                "database:connect",
+                "database:query",
             ]
         ),
     ];
@@ -141,8 +144,8 @@ function clientConfig(): ClientConfig {
     };
 }
 
-/** The five knowledge-asset domains the consolidated tree groups by. */
-type DomainName = "memory" | "namespace" | "skill" | "document" | "kanban";
+/** The six knowledge-asset domains the consolidated tree groups by. */
+type DomainName = "memory" | "namespace" | "skill" | "document" | "kanban" | "database";
 
 /** Sidebar order and labels of the domain rows. */
 const DOMAIN_ROWS: ReadonlyArray<{ domain: DomainName; label: string }> = [
@@ -151,6 +154,7 @@ const DOMAIN_ROWS: ReadonlyArray<{ domain: DomainName; label: string }> = [
     { domain: "skill", label: "Skills" },
     { domain: "document", label: "Documents" },
     { domain: "kanban", label: "Kanban" },
+    { domain: "database", label: "Databases" },
 ];
 
 /**
@@ -167,7 +171,7 @@ type AssetRow =
 /**
  * The single consolidated assets tree (one sidebar view instead of five).
  *
- * The five domains are top-level rows that lazy-load on first expand through
+ * The six domains are top-level rows that lazy-load on first expand through
  * the `loader` wired in `activate`; each domain keeps its own node list and
  * error message, so one domain's failure never blanks the others. Item rows
  * carry the same commands the per-domain views had (`ukma.memory.openMemory`,
@@ -472,7 +476,7 @@ export function activate(context: vscode.ExtensionContext): void {
         }),
     );
 
-    // -- consolidated assets tree (one view for all five domains) ----------
+    // -- consolidated assets tree (one view for all six domains) ----------
 
     const assets = new AssetsTreeProvider();
     const treeView = vscode.window.createTreeView("ukmaAssets", {
@@ -807,13 +811,217 @@ export function activate(context: vscode.ExtensionContext): void {
     registerDomain("skill");
     registerDomain("document");
     registerDomain("kanban");
+    registerDomain("database");
 
-    // The cross-domain read search: one box, five domains, aggregated.
+    // -- the full database surface (read-only lifted 2026-12-26) -----------
+    // The six Database Intelligence operations (DBAPI-01..06). The gateway's
+    // scope validation and authorization are the security boundary; the guard
+    // only mints the deterministic idempotency key the mutating ops require
+    // (so a repeated command is a replay, never a duplicate registration).
+    // `database.connect`/`disconnect` are idempotency-required: the guard's
+    // key is a pure function of (operation, input), so re-running the same
+    // connect is a replay of the stored result.
+
+    /** Render one connection's profile in the query panel. */
+    const showConnectionProfile = async (connectionId: string, refresh: boolean): Promise<void> => {
+        const result = await callReadonly<Record<string, unknown>>(
+            queryClient(),
+            "database.profile",
+            { connection_id: connectionId, refresh },
+        );
+        if (!result.ok) {
+            vscode.window.showWarningMessage(
+                `UKMA: ${result.error?.code} ${result.error?.message}`,
+            );
+            return;
+        }
+        const panel = vscode.window.createWebviewPanel(
+            "ukma.database.preview",
+            `UKMA database: ${connectionId}`,
+            vscode.ViewColumn.Active,
+            { retainContextWhenHidden: true },
+        );
+        panel.webview.html = queryPanelHtml({
+            domain: "database",
+            itemId: connectionId,
+            label: connectionId,
+            content: JSON.stringify(result.data ?? {}, null, 2),
+            meta: refresh ? "profile (rebuilt)" : "profile",
+        });
+    };
+
+    context.subscriptions.push(
+        vscode.commands.registerCommand("ukma.database.refreshProfile", async () => {
+            const connectionId = await vscode.window.showInputBox({
+                prompt: "Connection id whose profile to rebuild",
+            });
+            if (!connectionId) {
+                return;
+            }
+            await showConnectionProfile(connectionId, true);
+        }),
+    );
+
+    context.subscriptions.push(
+        vscode.commands.registerCommand("ukma.database.connect", async () => {
+            const engine = await vscode.window.showInputBox({
+                prompt: "Engine (sqlite / postgres / mysql)",
+                placeHolder: "sqlite",
+            });
+            if (!engine) {
+                return;
+            }
+            const endpoint = await vscode.window.showInputBox({
+                prompt: "Endpoint (a SQLite file path or :memory: / host:port)",
+            });
+            if (!endpoint) {
+                return;
+            }
+            const connectionId = await vscode.window.showInputBox({
+                prompt: "Connection id (empty derives one from engine + endpoint)",
+            });
+            const database = await vscode.window.showInputBox({
+                prompt: "Database / schema name (empty when unused)",
+            });
+            // The credential never travels through a wire field the extension
+            // owns beyond the request itself; when the deployment needs one it
+            // goes through the CLI (`ukma db-setup`) or the wire's `credential`
+            // field — the extension's connect carries no credential field.
+            const result = await callReadonly<Record<string, unknown>>(
+                queryClient(),
+                "database.connect",
+                {
+                    connection_id: connectionId && connectionId.length > 0 ? connectionId : undefined,
+                    engine,
+                    endpoint,
+                    database: database ?? "",
+                },
+            );
+            if (!result.ok) {
+                vscode.window.showWarningMessage(
+                    `UKMA: ${result.error?.code} ${result.error?.message}`,
+                );
+                return;
+            }
+            output.appendLine(
+                `database.connect ${connectionId ?? "(derived)"}: ${JSON.stringify(result.data ?? {})}`,
+            );
+            await loadDomain("database");
+        }),
+    );
+
+    context.subscriptions.push(
+        vscode.commands.registerCommand("ukma.database.disconnect", async () => {
+            const connectionId = await vscode.window.showInputBox({
+                prompt: "Connection id to remove",
+            });
+            if (!connectionId) {
+                return;
+            }
+            const result = await callReadonly<Record<string, unknown>>(
+                queryClient(),
+                "database.disconnect",
+                { connection_id: connectionId },
+            );
+            if (!result.ok) {
+                vscode.window.showWarningMessage(
+                    `UKMA: ${result.error?.code} ${result.error?.message}`,
+                );
+                return;
+            }
+            output.appendLine(`database.disconnect ${connectionId}: ok`);
+            await loadDomain("database");
+        }),
+    );
+
+    context.subscriptions.push(
+        vscode.commands.registerCommand("ukma.database.query", async () => {
+            const connectionId = await vscode.window.showInputBox({
+                prompt: "Connection id (must have a built profile)",
+            });
+            if (!connectionId) {
+                return;
+            }
+            const question = await vscode.window.showInputBox({
+                prompt: "Question or SQL (planned against the connection's profile)",
+            });
+            if (!question) {
+                return;
+            }
+            const result = await callReadonly<Record<string, unknown>>(
+                queryClient(),
+                "database.query",
+                { connection_id: connectionId, query: question },
+            );
+            if (!result.ok) {
+                vscode.window.showWarningMessage(
+                    `UKMA: ${result.error?.code} ${result.error?.message}`,
+                );
+                return;
+            }
+            const panel = vscode.window.createWebviewPanel(
+                "ukma.database.query",
+                `UKMA query: ${connectionId}`,
+                vscode.ViewColumn.Active,
+                { retainContextWhenHidden: true },
+            );
+            panel.webview.html = queryPanelHtml({
+                domain: "database",
+                itemId: connectionId,
+                label: `${connectionId} — query result`,
+                content: JSON.stringify(result.data ?? {}, null, 2),
+                meta: "query execution (plan + rows)",
+            });
+        }),
+    );
+
+    context.subscriptions.push(
+        vscode.commands.registerCommand("ukma.database.generate", async () => {
+            const connectionId = await vscode.window.showInputBox({
+                prompt: "Connection id (must have a built profile)",
+            });
+            if (!connectionId) {
+                return;
+            }
+            const question = await vscode.window.showInputBox({
+                prompt: "Question to answer from the database",
+            });
+            if (!question) {
+                return;
+            }
+            const result = await callReadonly<Record<string, unknown>>(
+                queryClient(),
+                "database.generate",
+                { connection_id: connectionId, query: question },
+            );
+            if (!result.ok) {
+                vscode.window.showWarningMessage(
+                    `UKMA: ${result.error?.code} ${result.error?.message}`,
+                );
+                return;
+            }
+            const panel = vscode.window.createWebviewPanel(
+                "ukma.database.generate",
+                `UKMA generated: ${connectionId}`,
+                vscode.ViewColumn.Active,
+                { retainContextWhenHidden: true },
+            );
+            panel.webview.html = queryPanelHtml({
+                domain: "database",
+                itemId: connectionId,
+                label: `${connectionId} — generated content`,
+                content: JSON.stringify(result.data ?? {}, null, 2),
+                meta: "grounded content (generator + evidence)",
+            });
+        }),
+    );
+
+    // The cross-domain read search: one box, six domains, aggregated.
     context.subscriptions.push(
         vscode.commands.registerCommand("ukma.querySearch", async () => {
             const input = await vscode.window.showInputBox({
                 prompt: "Search all knowledge assets (read-only)",
-                placeHolder: "query across memory, document, namespace, skill, kanban",
+                placeHolder: "query across memory, document, namespace, skill, kanban, database",
             });
             if (input === undefined) {
                 return;

@@ -1647,5 +1647,241 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
             }),
         )?;
     }
+    register_config_file_ops(gateway, &system_ops)?;
+    Ok(())
+}
+
+/// The four deployment config-file operations (SYS-49..52, spec §11): the
+/// wire surface over `~/.ukma/llm.json` and `~/.ukma/db.json`. Reads mask
+/// the LLM credential; writes are host-file writes reported with
+/// `restart_required` (the runtime reads each file once per process).
+fn register_config_file_ops(
+    gateway: &mut Gateway,
+    system_ops: &Arc<SystemOpsState>,
+) -> Result<(), String> {
+    use super::config_files;
+    use database_intelligence::config::{db_config_path, read_db_config, DbConfig};
+
+    // `system.llm_config_get` (SYS-49): the model config, credential masked.
+    gateway.register(
+        "system.llm_config_get",
+        Arc::new(|_ctx: &OpContext, _input: &Value| {
+            let path = config_files::llm_config_path();
+            let result = match config_files::read_llm_config(&path) {
+                Some(config) => serde_json::json!({
+                    "configured": true,
+                    "path": path.display().to_string(),
+                    "base_url": config.base_url,
+                    "model": config.model,
+                    "timeout_secs": config.timeout_secs,
+                    "api_key_set": config.api_key_set(),
+                    "api_key_masked": if config.api_key_set() {
+                        Value::from("***")
+                    } else {
+                        Value::Null
+                    },
+                }),
+                None => serde_json::json!({
+                    "configured": false,
+                    "path": path.display().to_string(),
+                    "base_url": Value::Null,
+                    "model": Value::Null,
+                    "timeout_secs": Value::Null,
+                    "api_key_set": false,
+                    "api_key_masked": Value::Null,
+                }),
+            };
+            Ok(GatewayOutcome::data(result))
+        }),
+    )?;
+
+    // `system.llm_config_set` (SYS-50): merge-write the model config.
+    // Absent fields keep their current (or default) values; the credential
+    // travels in the request and lands in the host file — it is never
+    // echoed back (the response carries the mask).
+    {
+        let ops = Arc::clone(system_ops);
+        gateway.register(
+            "system.llm_config_set",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                // Typed-field extraction: a present-but-wrong-typed field is
+                // an INVALID_ARGUMENT naming the field, never a silent skip.
+                let mut overrides = config_files::LlmFileConfig::default();
+                let mut provided = false;
+                for (field, value) in [
+                    ("base_url", &mut overrides.base_url),
+                    ("api_key", &mut overrides.api_key),
+                    ("model", &mut overrides.model),
+                ] {
+                    if let Some(raw) = input.get(field) {
+                        let text = raw.as_str().ok_or_else(|| {
+                            GatewayError::new(
+                                "INVALID_ARGUMENT",
+                                format!("{field} must be a string"),
+                                false,
+                            )
+                        })?;
+                        *value = text.to_string();
+                        provided = true;
+                    }
+                }
+                if let Some(raw) = input.get("timeout_secs") {
+                    let secs = raw.as_u64().ok_or_else(|| {
+                        GatewayError::new(
+                            "INVALID_ARGUMENT",
+                            "timeout_secs must be an integer",
+                            false,
+                        )
+                    })?;
+                    if secs == 0 {
+                        return Err(GatewayError::new(
+                            "INVALID_ARGUMENT",
+                            "timeout_secs must be at least 1",
+                            false,
+                        ));
+                    }
+                    overrides.timeout_secs = secs;
+                    provided = true;
+                }
+                if !provided {
+                    return Err(GatewayError::new(
+                        "INVALID_ARGUMENT",
+                        "at least one of base_url, api_key, model or timeout_secs is required",
+                        false,
+                    ));
+                }
+                for field in ["base_url", "model"] {
+                    if let Some(text) = input.get(field).and_then(Value::as_str) {
+                        if text.trim().is_empty() {
+                            return Err(GatewayError::new(
+                                "INVALID_ARGUMENT",
+                                format!("{field} must not be empty"),
+                                false,
+                            ));
+                        }
+                    }
+                }
+                let fingerprint = format!("llm-config|{input}");
+                let mut inner = ops.lock();
+                if let Some(replay) =
+                    system_ops_guard("system.llm_config_set", &inner, ctx, &fingerprint)?
+                {
+                    return Ok(GatewayOutcome::data(replay));
+                }
+                let path = config_files::llm_config_path();
+                // Merge over the existing config: absent fields keep the
+                // file's (or the default's) values.
+                let mut next = config_files::read_llm_config(&path).unwrap_or_default();
+                if input.get("base_url").is_some() {
+                    next.base_url = overrides.base_url;
+                }
+                if input.get("api_key").is_some() {
+                    next.api_key = overrides.api_key;
+                }
+                if input.get("model").is_some() {
+                    next.model = overrides.model;
+                }
+                if input.get("timeout_secs").is_some() {
+                    next.timeout_secs = overrides.timeout_secs;
+                }
+                config_files::write_llm_config(&path, &next).map_err(|error| {
+                    GatewayError::internal(format!("could not write {}: {error}", path.display()))
+                })?;
+                let result = serde_json::json!({
+                    "configured": true,
+                    "path": path.display().to_string(),
+                    "base_url": next.base_url,
+                    "model": next.model,
+                    "timeout_secs": next.timeout_secs,
+                    "api_key_set": next.api_key_set(),
+                    "api_key_masked": if next.api_key_set() {
+                        Value::from("***")
+                    } else {
+                        Value::Null
+                    },
+                    "written": true,
+                    "restart_required": true,
+                });
+                system_ops_remember(&mut inner, ctx, &fingerprint, result.clone());
+                Ok(GatewayOutcome::data(result))
+            }),
+        )?;
+    }
+
+    // `system.db_config_get` (SYS-51): the boot database config. The typed
+    // `DbConfig` is credential-free by construction (`deny_unknown_fields`
+    // refuses a `credential` field), so the read view never can either.
+    gateway.register(
+        "system.db_config_get",
+        Arc::new(|_ctx: &OpContext, _input: &Value| {
+            let path = db_config_path();
+            let result = match read_db_config(&path) {
+                Some(config) => serde_json::json!({
+                    "configured": true,
+                    "path": path.display().to_string(),
+                    "tenant_id": config.tenant_id,
+                    "project_id": config.project_id,
+                    "connections": config
+                        .connections
+                        .iter()
+                        .map(|connection| serde_json::json!({
+                            "connection_id": connection.connection_id,
+                            "engine": connection.engine,
+                            "endpoint": connection.endpoint,
+                            "database": connection.database,
+                            "credential_env": connection.credential_env,
+                        }))
+                        .collect::<Vec<_>>(),
+                }),
+                None => serde_json::json!({
+                    "configured": false,
+                    "path": path.display().to_string(),
+                    "tenant_id": Value::Null,
+                    "project_id": Value::Null,
+                    "connections": [],
+                }),
+            };
+            Ok(GatewayOutcome::data(result))
+        }),
+    )?;
+
+    // `system.db_config_set` (SYS-52): replace the boot database config.
+    // The typed decode rejects unknown fields (a `credential` key is an
+    // INVALID_SCHEMA, the same refusal the file itself enforces); each
+    // declared connection is validated (engine token, non-empty endpoint)
+    // before the write.
+    {
+        let ops = Arc::clone(system_ops);
+        gateway.register(
+            "system.db_config_set",
+            Arc::new(move |ctx: &OpContext, input: &Value| {
+                let config: DbConfig = decode(input)?;
+                for connection in &config.connections {
+                    connection
+                        .validate()
+                        .map_err(|message| GatewayError::new("INVALID_ARGUMENT", message, false))?;
+                }
+                let fingerprint = format!("db-config|{input}");
+                let mut inner = ops.lock();
+                if let Some(replay) =
+                    system_ops_guard("system.db_config_set", &inner, ctx, &fingerprint)?
+                {
+                    return Ok(GatewayOutcome::data(replay));
+                }
+                let path = db_config_path();
+                super::config_files::write_db_config(&path, &config).map_err(|error| {
+                    GatewayError::internal(format!("could not write {}: {error}", path.display()))
+                })?;
+                let result = serde_json::json!({
+                    "written": true,
+                    "path": path.display().to_string(),
+                    "connection_count": config.connections.len(),
+                    "restart_required": true,
+                });
+                system_ops_remember(&mut inner, ctx, &fingerprint, result.clone());
+                Ok(GatewayOutcome::data(result))
+            }),
+        )?;
+    }
     Ok(())
 }

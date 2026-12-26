@@ -1,4 +1,4 @@
-//! UKMA gateway: registry-driven MCP tool + REST dispatch for all 324
+//! UKMA gateway: registry-driven MCP tool + REST dispatch for all 330
 //! registered operations (275 domain + 49 system).
 //!
 //! Normative source: `docs/UKMA_v0.2.0_Full_Spec.md` §31.
@@ -145,6 +145,8 @@ pub fn gateway_with_indexed_policy(
     let revision = indexed.index.commit_sha.clone();
     let services = Services::with_code_sources_policy(sources.clone(), policy)
         .with_file_documents()
+        .with_db_drivers_from_env()
+        .with_db_connections_from_config()
         .with_pro_from(sources, &revision, None)
         .with_llm_from_env();
     let gateway = build(&services)?;

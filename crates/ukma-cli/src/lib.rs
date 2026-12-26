@@ -207,6 +207,10 @@ pub struct Parsed {
     pub hook_platform: Option<String>,
     /// Skip the persisted snapshot cache and rescan the tree (`--no-cache`).
     pub no_cache: bool,
+    /// Skip the document stage of `ukma init` (`--no-documents`): no
+    /// `.ukma/documents.db` is written or read; the code snapshot is
+    /// unaffected.
+    pub no_documents: bool,
     /// Enable online OSV dependency lookups (`--online`). A network operation;
     /// the offline manifest is the fallback when the build has no `osv`
     /// feature or the network is unavailable.
@@ -286,6 +290,24 @@ pub struct Parsed {
     pub llm_model: Option<String>,
     /// `llm-setup --timeout-secs <n>`.
     pub llm_timeout_secs: Option<u64>,
+    /// `db-setup --show`: print the current database config (masked) and exit.
+    pub db_show: bool,
+    /// `db-setup --list-engines`: print the engines this build carries drivers
+    /// for.
+    pub db_list_engines: bool,
+    /// `db-setup --connection-id <id>`: the entry the write flags target.
+    pub db_connection_id: Option<String>,
+    /// `db-setup --engine <sqlite|postgres|mysql>`: write mode trigger.
+    pub db_engine: Option<String>,
+    /// `db-setup --endpoint <endpoint>`.
+    pub db_endpoint: Option<String>,
+    /// `db-setup --database <name>`.
+    pub db_database: Option<String>,
+    /// `db-setup --credential-env <VAR>`: the environment variable that holds
+    /// the entry's credential (the value never goes in the file).
+    pub db_credential_env: Option<String>,
+    /// `db-setup --remove <connection-id>`: drop one declared connection.
+    pub db_remove: Option<String>,
     /// `ukma chat --code <repo>`: enable the code channel.
     pub chat_code: Option<String>,
     /// `ukma chat --revision <rev>`: the code revision (default `@cwd`).
@@ -606,6 +628,7 @@ pub fn run(
         "doctor" => commands::diagnostics::doctor(parsed),
         "statusline" => commands::diagnostics::statusline(parsed),
         "llm-setup" => commands::llm_setup::llm_setup(parsed),
+        "db-setup" => commands::db_setup::db_setup(parsed),
         "chat" => commands::chat::run_chat(gateway, parsed, commands::chat::resolve_llm()),
         "session-pin" => {
             let session_id = positional

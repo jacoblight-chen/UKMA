@@ -36,7 +36,10 @@ openai = ["ukma-composition/openai"]
 # with the feature but no deployment configuration the route is also a 404
 # (the same posture as WebDAV). Opts in with `--features federation-bridge`
 # and `Server::with_federation_bridge`.
-federation-bridge = ["dep:code-intelligence", "code-intelligence/federation-bridge"]
+federation-bridge = [
+    "dep:code-intelligence",
+    "code-intelligence/federation-bridge",
+]
 
 [dependencies]
 serde_json = "1"
@@ -74,3 +77,9 @@ code-intelligence = { path = "../../crates/code-intelligence" }
 document-intelligence = { path = "../../crates/document-intelligence" }
 traceability-engine = { path = "../../crates/traceability-engine" }
 ukma-pack = { path = "../../crates/ukma-pack" }
+# The Database Intelligence HTTP E2E (tests/database_http.rs): the sqlite
+# driver attaches to the test gateway, and rusqlite seeds the target file.
+# Dev-only: `apps/ukma-server` is not a domain crate (the ARC-001/DB-001
+# gates' production view does not scan this manifest's dev set).
+ukma-adapter-dbclient = { path = "../../crates/adapters/dbclient" }
+rusqlite = { version = "0.32", features = ["bundled"] }

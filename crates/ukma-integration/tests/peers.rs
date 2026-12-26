@@ -89,6 +89,7 @@ fn system(scopes: &[&str]) -> (ukma_mcp::Gateway, Arc<MemoryService>) {
             Arc::new(InMemoryDocuments::new()),
         )),
         memory: Arc::clone(&memory),
+        database: Arc::new(database_intelligence::service::DatabaseService::new()),
         trace: Arc::new(TraceabilityService::new()),
         jobs: JobIndex::new(),
         pro: Arc::new(ProService::new()),

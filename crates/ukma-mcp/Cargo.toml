@@ -33,6 +33,16 @@ media = [
     "document-intelligence/http-media",
     "document-intelligence/ocr-tesseract",
 ]
+# External database drivers for the Database Intelligence domain
+# (DBAPI-01..06). Off by default: a deployment opts in per engine by enabling
+# the matching `ukma-adapter-dbclient` feature; with the feature on, drivers
+# attach from `UKMA_DB_*_ENDPOINT` variables automatically.
+dbclients = [
+    "dep:ukma-adapter-dbclient",
+    "ukma-adapter-dbclient/sqlite",
+    "ukma-adapter-dbclient/postgres",
+    "ukma-adapter-dbclient/mysql",
+]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -46,6 +56,7 @@ ukma-crypto = { path = "../ukma-crypto" }
 ukma-security = { path = "../ukma-security" }
 code-intelligence = { path = "../code-intelligence" }
 embedding-engine = { path = "../embedding-engine" }
+database-intelligence = { path = "../database-intelligence" }
 document-intelligence = { path = "../document-intelligence" }
 memory-domain = { path = "../memory-domain" }
 ukma-hooks = { path = "../ukma-hooks" }
@@ -55,6 +66,16 @@ retrieval-engine = { path = "../retrieval-engine" }
 [dependencies.ukma-composition]
 path = "../ukma-composition"
 optional = true
+
+[dependencies.ukma-adapter-dbclient]
+path = "../adapters/dbclient"
+optional = true
+
+[dev-dependencies]
+# The env-wiring tests only compile against the sqlite engine; the `dbclients`
+# feature gate is asserted inside the test instead of here (a dev-dependency
+# cannot be feature-optional without a new cycle).
+database-intelligence = { path = "../database-intelligence" }
 
 [dependencies.memory-extraction]
 path = "../memory-extraction"

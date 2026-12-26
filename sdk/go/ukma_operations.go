@@ -347,7 +347,17 @@ var OPERATIONS = []OperationSpec{
 	{ID: "system.uninit", URI: "ukma.system.uninit.v1", MCP: "ukma_system_uninit_v1", Scopes: []string{"system:manage"}, Idempotency: "required"},
 	{ID: "system.update_configuration", URI: "ukma.system.update_configuration.v1", MCP: "ukma_system_update_configuration_v1", Scopes: []string{"system:manage"}, Idempotency: "required"},
 	{ID: "system.parser_metrics", URI: "ukma.system.parser_metrics.v1", MCP: "ukma_system_parser_metrics_v1", Scopes: []string{"system:read"}, Idempotency: "not_required"},
+	{ID: "system.llm_config_get", URI: "ukma.system.llm_config_get.v1", MCP: "ukma_system_llm_config_get_v1", Scopes: []string{"system:read"}, Idempotency: "not_required"},
+	{ID: "system.llm_config_set", URI: "ukma.system.llm_config_set.v1", MCP: "ukma_system_llm_config_set_v1", Scopes: []string{"system:manage"}, Idempotency: "required"},
+	{ID: "system.db_config_get", URI: "ukma.system.db_config_get.v1", MCP: "ukma_system_db_config_get_v1", Scopes: []string{"system:read"}, Idempotency: "not_required"},
+	{ID: "system.db_config_set", URI: "ukma.system.db_config_set.v1", MCP: "ukma_system_db_config_set_v1", Scopes: []string{"system:manage"}, Idempotency: "required"},
 	{ID: "hooks.prompt_inject", URI: "ukma.hooks.prompt_inject.v1", MCP: "ukma_hooks_prompt_inject_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},
+	{ID: "database.connect", URI: "ukma.database.connect.v1", MCP: "ukma_database_connect_v1", Scopes: []string{"database:connect"}, Idempotency: "required"},
+	{ID: "database.disconnect", URI: "ukma.database.disconnect.v1", MCP: "ukma_database_disconnect_v1", Scopes: []string{"database:connect"}, Idempotency: "required"},
+	{ID: "database.connections", URI: "ukma.database.connections.v1", MCP: "ukma_database_connections_v1", Scopes: []string{"database:read"}, Idempotency: "not_required"},
+	{ID: "database.profile", URI: "ukma.database.profile.v1", MCP: "ukma_database_profile_v1", Scopes: []string{"database:read"}, Idempotency: "not_required"},
+	{ID: "database.query", URI: "ukma.database.query.v1", MCP: "ukma_database_query_v1", Scopes: []string{"database:query"}, Idempotency: "not_required"},
+	{ID: "database.generate", URI: "ukma.database.generate.v1", MCP: "ukma_database_generate_v1", Scopes: []string{"database:query"}, Idempotency: "not_required"},
 }
 
 // SpecFor looks up the spec of an operation id (nil when the id is not registered).
@@ -1012,5 +1022,25 @@ type SystemUpdateConfigurationRequest struct{ Payload json.RawMessage }
 type SystemUpdateConfigurationResponse struct{ Payload json.RawMessage }
 type SystemParserMetricsRequest struct{ Payload json.RawMessage }
 type SystemParserMetricsResponse struct{ Payload json.RawMessage }
+type SystemLlmConfigGetRequest struct{ Payload json.RawMessage }
+type SystemLlmConfigGetResponse struct{ Payload json.RawMessage }
+type SystemLlmConfigSetRequest struct{ Payload json.RawMessage }
+type SystemLlmConfigSetResponse struct{ Payload json.RawMessage }
+type SystemDbConfigGetRequest struct{ Payload json.RawMessage }
+type SystemDbConfigGetResponse struct{ Payload json.RawMessage }
+type SystemDbConfigSetRequest struct{ Payload json.RawMessage }
+type SystemDbConfigSetResponse struct{ Payload json.RawMessage }
 type HooksPromptInjectRequest struct{ Payload json.RawMessage }
 type HooksPromptInjectResponse struct{ Payload json.RawMessage }
+type DatabaseConnectRequest struct{ Payload json.RawMessage }
+type DatabaseConnectResponse struct{ Payload json.RawMessage }
+type DatabaseDisconnectRequest struct{ Payload json.RawMessage }
+type DatabaseDisconnectResponse struct{ Payload json.RawMessage }
+type DatabaseConnectionsRequest struct{ Payload json.RawMessage }
+type DatabaseConnectionsResponse struct{ Payload json.RawMessage }
+type DatabaseProfileRequest struct{ Payload json.RawMessage }
+type DatabaseProfileResponse struct{ Payload json.RawMessage }
+type DatabaseQueryRequest struct{ Payload json.RawMessage }
+type DatabaseQueryResponse struct{ Payload json.RawMessage }
+type DatabaseGenerateRequest struct{ Payload json.RawMessage }
+type DatabaseGenerateResponse struct{ Payload json.RawMessage }

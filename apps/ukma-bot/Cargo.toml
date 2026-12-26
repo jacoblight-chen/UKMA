@@ -17,6 +17,7 @@ ukma-mcp = { path = "../../crates/ukma-mcp" }
 
 [dev-dependencies]
 code-intelligence = { path = "../../crates/code-intelligence" }
+database-intelligence = { path = "../../crates/database-intelligence" }
 document-intelligence = { path = "../../crates/document-intelligence" }
 traceability-engine = { path = "../../crates/traceability-engine" }
 ukma-pack = { path = "../../crates/ukma-pack" }

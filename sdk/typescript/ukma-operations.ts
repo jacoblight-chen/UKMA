@@ -326,7 +326,17 @@ export type OperationId =
   | 'system.uninit' |
   | 'system.update_configuration' |
   | 'system.parser_metrics' |
-  | 'hooks.prompt_inject';
+  | 'system.llm_config_get' |
+  | 'system.llm_config_set' |
+  | 'system.db_config_get' |
+  | 'system.db_config_set' |
+  | 'hooks.prompt_inject' |
+  | 'database.connect' |
+  | 'database.disconnect' |
+  | 'database.connections' |
+  | 'database.profile' |
+  | 'database.query' |
+  | 'database.generate';
 
 export interface OperationSpec {
   readonly id: OperationId;
@@ -660,5 +670,15 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'system.uninit', uri: 'ukma.system.uninit.v1', mcp: 'ukma_system_uninit_v1', scopes: ['system:manage'], idempotency: 'required' },
   { id: 'system.update_configuration', uri: 'ukma.system.update_configuration.v1', mcp: 'ukma_system_update_configuration_v1', scopes: ['system:manage'], idempotency: 'required' },
   { id: 'system.parser_metrics', uri: 'ukma.system.parser_metrics.v1', mcp: 'ukma_system_parser_metrics_v1', scopes: ['system:read'], idempotency: 'not_required' },
+  { id: 'system.llm_config_get', uri: 'ukma.system.llm_config_get.v1', mcp: 'ukma_system_llm_config_get_v1', scopes: ['system:read'], idempotency: 'not_required' },
+  { id: 'system.llm_config_set', uri: 'ukma.system.llm_config_set.v1', mcp: 'ukma_system_llm_config_set_v1', scopes: ['system:manage'], idempotency: 'required' },
+  { id: 'system.db_config_get', uri: 'ukma.system.db_config_get.v1', mcp: 'ukma_system_db_config_get_v1', scopes: ['system:read'], idempotency: 'not_required' },
+  { id: 'system.db_config_set', uri: 'ukma.system.db_config_set.v1', mcp: 'ukma_system_db_config_set_v1', scopes: ['system:manage'], idempotency: 'required' },
   { id: 'hooks.prompt_inject', uri: 'ukma.hooks.prompt_inject.v1', mcp: 'ukma_hooks_prompt_inject_v1', scopes: ['code:read'], idempotency: 'not_required' },
+  { id: 'database.connect', uri: 'ukma.database.connect.v1', mcp: 'ukma_database_connect_v1', scopes: ['database:connect'], idempotency: 'required' },
+  { id: 'database.disconnect', uri: 'ukma.database.disconnect.v1', mcp: 'ukma_database_disconnect_v1', scopes: ['database:connect'], idempotency: 'required' },
+  { id: 'database.connections', uri: 'ukma.database.connections.v1', mcp: 'ukma_database_connections_v1', scopes: ['database:read'], idempotency: 'not_required' },
+  { id: 'database.profile', uri: 'ukma.database.profile.v1', mcp: 'ukma_database_profile_v1', scopes: ['database:read'], idempotency: 'not_required' },
+  { id: 'database.query', uri: 'ukma.database.query.v1', mcp: 'ukma_database_query_v1', scopes: ['database:query'], idempotency: 'not_required' },
+  { id: 'database.generate', uri: 'ukma.database.generate.v1', mcp: 'ukma_database_generate_v1', scopes: ['database:query'], idempotency: 'not_required' },
 ];

@@ -47,6 +47,10 @@ export const SCOPES = {
   traceVerify: 'trace:verify',
   traceApprove: 'trace:approve',
   traceAdmin: 'trace:admin',
+  // Database intelligence (database-intelligence; registry DBAPI-01..06)
+  databaseRead: 'database:read',
+  databaseConnect: 'database:connect',
+  databaseQuery: 'database:query',
 };
 
 /**
@@ -119,6 +123,10 @@ export const DEFAULT_DEV_SCOPES = [...new Set(Object.values(SCOPES))];
  * @property {boolean} canVerifyTrace
  * @property {boolean} canApproveTrace
  * @property {boolean} canAdminTrace
+ * @property {boolean} canReadDatabase
+ * @property {boolean} canConnectDatabase
+ * @property {boolean} canQueryDatabase
+ * @property {boolean} canManageConfig
  */
 
 /**
@@ -231,6 +239,17 @@ export function capabilities(scopes) {
     canVerifyTrace: has(SCOPES.traceVerify),
     canApproveTrace: has(SCOPES.traceApprove),
     canAdminTrace: has(SCOPES.traceAdmin),
+    // Database intelligence (registry DBAPI-01..06), cross-checked with the
+    // Rust `required_scopes`: connect/disconnect need `database:connect`;
+    // connections/profile need `database:read`; query/generate need
+    // `database:query`. Each gate is a single scope, never derived.
+    canReadDatabase: has(SCOPES.databaseRead),
+    canConnectDatabase: has(SCOPES.databaseConnect),
+    canQueryDatabase: has(SCOPES.databaseQuery),
+    // Gateway runtime configuration (`system.update_configuration`, SYS-47).
+    // Distinct from `canExport` (same scope, different console) so the
+    // settings page states what it gates.
+    canManageConfig: has(SCOPES.systemManage),
   };
 }
 

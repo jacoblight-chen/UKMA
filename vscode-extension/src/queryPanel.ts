@@ -1,10 +1,12 @@
 /**
- * The read-only query panel's markup (readonly-query-plan, Phase 3).
+ * The query panel's markup (readonly-query-plan, Phase 3 — read-only lifted).
  *
- * The only difference from the review panel is what it refuses to contain: no
- * write forms, no action buttons, no message channel. It renders one knowledge
- * asset's read-only content and points at the CLI for anything beyond reading —
- * so a read-only window ships zero surface for a mutation it cannot issue.
+ * The panel renders one knowledge asset's content and points at the CLI for
+ * anything beyond display. The read-only constraint was lifted (2026-12-26):
+ * the extension can now issue mutating operations (through its commands), but
+ * this panel stays a *viewer* — no write forms, no action buttons, no message
+ * channel — so a mutation always travels through a command's own input flow,
+ * never through a rendered page.
  *
  * Every value is escaped; the content-security policy forbids inline script, and
  * this panel ships none.
@@ -55,8 +57,8 @@ export function queryPanelHtml(model: QueryModel): string {
       attributeValue(model.itemId),
   )}</code>${model.meta ? ` · ${escapeHtml(model.meta)}` : ""}</p>
   <pre>${escapeHtml(model.content) || '<span class="muted">(empty)</span>'}</pre>
-  <p class="muted cli">Read-only view. For writes, use the CLI or web-studio:
-    <code>ukma call ${escapeHtml(attributeValue(`${model.domain}.${model.itemId}`))}</code></p>
+  <p class="muted cli">Viewer. For further actions, use the UKMA commands or
+    the CLI: <code>ukma call ${escapeHtml(attributeValue(`${model.domain}.${model.itemId}`))}</code></p>
 </body>
 </html>`;
 }

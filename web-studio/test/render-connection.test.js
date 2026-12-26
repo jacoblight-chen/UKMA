@@ -64,6 +64,37 @@ test('client registration is offered only with system:manage', () => {
   assert.match(renderConnection(createState({ scopes: ['system:manage'] }), who()), /data-form="oauth-client-register"/);
 });
 
+// K5 browser-test pins: the connection console records the shared admin audit
+// line (a refused `gateway.key_issue` was invisible without it), and the
+// key/oauth rows separate id from status with the app-wide middle dot — the
+// three committed `繚` (U+7E5A) mojibake separators were repaired to `·`.
+test('the connection console renders the shared last-action audit line', () => {
+  const withAction = {
+    ...createState({ scopes: ['gateway:read', 'gateway:write'] }),
+    lastAction: { op: 'gateway.key_issue', message: 'INVALID_ARGUMENT: label required' },
+  };
+  const html = renderConnection(withAction, who());
+  assert.match(html, /Last action:/);
+  assert.match(html, /gateway\.key_issue/);
+  assert.match(html, /INVALID_ARGUMENT: label required/);
+  assert.doesNotMatch(renderConnection(createState({ scopes: ['gateway:read'] }), who()), /Last action:/);
+});
+
+test('key and oauth rows use the middle-dot separator, never the mojibake codepoint', () => {
+  const state = {
+    ...createState({ scopes: ['gateway:read', 'gateway:write', 'system:manage'] }),
+    connection: {
+      keys: [{ key_id: 'gk-1', label: 'deploy', status: 'active' }],
+      issuedSecret: null,
+    },
+    oauth: { clients: [{ client_id: 'oc-1', name: 'app', redirect_uri: 'https://example.com/cb' }], issuedSecret: null, pendingCode: null },
+  };
+  const html = renderConnection(state, who());
+  assert.ok(!html.includes('\u7E5A'), 'no mojibake separator survives');
+  assert.match(html, /gk-1<\/code> · active/);
+  assert.match(html, /oc-1<\/code> · https:\/\/example\.com\/cb/);
+});
+
 test('hostile values in the connection console stay escaped', () => {
   const state = {
     ...createState({ scopes: ['gateway:read', 'gateway:write', 'system:manage'] }),

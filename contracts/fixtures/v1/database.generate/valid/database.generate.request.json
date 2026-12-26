@@ -1,0 +1,21 @@
+{
+  "api_version": "1",
+  "operation": "ukma.database.generate.v1",
+  "context": {
+    "request_id": "x",
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "connection_id": "main",
+    "query": "list the users",
+    "max_rows": 50,
+    "instruction": "be brief"
+  }
+}

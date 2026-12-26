@@ -80,6 +80,34 @@
         "title": "UKMA: Open Kanban Board"
       },
       {
+        "command": "ukma.database.refresh",
+        "title": "UKMA: Refresh Database Connections"
+      },
+      {
+        "command": "ukma.database.openItem",
+        "title": "UKMA: Open Database Profile"
+      },
+      {
+        "command": "ukma.database.connect",
+        "title": "UKMA: Connect Database"
+      },
+      {
+        "command": "ukma.database.disconnect",
+        "title": "UKMA: Disconnect Database"
+      },
+      {
+        "command": "ukma.database.refreshProfile",
+        "title": "UKMA: Rebuild Database Profile"
+      },
+      {
+        "command": "ukma.database.query",
+        "title": "UKMA: Query Database"
+      },
+      {
+        "command": "ukma.database.generate",
+        "title": "UKMA: Generate Content from Database"
+      },
+      {
         "command": "ukma.querySearch",
         "title": "UKMA: Search All Knowledge Assets",
         "icon": "$(search)"
@@ -149,6 +177,36 @@
           "command": "ukma.kanban.refresh",
           "when": "view == ukmaAssets && viewItem == ukmaDomain-kanban",
           "group": "1_domain@1"
+        },
+        {
+          "command": "ukma.database.refresh",
+          "when": "view == ukmaAssets && viewItem == ukmaDomain-database",
+          "group": "1_domain@1"
+        },
+        {
+          "command": "ukma.database.connect",
+          "when": "view == ukmaAssets && viewItem == ukmaDomain-database",
+          "group": "2_database@1"
+        },
+        {
+          "command": "ukma.database.disconnect",
+          "when": "view == ukmaAssets && viewItem == ukmaDomain-database",
+          "group": "2_database@2"
+        },
+        {
+          "command": "ukma.database.refreshProfile",
+          "when": "view == ukmaAssets && viewItem == ukmaDomain-database",
+          "group": "2_database@3"
+        },
+        {
+          "command": "ukma.database.query",
+          "when": "view == ukmaAssets && viewItem == ukmaDomain-database",
+          "group": "2_database@4"
+        },
+        {
+          "command": "ukma.database.generate",
+          "when": "view == ukmaAssets && viewItem == ukmaDomain-database",
+          "group": "2_database@5"
         }
       ]
     },
@@ -190,9 +248,12 @@
             "namespace:read",
             "skill:read",
             "document:read",
-            "kanban:read"
+            "kanban:read",
+            "database:read",
+            "database:connect",
+            "database:query"
           ],
-          "description": "Scopes this window acts with. This extension's knowledge-asset surfaces are read-only by design; for writes, use the CLI or web-studio. Read-only surfaces still honour the gateway's scope validation."
+          "description": "Scopes this window acts with. The gateway's scope validation is the security boundary: a scope this set does not grant refuses with FORBIDDEN regardless of what the extension issues."
         },
         "ukma.searchLimit": {
           "type": "number",

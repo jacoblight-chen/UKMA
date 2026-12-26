@@ -66,6 +66,7 @@ fn system(granted: &[&str]) -> ukma_mcp::Gateway {
             Arc::new(InMemoryDocuments::new()),
         )),
         memory: Arc::new(MemoryService::new()),
+        database: Arc::new(database_intelligence::service::DatabaseService::new()),
         trace: Arc::new(TraceabilityService::new()),
         jobs: JobIndex::new(),
         pro: Arc::new(ProService::new()),

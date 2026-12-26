@@ -1,0 +1,37 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "connection_id": "main",
+    "engine": "postgres",
+    "database": "app",
+    "built_at": "2026-12-26T00:00:00Z",
+    "tables": [
+      {
+        "name": "users",
+        "columns": [
+          {
+            "name": "id",
+            "data_type": "INTEGER",
+            "nullable": false,
+            "primary_key": true
+          },
+          {
+            "name": "email",
+            "data_type": "TEXT",
+            "nullable": false,
+            "primary_key": false
+          }
+        ],
+        "primary_key": [
+          "id"
+        ]
+      }
+    ]
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "unknown"
+}

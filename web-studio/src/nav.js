@@ -118,6 +118,11 @@ export const NAV = [
       { id: 'logs', label: 'Gateway logs', offered: (c) => c.canSeeLogs },
       { id: 'watches', label: 'Watches', offered: (c) => c.canManageWatches },
       { id: 'compile', label: 'Compile', offered: (c) => c.canBrowse },
+      {
+        id: 'settings',
+        label: 'Models & configuration',
+        offered: (c) => c.canReadSystem || c.canManageConfig,
+      },
     ],
   },
   {
@@ -162,6 +167,22 @@ export const NAV = [
       { id: 'trace-links', label: 'Links', offered: (c) => c.canReadTrace },
       { id: 'trace-coverage', label: 'Coverage', offered: (c) => c.canReadTrace },
       { id: 'trace-ops', label: 'Operations', offered: (c) => c.canReadTrace },
+    ],
+  },
+  {
+    id: 'database',
+    label: 'Database Intelligence',
+    pages: [
+      {
+        id: 'database',
+        label: 'Connections & queries',
+        offered: (c) => c.canReadDatabase || c.canConnectDatabase || c.canQueryDatabase,
+      },
+      {
+        id: 'database-ops',
+        label: 'Operations',
+        offered: (c) => c.canReadDatabase || c.canConnectDatabase || c.canQueryDatabase,
+      },
     ],
   },
 ];

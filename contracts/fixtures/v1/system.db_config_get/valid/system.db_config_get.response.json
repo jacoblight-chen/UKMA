@@ -1,0 +1,24 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "configured": true,
+    "path": "/home/dev/.ukma/db.json",
+    "tenant_id": "tenant-dev",
+    "project_id": "project-dev",
+    "connections": [
+      {
+        "connection_id": null,
+        "engine": "postgres",
+        "endpoint": "db.internal:5432",
+        "database": "app",
+        "credential_env": "UKMA_DB_POSTGRES_PASSWORD"
+      }
+    ]
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "unknown"
+}

@@ -29,7 +29,9 @@
 //   core    — + search/symbol/explore/search_pattern (code) +
 //            memory_search/memory_store (memory)
 //   full    — + structural pass-throughs (callers/callees/impact/...) +
-//            traceability pass-throughs (propose/validate/accept/revoke/...)
+//            traceability pass-throughs (propose/validate/accept/revoke/...) +
+//            database pass-throughs (connect/disconnect/connections/
+//            profile/query/generate — DBAPI-01..06)
 // `ukma_describe` wraps system.get_operation so the model can self-serve the
 // exact request shape for any operation before `ukma_call`.
 //
@@ -175,6 +177,21 @@ const FULL_TOOLS = new Set([
   'ukma_index_files'
 ])
 
+// Database pass-throughs, registered only under surface: 'full'. The six
+// Database Intelligence operations (DBAPI-01..06): connect / disconnect /
+// connections / profile / query / generate. All go through the persistent
+// MCP child (the registry's tool names); the driver a deployment compiled
+// decides what connect/profile can actually reach — the gateway answers
+// CAPABILITY_UNAVAILABLE honestly when the engine has no driver.
+const DATABASE_TOOLS = new Set([
+  'ukma_database_connect_v1',
+  'ukma_database_disconnect_v1',
+  'ukma_database_connections_v1',
+  'ukma_database_profile_v1',
+  'ukma_database_query_v1',
+  'ukma_database_generate_v1'
+])
+
 // Which code-domain operations require the parse index to be built first.
 function needsCodeIndex(operationId) {
   return operationId.startsWith('code.')
@@ -191,6 +208,7 @@ UKMA is a pre-computed graph of every symbol and call edge in the project, plus 
 - After editing source files, run ukma_sync so later ukma_search/ukma_explore calls reflect the new code.
 - Before assuming you have forgotten a fact about this project, call ukma_memory_search. It searches the project's persistent memory. When you learn something durable (a decision, a non-obvious fact, a procedure), store it with ukma_memory_store.
 - For structural queries (callers, callees, impact, dependencies, module summary, ...) use ukma_call with the operation id; ukma_describe returns the exact request shape for any operation.
+- For external databases (full surface) use the ukma_database_* tools: ukma_database_connect registers a connection, ukma_database_profile reads its schema, ukma_database_query / ukma_database_generate run against the profile. ukma_database_connections lists what is registered.
 
 Anti-patterns — do NOT:
 - grep/glob first "to find the files": that repeats work the index already did, in dozens of round-trips instead of one call.
@@ -1149,6 +1167,50 @@ export function apply(ctx, config = {}) {
   tracePassthrough('ukma_trace_design_gaps', 'traceability.find_design_gaps', 'Find design gaps: requirements that have no accepted trace link to an implementation artifact. Use ukma_describe for the exact request shape.', 'Find design gaps')
   tracePassthrough('ukma_trace_compare_revisions', 'traceability.compare_revisions', 'Compare two revisions of a trace link (what changed in the evidence or state). Use ukma_describe for the exact request shape.', 'Compare trace link revisions')
   tracePassthrough('ukma_trace_explain_evidence', 'traceability.explain_with_evidence', 'Explain a trace link with its supporting evidence (the why behind the link). Use ukma_describe for the exact request shape.', 'Explain a trace link with evidence')
+
+  // ---- full surface: database pass-throughs (DBAPI-01..06) --------------
+  // The Database Intelligence domain: register a connection, introspect its
+  // schema into a profile, plan+execute a query, and generate grounded
+  // content from the rows. No code index is involved (database.* does not
+  // start with 'code.'). The deployment's compiled drivers decide what the
+  // gateway can reach: an engine without a driver answers
+  // CAPABILITY_UNAVAILABLE — an honest refusal, not empty rows. Credentials
+  // travel only in the request input; they are never logged or echoed.
+  // The MCP child mints its own idempotency key per operation, so the
+  // registry-required mutating ops (connect/disconnect) work through it.
+
+  const databasePassthrough = (toolName, operationId, description, callDescription) => {
+    registerTool(
+      toolName,
+      description,
+      {
+        ...PATH_PARAM,
+        args: {
+          type: 'object',
+          description:
+            'The request input for ' +
+            operationId +
+            '. Use ukma_describe to see the exact shape.'
+        }
+      },
+      (args, exec) => {
+        const project = projectOf(args, exec)
+        const input = args.args && typeof args.args === 'object' ? { ...args.args } : {}
+        return callOperation(project, operationId, input, exec, 120000)
+      },
+      {
+        callDescription,
+        callTitle: () => `ukma ${operationId}`
+      }
+    )
+  }
+
+  databasePassthrough('ukma_database_connect_v1', 'database.connect', "Register (or replace) one external database connection (engine sqlite/postgres/mysql, endpoint, optional database, optional credential). A driver for the engine probes the target once and the probe result is reported honestly (last_probe). Use ukma_database_profile next to build the schema profile. Idempotency-required: the MCP child mints the key.", 'Connect a database')
+  databasePassthrough('ukma_database_disconnect_v1', 'database.disconnect', 'Remove a database connection (and its cached schema profile). Use when the connection is no longer needed.', 'Disconnect a database')
+  databasePassthrough('ukma_database_connections_v1', 'database.connections', "List the database connections visible in this scope (id, engine, endpoint, database, probe state). Use to discover connection ids before ukma_database_profile/query/generate.", 'List database connections')
+  databasePassthrough('ukma_database_profile_v1', 'database.profile', "Read (or rebuild with refresh:true) the schema profile of a connection: its tables with columns, types, nullability and primary keys. The profile is what ukma_database_query plans against — query requires it first. An engine without a driver in this deployment answers CAPABILITY_UNAVAILABLE (honest, never an empty profile).", 'Read a database schema profile')
+  databasePassthrough('ukma_database_query_v1', 'database.query', 'Plan and execute a database query against a built profile: a natural-language question is planned against the schema (profile-match) or a SQL passthrough is validated against the profile; rows come back with truncation state and a row ceiling (default 50, max 1000). Requires connection + profile first.', 'Query a database')
+  databasePassthrough('ukma_database_generate_v1', 'database.generate', 'Query a database and generate grounded content from the returned rows: the content is grounded in exactly the plan+rows the query executed (the response carries the generator identity and the evidence). An LLM-backed generator is wired by the deployment; the development build renders deterministically.', 'Generate content from a query')
 
   // ---- UKMA lifecycle hooks (off by default) ----------------------------
   // Drive UKMA's session_start / prompt / error hooks from the DSH host

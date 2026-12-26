@@ -1,0 +1,21 @@
+{
+  "api_version": "1",
+  "operation": "ukma.system.llm_config_set.v1",
+  "context": {
+    "request_id": "x",
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "base_url": "https://api.openai.com/v1",
+    "api_key": "sk-test-not-a-secret",
+    "model": "gpt-4o-mini",
+    "timeout_secs": 60
+  }
+}

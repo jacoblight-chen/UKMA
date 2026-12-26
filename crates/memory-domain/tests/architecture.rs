@@ -54,7 +54,10 @@ const KNOWN_LARGE: [(&str, usize); 5] = [
     // `visible_to_scoped` variant, so the admin server can read across
     // sandboxes while normal readers stay session-scoped) also lives
     // here: scope policy is core service state, not a separate domain.
-    ("crates/memory-domain/src/service/mod.rs", 2_776),
+    // The gateway-key persistence mapping (`gateway_keys` /
+    // `key_sequence` in `state_to_persisted` / `persisted_to_state`,
+    // ADR-103 durability) added four lines here.
+    ("crates/memory-domain/src/service/mod.rs", 2_780),
     // The gateway domain (Phase 12 S01-S04) lives in one module by design
     // (ADR-101..ADR-104): upstreams, profiles, keys, capture and the S04
     // proxy data plane share the sealed-key invariants (INV-18). The

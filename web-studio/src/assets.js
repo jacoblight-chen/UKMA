@@ -78,6 +78,206 @@ export function genericInvokeKey(operationId, input) {
 }
 
 /**
+ * Look up the template value at a dotted field path (undefined when the path
+ * does not exist in the template).
+ *
+ * @param {unknown} template
+ * @param {string} path
+ * @returns {unknown}
+ */
+export function templateLookup(template, path) {
+  let node = template;
+  for (const part of path.split('.')) {
+    if (node === null || typeof node !== 'object') return undefined;
+    node = node[part];
+  }
+  return node;
+}
+
+/**
+ * Write a value at a dotted field path, creating intermediate objects.
+ *
+ * @param {object} target
+ * @param {string} path
+ * @param {unknown} value
+ */
+function setByPath(target, path, value) {
+  const parts = path.split('.');
+  let node = target;
+  for (let i = 0; i < parts.length - 1; i += 1) {
+    if (node[parts[i]] === null || typeof node[parts[i]] !== 'object') {
+      node[parts[i]] = {};
+    }
+    node = node[parts[i]];
+  }
+  node[parts[parts.length - 1]] = value;
+}
+
+/**
+ * Coerce one form field's raw string to the type its template value has:
+ * numbers stay numbers, booleans stay booleans, a null field sends null when
+ * left empty, a string list splits on commas, and a list of records is
+ * parsed as JSON (the only field whose control is a JSON textarea — there is
+ * no faithful multi-input form for a list of arbitrary records).
+ *
+ * @param {unknown} tplValue the template value at the field's path
+ * @param {string} raw       the raw form value
+ * @returns {unknown}
+ */
+export function coerceOpValue(tplValue, raw) {
+  if (Array.isArray(tplValue)) {
+    if (tplValue.every((v) => typeof v === 'string')) {
+      return String(raw)
+        .split(',')
+        .map((s) => s.trim())
+        .filter((s) => s !== '');
+    }
+    const parsed = JSON.parse(String(raw));
+    if (!Array.isArray(parsed)) throw new Error('not an array');
+    return parsed;
+  }
+  if (typeof tplValue === 'number') {
+    if (String(raw).trim() === '') return null;
+    const n = Number(raw);
+    if (!Number.isFinite(n)) throw new Error('not a number');
+    return n;
+  }
+  if (typeof tplValue === 'boolean') return raw === 'true';
+  if (tplValue === null || tplValue === undefined) {
+    return String(raw).trim() === '' ? null : String(raw);
+  }
+  return String(raw);
+}
+
+/** A record-row field name: `<list path>.<row index>.<field>`. */
+const ROW_FIELD_RE = /^(.+)\.(\d+)\.([^.]+)$/;
+
+/** Whether a template value is a non-empty list of records (a row table). */
+function isRecordList(value) {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((v) => v !== null && typeof v === 'object' && !Array.isArray(v))
+  );
+}
+
+/**
+ * Rebuild a generic operation's request body from its structured form: start
+ * from a copy of the template (so untouched fields keep their default), then
+ * overwrite each field with the coerced form value. Record lists rendered as
+ * row tables contribute their indexed fields (`<path>.<row>.<field>`): rows
+ * are re-collected in index order, a fully empty row is dropped, and each
+ * cell is coerced against the template record's field type. A `null` template
+ * (ops that take no input) yields `null` and reads no fields. Throws on an
+ * invalid record-list or number field; the caller turns that into a named
+ * refusal.
+ *
+ * @param {unknown} template the parsed `data-template`
+ * @param {Iterable<[string, string]>} entries FormData entries
+ * @returns {unknown} the request body
+ */
+export function buildGenericInput(template, entries) {
+  if (template === null || template === undefined) return null;
+  if (typeof template !== 'object' || Array.isArray(template)) {
+    throw new Error('the template must be an object or null');
+  }
+  const input = JSON.parse(JSON.stringify(template));
+  // Row-table cells are collected separately: the template's default records
+  // must not survive a shorter row set, and an added row's cells coerce
+  // against the template record's field types, not against `undefined`.
+  const rowSets = new Map();
+  for (const [name, raw] of entries) {
+    if (name === 'input') continue;
+    const match = ROW_FIELD_RE.exec(name);
+    const base = match ? templateLookup(template, match[1]) : undefined;
+    if (match && isRecordList(base)) {
+      let fields = rowSets.get(match[1]);
+      if (!fields) {
+        fields = new Map();
+        rowSets.set(match[1], fields);
+      }
+      let row = fields.get(Number(match[2]));
+      if (!row) {
+        row = {};
+        fields.set(Number(match[2]), row);
+      }
+      row[match[3]] = raw;
+      continue;
+    }
+    setByPath(input, name, coerceOpValue(templateLookup(template, name), raw));
+  }
+  for (const [basePath, rows] of rowSets) {
+    const shape = templateLookup(template, basePath)[0];
+    const records = [...rows.keys()]
+      .sort((a, b) => a - b)
+      .map((index) => {
+        const record = {};
+        for (const [field, raw] of Object.entries(rows.get(index))) {
+          record[field] = coerceOpValue(shape[field], raw);
+        }
+        return record;
+      })
+      // A row the operator added and left blank carries no record.
+      .filter((record) =>
+        Object.values(record).some((value) => value !== '' && value !== null),
+      );
+    setByPath(input, basePath, records);
+  }
+  return input;
+}
+
+/**
+ * Collect the db-config connection rows from form entries named
+ * `dbconn<i>_<field>`. Rows come back in index order; a row with no fields at
+ * all is skipped (a removed row leaves no trace).
+ *
+ * @param {Iterable<[string, string]>} entries FormData entries
+ * @returns {Array<{engine: string, endpoint: string, database: string, credential_env?: string}>}
+ */
+export function collectDbConnRows(entries) {
+  const rows = new Map();
+  for (const [name, raw] of entries) {
+    const m = /^dbconn(\d+)_(engine|endpoint|database|credential_env)$/.exec(name);
+    if (!m) continue;
+    const idx = Number(m[1]);
+    if (!rows.has(idx)) {
+      rows.set(idx, { engine: 'sqlite', endpoint: '', database: '', credential_env: '' });
+    }
+    rows.get(idx)[m[2]] = String(raw).trim();
+  }
+  return [...rows.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([, row]) => {
+      const out = { engine: row.engine, endpoint: row.endpoint, database: row.database };
+      if (row.credential_env) out.credential_env = row.credential_env;
+      return out;
+    });
+}
+
+/**
+ * Parse the runtime-key value form into a typed JSON value. The typed fields
+ * cover strings, numbers and booleans; objects/arrays go through the JSON
+ * field (type "json"). Throws on an invalid number or JSON value.
+ *
+ * @param {string} type    one of string | number | boolean | json
+ * @param {string} text    the typed value field
+ * @param {string} jsonRaw the JSON escape field
+ * @returns {unknown}
+ */
+export function parseConfigValue(type, text, jsonRaw) {
+  const raw = String(text ?? '').trim();
+  if (type === 'number') {
+    if (raw === '') throw new Error('empty');
+    const n = Number(raw);
+    if (!Number.isFinite(n)) throw new Error('not a number');
+    return n;
+  }
+  if (type === 'boolean') return raw === 'true';
+  if (type === 'json') return JSON.parse(String(jsonRaw ?? ''));
+  return String(text ?? '');
+}
+
+/**
  * The idempotency key for a chat turn (`memory.chat` is
  * `Idempotency::Required` in the registry). A repeated identical turn in the
  * same session dedupes to the first result (no double turn); a different
@@ -1422,6 +1622,9 @@ export function validateProcedureRegister(fields) {
   if (parseProcedureLines(fields.steps).length === 0) {
     return 'at least one step is required to register a candidate';
   }
+  if (parseProcedureEpisodes(fields.source_episodes).length === 0) {
+    return 'at least one source episode is required to register a candidate (the procedure must name the episodes it was learned from)';
+  }
   if (!asText(fields.evidence_id)) {
     return 'at least one evidence id is required to register a candidate (evidence_supplied)';
   }
@@ -1498,7 +1701,7 @@ export function procedureRegisterInput(fields) {
         },
       ],
       permissions: parseProcedureCsv(fields.permissions),
-      source_episodes: [],
+      source_episodes: parseProcedureEpisodes(fields.source_episodes),
       language: asText(fields.language),
     },
   };
@@ -1654,6 +1857,26 @@ function parseProcedureCsv(raw) {
     .split(',')
     .map((entry) => entry.trim())
     .filter(Boolean);
+}
+
+/**
+ * Split a comma-delimited field of source-episode ids into wire `MemoryRef`
+ * entries. An entry is a bare id, or `id@revision` when the operator observed
+ * a revision. The wire shape requires all three fields; the kind is `episodic`
+ * and the revision defaults to `1` (the form label discloses both — the
+ * service currently reads only the id).
+ *
+ * @param {unknown} raw
+ * @returns {{id: string, kind: string, revision: string}[]}
+ */
+function parseProcedureEpisodes(raw) {
+  return parseProcedureCsv(raw).map((entry) => {
+    const at = entry.lastIndexOf('@');
+    if (at > 0) {
+      return { id: entry.slice(0, at), kind: 'episodic', revision: entry.slice(at + 1) };
+    }
+    return { id: entry, kind: 'episodic', revision: '1' };
+  });
 }
 
 // ---- consolidation family (admin surface, design §5.9) ----

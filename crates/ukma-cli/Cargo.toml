@@ -13,14 +13,25 @@ path = "src/main.rs"
 [features]
 # Enables the real ONNX Runtime path (off by default).
 onnx = ["ukma-mcp/onnx"]
+# Wires the OpenAI-compatible LLM provider (off by default, matching the
+# README capability table). `ukma chat` and the gateway's LLM runtime resolve
+# providers through it. `ukma init`'s document stage no longer needs it: the
+# 1C gate is the architecture port alone (the analysis is deterministic).
+openai = ["ukma-composition/openai"]
 # Enables the real OSV dependency audit (off by default; `--online`).
 osv = ["ukma-mcp/osv"]
 # Profile-driven persistence (M9-S01): memory survives a restart when
 # UKMA_PROFILE/UKMA_DB_PATH are set.
 profiles = ["ukma-mcp/profiles"]
+# `ukma db-setup --check` probes beyond sqlite with the real postgres/mysql
+# drivers (off by default; the sqlite driver always compiles).
+db-postgres = ["ukma-adapter-dbclient/postgres"]
+db-mysql = ["ukma-adapter-dbclient/mysql"]
 
 [dependencies]
 code-intelligence = { path = "../code-intelligence" }
+# The document parsers and service behind `ukma init`'s document stage.
+document-intelligence = { path = "../document-intelligence" }
 # The LLM port (`ukma chat` resolves providers through it).
 intelligence-core = { path = "../intelligence-core" }
 serde = { version = "1", features = ["derive"] }
@@ -28,6 +39,12 @@ serde_json = "1"
 sha2 = "0.10"
 storage-ports = { path = "../storage-ports" }
 ukma-adapter-sqlite = { path = "../adapters/sqlite" }
+# `ukma db-setup --check`: probe the deployment's database config file with
+# the real L1 drivers (sqlite by default; postgres/mysql are opt-in features).
+ukma-adapter-dbclient = { path = "../adapters/dbclient" }
+# The Database Intelligence config shape (`~/.ukma/db.json`) the wizard reads
+# and writes; the same module the gateway's boot auto-connect reads.
+database-intelligence = { path = "../database-intelligence" }
 ukma-contracts = { path = "../ukma-contracts" }
 memory-domain = { path = "../memory-domain" }
 ukma-composition = { path = "../ukma-composition" }
@@ -50,5 +67,7 @@ dialoguer = "0.11"
 [dev-dependencies]
 # Test rig for `ukma chat` (mirrors the bot's evolution_chain rig).
 code-intelligence = { path = "../code-intelligence" }
-document-intelligence = { path = "../document-intelligence" }
 traceability-engine = { path = "../traceability-engine" }
+# The Database Intelligence CLI E2E (tests/cli_database.rs): seeds the real
+# SQLite file the command surface then reads through the L1 driver.
+rusqlite = { version = "0.32", features = ["bundled"] }

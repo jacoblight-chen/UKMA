@@ -1,0 +1,21 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "connections": [
+      {
+        "connection_id": "main",
+        "engine": "postgres",
+        "endpoint": "db.internal:5432",
+        "database": "app",
+        "profile_built": true,
+        "last_probe": null
+      }
+    ]
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "unknown"
+}

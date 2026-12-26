@@ -80,7 +80,17 @@ impl std::fmt::Display for CryptoError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             CryptoError::Unavailable => write!(f, "no encryption key is configured"),
-            CryptoError::UnknownKey(id) => write!(f, "unknown encryption key `{id}`"),
+            // The message must name the repair: a deployment that rotated
+            // (or replaced) its key cannot open values sealed under the old
+            // one, and "unknown key" alone does not say that keeping the old
+            // key configured is the fix (the K5 rotation finding).
+            CryptoError::UnknownKey(id) => write!(
+                f,
+                "encryption key `{id}` is not configured; if this store was \
+                 written under a rotated or replaced key, configure that key \
+                 (UKMA_ENCRYPTION_KEY + UKMA_ENCRYPTION_KEY_ID) alongside the \
+                 active one, or the sealed values are unreachable"
+            ),
             CryptoError::UnknownAlgorithm(alg) => write!(f, "unknown algorithm `{alg}`"),
             CryptoError::InvalidKey(detail) => write!(f, "invalid key: {detail}"),
             CryptoError::InvalidEnvelope(detail) => write!(f, "invalid envelope: {detail}"),
@@ -360,6 +370,15 @@ mod tests {
         assert_eq!(
             CryptoError::UnknownKey("k9".into()).code(),
             "ENCRYPTION_UNAVAILABLE"
+        );
+        // The message names the repair, not just the fact (K5 rotation
+        // finding): a deployment that rotated its key must learn that
+        // keeping the old key configured is the fix.
+        let message = CryptoError::UnknownKey("k9".into()).to_string();
+        assert!(message.contains("k9"), "the id is named: {message}");
+        assert!(
+            message.contains("rotated"),
+            "the rotation repair is named: {message}"
         );
     }
 

@@ -153,6 +153,7 @@ fn build_with(
         )),
         document: doc,
         memory: Arc::new(MemoryService::new()),
+        database: Arc::new(database_intelligence::service::DatabaseService::new()),
         trace: Arc::new(TraceabilityService::new()),
         jobs: JobIndex::new(),
         pro: Arc::new(ProService::new()),

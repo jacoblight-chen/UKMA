@@ -1,0 +1,18 @@
+[package]
+name = "database-intelligence"
+version = "0.2.1"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Database Intelligence domain: connections, schema profiles, query planning and grounded content generation (DBAPI-01..06)."
+
+[features]
+# Emits JSON Schema for the wire types (contract closure, see ADR-058).
+schema = ["dep:schemars"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+schemars = { version = "0.8", optional = true }
+ukma-contracts = { path = "../ukma-contracts" }

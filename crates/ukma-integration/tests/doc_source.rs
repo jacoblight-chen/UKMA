@@ -83,6 +83,7 @@ fn file_gateway_with_source(scopes: &[&str], source: FileDocumentSourcePort) -> 
             Arc::new(source),
         )),
         memory: Arc::new(MemoryService::new()),
+        database: Arc::new(database_intelligence::service::DatabaseService::new()),
         trace: Arc::new(TraceabilityService::new()),
         jobs: JobIndex::new(),
         pro: Arc::new(ProService::new()),

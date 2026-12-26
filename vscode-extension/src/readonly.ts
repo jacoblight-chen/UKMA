@@ -1,12 +1,27 @@
 /**
- * The read-only guard (readonly-query-plan, Phase 1).
+ * The operation guard (readonly-query-plan, Phase 1 — lifted).
  *
- * Read-only is a design constraint of the extension's knowledge-asset surfaces,
- * not a configuration option: this module holds the allow-list of operations the
- * surfaces may issue, and refuses anything outside it *in the extension*, before
- * the request reaches the gateway. The allow-list makes read-only structural —
- * a caller cannot accidentally (or by configuration drift) issue a write op —
- * while the gateway's own scope validation stays the real security boundary.
+ * History: this module once held an allow-list of read-only operations and
+ * refused anything outside it *in the extension*. The read-only constraint was
+ * a design decision of the early knowledge-asset surfaces; the user lifted it
+ * (2026-12-26) so the extension can issue the full operation set.
+ *
+ * What remains is the part that was never about read-only:
+ *   - `readonlyIdempotencyKey` — the deterministic, input-pure key the guard
+ *     mints so an `Idempotency::Required` operation completes and a retry is a
+ *     *replay* (the gateway returns the stored result), never a new effect.
+ *     `database.connect` / `database.disconnect` need exactly this, and a
+ *     stable key per (operation, input) is what makes a repeated command
+ *     idempotent instead of a duplicate registration.
+ *   - `callGuarded` — issue an operation with that key and no other
+ *     precondition (a caller's attempt to pass etag or idempotency is dropped
+ *     rather than forwarded). The gateway's own scope validation and
+ *     authorization stay the real security boundary; the extension no longer
+ *     adds a second, local one.
+ *
+ * `READONLY_OPS` is kept as the record of the ops the historical read-only
+ * surfaces used (the fixture-tree drift gate still pins it); new surfaces do
+ * not consult it.
  *
  * Ids are the canonical dot-form op ids: they keep the underscores *inside* an
  * op name (`memory.session_list`, `document.list_doc_sources`) and separate the
@@ -17,12 +32,10 @@
 import type { CallResult, Client } from "./client";
 
 /**
- * The allow-list of read-only operations (28). Every id here was verified
- * against `contracts/fixtures/v1/` on 2026-12-18; T1.3 keeps it honest.
- *
- * Deliberately excluded — these *look* like reads but mutate state:
- *   - `namespace.classify` / `namespace.abstract.generate` (write attributes)
- *   - `document.reindex` (rebuilds the index)
+ * The historical read-only allow-list (30 ops). Verified against
+ * `contracts/fixtures/v1/` on 2026-12-18; T1.3 keeps it honest. It no longer
+ * gates anything — see the module header — but the drift gate still pins it,
+ * and it documents which ops the knowledge-asset tree was built on.
  */
 export const READONLY_OPS: ReadonlySet<string> = new Set([
     // namespace
@@ -58,27 +71,22 @@ export const READONLY_OPS: ReadonlySet<string> = new Set([
     // kanban
     "kanban.board_list",
     "kanban.card_get",
+    // database (the two registry-`read_only` ops the tree reads through)
+    "database.connections",
+    "database.profile",
 ]);
 
-/** The refusal a non-allow-listed operation gets. */
-const READONLY_REFUSAL = {
-    code: "READONLY",
-    message: "operation is not on the read-only allow-list",
-    retryable: false,
-} as const;
-
 /**
- * The deterministic idempotency key the guard mints for a read.
+ * The deterministic idempotency key the guard mints for a call.
  *
- * Some allow-listed operations are `Idempotency::Required` on the gateway
- * (`document.describe_media` — a read whose execution has a cost). The
- * protocol requires a key for them, and this function takes no caller
- * preconditions by design, so the guard mints its own: a pure function of
- * the operation and the input (FNV-1a 32 over the canonical JSON, the same
- * hash family as `portForWorkspace`). A retry of the same read is therefore
- * a *replay* — the gateway returns the stored result instead of re-running a
- * cost-bearing read — and never a new effect. No etag is ever minted: a
- * read carries no concurrency precondition.
+ * Operations that are `Idempotency::Required` on the gateway (`document.
+ * describe_media`, `database.connect`, `database.disconnect`) cannot complete
+ * without a key. This function takes no caller preconditions by design and
+ * mints its own: a pure function of the operation and the input (FNV-1a 32
+ * over the canonical JSON, the same hash family as `portForWorkspace`). A
+ * retry of the same call is therefore a *replay* — the gateway returns the
+ * stored result instead of re-running the operation — and never a new effect
+ * (F2). No etag is ever minted.
  */
 export function readonlyIdempotencyKey(operation: string, input: unknown): string {
     const canonical = JSON.stringify(input ?? null);
@@ -90,30 +98,27 @@ export function readonlyIdempotencyKey(operation: string, input: unknown): strin
 }
 
 /**
- * Issue an operation *only if* it is on the read-only allow-list.
- *
- * The refusal is local: a refused operation never reaches `client.call`, so no
- * envelope is built and no request leaves the extension. An allowed operation
- * is issued with the guard's own deterministic idempotency key (a function of
- * the operation and input) and no other precondition: a caller's attempt to
- * pass etag or idempotency is dropped rather than forwarded — this function
- * takes none — so an `Idempotency::Required` read (e.g.
- * `document.describe_media`) can complete through the guard, and a retry of
- * the same read is a safe replay, never a new effect (F2).
+ * Issue an operation through the guard: the deterministic idempotency key and
+ * no other precondition. Any caller-supplied etag or idempotency key is
+ * dropped rather than forwarded — the guard mints its own, so two identical
+ * commands are a replay, never a duplicate effect.
  */
-export function callReadonly<T>(
+export function callGuarded<T>(
     client: Client,
     operation: string,
     input: unknown,
 ): Promise<CallResult<T>> {
-    if (!READONLY_OPS.has(operation)) {
-        return Promise.resolve({
-            ok: false,
-            data: null,
-            error: { ...READONLY_REFUSAL, message: `${READONLY_REFUSAL.message}: ${operation}` },
-        });
-    }
     return client.call<T>(operation, input, {
         idempotencyKey: readonlyIdempotencyKey(operation, input),
     });
 }
+
+/**
+ * The historical entry point: issue an operation with the guard's key.
+ *
+ * Kept as an alias of [`callGuarded`] for the surfaces (and tests) written
+ * against the old name; the allow-list refusal it used to perform is gone —
+ * every operation now reaches the gateway, where scope validation and
+ * authorization decide.
+ */
+export const callReadonly = callGuarded;

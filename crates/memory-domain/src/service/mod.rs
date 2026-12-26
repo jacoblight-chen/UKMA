@@ -1409,6 +1409,8 @@ impl MemoryService {
             skills: map(&state.skills),
             rules: map(&state.rules),
             skill_audit_log: map(&state.skill_audit_log),
+            gateway_keys: map(&state.gateway_keys),
+            key_sequence: state.key_sequence,
             privacy: serde_json::to_value(&state.privacy).ok(),
             privacy_enabled: state.privacy_enabled,
             privacy_config: serde_json::to_value(&state.privacy_config).ok(),
@@ -1459,6 +1461,8 @@ impl MemoryService {
         restore(&persisted.skills, &mut state.skills);
         restore(&persisted.rules, &mut state.rules);
         restore(&persisted.skill_audit_log, &mut state.skill_audit_log);
+        restore(&persisted.gateway_keys, &mut state.gateway_keys);
+        state.key_sequence = persisted.key_sequence;
         state.privacy = match &persisted.privacy {
             Some(privacy) => serde_json::from_value(privacy.clone()).unwrap_or_default(),
             None => ukma_privacy::Catalog::default(),

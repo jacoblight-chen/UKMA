@@ -30,10 +30,11 @@ test("all-success: every domain returns its items", async () => {
         "namespace.glob": { data: { entries: [{ uri: "ukma://a" }] } },
         "skill.list": { data: { items: [{ name: "s-1" }] } },
         "kanban.board_list": { data: { boards: [{ id: "b-1" }] } },
+        "database.connections": { data: { connections: [{ connection_id: "main" }] } },
     });
     const result = await search(client, { query: "runbook" });
-    assert.equal(result.domains.length, 5);
-    assert.equal(okCount(result), 5);
+    assert.equal(result.domains.length, 6);
+    assert.equal(okCount(result), 6);
     assert.equal(failedDomains(result).length, 0);
     const memory = result.domains.find((d) => d.domain === "memory");
     assert.equal(memory.ok, true);
@@ -46,10 +47,11 @@ test("partial failure: one domain refuses, the other four still answer", async (
         "document.search": { data: { items: [] } },
         "namespace.glob": { data: { entries: [] } },
         "skill.list": { data: { items: [] } },
+        "database.connections": { data: { connections: [] } },
         // kanban.board_list absent -> FORBIDDEN
     });
     const result = await search(client, { query: "x" });
-    assert.equal(okCount(result), 4);
+    assert.equal(okCount(result), 5);
     const failed = failedDomains(result);
     assert.equal(failed.length, 1);
     assert.equal(failed[0].domain, "kanban");
@@ -62,7 +64,7 @@ test("all-transport-failure: every domain errors, none throws", async () => {
     const client = tableClient({}); // nothing answers
     const result = await search(client, { query: "x" });
     assert.equal(okCount(result), 0);
-    assert.equal(failedDomains(result).length, 5);
+    assert.equal(failedDomains(result).length, 6);
     for (const domain of result.domains) {
         assert.equal(domain.ok, false);
         assert.ok(domain.error);
@@ -81,6 +83,7 @@ test("only allow-listed read ops are issued", async () => {
     await search(client, { query: "x" });
     const issued = client.calls.map((c) => c.operation).sort();
     const expected = [
+        "database.connections",
         "document.search",
         "kanban.board_list",
         "memory.search",

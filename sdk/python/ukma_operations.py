@@ -330,7 +330,17 @@ OPERATIONS: List[Dict[str, Any]] = [
     {"id": "system.uninit", "uri": "ukma.system.uninit.v1", "mcp": "ukma_system_uninit_v1", "scopes": ["system:manage"], "idempotency": "required"},
     {"id": "system.update_configuration", "uri": "ukma.system.update_configuration.v1", "mcp": "ukma_system_update_configuration_v1", "scopes": ["system:manage"], "idempotency": "required"},
     {"id": "system.parser_metrics", "uri": "ukma.system.parser_metrics.v1", "mcp": "ukma_system_parser_metrics_v1", "scopes": ["system:read"], "idempotency": "not_required"},
+    {"id": "system.llm_config_get", "uri": "ukma.system.llm_config_get.v1", "mcp": "ukma_system_llm_config_get_v1", "scopes": ["system:read"], "idempotency": "not_required"},
+    {"id": "system.llm_config_set", "uri": "ukma.system.llm_config_set.v1", "mcp": "ukma_system_llm_config_set_v1", "scopes": ["system:manage"], "idempotency": "required"},
+    {"id": "system.db_config_get", "uri": "ukma.system.db_config_get.v1", "mcp": "ukma_system_db_config_get_v1", "scopes": ["system:read"], "idempotency": "not_required"},
+    {"id": "system.db_config_set", "uri": "ukma.system.db_config_set.v1", "mcp": "ukma_system_db_config_set_v1", "scopes": ["system:manage"], "idempotency": "required"},
     {"id": "hooks.prompt_inject", "uri": "ukma.hooks.prompt_inject.v1", "mcp": "ukma_hooks_prompt_inject_v1", "scopes": ["code:read"], "idempotency": "not_required"},
+    {"id": "database.connect", "uri": "ukma.database.connect.v1", "mcp": "ukma_database_connect_v1", "scopes": ["database:connect"], "idempotency": "required"},
+    {"id": "database.disconnect", "uri": "ukma.database.disconnect.v1", "mcp": "ukma_database_disconnect_v1", "scopes": ["database:connect"], "idempotency": "required"},
+    {"id": "database.connections", "uri": "ukma.database.connections.v1", "mcp": "ukma_database_connections_v1", "scopes": ["database:read"], "idempotency": "not_required"},
+    {"id": "database.profile", "uri": "ukma.database.profile.v1", "mcp": "ukma_database_profile_v1", "scopes": ["database:read"], "idempotency": "not_required"},
+    {"id": "database.query", "uri": "ukma.database.query.v1", "mcp": "ukma_database_query_v1", "scopes": ["database:query"], "idempotency": "not_required"},
+    {"id": "database.generate", "uri": "ukma.database.generate.v1", "mcp": "ukma_database_generate_v1", "scopes": ["database:query"], "idempotency": "not_required"},
 ]
 
 
@@ -5701,6 +5711,134 @@ class SystemParserMetricsResponse:
 
 
 @dataclass
+class SystemLlmConfigGetRequest:
+    scope: Optional[Any] = None
+    def to_input(self) -> Dict[str, Any]:
+        return {
+            "scope": self.scope,
+        }
+
+
+@dataclass
+class SystemLlmConfigGetResponse:
+    configured: Optional[bool] = None
+    path: Optional[str] = None
+    base_url: Optional[str] = None
+    model: Optional[str] = None
+    timeout_secs: Optional[int] = None
+    api_key_set: Optional[bool] = None
+    api_key_masked: Optional[str] = None
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "SystemLlmConfigGetResponse":
+        return cls(
+            configured=data.get("configured"),
+            path=data.get("path"),
+            base_url=data.get("base_url"),
+            model=data.get("model"),
+            timeout_secs=data.get("timeout_secs"),
+            api_key_set=data.get("api_key_set"),
+            api_key_masked=data.get("api_key_masked"),
+        )
+
+
+@dataclass
+class SystemLlmConfigSetRequest:
+    base_url: Optional[str] = None
+    api_key: Optional[str] = None
+    model: Optional[str] = None
+    timeout_secs: Optional[int] = None
+    def to_input(self) -> Dict[str, Any]:
+        return {
+            "base_url": self.base_url,
+            "api_key": self.api_key,
+            "model": self.model,
+            "timeout_secs": self.timeout_secs,
+        }
+
+
+@dataclass
+class SystemLlmConfigSetResponse:
+    configured: Optional[bool] = None
+    path: Optional[str] = None
+    base_url: Optional[str] = None
+    model: Optional[str] = None
+    timeout_secs: Optional[int] = None
+    api_key_set: Optional[bool] = None
+    api_key_masked: Optional[str] = None
+    written: Optional[bool] = None
+    restart_required: Optional[bool] = None
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "SystemLlmConfigSetResponse":
+        return cls(
+            configured=data.get("configured"),
+            path=data.get("path"),
+            base_url=data.get("base_url"),
+            model=data.get("model"),
+            timeout_secs=data.get("timeout_secs"),
+            api_key_set=data.get("api_key_set"),
+            api_key_masked=data.get("api_key_masked"),
+            written=data.get("written"),
+            restart_required=data.get("restart_required"),
+        )
+
+
+@dataclass
+class SystemDbConfigGetRequest:
+    scope: Optional[Any] = None
+    def to_input(self) -> Dict[str, Any]:
+        return {
+            "scope": self.scope,
+        }
+
+
+@dataclass
+class SystemDbConfigGetResponse:
+    configured: Optional[bool] = None
+    path: Optional[str] = None
+    tenant_id: Optional[str] = None
+    project_id: Optional[str] = None
+    connections: Optional[List[Any]] = None
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "SystemDbConfigGetResponse":
+        return cls(
+            configured=data.get("configured"),
+            path=data.get("path"),
+            tenant_id=data.get("tenant_id"),
+            project_id=data.get("project_id"),
+            connections=data.get("connections"),
+        )
+
+
+@dataclass
+class SystemDbConfigSetRequest:
+    connections: List[Any]
+    tenant_id: Optional[str] = None
+    project_id: Optional[str] = None
+    def to_input(self) -> Dict[str, Any]:
+        return {
+            "connections": self.connections,
+            "tenant_id": self.tenant_id,
+            "project_id": self.project_id,
+        }
+
+
+@dataclass
+class SystemDbConfigSetResponse:
+    written: Optional[bool] = None
+    path: Optional[str] = None
+    connection_count: Optional[int] = None
+    restart_required: Optional[bool] = None
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "SystemDbConfigSetResponse":
+        return cls(
+            written=data.get("written"),
+            path=data.get("path"),
+            connection_count=data.get("connection_count"),
+            restart_required=data.get("restart_required"),
+        )
+
+
+@dataclass
 class HooksPromptInjectRequest:
     payload: Dict[str, Any] = field(default_factory=dict)
     def to_input(self) -> Dict[str, Any]:
@@ -5712,6 +5850,96 @@ class HooksPromptInjectResponse:
     payload: Dict[str, Any] = field(default_factory=dict)
     @classmethod
     def from_data(cls, data: Dict[str, Any]) -> "HooksPromptInjectResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class DatabaseConnectRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class DatabaseConnectResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "DatabaseConnectResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class DatabaseDisconnectRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class DatabaseDisconnectResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "DatabaseDisconnectResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class DatabaseConnectionsRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class DatabaseConnectionsResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "DatabaseConnectionsResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class DatabaseProfileRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class DatabaseProfileResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "DatabaseProfileResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class DatabaseQueryRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class DatabaseQueryResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "DatabaseQueryResponse":
+        return cls(payload=dict(data))
+
+
+@dataclass
+class DatabaseGenerateRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class DatabaseGenerateResponse:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "DatabaseGenerateResponse":
         return cls(payload=dict(data))
 
 
@@ -7333,7 +7561,57 @@ class UkmaOperations:
         return SystemParserMetricsResponse.from_data(data)
 
 
+    def system_llm_config_get(self, request: SystemLlmConfigGetRequest) -> SystemLlmConfigGetResponse:
+        data = self._call("system.llm_config_get", request.to_input())
+        return SystemLlmConfigGetResponse.from_data(data)
+
+
+    def system_llm_config_set(self, request: SystemLlmConfigSetRequest) -> SystemLlmConfigSetResponse:
+        data = self._call("system.llm_config_set", request.to_input())
+        return SystemLlmConfigSetResponse.from_data(data)
+
+
+    def system_db_config_get(self, request: SystemDbConfigGetRequest) -> SystemDbConfigGetResponse:
+        data = self._call("system.db_config_get", request.to_input())
+        return SystemDbConfigGetResponse.from_data(data)
+
+
+    def system_db_config_set(self, request: SystemDbConfigSetRequest) -> SystemDbConfigSetResponse:
+        data = self._call("system.db_config_set", request.to_input())
+        return SystemDbConfigSetResponse.from_data(data)
+
+
     def hooks_prompt_inject(self, request: HooksPromptInjectRequest) -> HooksPromptInjectResponse:
         data = self._call("hooks.prompt_inject", request.to_input())
         return HooksPromptInjectResponse.from_data(data)
+
+
+    def database_connect(self, request: DatabaseConnectRequest) -> DatabaseConnectResponse:
+        data = self._call("database.connect", request.to_input())
+        return DatabaseConnectResponse.from_data(data)
+
+
+    def database_disconnect(self, request: DatabaseDisconnectRequest) -> DatabaseDisconnectResponse:
+        data = self._call("database.disconnect", request.to_input())
+        return DatabaseDisconnectResponse.from_data(data)
+
+
+    def database_connections(self, request: DatabaseConnectionsRequest) -> DatabaseConnectionsResponse:
+        data = self._call("database.connections", request.to_input())
+        return DatabaseConnectionsResponse.from_data(data)
+
+
+    def database_profile(self, request: DatabaseProfileRequest) -> DatabaseProfileResponse:
+        data = self._call("database.profile", request.to_input())
+        return DatabaseProfileResponse.from_data(data)
+
+
+    def database_query(self, request: DatabaseQueryRequest) -> DatabaseQueryResponse:
+        data = self._call("database.query", request.to_input())
+        return DatabaseQueryResponse.from_data(data)
+
+
+    def database_generate(self, request: DatabaseGenerateRequest) -> DatabaseGenerateResponse:
+        data = self._call("database.generate", request.to_input())
+        return DatabaseGenerateResponse.from_data(data)
 

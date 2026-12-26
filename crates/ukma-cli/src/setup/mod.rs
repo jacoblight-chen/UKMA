@@ -15,6 +15,7 @@ pub mod cache;
 pub mod config;
 pub mod daemon;
 pub mod daemon_lru;
+pub mod documents;
 pub mod git_state;
 pub mod install;
 pub mod interactive;
@@ -156,6 +157,13 @@ pub enum SetupError {
         /// What is wrong with it.
         detail: String,
     },
+    /// The document cache (`.ukma/documents.db`) could not be used.
+    Documents {
+        /// The database file.
+        path: PathBuf,
+        /// What is wrong with it.
+        detail: String,
+    },
     /// The platform does not support the operation.
     Unsupported(String),
 }
@@ -183,6 +191,9 @@ impl std::fmt::Display for SetupError {
             SetupError::Integrity(detail) => write!(f, "{detail}"),
             SetupError::Cache { path, detail } => {
                 write!(f, "snapshot cache {}: {detail}", path.display())
+            }
+            SetupError::Documents { path, detail } => {
+                write!(f, "document cache {}: {detail}", path.display())
             }
             SetupError::Unsupported(detail) => write!(f, "{detail}"),
         }

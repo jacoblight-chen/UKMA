@@ -942,6 +942,50 @@ fn capi34_list_routes_negative_paths() {
     );
 }
 
+/// Regression for the live `list_routes` panic: a route call whose first
+/// argument is a *lone* quote character (`app.get('` — a half-written line, or
+/// one inside a minified bundle) used to pass `is_string_literal` (the same
+/// character both opens and closes) and panic in `unquote` on `text[1..0]`.
+/// The panic poisoned the service mutex and took down every later `code.*`
+/// call on the process. The lone quote must now be read as a computed
+/// destination (`route_inferred`, unresolved) and the call must succeed.
+#[test]
+fn capi34_list_routes_survives_a_lone_quote_argument() {
+    let source = "\
+const app = require('express')();
+app.get('/users', getUser);
+app.get('
+app.post('/users', listUsers);
+";
+    let items = routes_for(
+        &["typescript"],
+        &["getUser", "listUsers"],
+        &[("broken.js", source)],
+    );
+    // The two literal routes still extract; the lone-quote call yields a
+    // route_inferred binding (never guessed), not a panic and not a literal.
+    assert!(
+        find(&items, "express", "GET", "/users").is_some(),
+        "the literal route before the broken line still extracts: {items:?}"
+    );
+    assert!(
+        find(&items, "express", "POST", "/users").is_some(),
+        "the literal route after the broken line still extracts: {items:?}"
+    );
+    for binding in &items {
+        assert!(
+            !(binding.level == RouteLevel::RouteLiteral && binding.url_pattern == "'"),
+            "a lone quote is never a route *literal*: {binding:?}"
+        );
+    }
+    assert!(
+        items
+            .iter()
+            .any(|binding| binding.method == "GET" && binding.level == RouteLevel::RouteInferred),
+        "the lone-quote call is kept as a route_inferred binding: {items:?}"
+    );
+}
+
 #[test]
 fn capi34_list_routes_requires_the_read_scope() {
     let svc = service_for(&["typescript"], &["getUser"], &[("express.js", EXPRESS)]);

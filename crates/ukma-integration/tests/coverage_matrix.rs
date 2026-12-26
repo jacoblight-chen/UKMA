@@ -172,8 +172,8 @@ fn the_matrix_covers_the_whole_closed_error_and_operation_set() {
             let family: String = test.split('-').next().unwrap_or_default().to_string();
             assert!(
                 [
-                    "CAPI", "MAPI", "DAPI", "TAPI", "SYS", "PRO", "G", "OAUTH", "COMPILE", "GW",
-                    "HOOK", "MCP", "MEM", "SKILL", "KANBAN",
+                    "CAPI", "MAPI", "DAPI", "DBAPI", "TAPI", "SYS", "PRO", "G", "OAUTH", "COMPILE",
+                    "GW", "HOOK", "MCP", "MEM", "SKILL", "KANBAN",
                 ]
                 .contains(&family.as_str()),
                 "{} names an unknown test family `{test}`",
@@ -233,7 +233,7 @@ const FORBIDDEN_BACKENDS: [&str; 14] = [
 ];
 
 /// Crates whose whole point is to stay backend-neutral.
-const DOMAIN_CRATES: [&str; 16] = [
+const DOMAIN_CRATES: [&str; 17] = [
     "ukma-types",
     "ukma-contracts",
     "graph-engine",
@@ -250,12 +250,17 @@ const DOMAIN_CRATES: [&str; 16] = [
     "intelligence-core",
     "ukma-mcp",
     "ukma-integration",
+    "database-intelligence",
 ];
 
 struct Manifest {
     name: String,
     path_dependencies: Vec<String>,
     all_dependencies: Vec<String>,
+    /// `dev-dependencies` only: a fixture seed may pull a driver the production
+    /// dependency set never sees (DB-001 checks production deps; the adapters
+    /// under `crates/adapters` own the vendor SDKs, ADR-021).
+    dev_dependencies: Vec<String>,
 }
 
 fn read_manifest(directory: &Path) -> Option<Manifest> {
@@ -264,6 +269,7 @@ fn read_manifest(directory: &Path) -> Option<Manifest> {
     let mut section = String::new();
     let mut path_dependencies = Vec::new();
     let mut all_dependencies = Vec::new();
+    let mut dev_dependencies = Vec::new();
     for line in text.lines() {
         let trimmed = line.trim();
         if trimmed.starts_with('[') {
@@ -288,6 +294,9 @@ fn read_manifest(directory: &Path) -> Option<Manifest> {
             continue;
         }
         all_dependencies.push(key.to_string());
+        if section == "dev-dependencies" {
+            dev_dependencies.push(key.to_string());
+        }
         if let Some(rest) = value.strip_prefix('{') {
             if let Some(position) = rest.find("path") {
                 let after = &rest[position..];
@@ -303,6 +312,7 @@ fn read_manifest(directory: &Path) -> Option<Manifest> {
         name,
         path_dependencies,
         all_dependencies,
+        dev_dependencies,
     })
 }
 
@@ -346,12 +356,18 @@ fn arc001_the_dependency_graph_is_acyclic_and_free_of_vendor_sdks() {
 
     // A backend SDK is legal **only** inside the adapter that owns that backend
     // (ADR-021: the domain layer never touches one). Everything else is refused.
+    // The scan is over production dependencies: a `dev-dependencies` entry only
+    // feeds test fixtures (e.g. a SQLite seed for the database-surface E2E),
+    // never the shipped dependency set.
     for (path, manifest) in &manifests {
         let is_adapter = path
             .components()
             .any(|component| component.as_os_str() == "adapters");
         for dependency in &manifest.all_dependencies {
             if !FORBIDDEN_BACKENDS.contains(&dependency.as_str()) {
+                continue;
+            }
+            if is_adapter || manifest.dev_dependencies.contains(dependency) {
                 continue;
             }
             assert!(
@@ -416,7 +432,14 @@ fn db001_domain_crates_declare_no_database_sdk() {
         if !DOMAIN_CRATES.contains(&manifest.name.as_str()) {
             continue;
         }
-        for dependency in &manifest.all_dependencies {
+        // The production view: `dev-dependencies` only feed test fixtures
+        // (e.g. the SQLite seed of the database-surface E2E), never the
+        // shipped dependency set (ADR-021).
+        for dependency in manifest
+            .all_dependencies
+            .iter()
+            .filter(|dependency| !manifest.dev_dependencies.contains(dependency))
+        {
             assert!(
                 !FORBIDDEN_BACKENDS.contains(&dependency.as_str()),
                 "domain crate {} depends on `{dependency}`",

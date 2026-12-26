@@ -129,6 +129,7 @@ fn mount(scopes: &[&str], memory: Arc<MemoryService>) -> ukma_mcp::Gateway {
             Arc::new(InMemoryDocuments::new()),
         )),
         memory,
+        database: Arc::new(database_intelligence::service::DatabaseService::new()),
         trace: Arc::new(TraceabilityService::new()),
         jobs: JobIndex::new(),
         pro: Arc::new(ProService::new()),

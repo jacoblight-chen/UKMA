@@ -1,11 +1,12 @@
 /**
- * The cross-domain read search (readonly-query-plan, Phase 4).
+ * The cross-domain search (readonly-query-plan, Phase 4 — read-only lifted).
  *
- * One query box, five domains, one aggregated result. Each domain issues its own
- * allow-listed read op; a domain that fails does not sink the others — the result
- * carries per-domain success plus the error of any domain that refused. The
- * search is read-only by construction: every op it issues is on the
- * `READONLY_OPS` allow-list, enforced again by `callReadonly`.
+ * One query box, six domains, one aggregated result. Each domain issues its own
+ * read op; a domain that fails does not sink the others — the result carries
+ * per-domain success plus the error of any domain that refused. The search
+ * itself stays read-shaped by design (it fans out *list/search* ops only —
+ * never a mutating one); the historical allow-list enforcement is gone, so the
+ * gateway's scope validation decides what this window may read.
  */
 
 import type { CallResult, Client } from "./client";
@@ -53,7 +54,7 @@ export interface CrossSearchResult {
     domains: DomainResult[];
 }
 
-/** The five domains' read-search mapping (op + how to pull items out of a result). */
+/** The six domains' read-search mapping (op + how to pull items out of a result). */
 const DOMAIN_SEARCH: Array<{
     domain: string;
     op: string;
@@ -117,12 +118,24 @@ const DOMAIN_SEARCH: Array<{
         input: () => ({}),
         itemsOf: (result) => arrayField(result, ["boards", "items"]),
     },
+    {
+        domain: "database",
+        op: "database.connections",
+        // `DatabaseConnections` requires nothing (both fields optional), but
+        // the explicit `include_profiles: false` keeps the fan-out free of
+        // profile-building side effects. The query text is not a parameter of
+        // this op — the domain answers with its connection rows, and the
+        // search summary counts them per domain like every other list-style
+        // domain here (skill/kanban behave the same way).
+        input: () => ({ include_profiles: false }),
+        itemsOf: (result) => arrayField(result, ["connections", "items"]),
+    },
 ];
 
 /**
- * Fan a query out to all five domains in parallel. Partial failure is expected:
+ * Fan a query out to all six domains in parallel. Partial failure is expected:
  * a domain without read scope, or a transport error, yields that domain's error
- * and empty items — never a throw that would blank the other four.
+ * and empty items — never a throw that would blank the others.
  */
 export async function crossSearch(
     client: Client,

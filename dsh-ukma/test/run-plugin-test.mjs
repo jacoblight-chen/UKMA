@@ -308,11 +308,17 @@ ok('Config default bin is empty (PATH)', configDefault.bin === '')
 {
   const ctx = makeCtx()
   apply(ctx, { bin: ukmaBin, surface: 'full' })
-  ok('full registers 41 tools (13 core + 17 structural + 11 traceability)', ctx.registered.length === 41, `got ${ctx.registered.length}`)
+  ok('full registers 47 tools (13 core + 17 structural + 11 traceability + 6 database)', ctx.registered.length === 47, `got ${ctx.registered.length}`)
   const hasPassthrough = ctx.registered.some((t) => t.name === 'ukma_callers') && ctx.registered.some((t) => t.name === 'ukma_index_files')
   ok('full surface includes the structural pass-throughs', hasPassthrough)
   const hasTrace = ctx.registered.some((t) => t.name === 'ukma_trace_propose_link') && ctx.registered.some((t) => t.name === 'ukma_trace_coverage')
   ok('full surface includes the traceability pass-throughs', hasTrace)
+  const databaseNames = [
+    'ukma_database_connect_v1', 'ukma_database_disconnect_v1', 'ukma_database_connections_v1',
+    'ukma_database_profile_v1', 'ukma_database_query_v1', 'ukma_database_generate_v1'
+  ]
+  const hasDatabase = databaseNames.every((toolName) => ctx.registered.some((t) => t.name === toolName))
+  ok('full surface includes the six database pass-throughs (DBAPI-01..06)', hasDatabase)
 }
 
 // guideSearch=false registers tools without the guidance.
@@ -637,7 +643,7 @@ section('6. Config validation + explicit overrides')
   apply(ctx, cfg)
   ok(
     'applied override: full surface + no guidance + frontload listener',
-    ctx.registered.length === 41 && ctx.sections.length === 0 && !!ctx.listeners['agent/inbox/inserted']
+    ctx.registered.length === 47 && ctx.sections.length === 0 && !!ctx.listeners['agent/inbox/inserted']
   )
 }
 
@@ -901,7 +907,10 @@ section('11. registry cross-check')
     'traceability.propose_link', 'traceability.validate_link', 'traceability.accept_link',
     'traceability.revoke_link', 'traceability.get_link', 'traceability.list_links',
     'traceability.query_coverage', 'traceability.analyze_change_impact', 'traceability.find_design_gaps',
-    'traceability.compare_revisions', 'traceability.explain_with_evidence'
+    'traceability.compare_revisions', 'traceability.explain_with_evidence',
+    // database pass-throughs (must mirror the databasePassthrough() calls in lib/index.js)
+    'database.connect', 'database.disconnect', 'database.connections',
+    'database.profile', 'database.query', 'database.generate'
   ]
   if (existsSync(registryPath)) {
     const yaml = readFileSync(registryPath, 'utf8')

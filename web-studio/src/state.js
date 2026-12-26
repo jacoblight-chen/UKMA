@@ -7,6 +7,7 @@
 // module exists to prevent.
 
 import { capabilities, visibleItems } from './permissions.js';
+import { NAV } from './nav.js';
 
 /** @typedef {'idle'|'loading'|'conflict'|'saving'|'error'} StudioPhase */
 
@@ -107,6 +108,21 @@ export function createState({ scopes }) {
     traceCoverage: null,
     /** Traceability: generic operations results. */
     traceOps: null,
+    /** Database Intelligence: registered connections (credential-free views). */
+    dbConnections: [],
+    /** Database Intelligence: the last console result (profile / query / generate). */
+    dbResult: null,
+    /** Database Intelligence: generic operations results. */
+    dbOps: null,
+    /** Models & configuration: the `system.capabilities` snapshot and config audit. */
+    settings: {
+      capabilities: null,
+      lastAction: null,
+    },
+    /** The `~/.ukma/llm.json` view (`system.llm_config_get`; credential masked). */
+    llmConfigFile: null,
+    /** The `~/.ukma/db.json` view (`system.db_config_get`; credential-free). */
+    dbConfigFile: null,
     /** Document Intelligence: generic operations results. */
     docOps: null,
     /** Fractal memory domain: generic operations results. */
@@ -197,6 +213,8 @@ export function createState({ scopes }) {
       skillFindDirect: null,
       /** The documents console: its own audit line (kept separate from the memory console's). */
       docLastAction: null,
+      /** The database console: its own audit line (kept separate from the others). */
+      dbLastAction: null,
       /** The skills console: its own audit line (kept separate from the memory console's). */
       skillLastAction: null,
       /** The working console: the armed two-step confirm for `memory.remove_working_block`, 30s expiry. */
@@ -284,6 +302,21 @@ export function createState({ scopes }) {
      * when the current scope cannot back it (I-4).
      */
     view: 'dashboard',
+    /**
+     * The sidebar accordion: the id of the one group whose submenu is open
+     * (null = all collapsed). Clicking a group toggle opens it and closes the
+     * others; clicking the open group's toggle again closes it. Only this
+     * field is ever set to a group id, so at most one submenu is open.
+     */
+    navOpen: null,
+    /**
+     * The selected group: the id of the group whose toggle was last clicked
+     * (null = none selected). Unlike `navOpen` (which toggles on/off), this
+     * only ever moves to a newly clicked group — selecting another group
+     * moves the selection, and selecting a page inside a group also selects
+     * that group. At most one group is selected at a time.
+     */
+    navSelected: null,
   };
 }
 
@@ -516,7 +549,14 @@ export function resetTree(state) {
  * @returns {object}
  */
 export function setView(state, viewId) {
-  return { ...state, view: viewId };
+  // The selection is the selected *page* id — the one option that is
+  // highlighted. A direct page selects itself (including the dashboard, the
+  // default view: without this, clicking Dashboard would clear the selection
+  // and the menu would show nothing selected while the page on screen *is*
+  // the dashboard). A group's toggle highlight is derived from this field
+  // (renderNav: the group whose pages contain the selected page), so the
+  // menu never shows two selections.
+  return { ...state, view: viewId, navSelected: viewId };
 }
 
 /**

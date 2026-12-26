@@ -1,0 +1,34 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "content": "## Query: list the users\n\nThe query returned 1 row(s).",
+    "generator": "rule-based/1",
+    "plan": {
+      "sql": "SELECT \"id\", \"email\" FROM \"users\" LIMIT 50",
+      "tables": [
+        "users"
+      ],
+      "strategy": "profile_match",
+      "row_limit": 50
+    },
+    "result": {
+      "columns": [
+        "id",
+        "email"
+      ],
+      "rows": [
+        [
+          1,
+          "ada@example.com"
+        ]
+      ],
+      "truncated": false
+    }
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "unknown"
+}

@@ -1,0 +1,20 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "configured": true,
+    "path": "/home/dev/.ukma/llm.json",
+    "base_url": "https://api.openai.com/v1",
+    "model": "gpt-4o-mini",
+    "timeout_secs": 60,
+    "api_key_set": true,
+    "api_key_masked": "***",
+    "written": true,
+    "restart_required": true
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "unknown"
+}

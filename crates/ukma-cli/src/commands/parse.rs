@@ -29,6 +29,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, CliError> {
         profile: None,
         watch: false,
         no_cache: false,
+        no_documents: false,
         online: false,
         split_identifiers: None,
         full_body: None,
@@ -64,6 +65,14 @@ pub fn parse(args: &[String]) -> Result<Parsed, CliError> {
         llm_api_key: None,
         llm_model: None,
         llm_timeout_secs: None,
+        db_show: false,
+        db_list_engines: false,
+        db_connection_id: None,
+        db_engine: None,
+        db_endpoint: None,
+        db_database: None,
+        db_credential_env: None,
+        db_remove: None,
         chat_code: None,
         chat_revision: None,
         chat_symbols: Vec::new(),
@@ -230,6 +239,9 @@ pub fn parse(args: &[String]) -> Result<Parsed, CliError> {
             "--no-cache" => {
                 parsed.no_cache = true;
             }
+            "--no-documents" => {
+                parsed.no_documents = true;
+            }
             "--verify" => {
                 parsed.verify = true;
             }
@@ -363,7 +375,10 @@ pub fn parse(args: &[String]) -> Result<Parsed, CliError> {
                 parsed.llm_list_presets = true;
             }
             "--show" => {
+                // Command-scoped: `llm-setup` reads llm_show, `db-setup` reads
+                // db_show. Parsing is global, so both mirror the flag.
                 parsed.llm_show = true;
+                parsed.db_show = true;
             }
             "--llm-check" => {
                 parsed.llm_check = true;
@@ -405,6 +420,55 @@ pub fn parse(args: &[String]) -> Result<Parsed, CliError> {
                     return Err(CliError::Usage("only one --timeout-secs is allowed".into()));
                 }
                 parsed.llm_timeout_secs = Some(timeout);
+            }
+            "--list-engines" => {
+                parsed.db_list_engines = true;
+            }
+            "--connection-id" => {
+                let id = take(args, &mut index, "--connection-id")?;
+                if parsed.db_connection_id.is_some() {
+                    return Err(CliError::Usage(
+                        "only one --connection-id is allowed".into(),
+                    ));
+                }
+                parsed.db_connection_id = Some(id);
+            }
+            "--engine" => {
+                let engine = take(args, &mut index, "--engine")?;
+                if parsed.db_engine.is_some() {
+                    return Err(CliError::Usage("only one --engine is allowed".into()));
+                }
+                parsed.db_engine = Some(engine);
+            }
+            "--endpoint" => {
+                let endpoint = take(args, &mut index, "--endpoint")?;
+                if parsed.db_endpoint.is_some() {
+                    return Err(CliError::Usage("only one --endpoint is allowed".into()));
+                }
+                parsed.db_endpoint = Some(endpoint);
+            }
+            "--database" => {
+                let database = take(args, &mut index, "--database")?;
+                if parsed.db_database.is_some() {
+                    return Err(CliError::Usage("only one --database is allowed".into()));
+                }
+                parsed.db_database = Some(database);
+            }
+            "--credential-env" => {
+                let name = take(args, &mut index, "--credential-env")?;
+                if parsed.db_credential_env.is_some() {
+                    return Err(CliError::Usage(
+                        "only one --credential-env is allowed".into(),
+                    ));
+                }
+                parsed.db_credential_env = Some(name);
+            }
+            "--remove" => {
+                let id = take(args, &mut index, "--remove")?;
+                if parsed.db_remove.is_some() {
+                    return Err(CliError::Usage("only one --remove is allowed".into()));
+                }
+                parsed.db_remove = Some(id);
             }
             "--code" => {
                 let repo = take(args, &mut index, "--code")?;
