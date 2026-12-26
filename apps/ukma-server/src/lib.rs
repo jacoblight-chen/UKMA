@@ -29,6 +29,12 @@ pub mod tls;
 #[cfg(feature = "webdav")]
 pub mod webdav;
 
+// The C-b federation bridge surface (D6): the server as a federation peer.
+// Compiled only with the feature (D6 C-b, never the default path); without it
+// the `/federation/bridge` route does not exist.
+#[cfg(feature = "federation-bridge")]
+pub mod federation;
+
 use pool::PoolConfig;
 use ratelimit::RateLimiter;
 
@@ -78,7 +84,7 @@ fn header_scopes(request: &HttpRequest) -> Vec<String> {
 }
 
 /// Override an envelope's context with the admission-resolved principal.
-fn apply_principal(context: &mut RequestContext, principal: &ukma_security::Principal) {
+pub(crate) fn apply_principal(context: &mut RequestContext, principal: &ukma_security::Principal) {
     context.scope.tenant_id = principal.tenant_id.clone();
     context.scope.project_id = principal.project_id.clone();
     context.principal_id = principal.principal_id.clone();
@@ -323,6 +329,11 @@ pub struct Server {
     /// not configure it: the `/dav` route is then absent (a 404), never a 501.
     #[cfg(feature = "webdav")]
     webdav: Option<Arc<webdav::WebDav>>,
+    /// The C-b federation bridge surface (D6). `None` when the deployment does
+    /// not configure it: the `/federation/bridge` route is then absent (a 404),
+    /// never a 501 (the same posture as WebDAV).
+    #[cfg(feature = "federation-bridge")]
+    federation_bridge: Option<federation::FederationBridgeConfig>,
 }
 
 impl Server {
@@ -343,6 +354,8 @@ impl Server {
             pool: PoolConfig::default(),
             #[cfg(feature = "webdav")]
             webdav: None,
+            #[cfg(feature = "federation-bridge")]
+            federation_bridge: None,
         }
     }
 
@@ -369,6 +382,18 @@ impl Server {
         read_only: bool,
     ) -> Self {
         self.webdav = Some(Arc::new(webdav::WebDav::new(memory, read_only)));
+        self
+    }
+
+    /// Configure the C-b federation bridge surface (D6). The surface makes the
+    /// server a federation peer: `POST /federation/bridge` accepts a wire
+    /// envelope and dispatches the named operation through the same gateway
+    /// authorization chain as every other route. The config's `peer_url` /
+    /// `timeout_ms` describe the deployment's outbound direction (one config
+    /// for both directions); the inbound route needs no more.
+    #[cfg(feature = "federation-bridge")]
+    pub fn with_federation_bridge(mut self, config: federation::FederationBridgeConfig) -> Self {
+        self.federation_bridge = Some(config);
         self
     }
 
@@ -531,6 +556,34 @@ impl Server {
                     404,
                     "NOT_FOUND",
                     "the WebDAV route does not exist (feature off)",
+                );
+            }
+        }
+        // The C-b federation bridge surface (D6): a distinct route prefix,
+        // checked before the API router. An unconfigured or absent surface is
+        // a 404 (the route does not exist) — never a 501.
+        if path_only == "/federation/bridge" {
+            #[cfg(feature = "federation-bridge")]
+            {
+                return match &self.federation_bridge {
+                    Some(_config) => federation::handle_bridge(
+                        self.gateway.as_ref(),
+                        &request,
+                        identity.as_ref(),
+                    ),
+                    None => HttpResponse::error(
+                        404,
+                        "NOT_FOUND",
+                        "the federation bridge route does not exist (the surface is not configured)",
+                    ),
+                };
+            }
+            #[cfg(not(feature = "federation-bridge"))]
+            {
+                return HttpResponse::error(
+                    404,
+                    "NOT_FOUND",
+                    "the federation bridge route does not exist (feature off)",
                 );
             }
         }

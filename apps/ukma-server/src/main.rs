@@ -40,6 +40,8 @@ fn main() {
     let mut rate_limit: Option<u32> = None;
     let mut tls_cert: Option<String> = None;
     let mut tls_key: Option<String> = None;
+    #[cfg(feature = "federation-bridge")]
+    let mut federation_bridge = false;
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
@@ -47,6 +49,8 @@ fn main() {
             "--health" => mode = "health".into(),
             "--operations" => mode = "operations".into(),
             "serve" => mode = "serve".into(),
+            #[cfg(feature = "federation-bridge")]
+            "--federation-bridge" => federation_bridge = true,
             "--addr" => {
                 index += 1;
                 addr = required(&args, index, "--addr");
@@ -118,6 +122,34 @@ fn main() {
         // One refill per second: a burst, then a steady trickle. A deployment
         // behind a proxy that already limits passes nothing here.
         server = server.with_rate_limiter(RateLimiter::new(capacity, 1.0));
+    }
+    // The C-b federation bridge surface (D6): configured by the CLI flag or
+    // the `UKMA_FEDERATION_BRIDGE=1` environment variable. Outbound direction
+    // (peer URL / timeout) reads `UKMA_FEDERATION_PEER_URL` /
+    // `UKMA_FEDERATION_TIMEOUT_MS`; an unparseable timeout falls back to the
+    // bounded default rather than refusing to start (the flag/config decides
+    // *whether* the surface exists, the timeout only bounds its calls).
+    #[cfg(feature = "federation-bridge")]
+    {
+        let enabled =
+            federation_bridge || std::env::var("UKMA_FEDERATION_BRIDGE").is_ok_and(|v| v == "1");
+        if enabled {
+            let peer_url = std::env::var("UKMA_FEDERATION_PEER_URL").ok();
+            let timeout_ms = std::env::var("UKMA_FEDERATION_TIMEOUT_MS")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+                .filter(|v| *v > 0)
+                .unwrap_or(code_intelligence::federation_bridge::DEFAULT_TIMEOUT_MS);
+            eprintln!(
+                "ukma-server: federation bridge surface configured (peer_url: {})",
+                peer_url.as_deref().unwrap_or("not set (inbound only)")
+            );
+            server =
+                server.with_federation_bridge(ukma_server::federation::FederationBridgeConfig {
+                    peer_url,
+                    timeout_ms,
+                });
+        }
     }
 
     match mode.as_str() {
@@ -288,6 +320,12 @@ fn usage() {
     println!("  --idle-timeout <seconds>              keep-alive idle limit (default 15)");
     println!("  --rate-limit <burst>                  per-principal burst budget; 1/s refill");
     println!("  --tls-cert <pem> --tls-key <pem>      terminate TLS (needs the `tls` feature)");
+    #[cfg(feature = "federation-bridge")]
+    {
+        println!("  --federation-bridge                  serve POST /federation/bridge (C-b, D6);");
+        println!("                                       env: UKMA_FEDERATION_BRIDGE=1,");
+        println!("                                       UKMA_FEDERATION_PEER_URL, UKMA_FEDERATION_TIMEOUT_MS");
+    }
 }
 
 fn serve(server: Arc<Server>, addr: &str, cert: Option<&str>, key: Option<&str>) {

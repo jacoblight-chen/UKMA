@@ -28,9 +28,22 @@ webdav = []
 # streaming path (rather than the honest `llm_unavailable` degradation) opts
 # in with `--features openai`.
 openai = ["ukma-composition/openai"]
+# The C-b federation bridge surface (D6, P4 exit gate): the server acts as a
+# federation **peer** -- `POST /federation/bridge` accepts a wire envelope,
+# dispatches the named operation through the same gateway authorization chain
+# as every other route, and answers with a correlated wire envelope. Off by
+# default and never the default path: without the feature the route is a 404,
+# with the feature but no deployment configuration the route is also a 404
+# (the same posture as WebDAV). Opts in with `--features federation-bridge`
+# and `Server::with_federation_bridge`.
+federation-bridge = ["dep:code-intelligence", "code-intelligence/federation-bridge"]
 
 [dependencies]
 serde_json = "1"
+# The C-b federation bridge surface reuses the bridge protocol layer's wire
+# helpers (hex/deadline); optional so the default build stays free of it (the
+# dev-dependency below keeps the WebDAV tests building without the feature).
+code-intelligence = { path = "../../crates/code-intelligence", optional = true }
 ukma-contracts = { path = "../../crates/ukma-contracts" }
 ukma-security = { path = "../../crates/ukma-security" }
 ukma-composition = { path = "../../crates/ukma-composition" }
