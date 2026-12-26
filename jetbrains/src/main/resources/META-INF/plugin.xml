@@ -13,7 +13,7 @@
         analysis, indexing, or model logic lives in the plugin.
     ]]>
     </description>
-    <version>0.2.0</version>
+    <version>0.2.1</version>
     <vendor>UKMA</vendor>
     <depends>com.intellij.modules.platform</depends>
     <!-- Target platform: 2024.1 (build 241), matching build.gradle.kts. -->

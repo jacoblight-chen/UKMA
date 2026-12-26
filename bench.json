@@ -49,7 +49,7 @@
     },
     "store_throughput_ops_per_sec": 15249.504772332517
   },
-  "spec_version": "0.2.0",
+  "spec_version": "0.2.1",
   "workload": {
     "analyzer": "none (BM25 lexical search)",
     "backend": "embedded profile A (in memory), no embedding model",

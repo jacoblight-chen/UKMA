@@ -610,7 +610,7 @@ mod tests {
     fn capabilities_reports_the_bridge_and_the_gateway() {
         let (client, _handle) = live_gateway(&fixture_root());
         let v = parse(&capabilities_impl(&client));
-        assert_eq!(v["version"], "0.2.0");
+        assert_eq!(v["version"], "0.2.1");
         assert_eq!(v["mode"], "gateway (routes through ukma-server)");
         assert_eq!(v["tools"].as_array().unwrap().len(), 7);
         assert!(v["tools"]

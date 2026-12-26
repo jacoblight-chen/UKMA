@@ -88,7 +88,7 @@ fn the_plugin_version_matches_the_gradle_archive_version() {
         })
         .expect("plugin.xml declares a version");
     assert_eq!(descriptor_version, gradle_version);
-    assert_eq!(descriptor_version, "0.2.0");
+    assert_eq!(descriptor_version, "0.2.1");
 }
 
 #[test]

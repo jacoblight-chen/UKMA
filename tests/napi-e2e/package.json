@@ -1,6 +1,6 @@
 {
   "name": "ukma-napi-e2e",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Node E2E: build the ukma-napi cdylib, boot a real ukma-server gateway, and verify all seven N-API verbs over the wire.",
   "type": "module",

@@ -3,7 +3,7 @@
 The Marketplace upload UI requires a changelog entry per release. Keep one entry
 per version, newest first.
 
-## Unreleased
+## 0.2.1
 
 - Fix: tool-window calls to the 100 `Idempotency::Required` operations
   (e.g. `code.analyze_repository`, which gates the code queries) were

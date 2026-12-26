@@ -317,6 +317,27 @@
       "version": "2.18.2"
     },
     {
+      "bom-ref": "ascii@1.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0 OR MIT"
+          }
+        }
+      ],
+      "name": "ascii",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/ascii@1.1.0",
+      "scope": "required",
+      "type": "library",
+      "version": "1.1.0"
+    },
+    {
       "bom-ref": "async-trait@0.1.92",
       "licenses": [
         {
@@ -905,6 +926,27 @@
       "version": "0.4.45"
     },
     {
+      "bom-ref": "chunked_transfer@1.5.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "name": "chunked_transfer",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/chunked_transfer@1.5.0",
+      "scope": "required",
+      "type": "library",
+      "version": "1.5.0"
+    },
+    {
       "bom-ref": "cipher@0.4.4",
       "licenses": [
         {
@@ -1031,7 +1073,7 @@
       "version": "0.5.4"
     },
     {
-      "bom-ref": "code-intelligence@0.2.0",
+      "bom-ref": "code-intelligence@0.2.1",
       "licenses": [
         {
           "license": {
@@ -1046,10 +1088,10 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/code-intelligence@0.2.0",
+      "purl": "pkg:cargo/code-intelligence@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
       "bom-ref": "colorchoice@1.0.5",
@@ -1071,6 +1113,27 @@
       "scope": "required",
       "type": "library",
       "version": "1.0.5"
+    },
+    {
+      "bom-ref": "console@0.15.11",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "console",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/console@0.15.11",
+      "scope": "required",
+      "type": "library",
+      "version": "0.15.11"
     },
     {
       "bom-ref": "const-oid@0.10.2",
@@ -1136,7 +1199,7 @@
       "version": "0.3.1"
     },
     {
-      "bom-ref": "context-engine@0.2.0",
+      "bom-ref": "context-engine@0.2.1",
       "licenses": [
         {
           "license": {
@@ -1151,10 +1214,10 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/context-engine@0.2.0",
+      "purl": "pkg:cargo/context-engine@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
       "bom-ref": "convert_case@0.6.0",
@@ -1682,6 +1745,27 @@
       "version": "1.5.0"
     },
     {
+      "bom-ref": "dialoguer@0.11.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "dialoguer",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/dialoguer@0.11.0",
+      "scope": "required",
+      "type": "library",
+      "version": "0.11.0"
+    },
+    {
       "bom-ref": "digest@0.10.7",
       "licenses": [
         {
@@ -1766,7 +1850,7 @@
       "version": "0.2.14"
     },
     {
-      "bom-ref": "document-intelligence@0.2.0",
+      "bom-ref": "document-intelligence@0.2.1",
       "licenses": [
         {
           "license": {
@@ -1781,10 +1865,10 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/document-intelligence@0.2.0",
+      "purl": "pkg:cargo/document-intelligence@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
       "bom-ref": "dyn-clone@1.0.20",
@@ -1892,7 +1976,7 @@
       "version": "1.19.0"
     },
     {
-      "bom-ref": "embedding-engine@0.2.0",
+      "bom-ref": "embedding-engine@0.2.1",
       "licenses": [
         {
           "license": {
@@ -1907,10 +1991,31 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/embedding-engine@0.2.0",
+      "purl": "pkg:cargo/embedding-engine@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
+    },
+    {
+      "bom-ref": "encode_unicode@1.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0 OR MIT"
+          }
+        }
+      ],
+      "name": "encode_unicode",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/encode_unicode@1.0.0",
+      "scope": "required",
+      "type": "library",
+      "version": "1.0.0"
     },
     {
       "bom-ref": "encoding_rs@0.8.42",
@@ -2417,7 +2522,7 @@
       "version": "0.4.3"
     },
     {
-      "bom-ref": "graph-engine@0.2.0",
+      "bom-ref": "graph-engine@0.2.1",
       "licenses": [
         {
           "license": {
@@ -2432,10 +2537,10 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/graph-engine@0.2.0",
+      "purl": "pkg:cargo/graph-engine@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
       "bom-ref": "hash32@0.2.1",
@@ -2688,6 +2793,27 @@
       "scope": "required",
       "type": "library",
       "version": "1.10.1"
+    },
+    {
+      "bom-ref": "httpdate@1.0.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "name": "httpdate",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/httpdate@1.0.4",
+      "scope": "required",
+      "type": "library",
+      "version": "1.0.4"
     },
     {
       "bom-ref": "hybrid-array@0.4.15",
@@ -2984,7 +3110,7 @@
       "version": "1.2.2"
     },
     {
-      "bom-ref": "indexing-engine@0.2.0",
+      "bom-ref": "indexing-engine@0.2.1",
       "licenses": [
         {
           "license": {
@@ -2999,10 +3125,10 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/indexing-engine@0.2.0",
+      "purl": "pkg:cargo/indexing-engine@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
       "bom-ref": "indexmap@2.14.2",
@@ -3047,7 +3173,7 @@
       "version": "0.1.4"
     },
     {
-      "bom-ref": "intelligence-core@0.2.0",
+      "bom-ref": "intelligence-core@0.2.1",
       "licenses": [
         {
           "license": {
@@ -3062,10 +3188,10 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/intelligence-core@0.2.0",
+      "purl": "pkg:cargo/intelligence-core@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
       "bom-ref": "ipnet@2.12.2",
@@ -3677,7 +3803,7 @@
       "version": "2.8.3"
     },
     {
-      "bom-ref": "memory-domain@0.2.0",
+      "bom-ref": "memory-domain@0.2.1",
       "licenses": [
         {
           "license": {
@@ -3692,13 +3818,13 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/memory-domain@0.2.0",
+      "purl": "pkg:cargo/memory-domain@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "bom-ref": "memory-extraction@0.2.0",
+      "bom-ref": "memory-extraction@0.2.1",
       "licenses": [
         {
           "license": {
@@ -3713,10 +3839,10 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/memory-extraction@0.2.0",
+      "purl": "pkg:cargo/memory-extraction@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
       "bom-ref": "mime@0.3.18",
@@ -5105,7 +5231,7 @@
       "version": "0.12.28"
     },
     {
-      "bom-ref": "retrieval-engine@0.2.0",
+      "bom-ref": "retrieval-engine@0.2.1",
       "licenses": [
         {
           "license": {
@@ -5120,10 +5246,10 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/retrieval-engine@0.2.0",
+      "purl": "pkg:cargo/retrieval-engine@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
       "bom-ref": "ring@0.17.14",
@@ -5630,6 +5756,27 @@
       "version": "0.11.1"
     },
     {
+      "bom-ref": "shell-words@1.1.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT/Apache-2.0"
+          }
+        }
+      ],
+      "name": "shell-words",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/shell-words@1.1.1",
+      "scope": "required",
+      "type": "library",
+      "version": "1.1.1"
+    },
+    {
       "bom-ref": "shlex@2.0.1",
       "licenses": [
         {
@@ -5861,7 +6008,7 @@
       "version": "1.2.1"
     },
     {
-      "bom-ref": "storage-ports@0.2.0",
+      "bom-ref": "storage-ports@0.2.1",
       "licenses": [
         {
           "license": {
@@ -5876,13 +6023,13 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/storage-ports@0.2.0",
+      "purl": "pkg:cargo/storage-ports@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "bom-ref": "storage-router@0.2.0",
+      "bom-ref": "storage-router@0.2.1",
       "licenses": [
         {
           "license": {
@@ -5897,10 +6044,10 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/storage-router@0.2.0",
+      "purl": "pkg:cargo/storage-router@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
       "bom-ref": "streaming-iterator@0.1.9",
@@ -6092,6 +6239,27 @@
       "version": "3.27.0"
     },
     {
+      "bom-ref": "thiserror@1.0.69",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "name": "thiserror",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/thiserror@1.0.69",
+      "scope": "required",
+      "type": "library",
+      "version": "1.0.69"
+    },
+    {
       "bom-ref": "thiserror@2.0.21",
       "licenses": [
         {
@@ -6111,6 +6279,27 @@
       "scope": "required",
       "type": "library",
       "version": "2.0.21"
+    },
+    {
+      "bom-ref": "thiserror-impl@1.0.69",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "name": "thiserror-impl",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/thiserror-impl@1.0.69",
+      "scope": "required",
+      "type": "library",
+      "version": "1.0.69"
     },
     {
       "bom-ref": "thiserror-impl@2.0.21",
@@ -6197,6 +6386,27 @@
       "version": "0.2.32"
     },
     {
+      "bom-ref": "tiny_http@0.12.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "name": "tiny_http",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/tiny_http@0.12.0",
+      "scope": "required",
+      "type": "library",
+      "version": "0.12.0"
+    },
+    {
       "bom-ref": "tinystr@0.8.5",
       "licenses": [
         {
@@ -6258,27 +6468,6 @@
       "scope": "required",
       "type": "library",
       "version": "1.54.1"
-    },
-    {
-      "bom-ref": "tokio-macros@2.7.2",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "tokio-macros",
-      "properties": [
-        {
-          "name": "ukma:workspace_member",
-          "value": "false"
-        }
-      ],
-      "purl": "pkg:cargo/tokio-macros@2.7.2",
-      "scope": "required",
-      "type": "library",
-      "version": "2.7.2"
     },
     {
       "bom-ref": "tokio-postgres@0.7.18",
@@ -6407,7 +6596,7 @@
       "version": "0.3.3"
     },
     {
-      "bom-ref": "traceability-engine@0.2.0",
+      "bom-ref": "traceability-engine@0.2.1",
       "licenses": [
         {
           "license": {
@@ -6422,10 +6611,10 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/traceability-engine@0.2.0",
+      "purl": "pkg:cargo/traceability-engine@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
       "bom-ref": "tracing@0.1.44",
@@ -7394,7 +7583,7 @@
       "version": "1.20.1"
     },
     {
-      "bom-ref": "ukma-adapter-embedded@0.2.0",
+      "bom-ref": "ukma-adapter-embedded@0.2.1",
       "licenses": [
         {
           "license": {
@@ -7409,13 +7598,13 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/ukma-adapter-embedded@0.2.0",
+      "purl": "pkg:cargo/ukma-adapter-embedded@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "bom-ref": "ukma-adapter-filesystem@0.2.0",
+      "bom-ref": "ukma-adapter-filesystem@0.2.1",
       "licenses": [
         {
           "license": {
@@ -7430,13 +7619,13 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/ukma-adapter-filesystem@0.2.0",
+      "purl": "pkg:cargo/ukma-adapter-filesystem@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "bom-ref": "ukma-adapter-neo4j@0.2.0",
+      "bom-ref": "ukma-adapter-neo4j@0.2.1",
       "licenses": [
         {
           "license": {
@@ -7451,13 +7640,13 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/ukma-adapter-neo4j@0.2.0",
+      "purl": "pkg:cargo/ukma-adapter-neo4j@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "bom-ref": "ukma-adapter-postgres@0.2.0",
+      "bom-ref": "ukma-adapter-postgres@0.2.1",
       "licenses": [
         {
           "license": {
@@ -7472,13 +7661,13 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/ukma-adapter-postgres@0.2.0",
+      "purl": "pkg:cargo/ukma-adapter-postgres@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "bom-ref": "ukma-adapter-qdrant@0.2.0",
+      "bom-ref": "ukma-adapter-qdrant@0.2.1",
       "licenses": [
         {
           "license": {
@@ -7493,13 +7682,13 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/ukma-adapter-qdrant@0.2.0",
+      "purl": "pkg:cargo/ukma-adapter-qdrant@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "bom-ref": "ukma-adapter-sqlite@0.2.0",
+      "bom-ref": "ukma-adapter-sqlite@0.2.1",
       "licenses": [
         {
           "license": {
@@ -7514,13 +7703,13 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/ukma-adapter-sqlite@0.2.0",
+      "purl": "pkg:cargo/ukma-adapter-sqlite@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "bom-ref": "ukma-bench@0.2.0",
+      "bom-ref": "ukma-bench@0.2.1",
       "licenses": [
         {
           "license": {
@@ -7535,13 +7724,34 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/ukma-bench@0.2.0",
+      "purl": "pkg:cargo/ukma-bench@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "bom-ref": "ukma-cli@0.2.0",
+      "bom-ref": "ukma-bot@0.2.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "ukma-bot",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "true"
+        }
+      ],
+      "purl": "pkg:cargo/ukma-bot@0.2.1",
+      "scope": "required",
+      "type": "library",
+      "version": "0.2.1"
+    },
+    {
+      "bom-ref": "ukma-cli@0.2.1",
       "licenses": [
         {
           "license": {
@@ -7556,13 +7766,13 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/ukma-cli@0.2.0",
+      "purl": "pkg:cargo/ukma-cli@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "bom-ref": "ukma-code-runtime@0.2.0",
+      "bom-ref": "ukma-code-runtime@0.2.1",
       "licenses": [
         {
           "license": {
@@ -7577,13 +7787,13 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/ukma-code-runtime@0.2.0",
+      "purl": "pkg:cargo/ukma-code-runtime@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "bom-ref": "ukma-composition@0.2.0",
+      "bom-ref": "ukma-composition@0.2.1",
       "licenses": [
         {
           "license": {
@@ -7598,13 +7808,13 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/ukma-composition@0.2.0",
+      "purl": "pkg:cargo/ukma-composition@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "bom-ref": "ukma-contract-check@0.2.0",
+      "bom-ref": "ukma-contract-check@0.2.1",
       "licenses": [
         {
           "license": {
@@ -7619,13 +7829,13 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/ukma-contract-check@0.2.0",
+      "purl": "pkg:cargo/ukma-contract-check@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "bom-ref": "ukma-contracts@0.2.0",
+      "bom-ref": "ukma-contracts@0.2.1",
       "licenses": [
         {
           "license": {
@@ -7640,13 +7850,13 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/ukma-contracts@0.2.0",
+      "purl": "pkg:cargo/ukma-contracts@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "bom-ref": "ukma-crypto@0.2.0",
+      "bom-ref": "ukma-crypto@0.2.1",
       "licenses": [
         {
           "license": {
@@ -7661,13 +7871,13 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/ukma-crypto@0.2.0",
+      "purl": "pkg:cargo/ukma-crypto@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "bom-ref": "ukma-hooks@0.2.0",
+      "bom-ref": "ukma-hooks@0.2.1",
       "licenses": [
         {
           "license": {
@@ -7682,13 +7892,13 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/ukma-hooks@0.2.0",
+      "purl": "pkg:cargo/ukma-hooks@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "bom-ref": "ukma-integration@0.2.0",
+      "bom-ref": "ukma-integration@0.2.1",
       "licenses": [
         {
           "license": {
@@ -7703,13 +7913,13 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/ukma-integration@0.2.0",
+      "purl": "pkg:cargo/ukma-integration@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "bom-ref": "ukma-mcp@0.2.0",
+      "bom-ref": "ukma-mcp@0.2.1",
       "licenses": [
         {
           "license": {
@@ -7724,13 +7934,13 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/ukma-mcp@0.2.0",
+      "purl": "pkg:cargo/ukma-mcp@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "bom-ref": "ukma-memory-eval@0.2.0",
+      "bom-ref": "ukma-memory-eval@0.2.1",
       "licenses": [
         {
           "license": {
@@ -7745,13 +7955,13 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/ukma-memory-eval@0.2.0",
+      "purl": "pkg:cargo/ukma-memory-eval@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "bom-ref": "ukma-napi@0.2.0",
+      "bom-ref": "ukma-napi@0.2.1",
       "licenses": [
         {
           "license": {
@@ -7766,13 +7976,13 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/ukma-napi@0.2.0",
+      "purl": "pkg:cargo/ukma-napi@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "bom-ref": "ukma-pack@0.2.0",
+      "bom-ref": "ukma-pack@0.2.1",
       "licenses": [
         {
           "license": {
@@ -7787,13 +7997,13 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/ukma-pack@0.2.0",
+      "purl": "pkg:cargo/ukma-pack@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "bom-ref": "ukma-privacy@0.2.0",
+      "bom-ref": "ukma-privacy@0.2.1",
       "licenses": [
         {
           "license": {
@@ -7808,13 +8018,13 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/ukma-privacy@0.2.0",
+      "purl": "pkg:cargo/ukma-privacy@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "bom-ref": "ukma-release-evidence@0.2.0",
+      "bom-ref": "ukma-release-evidence@0.2.1",
       "licenses": [
         {
           "license": {
@@ -7829,13 +8039,13 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/ukma-release-evidence@0.2.0",
+      "purl": "pkg:cargo/ukma-release-evidence@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "bom-ref": "ukma-security@0.2.0",
+      "bom-ref": "ukma-security@0.2.1",
       "licenses": [
         {
           "license": {
@@ -7850,13 +8060,13 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/ukma-security@0.2.0",
+      "purl": "pkg:cargo/ukma-security@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "bom-ref": "ukma-server@0.2.0",
+      "bom-ref": "ukma-server@0.2.1",
       "licenses": [
         {
           "license": {
@@ -7871,13 +8081,13 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/ukma-server@0.2.0",
+      "purl": "pkg:cargo/ukma-server@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "bom-ref": "ukma-types@0.2.0",
+      "bom-ref": "ukma-types@0.2.1",
       "licenses": [
         {
           "license": {
@@ -7892,13 +8102,13 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/ukma-types@0.2.0",
+      "purl": "pkg:cargo/ukma-types@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "bom-ref": "ukma-wire-schema@0.2.0",
+      "bom-ref": "ukma-wire-schema@0.2.1",
       "licenses": [
         {
           "license": {
@@ -7913,13 +8123,13 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/ukma-wire-schema@0.2.0",
+      "purl": "pkg:cargo/ukma-wire-schema@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
-      "bom-ref": "ukma-worker@0.2.0",
+      "bom-ref": "ukma-worker@0.2.1",
       "licenses": [
         {
           "license": {
@@ -7934,10 +8144,10 @@
           "value": "true"
         }
       ],
-      "purl": "pkg:cargo/ukma-worker@0.2.0",
+      "purl": "pkg:cargo/ukma-worker@0.2.1",
       "scope": "required",
       "type": "library",
-      "version": "0.2.0"
+      "version": "0.2.1"
     },
     {
       "bom-ref": "unicase@2.10.0",
@@ -8064,6 +8274,27 @@
       "scope": "required",
       "type": "library",
       "version": "1.13.3"
+    },
+    {
+      "bom-ref": "unicode-width@0.2.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "name": "unicode-width",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/unicode-width@0.2.3",
+      "scope": "required",
+      "type": "library",
+      "version": "0.2.3"
     },
     {
       "bom-ref": "universal-hash@0.5.1",
@@ -8736,6 +8967,27 @@
       "scope": "required",
       "type": "library",
       "version": "0.52.0"
+    },
+    {
+      "bom-ref": "windows-sys@0.59.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "name": "windows-sys",
+      "properties": [
+        {
+          "name": "ukma:workspace_member",
+          "value": "false"
+        }
+      ],
+      "purl": "pkg:cargo/windows-sys@0.59.0",
+      "scope": "required",
+      "type": "library",
+      "version": "0.59.0"
     },
     {
       "bom-ref": "windows-sys@0.61.2",

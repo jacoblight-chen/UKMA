@@ -1,5 +1,5 @@
 {
-  "spec_version": "0.2.0",
+  "spec_version": "0.2.1",
   "audit": "P10-WP1 three-profile port parity (ADR-048 O-03, DB-002, DB-008, DB-01)",
   "command": "cargo test -p ukma-integration --test port_parity",
   "rocksdb_loaded": false,

@@ -1,4 +1,4 @@
-spec_version: 0.2.0
+spec_version: 0.2.1
 api_major: 1
 source: docs/UKMA_v0.2.0_Full_Spec.md §31.5 (envelope) + §40.6 (registry fields)
 closure: closed
@@ -6,1157 +6,1157 @@ rule: An event type not registered here MUST NOT be published (§40.6).
 envelope_schema: contracts/events/event-envelope.schema.json
 delivery: at-least-once; consumers deduplicate on (event_id, consumer_id)
 events:
-- event_type: code.analysis.accepted
-  event_version: '1'
-  aggregate_kind: code_analysis
-  payload_schema_id: https://schemas.ukma.dev/v1/events/code.analysis.accepted.payload.schema.json
-  payload_schema_path: contracts/events/code.analysis.accepted/code.analysis.accepted.payload.schema.json
-  required_scopes:
-  - code:index
-  producer: CodeIndexService
-  consumers: &id001
-  - indexing
-  - traceability
-  ordering_key: repo_id
-  dedup_key: operation_id
-  privacy_class: internal
-  retention_policy: P2Y
-  produced_by:
-  - code.analyze_repository
-  family: code.analysis.*
-- event_type: code.analysis.cancelled
-  event_version: '1'
-  aggregate_kind: code_analysis
-  payload_schema_id: https://schemas.ukma.dev/v1/events/code.analysis.cancelled.payload.schema.json
-  payload_schema_path: contracts/events/code.analysis.cancelled/code.analysis.cancelled.payload.schema.json
-  required_scopes:
-  - code:index
-  producer: CodeIndexService
-  consumers: *id001
-  ordering_key: repo_id
-  dedup_key: operation_id
-  privacy_class: internal
-  retention_policy: P2Y
-  produced_by:
-  - code.cancel_analysis_job
-  family: code.analysis.*
-- event_type: code.revision.stale
-  event_version: '1'
-  aggregate_kind: source_revision
-  payload_schema_id: https://schemas.ukma.dev/v1/events/code.revision.stale.payload.schema.json
-  payload_schema_path: contracts/events/code.revision.stale/code.revision.stale.payload.schema.json
-  required_scopes:
-  - code:index_admin
-  producer: CodeIndexService
-  consumers: *id001
-  ordering_key: repo_id
-  dedup_key: aggregate_revision
-  privacy_class: internal
-  retention_policy: P2Y
-  produced_by:
-  - code.invalidate_revision
-  family: code.revision.*
-- event_type: document.extraction.proposed
-  event_version: '1'
-  aggregate_kind: requirement_candidate
-  payload_schema_id: https://schemas.ukma.dev/v1/events/document.extraction.proposed.payload.schema.json
-  payload_schema_path: contracts/events/document.extraction.proposed/document.extraction.proposed.payload.schema.json
-  required_scopes:
-  - document:analyze
-  producer: DocumentIndexService
-  consumers: &id002
-  - indexing
-  - traceability
-  ordering_key: document_id
-  dedup_key: operation_id
-  privacy_class: confidential
-  retention_policy: P2Y
-  produced_by:
-  - document.extract_requirements
-  family: document.extraction.*
-- event_type: document.ingest.accepted
-  event_version: '1'
-  aggregate_kind: document_ingest
-  payload_schema_id: https://schemas.ukma.dev/v1/events/document.ingest.accepted.payload.schema.json
-  payload_schema_path: contracts/events/document.ingest.accepted/document.ingest.accepted.payload.schema.json
-  required_scopes:
-  - document:index
-  producer: DocumentIndexService
-  consumers: *id002
-  ordering_key: document_id
-  dedup_key: operation_id
-  privacy_class: internal
-  retention_policy: P2Y
-  produced_by:
-  - document.ingest
-  family: document.ingest.*
-- event_type: document.ingest.cancelled
-  event_version: '1'
-  aggregate_kind: document_ingest
-  payload_schema_id: https://schemas.ukma.dev/v1/events/document.ingest.cancelled.payload.schema.json
-  payload_schema_path: contracts/events/document.ingest.cancelled/document.ingest.cancelled.payload.schema.json
-  required_scopes:
-  - document:index
-  producer: DocumentIndexService
-  consumers: *id002
-  ordering_key: document_id
-  dedup_key: operation_id
-  privacy_class: internal
-  retention_policy: P2Y
-  produced_by:
-  - document.cancel_ingest_job
-  family: document.ingest.*
-- event_type: document.relation.proposed
-  event_version: '1'
-  aggregate_kind: extracted_relation
-  payload_schema_id: https://schemas.ukma.dev/v1/events/document.relation.proposed.payload.schema.json
-  payload_schema_path: contracts/events/document.relation.proposed/document.relation.proposed.payload.schema.json
-  required_scopes:
-  - document:analyze
-  producer: DocumentIndexService
-  consumers: *id002
-  ordering_key: document_id
-  dedup_key: operation_id
-  privacy_class: confidential
-  retention_policy: P2Y
-  produced_by:
-  - document.extract_relations
-  family: document.relation.*
-- event_type: document.requirement.reviewed
-  event_version: '1'
-  aggregate_kind: requirement_candidate
-  payload_schema_id: https://schemas.ukma.dev/v1/events/document.requirement.reviewed.payload.schema.json
-  payload_schema_path: contracts/events/document.requirement.reviewed/document.requirement.reviewed.payload.schema.json
-  required_scopes:
-  - document:review
-  producer: DocumentIndexService
-  consumers: *id002
-  ordering_key: document_id
-  dedup_key: aggregate_revision
-  privacy_class: confidential
-  retention_policy: P2Y
-  produced_by:
-  - document.review_requirement
-  family: document.requirement.*
-- event_type: document.revision.stale
-  event_version: '1'
-  aggregate_kind: source_revision
-  payload_schema_id: https://schemas.ukma.dev/v1/events/document.revision.stale.payload.schema.json
-  payload_schema_path: contracts/events/document.revision.stale/document.revision.stale.payload.schema.json
-  required_scopes:
-  - document:index_admin
-  producer: DocumentIndexService
-  consumers: *id002
-  ordering_key: document_id
-  dedup_key: aggregate_revision
-  privacy_class: internal
-  retention_policy: P2Y
-  produced_by:
-  - document.invalidate_revision
-  family: document.revision.*
-- event_type: index.projection.failed
-  event_version: '1'
-  aggregate_kind: index_projection
-  payload_schema_id: https://schemas.ukma.dev/v1/events/index.projection.failed.payload.schema.json
-  payload_schema_path: contracts/events/index.projection.failed/index.projection.failed.payload.schema.json
-  required_scopes: []
-  producer: IndexingProjectionWorker
-  consumers: &id003
-  - job_status
-  - telemetry
-  ordering_key: aggregate_ref_id
-  dedup_key: index_generation
-  privacy_class: internal
-  retention_policy: P1Y
-  produced_by: []
-  family: index.projection.*
-- event_type: index.projection.ready
-  event_version: '1'
-  aggregate_kind: index_projection
-  payload_schema_id: https://schemas.ukma.dev/v1/events/index.projection.ready.payload.schema.json
-  payload_schema_path: contracts/events/index.projection.ready/index.projection.ready.payload.schema.json
-  required_scopes: []
-  producer: IndexingProjectionWorker
-  consumers: *id003
-  ordering_key: aggregate_ref_id
-  dedup_key: index_generation
-  privacy_class: internal
-  retention_policy: P1Y
-  produced_by: []
-  family: index.projection.*
-- event_type: memory.consolidation.accepted
-  event_version: '1'
-  aggregate_kind: consolidation_job
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.consolidation.accepted.payload.schema.json
-  payload_schema_path: contracts/events/memory.consolidation.accepted/memory.consolidation.accepted.payload.schema.json
-  required_scopes:
-  - memory:consolidate
-  producer: MemoryService
-  consumers: &id004
-  - memory_projections
-  - audit
-  ordering_key: scope_id
-  dedup_key: operation_id
-  privacy_class: internal
-  retention_policy: P5Y
-  produced_by:
-  - memory.consolidate
-  family: memory.consolidation.*
-- event_type: memory.deleted
-  event_version: '1'
-  aggregate_kind: deletion_tombstone
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.deleted.payload.schema.json
-  payload_schema_path: contracts/events/memory.deleted/memory.deleted.payload.schema.json
-  required_scopes:
-  - memory:forget
-  producer: MemoryService
-  consumers: *id004
-  ordering_key: memory_id
-  dedup_key: operation_id
-  privacy_class: confidential
-  retention_policy: P7Y
-  produced_by:
-  - memory.forget
-  family: memory.*
-- event_type: memory.episode.committed
-  event_version: '1'
-  aggregate_kind: episode
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.episode.committed.payload.schema.json
-  payload_schema_path: contracts/events/memory.episode.committed/memory.episode.committed.payload.schema.json
-  required_scopes:
-  - memory:write
-  producer: MemoryService
-  consumers: *id004
-  ordering_key: session_id
-  dedup_key: operation_id
-  privacy_class: confidential
-  retention_policy: P5Y
-  produced_by:
-  - memory.store_episode
-  family: memory.episode.*
-- event_type: memory.eviction.planned
-  event_version: '1'
-  aggregate_kind: eviction_plan
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.eviction.planned.payload.schema.json
-  payload_schema_path: contracts/events/memory.eviction.planned/memory.eviction.planned.payload.schema.json
-  required_scopes:
-  - memory:manage
-  producer: MemoryService
-  consumers: *id004
-  ordering_key: agent_id
-  dedup_key: operation_id
-  privacy_class: internal
-  retention_policy: P90D
-  produced_by:
-  - memory.evaluate_eviction
-  family: memory.eviction.*
-- event_type: memory.fact.proposed
-  event_version: '1'
-  aggregate_kind: semantic_fact
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.fact.proposed.payload.schema.json
-  payload_schema_path: contracts/events/memory.fact.proposed/memory.fact.proposed.payload.schema.json
-  required_scopes:
-  - memory:write
-  producer: MemoryService
-  consumers: *id004
-  ordering_key: memory_id
-  dedup_key: operation_id
-  privacy_class: confidential
-  retention_policy: P5Y
-  produced_by:
-  - memory.propose_fact
-  family: memory.fact.*
-- event_type: memory.fact.reviewed
-  event_version: '1'
-  aggregate_kind: semantic_fact
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.fact.reviewed.payload.schema.json
-  payload_schema_path: contracts/events/memory.fact.reviewed/memory.fact.reviewed.payload.schema.json
-  required_scopes:
-  - memory:review
-  producer: MemoryService
-  consumers: *id004
-  ordering_key: memory_id
-  dedup_key: aggregate_revision
-  privacy_class: confidential
-  retention_policy: P5Y
-  produced_by:
-  - memory.verify_fact
-  family: memory.fact.*
-- event_type: memory.folded
-  event_version: '1'
-  aggregate_kind: folded_result
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.folded.payload.schema.json
-  payload_schema_path: contracts/events/memory.folded/memory.folded.payload.schema.json
-  required_scopes:
-  - memory:fold
-  producer: MemoryService
-  consumers: *id004
-  ordering_key: agent_id
-  dedup_key: operation_id
-  privacy_class: confidential
-  retention_policy: P5Y
-  produced_by:
-  - memory.fold
-  family: memory.*
-- event_type: memory.paged_in
-  event_version: '1'
-  aggregate_kind: page_record
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.paged_in.payload.schema.json
-  payload_schema_path: contracts/events/memory.paged_in/memory.paged_in.payload.schema.json
-  required_scopes:
-  - memory:read
-  producer: MemoryService
-  consumers: *id004
-  ordering_key: memory_id
-  dedup_key: aggregate_revision
-  privacy_class: confidential
-  retention_policy: P5Y
-  produced_by:
-  - memory.page_in
-  family: memory.*
-- event_type: memory.paged_out
-  event_version: '1'
-  aggregate_kind: page_record
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.paged_out.payload.schema.json
-  payload_schema_path: contracts/events/memory.paged_out/memory.paged_out.payload.schema.json
-  required_scopes:
-  - memory:write
-  producer: MemoryService
-  consumers: *id004
-  ordering_key: memory_id
-  dedup_key: aggregate_revision
-  privacy_class: confidential
-  retention_policy: P5Y
-  produced_by:
-  - memory.page_out
-  family: memory.*
-- event_type: memory.procedure.candidate
-  event_version: '1'
-  aggregate_kind: procedure
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.procedure.candidate.payload.schema.json
-  payload_schema_path: contracts/events/memory.procedure.candidate/memory.procedure.candidate.payload.schema.json
-  required_scopes:
-  - memory:procedure_write
-  producer: MemoryService
-  consumers: *id004
-  ordering_key: procedure_id
-  dedup_key: operation_id
-  privacy_class: confidential
-  retention_policy: P5Y
-  produced_by:
-  - memory.register_procedure_candidate
-  family: memory.procedure.*
-- event_type: memory.procedure.outcome
-  event_version: '1'
-  aggregate_kind: procedure
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.procedure.outcome.payload.schema.json
-  payload_schema_path: contracts/events/memory.procedure.outcome/memory.procedure.outcome.payload.schema.json
-  required_scopes:
-  - memory:procedure_write
-  producer: MemoryService
-  consumers: *id004
-  ordering_key: procedure_id
-  dedup_key: aggregate_revision
-  privacy_class: confidential
-  retention_policy: P5Y
-  produced_by:
-  - memory.record_procedure_outcome
-  family: memory.procedure.*
-- event_type: memory.procedure.reviewed
-  event_version: '1'
-  aggregate_kind: procedure
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.procedure.reviewed.payload.schema.json
-  payload_schema_path: contracts/events/memory.procedure.reviewed/memory.procedure.reviewed.payload.schema.json
-  required_scopes:
-  - memory:procedure_review
-  producer: MemoryService
-  consumers: *id004
-  ordering_key: procedure_id
-  dedup_key: aggregate_revision
-  privacy_class: confidential
-  retention_policy: P5Y
-  produced_by:
-  - memory.review_procedure
-  family: memory.procedure.*
-- event_type: memory.reconsolidation.committed
-  event_version: '1'
-  aggregate_kind: memory_revision
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.reconsolidation.committed.payload.schema.json
-  payload_schema_path: contracts/events/memory.reconsolidation.committed/memory.reconsolidation.committed.payload.schema.json
-  required_scopes:
-  - memory:write
-  producer: MemoryService
-  consumers: *id004
-  ordering_key: memory_id
-  dedup_key: aggregate_revision
-  privacy_class: confidential
-  retention_policy: P5Y
-  produced_by:
-  - memory.commit_reconsolidation
-  family: memory.reconsolidation.*
-- event_type: memory.reconsolidation.opened
-  event_version: '1'
-  aggregate_kind: reconsolidation_window
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.reconsolidation.opened.payload.schema.json
-  payload_schema_path: contracts/events/memory.reconsolidation.opened/memory.reconsolidation.opened.payload.schema.json
-  required_scopes:
-  - memory:write
-  producer: MemoryService
-  consumers: *id004
-  ordering_key: memory_id
-  dedup_key: operation_id
-  privacy_class: confidential
-  retention_policy: P5Y
-  produced_by:
-  - memory.begin_reconsolidation
-  family: memory.reconsolidation.*
-- event_type: memory.revision.committed
-  event_version: '1'
-  aggregate_kind: memory_revision
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.revision.committed.payload.schema.json
-  payload_schema_path: contracts/events/memory.revision.committed/memory.revision.committed.payload.schema.json
-  required_scopes:
-  - memory:write
-  producer: MemoryService
-  consumers: *id004
-  ordering_key: memory_id
-  dedup_key: aggregate_revision
-  privacy_class: confidential
-  retention_policy: P5Y
-  produced_by:
-  - memory.update_revision
-  family: memory.revision.*
-- event_type: memory.scope.closed
-  event_version: '1'
-  aggregate_kind: agent_scope
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.scope.closed.payload.schema.json
-  payload_schema_path: contracts/events/memory.scope.closed/memory.scope.closed.payload.schema.json
-  required_scopes:
-  - memory:delegate
-  producer: MemoryService
-  consumers: *id004
-  ordering_key: agent_id
-  dedup_key: operation_id
-  privacy_class: confidential
-  retention_policy: P2Y
-  produced_by:
-  - memory.close_agent_scope
-  family: memory.scope.*
-- event_type: memory.scope.opened
-  event_version: '1'
-  aggregate_kind: agent_scope
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.scope.opened.payload.schema.json
-  payload_schema_path: contracts/events/memory.scope.opened/memory.scope.opened.payload.schema.json
-  required_scopes:
-  - memory:delegate
-  producer: MemoryService
-  consumers: *id004
-  ordering_key: agent_id
-  dedup_key: operation_id
-  privacy_class: confidential
-  retention_policy: P2Y
-  produced_by:
-  - memory.open_agent_scope
-  family: memory.scope.*
-- event_type: memory.working.removed
-  event_version: '1'
-  aggregate_kind: working_block
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.working.removed.payload.schema.json
-  payload_schema_path: contracts/events/memory.working.removed/memory.working.removed.payload.schema.json
-  required_scopes:
-  - memory:write
-  producer: MemoryService
-  consumers: *id004
-  ordering_key: session_id
-  dedup_key: aggregate_revision
-  privacy_class: confidential
-  retention_policy: P30D
-  produced_by:
-  - memory.remove_working_block
-  family: memory.working.*
-- event_type: memory.working.updated
-  event_version: '1'
-  aggregate_kind: working_block
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.working.updated.payload.schema.json
-  payload_schema_path: contracts/events/memory.working.updated/memory.working.updated.payload.schema.json
-  required_scopes:
-  - memory:write
-  producer: MemoryService
-  consumers: *id004
-  ordering_key: session_id
-  dedup_key: aggregate_revision
-  privacy_class: confidential
-  retention_policy: P30D
-  produced_by:
-  - memory.put_working_block
-  family: memory.working.*
-- event_type: trace.link.accepted
-  event_version: '1'
-  aggregate_kind: trace_link
-  payload_schema_id: https://schemas.ukma.dev/v1/events/trace.link.accepted.payload.schema.json
-  payload_schema_path: contracts/events/trace.link.accepted/trace.link.accepted.payload.schema.json
-  required_scopes:
-  - trace:approve
-  producer: TraceService
-  consumers: &id005
-  - graph_projection
-  - coverage
-  ordering_key: link_id
-  dedup_key: aggregate_revision
-  privacy_class: internal
-  retention_policy: P5Y
-  produced_by:
-  - traceability.accept_link
-  family: trace.link.*
-- event_type: trace.link.proposed
-  event_version: '1'
-  aggregate_kind: trace_link
-  payload_schema_id: https://schemas.ukma.dev/v1/events/trace.link.proposed.payload.schema.json
-  payload_schema_path: contracts/events/trace.link.proposed/trace.link.proposed.payload.schema.json
-  required_scopes:
-  - trace:write
-  producer: TraceService
-  consumers: *id005
-  ordering_key: link_id
-  dedup_key: operation_id
-  privacy_class: internal
-  retention_policy: P5Y
-  produced_by:
-  - traceability.propose_link
-  family: trace.link.*
-- event_type: trace.link.revoked
-  event_version: '1'
-  aggregate_kind: trace_link
-  payload_schema_id: https://schemas.ukma.dev/v1/events/trace.link.revoked.payload.schema.json
-  payload_schema_path: contracts/events/trace.link.revoked/trace.link.revoked.payload.schema.json
-  required_scopes:
-  - trace:approve
-  producer: TraceService
-  consumers: *id005
-  ordering_key: link_id
-  dedup_key: aggregate_revision
-  privacy_class: internal
-  retention_policy: P5Y
-  produced_by:
-  - traceability.revoke_link
-  family: trace.link.*
-- event_type: trace.link.stale
-  event_version: '1'
-  aggregate_kind: trace_link
-  payload_schema_id: https://schemas.ukma.dev/v1/events/trace.link.stale.payload.schema.json
-  payload_schema_path: contracts/events/trace.link.stale/trace.link.stale.payload.schema.json
-  required_scopes:
-  - trace:admin
-  producer: TraceService
-  consumers: *id005
-  ordering_key: link_id
-  dedup_key: aggregate_revision
-  privacy_class: internal
-  retention_policy: P5Y
-  produced_by: []
-  family: trace.link.*
-- event_type: trace.link.validated
-  event_version: '1'
-  aggregate_kind: trace_link
-  payload_schema_id: https://schemas.ukma.dev/v1/events/trace.link.validated.payload.schema.json
-  payload_schema_path: contracts/events/trace.link.validated/trace.link.validated.payload.schema.json
-  required_scopes:
-  - trace:verify
-  producer: TraceService
-  consumers: *id005
-  ordering_key: link_id
-  dedup_key: aggregate_revision
-  privacy_class: internal
-  retention_policy: P5Y
-  produced_by:
-  - traceability.validate_link
-  family: trace.link.*
-- event_type: trace.revalidation.accepted
-  event_version: '1'
-  aggregate_kind: revalidation_job
-  payload_schema_id: https://schemas.ukma.dev/v1/events/trace.revalidation.accepted.payload.schema.json
-  payload_schema_path: contracts/events/trace.revalidation.accepted/trace.revalidation.accepted.payload.schema.json
-  required_scopes:
-  - trace:verify
-  producer: TraceService
-  consumers: *id005
-  ordering_key: link_id
-  dedup_key: operation_id
-  privacy_class: internal
-  retention_policy: P5Y
-  produced_by:
-  - traceability.revalidate_stale
-  family: trace.revalidation.*
-- event_type: memory.derivation.recorded
-  event_version: '1'
-  aggregate_kind: derivation
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.derivation.recorded.payload.schema.json
-  payload_schema_path: contracts/events/memory.derivation.recorded/memory.derivation.recorded.payload.schema.json
-  required_scopes:
-  - trace:approve
-  producer: TraceService
-  consumers: *id005
-  ordering_key: derivation_id
-  dedup_key: derivation_id
-  privacy_class: internal
-  retention_policy: P5Y
-  produced_by:
-  - traceability.derivation_record
-  family: memory.derivation.*
-- event_type: code.index.partial_committed
-  event_version: '1'
-  aggregate_kind: source_revision
-  payload_schema_id: https://schemas.ukma.dev/v1/events/code.index.partial_committed.payload.schema.json
-  payload_schema_path: contracts/events/code.index.partial_committed/code.index.partial_committed.payload.schema.json
-  required_scopes:
-  - code:index
-  producer: CodeIndexService
-  consumers: *id001
-  ordering_key: repo_id
-  dedup_key: operation_id
-  privacy_class: internal
-  retention_policy: P2Y
-  produced_by:
-  - code.index_files
-  family: code.index.*
-- event_type: memory.extraction.proposed
-  event_version: '1'
-  aggregate_kind: memory_extraction
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.extraction.proposed.payload.schema.json
-  payload_schema_path: contracts/events/memory.extraction.proposed/memory.extraction.proposed.payload.schema.json
-  required_scopes:
-  - memory:write
-  producer: MemoryService
-  consumers: *id004
-  ordering_key: extraction_id
-  dedup_key: operation_id
-  privacy_class: confidential
-  retention_policy: P5Y
-  produced_by:
-  - memory.extract
-  family: memory.extraction.*
-- event_type: memory.extraction.reviewed
-  event_version: '1'
-  aggregate_kind: memory_extraction
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.extraction.reviewed.payload.schema.json
-  payload_schema_path: contracts/events/memory.extraction.reviewed/memory.extraction.reviewed.payload.schema.json
-  required_scopes:
-  - memory:write
-  producer: MemoryService
-  consumers: *id004
-  ordering_key: extraction_id
-  dedup_key: operation_id
-  privacy_class: confidential
-  retention_policy: P5Y
-  produced_by:
-  - memory.review_extraction
-  family: memory.extraction.*
-- event_type: system.pack.completed
-  event_version: '1'
-  aggregate_kind: system_pack
-  payload_schema_id: https://schemas.ukma.dev/v1/events/system.pack.completed.payload.schema.json
-  payload_schema_path: contracts/events/system.pack.completed/system.pack.completed.payload.schema.json
-  required_scopes:
-  - system:manage
-  producer: PackService
-  consumers:
-  - audit
-  - observability
-  ordering_key: pack_id
-  dedup_key: operation_id
-  privacy_class: internal
-  retention_policy: P2Y
-  produced_by:
-  - system.pack_export
-  - system.pack_import
-  family: system.pack.*
-- event_type: memory.session.committed
-  event_version: '1'
-  aggregate_kind: session
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.session.committed.payload.schema.json
-  payload_schema_path: contracts/events/memory.session.committed/memory.session.committed.payload.schema.json
-  required_scopes:
-  - memory:write
-  producer: MemoryService
-  consumers: *id004
-  ordering_key: session_id
-  dedup_key: operation_id
-  privacy_class: confidential
-  retention_policy: P5Y
-  produced_by:
-  - memory.session_commit
-  family: memory.session.*
-- event_type: memory.session.archived
-  event_version: '1'
-  aggregate_kind: session
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.session.archived.payload.schema.json
-  payload_schema_path: contracts/events/memory.session.archived/memory.session.archived.payload.schema.json
-  required_scopes:
-  - memory:write
-  producer: MemoryService
-  consumers: *id004
-  ordering_key: session_id
-  dedup_key: operation_id
-  privacy_class: confidential
-  retention_policy: P5Y
-  produced_by:
-  - memory.session_commit
-  family: memory.session.*
-- event_type: memory.session.deleted
-  event_version: '1'
-  aggregate_kind: session
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.session.deleted.payload.schema.json
-  payload_schema_path: contracts/events/memory.session.deleted/memory.session.deleted.payload.schema.json
-  required_scopes:
-  - memory:session_manage
-  producer: MemoryService
-  consumers: *id004
-  ordering_key: session_id
-  dedup_key: operation_id
-  privacy_class: confidential
-  retention_policy: P5Y
-  produced_by:
-  - memory.session_delete
-  family: memory.session.*
-- event_type: memory.summary.refreshed
-  event_version: '1'
-  aggregate_kind: summary_sidecar
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.summary.refreshed.payload.schema.json
-  payload_schema_path: contracts/events/memory.summary.refreshed/memory.summary.refreshed.payload.schema.json
-  required_scopes:
-  - memory:write
-  producer: MemoryService
-  consumers: *id004
-  ordering_key: summary_refresh
-  dedup_key: operation_id
-  privacy_class: internal
-  retention_policy: P2Y
-  produced_by:
-  - memory.refresh_summary
-  family: memory.summary.*
-- event_type: memory.privacy.updated
-  event_version: '1'
-  aggregate_kind: privacy_catalog
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.privacy.updated.payload.schema.json
-  payload_schema_path: contracts/events/memory.privacy.updated/memory.privacy.updated.payload.schema.json
-  required_scopes:
-  - memory:write
-  producer: MemoryService
-  consumers: *id004
-  ordering_key: privacy
-  dedup_key: operation_id
-  privacy_class: confidential
-  retention_policy: P5Y
-  produced_by:
-  - memory.privacy_upsert
-  - memory.privacy_activate
-  family: memory.privacy.*
-- event_type: document.watch.refreshed
-  event_version: '1'
-  aggregate_kind: document_watch
-  payload_schema_id: https://schemas.ukma.dev/v1/events/document.watch.refreshed.payload.schema.json
-  payload_schema_path: contracts/events/document.watch.refreshed/document.watch.refreshed.payload.schema.json
-  required_scopes:
-  - document:index
-  producer: DocumentService
-  consumers: *id001
-  ordering_key: watch_id
-  dedup_key: operation_id
-  privacy_class: internal
-  retention_policy: P2Y
-  produced_by:
-  - document.watch
-  family: document.watch.*
-- event_type: document.watch.stale
-  event_version: '1'
-  aggregate_kind: document_watch
-  payload_schema_id: https://schemas.ukma.dev/v1/events/document.watch.stale.payload.schema.json
-  payload_schema_path: contracts/events/document.watch.stale/document.watch.stale.payload.schema.json
-  required_scopes:
-  - document:index
-  producer: DocumentService
-  consumers: *id001
-  ordering_key: watch_id
-  dedup_key: operation_id
-  privacy_class: internal
-  retention_policy: P2Y
-  produced_by:
-  - document.watch
-  family: document.watch.*
-- event_type: namespace.written
-  event_version: '1'
-  aggregate_kind: namespace_node
-  payload_schema_id: https://schemas.ukma.dev/v1/events/namespace.written.payload.schema.json
-  payload_schema_path: contracts/events/namespace.written/namespace.written.payload.schema.json
-  required_scopes:
-  - namespace:write
-  producer: NamespaceService
-  consumers: *id001
-  ordering_key: path
-  dedup_key: operation_id
-  privacy_class: internal
-  retention_policy: P2Y
-  produced_by:
-  - namespace.write
-  family: namespace.*
-- event_type: namespace.moved
-  event_version: '1'
-  aggregate_kind: namespace_node
-  payload_schema_id: https://schemas.ukma.dev/v1/events/namespace.moved.payload.schema.json
-  payload_schema_path: contracts/events/namespace.moved/namespace.moved.payload.schema.json
-  required_scopes:
-  - namespace:write
-  producer: NamespaceService
-  consumers: *id001
-  ordering_key: path
-  dedup_key: operation_id
-  privacy_class: internal
-  retention_policy: P2Y
-  produced_by:
-  - namespace.move
-  family: namespace.*
-- event_type: namespace.removed
-  event_version: '1'
-  aggregate_kind: namespace_node
-  payload_schema_id: https://schemas.ukma.dev/v1/events/namespace.removed.payload.schema.json
-  payload_schema_path: contracts/events/namespace.removed/namespace.removed.payload.schema.json
-  required_scopes:
-  - namespace:write
-  producer: NamespaceService
-  consumers: *id001
-  ordering_key: path
-  dedup_key: operation_id
-  privacy_class: internal
-  retention_policy: P2Y
-  produced_by:
-  - namespace.remove
-  family: namespace.*
-- event_type: live.catalog.synced
-  event_version: '1'
-  aggregate_kind: live_node
-  payload_schema_id: https://schemas.ukma.dev/v1/events/live.catalog.synced.payload.schema.json
-  payload_schema_path: contracts/events/live.catalog.synced/live.catalog.synced.payload.schema.json
-  required_scopes:
-  - live:invoke
-  producer: LiveCatalogService
-  consumers: *id001
-  ordering_key: node_id
-  dedup_key: operation_id
-  privacy_class: internal
-  retention_policy: P2Y
-  produced_by:
-  - live.register
-  - live.sync
-  family: live.catalog.*
-- event_type: live.tool.invoked
-  event_version: '1'
-  aggregate_kind: live_node
-  payload_schema_id: https://schemas.ukma.dev/v1/events/live.tool.invoked.payload.schema.json
-  payload_schema_path: contracts/events/live.tool.invoked/live.tool.invoked.payload.schema.json
-  required_scopes:
-  - live:invoke
-  producer: LiveCatalogService
-  consumers: *id001
-  ordering_key: node_id
-  dedup_key: operation_id
-  privacy_class: internal
-  retention_policy: P2Y
-  produced_by:
-  - live.invoke
-  family: live.tool.*
-- event_type: memory.history.imported
-  event_version: '1'
-  aggregate_kind: import
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.history.imported.payload.schema.json
-  payload_schema_path: contracts/events/memory.history.imported/memory.history.imported.payload.schema.json
-  required_scopes:
-  - memory:write
-  producer: MemoryService
-  consumers: *id004
-  ordering_key: import_key
-  dedup_key: operation_id
-  privacy_class: confidential
-  retention_policy: P5Y
-  produced_by:
-  - memory.import_history
-  family: memory.history.*
-- event_type: gateway.upstream.tested
-  event_version: '1'
-  aggregate_kind: gateway_upstream
-  payload_schema_id: https://schemas.ukma.dev/v1/events/gateway.upstream.tested.payload.schema.json
-  payload_schema_path: contracts/events/gateway.upstream.tested/gateway.upstream.tested.payload.schema.json
-  required_scopes:
-  - gateway:write
-  producer: GatewayService
-  consumers:
-  - telemetry
-  ordering_key: upstream_id
-  dedup_key: operation_id
-  privacy_class: internal
-  retention_policy: P1Y
-  produced_by:
-  - gateway.upstream_test
-  family: gateway.upstream.*
-- event_type: gateway.key.issued
-  event_version: '1'
-  aggregate_kind: gateway_key
-  payload_schema_id: https://schemas.ukma.dev/v1/events/gateway.key.issued.payload.schema.json
-  payload_schema_path: contracts/events/gateway.key.issued/gateway.key.issued.payload.schema.json
-  required_scopes:
-  - gateway:write
-  producer: GatewayService
-  consumers:
-  - audit
-  - telemetry
-  ordering_key: key_id
-  dedup_key: operation_id
-  privacy_class: confidential
-  retention_policy: P2Y
-  produced_by:
-  - gateway.key_create
-  family: gateway.key.*
-- event_type: gateway.capture.reset
-  event_version: '1'
-  aggregate_kind: gateway_capture
-  payload_schema_id: https://schemas.ukma.dev/v1/events/gateway.capture.reset.payload.schema.json
-  payload_schema_path: contracts/events/gateway.capture.reset/gateway.capture.reset.payload.schema.json
-  required_scopes:
-  - gateway:admin
-  producer: GatewayService
-  consumers:
-  - audit
-  ordering_key: key_id
-  dedup_key: operation_id
-  privacy_class: confidential
-  retention_policy: P1Y
-  produced_by:
-  - gateway.capture_reset
-  family: gateway.capture.*
-- event_type: gateway.data.purged
-  event_version: '1'
-  aggregate_kind: gateway_data
-  payload_schema_id: https://schemas.ukma.dev/v1/events/gateway.data.purged.payload.schema.json
-  payload_schema_path: contracts/events/gateway.data.purged/gateway.data.purged.payload.schema.json
-  required_scopes:
-  - gateway:admin
-  producer: GatewayService
-  consumers:
-  - audit
-  ordering_key: key_id
-  dedup_key: operation_id
-  privacy_class: confidential
-  retention_policy: P2Y
-  produced_by:
-  - gateway.data_purge
-  family: gateway.data.*
-- event_type: system.snapshot.committed
-  event_version: '1'
-  aggregate_kind: snapshot
-  payload_schema_id: https://schemas.ukma.dev/v1/events/system.snapshot.committed.payload.schema.json
-  payload_schema_path: contracts/events/system.snapshot.committed/system.snapshot.committed.payload.schema.json
-  required_scopes:
-  - system:snapshot
-  producer: SnapshotService
-  consumers:
-  - audit
-  - telemetry
-  ordering_key: snapshot_id
-  dedup_key: snapshot_id
-  privacy_class: internal
-  retention_policy: P5Y
-  produced_by:
-  - system.snapshot_commit
-  family: system.snapshot.*
-- event_type: system.snapshot.restored
-  event_version: '1'
-  aggregate_kind: snapshot
-  payload_schema_id: https://schemas.ukma.dev/v1/events/system.snapshot.restored.payload.schema.json
-  payload_schema_path: contracts/events/system.snapshot.restored/system.snapshot.restored.payload.schema.json
-  required_scopes:
-  - system:snapshot
-  producer: SnapshotService
-  consumers:
-  - audit
-  ordering_key: snapshot_id
-  dedup_key: operation_id
-  privacy_class: internal
-  retention_policy: P5Y
-  produced_by:
-  - system.snapshot_restore
-  family: system.snapshot.*
-- event_type: document.index.rebuilt
-  event_version: '1'
-  aggregate_kind: document_index
-  payload_schema_id: https://schemas.ukma.dev/v1/events/document.index.rebuilt.payload.schema.json
-  payload_schema_path: contracts/events/document.index.rebuilt/document.index.rebuilt.payload.schema.json
-  required_scopes:
-  - document:index
-  producer: DocumentIndexService
-  consumers:
-  - telemetry
-  - job_status
-  ordering_key: document_id
-  dedup_key: operation_id
-  privacy_class: internal
-  retention_policy: P1Y
-  produced_by:
-  - document.reindex
-  family: document.index.*
-- event_type: document.tags.updated
-  event_version: '1'
-  aggregate_kind: document_metadata
-  payload_schema_id: https://schemas.ukma.dev/v1/events/document.tags.updated.payload.schema.json
-  payload_schema_path: contracts/events/document.tags.updated/document.tags.updated.payload.schema.json
-  required_scopes:
-  - document:analyze
-  producer: DocumentMetadataService
-  consumers:
-  - telemetry
-  ordering_key: uri
-  dedup_key: operation_id
-  privacy_class: internal
-  retention_policy: P2Y
-  produced_by:
-  - document.set_tags
-  - document.batch_set_tags
-  family: document.metadata.*
-- event_type: document.attrs.updated
-  event_version: '1'
-  aggregate_kind: document_metadata
-  payload_schema_id: https://schemas.ukma.dev/v1/events/document.attrs.updated.payload.schema.json
-  payload_schema_path: contracts/events/document.attrs.updated/document.attrs.updated.payload.schema.json
-  required_scopes:
-  - document:analyze
-  producer: DocumentMetadataService
-  consumers:
-  - telemetry
-  ordering_key: uri
-  dedup_key: operation_id
-  privacy_class: internal
-  retention_policy: P2Y
-  produced_by:
-  - document.set_attrs
-  family: document.metadata.*
-- event_type: namespace.copied
-  event_version: '1'
-  aggregate_kind: namespace
-  payload_schema_id: https://schemas.ukma.dev/v1/events/namespace.copied.payload.schema.json
-  payload_schema_path: contracts/events/namespace.copied/namespace.copied.payload.schema.json
-  required_scopes:
-  - namespace:write
-  producer: MemoryService
-  consumers:
-  - telemetry
-  - memory_projections
-  ordering_key: path
-  dedup_key: operation_id
-  privacy_class: internal
-  retention_policy: P2Y
-  produced_by:
-  - namespace.copy
-  family: namespace.*
-- event_type: namespace.dir.created
-  event_version: '1'
-  aggregate_kind: namespace
-  payload_schema_id: https://schemas.ukma.dev/v1/events/namespace.dir.created.payload.schema.json
-  payload_schema_path: contracts/events/namespace.dir.created/namespace.dir.created.payload.schema.json
-  required_scopes:
-  - namespace:write
-  producer: MemoryService
-  consumers:
-  - telemetry
-  - memory_projections
-  ordering_key: path
-  dedup_key: operation_id
-  privacy_class: internal
-  retention_policy: P2Y
-  produced_by:
-  - namespace.mkdir
-  family: namespace.*
-- event_type: namespace.attrs.updated
-  event_version: '1'
-  aggregate_kind: namespace
-  payload_schema_id: https://schemas.ukma.dev/v1/events/namespace.attrs.updated.payload.schema.json
-  payload_schema_path: contracts/events/namespace.attrs.updated/namespace.attrs.updated.payload.schema.json
-  required_scopes:
-  - namespace:write
-  producer: MemoryService
-  consumers:
-  - telemetry
-  - memory_projections
-  ordering_key: path
-  dedup_key: operation_id
-  privacy_class: internal
-  retention_policy: P2Y
-  produced_by:
-  - namespace.set_attrs
-  family: namespace.*
-- event_type: memory.chat.turn
-  event_version: '1'
-  aggregate_kind: session
-  payload_schema_id: https://schemas.ukma.dev/v1/events/memory.chat.turn.payload.schema.json
-  payload_schema_path: contracts/events/memory.chat.turn/memory.chat.turn.payload.schema.json
-  required_scopes:
-  - memory:read
-  producer: MemoryService
-  consumers:
-  - telemetry
-  - memory_projections
-  ordering_key: session_id
-  dedup_key: turn_id
-  privacy_class: internal
-  retention_policy: P2Y
-  produced_by:
-  - memory.chat
-  family: memory.chat.*
-- event_type: oauth.client.registered
-  event_version: '1'
-  aggregate_kind: oauth_client
-  payload_schema_id: https://schemas.ukma.dev/v1/events/oauth.client.registered.payload.schema.json
-  payload_schema_path: contracts/events/oauth.client.registered/oauth.client.registered.payload.schema.json
-  required_scopes:
-  - system:manage
-  producer: OAuthBroker
-  consumers:
-  - telemetry
-  ordering_key: client_id
-  dedup_key: client_id
-  privacy_class: internal
-  retention_policy: P2Y
-  produced_by:
-  - oauth.client_register
-  family: oauth.client.*
-- event_type: oauth.code.issued
-  event_version: '1'
-  aggregate_kind: oauth_code
-  payload_schema_id: https://schemas.ukma.dev/v1/events/oauth.code.issued.payload.schema.json
-  payload_schema_path: contracts/events/oauth.code.issued/oauth.code.issued.payload.schema.json
-  required_scopes:
-  - memory:read
-  producer: OAuthBroker
-  consumers:
-  - telemetry
-  ordering_key: client_id
-  dedup_key: code_id
-  privacy_class: internal
-  retention_policy: P2Y
-  produced_by:
-  - oauth.authorize
-  family: oauth.code.*
-- event_type: oauth.token.issued
-  event_version: '1'
-  aggregate_kind: oauth_token
-  payload_schema_id: https://schemas.ukma.dev/v1/events/oauth.token.issued.payload.schema.json
-  payload_schema_path: contracts/events/oauth.token.issued/oauth.token.issued.payload.schema.json
-  required_scopes:
-  - system:read
-  producer: OAuthBroker
-  consumers:
-  - telemetry
-  ordering_key: client_id
-  dedup_key: token_id
-  privacy_class: internal
-  retention_policy: P2Y
-  produced_by:
-  - oauth.token
-  family: oauth.token.*
+  - event_type: code.analysis.accepted
+    event_version: "1"
+    aggregate_kind: code_analysis
+    payload_schema_id: https://schemas.ukma.dev/v1/events/code.analysis.accepted.payload.schema.json
+    payload_schema_path: contracts/events/code.analysis.accepted/code.analysis.accepted.payload.schema.json
+    required_scopes:
+      - code:index
+    producer: CodeIndexService
+    consumers: &id001
+      - indexing
+      - traceability
+    ordering_key: repo_id
+    dedup_key: operation_id
+    privacy_class: internal
+    retention_policy: P2Y
+    produced_by:
+      - code.analyze_repository
+    family: code.analysis.*
+  - event_type: code.analysis.cancelled
+    event_version: "1"
+    aggregate_kind: code_analysis
+    payload_schema_id: https://schemas.ukma.dev/v1/events/code.analysis.cancelled.payload.schema.json
+    payload_schema_path: contracts/events/code.analysis.cancelled/code.analysis.cancelled.payload.schema.json
+    required_scopes:
+      - code:index
+    producer: CodeIndexService
+    consumers: *id001
+    ordering_key: repo_id
+    dedup_key: operation_id
+    privacy_class: internal
+    retention_policy: P2Y
+    produced_by:
+      - code.cancel_analysis_job
+    family: code.analysis.*
+  - event_type: code.revision.stale
+    event_version: "1"
+    aggregate_kind: source_revision
+    payload_schema_id: https://schemas.ukma.dev/v1/events/code.revision.stale.payload.schema.json
+    payload_schema_path: contracts/events/code.revision.stale/code.revision.stale.payload.schema.json
+    required_scopes:
+      - code:index_admin
+    producer: CodeIndexService
+    consumers: *id001
+    ordering_key: repo_id
+    dedup_key: aggregate_revision
+    privacy_class: internal
+    retention_policy: P2Y
+    produced_by:
+      - code.invalidate_revision
+    family: code.revision.*
+  - event_type: document.extraction.proposed
+    event_version: "1"
+    aggregate_kind: requirement_candidate
+    payload_schema_id: https://schemas.ukma.dev/v1/events/document.extraction.proposed.payload.schema.json
+    payload_schema_path: contracts/events/document.extraction.proposed/document.extraction.proposed.payload.schema.json
+    required_scopes:
+      - document:analyze
+    producer: DocumentIndexService
+    consumers: &id002
+      - indexing
+      - traceability
+    ordering_key: document_id
+    dedup_key: operation_id
+    privacy_class: confidential
+    retention_policy: P2Y
+    produced_by:
+      - document.extract_requirements
+    family: document.extraction.*
+  - event_type: document.ingest.accepted
+    event_version: "1"
+    aggregate_kind: document_ingest
+    payload_schema_id: https://schemas.ukma.dev/v1/events/document.ingest.accepted.payload.schema.json
+    payload_schema_path: contracts/events/document.ingest.accepted/document.ingest.accepted.payload.schema.json
+    required_scopes:
+      - document:index
+    producer: DocumentIndexService
+    consumers: *id002
+    ordering_key: document_id
+    dedup_key: operation_id
+    privacy_class: internal
+    retention_policy: P2Y
+    produced_by:
+      - document.ingest
+    family: document.ingest.*
+  - event_type: document.ingest.cancelled
+    event_version: "1"
+    aggregate_kind: document_ingest
+    payload_schema_id: https://schemas.ukma.dev/v1/events/document.ingest.cancelled.payload.schema.json
+    payload_schema_path: contracts/events/document.ingest.cancelled/document.ingest.cancelled.payload.schema.json
+    required_scopes:
+      - document:index
+    producer: DocumentIndexService
+    consumers: *id002
+    ordering_key: document_id
+    dedup_key: operation_id
+    privacy_class: internal
+    retention_policy: P2Y
+    produced_by:
+      - document.cancel_ingest_job
+    family: document.ingest.*
+  - event_type: document.relation.proposed
+    event_version: "1"
+    aggregate_kind: extracted_relation
+    payload_schema_id: https://schemas.ukma.dev/v1/events/document.relation.proposed.payload.schema.json
+    payload_schema_path: contracts/events/document.relation.proposed/document.relation.proposed.payload.schema.json
+    required_scopes:
+      - document:analyze
+    producer: DocumentIndexService
+    consumers: *id002
+    ordering_key: document_id
+    dedup_key: operation_id
+    privacy_class: confidential
+    retention_policy: P2Y
+    produced_by:
+      - document.extract_relations
+    family: document.relation.*
+  - event_type: document.requirement.reviewed
+    event_version: "1"
+    aggregate_kind: requirement_candidate
+    payload_schema_id: https://schemas.ukma.dev/v1/events/document.requirement.reviewed.payload.schema.json
+    payload_schema_path: contracts/events/document.requirement.reviewed/document.requirement.reviewed.payload.schema.json
+    required_scopes:
+      - document:review
+    producer: DocumentIndexService
+    consumers: *id002
+    ordering_key: document_id
+    dedup_key: aggregate_revision
+    privacy_class: confidential
+    retention_policy: P2Y
+    produced_by:
+      - document.review_requirement
+    family: document.requirement.*
+  - event_type: document.revision.stale
+    event_version: "1"
+    aggregate_kind: source_revision
+    payload_schema_id: https://schemas.ukma.dev/v1/events/document.revision.stale.payload.schema.json
+    payload_schema_path: contracts/events/document.revision.stale/document.revision.stale.payload.schema.json
+    required_scopes:
+      - document:index_admin
+    producer: DocumentIndexService
+    consumers: *id002
+    ordering_key: document_id
+    dedup_key: aggregate_revision
+    privacy_class: internal
+    retention_policy: P2Y
+    produced_by:
+      - document.invalidate_revision
+    family: document.revision.*
+  - event_type: index.projection.failed
+    event_version: "1"
+    aggregate_kind: index_projection
+    payload_schema_id: https://schemas.ukma.dev/v1/events/index.projection.failed.payload.schema.json
+    payload_schema_path: contracts/events/index.projection.failed/index.projection.failed.payload.schema.json
+    required_scopes: []
+    producer: IndexingProjectionWorker
+    consumers: &id003
+      - job_status
+      - telemetry
+    ordering_key: aggregate_ref_id
+    dedup_key: index_generation
+    privacy_class: internal
+    retention_policy: P1Y
+    produced_by: []
+    family: index.projection.*
+  - event_type: index.projection.ready
+    event_version: "1"
+    aggregate_kind: index_projection
+    payload_schema_id: https://schemas.ukma.dev/v1/events/index.projection.ready.payload.schema.json
+    payload_schema_path: contracts/events/index.projection.ready/index.projection.ready.payload.schema.json
+    required_scopes: []
+    producer: IndexingProjectionWorker
+    consumers: *id003
+    ordering_key: aggregate_ref_id
+    dedup_key: index_generation
+    privacy_class: internal
+    retention_policy: P1Y
+    produced_by: []
+    family: index.projection.*
+  - event_type: memory.consolidation.accepted
+    event_version: "1"
+    aggregate_kind: consolidation_job
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.consolidation.accepted.payload.schema.json
+    payload_schema_path: contracts/events/memory.consolidation.accepted/memory.consolidation.accepted.payload.schema.json
+    required_scopes:
+      - memory:consolidate
+    producer: MemoryService
+    consumers: &id004
+      - memory_projections
+      - audit
+    ordering_key: scope_id
+    dedup_key: operation_id
+    privacy_class: internal
+    retention_policy: P5Y
+    produced_by:
+      - memory.consolidate
+    family: memory.consolidation.*
+  - event_type: memory.deleted
+    event_version: "1"
+    aggregate_kind: deletion_tombstone
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.deleted.payload.schema.json
+    payload_schema_path: contracts/events/memory.deleted/memory.deleted.payload.schema.json
+    required_scopes:
+      - memory:forget
+    producer: MemoryService
+    consumers: *id004
+    ordering_key: memory_id
+    dedup_key: operation_id
+    privacy_class: confidential
+    retention_policy: P7Y
+    produced_by:
+      - memory.forget
+    family: memory.*
+  - event_type: memory.episode.committed
+    event_version: "1"
+    aggregate_kind: episode
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.episode.committed.payload.schema.json
+    payload_schema_path: contracts/events/memory.episode.committed/memory.episode.committed.payload.schema.json
+    required_scopes:
+      - memory:write
+    producer: MemoryService
+    consumers: *id004
+    ordering_key: session_id
+    dedup_key: operation_id
+    privacy_class: confidential
+    retention_policy: P5Y
+    produced_by:
+      - memory.store_episode
+    family: memory.episode.*
+  - event_type: memory.eviction.planned
+    event_version: "1"
+    aggregate_kind: eviction_plan
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.eviction.planned.payload.schema.json
+    payload_schema_path: contracts/events/memory.eviction.planned/memory.eviction.planned.payload.schema.json
+    required_scopes:
+      - memory:manage
+    producer: MemoryService
+    consumers: *id004
+    ordering_key: agent_id
+    dedup_key: operation_id
+    privacy_class: internal
+    retention_policy: P90D
+    produced_by:
+      - memory.evaluate_eviction
+    family: memory.eviction.*
+  - event_type: memory.fact.proposed
+    event_version: "1"
+    aggregate_kind: semantic_fact
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.fact.proposed.payload.schema.json
+    payload_schema_path: contracts/events/memory.fact.proposed/memory.fact.proposed.payload.schema.json
+    required_scopes:
+      - memory:write
+    producer: MemoryService
+    consumers: *id004
+    ordering_key: memory_id
+    dedup_key: operation_id
+    privacy_class: confidential
+    retention_policy: P5Y
+    produced_by:
+      - memory.propose_fact
+    family: memory.fact.*
+  - event_type: memory.fact.reviewed
+    event_version: "1"
+    aggregate_kind: semantic_fact
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.fact.reviewed.payload.schema.json
+    payload_schema_path: contracts/events/memory.fact.reviewed/memory.fact.reviewed.payload.schema.json
+    required_scopes:
+      - memory:review
+    producer: MemoryService
+    consumers: *id004
+    ordering_key: memory_id
+    dedup_key: aggregate_revision
+    privacy_class: confidential
+    retention_policy: P5Y
+    produced_by:
+      - memory.verify_fact
+    family: memory.fact.*
+  - event_type: memory.folded
+    event_version: "1"
+    aggregate_kind: folded_result
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.folded.payload.schema.json
+    payload_schema_path: contracts/events/memory.folded/memory.folded.payload.schema.json
+    required_scopes:
+      - memory:fold
+    producer: MemoryService
+    consumers: *id004
+    ordering_key: agent_id
+    dedup_key: operation_id
+    privacy_class: confidential
+    retention_policy: P5Y
+    produced_by:
+      - memory.fold
+    family: memory.*
+  - event_type: memory.paged_in
+    event_version: "1"
+    aggregate_kind: page_record
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.paged_in.payload.schema.json
+    payload_schema_path: contracts/events/memory.paged_in/memory.paged_in.payload.schema.json
+    required_scopes:
+      - memory:read
+    producer: MemoryService
+    consumers: *id004
+    ordering_key: memory_id
+    dedup_key: aggregate_revision
+    privacy_class: confidential
+    retention_policy: P5Y
+    produced_by:
+      - memory.page_in
+    family: memory.*
+  - event_type: memory.paged_out
+    event_version: "1"
+    aggregate_kind: page_record
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.paged_out.payload.schema.json
+    payload_schema_path: contracts/events/memory.paged_out/memory.paged_out.payload.schema.json
+    required_scopes:
+      - memory:write
+    producer: MemoryService
+    consumers: *id004
+    ordering_key: memory_id
+    dedup_key: aggregate_revision
+    privacy_class: confidential
+    retention_policy: P5Y
+    produced_by:
+      - memory.page_out
+    family: memory.*
+  - event_type: memory.procedure.candidate
+    event_version: "1"
+    aggregate_kind: procedure
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.procedure.candidate.payload.schema.json
+    payload_schema_path: contracts/events/memory.procedure.candidate/memory.procedure.candidate.payload.schema.json
+    required_scopes:
+      - memory:procedure_write
+    producer: MemoryService
+    consumers: *id004
+    ordering_key: procedure_id
+    dedup_key: operation_id
+    privacy_class: confidential
+    retention_policy: P5Y
+    produced_by:
+      - memory.register_procedure_candidate
+    family: memory.procedure.*
+  - event_type: memory.procedure.outcome
+    event_version: "1"
+    aggregate_kind: procedure
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.procedure.outcome.payload.schema.json
+    payload_schema_path: contracts/events/memory.procedure.outcome/memory.procedure.outcome.payload.schema.json
+    required_scopes:
+      - memory:procedure_write
+    producer: MemoryService
+    consumers: *id004
+    ordering_key: procedure_id
+    dedup_key: aggregate_revision
+    privacy_class: confidential
+    retention_policy: P5Y
+    produced_by:
+      - memory.record_procedure_outcome
+    family: memory.procedure.*
+  - event_type: memory.procedure.reviewed
+    event_version: "1"
+    aggregate_kind: procedure
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.procedure.reviewed.payload.schema.json
+    payload_schema_path: contracts/events/memory.procedure.reviewed/memory.procedure.reviewed.payload.schema.json
+    required_scopes:
+      - memory:procedure_review
+    producer: MemoryService
+    consumers: *id004
+    ordering_key: procedure_id
+    dedup_key: aggregate_revision
+    privacy_class: confidential
+    retention_policy: P5Y
+    produced_by:
+      - memory.review_procedure
+    family: memory.procedure.*
+  - event_type: memory.reconsolidation.committed
+    event_version: "1"
+    aggregate_kind: memory_revision
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.reconsolidation.committed.payload.schema.json
+    payload_schema_path: contracts/events/memory.reconsolidation.committed/memory.reconsolidation.committed.payload.schema.json
+    required_scopes:
+      - memory:write
+    producer: MemoryService
+    consumers: *id004
+    ordering_key: memory_id
+    dedup_key: aggregate_revision
+    privacy_class: confidential
+    retention_policy: P5Y
+    produced_by:
+      - memory.commit_reconsolidation
+    family: memory.reconsolidation.*
+  - event_type: memory.reconsolidation.opened
+    event_version: "1"
+    aggregate_kind: reconsolidation_window
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.reconsolidation.opened.payload.schema.json
+    payload_schema_path: contracts/events/memory.reconsolidation.opened/memory.reconsolidation.opened.payload.schema.json
+    required_scopes:
+      - memory:write
+    producer: MemoryService
+    consumers: *id004
+    ordering_key: memory_id
+    dedup_key: operation_id
+    privacy_class: confidential
+    retention_policy: P5Y
+    produced_by:
+      - memory.begin_reconsolidation
+    family: memory.reconsolidation.*
+  - event_type: memory.revision.committed
+    event_version: "1"
+    aggregate_kind: memory_revision
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.revision.committed.payload.schema.json
+    payload_schema_path: contracts/events/memory.revision.committed/memory.revision.committed.payload.schema.json
+    required_scopes:
+      - memory:write
+    producer: MemoryService
+    consumers: *id004
+    ordering_key: memory_id
+    dedup_key: aggregate_revision
+    privacy_class: confidential
+    retention_policy: P5Y
+    produced_by:
+      - memory.update_revision
+    family: memory.revision.*
+  - event_type: memory.scope.closed
+    event_version: "1"
+    aggregate_kind: agent_scope
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.scope.closed.payload.schema.json
+    payload_schema_path: contracts/events/memory.scope.closed/memory.scope.closed.payload.schema.json
+    required_scopes:
+      - memory:delegate
+    producer: MemoryService
+    consumers: *id004
+    ordering_key: agent_id
+    dedup_key: operation_id
+    privacy_class: confidential
+    retention_policy: P2Y
+    produced_by:
+      - memory.close_agent_scope
+    family: memory.scope.*
+  - event_type: memory.scope.opened
+    event_version: "1"
+    aggregate_kind: agent_scope
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.scope.opened.payload.schema.json
+    payload_schema_path: contracts/events/memory.scope.opened/memory.scope.opened.payload.schema.json
+    required_scopes:
+      - memory:delegate
+    producer: MemoryService
+    consumers: *id004
+    ordering_key: agent_id
+    dedup_key: operation_id
+    privacy_class: confidential
+    retention_policy: P2Y
+    produced_by:
+      - memory.open_agent_scope
+    family: memory.scope.*
+  - event_type: memory.working.removed
+    event_version: "1"
+    aggregate_kind: working_block
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.working.removed.payload.schema.json
+    payload_schema_path: contracts/events/memory.working.removed/memory.working.removed.payload.schema.json
+    required_scopes:
+      - memory:write
+    producer: MemoryService
+    consumers: *id004
+    ordering_key: session_id
+    dedup_key: aggregate_revision
+    privacy_class: confidential
+    retention_policy: P30D
+    produced_by:
+      - memory.remove_working_block
+    family: memory.working.*
+  - event_type: memory.working.updated
+    event_version: "1"
+    aggregate_kind: working_block
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.working.updated.payload.schema.json
+    payload_schema_path: contracts/events/memory.working.updated/memory.working.updated.payload.schema.json
+    required_scopes:
+      - memory:write
+    producer: MemoryService
+    consumers: *id004
+    ordering_key: session_id
+    dedup_key: aggregate_revision
+    privacy_class: confidential
+    retention_policy: P30D
+    produced_by:
+      - memory.put_working_block
+    family: memory.working.*
+  - event_type: trace.link.accepted
+    event_version: "1"
+    aggregate_kind: trace_link
+    payload_schema_id: https://schemas.ukma.dev/v1/events/trace.link.accepted.payload.schema.json
+    payload_schema_path: contracts/events/trace.link.accepted/trace.link.accepted.payload.schema.json
+    required_scopes:
+      - trace:approve
+    producer: TraceService
+    consumers: &id005
+      - graph_projection
+      - coverage
+    ordering_key: link_id
+    dedup_key: aggregate_revision
+    privacy_class: internal
+    retention_policy: P5Y
+    produced_by:
+      - traceability.accept_link
+    family: trace.link.*
+  - event_type: trace.link.proposed
+    event_version: "1"
+    aggregate_kind: trace_link
+    payload_schema_id: https://schemas.ukma.dev/v1/events/trace.link.proposed.payload.schema.json
+    payload_schema_path: contracts/events/trace.link.proposed/trace.link.proposed.payload.schema.json
+    required_scopes:
+      - trace:write
+    producer: TraceService
+    consumers: *id005
+    ordering_key: link_id
+    dedup_key: operation_id
+    privacy_class: internal
+    retention_policy: P5Y
+    produced_by:
+      - traceability.propose_link
+    family: trace.link.*
+  - event_type: trace.link.revoked
+    event_version: "1"
+    aggregate_kind: trace_link
+    payload_schema_id: https://schemas.ukma.dev/v1/events/trace.link.revoked.payload.schema.json
+    payload_schema_path: contracts/events/trace.link.revoked/trace.link.revoked.payload.schema.json
+    required_scopes:
+      - trace:approve
+    producer: TraceService
+    consumers: *id005
+    ordering_key: link_id
+    dedup_key: aggregate_revision
+    privacy_class: internal
+    retention_policy: P5Y
+    produced_by:
+      - traceability.revoke_link
+    family: trace.link.*
+  - event_type: trace.link.stale
+    event_version: "1"
+    aggregate_kind: trace_link
+    payload_schema_id: https://schemas.ukma.dev/v1/events/trace.link.stale.payload.schema.json
+    payload_schema_path: contracts/events/trace.link.stale/trace.link.stale.payload.schema.json
+    required_scopes:
+      - trace:admin
+    producer: TraceService
+    consumers: *id005
+    ordering_key: link_id
+    dedup_key: aggregate_revision
+    privacy_class: internal
+    retention_policy: P5Y
+    produced_by: []
+    family: trace.link.*
+  - event_type: trace.link.validated
+    event_version: "1"
+    aggregate_kind: trace_link
+    payload_schema_id: https://schemas.ukma.dev/v1/events/trace.link.validated.payload.schema.json
+    payload_schema_path: contracts/events/trace.link.validated/trace.link.validated.payload.schema.json
+    required_scopes:
+      - trace:verify
+    producer: TraceService
+    consumers: *id005
+    ordering_key: link_id
+    dedup_key: aggregate_revision
+    privacy_class: internal
+    retention_policy: P5Y
+    produced_by:
+      - traceability.validate_link
+    family: trace.link.*
+  - event_type: trace.revalidation.accepted
+    event_version: "1"
+    aggregate_kind: revalidation_job
+    payload_schema_id: https://schemas.ukma.dev/v1/events/trace.revalidation.accepted.payload.schema.json
+    payload_schema_path: contracts/events/trace.revalidation.accepted/trace.revalidation.accepted.payload.schema.json
+    required_scopes:
+      - trace:verify
+    producer: TraceService
+    consumers: *id005
+    ordering_key: link_id
+    dedup_key: operation_id
+    privacy_class: internal
+    retention_policy: P5Y
+    produced_by:
+      - traceability.revalidate_stale
+    family: trace.revalidation.*
+  - event_type: memory.derivation.recorded
+    event_version: "1"
+    aggregate_kind: derivation
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.derivation.recorded.payload.schema.json
+    payload_schema_path: contracts/events/memory.derivation.recorded/memory.derivation.recorded.payload.schema.json
+    required_scopes:
+      - trace:approve
+    producer: TraceService
+    consumers: *id005
+    ordering_key: derivation_id
+    dedup_key: derivation_id
+    privacy_class: internal
+    retention_policy: P5Y
+    produced_by:
+      - traceability.derivation_record
+    family: memory.derivation.*
+  - event_type: code.index.partial_committed
+    event_version: "1"
+    aggregate_kind: source_revision
+    payload_schema_id: https://schemas.ukma.dev/v1/events/code.index.partial_committed.payload.schema.json
+    payload_schema_path: contracts/events/code.index.partial_committed/code.index.partial_committed.payload.schema.json
+    required_scopes:
+      - code:index
+    producer: CodeIndexService
+    consumers: *id001
+    ordering_key: repo_id
+    dedup_key: operation_id
+    privacy_class: internal
+    retention_policy: P2Y
+    produced_by:
+      - code.index_files
+    family: code.index.*
+  - event_type: memory.extraction.proposed
+    event_version: "1"
+    aggregate_kind: memory_extraction
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.extraction.proposed.payload.schema.json
+    payload_schema_path: contracts/events/memory.extraction.proposed/memory.extraction.proposed.payload.schema.json
+    required_scopes:
+      - memory:write
+    producer: MemoryService
+    consumers: *id004
+    ordering_key: extraction_id
+    dedup_key: operation_id
+    privacy_class: confidential
+    retention_policy: P5Y
+    produced_by:
+      - memory.extract
+    family: memory.extraction.*
+  - event_type: memory.extraction.reviewed
+    event_version: "1"
+    aggregate_kind: memory_extraction
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.extraction.reviewed.payload.schema.json
+    payload_schema_path: contracts/events/memory.extraction.reviewed/memory.extraction.reviewed.payload.schema.json
+    required_scopes:
+      - memory:write
+    producer: MemoryService
+    consumers: *id004
+    ordering_key: extraction_id
+    dedup_key: operation_id
+    privacy_class: confidential
+    retention_policy: P5Y
+    produced_by:
+      - memory.review_extraction
+    family: memory.extraction.*
+  - event_type: system.pack.completed
+    event_version: "1"
+    aggregate_kind: system_pack
+    payload_schema_id: https://schemas.ukma.dev/v1/events/system.pack.completed.payload.schema.json
+    payload_schema_path: contracts/events/system.pack.completed/system.pack.completed.payload.schema.json
+    required_scopes:
+      - system:manage
+    producer: PackService
+    consumers:
+      - audit
+      - observability
+    ordering_key: pack_id
+    dedup_key: operation_id
+    privacy_class: internal
+    retention_policy: P2Y
+    produced_by:
+      - system.pack_export
+      - system.pack_import
+    family: system.pack.*
+  - event_type: memory.session.committed
+    event_version: "1"
+    aggregate_kind: session
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.session.committed.payload.schema.json
+    payload_schema_path: contracts/events/memory.session.committed/memory.session.committed.payload.schema.json
+    required_scopes:
+      - memory:write
+    producer: MemoryService
+    consumers: *id004
+    ordering_key: session_id
+    dedup_key: operation_id
+    privacy_class: confidential
+    retention_policy: P5Y
+    produced_by:
+      - memory.session_commit
+    family: memory.session.*
+  - event_type: memory.session.archived
+    event_version: "1"
+    aggregate_kind: session
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.session.archived.payload.schema.json
+    payload_schema_path: contracts/events/memory.session.archived/memory.session.archived.payload.schema.json
+    required_scopes:
+      - memory:write
+    producer: MemoryService
+    consumers: *id004
+    ordering_key: session_id
+    dedup_key: operation_id
+    privacy_class: confidential
+    retention_policy: P5Y
+    produced_by:
+      - memory.session_commit
+    family: memory.session.*
+  - event_type: memory.session.deleted
+    event_version: "1"
+    aggregate_kind: session
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.session.deleted.payload.schema.json
+    payload_schema_path: contracts/events/memory.session.deleted/memory.session.deleted.payload.schema.json
+    required_scopes:
+      - memory:session_manage
+    producer: MemoryService
+    consumers: *id004
+    ordering_key: session_id
+    dedup_key: operation_id
+    privacy_class: confidential
+    retention_policy: P5Y
+    produced_by:
+      - memory.session_delete
+    family: memory.session.*
+  - event_type: memory.summary.refreshed
+    event_version: "1"
+    aggregate_kind: summary_sidecar
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.summary.refreshed.payload.schema.json
+    payload_schema_path: contracts/events/memory.summary.refreshed/memory.summary.refreshed.payload.schema.json
+    required_scopes:
+      - memory:write
+    producer: MemoryService
+    consumers: *id004
+    ordering_key: summary_refresh
+    dedup_key: operation_id
+    privacy_class: internal
+    retention_policy: P2Y
+    produced_by:
+      - memory.refresh_summary
+    family: memory.summary.*
+  - event_type: memory.privacy.updated
+    event_version: "1"
+    aggregate_kind: privacy_catalog
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.privacy.updated.payload.schema.json
+    payload_schema_path: contracts/events/memory.privacy.updated/memory.privacy.updated.payload.schema.json
+    required_scopes:
+      - memory:write
+    producer: MemoryService
+    consumers: *id004
+    ordering_key: privacy
+    dedup_key: operation_id
+    privacy_class: confidential
+    retention_policy: P5Y
+    produced_by:
+      - memory.privacy_upsert
+      - memory.privacy_activate
+    family: memory.privacy.*
+  - event_type: document.watch.refreshed
+    event_version: "1"
+    aggregate_kind: document_watch
+    payload_schema_id: https://schemas.ukma.dev/v1/events/document.watch.refreshed.payload.schema.json
+    payload_schema_path: contracts/events/document.watch.refreshed/document.watch.refreshed.payload.schema.json
+    required_scopes:
+      - document:index
+    producer: DocumentService
+    consumers: *id001
+    ordering_key: watch_id
+    dedup_key: operation_id
+    privacy_class: internal
+    retention_policy: P2Y
+    produced_by:
+      - document.watch
+    family: document.watch.*
+  - event_type: document.watch.stale
+    event_version: "1"
+    aggregate_kind: document_watch
+    payload_schema_id: https://schemas.ukma.dev/v1/events/document.watch.stale.payload.schema.json
+    payload_schema_path: contracts/events/document.watch.stale/document.watch.stale.payload.schema.json
+    required_scopes:
+      - document:index
+    producer: DocumentService
+    consumers: *id001
+    ordering_key: watch_id
+    dedup_key: operation_id
+    privacy_class: internal
+    retention_policy: P2Y
+    produced_by:
+      - document.watch
+    family: document.watch.*
+  - event_type: namespace.written
+    event_version: "1"
+    aggregate_kind: namespace_node
+    payload_schema_id: https://schemas.ukma.dev/v1/events/namespace.written.payload.schema.json
+    payload_schema_path: contracts/events/namespace.written/namespace.written.payload.schema.json
+    required_scopes:
+      - namespace:write
+    producer: NamespaceService
+    consumers: *id001
+    ordering_key: path
+    dedup_key: operation_id
+    privacy_class: internal
+    retention_policy: P2Y
+    produced_by:
+      - namespace.write
+    family: namespace.*
+  - event_type: namespace.moved
+    event_version: "1"
+    aggregate_kind: namespace_node
+    payload_schema_id: https://schemas.ukma.dev/v1/events/namespace.moved.payload.schema.json
+    payload_schema_path: contracts/events/namespace.moved/namespace.moved.payload.schema.json
+    required_scopes:
+      - namespace:write
+    producer: NamespaceService
+    consumers: *id001
+    ordering_key: path
+    dedup_key: operation_id
+    privacy_class: internal
+    retention_policy: P2Y
+    produced_by:
+      - namespace.move
+    family: namespace.*
+  - event_type: namespace.removed
+    event_version: "1"
+    aggregate_kind: namespace_node
+    payload_schema_id: https://schemas.ukma.dev/v1/events/namespace.removed.payload.schema.json
+    payload_schema_path: contracts/events/namespace.removed/namespace.removed.payload.schema.json
+    required_scopes:
+      - namespace:write
+    producer: NamespaceService
+    consumers: *id001
+    ordering_key: path
+    dedup_key: operation_id
+    privacy_class: internal
+    retention_policy: P2Y
+    produced_by:
+      - namespace.remove
+    family: namespace.*
+  - event_type: live.catalog.synced
+    event_version: "1"
+    aggregate_kind: live_node
+    payload_schema_id: https://schemas.ukma.dev/v1/events/live.catalog.synced.payload.schema.json
+    payload_schema_path: contracts/events/live.catalog.synced/live.catalog.synced.payload.schema.json
+    required_scopes:
+      - live:invoke
+    producer: LiveCatalogService
+    consumers: *id001
+    ordering_key: node_id
+    dedup_key: operation_id
+    privacy_class: internal
+    retention_policy: P2Y
+    produced_by:
+      - live.register
+      - live.sync
+    family: live.catalog.*
+  - event_type: live.tool.invoked
+    event_version: "1"
+    aggregate_kind: live_node
+    payload_schema_id: https://schemas.ukma.dev/v1/events/live.tool.invoked.payload.schema.json
+    payload_schema_path: contracts/events/live.tool.invoked/live.tool.invoked.payload.schema.json
+    required_scopes:
+      - live:invoke
+    producer: LiveCatalogService
+    consumers: *id001
+    ordering_key: node_id
+    dedup_key: operation_id
+    privacy_class: internal
+    retention_policy: P2Y
+    produced_by:
+      - live.invoke
+    family: live.tool.*
+  - event_type: memory.history.imported
+    event_version: "1"
+    aggregate_kind: import
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.history.imported.payload.schema.json
+    payload_schema_path: contracts/events/memory.history.imported/memory.history.imported.payload.schema.json
+    required_scopes:
+      - memory:write
+    producer: MemoryService
+    consumers: *id004
+    ordering_key: import_key
+    dedup_key: operation_id
+    privacy_class: confidential
+    retention_policy: P5Y
+    produced_by:
+      - memory.import_history
+    family: memory.history.*
+  - event_type: gateway.upstream.tested
+    event_version: "1"
+    aggregate_kind: gateway_upstream
+    payload_schema_id: https://schemas.ukma.dev/v1/events/gateway.upstream.tested.payload.schema.json
+    payload_schema_path: contracts/events/gateway.upstream.tested/gateway.upstream.tested.payload.schema.json
+    required_scopes:
+      - gateway:write
+    producer: GatewayService
+    consumers:
+      - telemetry
+    ordering_key: upstream_id
+    dedup_key: operation_id
+    privacy_class: internal
+    retention_policy: P1Y
+    produced_by:
+      - gateway.upstream_test
+    family: gateway.upstream.*
+  - event_type: gateway.key.issued
+    event_version: "1"
+    aggregate_kind: gateway_key
+    payload_schema_id: https://schemas.ukma.dev/v1/events/gateway.key.issued.payload.schema.json
+    payload_schema_path: contracts/events/gateway.key.issued/gateway.key.issued.payload.schema.json
+    required_scopes:
+      - gateway:write
+    producer: GatewayService
+    consumers:
+      - audit
+      - telemetry
+    ordering_key: key_id
+    dedup_key: operation_id
+    privacy_class: confidential
+    retention_policy: P2Y
+    produced_by:
+      - gateway.key_create
+    family: gateway.key.*
+  - event_type: gateway.capture.reset
+    event_version: "1"
+    aggregate_kind: gateway_capture
+    payload_schema_id: https://schemas.ukma.dev/v1/events/gateway.capture.reset.payload.schema.json
+    payload_schema_path: contracts/events/gateway.capture.reset/gateway.capture.reset.payload.schema.json
+    required_scopes:
+      - gateway:admin
+    producer: GatewayService
+    consumers:
+      - audit
+    ordering_key: key_id
+    dedup_key: operation_id
+    privacy_class: confidential
+    retention_policy: P1Y
+    produced_by:
+      - gateway.capture_reset
+    family: gateway.capture.*
+  - event_type: gateway.data.purged
+    event_version: "1"
+    aggregate_kind: gateway_data
+    payload_schema_id: https://schemas.ukma.dev/v1/events/gateway.data.purged.payload.schema.json
+    payload_schema_path: contracts/events/gateway.data.purged/gateway.data.purged.payload.schema.json
+    required_scopes:
+      - gateway:admin
+    producer: GatewayService
+    consumers:
+      - audit
+    ordering_key: key_id
+    dedup_key: operation_id
+    privacy_class: confidential
+    retention_policy: P2Y
+    produced_by:
+      - gateway.data_purge
+    family: gateway.data.*
+  - event_type: system.snapshot.committed
+    event_version: "1"
+    aggregate_kind: snapshot
+    payload_schema_id: https://schemas.ukma.dev/v1/events/system.snapshot.committed.payload.schema.json
+    payload_schema_path: contracts/events/system.snapshot.committed/system.snapshot.committed.payload.schema.json
+    required_scopes:
+      - system:snapshot
+    producer: SnapshotService
+    consumers:
+      - audit
+      - telemetry
+    ordering_key: snapshot_id
+    dedup_key: snapshot_id
+    privacy_class: internal
+    retention_policy: P5Y
+    produced_by:
+      - system.snapshot_commit
+    family: system.snapshot.*
+  - event_type: system.snapshot.restored
+    event_version: "1"
+    aggregate_kind: snapshot
+    payload_schema_id: https://schemas.ukma.dev/v1/events/system.snapshot.restored.payload.schema.json
+    payload_schema_path: contracts/events/system.snapshot.restored/system.snapshot.restored.payload.schema.json
+    required_scopes:
+      - system:snapshot
+    producer: SnapshotService
+    consumers:
+      - audit
+    ordering_key: snapshot_id
+    dedup_key: operation_id
+    privacy_class: internal
+    retention_policy: P5Y
+    produced_by:
+      - system.snapshot_restore
+    family: system.snapshot.*
+  - event_type: document.index.rebuilt
+    event_version: "1"
+    aggregate_kind: document_index
+    payload_schema_id: https://schemas.ukma.dev/v1/events/document.index.rebuilt.payload.schema.json
+    payload_schema_path: contracts/events/document.index.rebuilt/document.index.rebuilt.payload.schema.json
+    required_scopes:
+      - document:index
+    producer: DocumentIndexService
+    consumers:
+      - telemetry
+      - job_status
+    ordering_key: document_id
+    dedup_key: operation_id
+    privacy_class: internal
+    retention_policy: P1Y
+    produced_by:
+      - document.reindex
+    family: document.index.*
+  - event_type: document.tags.updated
+    event_version: "1"
+    aggregate_kind: document_metadata
+    payload_schema_id: https://schemas.ukma.dev/v1/events/document.tags.updated.payload.schema.json
+    payload_schema_path: contracts/events/document.tags.updated/document.tags.updated.payload.schema.json
+    required_scopes:
+      - document:analyze
+    producer: DocumentMetadataService
+    consumers:
+      - telemetry
+    ordering_key: uri
+    dedup_key: operation_id
+    privacy_class: internal
+    retention_policy: P2Y
+    produced_by:
+      - document.set_tags
+      - document.batch_set_tags
+    family: document.metadata.*
+  - event_type: document.attrs.updated
+    event_version: "1"
+    aggregate_kind: document_metadata
+    payload_schema_id: https://schemas.ukma.dev/v1/events/document.attrs.updated.payload.schema.json
+    payload_schema_path: contracts/events/document.attrs.updated/document.attrs.updated.payload.schema.json
+    required_scopes:
+      - document:analyze
+    producer: DocumentMetadataService
+    consumers:
+      - telemetry
+    ordering_key: uri
+    dedup_key: operation_id
+    privacy_class: internal
+    retention_policy: P2Y
+    produced_by:
+      - document.set_attrs
+    family: document.metadata.*
+  - event_type: namespace.copied
+    event_version: "1"
+    aggregate_kind: namespace
+    payload_schema_id: https://schemas.ukma.dev/v1/events/namespace.copied.payload.schema.json
+    payload_schema_path: contracts/events/namespace.copied/namespace.copied.payload.schema.json
+    required_scopes:
+      - namespace:write
+    producer: MemoryService
+    consumers:
+      - telemetry
+      - memory_projections
+    ordering_key: path
+    dedup_key: operation_id
+    privacy_class: internal
+    retention_policy: P2Y
+    produced_by:
+      - namespace.copy
+    family: namespace.*
+  - event_type: namespace.dir.created
+    event_version: "1"
+    aggregate_kind: namespace
+    payload_schema_id: https://schemas.ukma.dev/v1/events/namespace.dir.created.payload.schema.json
+    payload_schema_path: contracts/events/namespace.dir.created/namespace.dir.created.payload.schema.json
+    required_scopes:
+      - namespace:write
+    producer: MemoryService
+    consumers:
+      - telemetry
+      - memory_projections
+    ordering_key: path
+    dedup_key: operation_id
+    privacy_class: internal
+    retention_policy: P2Y
+    produced_by:
+      - namespace.mkdir
+    family: namespace.*
+  - event_type: namespace.attrs.updated
+    event_version: "1"
+    aggregate_kind: namespace
+    payload_schema_id: https://schemas.ukma.dev/v1/events/namespace.attrs.updated.payload.schema.json
+    payload_schema_path: contracts/events/namespace.attrs.updated/namespace.attrs.updated.payload.schema.json
+    required_scopes:
+      - namespace:write
+    producer: MemoryService
+    consumers:
+      - telemetry
+      - memory_projections
+    ordering_key: path
+    dedup_key: operation_id
+    privacy_class: internal
+    retention_policy: P2Y
+    produced_by:
+      - namespace.set_attrs
+    family: namespace.*
+  - event_type: memory.chat.turn
+    event_version: "1"
+    aggregate_kind: session
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.chat.turn.payload.schema.json
+    payload_schema_path: contracts/events/memory.chat.turn/memory.chat.turn.payload.schema.json
+    required_scopes:
+      - memory:read
+    producer: MemoryService
+    consumers:
+      - telemetry
+      - memory_projections
+    ordering_key: session_id
+    dedup_key: turn_id
+    privacy_class: internal
+    retention_policy: P2Y
+    produced_by:
+      - memory.chat
+    family: memory.chat.*
+  - event_type: oauth.client.registered
+    event_version: "1"
+    aggregate_kind: oauth_client
+    payload_schema_id: https://schemas.ukma.dev/v1/events/oauth.client.registered.payload.schema.json
+    payload_schema_path: contracts/events/oauth.client.registered/oauth.client.registered.payload.schema.json
+    required_scopes:
+      - system:manage
+    producer: OAuthBroker
+    consumers:
+      - telemetry
+    ordering_key: client_id
+    dedup_key: client_id
+    privacy_class: internal
+    retention_policy: P2Y
+    produced_by:
+      - oauth.client_register
+    family: oauth.client.*
+  - event_type: oauth.code.issued
+    event_version: "1"
+    aggregate_kind: oauth_code
+    payload_schema_id: https://schemas.ukma.dev/v1/events/oauth.code.issued.payload.schema.json
+    payload_schema_path: contracts/events/oauth.code.issued/oauth.code.issued.payload.schema.json
+    required_scopes:
+      - memory:read
+    producer: OAuthBroker
+    consumers:
+      - telemetry
+    ordering_key: client_id
+    dedup_key: code_id
+    privacy_class: internal
+    retention_policy: P2Y
+    produced_by:
+      - oauth.authorize
+    family: oauth.code.*
+  - event_type: oauth.token.issued
+    event_version: "1"
+    aggregate_kind: oauth_token
+    payload_schema_id: https://schemas.ukma.dev/v1/events/oauth.token.issued.payload.schema.json
+    payload_schema_path: contracts/events/oauth.token.issued/oauth.token.issued.payload.schema.json
+    required_scopes:
+      - system:read
+    producer: OAuthBroker
+    consumers:
+      - telemetry
+    ordering_key: client_id
+    dedup_key: token_id
+    privacy_class: internal
+    retention_policy: P2Y
+    produced_by:
+      - oauth.token
+    family: oauth.token.*

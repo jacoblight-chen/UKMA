@@ -57,10 +57,10 @@ A typical checkout builds it with:
 cargo build -p ukma-cli --release   # -> <workspace>\target\release\ukma
 ```
 
-The launched binary must be the **0.2.0** build. If an older `ukma` (e.g.
+The launched binary must be the **0.2.1** build. If an older `ukma` (e.g.
 0.1.1) is earlier on `PATH`, the extension will spawn it and the tool set and
 wire schemas will silently be the older ones. Point `ukma.serverPath` at the
-0.2.0 binary (the one from the build above) to pin it.
+0.2.1 binary (the one from the build above) to pin it.
 
 ## Commands
 

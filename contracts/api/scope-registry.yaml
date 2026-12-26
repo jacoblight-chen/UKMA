@@ -1,147 +1,147 @@
-spec_version: 0.2.0
+spec_version: 0.2.1
 api_major: 1
 source: docs/UKMA_v0.2.0_Full_Spec.md §32.2/§33.2/§34.2/§35.2 (auth column) + §14
 default_policy: deny_by_default
 rule: Every operation MUST declare at least one scope; every read/write/graph-hop/snippet/evidence is checked (§31.4, §40.7).
 scopes:
-- scope: code:read
-  domain: code
-  grants: Read code knowledge (symbols, references, edges, impact).
-- scope: code:index
-  domain: code
-  grants: Submit/cancel repository analysis and ingest revisions.
-- scope: code:index_admin
-  domain: code
-  grants: Invalidate/publish code index generations.
-- scope: document:read
-  domain: document
-  grants: Read documents, blocks, search hits, source spans.
-- scope: document:index
-  domain: document
-  grants: Ingest/cancel document ingestion.
-- scope: document:analyze
-  domain: document
-  grants: Run extraction/consistency analysis.
-- scope: document:review
-  domain: document
-  grants: Approve/reject requirement candidates.
-- scope: document:index_admin
-  domain: document
-  grants: Invalidate document revisions.
-- scope: memory:read
-  domain: memory
-  grants: Read WM/EM/SM/PM views and budgets.
-- scope: memory:write
-  domain: memory
-  grants: Write WM/EM, update revisions, propose facts, page, reconsolidate.
-- scope: memory:review
-  domain: memory
-  grants: Verify/reject semantic facts.
-- scope: memory:fold
-  domain: memory
-  grants: Fold episodes under the safety preserve gate.
-- scope: memory:consolidate
-  domain: memory
-  grants: Run the nine-stage consolidation job.
-- scope: memory:delegate
-  domain: memory
-  grants: Open/close attenuated agent scopes.
-- scope: memory:forget
-  domain: memory
-  grants: Policy-authorized deletion with deletion receipt.
-- scope: memory:session_manage
-  domain: memory
-  grants: List, commit, archive and delete conversation sessions (raw conversation is more sensitive than derived memory, so it is not covered by `memory:write`).
-- scope: memory:manage
-  domain: memory
-  grants: Evaluate eviction plans; memory administration.
-- scope: memory:procedure_write
-  domain: memory
-  grants: Register procedure candidates / record outcomes.
-- scope: memory:procedure_review
-  domain: memory
-  grants: Activate/refine/disable procedures.
-- scope: trace:read
-  domain: traceability
-  grants: Read trace links, coverage, impact, gap and evidence reports.
-- scope: trace:write
-  domain: traceability
-  grants: Propose trace links.
-- scope: trace:verify
-  domain: traceability
-  grants: Validate links and revalidate stale links.
-- scope: trace:approve
-  domain: traceability
-  grants: Accept/reject/revoke trace links.
-- scope: system:read
-  domain: system
-  grants: Read capability/operation/job status.
-- scope: system:manage
-  domain: system
-  grants: Cancel jobs.
-- scope: system:key_admin
-  domain: system
-  grants: Create/list accounts and users, grant/revoke ACLs, issue/revoke API keys (ADR-068); kept separate from `system:manage` so metrics/settings management never implies identity administration.
-- scope: namespace:write
-  domain: namespace
-  grants: Write, move, and remove namespace nodes in writable domains.
-- scope: skill:read
-  domain: skill
-  grants: Read skill definitions (list, read) and inspect skill metadata.
-- scope: skill:write
-  domain: skill
-  grants: Create, update, and remove skill definitions.
-- scope: mcp_tool:read
-  domain: mcp_tool
-  grants: Find and inspect MCP tool registry entries.
-- scope: mcp_tool:write
-  domain: mcp_tool
-  grants: Register and unregister MCP tools.
-- scope: mcp_tool:invoke
-  domain: mcp_tool
-  grants: Invoke registered MCP tools through the gateway.
-- scope: kanban:read
-  domain: kanban
-  grants: List boards and read cards (frontmatter, body sections, archive) in kanban boards.
-- scope: kanban:write
-  domain: kanban
-  grants: Create boards and cards, and drive card state transitions (claim, handoff, needs_user, blocked, done, cancelled).
-- scope: hook:write
-  domain: hooks
-  grants: Ingest host log sources through the 8 host adapters (cursor-backed, read-only source).
-- scope: compile:write
-  domain: compile
-  grants: Run skill-driven LLM compilation (map/shuffle/reduce/finalize, 4 output modes) and in-place memory consolidation.
-- scope: namespace:read
-  domain: namespace
-  grants: Read-only virtual-FS namespace semantics — canonicalise (`namespace.resolve`), classify (`namespace.classify`), and relative paths (`namespace.relative`); never mutates namespace state (ADR-089).
-- scope: live:read
-  domain: live
-  grants: Read the live catalog, node status, and mounted tools.
-- scope: live:invoke
-  domain: live
-  grants: Register and unregister live nodes, invoke live tools, mount and unmount live tools.
-- scope: peers:share
-  domain: peers
-  grants: Share memory namespaces with other agents.
-- scope: peers:list
-  domain: peers
-  grants: List peer grants visible to this agent.
-- scope: peers:revoke
-  domain: peers
-  grants: Revoke peer grants this agent owns.
-- scope: peers:status
-  domain: peers
-  grants: Read the state of a peer grant.
-- scope: gateway:read
-  domain: gateway
-  grants: Read gateway upstreams, context profiles, keys, logs and proxy status (Phase 12, ADR-101..104).
-- scope: gateway:write
-  domain: gateway
-  grants: Create/update/delete upstreams and context profiles; issue/revoke gateway keys; drive the proxy data plane (Phase 12, ADR-101..104).
-- scope: gateway:admin
-  domain: gateway
-  grants: Reset per-key capture and purge gateway-stored conversation data (Phase 12, ADR-103).
-- scope: system:snapshot
-  domain: system
-  grants: Commit, inspect, diff and restore global snapshots (Phase 12, ADR-105/ADR-106).
+  - scope: code:read
+    domain: code
+    grants: Read code knowledge (symbols, references, edges, impact).
+  - scope: code:index
+    domain: code
+    grants: Submit/cancel repository analysis and ingest revisions.
+  - scope: code:index_admin
+    domain: code
+    grants: Invalidate/publish code index generations.
+  - scope: document:read
+    domain: document
+    grants: Read documents, blocks, search hits, source spans.
+  - scope: document:index
+    domain: document
+    grants: Ingest/cancel document ingestion.
+  - scope: document:analyze
+    domain: document
+    grants: Run extraction/consistency analysis.
+  - scope: document:review
+    domain: document
+    grants: Approve/reject requirement candidates.
+  - scope: document:index_admin
+    domain: document
+    grants: Invalidate document revisions.
+  - scope: memory:read
+    domain: memory
+    grants: Read WM/EM/SM/PM views and budgets.
+  - scope: memory:write
+    domain: memory
+    grants: Write WM/EM, update revisions, propose facts, page, reconsolidate.
+  - scope: memory:review
+    domain: memory
+    grants: Verify/reject semantic facts.
+  - scope: memory:fold
+    domain: memory
+    grants: Fold episodes under the safety preserve gate.
+  - scope: memory:consolidate
+    domain: memory
+    grants: Run the nine-stage consolidation job.
+  - scope: memory:delegate
+    domain: memory
+    grants: Open/close attenuated agent scopes.
+  - scope: memory:forget
+    domain: memory
+    grants: Policy-authorized deletion with deletion receipt.
+  - scope: memory:session_manage
+    domain: memory
+    grants: List, commit, archive and delete conversation sessions (raw conversation is more sensitive than derived memory, so it is not covered by `memory:write`).
+  - scope: memory:manage
+    domain: memory
+    grants: Evaluate eviction plans; memory administration.
+  - scope: memory:procedure_write
+    domain: memory
+    grants: Register procedure candidates / record outcomes.
+  - scope: memory:procedure_review
+    domain: memory
+    grants: Activate/refine/disable procedures.
+  - scope: trace:read
+    domain: traceability
+    grants: Read trace links, coverage, impact, gap and evidence reports.
+  - scope: trace:write
+    domain: traceability
+    grants: Propose trace links.
+  - scope: trace:verify
+    domain: traceability
+    grants: Validate links and revalidate stale links.
+  - scope: trace:approve
+    domain: traceability
+    grants: Accept/reject/revoke trace links.
+  - scope: system:read
+    domain: system
+    grants: Read capability/operation/job status.
+  - scope: system:manage
+    domain: system
+    grants: Cancel jobs.
+  - scope: system:key_admin
+    domain: system
+    grants: Create/list accounts and users, grant/revoke ACLs, issue/revoke API keys (ADR-068); kept separate from `system:manage` so metrics/settings management never implies identity administration.
+  - scope: namespace:write
+    domain: namespace
+    grants: Write, move, and remove namespace nodes in writable domains.
+  - scope: skill:read
+    domain: skill
+    grants: Read skill definitions (list, read) and inspect skill metadata.
+  - scope: skill:write
+    domain: skill
+    grants: Create, update, and remove skill definitions.
+  - scope: mcp_tool:read
+    domain: mcp_tool
+    grants: Find and inspect MCP tool registry entries.
+  - scope: mcp_tool:write
+    domain: mcp_tool
+    grants: Register and unregister MCP tools.
+  - scope: mcp_tool:invoke
+    domain: mcp_tool
+    grants: Invoke registered MCP tools through the gateway.
+  - scope: kanban:read
+    domain: kanban
+    grants: List boards and read cards (frontmatter, body sections, archive) in kanban boards.
+  - scope: kanban:write
+    domain: kanban
+    grants: Create boards and cards, and drive card state transitions (claim, handoff, needs_user, blocked, done, cancelled).
+  - scope: hook:write
+    domain: hooks
+    grants: Ingest host log sources through the 8 host adapters (cursor-backed, read-only source).
+  - scope: compile:write
+    domain: compile
+    grants: Run skill-driven LLM compilation (map/shuffle/reduce/finalize, 4 output modes) and in-place memory consolidation.
+  - scope: namespace:read
+    domain: namespace
+    grants: Read-only virtual-FS namespace semantics — canonicalise (`namespace.resolve`), classify (`namespace.classify`), and relative paths (`namespace.relative`); never mutates namespace state (ADR-089).
+  - scope: live:read
+    domain: live
+    grants: Read the live catalog, node status, and mounted tools.
+  - scope: live:invoke
+    domain: live
+    grants: Register and unregister live nodes, invoke live tools, mount and unmount live tools.
+  - scope: peers:share
+    domain: peers
+    grants: Share memory namespaces with other agents.
+  - scope: peers:list
+    domain: peers
+    grants: List peer grants visible to this agent.
+  - scope: peers:revoke
+    domain: peers
+    grants: Revoke peer grants this agent owns.
+  - scope: peers:status
+    domain: peers
+    grants: Read the state of a peer grant.
+  - scope: gateway:read
+    domain: gateway
+    grants: Read gateway upstreams, context profiles, keys, logs and proxy status (Phase 12, ADR-101..104).
+  - scope: gateway:write
+    domain: gateway
+    grants: Create/update/delete upstreams and context profiles; issue/revoke gateway keys; drive the proxy data plane (Phase 12, ADR-101..104).
+  - scope: gateway:admin
+    domain: gateway
+    grants: Reset per-key capture and purge gateway-stored conversation data (Phase 12, ADR-103).
+  - scope: system:snapshot
+    domain: system
+    grants: Commit, inspect, diff and restore global snapshots (Phase 12, ADR-105/ADR-106).

@@ -1,6 +1,6 @@
 {
   "name": "@ukma/sdk-typescript",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "UKMA TypeScript SDK — generated operation table, kept in sync with the registry by scripts/gen_contracts.py (ADR-058). The drift guard is test/registry-coverage.mjs.",
   "license": "Apache-2.0",

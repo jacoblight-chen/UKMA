@@ -173,7 +173,7 @@ async function main() {
     console.log("[7] exercising the seven verbs");
 
     const cap = JSON.parse(capabilities());
-    check("capabilities.version", cap.version === "0.2.0", JSON.stringify(cap.version));
+    check("capabilities.version", cap.version === "0.2.1", JSON.stringify(cap.version));
     check("capabilities.mode (gateway)", typeof cap.mode === "string" && cap.mode.includes("gateway"), cap.mode);
     check("capabilities.tools (7)", Array.isArray(cap.tools) && cap.tools.length === 7, String(cap.tools?.length));
     check("capabilities.languages (>=15)", Array.isArray(cap.languages) && cap.languages.length >= 15, String(cap.languages?.length));
