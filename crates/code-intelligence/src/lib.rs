@@ -15,12 +15,19 @@
 //!   parsers for (ADR-048 O-01).
 
 pub mod compile;
+pub mod connector_delegation;
 pub mod copy_detection;
 pub mod dfm_extractor;
 pub mod domain;
 pub mod edge_identity;
 pub mod extract_gate;
 pub mod federation;
+// The C-b separate-process bridge transport (runtime): the envelope/verdict
+// protocol lives in `federation` (pure, always compiled); this module owns the
+// socket. Compiled only with `--features federation-bridge` (D6 C-b, never the
+// default path); without the feature no federation socket can open.
+#[cfg(feature = "federation-bridge")]
+pub mod federation_bridge;
 pub mod frameworks;
 pub mod fts5;
 pub mod index_freshness;

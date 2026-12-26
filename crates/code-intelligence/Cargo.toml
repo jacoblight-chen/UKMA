@@ -88,7 +88,11 @@ tree-sitter-zig = { version = "=1.1.2", optional = true }
 ts-parser-perl = { version = "=2.0.0", optional = true }
 # OSV online dependency audit (feature `osv`, enabled by `--online`): a
 # lightweight blocking HTTP client with TLS. Off by default so the standard
-# build stays network-free; only the OSV query path uses it.
+# build stays network-free; only the OSV query path uses it. The
+# `federation-bridge` feature reuses the same dependency for the C-b
+# separate-process bridge transport (a deployment that opts in with
+# `--features federation-bridge` gets the transport; the default build stays
+# network-free and the bridge is unreachable).
 ureq = { version = "2", optional = true }
 
 [build-dependencies]
@@ -100,6 +104,13 @@ cc = "1"
 # Real OSV lookups (network). Off by default; the offline manifest is the
 # fallback when off or when the network is unavailable.
 osv = ["dep:ureq"]
+# C-b separate-process federation bridge transport (D6, P4 exit gate).
+# Off by default and never the default path: the envelope/verdict protocol in
+# `federation` is always compiled (pure functions, no transport), while the
+# `HttpBridgeTransport` (the only code that opens a socket) rides this feature.
+# A deployment opts in with `--features federation-bridge`; without it the
+# bridge module is not compiled and no federation socket can ever open.
+federation-bridge = ["dep:ureq"]
 parser-rust = ["dep:tree-sitter-rust"]
 # Emits JSON Schema for the wire types (contract closure, see ADR-058).
 schema = ["dep:schemars"]
@@ -180,3 +191,7 @@ parser-b2-batch2 = []
 [dev-dependencies]
 serde_json = "1"
 serde_yaml = "0.9"
+# The C-b bridge tests stand up a real local listener (a mock peer) so the
+# wire invariants are exercised against a live socket, not a stubbed client —
+# dev-only, never a runtime dependency of the crate.
+tiny_http = "0.12"
