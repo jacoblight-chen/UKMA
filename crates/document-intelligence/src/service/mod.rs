@@ -60,6 +60,7 @@ pub const EXTRACTOR_PROFILE: &str = "normative-keyword/1";
 
 mod architecture_doc;
 mod consistency;
+mod import;
 mod ingest;
 mod inmemory_artifacts;
 mod media;
@@ -74,6 +75,7 @@ mod sources;
 pub mod untrusted_gate;
 mod watches;
 
+pub use import::ImportedSource;
 pub use inmemory_artifacts::{DocumentAuthorizer, InMemoryDocuments, ScopeAuthorizer};
 
 // ---------------------------------------------------------------------------

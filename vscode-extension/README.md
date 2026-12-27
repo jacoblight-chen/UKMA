@@ -88,6 +88,12 @@ the extension computes the identical port without reading the process's
 stderr. `ukma.baseUrl` defaults to that derived port; an explicit value still
 overrides (e.g. `http://127.0.0.1:8080` to target a standalone `ukma-server`).
 
+**Auto-follow (default on).** The spawned gateway runs with `--watch`: the
+CLI re-indexes the tree on change and hot-swaps the new snapshot into the
+live session, so the index tracks the workspace without a restart. Set
+`"ukma.autoFollow": false` to opt out. A workspace-*folder* change still
+restarts the gateway (the watch loop follows file changes, not root changes).
+
 ```jsonc
 {
   "ukma.baseUrl": "", // empty -> derived port (embedded surface)

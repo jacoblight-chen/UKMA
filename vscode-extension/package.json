@@ -223,6 +223,11 @@
           "default": true,
           "description": "Start the UKMA MCP server (and auto-index the workspace) when the extension activates."
         },
+        "ukma.autoFollow": {
+          "type": "boolean",
+          "default": true,
+          "description": "Follow the workspace automatically: the spawned gateway runs with `--watch`, re-indexing on file changes and hot-swapping the new snapshot into the live session (no restart needed). A workspace-folder change still restarts the gateway (the watch loop follows file changes, not root changes)."
+        },
         "ukma.baseUrl": {
           "type": "string",
           "default": "",

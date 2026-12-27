@@ -40,6 +40,11 @@ class UkmaPluginService(private val project: Project) : Disposable {
         if (root != null) {
             command.add("--index-cwd")
             command.add(root)
+            // Auto-follow: the CLI re-indexes the tree on change and
+            // hot-swaps the new snapshot into the live session, so the index
+            // tracks the project without restarting the child (the same
+            // posture as the VS Code extension's `ukma.autoFollow`).
+            command.add("--watch")
         }
         val process = try {
             ProcessBuilder(command).redirectErrorStream(true).start()

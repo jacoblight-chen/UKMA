@@ -43,6 +43,10 @@ dbclients = [
     "ukma-adapter-dbclient/postgres",
     "ukma-adapter-dbclient/mysql",
 ]
+# The init-documents bridge: imports `.ukma/documents.db` (the scan
+# `ukma init` records) into the live document service at boot, so the
+# studio shows the init results. Off by default; `ukma-server` enables it.
+init-docs = ["dep:ukma-adapter-sqlite"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -69,6 +73,10 @@ optional = true
 
 [dependencies.ukma-adapter-dbclient]
 path = "../adapters/dbclient"
+optional = true
+
+[dependencies.ukma-adapter-sqlite]
+path = "../adapters/sqlite"
 optional = true
 
 [dev-dependencies]

@@ -42,6 +42,10 @@ fn main() {
     let mut tls_key: Option<String> = None;
     #[cfg(feature = "federation-bridge")]
     let mut federation_bridge = false;
+    // `--watch`: poll the indexed tree and hot-swap re-indexes into the live
+    // gateway (the platform "auto-follow" entry; the same loop the CLI's
+    // `--mcp --watch` runs, applied to the HTTP server).
+    let mut watch = false;
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
@@ -59,6 +63,7 @@ fn main() {
                 index += 1;
                 cwd = Some(required(&args, index, "--index-cwd"));
             }
+            "--watch" => watch = true,
             "--worker" => worker = true,
             "--http-workers" => {
                 index += 1;
@@ -100,6 +105,25 @@ fn main() {
     }
 
     let mut server = match cwd {
+        Some(path) if watch => {
+            // The auto-follow path: a hot-swappable gateway whose index the
+            // watch loop keeps current. The boot wiring is the same as the
+            // non-watch indexed gateway plus the swap handle.
+            let root = std::path::Path::new(&path);
+            match ukma_mcp::gateway_with_indexed_hot(&[root], &Default::default()) {
+                Ok((gateway, handle)) => {
+                    eprintln!("ukma-server: watching {} (hot-swap on change)", path);
+                    let handle = std::sync::Arc::new(handle);
+                    let watcher = std::sync::Arc::clone(&handle);
+                    ukma_mcp::spawn_watch_loop(watcher);
+                    Server::new(gateway)
+                }
+                Err(error) => {
+                    eprintln!("ukma-server: {error}");
+                    std::process::exit(2);
+                }
+            }
+        }
         Some(path) => match ukma_mcp::gateway_with_indexed_cwd(std::path::Path::new(&path)) {
             Ok((gateway, index)) => {
                 // Diagnostics go to stderr so they never mix into the HTTP
@@ -345,6 +369,8 @@ fn usage() {
     println!();
     println!("  ukma-server [serve] [--addr 127.0.0.1:8080]  serve the API");
     println!("  ukma-server [serve] --index-cwd <path>       index the working directory");
+    println!("  ukma-server [serve] --index-cwd <path> --watch");
+    println!("                                  hot-swap re-indexes into the live gateway");
     println!("  ukma-server [serve] --worker                 also drain the maintenance queue");
     println!("  ukma-server --manifest                       print tool-manifest.json");
     println!("  ukma-server --health                         print the health payload");

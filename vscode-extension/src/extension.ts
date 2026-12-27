@@ -379,6 +379,12 @@ export function activate(context: vscode.ExtensionContext): void {
     const changed = new vscode.EventEmitter<void>();
     context.subscriptions.push(changed);
 
+    // Auto-follow: the CLI's `--watch` re-indexes the tree on change and
+    // hot-swaps the snapshot into the live session, so the index tracks the
+    // workspace without a restart. Opt-out via `ukma.autoFollow`.
+    const autoFollow = (): boolean =>
+        vscode.workspace.getConfiguration("ukma").get<boolean>("autoFollow") ?? true;
+
     const provider = vscode.lm.registerMcpServerDefinitionProvider("ukma", {
         onDidChangeMcpServerDefinitions: changed.event,
         provideMcpServerDefinitions: (_token: vscode.CancellationToken) => {
@@ -389,6 +395,9 @@ export function activate(context: vscode.ExtensionContext): void {
             const args: string[] = ["--mcp"];
             if (root !== undefined) {
                 args.push("--index-cwd", root);
+            }
+            if (autoFollow()) {
+                args.push("--watch");
             }
             return [new vscode.McpStdioServerDefinition("UKMA", binary(), args, undefined, "1.3.0")];
         },
@@ -417,7 +426,11 @@ export function activate(context: vscode.ExtensionContext): void {
         // so an `"ignore"`/closed stdin would kill the gateway the moment it
         // started (the process the tree reads through). We never write to it;
         // we only keep it open, and kill the child on dispose.
-        const child = spawn(binary(), ["--mcp", "--index-cwd", root], {
+        const args = ["--mcp", "--index-cwd", root];
+        if (autoFollow()) {
+            args.push("--watch");
+        }
+        const child = spawn(binary(), args, {
             stdio: ["pipe", "ignore", "pipe"],
         });
         serverChild = child;
@@ -473,6 +486,22 @@ export function activate(context: vscode.ExtensionContext): void {
     context.subscriptions.push(
         vscode.commands.registerCommand("ukma.showStatus", () => {
             output.show();
+        }),
+    );
+
+    // A workspace-folder change re-points the index: the port derivation and
+    // the `--index-cwd` arg both come from `workspaceFolders[0]`, so the
+    // owned child must be restarted against the new root (the in-process
+    // watch loop follows file changes, not root changes).
+    context.subscriptions.push(
+        vscode.workspace.onDidChangeWorkspaceFolders(() => {
+            if (!(vscode.workspace.getConfiguration("ukma").get<boolean>("autoStart") ?? true)) {
+                return;
+            }
+            output.appendLine("Workspace folders changed; restarting the UKMA gateway...");
+            stopServer();
+            startServer();
+            changed.fire();
         }),
     );
 

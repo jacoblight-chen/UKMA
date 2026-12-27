@@ -276,6 +276,10 @@ ok('Config default surface is core', configDefault.surface === 'core')
 ok('Config default guideSearch is true', configDefault.guideSearch === true)
 ok('Config default frontload is false', configDefault.frontload === false)
 ok('Config default bin is empty (PATH)', configDefault.bin === '')
+// Auto-follow is an opt-in (the 2 s poll re-index is a real cost on large
+// trees): the default must stay false, and the key must parse when set.
+ok('Config default watch is false (opt-in auto-follow)', configDefault.watch === false)
+ok('Config parses watch: true', Config.parse({ watch: true }).watch === true)
 
 // Core surface.
 {

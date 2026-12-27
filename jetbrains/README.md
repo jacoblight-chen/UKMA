@@ -26,8 +26,9 @@ distributable `.zip` on a machine with the SDK (see "Building" below).
   the `postStartupActivity`, the `toolWindow`, the `notificationGroup`, and the
   action).
 - A project-scoped service (`UkmaPluginService`) that spawns
-  `ukma --mcp --index-cwd <project root>` (Tier 2 auto-index) once per
-  project — the child embeds the gateway on a workspace-derived port
+  `ukma --mcp --index-cwd <project root> --watch` (Tier 2 auto-index, with
+  auto-follow: the CLI re-indexes on change and hot-swaps the live session)
+  once per project — the child embeds the gateway on a workspace-derived port
   (`port_for_workspace`), so **no separately-running server process is
   required**; `UKMA_BASE_URL` overrides the target (e.g. a long-lived
   `ukma daemon`).

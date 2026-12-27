@@ -103,12 +103,21 @@ export const inject = ['tools', 'systemPrompt']
 //   tool failures — without the agent calling anything. Off by default;
 //   enable in cordis.patch.yml. Every failure path is a silent no-op (a hook
 //   never blocks the agent).
+// - watch (default false): auto-follow the project — the persistent `--mcp`
+//   child runs with `--watch`, so the CLI re-indexes on change and hot-swaps
+//   the live session (no child restart). Off by default: the 2 s poll
+//   re-index is a real cost on large trees; a deployment opts in.
 export const Config = z.object({
   guideSearch: z.boolean().default(true),
   surface: z.union([z.const('core'), z.const('full')]).default('core'),
   bin: z.string().default(''),
   frontload: z.boolean().default(false),
-  hooks: z.boolean().default(false)
+  hooks: z.boolean().default(false),
+  // Auto-follow: the persistent `--mcp` child runs with `--watch`, so the
+  // CLI re-indexes the project on change and hot-swaps the live session.
+  // Off by default: an agent host may index very large trees, and the
+  // 2 s poll re-index is a real cost the deployment should opt into.
+  watch: z.boolean().default(false)
 })
 
 // The repository_id this plugin binds every code revision to. UKMA keys its
@@ -371,10 +380,11 @@ function fireHook(kind, payload, cwd, bin, timeoutMs = 5000) {
 // code.analyze_repository) and persists across calls — the whole reason this
 // is a child process rather than per-call spawns.
 class McpSession {
-  constructor(project, bin, initializeTimeoutMs = 60_000) {
+  constructor(project, bin, initializeTimeoutMs = 60_000, watch = false) {
     this.project = project
     this.bin = bin
     this.initializeTimeoutMs = initializeTimeoutMs
+    this.watch = watch
     this.child = null
     this.ready = null
     this.nextId = 0
@@ -387,6 +397,12 @@ class McpSession {
     if (this.ready) return this.ready
     this.ready = new Promise((resolve, reject) => {
       const argv = ['--mcp', '--index-cwd', this.project]
+      // Auto-follow: the CLI's `--watch` re-indexes the tree on change and
+      // hot-swaps the snapshot into the live stdio session, so the index
+      // tracks the project without restarting the child.
+      if (this.watch) {
+        argv.push('--watch')
+      }
       let child
       try {
         // Do NOT set cwd to the project: the child only needs --index-cwd, and
@@ -557,10 +573,10 @@ if (typeof process !== 'undefined' && typeof process.on === 'function') {
   })
 }
 
-function sessionFor(project, bin, signal) {
+function sessionFor(project, bin, signal, watch = false) {
   let session = activeSessions.get(project)
   if (!session) {
-    session = new McpSession(project, bin)
+    session = new McpSession(project, bin, 60_000, watch)
     activeSessions.set(project, session)
     trackedChildren.push(session)
   }
@@ -605,7 +621,8 @@ export function apply(ctx, config = {}) {
     surface = 'core',
     bin = '',
     frontload = false,
-    hooks = false
+    hooks = false,
+    watch = false
   } = config
 
   const toolEnabled = (toolName) =>
@@ -667,7 +684,7 @@ export function apply(ctx, config = {}) {
   // Run one operation through the persistent MCP child. `ensure` controls
   // whether the code index is built first (code.* operations need it).
   function callOperation(project, operationId, input, exec, timeoutMs) {
-    const session = sessionFor(project, bin, exec.signal)
+    const session = sessionFor(project, bin, exec.signal, watch)
     const ensure = needsCodeIndex(operationId)
       ? ensureCodeIndex(session, exec.signal)
       : Promise.resolve()
@@ -1278,7 +1295,7 @@ export function apply(ctx, config = {}) {
       if (tokens.length === 0) return
       let verified = false
       let body = ''
-      const session = sessionFor(cwd, bin, AbortSignal.timeout(30000))
+      const session = sessionFor(cwd, bin, AbortSignal.timeout(30000), watch)
       try {
         await ensureCodeIndex(session, AbortSignal.timeout(30000))
         for (const token of tokens) {

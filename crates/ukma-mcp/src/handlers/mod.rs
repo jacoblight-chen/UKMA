@@ -404,6 +404,26 @@ impl Services {
         self
     }
 
+    /// Import the `ukma init` document scan (`<root>/.ukma/documents.db`)
+    /// into the live document service (feature `init-docs`). A root without
+    /// the cache is a no-op; a cache that exists but cannot be read is
+    /// reported on stderr and the boot continues — the studio showing its
+    /// own ingested documents is still better than not serving.
+    #[cfg(feature = "init-docs")]
+    pub fn with_init_documents(self, root: &std::path::Path) -> Self {
+        match init_documents::import_init_documents(&self.document, root) {
+            Ok(0) => {}
+            Ok(count) => eprintln!(
+                "ukma-server: imported {count} document(s) from the init scan at {}",
+                root.display()
+            ),
+            Err(error) => {
+                eprintln!("ukma-server: init document import skipped: {error}");
+            }
+        }
+        self
+    }
+
     /// The document domain reads `document.ingest` from the local file
     /// system instead of an in-memory store (the development profile
     /// where callers pass `file://` artifact refs).
@@ -1010,6 +1030,8 @@ mod config_files;
 mod database;
 mod document;
 pub mod hooks;
+#[cfg(feature = "init-docs")]
+pub mod init_documents;
 pub mod kanban;
 pub mod mcp_tool;
 mod memory;

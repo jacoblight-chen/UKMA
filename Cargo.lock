@@ -4175,6 +4175,7 @@ dependencies = [
  "storage-ports",
  "traceability-engine",
  "ukma-adapter-dbclient",
+ "ukma-adapter-sqlite",
  "ukma-composition",
  "ukma-contracts",
  "ukma-crypto",

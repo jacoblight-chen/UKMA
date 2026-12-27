@@ -149,8 +149,73 @@ pub fn gateway_with_indexed_policy(
         .with_db_connections_from_config()
         .with_pro_from(sources, &revision, None)
         .with_llm_from_env();
+    #[cfg(feature = "init-docs")]
+    let services =
+        services.with_init_documents(roots.first().copied().unwrap_or(std::path::Path::new(".")));
     let gateway = build(&services)?;
     Ok((gateway, indexed.index))
+}
+
+/// Like [`gateway_with_indexed`], but the code domain is bound to a
+/// [`SwappableSources`] set, so the returned handle can hot-swap a re-index
+/// into the live gateway (`--watch` / platform auto-follow).
+///
+/// Wiring is deliberately **code-domain-only** (plus the Pro corpus the
+/// swap refreshes): the document/database/LLM domains carry their own
+/// state and none of it can be re-seeded from a swapped code snapshot, so
+/// wiring them here would serve state the swap does not refresh. The
+/// init-documents import is the one exception (it reads the CLI cache, not
+/// the tree) and is wired under `init-docs`; a deployment that wants the
+/// other domains composes them after the build and accepts that their
+/// state is boot-time state.
+pub fn gateway_with_indexed_hot(
+    roots: &[&std::path::Path],
+    options: &IndexOptions,
+) -> Result<(Gateway, SwappableIndexHandle), String> {
+    let mut indexed = index::index_multi(roots, options)
+        .map_err(|error| format!("indexing {roots:?}: {error}"))?;
+    indexed.sources = indexed
+        .sources
+        .with_alias("@cwd", &indexed.index.commit_sha);
+    let revision = indexed.index.commit_sha.clone();
+    let swappable = std::sync::Arc::new(code_intelligence::service::SwappableSources::new(
+        indexed.sources,
+    ));
+    // The pro corpus is seeded from the snapshot the handle already holds —
+    // no second read of the tree, and the corpus can never diverge from the
+    // indexed snapshot it was built from.
+    let files = swappable.files_for(&revision).unwrap_or_default();
+    let pro = std::sync::Arc::new(code_intelligence::pro::ProService::new());
+    pro.index(&revision, files, Vec::new())
+        .expect("pro corpus indexing cannot fail for an empty symbol set");
+    // The hot gateway wires the code domain only — the same domain the
+    // `--watch` loop swaps. No document, database, LLM or init-documents
+    // wiring: those domains carry their own state and none of them can be
+    // re-seeded from a swapped code snapshot, so a hot path that wired them
+    // would serve state the swap does not refresh (a file-document source,
+    // for one, would keep answering from bytes the swap replaced). A
+    // deployment that wants those domains on the same process composes them
+    // with `with_file_documents` / `with_db_drivers_from_env` /
+    // `with_init_documents` after the gateway is built, and accepts that
+    // their state is boot-time state.
+    let services = Services::with_code_sources_policy(
+        std::sync::Arc::clone(&swappable) as _,
+        code_intelligence::search::SearchPolicy::default(),
+    )
+    .with_pro(std::sync::Arc::clone(&pro));
+    #[cfg(feature = "init-docs")]
+    let services =
+        services.with_init_documents(roots.first().copied().unwrap_or(std::path::Path::new(".")));
+    let gateway = build(&services)?;
+    Ok((
+        gateway,
+        SwappableIndexHandle {
+            sources: swappable,
+            pro,
+            roots: roots.iter().map(|root| (*root).to_path_buf()).collect(),
+            options: options.clone(),
+        },
+    ))
 }
 
 /// Like [`gateway_with_indexed_policy`], but the code domain is also bound to
@@ -185,6 +250,8 @@ pub fn gateway_with_indexed_embedding(
 /// `--watch`). Blocks until the process is interrupted; diagnostics go to
 /// stderr. Honest boundary: this re-indexes a *fresh* snapshot each time and
 /// logs the new revision — it does not hot-swap a live gateway or MCP session.
+/// For the hot variant use [`watch_loop_hot`] with a
+/// [`SwappableIndexHandle`].
 pub fn watch_loop(roots: &[&std::path::Path], options: &IndexOptions) {
     let initial = match index::tree_signature(roots) {
         Ok(signature) => signature,
@@ -216,6 +283,78 @@ pub fn watch_loop(roots: &[&std::path::Path], options: &IndexOptions) {
             Err(error) => eprintln!("ukma: re-index failed: {error}"),
         }
     }
+}
+
+/// Run the hot watch loop (poll mtimes, hot-swap the re-index) on a spawned
+/// background thread and return its join handle. This is the single entry a
+/// platform surface uses to "follow the workspace automatically": the handle
+/// keeps the thread alive for the process lifetime, and the gateway keeps
+/// serving while the tree changes underneath it.
+///
+/// The baseline signature is captured **synchronously, before the thread
+/// starts**: a caller that mutates the tree immediately after spawning must
+/// not race the thread's own capture — a baseline that already contains the
+/// change would never see a diff and would never swap.
+///
+/// Diagnostics go to stderr (the same convention as [`watch_loop`]); a failed
+/// re-index is logged and the previous snapshot stays live — a transient
+/// filesystem error never leaves the gateway without an index.
+pub fn spawn_watch_loop(
+    handle: std::sync::Arc<SwappableIndexHandle>,
+) -> std::thread::JoinHandle<()> {
+    spawn_watch_loop_with_interval(handle, std::time::Duration::from_secs(2))
+}
+
+/// Like [`spawn_watch_loop`], but the loop re-checks the tree every
+/// `interval` instead of the 2 s default. A platform surface watching a tree
+/// with many files (an IDE workspace) can raise the interval to keep the poll
+/// cheap.
+pub fn spawn_watch_loop_with_interval(
+    handle: std::sync::Arc<SwappableIndexHandle>,
+    interval: std::time::Duration,
+) -> std::thread::JoinHandle<()> {
+    let roots: Vec<std::path::PathBuf> = handle.roots.clone();
+    // The baseline is taken here, synchronously: the caller has just built
+    // (or is about to mutate) the tree, and the diff the loop detects must be
+    // relative to *this* moment, not to whenever the thread happens to start.
+    let borrowed: Vec<&std::path::Path> = roots.iter().map(std::path::Path::new).collect();
+    let baseline = index::tree_signature(&borrowed).ok();
+    std::thread::spawn(move || {
+        let roots: Vec<&std::path::Path> = roots.iter().map(std::path::Path::new).collect();
+        let mut last = match baseline {
+            Some(signature) => signature,
+            None => match index::tree_signature(&roots) {
+                Ok(signature) => signature,
+                Err(error) => {
+                    eprintln!("ukma: watch: cannot read the tree: {error}");
+                    return;
+                }
+            },
+        };
+        eprintln!(
+            "ukma: watching {} root(s) every {:?}; hot-swapping on change",
+            roots.len(),
+            interval
+        );
+        loop {
+            std::thread::sleep(interval);
+            let current = match index::tree_signature(&roots) {
+                Ok(signature) => signature,
+                Err(_) => continue,
+            };
+            if current == last {
+                continue;
+            }
+            last = current;
+            match handle.replace() {
+                Ok(index) => eprintln!(
+                    "ukma: hot-swapped {} files at revision {}",
+                    index.files, index.commit_sha
+                ),
+                Err(error) => eprintln!("ukma: hot-swap re-index failed: {error}"),
+            }
+        }
+    })
 }
 
 /// A handle for hot-swapping an indexed gateway (CodeGraph `--watch`
@@ -532,6 +671,117 @@ mod hot_swap_tests {
         assert!(swappable
             .snapshot(&RepoRevision::git("repo", unregistered))
             .is_err());
+    }
+}
+
+#[cfg(test)]
+mod watch_tests {
+    use super::*;
+    use code_intelligence::service::SourceSnapshotPort;
+    use std::fs;
+    use std::time::Duration;
+
+    fn temp_dir(name: &str) -> std::path::PathBuf {
+        // A Windows test *thread name* can contain `:`, which is illegal in a
+        // path — sanitize it.
+        let safe: String = std::thread::current()
+            .name()
+            .unwrap_or("test")
+            .chars()
+            .map(|ch| {
+                if ch.is_alphanumeric() || ch == '_' || ch == '-' {
+                    ch
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        let path =
+            std::env::temp_dir().join(format!("ukma-watch-{safe}-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).expect("create the test tree");
+        path
+    }
+
+    /// Positive: a tree change is picked up by the watch loop and hot-swapped
+    /// into the live gateway, so `@cwd` answers the new content without a
+    /// restart. This is the invariant every platform auto-follow surface
+    /// (server `--watch`, vscode-extension, dsh-ukma) relies on.
+    #[test]
+    fn positive_the_watch_loop_swaps_a_changed_tree_into_the_live_gateway() {
+        let root = temp_dir("follow");
+        fs::write(root.join("main.rs"), "fn alpha() {}\n").unwrap();
+        let root_ref = root.as_path();
+        let (_gateway, handle) = gateway_with_indexed_hot(&[root_ref], &IndexOptions::default())
+            .expect("build the hot gateway");
+        let before = handle
+            .sources
+            .snapshot(&code_intelligence::domain::RepoRevision::git(
+                "repo", "@cwd",
+            ))
+            .expect("read @cwd");
+        assert!(
+            before.files[0].content.contains("alpha"),
+            "the initial tree is indexed"
+        );
+        let handle = std::sync::Arc::new(handle);
+        let watcher = std::sync::Arc::clone(&handle);
+        let _loop = spawn_watch_loop(watcher);
+        // Mutate the tree; the loop polls every 2 s.
+        fs::write(root.join("main.rs"), "fn beta() {}\n").unwrap();
+        // The poll is bounded: a watch loop that never swaps must fail the
+        // test with a message, not hang the suite forever.
+        let swapped = (0..40)
+            .find_map(|_| {
+                std::thread::sleep(Duration::from_millis(300));
+                handle
+                    .sources
+                    .snapshot(&code_intelligence::domain::RepoRevision::git(
+                        "repo", "@cwd",
+                    ))
+                    .ok()
+                    .filter(|snapshot| snapshot.files[0].content.contains("beta"))
+            })
+            .expect("the watch loop hot-swaps the changed tree within 12 s");
+        assert_eq!(swapped.files[0].content, "fn beta() {}\n");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Failure: a re-index that cannot complete leaves the previous snapshot
+    /// live — a transient error never takes the index away.
+    #[test]
+    fn failure_a_failed_reindex_keeps_the_previous_snapshot() {
+        let root = temp_dir("failed");
+        fs::write(root.join("main.rs"), "stable\n").unwrap();
+        let root_ref = root.as_path();
+        let (_gateway, handle) = gateway_with_indexed_hot(&[root_ref], &IndexOptions::default())
+            .expect("build the hot gateway");
+        let before = handle
+            .sources
+            .snapshot(&code_intelligence::domain::RepoRevision::git(
+                "repo", "@cwd",
+            ))
+            .expect("read @cwd");
+        // A replace against a tree that vanished fails; the old snapshot stays.
+        let root_deleted = root.with_file_name(format!(
+            "{}-gone",
+            root.file_name().unwrap().to_string_lossy()
+        ));
+        let orphan = std::sync::Arc::new(SwappableIndexHandle {
+            sources: std::sync::Arc::clone(&handle.sources),
+            pro: std::sync::Arc::clone(&handle.pro),
+            roots: vec![root_deleted],
+            options: IndexOptions::default(),
+        });
+        assert!(orphan.replace().is_err(), "the vanished root fails");
+        let after = handle
+            .sources
+            .snapshot(&code_intelligence::domain::RepoRevision::git(
+                "repo", "@cwd",
+            ))
+            .expect("the old snapshot is untouched");
+        assert_eq!(after.files[0].content, before.files[0].content);
+        let _ = fs::remove_dir_all(&root);
     }
 }
 

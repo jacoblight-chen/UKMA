@@ -471,6 +471,7 @@ function vscodeStub(configValues) {
             getConfiguration: () => ({
                 get: (key) => configValues[key],
             }),
+            onDidChangeWorkspaceFolders: () => ({ dispose() { } }),
             registerTextDocumentContentProvider: (scheme, provider) => {
                 contentProviders.set(scheme, provider);
                 return { dispose() { } };
@@ -560,7 +561,10 @@ test("the compiled bundle activates and wires every contributed surface", async 
         const definition = definitions[0];
         assert.equal(definition.command, binary);
         const canonical = canonicaliseRoot(workspace);
-        assert.deepEqual(definition.args, ["--mcp", "--index-cwd", canonical]);
+        // `--watch` rides along by default (autoFollow): the CLI re-indexes on
+        // change and hot-swaps the live session, so the index follows the
+        // workspace without a restart.
+        assert.deepEqual(definition.args, ["--mcp", "--index-cwd", canonical, "--watch"]);
     } finally {
         fs.rmSync(workspace, { recursive: true, force: true });
     }

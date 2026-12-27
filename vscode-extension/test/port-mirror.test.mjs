@@ -66,6 +66,7 @@ function loadExtension(configuredRoot) {
         workspace: {
             workspaceFolders: configuredRoot === undefined ? undefined : [{ uri: { fsPath: configuredRoot } }],
             getConfiguration: () => ({ get: () => undefined }),
+            onDidChangeWorkspaceFolders: () => ({ dispose() {} }),
             registerTextDocumentContentProvider: () => ({ dispose() {} }),
         },
         lm: {
