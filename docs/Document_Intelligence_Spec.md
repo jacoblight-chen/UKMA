@@ -1,11 +1,11 @@
 # Document Intelligence 規格書（Document Intelligence Domain Specification）
 
-| 項目         | 內容                                                                            |
-| ------------ | ------------------------------------------------------------------------------- |
+| 項目         | 內容                                                                                      |
+| ------------ | ----------------------------------------------------------------------------------------- |
 | 文件狀態     | 現行版本（2026-12-27 依程式碼實作掃描撰寫；章節規劃比照 `docs/UKMA_v0.2.0_Full_Spec.md`） |
-| 契約版本     | `spec_version 0.2.1`・`api_major 1`・`SCHEMA_CLOSED`                            |
-| 機器可讀權威 | `contracts/`（operation / error / scope / event registry、JSON Schema、fixtures）|
-| 上位文件     | `docs/UKMA_v0.2.0_Full_Spec.md`（系統總規格）                                   |
+| 契約版本     | `spec_version 0.2.1`・`api_major 1`・`SCHEMA_CLOSED`                                      |
+| 機器可讀權威 | `contracts/`（operation / error / scope / event registry、JSON Schema、fixtures）         |
+| 上位文件     | `docs/UKMA_v0.2.0_Full_Spec.md`（系統總規格）                                             |
 
 > **權威順序**：契約以 `contracts/` 目錄為準；本文件為 Document Intelligence 網域的系统性說明規格。兩者不一致時，以 registry 與 schemas 為準（ADR：契約先於文件）。
 
@@ -28,14 +28,14 @@
 
 ### 1.2 規模快照（2026-12-27 實測）
 
-| 量            | 值                                                          |
-| ------------- | ------------------------------------------------------------- |
-| 註冊操作      | **29**（`document.*`）                                       |
-| Scope         | **5**：`document:read`・`document:index`・`document:analyze`・`document:review`・`document:index_admin` |
-| Scope 分佈    | `document:read` 10・`document:index` 9・`document:analyze` 7・`document:review` 1・`document:index_admin` 2 |
-| 註冊事件      | **11**（ingest.accepted/cancelled・extraction.proposed・relation.proposed・requirement.reviewed・revision.stale・index.rebuilt・tags.updated・attrs.updated・watch.refreshed/stale） |
-| Features      | `ocr-tesseract`・`http-media`（皆預設關；http(s) 來源 fail-closed） |
-| 測試          | `crates/document-intelligence/tests/` 11 檔                 |
+| 量         | 值                                                                                                                                                                                   |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 註冊操作   | **29**（`document.*`）                                                                                                                                                               |
+| Scope      | **5**：`document:read`・`document:index`・`document:analyze`・`document:review`・`document:index_admin`                                                                              |
+| Scope 分佈 | `document:read` 10・`document:index` 9・`document:analyze` 7・`document:review` 1・`document:index_admin` 2                                                                          |
+| 註冊事件   | **11**（ingest.accepted/cancelled・extraction.proposed・relation.proposed・requirement.reviewed・revision.stale・index.rebuilt・tags.updated・attrs.updated・watch.refreshed/stale） |
+| Features   | `ocr-tesseract`・`http-media`（皆預設關；http(s) 來源 fail-closed）                                                                                                                  |
+| 測試       | `crates/document-intelligence/tests/` 11 檔                                                                                                                                          |
 
 ### 1.3 設計原則
 
@@ -53,14 +53,14 @@
 
 Document Intelligence 位於 **L3 網域服務層**；`Cargo.toml` 實測依賴：
 
-| 依賴                          | 用途                                             |
-| ----------------------------- | -------------------------------------------------- |
-| `indexing-engine`             | ingest 狀態機（job 生命周期・generation）          |
-| `storage-ports`               | ArtifactPort・MetadataPort・FullTextPort・VectorPort・OutboxPort |
-| `ukma-types`・`ukma-contracts`| 共用 wire 型別與生成契約型別                       |
-| `lopdf`・`zip`・`quick-xml`   | PDF 文本層・DOCX container・XML 解析               |
-| `mime_guess`                  | watched URL 來源的 MIME 偵測                       |
-| `ureq`・`base64`（optional）  | `http-media` feature：OpenAI 相容 HTTP 媒體轉錄/描述 |
+| 依賴                           | 用途                                                             |
+| ------------------------------ | ---------------------------------------------------------------- |
+| `indexing-engine`              | ingest 狀態機（job 生命周期・generation）                        |
+| `storage-ports`                | ArtifactPort・MetadataPort・FullTextPort・VectorPort・OutboxPort |
+| `ukma-types`・`ukma-contracts` | 共用 wire 型別與生成契約型別                                     |
+| `lopdf`・`zip`・`quick-xml`    | PDF 文本層・DOCX container・XML 解析                             |
+| `mime_guess`                   | watched URL 來源的 MIME 偵測                                     |
+| `ureq`・`base64`（optional）   | `http-media` feature：OpenAI 相容 HTTP 媒體轉錄/描述             |
 
 ### 2.2 架構結構圖
 
@@ -196,30 +196,30 @@ erDiagram
 
 **ingest 與生命週期**
 
-| 操作                     | Scope                | 語意                             |
-| ------------------------ | -------------------- | ---------------------------------- |
-| `document.ingest`        | `document:index`     | 提交 ingest job（idempotent）      |
-| `document.reindex`       | `document:index`     | 重建索引（非唯讀面操作）           |
-| `document.get_ingest_job`・`cancel_ingest_job` | `document:read`／`document:index` | job 狀態 |
-| `document.remove_source` | `document:index_admin` | 移除來源                        |
-| `document.invalidate_revision` | `document:index_admin` | 作廢 revision                 |
-| `document.watch`・`unwatch`・`watch_list` | `document:index`／`document:read` | URL／來源 watching |
-| `document.set_tags`・`batch_set_tags`・`set_attrs` | `document:index` | metadata 更新（emit tags/attrs.updated） |
+| 操作                                               | Scope                             | 語意                                     |
+| -------------------------------------------------- | --------------------------------- | ---------------------------------------- |
+| `document.ingest`                                  | `document:index`                  | 提交 ingest job（idempotent）            |
+| `document.reindex`                                 | `document:index`                  | 重建索引（非唯讀面操作）                 |
+| `document.get_ingest_job`・`cancel_ingest_job`     | `document:read`／`document:index` | job 狀態                                 |
+| `document.remove_source`                           | `document:index_admin`            | 移除來源                                 |
+| `document.invalidate_revision`                     | `document:index_admin`            | 作廢 revision                            |
+| `document.watch`・`unwatch`・`watch_list`          | `document:index`／`document:read` | URL／來源 watching                       |
+| `document.set_tags`・`batch_set_tags`・`set_attrs` | `document:index`                  | metadata 更新（emit tags/attrs.updated） |
 
 **解析與檢索**
 
-| 操作                     | Scope                | 語意                             |
-| ------------------------ | -------------------- | ---------------------------------- |
-| `document.get_document`・`search`・`get_source_span`・`list_doc_sources`・`parse_preview`・`download`・`layers`・`compare_revisions` | `document:read`／`document:analyze` | 文件讀取、檢索、span、預覽 |
-| `document.describe_media` | `document:index`     | 媒體轉錄/VLM 描述（http-media feature；預設關時拒絕） |
+| 操作                                                                                                                                 | Scope                               | 語意                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------- | ----------------------------------------------------- |
+| `document.get_document`・`search`・`get_source_span`・`list_doc_sources`・`parse_preview`・`download`・`layers`・`compare_revisions` | `document:read`／`document:analyze` | 文件讀取、檢索、span、預覽                            |
+| `document.describe_media`                                                                                                            | `document:index`                    | 媒體轉錄/VLM 描述（http-media feature；預設關時拒絕） |
 
 **抽取與分析**
 
-| 操作                     | Scope                | 語意                             |
-| ------------------------ | -------------------- | ---------------------------------- |
-| `document.extract_requirements`・`extract_relations`・`verify_consistency`・`generate_architecture_doc`・`design_gaps`・`verify_design` | `document:analyze` | 抽取／一致性／架構渲染         |
-| `document.list_requirements` | `document:read`   | 需求清單                          |
-| `document.review_requirement` | `document:review` | approve/reject 候選             |
+| 操作                                                                                                                                    | Scope              | 語意                   |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ---------------------- |
+| `document.extract_requirements`・`extract_relations`・`verify_consistency`・`generate_architecture_doc`・`design_gaps`・`verify_design` | `document:analyze` | 抽取／一致性／架構渲染 |
+| `document.list_requirements`                                                                                                            | `document:read`    | 需求清單               |
+| `document.review_requirement`                                                                                                           | `document:review`  | approve/reject 候選    |
 
 ### 5.2 驗證鏈
 
@@ -250,12 +250,12 @@ erDiagram
 
 ## 7. 應用程式介面（Application Interface）
 
-| 表面   | 進入點             | document 網域投影                                     |
-| ------ | ------------------ | -------------------------------------------------------- |
-| MCP    | `ukma --mcp`       | 29 tools                                                 |
-| HTTP   | `apps/ukma-server` | `POST /api/v1/document/<op>`；ingest job 進度走 SSE（`/api/v1/jobs/{id}/stream`） |
-| CLI    | `ukma call`        | 逃逸閘                                                   |
-| SDK    | go/python/typescript | 與 registry 同步生成的 client                        |
+| 表面 | 進入點               | document 網域投影                                                                 |
+| ---- | -------------------- | --------------------------------------------------------------------------------- |
+| MCP  | `ukma --mcp`         | 29 tools                                                                          |
+| HTTP | `apps/ukma-server`   | `POST /api/v1/document/<op>`；ingest job 進度走 SSE（`/api/v1/jobs/{id}/stream`） |
+| CLI  | `ukma call`          | 逃逸閘                                                                            |
+| SDK  | go/python/typescript | 與 registry 同步生成的 client                                                     |
 
 不變量：所有表面共用 gateway 驗證鏈；`reindex` 雖看似讀取但明確排除在唯讀面之外（有寫入副作用）。
 
@@ -265,20 +265,20 @@ erDiagram
 
 ### 8.1 模組（`crates/document-intelligence/src/`）
 
-| 模組                          | 職責                                                   |
-| ----------------------------- | ---------------------------------------------------------- |
-| `domain.rs`                   | DocumentSource・DocumentBlock・RequirementCandidate・MediaProvenance |
-| `parsers/{markdown,pdf,docx,html}.rs` | 4 種格式 parser                                 |
-| `file_source.rs`・`media_provider.rs` | artifact_ref 解析與媒體 provider（http(s) fail-closed） |
-| `media.rs`                    | 媒體描述/轉錄接線（http-media feature）                    |
-| `service/ingest.rs`           | ingest job 工作流                                         |
-| `service/{requirements,relations}.rs` | 需求與關係抽取、review                            |
-| `service/architecture_doc.rs` | 架構文件渲染（ArchitectureFactsPort・誠實拒絕）            |
-| `service/consistency.rs`      | verify_consistency・design_gaps・verify_design             |
-| `service/{sources,metadata,reindex,revisions,search,queries}.rs` | 來源／metadata／重索引／revision／檢索 |
-| `service/watches.rs`          | watch 生命週期                                            |
-| `service/untrusted_gate.rs`   | 不可信來源闸門                                            |
-| `service/inmemory_artifacts.rs` | 測試／無 adapter 部署用 in-memory artifacts              |
+| 模組                                                             | 職責                                                                 |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `domain.rs`                                                      | DocumentSource・DocumentBlock・RequirementCandidate・MediaProvenance |
+| `parsers/{markdown,pdf,docx,html}.rs`                            | 4 種格式 parser                                                      |
+| `file_source.rs`・`media_provider.rs`                            | artifact_ref 解析與媒體 provider（http(s) fail-closed）              |
+| `media.rs`                                                       | 媒體描述/轉錄接線（http-media feature）                              |
+| `service/ingest.rs`                                              | ingest job 工作流                                                    |
+| `service/{requirements,relations}.rs`                            | 需求與關係抽取、review                                               |
+| `service/architecture_doc.rs`                                    | 架構文件渲染（ArchitectureFactsPort・誠實拒絕）                      |
+| `service/consistency.rs`                                         | verify_consistency・design_gaps・verify_design                       |
+| `service/{sources,metadata,reindex,revisions,search,queries}.rs` | 來源／metadata／重索引／revision／檢索                               |
+| `service/watches.rs`                                             | watch 生命週期                                                       |
+| `service/untrusted_gate.rs`                                      | 不可信來源闸門                                                       |
+| `service/inmemory_artifacts.rs`                                  | 測試／無 adapter 部署用 in-memory artifacts                          |
 
 ### 8.2 測試（`crates/document-intelligence/tests/`，11 檔）
 
@@ -302,17 +302,17 @@ crates/document-intelligence/
 
 ## 10. 檔案與元件對照表
 
-| 檔案／路徑                                            | 說明                                          |
-| -------------------------------------------------------- | ------------------------------------------------ |
-| `contracts/api/operation-registry.yaml`（`document.*` 29 條） | 操作契約权威                           |
-| `contracts/api/scope-registry.yaml`（5 個 document scopes） | scope 定义                             |
-| `contracts/events/document.*/`                          | 11 個事件的 payload schema                      |
-| `contracts/fixtures/v1/document.<op>/`                  | fixtures（contract-check 闸門）                 |
-| `crates/document-intelligence/src/parsers/`             | 4 種 parser 實作                                |
-| `crates/document-intelligence/src/service/untrusted_gate.rs` | 不可信來源闸門                          |
-| `crates/indexing-engine/`                               | ingest 狀態機（下游共用）                       |
-| `crates/ukma-mcp/src/`（ingest 8 adapters）             | gateway 側 ingest 接線                          |
-| `apps/ukma-server/src/`（sse・stream）                  | job 進度串流表面                                |
+| 檔案／路徑                                                    | 說明                            |
+| ------------------------------------------------------------- | ------------------------------- |
+| `contracts/api/operation-registry.yaml`（`document.*` 29 條） | 操作契約权威                    |
+| `contracts/api/scope-registry.yaml`（5 個 document scopes）   | scope 定义                      |
+| `contracts/events/document.*/`                                | 11 個事件的 payload schema      |
+| `contracts/fixtures/v1/document.<op>/`                        | fixtures（contract-check 闸門） |
+| `crates/document-intelligence/src/parsers/`                   | 4 種 parser 實作                |
+| `crates/document-intelligence/src/service/untrusted_gate.rs`  | 不可信來源闸門                  |
+| `crates/indexing-engine/`                                     | ingest 狀態機（下游共用）       |
+| `crates/ukma-mcp/src/`（ingest 8 adapters）                   | gateway 側 ingest 接線          |
+| `apps/ukma-server/src/`（sse・stream）                        | job 進度串流表面                |
 
 ---
 

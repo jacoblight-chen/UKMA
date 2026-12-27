@@ -1,11 +1,11 @@
 # Code Intelligence 規格書（Code Intelligence Domain Specification）
 
-| 項目         | 內容                                                                            |
-| ------------ | ------------------------------------------------------------------------------- |
+| 項目         | 內容                                                                                      |
+| ------------ | ----------------------------------------------------------------------------------------- |
 | 文件狀態     | 現行版本（2026-12-27 依程式碼實作掃描撰寫；章節規劃比照 `docs/UKMA_v0.2.0_Full_Spec.md`） |
-| 契約版本     | `spec_version 0.2.1`・`api_major 1`・`SCHEMA_CLOSED`                            |
-| 機器可讀權威 | `contracts/`（operation / error / scope / event registry、JSON Schema、fixtures）|
-| 上位文件     | `docs/UKMA_v0.2.0_Full_Spec.md`（系統總規格）                                   |
+| 契約版本     | `spec_version 0.2.1`・`api_major 1`・`SCHEMA_CLOSED`                                      |
+| 機器可讀權威 | `contracts/`（operation / error / scope / event registry、JSON Schema、fixtures）         |
+| 上位文件     | `docs/UKMA_v0.2.0_Full_Spec.md`（系統總規格）                                             |
 
 > **權威順序**：契約以 `contracts/` 目錄為準；本文件為 Code Intelligence 網域的系统性說明規格。兩者不一致時，以 registry 與 schemas 為準（ADR：契約先於文件）。
 
@@ -28,14 +28,14 @@
 
 ### 1.2 規模快照（2026-12-27 實測）
 
-| 量                | 值                                                        |
-| ----------------- | ----------------------------------------------------------- |
-| 註冊操作          | **48**（`code.*`；17 網域共 334 ops 中佔比最大）           |
-| Scope             | **3**：`code:read`・`code:index`・`code:index_admin`       |
-| 註冊事件          | **4**：`code.analysis.accepted`・`code.analysis.cancelled`・`code.revision.stale`・`code.index.partial_committed` |
-| 語言註冊表        | 38 語言（37 tree-sitter 語法，optional features，bundled C toolchain） |
-| Scope 分佈        | `code:read` 42・`code:index` 5・`code:index_admin` 1       |
-| 測試              | `crates/code-intelligence/tests/` 24 檔（golden、parity matrix、B2/C2 gate、pro matrix 等） |
+| 量         | 值                                                                                                                |
+| ---------- | ----------------------------------------------------------------------------------------------------------------- |
+| 註冊操作   | **48**（`code.*`；17 網域共 334 ops 中佔比最大）                                                                  |
+| Scope      | **3**：`code:read`・`code:index`・`code:index_admin`                                                              |
+| 註冊事件   | **4**：`code.analysis.accepted`・`code.analysis.cancelled`・`code.revision.stale`・`code.index.partial_committed` |
+| 語言註冊表 | 38 語言（37 tree-sitter 語法，optional features，bundled C toolchain）                                            |
+| Scope 分佈 | `code:read` 42・`code:index` 5・`code:index_admin` 1                                                              |
+| 測試       | `crates/code-intelligence/tests/` 24 檔（golden、parity matrix、B2/C2 gate、pro matrix 等）                       |
 
 ### 1.3 設計原則
 
@@ -53,15 +53,15 @@
 
 Code Intelligence 位於 **L3 網域服務層**，是四大網域中橫向依賴最高者（`Cargo.toml` 實測）：
 
-| 依賴             | 用途                                                       |
-| ---------------- | ---------------------------------------------------------- |
-| `memory-domain`  | 共享遠端來源／credential 守衛（skill/remote ingestion 的 owning domain）；本網域是 L3 內最高依賴 |
-| `retrieval-engine` | 混合檢索（vector/lexical/graph fusion、RRF）             |
-| `indexing-engine` | ingest 狀態機與 generation 管理                           |
-| `embedding-engine` | 程式碼 embedder（model stamping、split_identifiers flags）|
-| `graph-engine`   | 圖儲存型別（EdgeType 等）與圖匯出                         |
-| `ukma-types`・`ukma-contracts` | 共用 wire 型別與生成契約型別                 |
-| `tree-sitter` 0.25.10 | 解析基底（硬依賴）；37 個語言語法 crates 為 optional features |
+| 依賴                           | 用途                                                                                             |
+| ------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `memory-domain`                | 共享遠端來源／credential 守衛（skill/remote ingestion 的 owning domain）；本網域是 L3 內最高依賴 |
+| `retrieval-engine`             | 混合檢索（vector/lexical/graph fusion、RRF）                                                     |
+| `indexing-engine`              | ingest 狀態機與 generation 管理                                                                  |
+| `embedding-engine`             | 程式碼 embedder（model stamping、split_identifiers flags）                                       |
+| `graph-engine`                 | 圖儲存型別（EdgeType 等）與圖匯出                                                                |
+| `ukma-types`・`ukma-contracts` | 共用 wire 型別與生成契約型別                                                                     |
+| `tree-sitter` 0.25.10          | 解析基底（硬依賴）；37 個語言語法 crates 為 optional features                                    |
 
 L3 內部正確依賴方向：**code → memory → traceability**（本網域對下游單向，下游不回指）。
 
@@ -211,26 +211,26 @@ erDiagram
 
 **索引與生命週期（`code:index`・`code:index_admin`）**
 
-| 操作                   | Scope            | 語意                                   |
-| ---------------------- | ---------------- | -------------------------------------- |
-| `code.analyze_repository` | `code:index`  | 提交全仓索引分析 job                   |
-| `code.get_analysis_job`   | `code:read`   | 讀取分析 job 狀態                      |
-| `code.cancel_analysis_job` | `code:index` | 取消分析 job                           |
-| `code.index_files`        | `code:index`  | 批量索引檔案（idempotent）             |
-| `code.index_directory`    | `code:index`  | 索引目錄（含排除規則）                 |
-| `code.branch_rescan`      | `code:index`  | 分支重扫                               |
-| `code.invalidate_revision` | `code:index_admin` | 作廢 revision（觸發下游 stale）   |
+| 操作                       | Scope              | 語意                            |
+| -------------------------- | ------------------ | ------------------------------- |
+| `code.analyze_repository`  | `code:index`       | 提交全仓索引分析 job            |
+| `code.get_analysis_job`    | `code:read`        | 讀取分析 job 狀態               |
+| `code.cancel_analysis_job` | `code:index`       | 取消分析 job                    |
+| `code.index_files`         | `code:index`       | 批量索引檔案（idempotent）      |
+| `code.index_directory`     | `code:index`       | 索引目錄（含排除規則）          |
+| `code.branch_rescan`       | `code:index`       | 分支重扫                        |
+| `code.invalidate_revision` | `code:index_admin` | 作廢 revision（觸發下游 stale） |
 
 **圖譜查詢與分析（`code:read`）**
 
-| 操作                        | 語意                                       |
-| --------------------------- | -------------------------------------------- |
-| `code.get_symbol`・`find_symbols`・`get_detailed_symbol` | 符號讀取與搜尋            |
-| `code.find_references`・`query_callers`・`query_callees`・`query_dependencies`・`find_importers`・`find_by_imports`・`find_implementors`・`find_by_signature`・`traverse` | 圖遍歷             |
-| `code.analyze_impact`・`affected_cross_tier`・`parameter_flow`・`control_flow`・`analyze_complexity`・`find_circular_deps`・`find_hot_paths`・`dead_code`・`find_dead_imports`・`find_entry_points`・`change_classify` | 靜態分析             |
-| `code.get_read_context`・`get_ai_context`・`get_curated_context`・`get_edit_context`・`get_module_summary`・`list_routes`・`list_file_tree`・`export_graph` | 上下文組裝（唯讀）     |
-| `code.search_by_pattern`・`search_by_error`・`parse_file`・`find_related_tests` | 文字/錯誤/測試搜尋       |
-| `code.mining_history`・`mining_history_file`・`search_git_history`・`compare_revisions`・`pr_context` | Git 歷史挖掘與 PR 上下文 |
+| 操作                                                                                                                                                                                                                   | 語意                     |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| `code.get_symbol`・`find_symbols`・`get_detailed_symbol`                                                                                                                                                               | 符號讀取與搜尋           |
+| `code.find_references`・`query_callers`・`query_callees`・`query_dependencies`・`find_importers`・`find_by_imports`・`find_implementors`・`find_by_signature`・`traverse`                                              | 圖遍歷                   |
+| `code.analyze_impact`・`affected_cross_tier`・`parameter_flow`・`control_flow`・`analyze_complexity`・`find_circular_deps`・`find_hot_paths`・`dead_code`・`find_dead_imports`・`find_entry_points`・`change_classify` | 靜態分析                 |
+| `code.get_read_context`・`get_ai_context`・`get_curated_context`・`get_edit_context`・`get_module_summary`・`list_routes`・`list_file_tree`・`export_graph`                                                            | 上下文組裝（唯讀）       |
+| `code.search_by_pattern`・`search_by_error`・`parse_file`・`find_related_tests`                                                                                                                                        | 文字/錯誤/測試搜尋       |
+| `code.mining_history`・`mining_history_file`・`search_git_history`・`compare_revisions`・`pr_context`                                                                                                                  | Git 歷史挖掘與 PR 上下文 |
 
 ### 5.2 驗證鏈
 
@@ -242,12 +242,12 @@ erDiagram
 
 ### 5.4 事件契約（4 個封閉事件）
 
-| 事件                          | 說明                                   |
-| ----------------------------- | ---------------------------------------- |
-| `code.analysis.accepted`      | 索引分析 job 被接受                     |
-| `code.analysis.cancelled`     | 分析 job 被取消                         |
-| `code.revision.stale`         | revision 失效（下游追溯/記憶消費）      |
-| `code.index.partial_committed` | 部分索引 commit（增量索引）             |
+| 事件                           | 說明                               |
+| ------------------------------ | ---------------------------------- |
+| `code.analysis.accepted`       | 索引分析 job 被接受                |
+| `code.analysis.cancelled`      | 分析 job 被取消                    |
+| `code.revision.stale`          | revision 失效（下游追溯/記憶消費） |
+| `code.index.partial_committed` | 部分索引 commit（增量索引）        |
 
 投遞：at-least-once・OutboxPort（fail-closed：無 outbox 時純記憶體 no-op）；每事件有封閉 payload schema（`contracts/events/<event_type>/`）。
 
@@ -268,12 +268,12 @@ erDiagram
 
 ## 7. 應用程式介面（Application Interface）
 
-| 表面   | 進入點                | code 網域投影                                       |
-| ------ | --------------------- | ------------------------------------------------------ |
-| MCP    | `ukma --mcp`          | 48 tools（1:1 操作投影）；`--index-cwd .` 自動索引     |
-| HTTP   | `apps/ukma-server`    | `POST /api/v1/code/<op>`；`GET /api/v1/health`         |
-| CLI    | `ukma <command>`      | `analyze`・`parse`・`call`                             |
-| LSP    | `ukma --lsp`          | 語言伺服器表面                                         |
+| 表面 | 進入點             | code 網域投影                                      |
+| ---- | ------------------ | -------------------------------------------------- |
+| MCP  | `ukma --mcp`       | 48 tools（1:1 操作投影）；`--index-cwd .` 自動索引 |
+| HTTP | `apps/ukma-server` | `POST /api/v1/code/<op>`；`GET /api/v1/health`     |
+| CLI  | `ukma <command>`   | `analyze`・`parse`・`call`                         |
+| LSP  | `ukma --lsp`       | 語言伺服器表面                                     |
 
 不變量：所有表面共用 gateway 驗證鏈；唯讀操作不携带 etag/idempotency；HTTP 動詞與操作語意由 registry 決定，表面不加碼。
 
@@ -283,22 +283,22 @@ erDiagram
 
 ### 8.1 模組（`crates/code-intelligence/src/`）
 
-| 模組                          | 職責                                                       |
-| ----------------------------- | -------------------------------------------------------------- |
-| `domain.rs`・`models.rs`      | Symbol・CodeEdge・SymbolKind・語言註冊表（誠實支援等級）       |
-| `parsers/`・`build.rs`・`grammars/` | tree-sitter 語法接線與 vendored grammars               |
-| `resolution.rs`・`resolution_specs/` | 符號解析規則（exact/possible/unresolved）              |
-| `service/`                    | 14 個服務模組：`analysis`・`advanced`・`classify`・`complexity`・`context`・`graph_ops`・`impact`・`indexing`・`inmemory_sources`・`mining`・`queries`・`revisions`・`symbols` |
-| `synthesis/{boundary,sfc,tb2,tb3}.rs` | 合成 passes（tri-stream 移植產物）                  |
-| `tristream.rs`・`copy_detection.rs`・`extract_gate.rs` | 上游移植闸門與複製偵測                |
-| `pro/`                        | 安全偵測器：`scanner`・`finding`・`vuln`・`suppress`・`service`・`wire` |
-| `*_extractor.rs`              | 專用抽引器：`dfm`・`liquid`・`mybatis`・`sfc`                 |
-| `edge_identity.rs`・`index_freshness.rs`・`parse_budget.rs`・`persistence.rs` | 邊身分・索引新鮮度・解析預算・持久化 |
-| `federation.rs`・`federation_bridge.rs`・`connector_delegation.rs`・`llm_planner.rs` | federated 索引與 delegation             |
-| `retrieval.rs`・`search.rs`   | 檢索接線（retrieval-engine）與搜尋                           |
-| `pr_review_workflow.rs`・`compile.rs` | PR 審查工作流・compile 支援                          |
-| `vscode_surface.rs`・`jetbrains_parity.rs`・`vs2022_surface.rs` | IDE 表面策略                  |
-| `frameworks/`                 | 框架特化規則                                                   |
+| 模組                                                                                 | 職責                                                                                                                                                                           |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `domain.rs`・`models.rs`                                                             | Symbol・CodeEdge・SymbolKind・語言註冊表（誠實支援等級）                                                                                                                       |
+| `parsers/`・`build.rs`・`grammars/`                                                  | tree-sitter 語法接線與 vendored grammars                                                                                                                                       |
+| `resolution.rs`・`resolution_specs/`                                                 | 符號解析規則（exact/possible/unresolved）                                                                                                                                      |
+| `service/`                                                                           | 14 個服務模組：`analysis`・`advanced`・`classify`・`complexity`・`context`・`graph_ops`・`impact`・`indexing`・`inmemory_sources`・`mining`・`queries`・`revisions`・`symbols` |
+| `synthesis/{boundary,sfc,tb2,tb3}.rs`                                                | 合成 passes（tri-stream 移植產物）                                                                                                                                             |
+| `tristream.rs`・`copy_detection.rs`・`extract_gate.rs`                               | 上游移植闸門與複製偵測                                                                                                                                                         |
+| `pro/`                                                                               | 安全偵測器：`scanner`・`finding`・`vuln`・`suppress`・`service`・`wire`                                                                                                        |
+| `*_extractor.rs`                                                                     | 專用抽引器：`dfm`・`liquid`・`mybatis`・`sfc`                                                                                                                                  |
+| `edge_identity.rs`・`index_freshness.rs`・`parse_budget.rs`・`persistence.rs`        | 邊身分・索引新鮮度・解析預算・持久化                                                                                                                                           |
+| `federation.rs`・`federation_bridge.rs`・`connector_delegation.rs`・`llm_planner.rs` | federated 索引與 delegation                                                                                                                                                    |
+| `retrieval.rs`・`search.rs`                                                          | 檢索接線（retrieval-engine）與搜尋                                                                                                                                             |
+| `pr_review_workflow.rs`・`compile.rs`                                                | PR 審查工作流・compile 支援                                                                                                                                                    |
+| `vscode_surface.rs`・`jetbrains_parity.rs`・`vs2022_surface.rs`                      | IDE 表面策略                                                                                                                                                                   |
+| `frameworks/`                                                                        | 框架特化規則                                                                                                                                                                   |
 
 ### 8.2 測試（`crates/code-intelligence/tests/`，24 檔）
 
@@ -328,19 +328,19 @@ crates/code-intelligence/
 
 ## 10. 檔案與元件對照表
 
-| 檔案／路徑                                            | 說明                                         |
-| -------------------------------------------------------- | ---------------------------------------------- |
-| `contracts/api/operation-registry.yaml`（`code.*` 48 條） | 操作契約權威（15 欄位）                        |
-| `contracts/fixtures/v1/code.<op>/`                       | 每操作 valid/invalid fixtures                  |
-| `contracts/events/code.*/`                               | 4 個事件的 payload schema                      |
-| `crates/code-intelligence/src/domain.rs`                 | Symbol・CodeEdge・語言註冊表                   |
-| `crates/code-intelligence/src/tristream.rs`・`copy_detection.rs` | B2/C2 移植闸門                          |
-| `crates/code-intelligence/src/service/`                  | 48 操作的服務實作                              |
-| `crates/code-intelligence/src/pro/`                      | Pro 安全偵測器（含 4 支 harness-only Tier-3） |
-| `crates/code-intelligence/src/synthesis/`                | 合成 passes（tb2/tb3/sfc/boundary）           |
-| `crates/indexing-engine/`                                | ingest 狀態機與 generation（下游共用）         |
-| `crates/retrieval-engine/`                               | RRF 混合檢索（下游共用）                       |
-| `crates/ukma-mcp/src/handlers/`                          | code 域 handler bind（gateway 側）             |
+| 檔案／路徑                                                       | 說明                                          |
+| ---------------------------------------------------------------- | --------------------------------------------- |
+| `contracts/api/operation-registry.yaml`（`code.*` 48 條）        | 操作契約權威（15 欄位）                       |
+| `contracts/fixtures/v1/code.<op>/`                               | 每操作 valid/invalid fixtures                 |
+| `contracts/events/code.*/`                                       | 4 個事件的 payload schema                     |
+| `crates/code-intelligence/src/domain.rs`                         | Symbol・CodeEdge・語言註冊表                  |
+| `crates/code-intelligence/src/tristream.rs`・`copy_detection.rs` | B2/C2 移植闸門                                |
+| `crates/code-intelligence/src/service/`                          | 48 操作的服務實作                             |
+| `crates/code-intelligence/src/pro/`                              | Pro 安全偵測器（含 4 支 harness-only Tier-3） |
+| `crates/code-intelligence/src/synthesis/`                        | 合成 passes（tb2/tb3/sfc/boundary）           |
+| `crates/indexing-engine/`                                        | ingest 狀態機與 generation（下游共用）        |
+| `crates/retrieval-engine/`                                       | RRF 混合檢索（下游共用）                      |
+| `crates/ukma-mcp/src/handlers/`                                  | code 域 handler bind（gateway 側）            |
 
 ---
 

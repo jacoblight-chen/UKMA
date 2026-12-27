@@ -1,11 +1,11 @@
 # Traceability Engine 規格書（Traceability Engine Domain Specification）
 
-| 項目         | 內容                                                                            |
-| ------------ | ------------------------------------------------------------------------------- |
+| 項目         | 內容                                                                                      |
+| ------------ | ----------------------------------------------------------------------------------------- |
 | 文件狀態     | 現行版本（2026-12-27 依程式碼實作掃描撰寫；章節規劃比照 `docs/UKMA_v0.2.0_Full_Spec.md`） |
-| 契約版本     | `spec_version 0.2.1`・`api_major 1`・`SCHEMA_CLOSED`                            |
-| 機器可讀權威 | `contracts/`（operation / error / scope / event registry、JSON Schema、fixtures）|
-| 上位文件     | `docs/UKMA_v0.2.0_Full_Spec.md`（系統總規格）                                   |
+| 契約版本     | `spec_version 0.2.1`・`api_major 1`・`SCHEMA_CLOSED`                                      |
+| 機器可讀權威 | `contracts/`（operation / error / scope / event registry、JSON Schema、fixtures）         |
+| 上位文件     | `docs/UKMA_v0.2.0_Full_Spec.md`（系統總規格）                                             |
 
 > **權威順序**：契約以 `contracts/` 目錄為準；本文件為 Traceability Engine 網域的系統性說明規格。兩者不一致時，以 registry 與 schemas 為準（ADR：契約先於文件）。
 
@@ -28,15 +28,15 @@
 
 ### 1.2 規模快照（2026-12-27 實測）
 
-| 量            | 值                                                          |
-| ------------- | ------------------------------------------------------------- |
-| 註冊操作      | **17**（`traceability.*`；TAPI 系列）                        |
-| Scope         | **4**：`trace:read`・`trace:write`・`trace:verify`・`trace:approve` |
-| 註冊事件      | **6**：`trace.link.{proposed,validated,accepted,revoked,stale}`・`trace.revalidation.accepted` |
-| TraceKind     | **6**（封閉集・`TraceKind::ALL`）                            |
-| TraceState    | **6**（終態 2：rejected・revoked）                           |
-| 依賴          | 僅 `storage-ports`・`ukma-types`・`ukma-contracts`（**不依賴圖引擎**；L3 最低） |
-| 測試          | `crates/traceability-engine/tests/` 6 檔                     |
+| 量         | 值                                                                                             |
+| ---------- | ---------------------------------------------------------------------------------------------- |
+| 註冊操作   | **17**（`traceability.*`；TAPI 系列）                                                          |
+| Scope      | **4**：`trace:read`・`trace:write`・`trace:verify`・`trace:approve`                            |
+| 註冊事件   | **6**：`trace.link.{proposed,validated,accepted,revoked,stale}`・`trace.revalidation.accepted` |
+| TraceKind  | **6**（封閉集・`TraceKind::ALL`）                                                              |
+| TraceState | **6**（終態 2：rejected・revoked）                                                             |
+| 依賴       | 僅 `storage-ports`・`ukma-types`・`ukma-contracts`（**不依賴圖引擎**；L3 最低）                |
+| 測試       | `crates/traceability-engine/tests/` 6 檔                                                       |
 
 ### 1.3 設計原則
 
@@ -54,12 +54,12 @@
 
 Traceability Engine 位於 **L3 網域服務層**，是 L3 內部依賴鏈的末端（**code → memory → traceability**）：
 
-| 依賴                        | 用途                                          |
-| --------------------------- | ----------------------------------------------- |
-| `storage-ports`             | Metadata/Outbox ports（TraceLink・Endpoint・Evidence 持久化） |
-| `ukma-types`                | 共用 wire 型別                                  |
-| `ukma-contracts`            | 生成契約型別（schema feature 發 JSON Schema）  |
-| 被依賴                      | `memory-domain`（DerivationProvenance・追溯銜接） |
+| 依賴             | 用途                                                          |
+| ---------------- | ------------------------------------------------------------- |
+| `storage-ports`  | Metadata/Outbox ports（TraceLink・Endpoint・Evidence 持久化） |
+| `ukma-types`     | 共用 wire 型別                                                |
+| `ukma-contracts` | 生成契約型別（schema feature 發 JSON Schema）                 |
+| 被依賴           | `memory-domain`（DerivationProvenance・追溯銜接）             |
 
 ### 2.2 架構結構圖
 
@@ -188,32 +188,32 @@ erDiagram
 
 **生命週期**
 
-| 操作                   | Scope              | 語意                                   |
-| ---------------------- | ------------------ | ---------------------------------------- |
-| `traceability.propose_link` | `trace:write`  | 提案新链（state=proposed）               |
-| `traceability.validate_link` | `trace:verify` | 驗證（staleness 檢查）                |
-| `traceability.accept_link` | `trace:approve` | 接受（evidence 凍結）                 |
-| `traceability.revoke_link` | `trace:approve` | 撤回（終態）                           |
-| `traceability.get_link`・`list_links` | `trace:read` | 讀取與列举                        |
+| 操作                                  | Scope           | 語意                       |
+| ------------------------------------- | --------------- | -------------------------- |
+| `traceability.propose_link`           | `trace:write`   | 提案新链（state=proposed） |
+| `traceability.validate_link`          | `trace:verify`  | 驗證（staleness 檢查）     |
+| `traceability.accept_link`            | `trace:approve` | 接受（evidence 凍結）      |
+| `traceability.revoke_link`            | `trace:approve` | 撤回（終態）               |
+| `traceability.get_link`・`list_links` | `trace:read`    | 讀取與列举                 |
 
 **分析**
 
-| 操作                             | Scope        | 語意                             |
-| -------------------------------- | ------------ | ---------------------------------- |
-| `traceability.query_coverage`    | `trace:read` | Requirement→…→Evidence 覆蓋率      |
-| `traceability.analyze_change_impact` | `trace:read` | 沿链的变更影響面              |
-| `traceability.find_design_gaps`  | `trace:read` | 設計缺口報告                       |
-| `traceability.design_verify`     | `trace:read`+`trace:write` | DesignVerify（forward/reverse） |
-| `traceability.explain_with_evidence` | `trace:read` | 以證據解釋链                  |
-| `traceability.compare_revisions` | `trace:read` | revision 間差異                    |
+| 操作                                 | Scope                      | 語意                            |
+| ------------------------------------ | -------------------------- | ------------------------------- |
+| `traceability.query_coverage`        | `trace:read`               | Requirement→…→Evidence 覆蓋率   |
+| `traceability.analyze_change_impact` | `trace:read`               | 沿链的变更影響面                |
+| `traceability.find_design_gaps`      | `trace:read`               | 設計缺口報告                    |
+| `traceability.design_verify`         | `trace:read`+`trace:write` | DesignVerify（forward/reverse） |
+| `traceability.explain_with_evidence` | `trace:read`               | 以證據解釋链                    |
+| `traceability.compare_revisions`     | `trace:read`               | revision 間差異                 |
 
 **重驗證與血緣**
 
-| 操作                             | Scope           | 語意                             |
-| -------------------------------- | ---------------- | ---------------------------------- |
-| `traceability.revalidate_stale`・`get_revalidation_job` | `trace:verify`／`trace:read` | 重驗證佇列        |
-| `traceability.revalidation_policy_set` | `trace:approve` | 重驗證政策                    |
-| `traceability.derivation_record`・`derivation_get` | `trace:approve`／`trace:read` | Derivation Provenance（U8） |
+| 操作                                                    | Scope                         | 語意                        |
+| ------------------------------------------------------- | ----------------------------- | --------------------------- |
+| `traceability.revalidate_stale`・`get_revalidation_job` | `trace:verify`／`trace:read`  | 重驗證佇列                  |
+| `traceability.revalidation_policy_set`                  | `trace:approve`               | 重驗證政策                  |
+| `traceability.derivation_record`・`derivation_get`      | `trace:approve`／`trace:read` | Derivation Provenance（U8） |
 
 ### 5.2 驗證鏈
 
@@ -243,12 +243,12 @@ erDiagram
 
 ## 7. 應用程式介面（Application Interface）
 
-| 表面   | 進入點             | traceability 網域投影                          |
-| ------ | ------------------ | ------------------------------------------------ |
-| MCP    | `ukma --mcp`       | 17 tools 之 1:1 投影                             |
-| HTTP   | `apps/ukma-server` | `POST /api/v1/traceability/<op>`                 |
-| CLI    | `ukma call`        | 逃逸閘                                           |
-| SDK    | go/python/typescript | 與 registry 同步生成的 client                 |
+| 表面 | 進入點               | traceability 網域投影            |
+| ---- | -------------------- | -------------------------------- |
+| MCP  | `ukma --mcp`         | 17 tools 之 1:1 投影             |
+| HTTP | `apps/ukma-server`   | `POST /api/v1/traceability/<op>` |
+| CLI  | `ukma call`          | 逃逸閘                           |
+| SDK  | go/python/typescript | 與 registry 同步生成的 client    |
 
 不變量：所有表面共用 gateway 驗證鏈；唯讀分析操作不携带 etag/idempotency。
 
@@ -258,13 +258,13 @@ erDiagram
 
 ### 8.1 模組（`crates/traceability-engine/src/`）
 
-| 模組          | 職責                                                       |
-| ------------- | -------------------------------------------------------------- |
+| 模組          | 職責                                                                                                                            |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `domain.rs`   | TraceState・TraceKind（6・ALL）・EndpointKind・HistoricalValidity・CurrentApplicability・ValidityVector（SCHEMA_VERSION 1.2.3） |
-| `link.rs`     | TraceLink・Evidence・etag 派生（sha256(id+0x00+revision) 前 8 字元） |
-| `service.rs`  | 生命週期轉換・覆蓋率・impact・gap・explain・重驗證佇列・derivation |
-| `analysis.rs` | DesignVerify（forward/reverse）・coverage 計算・Contradicts 告警 |
-| `time.rs`     | revision 比對與 staleness 判定（heads 未知 → unknown）          |
+| `link.rs`     | TraceLink・Evidence・etag 派生（sha256(id+0x00+revision) 前 8 字元）                                                            |
+| `service.rs`  | 生命週期轉換・覆蓋率・impact・gap・explain・重驗證佇列・derivation                                                              |
+| `analysis.rs` | DesignVerify（forward/reverse）・coverage 計算・Contradicts 告警                                                                |
+| `time.rs`     | revision 比對與 staleness 判定（heads 未知 → unknown）                                                                          |
 
 ### 8.2 測試（`crates/traceability-engine/tests/`，6 檔）
 
@@ -286,16 +286,16 @@ crates/traceability-engine/
 
 ## 10. 檔案與元件對照表
 
-| 檔案／路徑                                            | 說明                                          |
-| -------------------------------------------------------- | ------------------------------------------------ |
-| `contracts/api/operation-registry.yaml`（`traceability.*` 17 條） | 操作契約权威                          |
-| `contracts/api/scope-registry.yaml`（4 個 trace scopes） | scope 定义                                 |
-| `contracts/events/trace.link.*/`・`trace.revalidation.accepted/` | 6 個事件的 payload schema            |
-| `contracts/fixtures/v1/traceability.<op>/`              | fixtures（contract-check 闸門）                 |
-| `crates/traceability-engine/src/domain.rs`              | 状态机/型別/三维有效性（源碼 doc 明示不坍縮）   |
-| `crates/traceability-engine/src/analysis.rs`            | 覆蓋率・impact・gap・DesignVerify               |
-| `crates/memory-domain/`（依賴本網域）                   | DerivationProvenance 消费者（code_link 等）     |
-| `crates/document-intelligence/`・`crates/code-intelligence/` | endpoint 来源（requirement・symbol）      |
+| 檔案／路徑                                                        | 說明                                          |
+| ----------------------------------------------------------------- | --------------------------------------------- |
+| `contracts/api/operation-registry.yaml`（`traceability.*` 17 條） | 操作契約权威                                  |
+| `contracts/api/scope-registry.yaml`（4 個 trace scopes）          | scope 定义                                    |
+| `contracts/events/trace.link.*/`・`trace.revalidation.accepted/`  | 6 個事件的 payload schema                     |
+| `contracts/fixtures/v1/traceability.<op>/`                        | fixtures（contract-check 闸門）               |
+| `crates/traceability-engine/src/domain.rs`                        | 状态机/型別/三维有效性（源碼 doc 明示不坍縮） |
+| `crates/traceability-engine/src/analysis.rs`                      | 覆蓋率・impact・gap・DesignVerify             |
+| `crates/memory-domain/`（依賴本網域）                             | DerivationProvenance 消费者（code_link 等）   |
+| `crates/document-intelligence/`・`crates/code-intelligence/`      | endpoint 来源（requirement・symbol）          |
 
 ---
 

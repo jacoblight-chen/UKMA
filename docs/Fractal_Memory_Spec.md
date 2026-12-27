@@ -1,10 +1,10 @@
 # Fractal Memory 規格書（Fractal Memory Domain Specification）
 
-| 項目         | 內容                                                                            |
-| ------------ | ------------------------------------------------------------------------------- |
-| 文件狀態     | 現行版本（2026-12-27 依程式碼實作掃描撰寫；章節規劃比照 `docs/UKMA_v0.2.0_Full_Spec.md`） |
-| 契約版本     | `spec_version 0.2.1`・`api_major 1`・`SCHEMA_CLOSED`                            |
-| 機器可讀權威 | `contracts/`（operation / error / scope / event registry、JSON Schema、fixtures）|
+| 項目         | 內容                                                                                                                    |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| 文件狀態     | 現行版本（2026-12-27 依程式碼實作掃描撰寫；章節規劃比照 `docs/UKMA_v0.2.0_Full_Spec.md`）                               |
+| 契約版本     | `spec_version 0.2.1`・`api_major 1`・`SCHEMA_CLOSED`                                                                    |
+| 機器可讀權威 | `contracts/`（operation / error / scope / event registry、JSON Schema、fixtures）                                       |
 | 上位文件     | `docs/UKMA_v0.2.0_Full_Spec.md`（系統總規格）；設計背景：`docs/fractal-memory-architecture.md`（FMA v3.0 詳細設計提案） |
 
 > **權威順序**：契約以 `contracts/` 目錄為準；本文件為 Fractal Memory 網域的系統性說明規格。兩者不一致時，以 registry 與 schemas 為準（ADR：契約先於文件）。設計提案文件（FMA v3.0）描述設計意圖，**實作是其權威**。
@@ -34,14 +34,14 @@
 
 ### 1.2 規模快照（2026-12-27 實測）
 
-| 量            | 值                                                          |
-| ------------- | ------------------------------------------------------------- |
-| 註冊操作      | **60**（`memory.*`；17 網域中操作數第二）                    |
-| Scope         | **11**：`memory:read`・`write`・`review`・`fold`・`consolidate`・`delegate`・`forget`・`session_manage`・`manage`・`procedure_write`・`procedure_review` |
-| 註冊事件      | **29**（`memory.*` 封閉集：working/episode/fact/procedure/consolidation/reconsolidation/session/privacy/extraction/history/chat 家族） |
-| 記憶層        | 4（Working・Episodic・Semantic・Procedural）                 |
-| 依賴下游      | `traceability-engine`（L3 內唯一「記憶→追溯」依賴）          |
-| 測試          | `crates/memory-domain/tests/` 30 檔（mapi_matrix、w2x 系列 contract tests、golden/） |
+| 量       | 值                                                                                                                                                       |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 註冊操作 | **60**（`memory.*`；17 網域中操作數第二）                                                                                                                |
+| Scope    | **11**：`memory:read`・`write`・`review`・`fold`・`consolidate`・`delegate`・`forget`・`session_manage`・`manage`・`procedure_write`・`procedure_review` |
+| 註冊事件 | **29**（`memory.*` 封閉集：working/episode/fact/procedure/consolidation/reconsolidation/session/privacy/extraction/history/chat 家族）                   |
+| 記憶層   | 4（Working・Episodic・Semantic・Procedural）                                                                                                             |
+| 依賴下游 | `traceability-engine`（L3 內唯一「記憶→追溯」依賴）                                                                                                      |
+| 測試     | `crates/memory-domain/tests/` 30 檔（mapi_matrix、w2x 系列 contract tests、golden/）                                                                     |
 
 ### 1.3 設計原則
 
@@ -59,16 +59,16 @@
 
 Fractal Memory 位於 **L3 網域服務層**（兩個 crate），`Cargo.toml` 實測 `memory-domain` 依賴：
 
-| 依賴                          | 用途                                             |
-| ----------------------------- | -------------------------------------------------- |
-| `context-engine`              | budget・折疊・eviction/paging・gateway loop（L2-pre） |
-| `embedding-engine`（vector-space） | 重 embed 與向量同步                             |
-| `retrieval-engine`            | 混合檢索（vector/lexical/graph・RRF）             |
-| `traceability-engine`         | DerivationProvenance・追溯銜接（**下游**）        |
-| `storage-ports`               | Metadata/Vector/FullText/Artifact/Outbox ports    |
-| `ukma-privacy`・`ukma-crypto` | 隱私政策與 PII・sha256/etag 原語                  |
-| `ukma-types`・`ukma-contracts`| 共用 wire 型別與生成契約                          |
-| `flate2`・`ureq`              | 壓縮與 HTTP（import_history／遠端來源）           |
+| 依賴                               | 用途                                                  |
+| ---------------------------------- | ----------------------------------------------------- |
+| `context-engine`                   | budget・折疊・eviction/paging・gateway loop（L2-pre） |
+| `embedding-engine`（vector-space） | 重 embed 與向量同步                                   |
+| `retrieval-engine`                 | 混合檢索（vector/lexical/graph・RRF）                 |
+| `traceability-engine`              | DerivationProvenance・追溯銜接（**下游**）            |
+| `storage-ports`                    | Metadata/Vector/FullText/Artifact/Outbox ports        |
+| `ukma-privacy`・`ukma-crypto`      | 隱私政策與 PII・sha256/etag 原語                      |
+| `ukma-types`・`ukma-contracts`     | 共用 wire 型別與生成契約                              |
+| `flate2`・`ureq`                   | 壓縮與 HTTP（import_history／遠端來源）               |
 
 `memory-extraction` 持有 LLM 能力（openai provider feature 由 composition/tools 統一開啟；`LlmRuntime::from_env()` 讀 `~/.ukma/llm.json`）。
 
@@ -286,13 +286,13 @@ erDiagram
 
 ## 7. 應用程式介面（Application Interface）
 
-| 表面   | 進入點             | memory 網域投影                                          |
-| ------ | ------------------ | ------------------------------------------------------------ |
-| MCP    | `ukma --mcp`       | 60 tools 之 1:1 投影                                         |
-| HTTP   | `apps/ukma-server` | `POST /api/v1/memory/<op>`；`/api/v1/llm/chat/stream`（SSE，chat_agent） |
-| CLI    | `ukma call`・`llm-setup` | 逃逸閘＋LLM 設定                                       |
-| N-API  | `ukma-napi`        | 宿主內嵌記憶操作（plain fns 薄包装）                        |
-| SDK    | go/python/typescript | 與 registry 同步生成的 client                             |
+| 表面  | 進入點                   | memory 網域投影                                                          |
+| ----- | ------------------------ | ------------------------------------------------------------------------ |
+| MCP   | `ukma --mcp`             | 60 tools 之 1:1 投影                                                     |
+| HTTP  | `apps/ukma-server`       | `POST /api/v1/memory/<op>`；`/api/v1/llm/chat/stream`（SSE，chat_agent） |
+| CLI   | `ukma call`・`llm-setup` | 逃逸閘＋LLM 設定                                                         |
+| N-API | `ukma-napi`              | 宿主內嵌記憶操作（plain fns 薄包装）                                     |
+| SDK   | go/python/typescript     | 與 registry 同步生成的 client                                            |
 
 不變量：所有表面共用 gateway 驗證鏈；`memory.chat` 為讀取面操作但觸發 LLM（未接線時 `CAPABILITY_UNAVAILABLE` 誠實拒絕）。
 
@@ -302,28 +302,28 @@ erDiagram
 
 ### 8.1 `crates/memory-domain/src/`
 
-| 模組                          | 職責                                                   |
-| ----------------------------- | ---------------------------------------------------------- |
-| `domain/`・`fsrs.rs`・`validity.rs`・`entropy.rs` | 型別・FSRS・bi-temporal・熵觸發                |
-| `episodic.rs`・`semantic.rs`・`procedures.rs`・`facts.rs` | 四層載荷                             |
-| `session.rs`・`time.rs`       | session/turn・時間模型                                   |
-| `consolidation.rs`・`reconsolidation.rs`・`jobs.rs` | 九階段鞏固・再鞏固・job                 |
-| `search.rs`・`query_plan.rs`・`index.rs`・`summary.rs` | 檢索・查詢規劃・索引・摘要            |
-| `deletion.rs`・`poisoning.rs`・`trust.rs`・`source_guard.rs`・`extraction.rs` | 刪除/中毒/信任/來源守衛 |
-| `language.rs`・`scope.rs`・`compile.rs`・`code_link_bridge.rs` | 語言・scope・compile・程式碼連結     |
-| `skill.rs`・`skill_source.rs`・`persistence.rs`・`domain_privacy.rs` | skill 資產・持久化・隱私             |
-| `service/`（16 檔）           | `bootstrap`・`gateway`・`governance`・`import_history`・`knowledge`・`lifecycle`・`live`・`maintenance`・`namespaces`・`peers`・`search_ops`・`sessions`・`skills`・`snapshot` 等 |
+| 模組                                                                          | 職責                                                                                                                                                                              |
+| ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `domain/`・`fsrs.rs`・`validity.rs`・`entropy.rs`                             | 型別・FSRS・bi-temporal・熵觸發                                                                                                                                                   |
+| `episodic.rs`・`semantic.rs`・`procedures.rs`・`facts.rs`                     | 四層載荷                                                                                                                                                                          |
+| `session.rs`・`time.rs`                                                       | session/turn・時間模型                                                                                                                                                            |
+| `consolidation.rs`・`reconsolidation.rs`・`jobs.rs`                           | 九階段鞏固・再鞏固・job                                                                                                                                                           |
+| `search.rs`・`query_plan.rs`・`index.rs`・`summary.rs`                        | 檢索・查詢規劃・索引・摘要                                                                                                                                                        |
+| `deletion.rs`・`poisoning.rs`・`trust.rs`・`source_guard.rs`・`extraction.rs` | 刪除/中毒/信任/來源守衛                                                                                                                                                           |
+| `language.rs`・`scope.rs`・`compile.rs`・`code_link_bridge.rs`                | 語言・scope・compile・程式碼連結                                                                                                                                                  |
+| `skill.rs`・`skill_source.rs`・`persistence.rs`・`domain_privacy.rs`          | skill 資產・持久化・隱私                                                                                                                                                          |
+| `service/`（16 檔）                                                           | `bootstrap`・`gateway`・`governance`・`import_history`・`knowledge`・`lifecycle`・`live`・`maintenance`・`namespaces`・`peers`・`search_ops`・`sessions`・`skills`・`snapshot` 等 |
 
 ### 8.2 `crates/memory-extraction/src/`
 
-| 模組                          | 職責                                                   |
-| ----------------------------- | ---------------------------------------------------------- |
-| `extraction_service.rs`・`react_extractor.rs`・`planner.rs`・`proposal_queue.rs` | LLM 抽取管線                  |
-| `merge_engine.rs`・`batch_merger.rs` | Insert/Update/Merge/Skip（0.92/0.80 閾值）        |
-| `chat_agent.rs`・`reader_model.rs` | chat／阅读模型                                       |
-| `consolidation_port.rs`・`consolidation_bridge.rs`・`in_place_consolidation.rs` | 鞏固 port（composition 接線點） |
-| `map_reduce_author.rs`・`compile_author.rs`・`compile_llm_policy.rs`・`model_compiler.rs` | skill 驅動編譯            |
-| `agent_hook.rs`・`session_hook.rs`・`memory_schema.rs` | hook 接線・schema                        |
+| 模組                                                                                      | 職責                                       |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------ |
+| `extraction_service.rs`・`react_extractor.rs`・`planner.rs`・`proposal_queue.rs`          | LLM 抽取管線                               |
+| `merge_engine.rs`・`batch_merger.rs`                                                      | Insert/Update/Merge/Skip（0.92/0.80 閾值） |
+| `chat_agent.rs`・`reader_model.rs`                                                        | chat／阅读模型                             |
+| `consolidation_port.rs`・`consolidation_bridge.rs`・`in_place_consolidation.rs`           | 鞏固 port（composition 接線點）            |
+| `map_reduce_author.rs`・`compile_author.rs`・`compile_llm_policy.rs`・`model_compiler.rs` | skill 驅動編譯                             |
+| `agent_hook.rs`・`session_hook.rs`・`memory_schema.rs`                                    | hook 接線・schema                          |
 
 ### 8.3 測試（`crates/memory-domain/tests/`，30 檔）
 
@@ -350,18 +350,18 @@ crates/
 
 ## 10. 檔案與元件對照表
 
-| 檔案／路徑                                            | 說明                                          |
-| -------------------------------------------------------- | ------------------------------------------------ |
-| `contracts/api/operation-registry.yaml`（`memory.*` 60 條） | 操作契約权威                             |
-| `contracts/api/scope-registry.yaml`（11 個 memory scopes） | scope 定义                              |
-| `contracts/events/memory.*/`                            | 29 個事件的 payload schema                      |
-| `crates/memory-domain/src/fsrs.rs`・`consolidation.rs`・`validity.rs` | FSRS・九階段鞏固・bi-temporal     |
-| `crates/memory-domain/src/service/namespaces.rs`        | `ukma://` namespace 服務（ACL・vector 同步）    |
-| `crates/memory-domain/src/domain/sessions.rs`           | Session/Turn wire 型                             |
-| `crates/memory-extraction/src/merge_engine.rs`          | 合併引擎（閾值 0.92/0.80）                      |
-| `crates/memory-extraction/src/consolidation_port.rs`    | LLM 鞏固 port（composition 接線點）             |
-| `crates/context-engine/src/gateway_loop.rs`             | budget／折疊／gateway 編排（下游共用）          |
-| `docs/fractal-memory-architecture.md`                   | FMA v3.0 設計提案（設計背景・非權威）           |
+| 檔案／路徑                                                            | 說明                                         |
+| --------------------------------------------------------------------- | -------------------------------------------- |
+| `contracts/api/operation-registry.yaml`（`memory.*` 60 條）           | 操作契約权威                                 |
+| `contracts/api/scope-registry.yaml`（11 個 memory scopes）            | scope 定义                                   |
+| `contracts/events/memory.*/`                                          | 29 個事件的 payload schema                   |
+| `crates/memory-domain/src/fsrs.rs`・`consolidation.rs`・`validity.rs` | FSRS・九階段鞏固・bi-temporal                |
+| `crates/memory-domain/src/service/namespaces.rs`                      | `ukma://` namespace 服務（ACL・vector 同步） |
+| `crates/memory-domain/src/domain/sessions.rs`                         | Session/Turn wire 型                         |
+| `crates/memory-extraction/src/merge_engine.rs`                        | 合併引擎（閾值 0.92/0.80）                   |
+| `crates/memory-extraction/src/consolidation_port.rs`                  | LLM 鞏固 port（composition 接線點）          |
+| `crates/context-engine/src/gateway_loop.rs`                           | budget／折疊／gateway 編排（下游共用）       |
+| `docs/fractal-memory-architecture.md`                                 | FMA v3.0 設計提案（設計背景・非權威）        |
 
 ---
 

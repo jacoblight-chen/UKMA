@@ -1,11 +1,11 @@
 # Database Intelligence 規格書（Database Intelligence Domain Specification）
 
-| 項目         | 內容                                                                            |
-| ------------ | ------------------------------------------------------------------------------- |
+| 項目         | 內容                                                                                      |
+| ------------ | ----------------------------------------------------------------------------------------- |
 | 文件狀態     | 現行版本（2026-12-27 依程式碼實作掃描撰寫；章節規劃比照 `docs/UKMA_v0.2.0_Full_Spec.md`） |
-| 契約版本     | `spec_version 0.2.1`・`api_major 1`・`SCHEMA_CLOSED`                            |
-| 機器可讀權威 | `contracts/`（operation / error / scope / event registry、JSON Schema、fixtures）|
-| 上位文件     | `docs/UKMA_v0.2.0_Full_Spec.md`（系統總規格；其第 11 章為本網域原摘述）          |
+| 契約版本     | `spec_version 0.2.1`・`api_major 1`・`SCHEMA_CLOSED`                                      |
+| 機器可讀權威 | `contracts/`（operation / error / scope / event registry、JSON Schema、fixtures）         |
+| 上位文件     | `docs/UKMA_v0.2.0_Full_Spec.md`（系統總規格；其第 11 章為本網域原摘述）                   |
 
 > **權威順序**：契約以 `contracts/` 目錄為準；本文件為 Database Intelligence 網域的系统性說明規格。兩者不一致時，以 registry 與 schemas 為準（ADR：契約先於文件）。
 
@@ -24,13 +24,13 @@
 
 ### 1.2 規模快照（2026-12-27 實測）
 
-| 量            | 值                                                          |
-| ------------- | ------------------------------------------------------------- |
-| 註冊操作      | **6**（`database.connect`・`disconnect`・`connections`・`profile`・`query`・`generate`） |
-| Scope         | **3**：`database:connect`・`database:read`・`database:query` |
-| 註冊事件      | **0**（本網域目前不發布封閉事件；狀態經 wire config 面 SYS-49..52 觀察） |
-| 驅動          | `crates/adapters/dbclient`：sqlite（預設 feature）・postgres・mysql（feature-gated） |
-| 測試          | `crates/database-intelligence/tests/service_matrix.rs`＋gateway 接線/設定檔/端到端測試（見第 8 章） |
+| 量       | 值                                                                                                  |
+| -------- | --------------------------------------------------------------------------------------------------- |
+| 註冊操作 | **6**（`database.connect`・`disconnect`・`connections`・`profile`・`query`・`generate`）            |
+| Scope    | **3**：`database:connect`・`database:read`・`database:query`                                        |
+| 註冊事件 | **0**（本網域目前不發布封閉事件；狀態經 wire config 面 SYS-49..52 觀察）                            |
+| 驅動     | `crates/adapters/dbclient`：sqlite（預設 feature）・postgres・mysql（feature-gated）                |
+| 測試     | `crates/database-intelligence/tests/service_matrix.rs`＋gateway 接線/設定檔/端到端測試（見第 8 章） |
 
 ### 1.3 設計原則
 
@@ -47,10 +47,10 @@
 
 Database Intelligence 位於 **L3 網域服務層**，是依賴面最窄的網域之一（`Cargo.toml` 實測）：僅依賴 `serde`・`serde_json`・`sha2`・`ukma-contracts`（可選 `schemars`）——**不依賴** storage-ports／graph/retrieval 引擎；資料庫連線經 port trait 由 composition 層注入驅動。
 
-| 依賴                        | 用途                                       |
-| --------------------------- | -------------------------------------------- |
-| `ukma-contracts`            | 生成契約型別（wire schema 閉合，ADR-058）    |
-| `serde`・`sha2`             | 序列化與 connection id 派生 hash（不含 credential） |
+| 依賴                             | 用途                                                     |
+| -------------------------------- | -------------------------------------------------------- |
+| `ukma-contracts`                 | 生成契約型別（wire schema 閉合，ADR-058）                |
+| `serde`・`sha2`                  | 序列化與 connection id 派生 hash（不含 credential）      |
 | `crates/adapters/dbclient`（L1） | sqlite/postgres/mysql 驅動（feature-gated；sqlite 預設） |
 
 ### 2.2 架構結構圖
@@ -183,14 +183,14 @@ erDiagram
 
 ### 5.1 操作契約（6 操作，DBAPI-01..06）
 
-| 操作                   | Scope              | 語意                                                                                     |
-| ---------------------- | ------------------ | ---------------------------------------------------------------------------------------- |
-| `database.connect`     | `database:connect` | 動態註冊（或取代）一個網路連線；有驅動時探測一次並誠實回報 `last_probe`                  |
-| `database.disconnect`  | `database:connect` | 移除連線（連同其 profile）                                                               |
-| `database.connections` | `database:read`    | 列出 caller scope 內的連線（精確 `(tenant, project)` 比對）                              |
-| `database.profile`     | `database:read`    | 讀取或（`refresh`）重建 profile：經驅動讀取 table/column schema                          |
-| `database.query`       | `database:query`   | 依據 profile 規劃 SQL（passthrough 驗證或确定性 profile-match），執行並回報 truncation   |
-| `database.generate`    | `database:query`   | 先查詢再經 `ContentGenerationPort` 生成內容；內容僅由實際 returned rows 接地              |
+| 操作                   | Scope              | 語意                                                                                   |
+| ---------------------- | ------------------ | -------------------------------------------------------------------------------------- |
+| `database.connect`     | `database:connect` | 動態註冊（或取代）一個網路連線；有驅動時探測一次並誠實回報 `last_probe`                |
+| `database.disconnect`  | `database:connect` | 移除連線（連同其 profile）                                                             |
+| `database.connections` | `database:read`    | 列出 caller scope 內的連線（精確 `(tenant, project)` 比對）                            |
+| `database.profile`     | `database:read`    | 讀取或（`refresh`）重建 profile：經驅動讀取 table/column schema                        |
+| `database.query`       | `database:query`   | 依據 profile 規劃 SQL（passthrough 驗證或确定性 profile-match），執行並回報 truncation |
+| `database.generate`    | `database:query`   | 先查詢再經 `ContentGenerationPort` 生成內容；內容僅由實際 returned rows 接地           |
 
 fixtures：`contracts/fixtures/v1/database.*`（contract-check FIXTURES 闸門）。
 
@@ -222,12 +222,12 @@ fixtures：`contracts/fixtures/v1/database.*`（contract-check FIXTURES 闸門�
 
 ## 7. 應用程式介面（Application Interface）
 
-| 表面   | 進入點             | database 網域投影                                    |
-| ------ | ------------------ | ------------------------------------------------------ |
-| MCP    | `ukma --mcp`       | 6 tools；驅動需 `ukma-mcp` 的 `dbclients` feature（預設關） |
-| HTTP   | `apps/ukma-server` | `POST /api/v1/database/<op>`                          |
-| CLI    | `ukma db-setup`・`ukma call database.<op>` | 設定精靈＋逃逸閘              |
-| 設定檔 | `~/.ukma/db.json`（`UKMA_DB_CONFIG` 覆寫路徑） | 開機自動連線宣告              |
+| 表面   | 進入點                                         | database 網域投影                                           |
+| ------ | ---------------------------------------------- | ----------------------------------------------------------- |
+| MCP    | `ukma --mcp`                                   | 6 tools；驅動需 `ukma-mcp` 的 `dbclients` feature（預設關） |
+| HTTP   | `apps/ukma-server`                             | `POST /api/v1/database/<op>`                                |
+| CLI    | `ukma db-setup`・`ukma call database.<op>`     | 設定精靈＋逃逸閘                                            |
+| 設定檔 | `~/.ukma/db.json`（`UKMA_DB_CONFIG` 覆寫路徑） | 開機自動連線宣告                                            |
 
 ---
 
@@ -235,27 +235,27 @@ fixtures：`contracts/fixtures/v1/database.*`（contract-check FIXTURES 闸門�
 
 ### 8.1 模組（`crates/database-intelligence/src/`）
 
-| 模組                    | 職責                                                   |
-| ----------------------- | ---------------------------------------------------------- |
-| `domain.rs`             | ConnectionSpec・DatabaseProfile・QueryPlan・wire 型        |
-| `config.rs`             | `~/.ukma/db.json` decode（`deny_unknown_fields`・`credential_env`） |
-| `service/connections.rs` | 動態連線 registry（執行緒安全・scope 隔離）               |
-| `service/profile.rs`    | live schema 探測與 profile 重建                           |
-| `service/planner.rs`    | SQL 規劃（passthrough 驗證・profile-match・LIMIT ceiling） |
-| `service/query.rs`      | 查詢執行與 truncation 回報                                |
-| `service/generate.rs`   | 接地生成（ContentGenerationPort 接線）                    |
+| 模組                     | 職責                                                                |
+| ------------------------ | ------------------------------------------------------------------- |
+| `domain.rs`              | ConnectionSpec・DatabaseProfile・QueryPlan・wire 型                 |
+| `config.rs`              | `~/.ukma/db.json` decode（`deny_unknown_fields`・`credential_env`） |
+| `service/connections.rs` | 動態連線 registry（執行緒安全・scope 隔離）                         |
+| `service/profile.rs`     | live schema 探測與 profile 重建                                     |
+| `service/planner.rs`     | SQL 規劃（passthrough 驗證・profile-match・LIMIT ceiling）          |
+| `service/query.rs`       | 查詢執行與 truncation 回報                                          |
+| `service/generate.rs`    | 接地生成（ContentGenerationPort 接線）                              |
 
 ### 8.2 測試
 
-| 測試                                          | 覆蓋                                       |
-| --------------------------------------------- | -------------------------------------------- |
-| `crates/database-intelligence/tests/service_matrix.rs` | 單元＋service matrix＋config 單元      |
-| `crates/ukma-mcp/tests/db_env_wiring.rs`      | 環境變數驅動接線（`attach_drivers_from_env`） |
-| `crates/ukma-mcp/tests/db_config_boot.rs`     | 開機自動連線（`with_db_connections_from_config`） |
-| `crates/ukma-mcp/tests/config_files.rs`       | SYS-49..52：遮罩、credential 拒絕、授權、失敗路徑 |
-| `crates/ukma-cli`（db-setup 單元）            | 設定精靈                                     |
-| `crates/ukma-integration/tests/database_surface.rs` | 經 gateway 的端到端                     |
-| `contracts/fixtures/v1/database.*`・`system.{llm,db}_config_*` | contract-check FIXTURES       |
+| 測試                                                           | 覆蓋                                              |
+| -------------------------------------------------------------- | ------------------------------------------------- |
+| `crates/database-intelligence/tests/service_matrix.rs`         | 單元＋service matrix＋config 單元                 |
+| `crates/ukma-mcp/tests/db_env_wiring.rs`                       | 環境變數驅動接線（`attach_drivers_from_env`）     |
+| `crates/ukma-mcp/tests/db_config_boot.rs`                      | 開機自動連線（`with_db_connections_from_config`） |
+| `crates/ukma-mcp/tests/config_files.rs`                        | SYS-49..52：遮罩、credential 拒絕、授權、失敗路徑 |
+| `crates/ukma-cli`（db-setup 單元）                             | 設定精靈                                          |
+| `crates/ukma-integration/tests/database_surface.rs`            | 經 gateway 的端到端                               |
+| `contracts/fixtures/v1/database.*`・`system.{llm,db}_config_*` | contract-check FIXTURES                           |
 
 ---
 
@@ -276,16 +276,16 @@ crates/
 
 ## 10. 檔案與元件對照表
 
-| 檔案／路徑                                            | 說明                                           |
-| -------------------------------------------------------- | ------------------------------------------------ |
-| `contracts/api/operation-registry.yaml`（`database.*` 6 條） | 操作契約權威                              |
-| `contracts/api/scope-registry.yaml`（3 個 database scopes） | scope 定義                                |
-| `contracts/fixtures/v1/database.<op>/`                  | fixtures（contract-check 闸門）                 |
-| `crates/database-intelligence/src/config.rs`            | `db.json` schema 與 credential_env 規則          |
-| `crates/database-intelligence/src/service/planner.rs`   | row ceiling 與 passthrough 驗證                  |
-| `crates/adapters/dbclient/src/`                         | 外部資料庫驅動（feature-gated）                 |
-| `crates/ukma-mcp/src/`（dbclients feature）             | gateway 側驅動 attach 與 handlers                |
-| `~/.ukma/db.json`                                       | 連線宣告設定檔（只存 `credential_env`）          |
+| 檔案／路徑                                                   | 說明                                    |
+| ------------------------------------------------------------ | --------------------------------------- |
+| `contracts/api/operation-registry.yaml`（`database.*` 6 條） | 操作契約權威                            |
+| `contracts/api/scope-registry.yaml`（3 個 database scopes）  | scope 定義                              |
+| `contracts/fixtures/v1/database.<op>/`                       | fixtures（contract-check 闸門）         |
+| `crates/database-intelligence/src/config.rs`                 | `db.json` schema 與 credential_env 規則 |
+| `crates/database-intelligence/src/service/planner.rs`        | row ceiling 與 passthrough 驗證         |
+| `crates/adapters/dbclient/src/`                              | 外部資料庫驅動（feature-gated）         |
+| `crates/ukma-mcp/src/`（dbclients feature）                  | gateway 側驅動 attach 與 handlers       |
+| `~/.ukma/db.json`                                            | 連線宣告設定檔（只存 `credential_env`） |
 
 ---
 
