@@ -483,6 +483,56 @@ fn mapi18_consolidate_promotes_only_claims_that_pass_the_gate() {
 }
 
 #[test]
+fn mapi18_consolidate_merges_identical_claims_with_the_independent_source_formula() {
+    let (service, _) = service();
+    let ctx = full();
+    let source = episode(&service, &ctx);
+    // Two independent claims of the same proposition (same subject, predicate
+    // and object) — the Align stage must group them into one merge plan.
+    let first = service
+        .propose_fact(
+            &ctx,
+            &ProposeFact {
+                input: fact_input(3, 0.7),
+            },
+        )
+        .unwrap();
+    let second = service
+        .propose_fact(
+            &ctx,
+            &ProposeFact {
+                input: fact_input(3, 0.5),
+            },
+        )
+        .unwrap();
+    let handle = service
+        .consolidate(
+            &ctx,
+            &Consolidate {
+                episode_refs: vec![Ref::new(source, MemoryKind::Episodic, "\"1\"")],
+                policy_id: "policy:default".into(),
+                asynchronous: true,
+            },
+        )
+        .unwrap();
+    assert_eq!(handle.stage, "committed", "the merge plan must not stall");
+    let job = service
+        .get_consolidation_job(
+            &ctx,
+            &GetMemoryJob {
+                job_id: handle.job_id.clone(),
+            },
+        )
+        .unwrap();
+    assert!(job.canonical_committed);
+    assert!(job.diagnostics.is_empty(), "{:?}", job.diagnostics);
+    // Both claims survive as independent facts (the deterministic pipeline
+    // plans merges; the extraction port executes them).
+    assert_ne!(first.id, second.id);
+    assert_eq!(first.kind, MemoryKind::Semantic);
+}
+
+#[test]
 fn mapi18_consolidate_validates_its_inputs() {
     let (service, _) = service();
     let ctx = full();

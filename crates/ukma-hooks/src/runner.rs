@@ -364,6 +364,9 @@ impl HookRunner {
                     kind: proposal.kind.clone(),
                     confidence: proposal.confidence,
                     payload: proposal.payload.clone(),
+                    // The hook runner has no translation producer; proposals
+                    // stay single-language until one is added.
+                    translation: None,
                 })
                 .collect();
             let receipt = self

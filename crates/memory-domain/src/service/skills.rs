@@ -523,8 +523,11 @@ impl MemoryService {
                 }
             }
         }
-        // Lexical arm: normalised token-overlap score in `[0,1]`.
-        let query_tokens = crate::search::tokenize(&request.query);
+        // Lexical arm: normalised token-overlap score in `[0,1]`. The query
+        // is tokenized with the same analyser the skill projection was built
+        // with (FC-C4), so the overlap compares like with like.
+        let query_tokens =
+            crate::search::tokenize_with(&request.query, self.cjk_analyzer.as_deref());
         let distinct_query: std::collections::BTreeSet<&str> =
             query_tokens.iter().map(String::as_str).collect();
         let denominator = distinct_query.len().max(1) as f64;

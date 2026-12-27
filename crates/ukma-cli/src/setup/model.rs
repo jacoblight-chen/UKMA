@@ -16,8 +16,9 @@
 //! (refusing to download bytes nobody has certified). The fully supported
 //! offline path is `ukma model install <name> --from <dir>`, where the
 //! operator stages the files (and optionally pins a digest with `--sha256`).
-//! The `LICENSE` file is always written from the embedded Apache-2.0 text so
-//! the license that ships is the exact license, independent of the source.
+//! The `LICENSE` file is always written from the embedded license text
+//! (Apache-2.0 or MIT) so the license that ships is the exact license,
+//! independent of the source.
 //!
 //! This is CLI-side orchestration only: it never declares an operation, a
 //! scope or an error code, and does not touch the wire-level API (ADR-021).
@@ -36,6 +37,11 @@ use super::{now_rfc3339, SetupContext, SetupError};
 /// license is Apache-2.0 (so the shipped license is exact, not a copy of the
 /// upstream file).
 const APACHE_2_0: &str = include_str!("../../../../models/licenses/APACHE-2.0.txt");
+
+/// The embedded MIT license text, written verbatim for any model whose
+/// license is MIT (several BAAI models declare `license: mit` on the model
+/// card but ship no LICENSE file upstream; the embedded text is exact).
+const MIT_LICENSE: &str = include_str!("../../../../models/licenses/MIT.txt");
 
 /// The embedded default provisioning manifest (the repo `models/manifest.json`).
 const DEFAULT_MANIFEST: &str = include_str!("../../../../models/manifest.json");
@@ -211,19 +217,35 @@ pub fn install(ctx: &SetupContext, req: &ModelRequest) -> Result<String, SetupEr
         } else {
             file.sha256.clone()
         };
+        // The license always ships from the embedded, exact text (Apache-2.0
+        // or MIT) on every path, so the license that ships never depends on
+        // a upstream file that may not exist.
+        if is_license_file(file, &entry.license) {
+            if let Some(text) = embedded_license(&entry.license) {
+                let bytes = text.as_bytes().to_vec();
+                if !req.dry_run {
+                    std::fs::create_dir_all(&dir)
+                        .map_err(|e| super::io_error("create", &dir, &e))?;
+                    std::fs::write(dir.join(&file.name), &bytes)
+                        .map_err(|e| super::io_error("write", &dir, &e))?;
+                }
+                results.push((
+                    file.name.clone(),
+                    bytes.len() as u64,
+                    sha256_hex(&bytes),
+                    false,
+                ));
+                continue;
+            }
+        }
         let (bytes, verified) = if let Some(from) = &req.from {
             let src = from.join(&file.name);
             if !src.exists() {
-                if is_license_file(file, &entry.license) && is_apache(&entry.license) {
-                    // The license ships from the embedded, exact Apache-2.0 text.
-                    (APACHE_2_0.as_bytes().to_vec(), false)
-                } else {
-                    return Err(SetupError::Missing(format!(
-                        "`{}` is not in the staged directory {}",
-                        file.name,
-                        from.display()
-                    )));
-                }
+                return Err(SetupError::Missing(format!(
+                    "`{}` is not in the staged directory {}",
+                    file.name,
+                    from.display()
+                )));
             } else {
                 let bytes = std::fs::read(&src).map_err(|e| super::io_error("read", &src, &e))?;
                 if expected.trim().is_empty() {
@@ -400,9 +422,19 @@ fn is_license_file(file: &ModelFile, license: &Option<ModelLicense>) -> bool {
     matches!(license, Some(license) if license.file == file.name)
 }
 
-/// Whether the model's license is Apache-2.0.
-fn is_apache(license: &Option<ModelLicense>) -> bool {
-    matches!(license, Some(license) if license.name.eq_ignore_ascii_case("Apache-2.0"))
+/// The embedded license text for a model license, when this build embeds it.
+///
+/// Returns `None` for licenses this build does not embed: those models must
+/// stage their LICENSE file themselves (`--from <dir>`).
+fn embedded_license(license: &Option<ModelLicense>) -> Option<&'static str> {
+    let name = license.as_ref()?.name.as_str();
+    if name.eq_ignore_ascii_case("Apache-2.0") {
+        Some(APACHE_2_0)
+    } else if name.eq_ignore_ascii_case("MIT") {
+        Some(MIT_LICENSE)
+    } else {
+        None
+    }
 }
 
 /// Load the manifest (embedded, a local file, or a URL).
@@ -689,6 +721,110 @@ mod tests {
             matches!(err, SetupError::Integrity(_)),
             "expected Integrity, got {err:?}"
         );
+    }
+
+    #[test]
+    fn the_embedded_manifest_pins_the_bge_m3_conversion_and_lists_the_reranker() {
+        let manifest: ModelManifest =
+            serde_json::from_str(DEFAULT_MANIFEST).expect("the embedded manifest parses");
+        let bge = manifest
+            .models
+            .iter()
+            .find(|m| m.name == "bge-m3-int8")
+            .expect("bge-m3-int8 entry");
+        let model = bge
+            .files
+            .iter()
+            .find(|f| f.name == "model.onnx")
+            .expect("model.onnx");
+        // The network path must be live: a pinned digest with a source URL is
+        // exactly what un-fail-closes it. The digest was verified against the
+        // artifact's actual bytes on 2026-12-27.
+        assert_eq!(
+            model.sha256.len(),
+            64,
+            "the primary artifact must be pinned"
+        );
+        assert!(
+            !model.url.is_empty(),
+            "the pinned artifact needs a source URL"
+        );
+        assert_eq!(
+            bge.license.as_ref().expect("license").name,
+            "MIT",
+            "BAAI/bge-m3 is MIT-licensed; the manifest must not overstate it"
+        );
+
+        let reranker = manifest
+            .models
+            .iter()
+            .find(|m| m.name == "bge-reranker-v2-m3")
+            .expect("reranker entry");
+        // The ledger key must match
+        // `embedding_engine::reranker::RerankerModel::BGE_RERANKER_V2_M3`
+        // (that constant is pinned by the reranker registry test). The weights
+        // digest certifies the operator's OWN FP16 monolith conversion from the
+        // upstream PyTorch weights (2026-12-27); there is no upstream or
+        // third-party URL for those bytes, so the URL stays empty and the
+        // network path remains fail-closed — installation is `--from` only.
+        assert_eq!(reranker.profile_id, "bge-reranker-v2-m3");
+        let weights = reranker
+            .files
+            .iter()
+            .find(|f| f.name == "model.onnx")
+            .expect("weights file");
+        assert_eq!(
+            weights.sha256.len(),
+            64,
+            "the self-converted weights must be pinned"
+        );
+        assert!(
+            weights.url.is_empty(),
+            "self-converted bytes have no canonical URL; keep the network path fail-closed"
+        );
+        let tokenizer = reranker
+            .files
+            .iter()
+            .find(|f| f.name == "tokenizer.json")
+            .expect("tokenizer file");
+        assert_eq!(
+            tokenizer.sha256.len(),
+            64,
+            "the upstream tokenizer.json is pinned"
+        );
+    }
+
+    #[test]
+    fn the_mit_license_ships_from_the_embedded_text_when_upstream_has_no_file() {
+        // BAAI models declare MIT on the model card but ship no LICENSE file;
+        // the installer must still write the exact embedded MIT text.
+        let tmp = tempdir();
+        let stage = tmp.join("stage");
+        stage_model(&stage);
+        let manifest = tmp.join("manifest.json");
+        std::fs::write(
+            &manifest,
+            r#"{ "version": "1", "models": [ { "name": "mit-test", "kind": "onnx", "profile_id": "p", "dimension": 1, "license": { "name": "MIT", "file": "LICENSE" }, "files": [ { "name": "model.onnx", "url": "", "sha256": "" }, { "name": "LICENSE", "url": "", "sha256": "" } ] } ] }"#,
+        )
+        .unwrap();
+        let ctx = ctx(&tmp);
+        let req = ModelRequest {
+            name: Some("mit-test".to_string()),
+            from: Some(stage),
+            sha256: None,
+            manifest: Some(manifest.display().to_string()),
+            install_dir: Some(tmp.join("root")),
+            dry_run: false,
+        };
+        install(&ctx, &req).unwrap();
+        let license = std::fs::read_to_string(
+            tmp.join("root")
+                .join("onnx_models")
+                .join("mit-test")
+                .join("LICENSE"),
+        )
+        .unwrap();
+        assert!(license.contains("MIT License"), "{license}");
     }
 
     #[test]

@@ -18,6 +18,12 @@ pub const PROMOTION_MIN_CONFIDENCE: f64 = 0.65;
 pub const THETA_ALIGN: f64 = 0.85;
 /// Similarity that only recalls candidates, never proves equivalence (§25.4).
 pub const THETA_CROSS: f64 = 0.75;
+/// Cap of the independent-source confidence merge (§25.4, FMA §10.5).
+pub const MERGED_CONFIDENCE_CAP: f64 = 0.99;
+/// A calibrated merge whose confidence drops more than this relative share
+/// below the strongest source is a false friend and must be split
+/// (FMA §15.2 `cross_lingual_false_friend`).
+pub const FALSE_FRIEND_DROP: f64 = 0.30;
 
 /// One authorised translation of a claim (§25.4).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -174,6 +180,198 @@ pub fn classify(left: &SemanticFact, right: &SemanticFact, similarity: f64) -> C
 /// Whether a cross-lingual pair is only a recall candidate (§25.4).
 pub fn is_recall_candidate(similarity: f64) -> bool {
     similarity.is_finite() && (THETA_CROSS..THETA_ALIGN).contains(&similarity)
+}
+
+/// Merge the confidences of *independent* language-specific claims of one fact
+/// (§25.4, FMA §10.5): `c_merged = min(1 - ∏(1 - cᵢ), 0.99)`.
+///
+/// Every input must be a finite probability; an empty set is a caller bug.
+pub fn merge_confidence(confidences: &[f64]) -> Result<f64> {
+    if confidences.is_empty() {
+        return Err(MemoryError::InvalidArgument {
+            field: "confidences".to_string(),
+            reason: "at least one source confidence is required (§25.4)".to_string(),
+        });
+    }
+    let mut independent: f64 = 1.0;
+    for (index, confidence) in confidences.iter().enumerate() {
+        if !confidence.is_finite() || !(0.0..=1.0).contains(confidence) {
+            return Err(MemoryError::InvalidArgument {
+                field: format!("confidences[{index}]"),
+                reason: format!("must be a finite probability in [0,1], got {confidence}"),
+            });
+        }
+        independent *= 1.0 - confidence;
+    }
+    Ok((1.0 - independent).min(MERGED_CONFIDENCE_CAP))
+}
+
+/// Decision of the false-friend guard (FMA §15.2): when the calibrated
+/// post-merge confidence dropped more than [`FALSE_FRIEND_DROP`] relative to
+/// the strongest source, the merge is a false friend and the claims must be
+/// split back apart instead of kept as one fact.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FalseFriendCheck {
+    /// `true` when the merge must be split.
+    pub split: bool,
+    /// Relative drop of the merged confidence below the strongest source.
+    pub drop: f64,
+    /// Why the check refused, empty when the merge stands.
+    pub reasons: Vec<&'static str>,
+}
+
+/// Guard a calibrated merge against a false friend.
+///
+/// `primary_confidence` is the strongest source confidence before the merge;
+/// `merged_confidence` is the confidence after calibration (contradiction
+/// detection, reviewer override). The independent-source formula itself can
+/// only raise confidence, so a *drop* can only come from calibration — and a
+/// drop beyond the threshold means the two claims only looked alike.
+pub fn false_friend_check(primary_confidence: f64, merged_confidence: f64) -> FalseFriendCheck {
+    let mut reasons = Vec::new();
+    if !primary_confidence.is_finite() || !(0.0..=1.0).contains(&primary_confidence) {
+        reasons.push("invalid_primary_confidence");
+    }
+    if !merged_confidence.is_finite() || !(0.0..=1.0).contains(&merged_confidence) {
+        reasons.push("invalid_merged_confidence");
+    }
+    if !reasons.is_empty() {
+        return FalseFriendCheck {
+            split: true,
+            drop: 0.0,
+            reasons,
+        };
+    }
+    let drop = if primary_confidence > 0.0 {
+        (primary_confidence - merged_confidence) / primary_confidence
+    } else {
+        0.0
+    };
+    let split = drop > FALSE_FRIEND_DROP;
+    if split {
+        reasons.push("cross_lingual_false_friend");
+    }
+    FalseFriendCheck {
+        split,
+        drop,
+        reasons,
+    }
+}
+
+/// Explicit user feedback on a memory's usefulness (§3.5 `user_signal`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UserSignal {
+    /// Explicit positive feedback.
+    Positive,
+    /// Explicit negative feedback.
+    Negative,
+    /// No signal either way (the neutral prior).
+    Absent,
+}
+
+impl UserSignal {
+    /// Numeric signal: `1.0` / `0.0` / `0.5` (§3.5).
+    pub fn value(self) -> f64 {
+        match self {
+            UserSignal::Positive => 1.0,
+            UserSignal::Negative => 0.0,
+            UserSignal::Absent => 0.5,
+        }
+    }
+
+    /// The wire-shaped value of this signal.
+    pub fn wire(self) -> UserSignalValue {
+        match self {
+            UserSignal::Positive => UserSignalValue::Positive,
+            UserSignal::Negative => UserSignalValue::Negative,
+            UserSignal::Absent => UserSignalValue::Absent,
+        }
+    }
+}
+
+impl From<UserSignalValue> for UserSignal {
+    fn from(value: UserSignalValue) -> Self {
+        match value {
+            UserSignalValue::Positive => UserSignal::Positive,
+            UserSignalValue::Negative => UserSignal::Negative,
+            UserSignalValue::Absent => UserSignal::Absent,
+        }
+    }
+}
+
+/// The serialisable form of [`UserSignal`] used at the wire (§3.5).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UserSignalValue {
+    /// Explicit positive feedback.
+    Positive,
+    /// Explicit negative feedback.
+    Negative,
+    /// Back to the neutral prior.
+    Absent,
+}
+
+impl UserSignalValue {
+    /// The ranking-signal value (§3.5).
+    pub fn value(self) -> f64 {
+        UserSignal::from(self).value()
+    }
+}
+
+/// One persisted user-feedback entry on a memory item (§3.5 write entry).
+///
+/// Signals are append-only feedback: they never rewrite content, verification
+/// state or ACLs — they are the ranking input a promotion review reads.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UserSignalEntry {
+    /// Feedback value.
+    pub signal: UserSignalValue,
+    /// Optional operator note recorded with the signal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// Instant the signal was recorded.
+    pub recorded_at: i64,
+}
+
+/// Promotion score threshold (§3.5 `S_promote >= 0.65`).
+pub const PROMOTION_SCORE_THRESHOLD: f64 = 0.65;
+
+/// Weight of the age-past-TTL indicator (§3.5).
+const PROMOTION_W_AGE: f64 = 0.30;
+/// Weight of the recurrence term (§3.5).
+const PROMOTION_W_RECURRENCE: f64 = 0.30;
+/// Weight of importance (§3.5).
+const PROMOTION_W_IMPORTANCE: f64 = 0.20;
+/// Weight of the user signal (§3.5).
+const PROMOTION_W_USER_SIGNAL: f64 = 0.20;
+
+/// The §3.5 promotion score:
+/// `S = 0.30·𝟙[age > TTL] + 0.30·min(recurrence/3, 2.0) + 0.20·importance
+/// + 0.20·user_signal`.
+///
+/// This is a *ranking signal* for promotion review; the hard gate
+/// ([`promotion_gate`]) stays authoritative — a high score never waives
+/// evidence, contradiction, legal hold or verification state.
+pub fn promotion_score(
+    age_past_ttl: bool,
+    recurrence: u32,
+    importance: f64,
+    signal: UserSignal,
+) -> Result<f64> {
+    if !importance.is_finite() || !(0.0..=1.0).contains(&importance) {
+        return Err(MemoryError::InvalidArgument {
+            field: "importance".to_string(),
+            reason: format!("must be a finite value in [0,1], got {importance}"),
+        });
+    }
+    let recurrence_term = PROMOTION_W_RECURRENCE * (f64::from(recurrence) / 3.0).min(2.0);
+    let age_term = if age_past_ttl { PROMOTION_W_AGE } else { 0.0 };
+    Ok(age_term
+        + recurrence_term
+        + PROMOTION_W_IMPORTANCE * importance
+        + PROMOTION_W_USER_SIGNAL * signal.value())
 }
 
 /// Outcome of the promotion gate (§27.1).
@@ -404,6 +602,86 @@ mod tests {
         let mut blank = fact();
         blank.subject = " ".into();
         assert!(blank.validate().is_err());
+    }
+
+    #[test]
+    fn the_independent_source_merge_raises_confidence_and_caps_at_099() {
+        // 1 - (1-0.5)(1-0.5) = 0.75
+        let merged = merge_confidence(&[0.5, 0.5]).unwrap();
+        assert!((merged - 0.75).abs() < 1e-12);
+        // The cap: 20 sources of 0.9 saturate below the cap.
+        let many = vec![0.9; 20];
+        let merged = merge_confidence(&many).unwrap();
+        assert!((merged - MERGED_CONFIDENCE_CAP).abs() < 1e-12);
+        // A single source is unchanged.
+        assert!((merge_confidence(&[0.4]).unwrap() - 0.4).abs() < 1e-12);
+    }
+
+    #[test]
+    fn the_merge_rejects_empty_and_invalid_confidences() {
+        assert_eq!(
+            merge_confidence(&[]).unwrap_err().code(),
+            "INVALID_ARGUMENT"
+        );
+        assert_eq!(
+            merge_confidence(&[0.5, f64::NAN]).unwrap_err().code(),
+            "INVALID_ARGUMENT"
+        );
+        assert_eq!(
+            merge_confidence(&[0.5, 1.4]).unwrap_err().code(),
+            "INVALID_ARGUMENT"
+        );
+    }
+
+    #[test]
+    fn a_calibrated_drop_beyond_thirty_percent_is_a_false_friend() {
+        // 0.8 -> 0.5 is a 0.375 relative drop: split.
+        let check = false_friend_check(0.8, 0.5);
+        assert!(check.split);
+        assert_eq!(check.reasons, vec!["cross_lingual_false_friend"]);
+        // 0.8 -> 0.6 is exactly 0.25: the merge stands.
+        let check = false_friend_check(0.8, 0.6);
+        assert!(!check.split);
+        assert!(check.reasons.is_empty());
+        // Invalid inputs fail closed (split, never silently kept).
+        let check = false_friend_check(f64::NAN, 0.5);
+        assert!(check.split);
+        assert_eq!(check.reasons, vec!["invalid_primary_confidence"]);
+        let check = false_friend_check(0.8, -0.1);
+        assert!(check.split);
+        assert_eq!(check.reasons, vec!["invalid_merged_confidence"]);
+    }
+
+    #[test]
+    fn the_promotion_score_follows_the_weighted_formula() {
+        // No age, no recurrence, importance 0.5, no signal:
+        // 0 + 0 + 0.20*0.5 + 0.20*0.5 = 0.20
+        let score = promotion_score(false, 0, 0.5, UserSignal::Absent).unwrap();
+        assert!((score - 0.20).abs() < 1e-12);
+        // Everything positive: 0.30 + 0.30*min(6/3,2.0)=0.60 + 0.20 + 0.20 = 1.30
+        let score = promotion_score(true, 6, 1.0, UserSignal::Positive).unwrap();
+        assert!((score - 1.30).abs() < 1e-12);
+        // The threshold behaves at the boundary.
+        assert!(
+            promotion_score(true, 3, 0.75, UserSignal::Absent).unwrap()
+                >= PROMOTION_SCORE_THRESHOLD
+        );
+    }
+
+    #[test]
+    fn the_promotion_score_rejects_invalid_importance() {
+        assert_eq!(
+            promotion_score(false, 0, f64::NAN, UserSignal::Absent)
+                .unwrap_err()
+                .code(),
+            "INVALID_ARGUMENT"
+        );
+        assert_eq!(
+            promotion_score(false, 0, 1.5, UserSignal::Absent)
+                .unwrap_err()
+                .code(),
+            "INVALID_ARGUMENT"
+        );
     }
 
     #[test]

@@ -83,6 +83,23 @@ pub struct SearchOutcome {
     pub omitted_for_budget: usize,
 }
 
+/// A CJK analysis port (FC-C4, FMA §10.2): splits one run of consecutive CJK
+/// characters into index units.
+///
+/// The domain defines the seam; the concrete dictionary-driven analyser lives
+/// in a higher layer and is attached at composition time (the same
+/// ports-and-adapters discipline as [`embedding_engine::EmbeddingPort`]). With
+/// no analyser attached, CJK text keeps the single-character granularity that
+/// has always been the default — attaching an analyser is an explicit,
+/// deployment-side upgrade, never a silent re-segmentation.
+pub trait CjkAnalyzer: Send + Sync {
+    /// Split one run of consecutive CJK characters into index units.
+    ///
+    /// The run is guaranteed non-empty and to contain only [`is_cjk`]
+    /// characters; an empty result simply contributes no tokens for the run.
+    fn analyze(&self, run: &str) -> Vec<String>;
+}
+
 /// Lower-cased tokenizer: alphanumeric runs plus single CJK characters.
 ///
 /// Each Latin run is passed through [`stem`], a conservative suffix stemmer,
@@ -93,28 +110,59 @@ pub struct SearchOutcome {
 /// Known gaps stay open and are covered by tests: irregular forms ("move" vs
 /// "moved" is protected, not merged), `-ies` plurals ("cities" ≠ "city"), and
 /// doubled-consonant stems ("running" → "runn"). CJK characters are never
-/// stemmed (single-character granularity is the segmentation).
+/// stemmed; with no [`CjkAnalyzer`] attached the segmentation is
+/// single-character (the historical default), and [`tokenize_with`] upgrades
+/// it when an analyser is wired.
 pub fn tokenize(text: &str) -> Vec<String> {
+    tokenize_with(text, None)
+}
+
+/// [`tokenize`] with an optional CJK analyser for CJK runs.
+///
+/// Latin handling (lower-casing + stemming) is identical with and without an
+/// analyser; only CJK runs change: each maximal run of CJK characters is
+/// passed to `analyzer.analyze` as one unit instead of being split per
+/// character. `None` reproduces [`tokenize`] exactly.
+pub fn tokenize_with(text: &str, analyzer: Option<&dyn CjkAnalyzer>) -> Vec<String> {
     let mut tokens = Vec::new();
     let mut current = String::new();
+    let mut cjk_run = String::new();
     for character in text.chars() {
         if is_cjk(character) {
             if !current.is_empty() {
                 tokens.push(stem(&std::mem::take(&mut current)));
             }
-            tokens.push(character.to_string());
-        } else if character.is_alphanumeric() {
-            for lowered in character.to_lowercase() {
-                current.push(lowered);
+            cjk_run.push(character);
+        } else {
+            if !cjk_run.is_empty() {
+                flush_cjk_run(&mut tokens, &mut cjk_run, analyzer);
             }
-        } else if !current.is_empty() {
-            tokens.push(stem(&std::mem::take(&mut current)));
+            if character.is_alphanumeric() {
+                for lowered in character.to_lowercase() {
+                    current.push(lowered);
+                }
+            } else if !current.is_empty() {
+                tokens.push(stem(&std::mem::take(&mut current)));
+            }
         }
+    }
+    if !cjk_run.is_empty() {
+        flush_cjk_run(&mut tokens, &mut cjk_run, analyzer);
     }
     if !current.is_empty() {
         tokens.push(stem(&current));
     }
     tokens
+}
+
+/// Flush one buffered CJK run: per-character without an analyser (the
+/// historical behaviour), one analyzed unit list with one.
+fn flush_cjk_run(tokens: &mut Vec<String>, run: &mut String, analyzer: Option<&dyn CjkAnalyzer>) {
+    match analyzer {
+        Some(analyzer) => tokens.extend(analyzer.analyze(run)),
+        None => tokens.extend(run.chars().map(|character| character.to_string())),
+    }
+    run.clear();
 }
 
 /// One-rule-at-a-time suffix stemmer for an already lower-cased Latin run.
@@ -241,11 +289,18 @@ pub struct Channels {
 }
 
 /// Fuse pre-ranked channels (RRF) and apply the memory final score (`§24.2`).
+///
+/// `preferred` is the caller's confident language preference (FMA §10.6):
+/// when the query names no language, records in the preferred language keep
+/// the full language factor while other-language records take the
+/// cross-lingual factor (`0.85`) — a preference *reorders*, it never
+/// excludes, and `None` leaves the ranking exactly as it was.
 pub fn rerank_and_fuse(
     query: &MemoryQuery,
     documents: &[SearchDocument],
     channels: Channels,
     now: i64,
+    preferred: Option<&str>,
 ) -> Result<SearchOutcome> {
     validate_query(query)?;
     let after = match &query.after {
@@ -316,17 +371,41 @@ pub fn rerank_and_fuse(
         "novelty_bonus",
         "no novelty model in this build; factor recorded as 1.0".to_string(),
     ));
-    let lang_match = match &query.language {
-        Some(language)
-            if filtered
-                .iter()
-                .any(|document| &document.language == language) =>
-        {
-            LangMatch::Same
+    // Per-document language factor: an explicit query language is checked per
+    // record, and without one the learned preference gives the preferred
+    // language the full factor and other languages the cross-lingual factor.
+    if query.language.is_none() {
+        if let Some(preferred) = preferred {
+            report.defaults.push((
+                "language_preference",
+                format!("{preferred} keeps the full factor; others take 0.85"),
+            ));
         }
-        Some(_) => LangMatch::Other,
-        None => LangMatch::Same,
+    }
+    let lang_factor = |document: &SearchDocument| -> LangMatch {
+        match &query.language {
+            Some(language) if document.language == *language => LangMatch::Same,
+            Some(_) => LangMatch::Other,
+            None => match preferred {
+                Some(wanted) if document.language == *wanted => LangMatch::Same,
+                Some(_) => LangMatch::VerifiedTranslation,
+                None => LangMatch::Same,
+            },
+        }
     };
+    // §8.6 cross-lingual trust product: a hit retrieved across a language
+    // boundary carries `trust * omega_lang_src * omega_trans`; the effective
+    // query language is the explicit one, else the learned preference.
+    let effective_lang: Option<&str> = query.language.as_deref().or(preferred);
+    if effective_lang.is_some() {
+        report.defaults.push((
+            "cross_lingual_trust",
+            format!(
+                "hits in another language take trust * {} (omega_lang_src 0.95 * omega_trans 0.90)",
+                crate::language::cross_lingual_trust_factor("a", "b")
+            ),
+        ));
+    }
 
     let mut ranked: Vec<RankedHit> = Vec::new();
     for hit in fused {
@@ -335,13 +414,20 @@ pub fn rerank_and_fuse(
         };
         let recency =
             retrieval_engine::recency(now.saturating_sub(document.created_at) as f64 / 86_400.0);
+        let trust = match effective_lang {
+            Some(language) => {
+                document.trust
+                    * crate::language::cross_lingual_trust_factor(&document.language, language)
+            }
+            None => document.trust,
+        };
         let score = retrieval_engine::final_score(
             hit.score,
             document.importance,
             recency,
-            document.trust,
+            trust,
             1.0,
-            lang_match.factor(),
+            lang_factor(document).factor(),
         )
         .map_err(|reason| MemoryError::InvalidArgument {
             field: "score".to_string(),
@@ -542,6 +628,63 @@ mod tests {
         assert_eq!(tokenize("A1_b2"), vec!["a1", "b2"]);
     }
 
+    /// A stub analyser that splits a CJK run into fixed-size bigrams —
+    /// stands in for a dictionary analyser (jieba-rs lives in a higher layer)
+    /// without taking the dependency here.
+    struct BigramAnalyzer;
+
+    impl CjkAnalyzer for BigramAnalyzer {
+        fn analyze(&self, run: &str) -> Vec<String> {
+            let characters: Vec<char> = run.chars().collect();
+            if characters.len() == 1 {
+                return vec![run.to_string()];
+            }
+            characters
+                .windows(2)
+                .map(|pair| pair.iter().collect::<String>())
+                .collect()
+        }
+    }
+
+    #[test]
+    fn the_cjk_seam_is_additive_and_latin_handling_is_untouched() {
+        // Negative: without an analyser, `tokenize_with` reproduces
+        // `tokenize` exactly — the historical single-character granularity.
+        for text in [
+            "訂單 Order",
+            "天空是蓝色的",
+            "Hello 世界 World",
+            "  ",
+            "A1_b2",
+        ] {
+            assert_eq!(
+                tokenize_with(text, None),
+                tokenize(text),
+                "the default must be byte-identical for {text:?}"
+            );
+        }
+        // Positive: with an analyser, only the CJK runs change — each maximal
+        // run becomes analyzed units; Latin handling is untouched.
+        let tokens = tokenize_with("訂單 Order 天空", Some(&BigramAnalyzer));
+        assert_eq!(tokens, vec!["訂單", "order", "天空"]);
+        // A single-character CJK run stays one unit (the analyser decides).
+        assert_eq!(
+            tokenize_with("空", Some(&BigramAnalyzer)),
+            vec!["空".to_string()]
+        );
+        // An analyser returning nothing contributes no tokens for the run.
+        struct EmptyAnalyzer;
+        impl CjkAnalyzer for EmptyAnalyzer {
+            fn analyze(&self, _run: &str) -> Vec<String> {
+                Vec::new()
+            }
+        }
+        assert_eq!(
+            tokenize_with("天空 order", Some(&EmptyAnalyzer)),
+            vec!["order"]
+        );
+    }
+
     #[test]
     fn stemming_merges_morphological_variants() {
         // Plurals land on the singular stem.
@@ -570,6 +713,7 @@ mod tests {
                 "p",
             ),
             0,
+            None,
         )
         .unwrap();
         assert_eq!(outcome.hits[0].id, "m1", "variant stems must retrieve");
@@ -608,8 +752,14 @@ mod tests {
         let control = document("c1", "zebra kites orbit", 0);
         let documents = vec![control, target];
         let q = query("migrate server");
-        let outcome =
-            rerank_and_fuse(&q, &documents, score_corpus(&q, &documents, None, "p"), 0).unwrap();
+        let outcome = rerank_and_fuse(
+            &q,
+            &documents,
+            score_corpus(&q, &documents, None, "p"),
+            0,
+            None,
+        )
+        .unwrap();
         assert_eq!(
             outcome.hits.len(),
             1,
@@ -637,8 +787,14 @@ mod tests {
         let distractor = document("d1", "the weather forecast predicts rain", 0);
         let documents = vec![distractor, bridged];
         let q = query("when did the team migrate the database");
-        let outcome =
-            rerank_and_fuse(&q, &documents, score_corpus(&q, &documents, None, "p"), 0).unwrap();
+        let outcome = rerank_and_fuse(
+            &q,
+            &documents,
+            score_corpus(&q, &documents, None, "p"),
+            0,
+            None,
+        )
+        .unwrap();
         assert!(
             !outcome.hits.is_empty(),
             "the bridged target must be retrieved: {outcome:?}"
@@ -705,6 +861,7 @@ mod tests {
             &documents,
             score_corpus(&query("alpha"), &documents, None, "profile"),
             0,
+            None,
         )
         .unwrap();
         assert_eq!(outcome.hits[0].id, "m3");
@@ -744,6 +901,7 @@ mod tests {
             &documents,
             score_corpus(&request, &documents, None, "profile"),
             200,
+            None,
         )
         .unwrap();
         assert_eq!(outcome.hits.len(), 1);
@@ -764,6 +922,7 @@ mod tests {
             &documents,
             score_corpus(&query("alpha"), &documents, None, "profile"),
             0,
+            None,
         )
         .unwrap();
         let mut request = query("alpha");
@@ -773,11 +932,135 @@ mod tests {
             &documents,
             score_corpus(&request, &documents, None, "profile"),
             0,
+            None,
         )
         .unwrap();
         assert_eq!(all.hits.len(), 2);
         assert_eq!(filtered.hits.len(), 1);
         assert_eq!(filtered.hits[0].id, "en");
+    }
+
+    #[test]
+    fn a_confident_preference_prioritizes_its_language_without_excluding_others() {
+        // Two identical-content records in different languages: the fused
+        // ranks tie, so the language factor decides the order.
+        let documents = vec![
+            document("en", "alpha beta gamma", 0),
+            SearchDocument {
+                language: "zh-Hant".to_string(),
+                ..document("zh", "alpha beta gamma", 0)
+            },
+        ];
+        let base = rerank_and_fuse(
+            &query("alpha beta"),
+            &documents,
+            score_corpus(&query("alpha beta"), &documents, None, "profile"),
+            0,
+            None,
+        )
+        .unwrap();
+        assert_eq!(base.hits.len(), 2, "no preference excludes nothing");
+
+        let preferred = rerank_and_fuse(
+            &query("alpha beta"),
+            &documents,
+            score_corpus(&query("alpha beta"), &documents, None, "profile"),
+            0,
+            Some("zh-Hant"),
+        )
+        .unwrap();
+        assert_eq!(
+            preferred.hits.len(),
+            2,
+            "a preference reorders, never excludes"
+        );
+        assert_eq!(
+            preferred.hits[0].id, "zh",
+            "the preferred language ranks first"
+        );
+        let zh_score = preferred.hits[0].score;
+        let en_score = preferred.hits[1].score;
+        assert!(zh_score > en_score, "{zh_score} > {en_score}");
+        // The recorded policy makes the reordering auditable.
+        assert!(preferred
+            .report
+            .defaults
+            .iter()
+            .any(|(key, _)| key.eq_ignore_ascii_case("language_preference")));
+
+        // An explicit query language still wins: it is a filter, not a
+        // preference — the zh record never becomes a candidate.
+        let mut request = query("alpha beta");
+        request.language = Some("en".to_string());
+        let filtered = rerank_and_fuse(
+            &request,
+            &documents,
+            score_corpus(&request, &documents, None, "profile"),
+            0,
+            Some("zh-Hant"),
+        )
+        .unwrap();
+        assert_eq!(filtered.hits.len(), 1);
+        assert_eq!(filtered.hits[0].id, "en");
+    }
+
+    #[test]
+    fn cross_lingual_hits_carry_the_trust_product_while_same_language_hits_stay_full() {
+        // §8.6: with a preference, the hit in the preferred language keeps
+        // its full trust and factor (the score must not move), while a hit
+        // retrieved across the language boundary takes
+        // `trust * omega_lang_src * omega_trans` and scores strictly lower.
+        let documents = vec![
+            document("en", "alpha beta gamma", 0),
+            SearchDocument {
+                language: "zh-Hant".to_string(),
+                ..document("zh", "alpha beta gamma", 0)
+            },
+        ];
+        let request = query("alpha beta");
+        let base = rerank_and_fuse(
+            &request,
+            &documents,
+            score_corpus(&request, &documents, None, "profile"),
+            0,
+            None,
+        )
+        .unwrap();
+        let preferred = rerank_and_fuse(
+            &request,
+            &documents,
+            score_corpus(&request, &documents, None, "profile"),
+            0,
+            Some("zh-Hant"),
+        )
+        .unwrap();
+        let base_zh = base.hits.iter().find(|hit| hit.id == "zh").unwrap().score;
+        let pref_zh = preferred
+            .hits
+            .iter()
+            .find(|hit| hit.id == "zh")
+            .unwrap()
+            .score;
+        let base_en = base.hits.iter().find(|hit| hit.id == "en").unwrap().score;
+        let pref_en = preferred
+            .hits
+            .iter()
+            .find(|hit| hit.id == "en")
+            .unwrap()
+            .score;
+        assert!(
+            (pref_zh - base_zh).abs() < 1e-12,
+            "the same-language hit keeps the full trust and factor: {pref_zh} vs {base_zh}"
+        );
+        assert!(
+            pref_en < base_en,
+            "the cross-lingual hit must carry the trust product: {pref_en} < {base_en}"
+        );
+        assert!(preferred
+            .report
+            .defaults
+            .iter()
+            .any(|(key, _)| key.eq_ignore_ascii_case("cross_lingual_trust")));
     }
 
     #[test]
@@ -788,6 +1071,7 @@ mod tests {
             &documents,
             score_corpus(&query("alpha"), &documents, None, "profile"),
             0,
+            None,
         )
         .unwrap();
         assert!(outcome.report.is_partial());
@@ -804,6 +1088,7 @@ mod tests {
             &documents,
             score_corpus(&query("alpha"), &documents, Some(&embedder), "p"),
             0,
+            None,
         )
         .unwrap();
         assert!(outcome.report.executed.contains(&"vector"));
@@ -823,6 +1108,7 @@ mod tests {
             &documents,
             score_corpus(&request, &documents, None, "profile"),
             0,
+            None,
         )
         .unwrap();
         assert!(outcome.hits.len() < documents.len());
@@ -846,6 +1132,7 @@ mod tests {
             &documents,
             score_corpus(&request, &documents, None, "profile"),
             0,
+            None,
         )
         .unwrap();
         assert_eq!(outcome.hits.len(), 2);
@@ -861,6 +1148,7 @@ mod tests {
             &documents,
             score_corpus(&request, &documents, None, "profile"),
             0,
+            None,
         )
         .unwrap();
         assert!(outcome.hits.is_empty());
@@ -875,6 +1163,7 @@ mod tests {
             &documents,
             score_corpus(&query("alpha"), &documents, None, "profile"),
             0,
+            None,
         )
         .unwrap();
         assert!(outcome

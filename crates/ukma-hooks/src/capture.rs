@@ -527,6 +527,9 @@ impl McpFallbackCapture {
                     key: proposal.key.clone(),
                     payload,
                     confidence: proposal.confidence,
+                    // The hook capture path has no translation producer;
+                    // proposals stay single-language until one is added.
+                    translation: None,
                 }
             })
             .collect();

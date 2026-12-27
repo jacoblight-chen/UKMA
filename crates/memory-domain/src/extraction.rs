@@ -93,6 +93,25 @@ pub struct ProposalRecord {
     pub item_etag: Option<String>,
     /// Why the proposal was rejected, when it was.
     pub reason: Option<String>,
+    /// Target language of an authorized translation of `key`/body
+    /// (§25.4). Set by the extractor (memory-extraction holds the LLM), not
+    /// by the caller of `review_extraction` — a reviewer approves what the
+    /// extractor proposed; it does not author new content at review time.
+    /// `None` keeps the pre-existing shape (additive, wire-compatible).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub translation: Option<TranslationProposal>,
+}
+
+/// A translation proposal attached to an extraction (FMA §25.4).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TranslationProposal {
+    /// BCP-47 target language.
+    pub language: String,
+    /// Translated utterance of the claim.
+    pub text: String,
+    /// Translator version recorded on the accepted translation.
+    pub translator_version: String,
 }
 
 impl ProposalRecord {
@@ -304,7 +323,32 @@ mod tests {
             item_id: None,
             item_etag: None,
             reason: None,
+            translation: None,
         }
+    }
+
+    #[test]
+    fn a_translation_proposal_survives_serialisation_and_defaults_to_absent() {
+        // Wire compatibility: a record without the field loads, and the
+        // absent field stays absent on the wire (additive change).
+        let plain = proposal("a");
+        let serialized = serde_json::to_string(&plain).unwrap();
+        assert!(!serialized.contains("translation"));
+        let loaded: ProposalRecord = serde_json::from_str(&serialized).unwrap();
+        assert_eq!(loaded.translation, None);
+
+        // An extractor-proposed translation round-trips intact.
+        let mut with_translation = proposal("b");
+        with_translation.translation = Some(TranslationProposal {
+            language: "zh-Hant".into(),
+            text: "身體內容".into(),
+            translator_version: "translator-1".into(),
+        });
+        let serialized = serde_json::to_string(&with_translation).unwrap();
+        let loaded: ProposalRecord = serde_json::from_str(&serialized).unwrap();
+        let translation = loaded.translation.expect("translation survives");
+        assert_eq!(translation.language, "zh-Hant");
+        assert_eq!(translation.translator_version, "translator-1");
     }
 
     fn record() -> ExtractionRecord {

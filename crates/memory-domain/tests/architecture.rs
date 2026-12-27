@@ -56,8 +56,20 @@ const KNOWN_LARGE: [(&str, usize); 5] = [
     // here: scope policy is core service state, not a separate domain.
     // The gateway-key persistence mapping (`gateway_keys` /
     // `key_sequence` in `state_to_persisted` / `persisted_to_state`,
-    // ADR-103 durability) added four lines here.
-    ("crates/memory-domain/src/service/mod.rs", 2_780),
+    // ADR-103 durability) added four lines here. The translation
+    // producer (FC-A2: `MemoryItem.translations` + `indexed_text`, the
+    // extraction-review path that makes an accepted translation
+    // searchable) added the rest: the field belongs to the item struct
+    // and the indexer is the item's own read surface, so both live here.
+    // MAPI-54 (FC-B1) added `MemoryItem.user_signals` (the §3.5 feedback
+    // write entry): the persisted-shape change belongs to the item struct.
+    // FC-A2's §5.2.5 rank-field wiring (per-translation max scoring) added
+    // the post-rebuild loop in `rebuild_index`: the index projection is
+    // built from the items here, so the wiring lives with it.
+    // FC-C4's `with_cjk_analyzer` field + setter and the analyser wiring in
+    // `rebuild_index` / `rebuild_skill_index` added the rest: the analyzer is
+    // service-level configuration consumed by both index projections.
+    ("crates/memory-domain/src/service/mod.rs", 2_845),
     // The gateway domain (Phase 12 S01-S04) lives in one module by design
     // (ADR-101..ADR-104): upstreams, profiles, keys, capture and the S04
     // proxy data plane share the sealed-key invariants (INV-18). The

@@ -194,6 +194,7 @@ impl MemoryService {
                 purge_after: now + ROOT_PURGE_AFTER_DAYS * 86_400,
                 fsrs: FsrsState::default(),
                 last_review: now,
+                last_referenced_at: None,
                 legal_hold: false,
                 pinned: false,
                 pending_review: false,
@@ -227,6 +228,8 @@ impl MemoryService {
                     tombstoned: false,
                     verification: VerificationState::Unverified,
                     fold_level: 0,
+                    translations: Vec::new(),
+                    user_signals: Vec::new(),
                 },
             );
             session_refs.push(ImportedSessionRef {

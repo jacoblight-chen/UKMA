@@ -33,7 +33,8 @@ pub(crate) fn register_memory(
         RetrieveMemory, ReviewExtraction, ReviewProcedure, RuleSearch, SearchMemory,
         SessionAutoCommitPolicySet, SkillAudit, SkillFind, SkillGet, SkillValidate, StoreEpisode,
         StoreExtraction, UpdateMemory, UpstreamCreate, UpstreamDelete, UpstreamGet,
-        UpstreamImportVlm, UpstreamList, UpstreamTest, UpstreamUpdate, ValiditySet, VerifyFact,
+        UpstreamImportVlm, UpstreamList, UpstreamTest, UpstreamUpdate, UserSignalRecord,
+        ValiditySet, VerifyFact,
     };
 
     bind!(
@@ -312,6 +313,13 @@ pub(crate) fn register_memory(
         service,
         refresh_summary,
         RefreshSummary
+    );
+    bind!(
+        gateway,
+        "memory.user_signal_record",
+        service,
+        user_signal_record,
+        UserSignalRecord
     );
     bind!(
         gateway,

@@ -1,0 +1,19 @@
+{
+  "api_version": "2",
+  "operation": "ukma.memory.user_signal_record.v1",
+  "context": {
+    "request_id": "x",
+    "trace_id": "x",
+    "scope": {
+      "tenant_id": "x",
+      "project_id": "x"
+    },
+    "principal_id": "x",
+    "scopes": [],
+    "consistency": "eventual"
+  },
+  "input": {
+    "memory_id": "mem:x:x:1",
+    "signal": "positive"
+  }
+}

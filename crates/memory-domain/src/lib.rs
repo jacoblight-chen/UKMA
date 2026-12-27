@@ -57,8 +57,11 @@ pub use domain::{
 };
 pub use episodic::{Episode, SweepAction, SweepDecision};
 pub use extraction::{ExtractionRecord, ExtractionState, ProposalDecision, ProposalRecord};
-pub use facts::{ClaimRelation, PromotionGate, SemanticFact};
-pub use fsrs::{FsrsState, RetentionGate};
+pub use facts::{
+    false_friend_check, merge_confidence, promotion_score, ClaimRelation, FalseFriendCheck,
+    PromotionGate, SemanticFact, UserSignal, FALSE_FRIEND_DROP, PROMOTION_SCORE_THRESHOLD,
+};
+pub use fsrs::{FsrsState, RetentionError, RetentionGate, RetentionStage};
 pub use procedures::{Procedure, ProcedureReview};
 pub use query_plan::{
     HeuristicPlanner, Intent, PlannedQuery, QueryKind, QueryPlan, QueryPlanner, QueryResult,

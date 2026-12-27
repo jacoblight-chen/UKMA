@@ -263,6 +263,81 @@ pub fn active_ttl_hours(depth: u32) -> f64 {
     (ACTIVE_TTL_BASE_HOURS / divisor).max(ACTIVE_TTL_FLOOR_HOURS)
 }
 
+/// Stage of the sub-agent memory retention ladder (FMA §7.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RetentionStage {
+    /// Full episode text kept (the quick-followup window).
+    Full,
+    /// Compressed to key facts only.
+    FactsOnly,
+    /// Past the purge horizon and never re-referenced: purge candidate.
+    PurgeCandidate,
+    /// Past the horizon but re-referenced since: kept, still full.
+    RetainedByReference,
+}
+
+/// Full-text window in hours (§7.4: sub-agent EM stays complete for fast
+/// follow-up questions).
+pub const RETENTION_FULL_HOURS: f64 = 1.0;
+/// Key-facts window in hours (§7.4: after this the episode compresses).
+pub const RETENTION_FACTS_HOURS: f64 = 24.0;
+/// Purge horizon in days (§7.4: after this, unreferenced episodes clear).
+pub const RETENTION_PURGE_DAYS: f64 = 7.0;
+
+/// Error of the retention ladder for invalid instants or ages.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RetentionError {
+    /// `age_hours` is NaN or negative.
+    InvalidAge,
+    /// `last_referenced_at` is after `now`.
+    ReferenceInFuture,
+}
+
+impl std::fmt::Display for RetentionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RetentionError::InvalidAge => write!(f, "retention age must be finite and >= 0"),
+            RetentionError::ReferenceInFuture => {
+                write!(f, "last_referenced_at must not be after now")
+            }
+        }
+    }
+}
+
+impl std::error::Error for RetentionError {}
+
+/// The stage of the §7.4 retention ladder at an age, given the last reference.
+///
+/// `age_hours` is the age of the episode; `last_referenced_at` is the instant
+/// it was last re-referenced (after creation) or `None` when never referenced.
+/// Past the purge horizon an episode that *was* re-referenced is retained
+/// (FMA §7.4 purges only what was never referenced again).
+pub fn retention_stage(
+    age_hours: f64,
+    last_referenced_at: Option<i64>,
+    now: i64,
+) -> Result<RetentionStage, RetentionError> {
+    if !age_hours.is_finite() || age_hours < 0.0 {
+        return Err(RetentionError::InvalidAge);
+    }
+    if let Some(reference) = last_referenced_at {
+        if reference > now {
+            return Err(RetentionError::ReferenceInFuture);
+        }
+    }
+    let purge_age_hours = RETENTION_PURGE_DAYS * 24.0;
+    if age_hours >= purge_age_hours {
+        return Ok(match last_referenced_at {
+            Some(_) => RetentionStage::RetainedByReference,
+            None => RetentionStage::PurgeCandidate,
+        });
+    }
+    if age_hours >= RETENTION_FACTS_HOURS {
+        return Ok(RetentionStage::FactsOnly);
+    }
+    Ok(RetentionStage::Full)
+}
+
 /// `effective_active_until = min(creation + T_active(d), completion + 1h)` (§23.2).
 ///
 /// An unfinished task has no completion instant, so only the creation horizon
@@ -459,6 +534,48 @@ mod tests {
         assert_eq!(
             effective_active_until(created, Some(created + 200 * 3_600), 0),
             created + 72 * 3_600
+        );
+    }
+
+    #[test]
+    fn the_retention_ladder_follows_the_seven_four_stages() {
+        // Full text for the quick-followup window.
+        assert_eq!(retention_stage(0.5, None, 0).unwrap(), RetentionStage::Full);
+        // Past 1h but under 24h: still full (the ladder compresses at 24h).
+        assert_eq!(
+            retention_stage(RETENTION_FULL_HOURS, None, 0).unwrap(),
+            RetentionStage::Full
+        );
+        // 24h: key facts only.
+        assert_eq!(
+            retention_stage(RETENTION_FACTS_HOURS, None, 0).unwrap(),
+            RetentionStage::FactsOnly
+        );
+        // 7 days and never referenced: purge candidate.
+        assert_eq!(
+            retention_stage(RETENTION_PURGE_DAYS * 24.0, None, 0).unwrap(),
+            RetentionStage::PurgeCandidate
+        );
+        // Past 7 days but re-referenced: retained.
+        assert_eq!(
+            retention_stage(RETENTION_PURGE_DAYS * 24.0 + 1.0, Some(100), 100).unwrap(),
+            RetentionStage::RetainedByReference
+        );
+    }
+
+    #[test]
+    fn the_retention_ladder_rejects_invalid_inputs() {
+        assert_eq!(
+            retention_stage(f64::NAN, None, 0).unwrap_err(),
+            RetentionError::InvalidAge
+        );
+        assert_eq!(
+            retention_stage(-1.0, None, 0).unwrap_err(),
+            RetentionError::InvalidAge
+        );
+        assert_eq!(
+            retention_stage(0.0, Some(10), 0).unwrap_err(),
+            RetentionError::ReferenceInFuture
         );
     }
 

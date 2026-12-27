@@ -87,10 +87,15 @@ impl MemoryService {
         let mut summaries: Vec<String> = Vec::new();
         let mut trust_base = 1.0f64;
         let mut fold_level = 0u32;
+        // §4.7 language-distribution analysis: count the sources' own language
+        // tags. This is the fold's language fact — no estimation, no LLM.
+        let mut language_counts: std::collections::BTreeMap<String, u32> =
+            std::collections::BTreeMap::new();
         for item in sources {
             let head = item.revisions.head();
             source_refs.push(item.revisions.id.clone());
             summaries.push(head.summary.clone());
+            *language_counts.entry(head_language(item)).or_insert(0) += 1;
             for fact in &head.key_facts {
                 if !facts.contains(fact) {
                     facts.push(fact.clone());
@@ -127,6 +132,20 @@ impl MemoryService {
                 ),
             });
         }
+        // §4.7: per-language shares of the folded sources. Deterministic:
+        // the dominant language is the largest group, ties break
+        // alphabetically. `summary_secondary` stays empty — this build ships
+        // no fold translation producer, and inventing one would fabricate
+        // text the sources never carried.
+        let total = sources.len() as f64;
+        let language_distribution: std::collections::BTreeMap<String, f64> = language_counts
+            .iter()
+            .map(|(language, count)| (language.clone(), *count as f64 / total))
+            .collect();
+        let dominant_language = language_counts
+            .iter()
+            .max_by(|left, right| left.1.cmp(right.1).then_with(|| right.0.cmp(left.0)))
+            .map(|(language, _)| language.clone());
         Ok(FoldedResult {
             summary,
             key_facts: facts,
@@ -136,6 +155,9 @@ impl MemoryService {
             token_count,
             protected_evidence_refs: evidence,
             forced_preserve,
+            summary_secondary: Vec::new(),
+            language_distribution,
+            dominant_language,
         })
     }
 

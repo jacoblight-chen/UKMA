@@ -52,8 +52,9 @@ pub(crate) use crate::domain::{
     SessionView, SkillAudit, SkillAuditEntry, SkillAuditResult, SkillDetail, SkillFind,
     SkillFindHit, SkillFindResult, SkillGet, SkillSummary, SkillValidate, SkillValidateResult,
     SkillView, StoreEpisode, StoreExtraction, SummaryRefreshReceipt, SummaryView, Trust,
-    TurnReceipt, TurnView, UpdateMemory, ValiditySet, ValiditySetResult, VerificationState,
-    WorkingState, RULE_SEARCH_MAX_RESULTS, SKILL_FIND_MAX_RESULTS,
+    TurnReceipt, TurnView, UpdateMemory, UserSignalReceipt, UserSignalRecord, ValiditySet,
+    ValiditySetResult, VerificationState, WorkingState, RULE_SEARCH_MAX_RESULTS,
+    SKILL_FIND_MAX_RESULTS,
 };
 pub(crate) use crate::episodic::{self, Episode, SweepAction, SweepDecision};
 pub(crate) use crate::fsrs::{self, FsrsState};
@@ -382,6 +383,19 @@ struct MemoryItem {
     tombstoned: bool,
     verification: VerificationState,
     fold_level: u32,
+    /// Authorized translations accepted through `memory.review_extraction`
+    /// (§25.4). This is the first real producer of translation data on the
+    /// item store: a translation is inert until a reviewer accepts the
+    /// extraction that proposed it, and it never replaces the original text.
+    /// Empty keeps the pre-existing shape (additive, wire-compatible).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub translations: Vec<crate::facts::Translation>,
+    /// Append-only explicit user feedback (§3.5), written by
+    /// `memory.user_signal_record`. Signals are ranking input for promotion
+    /// review; they never rewrite content, verification or ACLs. Empty keeps
+    /// the pre-existing shape (additive).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub user_signals: Vec<crate::facts::UserSignalEntry>,
 }
 
 impl MemoryItem {
@@ -400,6 +414,20 @@ impl MemoryItem {
     fn text(&self) -> String {
         let head = self.revisions.head();
         format!("{} {}", head.summary, head.content)
+    }
+
+    /// The indexed text of the item: its own text plus every accepted
+    /// translation, so a query in the translation's language can retrieve the
+    /// claim (FMA §5.2.5 lexical side, without the translation-max machinery
+    /// that needs per-variant scoring). Translations are indexed as-is; the
+    /// original is never replaced.
+    fn indexed_text(&self) -> String {
+        let mut text = self.text();
+        for translation in &self.translations {
+            text.push(' ');
+            text.push_str(&translation.text);
+        }
+        text
     }
 }
 
@@ -764,6 +792,11 @@ pub struct MemoryService {
     /// Static injection content source for `namespace.bootstrap_inject`
     /// (W-2.15, ADR-INT-009). When `None`, the injection set is empty.
     bootstrap_source: Option<Arc<dyn self::bootstrap::BootstrapSource>>,
+    /// CJK analyser for the retrieval index and query parsing (FC-C4 port).
+    /// When `None`, CJK text keeps the historical single-character
+    /// granularity; a composition-attached analyser upgrades both the indexed
+    /// documents and the query tokens together (the two must never diverge).
+    cjk_analyzer: Option<Arc<dyn crate::search::CjkAnalyzer>>,
 }
 
 /// A recorded event enqueue failure (the INV-06 audit trail).
@@ -817,7 +850,17 @@ impl MemoryService {
             namespace_profile: "namespace".to_string(),
             encryption: None,
             bootstrap_source: None,
+            cjk_analyzer: None,
         }
+    }
+
+    /// Attach the CJK analyser used by the retrieval index and the query
+    /// parser (FC-C4). Wire this before the first write: the analyser is part
+    /// of how documents are tokenized, and attaching it later would leave
+    /// already-indexed tokens produced by a different segmentation.
+    pub fn with_cjk_analyzer(mut self, analyzer: Arc<dyn crate::search::CjkAnalyzer>) -> Self {
+        self.cjk_analyzer = Some(analyzer);
+        self
     }
 
     /// Attach at-rest sealing for gateway secrets (Phase 12 S01, ADR-101,
@@ -1175,7 +1218,7 @@ impl MemoryService {
                     item.kind,
                     item.scope.tenant_id.clone(),
                     item.scope.project_id.clone(),
-                    item.text(),
+                    item.indexed_text(),
                 )
             })
             .collect();
@@ -1234,7 +1277,27 @@ impl MemoryService {
                 )
             })
             .collect();
+        // FC-C4: the analyser is part of the index's tokenization contract —
+        // set it immediately before the full rebuild so every document in the
+        // new generation is tokenized with the same analyser the query path
+        // will use.
+        state.index.set_cjk_analyzer(self.cjk_analyzer.clone());
         state.index.rebuild(rebuilt);
+        // §5.2.5 per-translation max scoring: the concatenated `indexed_text`
+        // stays the recall field (postings), while each language variant
+        // becomes its own rank field so BM25 takes the maximum instead of a
+        // blend. Documents without translations keep the single-field path.
+        for (id, item) in state.items.iter() {
+            if item.tombstoned || item.translations.is_empty() {
+                continue;
+            }
+            let mut fields = vec![item.text()];
+            for translation in &item.translations {
+                fields.push(translation.text.clone());
+            }
+            let refs: Vec<&str> = fields.iter().map(String::as_str).collect();
+            state.index.set_rank_fields(id, &refs);
+        }
         state.index_stale = false;
     }
 
@@ -1265,7 +1328,9 @@ impl MemoryService {
             .enumerate()
             .map(|(position, skill)| {
                 let text = format!("{} {}", skill.name, skill.description);
-                let tokens = crate::search::tokenize(&text);
+                // FC-C4: the skill projection and its query path must share
+                // one analyser, or their tokens are not comparable.
+                let tokens = crate::search::tokenize_with(&text, self.cjk_analyzer.as_deref());
                 let vector = embeddings
                     .as_ref()
                     .and_then(|vectors| vectors.get(position))

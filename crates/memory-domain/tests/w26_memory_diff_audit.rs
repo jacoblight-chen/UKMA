@@ -63,6 +63,7 @@ fn proposal(key: &str, content: &str) -> ExtractionProposal {
             _ => unreachable!("object literal"),
         },
         confidence: 0.9,
+        translation: None,
     }
 }
 

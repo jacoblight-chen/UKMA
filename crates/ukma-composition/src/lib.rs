@@ -32,6 +32,9 @@ pub use memory_domain::persistence::{AdapterProfileConfig, AdapterProfileKind};
 /// The process-wide LLM runtime (S11-S01, ADR-090).
 pub mod llm;
 
+/// The CJK analysis adapter for the domain's `CjkAnalyzer` port (FC-C4).
+pub mod cjk;
+
 /// The append-only LLM usage audit (ADR-090 follow-on).
 pub mod usage;
 
@@ -409,8 +412,28 @@ pub fn memory_service_on(
         llm::llm_runtime(),
         std::env::var_os("UKMA_COMPILE_MODEL").is_some(),
     );
+    let service = attach_cjk_analyzer(service);
     service.restore().map_err(|error| error.to_string())?;
     Ok(service)
+}
+
+/// Attach the dictionary-driven CJK analyser when the operator opts in
+/// (FC-C4): `UKMA_CJK_ANALYZER` set (any value) wires
+/// [`cjk::JiebaCjkAnalyzer`]; unset keeps the domain's historical
+/// single-character CJK granularity.
+///
+/// The gate is an explicit env var, mirroring `UKMA_COMPILE_MODEL`: CJK
+/// segmentation is part of the index's tokenization contract, so upgrading it
+/// is a deployment decision, never a silent default. With the analyser
+/// attached, the first index rebuild after start re-tokenizes every document,
+/// so an existing deployment sees word-level retrieval after one rebuild — no
+/// manual migration step.
+pub fn attach_cjk_analyzer(service: MemoryService) -> MemoryService {
+    if std::env::var_os("UKMA_CJK_ANALYZER").is_some() {
+        service.with_cjk_analyzer(Arc::new(cjk::JiebaCjkAnalyzer::new()))
+    } else {
+        service
+    }
 }
 
 /// Attach the process-wide LLM runtime's ports to a memory service
@@ -815,6 +838,64 @@ mod tests {
 
     /// The metadata port receives canonical keys and a *fresh connection* can
     /// read them back (the restart boundary, checked below the service).
+    /// FC-C4 end-to-end: with the dictionary analyser attached, a Chinese
+    /// episode is stored and retrieved through the real search path; the
+    /// default (no analyser) service keeps working at character granularity.
+    #[test]
+    fn the_cjk_analyzer_wires_into_service_retrieval_end_to_end() {
+        let ctx = context();
+        let chinese = || StoreEpisode {
+            input: EpisodeInput {
+                session_id: "s1".into(),
+                agent_id: "a1".into(),
+                agent_depth: 0,
+                episode_type: EpisodeType::ConversationTurn,
+                summary: "使用者偏好影片學習方式".into(),
+                full_text_ref: None,
+                key_facts: vec!["影片學習".into()],
+                outcome: EpisodeOutcome::Success,
+                source_refs: Vec::new(),
+                importance_score: 0.8,
+                language: "zh-Hant".into(),
+                evidence: Vec::new(),
+            },
+        };
+        let word_query = || SearchMemory {
+            query: MemoryQuery {
+                query: "學習方式".into(),
+                kinds: Vec::new(),
+                language: None,
+                after: None,
+                before: None,
+                min_trust: None,
+                max_results: 10,
+                detail: DetailLevel::Summary,
+                max_tokens: 1000,
+                rerank: None,
+                namespaces: Vec::new(),
+                plan: false,
+                tenant_wide: false,
+            },
+        };
+
+        let analyzed =
+            MemoryService::new().with_cjk_analyzer(Arc::new(cjk::JiebaCjkAnalyzer::new()));
+        analyzed.store_episode(&ctx, &chinese()).expect("store");
+        let page = analyzed.search(&ctx, &word_query()).expect("search");
+        assert_eq!(
+            page.items.len(),
+            1,
+            "the word-level query retrieves the episode"
+        );
+
+        // The default service is unchanged: the same query still retrieves at
+        // character granularity (no regression for existing deployments).
+        let plain = MemoryService::new();
+        plain.store_episode(&ctx, &chinese()).expect("store");
+        let page = plain.search(&ctx, &word_query()).expect("search");
+        assert_eq!(page.items.len(), 1, "the default path must not regress");
+    }
+
     #[test]
     fn metadata_port_receives_item_keys() {
         let path = temp_db("keys");

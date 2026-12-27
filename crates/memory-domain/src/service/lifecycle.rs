@@ -337,6 +337,9 @@ impl MemoryService {
             .map(|fact| fact.id.clone())
             .collect();
         let mut promoted: Vec<String> = Vec::new();
+        // Merge groups of identical claims, produced by the Align stage and
+        // calibrated in Calibrate (§27.1). Empty until Align runs.
+        let mut merge_groups: Vec<Vec<String>> = Vec::new();
 
         for stage in crate::consolidation::Stage::ALL {
             let input_hash = short_hash(&[
@@ -357,8 +360,32 @@ impl MemoryService {
                     }
                 }
                 crate::consolidation::Stage::Align => {
+                    // Real merge plan: candidates whose normalized
+                    // (subject, predicate, object) coincide are claims of one
+                    // proposition and merge candidates (§27.1). The plan is
+                    // carried to Calibrate, which turns it into confidences.
+                    let mut groups: std::collections::BTreeMap<String, Vec<String>> =
+                        std::collections::BTreeMap::new();
+                    for id in &candidates {
+                        let Some(fact) = state.facts.get(id) else {
+                            continue;
+                        };
+                        let key = format!(
+                            "{}|{}|{}",
+                            fact.subject.trim().to_lowercase(),
+                            fact.predicate.trim().to_lowercase(),
+                            fact.object.trim().to_lowercase()
+                        );
+                        groups.entry(key).or_default().push(id.clone());
+                    }
+                    merge_groups = groups
+                        .into_values()
+                        .filter(|group| group.len() > 1)
+                        .collect();
+                    let plan_tokens: Vec<String> =
+                        merge_groups.iter().map(|group| group.join("~")).collect();
                     crate::consolidation::StageOutcome::Completed {
-                        output_hash: short_hash(&["align", &candidates.len().to_string()]),
+                        output_hash: short_hash(&plan_tokens),
                     }
                 }
                 crate::consolidation::Stage::DetectContradictions => {
@@ -399,13 +426,55 @@ impl MemoryService {
                     }
                 }
                 crate::consolidation::Stage::Calibrate => {
-                    let total: f64 = candidates
-                        .iter()
-                        .filter_map(|id| state.facts.get(id))
-                        .map(|fact| fact.confidence)
-                        .sum();
+                    // Turn the Align merge plan into calibrated confidences
+                    // (§25.4): an uncontested group merges with the
+                    // independent-source formula `1 - ∏(1 - cᵢ)`; a group
+                    // whose members disagree on the qualifier calibrates
+                    // conservatively to its weakest member; and when that
+                    // calibration drops more than 30% below the strongest
+                    // source, the group is a false friend and stays split
+                    // (the claims are never merged into one).
+                    let mut plan: Vec<String> = Vec::new();
+                    let mut splits: Vec<String> = Vec::new();
+                    for group in &merge_groups {
+                        let facts: Vec<&crate::facts::SemanticFact> =
+                            group.iter().filter_map(|id| state.facts.get(id)).collect();
+                        if facts.len() < 2 {
+                            continue;
+                        }
+                        let confidences: Vec<f64> =
+                            facts.iter().map(|fact| fact.confidence).collect();
+                        let primary = confidences
+                            .iter()
+                            .cloned()
+                            .fold(f64::NEG_INFINITY, f64::max);
+                        // A qualifier disagreement inside the group makes it
+                        // contested: `classify` with a maximal similarity
+                        // separates Equivalent from Contradicts on qualifiers.
+                        let contested = facts.iter().any(|left| {
+                            facts.iter().any(|right| {
+                                left.id != right.id
+                                    && crate::facts::classify(left, right, 1.0)
+                                        == crate::facts::ClaimRelation::Contradicts
+                            })
+                        });
+                        let merged = crate::facts::merge_confidence(&confidences)?;
+                        let calibrated = if contested {
+                            confidences.iter().cloned().fold(f64::INFINITY, f64::min)
+                        } else {
+                            merged
+                        };
+                        let guard = crate::facts::false_friend_check(primary, calibrated);
+                        if guard.split {
+                            splits.push(group.join("~"));
+                        } else {
+                            plan.push(format!("{}={calibrated:.4}", group.join("~")));
+                        }
+                    }
+                    let mut tokens = plan;
+                    tokens.extend(splits);
                     crate::consolidation::StageOutcome::Completed {
-                        output_hash: short_hash(&[&format!("{total:.4}")]),
+                        output_hash: short_hash(&tokens),
                     }
                 }
                 crate::consolidation::Stage::Promote => {

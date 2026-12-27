@@ -55,6 +55,15 @@ pub struct Episode {
     pub fsrs: FsrsState,
     /// Instant of the last successful review.
     pub last_review: i64,
+    /// Instant the record was last re-referenced by a consumer (FMA §7.4).
+    ///
+    /// This is a *reference* fact, not a maintenance fact: `last_review` is
+    /// refreshed by sweep passes and must never stand in for it, or every
+    /// record would look "re-referenced" and the purge horizon would never
+    /// fire. `None` means never referenced; an old record deserializes
+    /// without the field as `None` (additive, wire-compatible).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_referenced_at: Option<i64>,
     /// Legal hold flag (§22.2 R8).
     pub legal_hold: bool,
     /// Explicitly pinned by the user (§22.2 R6).
@@ -123,6 +132,31 @@ impl Episode {
             return Err(self.conflict(&format!("become {}", next.as_str())));
         }
         self.state = next;
+        Ok(())
+    }
+
+    /// Record that a consumer re-referenced this episode at `now` (FMA §7.4).
+    ///
+    /// Refuses instants before creation or after `now` relative to the record
+    /// clock (a future instant would launder the record past the purge
+    /// horizon). Repeated calls only move the instant forward.
+    pub fn mark_referenced(&mut self, now: i64) -> Result<()> {
+        if now < self.created_at {
+            return Err(MemoryError::InvalidInstant {
+                detail: format!(
+                    "reference at {now} precedes creation at {}",
+                    self.created_at
+                ),
+            });
+        }
+        if let Some(previous) = self.last_referenced_at {
+            if now < previous {
+                return Err(MemoryError::InvalidInstant {
+                    detail: format!("reference at {now} precedes the previous one at {previous}"),
+                });
+            }
+        }
+        self.last_referenced_at = Some(now);
         Ok(())
     }
 
@@ -454,6 +488,7 @@ mod tests {
             purge_after: 7 * 86_400,
             fsrs: FsrsState::default(),
             last_review: 0,
+            last_referenced_at: None,
             legal_hold: false,
             pinned: false,
             pending_review: false,
@@ -461,6 +496,50 @@ mod tests {
             protected_refs: vec![],
             language: "en".into(),
         }
+    }
+
+    #[test]
+    fn mark_referenced_records_the_fact_and_refuses_impossible_instants() {
+        let mut live = episode(EpisodeState::Active);
+        assert_eq!(live.last_referenced_at, None);
+        live.mark_referenced(100).unwrap();
+        assert_eq!(live.last_referenced_at, Some(100));
+        // Repeated calls only move forward.
+        live.mark_referenced(200).unwrap();
+        assert_eq!(live.last_referenced_at, Some(200));
+        // A rewind is refused (it would un-reference the record).
+        assert!(live.mark_referenced(150).is_err());
+        // An instant before creation is refused.
+        let mut born_later = episode(EpisodeState::Active);
+        born_later.created_at = 500;
+        assert!(born_later.mark_referenced(100).is_err());
+    }
+
+    #[test]
+    fn an_old_record_without_the_field_deserializes_as_never_referenced() {
+        // Wire compatibility: records written before `last_referenced_at`
+        // existed must load, and "field absent" must mean None, never 0.
+        let json = r#"{
+            "id": "mem:a:b:1", "session_id": "s1", "task_id": "t1",
+            "agent_id": "a1", "depth": 0, "created_at": 0,
+            "episode_type": "conversation_turn", "summary": "x",
+            "full_text_ref": null, "key_facts": [], "outcome": "success",
+            "importance_score": 0.5, "fold_level": 0,
+            "parent_episode_id": null, "source_refs": [],
+            "trust": {"source": 0.5, "agent": 0.5, "extraction": 0.5},
+            "state": "active", "held_from": null,
+            "active_until": 3600, "purge_after": 604800,
+            "fsrs": {"stability_days": 2.0, "difficulty": 5.0, "reviews": 0},
+            "last_review": 0, "legal_hold": false, "pinned": false,
+            "pending_review": false, "active_job": false,
+            "protected_refs": [], "language": "en"
+        }"#;
+        let loaded: Episode = serde_json::from_str(json).unwrap();
+        assert_eq!(loaded.last_referenced_at, None);
+        // A round trip of a never-referenced record omits the field.
+        let plain = episode(EpisodeState::Active);
+        let serialized = serde_json::to_string(&plain).unwrap();
+        assert!(!serialized.contains("last_referenced_at"));
     }
 
     #[test]

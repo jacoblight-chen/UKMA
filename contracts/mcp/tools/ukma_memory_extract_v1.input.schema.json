@@ -46,6 +46,17 @@
           "additionalProperties": true,
           "description": "Structured payload; `content` is used as the body when present.",
           "type": "object"
+        },
+        "translation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/wire.TranslationProposal"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "An authorized translation of the claim proposed by the extractor (§25.4). Carried through review and stored beside the claim, so an accepted translation becomes the first real producer of `SemanticFact.translations`-shaped data on the item store. Optional; absent keeps the pre-existing shape."
         }
       },
       "required": [
@@ -82,6 +93,29 @@
       "required": [
         "proposals",
         "source"
+      ],
+      "type": "object"
+    },
+    "wire.TranslationProposal": {
+      "description": "A translation proposal attached to an extraction (FMA §25.4).",
+      "properties": {
+        "language": {
+          "description": "BCP-47 target language.",
+          "type": "string"
+        },
+        "text": {
+          "description": "Translated utterance of the claim.",
+          "type": "string"
+        },
+        "translator_version": {
+          "description": "Translator version recorded on the accepted translation.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "language",
+        "text",
+        "translator_version"
       ],
       "type": "object"
     },

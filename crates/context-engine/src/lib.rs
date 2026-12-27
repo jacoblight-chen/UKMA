@@ -11,6 +11,7 @@ pub mod eviction;
 pub mod folding;
 pub mod gateway_loop;
 pub mod paging;
+pub mod scorer;
 
 pub use budget::{
     allocate, b_eff, check_allocation, compression_thresholds, next_compression_stage, shares,
@@ -21,7 +22,10 @@ pub use eviction::{
     Candidate, DeterministicPolicy, EvictionPolicy, RankedEvictions, ShadowRecord, ShadowRlPolicy,
 };
 pub use folding::{
-    classify, decide, trust_after_folding, FallbackReason, Feature, FeatureVector, FoldDecision,
-    FoldLevel, PreserveRule, FEATURE_COUNT, FOLD_HIGH, FOLD_LOW, FOLD_TRUST_KAPPA,
+    classify, decide, is_over_folded, merge_fragments, trust_after_folding, FallbackReason,
+    Feature, FeatureVector, FoldDecision, FoldLevel, Fragment, FragmentMerge, PreserveRule,
+    FEATURE_COUNT, FOLD_HIGH, FOLD_LOW, FOLD_TRUST_KAPPA, FRAGMENT_TOKEN_THRESHOLD, MAX_FOLD_LEVEL,
+    OVER_FOLD_IMPORTANCE,
 };
 pub use paging::{checksum, page_in, page_out, OpenedPage, PageError, PageRecord};
+pub use scorer::BaselineScorer;

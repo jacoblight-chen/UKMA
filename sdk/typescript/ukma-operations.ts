@@ -186,6 +186,7 @@ export type OperationId =
   | 'system.run_job' |
   | 'system.run_tool' |
   | 'memory.refresh_summary' |
+  | 'memory.user_signal_record' |
   | 'memory.privacy_upsert' |
   | 'memory.privacy_get' |
   | 'memory.privacy_activate' |
@@ -530,6 +531,7 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'system.run_job', uri: 'ukma.system.run_job.v1', mcp: 'ukma_system_run_job_v1', scopes: ['system:manage'], idempotency: 'required' },
   { id: 'system.run_tool', uri: 'ukma.system.run_tool.v1', mcp: 'ukma_system_run_tool_v1', scopes: ['system:manage'], idempotency: 'not_required' },
   { id: 'memory.refresh_summary', uri: 'ukma.memory.refresh_summary.v1', mcp: 'ukma_memory_refresh_summary_v1', scopes: ['memory:write'], idempotency: 'required' },
+  { id: 'memory.user_signal_record', uri: 'ukma.memory.user_signal_record.v1', mcp: 'ukma_memory_user_signal_record_v1', scopes: ['memory:write'], idempotency: 'required' },
   { id: 'memory.privacy_upsert', uri: 'ukma.memory.privacy_upsert.v1', mcp: 'ukma_memory_privacy_upsert_v1', scopes: ['memory:write'], idempotency: 'required' },
   { id: 'memory.privacy_get', uri: 'ukma.memory.privacy_get.v1', mcp: 'ukma_memory_privacy_get_v1', scopes: ['memory:read'], idempotency: 'not_required' },
   { id: 'memory.privacy_activate', uri: 'ukma.memory.privacy_activate.v1', mcp: 'ukma_memory_privacy_activate_v1', scopes: ['memory:write'], idempotency: 'required' },

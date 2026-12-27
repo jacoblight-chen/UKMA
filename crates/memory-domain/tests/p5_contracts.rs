@@ -441,6 +441,88 @@ fn fold_keeps_every_evidence_reference_across_a_chain() {
     assert!(once.trust_score > 0.0 && once.trust_score < 0.5);
 }
 
+#[test]
+fn a_monolingual_fold_degrades_to_an_empty_secondary_and_a_full_distribution() {
+    // §4.7 single-language path: the distribution is the sources' own tags,
+    // secondary stays empty (no fold translation producer ships), and the
+    // dominant language is that single language.
+    let (service, _) = service();
+    let ctx = root();
+    let (first, _) = store(&service, &ctx, "alpha order shipped");
+    let (second, _) = store(&service, &ctx, "beta order signed");
+    let folded = service
+        .fold(
+            &ctx,
+            &FoldMemory {
+                input: FoldInput {
+                    episode_refs: vec![
+                        Ref::new(first, MemoryKind::Episodic, "\"a\""),
+                        Ref::new(second, MemoryKind::Episodic, "\"b\""),
+                    ],
+                    policy_id: "policy:default".into(),
+                    max_tokens: 100,
+                    target_agent_id: "agent-main".into(),
+                },
+                model_score: Some(0.5),
+            },
+        )
+        .unwrap();
+    assert!(folded.summary_secondary.is_empty(), "no producer, no text");
+    assert_eq!(folded.language_distribution, {
+        let mut expected = std::collections::BTreeMap::new();
+        expected.insert("en".to_string(), 1.0);
+        expected
+    });
+    assert_eq!(folded.dominant_language.as_deref(), Some("en"));
+}
+
+#[test]
+fn a_multilingual_fold_reports_the_language_distribution_and_a_deterministic_dominant() {
+    let (service, _) = service();
+    let ctx = root();
+    let mut zh = episode("使用者偏好影片學習");
+    zh.language = "zh-Hant".into();
+    let mut ja = episode("ユーザーは動画学習を好む");
+    ja.language = "ja".into();
+    let store_with = |service: &MemoryService, input: EpisodeInput| {
+        service
+            .store_episode(&ctx, &StoreEpisode { input })
+            .unwrap()
+            .resource_id
+    };
+    let refs = [
+        Ref::new(store_with(&service, zh), MemoryKind::Episodic, "\"zh\""),
+        Ref::new(store_with(&service, ja), MemoryKind::Episodic, "\"ja\""),
+        Ref::new(
+            store_with(&service, episode("gamma shipped")),
+            MemoryKind::Episodic,
+            "\"g\"",
+        ),
+    ];
+    let folded = service
+        .fold(
+            &ctx,
+            &FoldMemory {
+                input: FoldInput {
+                    episode_refs: refs.to_vec(),
+                    policy_id: "policy:default".into(),
+                    max_tokens: 400,
+                    target_agent_id: "agent-main".into(),
+                },
+                model_score: Some(0.5),
+            },
+        )
+        .unwrap();
+    let mut expected = std::collections::BTreeMap::new();
+    expected.insert("en".to_string(), 1.0 / 3.0);
+    expected.insert("ja".to_string(), 1.0 / 3.0);
+    expected.insert("zh-Hant".to_string(), 1.0 / 3.0);
+    assert_eq!(folded.language_distribution, expected);
+    // Every language has one source: the tie breaks alphabetically.
+    assert_eq!(folded.dominant_language.as_deref(), Some("en"));
+    assert!(folded.summary_secondary.is_empty());
+}
+
 // -- eviction ---------------------------------------------------------------
 
 #[test]

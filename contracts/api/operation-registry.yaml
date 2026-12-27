@@ -7,7 +7,7 @@ counts:
   compile: 2
   database: 6
   document: 29
-  memory: 60
+  memory: 61
   namespace: 19
   live: 10
   peers: 4
@@ -20,7 +20,7 @@ counts:
   kanban: 5
   hooks: 2
   oauth: 5
-  total: 334
+  total: 335
 field_contract: §41.1 — every operation MUST carry all 15 fields
 operations:
   - operation_id: code.analyze_repository
@@ -5849,6 +5849,35 @@ operations:
     operation_uri: ukma.memory.refresh_summary.v1
     mcp_tool: ukma_memory_refresh_summary_v1
     server_method: POST /api/v1/memory/refresh_summary
+    declaration_section: "34.2"
+  - operation_id: memory.user_signal_record
+    api_major: 1
+    domain: memory
+    request_schema: https://schemas.ukma.dev/v1/memory.user_signal_record.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/memory.user_signal_record.response.schema.json
+    required_scopes:
+      - memory:write
+    preconditions:
+      - authorized_scope
+    state_machine: update
+    consistency_modes: *id001
+    idempotency: required
+    concurrency: not_applicable
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - INVALID_ARGUMENT
+      - NOT_FOUND
+    events: []
+    storage_ports:
+      - MetadataStore
+    tests:
+      - MAPI-54
+    operation_uri: ukma.memory.user_signal_record.v1
+    mcp_tool: ukma_memory_user_signal_record_v1
+    server_method: POST /api/v1/memory/user_signal_record
     declaration_section: "34.2"
   - operation_id: memory.privacy_upsert
     api_major: 1

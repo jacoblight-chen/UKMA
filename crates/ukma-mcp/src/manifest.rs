@@ -13,8 +13,9 @@ use crate::rest;
 
 /// Registered domain operations (code 48 (+ list_file_tree / control_flow,
 /// gap-fill 2026-12-17) + document 29 (+ document.download, OpenViking
-/// parity) + memory 60 (S11: skill find / validate / audit, ADR-110; S12:
-/// rule search, ADR-111; C5 tripstream `skill_get`, ADR-091) + traceability
+/// parity) + memory 61 (S11: skill find / validate / audit, ADR-110; S12:
+/// rule search, ADR-111; C5 tripstream `skill_get`, ADR-091; MAPI-54:
+/// user_signal_record, FMA §3.5) + traceability
 /// 17 + pro 41 (A-r2 gap closure: + 8 Tier-3 bounty detectors; W-1.4: + 4
 /// harness-only Tier-3 detectors) + live 10 +
 /// namespace 19 (+ namespace.edit, OpenViking parity; + namespace.read,
@@ -22,7 +23,7 @@ use crate::rest;
 /// gap-fill) + oauth 5 (ADR-094) + skill 5 + mcp_tool 4 + kanban 5 (W-1.4) +
 /// compile 2 + hooks 2 (+ prompt_inject, gap-fill) + database 6
 /// (DBAPI-01..06, 2026-12-26)).
-pub const DOMAIN_OPERATION_COUNT: usize = 281;
+pub const DOMAIN_OPERATION_COUNT: usize = 282;
 /// Registered system operations (`capabilities`, `get_operation`, `get_job`,
 /// `cancel_job`, `metrics`, `storage_status`, `list_jobs`, `run_job`, the four
 /// `namespace_*` readers, the eight identity operations, the four group

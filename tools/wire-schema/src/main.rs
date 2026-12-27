@@ -365,6 +365,9 @@ macro_rules! wire_table {
     ("memory.diff", "response", mem::domain::ExtractionDiff),
     ("memory.refresh_summary", "request", mem::domain::RefreshSummary),
     ("memory.refresh_summary", "response", mem::domain::SummaryRefreshReceipt),
+    // MAPI-54 (FMA §3.5): explicit user feedback on a memory item.
+    ("memory.user_signal_record", "request", mem::domain::UserSignalRecord),
+    ("memory.user_signal_record", "response", mem::domain::UserSignalReceipt),
     ("memory.privacy_upsert", "request", mem::domain::PrivacyUpsert),
     ("memory.privacy_upsert", "response", mem::domain::PrivacyEntryView),
     ("memory.privacy_get", "request", mem::domain::PrivacyGet),

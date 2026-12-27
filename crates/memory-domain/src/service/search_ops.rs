@@ -743,6 +743,7 @@ impl MemoryService {
             purge_after: now + ROOT_PURGE_AFTER_DAYS * 86_400,
             fsrs: FsrsState::default(),
             last_review: now,
+            last_referenced_at: None,
             legal_hold: false,
             pinned: false,
             pending_review: false,
@@ -766,6 +767,8 @@ impl MemoryService {
                 tombstoned: false,
                 verification: VerificationState::Unverified,
                 fold_level: 0,
+                translations: Vec::new(),
+                user_signals: Vec::new(),
             },
         );
         if let Some(key) = &ctx.idempotency_key {
@@ -805,7 +808,10 @@ impl MemoryService {
         search::validate_query(&request.query)?;
         let requested = ItemScope::from_context(ctx);
         let now = self.now();
-        let query_tokens = search::tokenize(&request.query.query);
+        // FC-C4: the query is tokenized with the same analyser the index was
+        // rebuilt with, so CJK terms compare like with like.
+        let query_tokens =
+            search::tokenize_with(&request.query.query, self.cjk_analyzer.as_deref());
 
         let (docs, channels) = {
             let mut state = self.lock();
@@ -953,7 +959,14 @@ impl MemoryService {
             (docs, channels)
         };
 
-        let mut outcome = search::rerank_and_fuse(&request.query, &docs, channels, now)?;
+        // FMA §10.6: a confident language preference reorders results. The
+        // counts come from the visible corpus itself (the honest proxy this
+        // layer holds; the session-turn history lives one level up) and the
+        // threshold gate lives in `confident_preferred_language` — a weak
+        // prior yields `None`, i.e. no reordering.
+        let preferred = Self::confident_language_preference(&docs);
+        let mut outcome =
+            search::rerank_and_fuse(&request.query, &docs, channels, now, preferred.as_deref())?;
         // ADR-071: an optional cross-encoder pass over the fused head.
         //
         // A reranker that cannot run is a quality regression, not an error: the
@@ -1077,7 +1090,7 @@ impl MemoryService {
         let all_query_tokens: Vec<Vec<String>> = plan
             .queries
             .iter()
-            .map(|q| search::tokenize(&q.text))
+            .map(|q| search::tokenize_with(&q.text, self.cjk_analyzer.as_deref()))
             .collect();
 
         let (docs, per_query_channels) = {
@@ -1229,6 +1242,7 @@ impl MemoryService {
 
         // Fuse each query's channels, then merge the per-query rankings with RRF.
         let now = self.now();
+        let preferred = Self::confident_language_preference(&docs);
         let mut scores: BTreeMap<String, f64> = BTreeMap::new();
         let mut views: BTreeMap<String, MemoryView> = BTreeMap::new();
         let mut query_results: Vec<QueryResult> = Vec::new();
@@ -1242,6 +1256,7 @@ impl MemoryService {
                 &docs,
                 channels.clone(),
                 now,
+                preferred.as_deref(),
             )?;
             for (rank, hit) in outcome.hits.iter().enumerate() {
                 let id = hit.id.clone();
@@ -1482,5 +1497,31 @@ impl MemoryService {
             applicable: request.applicable,
             revision: head_revision,
         })
+    }
+}
+
+/// The confident language preference of a visible corpus (FMA §10.6).
+///
+/// Counts the language of every document the caller can actually see; the
+/// threshold gate (and the explicit-setting rule) lives in
+/// [`crate::language::confident_preferred_language`], so a weak prior yields
+/// `None` and the ranking is untouched. Empty language tags are not counted:
+/// a record that does not declare a language cannot vote for one.
+fn confident_corpus_language_preference(docs: &[search::SearchDocument]) -> Option<String> {
+    let mut counts: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
+    for doc in docs {
+        let language = doc.language.trim();
+        if language.is_empty() {
+            continue;
+        }
+        *counts.entry(language.to_string()).or_default() += 1;
+    }
+    crate::language::confident_preferred_language(&counts, None)
+        .map(|(language, _probability)| language)
+}
+
+impl MemoryService {
+    fn confident_language_preference(docs: &[search::SearchDocument]) -> Option<String> {
+        confident_corpus_language_preference(docs)
     }
 }

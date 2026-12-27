@@ -72,6 +72,18 @@ pub struct SummaryRefreshReceipt {
     pub skipped: u32,
 }
 
+/// `memory.user_signal_record` response (MAPI-54).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UserSignalReceipt {
+    /// Memory item the signal was recorded on.
+    pub memory_id: String,
+    /// Value recorded (echoed).
+    pub signal: crate::facts::UserSignalValue,
+    /// Total signals now recorded on the item.
+    pub signals_recorded: u32,
+}
+
 /// `memory.layers` response (tripstream C1, ADR-090): the L0/L1/L2 layers of
 /// one memory record. L0/L1 are the deterministic sidecar derivation
 /// (ADR-067); L2 is the record body. A `None` request level returns all
@@ -390,6 +402,13 @@ pub struct ExtractionProposal {
     pub payload: serde_json::Map<String, serde_json::Value>,
     /// Model confidence in `[0,1]`.
     pub confidence: f64,
+    /// An authorized translation of the claim proposed by the extractor
+    /// (§25.4). Carried through review and stored beside the claim, so an
+    /// accepted translation becomes the first real producer of
+    /// `SemanticFact.translations`-shaped data on the item store. Optional;
+    /// absent keeps the pre-existing shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub translation: Option<crate::extraction::TranslationProposal>,
 }
 
 /// `memory.extract` response.
@@ -474,7 +493,8 @@ pub struct ExtractionDiffEntry {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FoldedResult {
-    /// Summary text.
+    /// Summary text. Always the primary-language digest, so a single-language
+    /// consumer keeps working unchanged (§4.7).
     pub summary: String,
     /// Facts that survived the fold.
     pub key_facts: Vec<String>,
@@ -490,6 +510,33 @@ pub struct FoldedResult {
     pub protected_evidence_refs: Vec<String>,
     /// Whether safety rules forced a lossless result.
     pub forced_preserve: bool,
+    /// Secondary-language summaries of the fold (§4.7). Empty in this build:
+    /// folding has no translation producer, so a monolingual fold degrades to
+    /// an empty list and [`Self::summary`] stays the only text. Additive —
+    /// absent serialises as the pre-existing shape.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub summary_secondary: Vec<FoldedSummaryVariant>,
+    /// Share of folded sources per language, in `[0,1]` and summing to 1
+    /// (§4.7 language-distribution analysis). Computed from the sources' own
+    /// language tags; empty only when there are no sources, which folding
+    /// refuses. Additive field.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub language_distribution: std::collections::BTreeMap<String, f64>,
+    /// The largest group in [`Self::language_distribution`]; ties break
+    /// alphabetically so the choice is deterministic. `None` when there is
+    /// no distribution (no sources), which folding refuses. Additive field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dominant_language: Option<String>,
+}
+
+/// One language variant of a folded summary (§4.7).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FoldedSummaryVariant {
+    /// BCP-47 language of the variant.
+    pub language: String,
+    /// Summary text in that language.
+    pub text: String,
 }
 
 /// Receipt of a paging operation (§34.1).

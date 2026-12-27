@@ -339,6 +339,7 @@ fn e2e_extraction_review_consolidation_search() {
                 map
             }),
             confidence: proposal.confidence,
+            translation: None,
         }],
     };
     let receipt = service
@@ -426,6 +427,7 @@ fn store_one(
             .cloned()
             .expect("json object"),
             confidence: 0.9,
+            translation: None,
         }],
     };
     let receipt = service

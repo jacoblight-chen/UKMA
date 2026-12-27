@@ -449,6 +449,8 @@ pub enum OperationId {
     SystemRunTool,
     /// `memory.refresh_summary`
     MemoryRefreshSummary,
+    /// `memory.user_signal_record`
+    MemoryUserSignalRecord,
     /// `memory.privacy_upsert`
     MemoryPrivacyUpsert,
     /// `memory.privacy_get`
@@ -4233,6 +4235,25 @@ pub const OPERATIONS: &[OperationSpec] = &[
         server_method: "POST /api/v1/memory/refresh_summary",
     },
     OperationSpec {
+        operation_id: "memory.user_signal_record",
+        api_major: 1,
+        operation_uri: "ukma.memory.user_signal_record.v1",
+        request_schema: "https://schemas.ukma.dev/v1/memory.user_signal_record.request.schema.json",
+        response_schema: "https://schemas.ukma.dev/v1/memory.user_signal_record.response.schema.json",
+        required_scopes: &["memory:write"],
+        preconditions: &["authorized_scope"],
+        state_machine: StateMachine::RevisionCas,
+        consistency_modes: &["eventual", "read_your_writes", "snapshot", "strict_generation"],
+        idempotency: Idempotency::Required,
+        concurrency: Concurrency::NotApplicable,
+        error_codes: &["INVALID_SCHEMA", "UNAUTHENTICATED", "FORBIDDEN", "INTERNAL", "INVALID_ARGUMENT", "NOT_FOUND"],
+        events: &[],
+        storage_ports: &["MetadataStore"],
+        tests: &["MAPI-54"],
+        mcp_tool: "ukma_memory_user_signal_record_v1",
+        server_method: "POST /api/v1/memory/user_signal_record",
+    },
+    OperationSpec {
         operation_id: "memory.privacy_upsert",
         api_major: 1,
         operation_uri: "ukma.memory.privacy_upsert.v1",
@@ -7308,6 +7329,7 @@ pub const OPERATION_ENUM: &[OperationId] = &[
     OperationId::SystemRunJob,
     OperationId::SystemRunTool,
     OperationId::MemoryRefreshSummary,
+    OperationId::MemoryUserSignalRecord,
     OperationId::MemoryPrivacyUpsert,
     OperationId::MemoryPrivacyGet,
     OperationId::MemoryPrivacyActivate,

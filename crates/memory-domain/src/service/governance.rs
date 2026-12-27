@@ -289,6 +289,43 @@ impl MemoryService {
         Ok(SummaryRefreshReceipt { summaries, skipped })
     }
 
+    // -- MAPI-54 -------------------------------------------------------------
+
+    /// `memory.user_signal_record` ? persist one explicit user-feedback
+    /// signal on a memory item (§3.5).
+    ///
+    /// Append-only: the signal is ranking input a promotion review reads, and
+    /// never rewrites content, verification state or ACLs. An unknown,
+    /// tombstoned or out-of-scope item is a `NotFound` — the signal surface
+    /// does not confirm what exists outside the caller's visibility.
+    pub fn user_signal_record(
+        &self,
+        ctx: &RequestContext,
+        request: &UserSignalRecord,
+    ) -> Result<UserSignalReceipt> {
+        self.authorizer.require_scope(ctx, SCOPE_WRITE)?;
+        let requested = ItemScope::from_context(ctx);
+        let now = self.now();
+        let mut state = self.lock();
+        let item = state
+            .items
+            .get_mut(&request.memory_id)
+            .filter(|item| !item.tombstoned && Self::visible_to(&requested, item))
+            .ok_or_else(|| MemoryError::NotFound {
+                resource: format!("memory item {}", request.memory_id),
+            })?;
+        item.user_signals.push(crate::facts::UserSignalEntry {
+            signal: request.signal,
+            note: request.note.clone(),
+            recorded_at: now,
+        });
+        Ok(UserSignalReceipt {
+            memory_id: request.memory_id.clone(),
+            signal: request.signal,
+            signals_recorded: item.user_signals.len() as u32,
+        })
+    }
+
     // -- MAPI-34 -------------------------------------------------------------
 
     /// `memory.extract` ? record what an extractor proposed.
@@ -335,6 +372,7 @@ impl MemoryService {
                 item_id: None,
                 item_etag: None,
                 reason: None,
+                translation: proposal.translation.clone(),
             });
         }
         let record = crate::extraction::ExtractionRecord::new(
@@ -563,7 +601,28 @@ impl MemoryService {
                         ..MemoryPatch::default()
                     };
                     item.revisions.append(&patch, Vec::new(), now, &author)?;
+                    // An accepted translation attaches to the updated item
+                    // too; a repeat of the same language is not duplicated.
+                    // `state.index_stale` is set after the borrow ends.
+                    let mut translation_attached = false;
+                    if let Some(translation) = &proposal.translation {
+                        let duplicate = item
+                            .translations
+                            .iter()
+                            .any(|existing| existing.language == translation.language);
+                        if !duplicate {
+                            item.translations.push(crate::facts::Translation {
+                                language: translation.language.clone(),
+                                text: translation.text.clone(),
+                                verified: true,
+                            });
+                            translation_attached = true;
+                        }
+                    }
                     let etag = item.revisions.head().etag.clone();
+                    if translation_attached {
+                        state.index_stale = true;
+                    }
                     (item_id, etag, "updated")
                 }
                 None => {
@@ -580,6 +639,20 @@ impl MemoryService {
                         author.clone(),
                     );
                     let etag = revisions.head().etag.clone();
+                    // The extractor-proposed translation, when present, is
+                    // stored beside the claim (§25.4): the review gate is the
+                    // authorization, and the original text is never replaced.
+                    let translations = proposal
+                        .translation
+                        .as_ref()
+                        .map(|translation| {
+                            vec![crate::facts::Translation {
+                                language: translation.language.clone(),
+                                text: translation.text.clone(),
+                                verified: true,
+                            }]
+                        })
+                        .unwrap_or_default();
                     state.items.insert(
                         item_id.clone(),
                         MemoryItem {
@@ -591,6 +664,8 @@ impl MemoryService {
                             tombstoned: false,
                             verification: VerificationState::Unverified,
                             fold_level: 0,
+                            translations,
+                            user_signals: Vec::new(),
                         },
                     );
                     (item_id, etag, "created")

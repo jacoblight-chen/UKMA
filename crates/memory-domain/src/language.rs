@@ -154,6 +154,204 @@ pub fn candidate_tags(text: &str) -> Vec<&'static str> {
     tags
 }
 
+/// What a language detection rests on — the provenance of the answer.
+///
+/// A detection that cannot name its basis is not a detection: callers that
+/// persist the tag MUST persist the basis with it, so a downstream gate can
+/// tell "decided" from "script convention" (FMA §15.2 language-detection row).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DetectionBasis {
+    /// Stopword-vocabulary evidence from the text itself.
+    Vocabulary,
+    /// Script evidence (kana ⇒ ja, Hangul ⇒ ko and similar script-unique
+    /// answers).
+    Script,
+    /// No evidence either way: the tag is an honest `und-*` candidate, never
+    /// a guessed language.
+    Undetermined,
+}
+
+impl DetectionBasis {
+    /// Stable token for audit records.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DetectionBasis::Vocabulary => "vocabulary",
+            DetectionBasis::Script => "script",
+            DetectionBasis::Undetermined => "undetermined",
+        }
+    }
+}
+
+/// One language detection with its provenance.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LanguageDetection {
+    /// BCP-47-style tag: a language code when decided, an `und-*` candidate
+    /// otherwise.
+    pub tag: String,
+    /// What the answer rests on.
+    pub basis: DetectionBasis,
+    /// Confidence in `[0,1]`; `0.0` for an undetermined answer.
+    pub confidence: f64,
+}
+
+/// Stopword vocabulary per Latin-script language, lowercased. The sets are
+/// small and deliberately overlap-free on their discriminating words.
+const VOCABULARY_EN: &[&str] = &[
+    "the", "is", "are", "was", "were", "of", "and", "to", "in", "that", "it", "for", "with", "as",
+    "on", "you", "this", "but", "not", "have", "has", "had", "be", "they", "from", "or", "an",
+    "at", "by", "your", "what", "how", "why", "please",
+];
+const VOCABULARY_DE: &[&str] = &[
+    "der", "die", "das", "und", "ist", "nicht", "für", "mit", "auf", "eines", "einen", "zu", "im",
+    "wir", "ich", "sind", "wurde", "aber", "oder", "nach", "bei", "made",
+];
+const VOCABULARY_FR: &[&str] = &[
+    "le", "la", "les", "des", "une", "et", "est", "dans", "pour", "que", "qui", "vous", "nous",
+    "elle", "ce", "cette", "avec", "sur", "plus", "pas", "fait", "comme", "tout",
+];
+const VOCABULARY_ES: &[&str] = &[
+    "los", "las", "que", "por", "para", "con", "se", "su", "del", "al", "este", "esta", "eso",
+    "como", "más", "pero", "cuando", "todo", "también", "entre", "sobre",
+];
+const VOCABULARY_PT: &[&str] = &[
+    "os", "as", "do", "da", "não", "com", "uma", "no", "na", "nos", "nas", "pelo", "pela", "você",
+    "isso", "mas", "muito", "estado", "são",
+];
+
+/// The vocabulary languages in scoring order; ties break toward the earlier
+/// entry only when the hit counts differ, never on equal evidence.
+const VOCABULARY_LANGUAGES: &[(&str, &[&str])] = &[
+    ("en", VOCABULARY_EN),
+    ("de", VOCABULARY_DE),
+    ("fr", VOCABULARY_FR),
+    ("es", VOCABULARY_ES),
+    ("pt", VOCABULARY_PT),
+];
+
+/// Minimum vocabulary hits for a decided answer.
+const MIN_VOCABULARY_HITS: usize = 2;
+/// Minimum hit rate (hits / letters-tokens) for a decided answer.
+const MIN_VOCABULARY_RATE: f64 = 0.2;
+
+/// Lowercased letter tokens of the text (mixed scripts included; each run of
+/// letters counts as one token).
+fn letter_tokens(text: &str) -> Vec<String> {
+    let mut tokens: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for character in text.chars() {
+        if character.is_alphabetic() {
+            current.extend(character.to_lowercase());
+        } else if !current.is_empty() {
+            tokens.push(std::mem::take(&mut current));
+        }
+    }
+    if !current.is_empty() {
+        tokens.push(current);
+    }
+    tokens
+}
+
+/// Score one vocabulary language: `(hits, rate)`.
+fn vocabulary_hits(tokens: &[String], vocabulary: &[&str]) -> (usize, f64) {
+    let mut hits = 0usize;
+    for token in tokens {
+        if vocabulary.contains(&token.as_str()) {
+            hits += 1;
+        }
+    }
+    let rate = if tokens.is_empty() {
+        0.0
+    } else {
+        hits as f64 / tokens.len() as f64
+    };
+    (hits, rate)
+}
+
+/// Detect the language of a text with declared provenance (FMA §2.2/§15.2).
+///
+/// Decision order:
+/// 1. **Vocabulary** — a stopword hit (≥ [`MIN_VOCABULARY_HITS`] hits and ≥
+///    [`MIN_VOCABULARY_RATE`] hit rate, unique maximum) decides the language.
+/// 2. **Script** — script-unique scripts decide: kana ⇒ `ja`, Hangul ⇒ `ko`.
+///    Scripts shared by many languages (Han, Cyrillic, Arabic) yield an
+///    honest `und-*` candidate, never a guessed language.
+/// 3. **Undetermined** — Latin-only text without vocabulary evidence stays
+///    `und-Latn` with `confidence = 0.0`. The Latin default is *not* `en`:
+///    assuming it is exactly the trap that makes a detector's number lie.
+pub fn detect_language(text: &str) -> LanguageDetection {
+    let tokens = letter_tokens(text);
+    if !tokens.is_empty() {
+        let mut best: Option<(&'static str, usize, f64)> = None;
+        let mut tie = false;
+        for (language, vocabulary) in VOCABULARY_LANGUAGES {
+            let (hits, rate) = vocabulary_hits(&tokens, vocabulary);
+            if hits < MIN_VOCABULARY_HITS || rate < MIN_VOCABULARY_RATE {
+                continue;
+            }
+            match best {
+                Some((_, best_hits, _)) if hits > best_hits => {
+                    best = Some((language, hits, rate));
+                    tie = false;
+                }
+                Some((current, best_hits, _)) if hits == best_hits => {
+                    tie |= *current != **language;
+                }
+                // Fewer hits than the incumbent: the incumbent stands.
+                Some((_, _, _)) => {}
+                None => best = Some((language, hits, rate)),
+            }
+        }
+        if let Some((language, _hits, rate)) = best {
+            if !tie {
+                return LanguageDetection {
+                    tag: language.to_string(),
+                    basis: DetectionBasis::Vocabulary,
+                    confidence: rate.min(1.0),
+                };
+            }
+        }
+    }
+    // Script layer.
+    let mut scripts: Vec<Script> = Vec::new();
+    for segment in segment(text) {
+        if segment.script != Script::Other && !scripts.contains(&segment.script) {
+            scripts.push(segment.script);
+        }
+    }
+    let non_latin: Vec<Script> = scripts
+        .iter()
+        .copied()
+        .filter(|script| *script != Script::Latin && *script != Script::Other)
+        .collect();
+    if non_latin.contains(&Script::Hiragana) || non_latin.contains(&Script::Katakana) {
+        return LanguageDetection {
+            tag: "ja".to_string(),
+            basis: DetectionBasis::Script,
+            confidence: 0.9,
+        };
+    }
+    if non_latin.contains(&Script::Hangul) {
+        return LanguageDetection {
+            tag: "ko".to_string(),
+            basis: DetectionBasis::Script,
+            confidence: 0.9,
+        };
+    }
+    if let Some(script) = non_latin.first() {
+        // A shared script names a candidate family, not a language.
+        return LanguageDetection {
+            tag: script.candidate_tag().to_string(),
+            basis: DetectionBasis::Script,
+            confidence: 0.5,
+        };
+    }
+    LanguageDetection {
+        tag: "und-Latn".to_string(),
+        basis: DetectionBasis::Undetermined,
+        confidence: 0.0,
+    }
+}
+
 /// Language relationship of a hit to the query (§24.2, §25.4).
 pub use retrieval_engine::LangMatch as LanguageRelation;
 
@@ -166,6 +364,19 @@ pub fn lang_match_factor(relation: LanguageRelation) -> f64 {
 /// Alignment-weighted similarity: `min(1, align/0.85)` (§24.2).
 pub fn omega_align(align_score: f64) -> f64 {
     retrieval_engine::omega_align(align_score)
+}
+
+/// Cross-lingual trust product (§8.6):
+/// `trust_adjusted = trust_base * omega_lang_src * omega_trans`.
+///
+/// Same-language retrieval keeps the full trust (`1.0`); a hit retrieved
+/// across a language boundary carries the product `0.95 * 0.90 = 0.855`.
+pub fn cross_lingual_trust_factor(source_lang: &str, query_lang: &str) -> f64 {
+    if source_lang == query_lang {
+        1.0
+    } else {
+        OMEGA_SOURCE * OMEGA_TRANS
+    }
 }
 
 /// Result of the cross-lingual merge gate (§25.4).
@@ -307,6 +518,53 @@ pub fn preferred_language(
         .map(|(language, _)| language)
 }
 
+/// Probability above which a learned language preference is confident enough
+/// to influence ranking (FMA §10.6 `P(L_pref) > 0.7`).
+pub const LANGUAGE_PREFERENCE_THRESHOLD: f64 = 0.7;
+
+/// The confident language preference: `Some((language, probability))` only
+/// when there is something to be confident *about*.
+///
+/// An explicit user setting always wins (the user declared it; no prior
+/// needed). A learned prior qualifies only at `P >= `
+/// [`LANGUAGE_PREFERENCE_THRESHOLD`]; below it the answer is `None`, and
+/// callers must treat "no preference" as "no reordering" — a weak prior must
+/// never silently reshuffle results.
+pub fn confident_preferred_language(
+    counts: &BTreeMap<String, u32>,
+    explicit: Option<&str>,
+) -> Option<(String, f64)> {
+    if let Some(explicit) = explicit {
+        if !explicit.trim().is_empty() {
+            return Some((explicit.to_string(), 1.0));
+        }
+    }
+    let total: f64 = counts.values().map(|count| f64::from(*count)).sum();
+    let denominator = total + LANGUAGE_PRIOR_ALPHA * counts.len() as f64;
+    if denominator <= 0.0 {
+        return None;
+    }
+    let (language, probability) = counts
+        .iter()
+        .map(|(language, count)| {
+            (
+                language.clone(),
+                (f64::from(*count) + LANGUAGE_PRIOR_ALPHA) / denominator,
+            )
+        })
+        .max_by(|left, right| {
+            left.1
+                .partial_cmp(&right.1)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| right.0.cmp(&left.0))
+        })?;
+    if probability >= LANGUAGE_PREFERENCE_THRESHOLD {
+        Some((language, probability))
+    } else {
+        None
+    }
+}
+
 /// Identity of an embedding profile (§21.5, §25.2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmbeddingProfileKey {
@@ -405,6 +663,81 @@ mod tests {
     }
 
     #[test]
+    fn vocabulary_evidence_decides_a_language() {
+        let detection = detect_language("The quick brown fox is not happy with this query.");
+        assert_eq!(detection.tag, "en");
+        assert_eq!(detection.basis, DetectionBasis::Vocabulary);
+        assert!(detection.confidence > 0.0 && detection.confidence <= 1.0);
+
+        let detection = detect_language("Ich bin nicht sicher, ob das für uns funktioniert.");
+        assert_eq!(detection.tag, "de");
+        assert_eq!(detection.basis, DetectionBasis::Vocabulary);
+    }
+
+    #[test]
+    fn latin_text_without_vocabulary_evidence_is_never_assumed_english() {
+        // The trap this detector must not repeat: "Latin ⇒ en" as a decision.
+        let detection = detect_language("kxbrj qwt zpvhl fmngp dwqrt");
+        assert_eq!(detection.tag, "und-Latn");
+        assert_eq!(detection.basis, DetectionBasis::Undetermined);
+        assert_eq!(detection.confidence, 0.0);
+        // Empty and punctuation-only text is also undetermined.
+        let detection = detect_language("");
+        assert_eq!(detection.basis, DetectionBasis::Undetermined);
+        let detection = detect_language("1234 !!! ???");
+        assert_eq!(detection.basis, DetectionBasis::Undetermined);
+    }
+
+    #[test]
+    fn script_unique_scripts_decide_and_shared_scripts_only_candidate() {
+        let detection = detect_language("订单 shipped 已到");
+        // Han is shared: an und-* candidate, basis script, never "zh" as a decision.
+        assert_eq!(detection.basis, DetectionBasis::Script);
+        assert!(detection.tag.starts_with("und-"), "tag = {}", detection.tag);
+
+        let detection = detect_language("これはテストです");
+        assert_eq!(detection.tag, "ja");
+        assert_eq!(detection.basis, DetectionBasis::Script);
+
+        let detection = detect_language("안녕하세요 테스트입니다");
+        assert_eq!(detection.tag, "ko");
+        assert_eq!(detection.basis, DetectionBasis::Script);
+    }
+
+    #[test]
+    fn a_learned_preference_qualifies_only_at_the_threshold() {
+        // 4 of 5 in zh-Hant: P = (4+1)/(5+2) ≈ 0.714 — confident.
+        let mut counts = BTreeMap::new();
+        counts.insert("zh-Hant".to_string(), 4u32);
+        counts.insert("en".to_string(), 1u32);
+        let (language, probability) = confident_preferred_language(&counts, None).unwrap();
+        assert_eq!(language, "zh-Hant");
+        assert!(probability >= LANGUAGE_PREFERENCE_THRESHOLD);
+
+        // 2 of 5: P = (2+1)/(5+2) ≈ 0.43 — below the threshold, no preference.
+        let mut weak = BTreeMap::new();
+        weak.insert("zh-Hant".to_string(), 2u32);
+        weak.insert("en".to_string(), 2u32);
+        weak.insert("fr".to_string(), 1u32);
+        assert!(confident_preferred_language(&weak, None).is_none());
+
+        // An explicit setting always wins, at confidence 1.0.
+        let (language, probability) = confident_preferred_language(&counts, Some("de")).unwrap();
+        assert_eq!(language, "de");
+        assert_eq!(probability, 1.0);
+
+        // Empty history: nothing to be confident about.
+        assert!(confident_preferred_language(&BTreeMap::new(), None).is_none());
+    }
+
+    #[test]
+    fn the_detection_basis_tokens_are_stable() {
+        assert_eq!(DetectionBasis::Vocabulary.as_str(), "vocabulary");
+        assert_eq!(DetectionBasis::Script.as_str(), "script");
+        assert_eq!(DetectionBasis::Undetermined.as_str(), "undetermined");
+    }
+
+    #[test]
     fn language_match_factors_are_the_registered_values() {
         assert_eq!(lang_match_factor(LanguageRelation::Same), 1.0);
         assert_eq!(
@@ -480,6 +813,16 @@ mod tests {
         assert_eq!(LANGUAGE_SHARD_COUNT, 4);
         assert_eq!(OMEGA_SOURCE, 0.95);
         assert_eq!(OMEGA_TRANS, 0.9);
+    }
+
+    #[test]
+    fn the_cross_lingual_trust_product_is_the_omega_pair_and_never_touches_same_language() {
+        // §8.6 constant regression: 0.95 * 0.90 = 0.855.
+        assert!((cross_lingual_trust_factor("en", "zh-Hant") - 0.855).abs() < 1e-9);
+        assert!((cross_lingual_trust_factor("zh-Hant", "en") - 0.855).abs() < 1e-9);
+        // The invariant: not cross-lingual means the factor is exactly 1.0.
+        assert_eq!(cross_lingual_trust_factor("en", "en"), 1.0);
+        assert_eq!(cross_lingual_trust_factor("und-Latn", "und-Latn"), 1.0);
     }
 
     #[test]

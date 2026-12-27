@@ -77,6 +77,8 @@ fn service_with_item() -> MemoryService {
             tombstoned: false,
             verification: VerificationState::Unverified,
             fold_level: 0,
+            translations: Vec::new(),
+            user_signals: Vec::new(),
         },
     );
     drop(state);

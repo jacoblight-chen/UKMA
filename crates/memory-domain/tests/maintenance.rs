@@ -220,3 +220,74 @@ fn the_reconsolidation_closer_only_closes_due_windows() {
         .expect("close");
     assert_eq!(again.touched, 0, "closing twice is a no-op");
 }
+
+#[test]
+fn the_retention_ladder_reports_stages_without_mutating() {
+    let service = service_at(1_700_000_000);
+    let receipt = store_episode(&service, "a sub-agent episode", "body");
+
+    // Young episode: full text stage, nothing due.
+    let early = service
+        .retention_ladder_scan(1_700_000_000 + 3_600)
+        .expect("scan");
+    assert_eq!(early.touched, 0, "{early:?}");
+    assert!(early.summary.contains("1 full"), "{early:?}");
+
+    // Past 24h: facts-only stage; the scan reports but never mutates.
+    let before = service
+        .memory_stats(&context(), &memory_domain::domain::GetMemoryStats)
+        .expect("stats");
+    let mid = service
+        .retention_ladder_scan(1_700_000_000 + 25 * 3_600)
+        .expect("scan");
+    assert_eq!(mid.touched, 1, "{mid:?}");
+    assert!(mid.summary.contains("1 facts-only"), "{mid:?}");
+    let after = service
+        .memory_stats(&context(), &memory_domain::domain::GetMemoryStats)
+        .expect("stats");
+    assert_eq!(
+        before.total, after.total,
+        "the ladder scan is advisory and never mutates"
+    );
+
+    // Past 7 days and never referenced: purge candidate.
+    let late = service
+        .retention_ladder_scan(1_700_000_000 + 8 * 7 * 24 * 3_600)
+        .expect("scan");
+    assert!(late.summary.contains("1 purge candidates"), "{late:?}");
+
+    // A re-reference past the horizon retains the record instead.
+    service
+        .mark_episode_referenced(&receipt.resource_id, 1_700_000_000 + 8 * 7 * 24 * 3_600 - 1)
+        .expect("mark referenced");
+    let retained = service
+        .retention_ladder_scan(1_700_000_000 + 8 * 7 * 24 * 3_600)
+        .expect("scan");
+    assert!(
+        retained.summary.contains("1 retained by reference"),
+        "{retained:?}"
+    );
+    assert!(
+        retained.summary.contains("0 purge candidates"),
+        "{retained:?}"
+    );
+}
+
+#[test]
+fn mark_referenced_refuses_unknown_records_and_future_instants() {
+    let service = service_at(1_700_000_000);
+    let receipt = store_episode(&service, "an episode", "body");
+
+    // Unknown id: NOT_FOUND, never a silent no-op.
+    let error = service
+        .mark_episode_referenced("mem:does:not:exist", 1_700_000_000)
+        .expect_err("unknown record");
+    assert_eq!(error.code(), "NOT_FOUND");
+
+    // An instant before creation is refused (InvalidInstant maps to the
+    // INVALID_ARGUMENT wire code).
+    let error = service
+        .mark_episode_referenced(&receipt.resource_id, 1_699_999_999)
+        .expect_err("before creation");
+    assert_eq!(error.code(), "INVALID_ARGUMENT");
+}

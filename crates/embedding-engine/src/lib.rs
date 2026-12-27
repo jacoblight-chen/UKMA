@@ -46,6 +46,13 @@ pub use vector_space::{Kind, ReembedJob, VectorSpaceManager};
 
 mod profile;
 pub use profile::{EmbeddingModelProfile, EmbeddingProfileFlags, EmbeddingProfileName};
+pub mod matryoshka;
+pub use matryoshka::{
+    is_registered as is_matryoshka_dimension, truncate as matryoshka_truncate,
+    MATRYOSHKA_DIMENSIONS,
+};
+pub mod reranker;
+pub use reranker::{RerankerModel, RERANKER_MODELS};
 mod stamp;
 pub use stamp::{
     allows_destruction, classify_load, reembed_decision, DestructiveOp, EmbedStamp,

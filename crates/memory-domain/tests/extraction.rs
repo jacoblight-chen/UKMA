@@ -64,6 +64,7 @@ fn proposal(key: &str, content: &str) -> ExtractionProposal {
             _ => unreachable!("object literal"),
         },
         confidence: 0.9,
+        translation: None,
     }
 }
 
@@ -96,6 +97,107 @@ fn live_items(service: &MemoryService) -> u32 {
         )
         .expect("list")
         .total as u32
+}
+
+#[test]
+fn an_accepted_translation_becomes_searchable_and_is_not_duplicated() {
+    use memory_domain::domain::{MemoryQuery, SearchMemory};
+
+    let service = MemoryService::new();
+    // An extractor proposes the English claim with an authorized translation.
+    let mut first = proposal("sky", "the sky is blue");
+    first.translation = Some(memory_domain::extraction::TranslationProposal {
+        language: "zh-Hant".into(),
+        text: "天空是蓝色的".into(),
+        translator_version: "translator-1".into(),
+    });
+    let extraction = store(&service, vec![first]);
+    let receipt = service
+        .review_extraction(
+            &context(TENANT),
+            &ReviewExtraction {
+                extraction_id: extraction.clone(),
+                decisions: vec![ExtractionReviewDecision {
+                    proposal_id: format!("{extraction}:0"),
+                    accept: true,
+                    reason: None,
+                }],
+            },
+        )
+        .expect("review");
+    assert_eq!(receipt.applied[0].change, "created");
+
+    // The translation is now a real producer: a query in the translated
+    // language retrieves the claim through the index.
+    let hits = service
+        .search(
+            &context(TENANT),
+            &SearchMemory {
+                query: MemoryQuery {
+                    query: "天空".into(),
+                    kinds: Vec::new(),
+                    language: None,
+                    after: None,
+                    before: None,
+                    min_trust: None,
+                    max_results: 10,
+                    detail: memory_domain::domain::DetailLevel::Title,
+                    max_tokens: 4000,
+                    rerank: Some("off".into()),
+                    namespaces: Vec::new(),
+                    plan: false,
+                    tenant_wide: false,
+                },
+            },
+        )
+        .expect("search");
+    assert_eq!(hits.items.len(), 1, "the translation must be indexed");
+
+    // A second extraction of the same claim carrying a translation of the
+    // same language does not duplicate it.
+    let mut repeat = proposal("sky", "the sky is very blue");
+    repeat.translation = Some(memory_domain::extraction::TranslationProposal {
+        language: "zh-Hant".into(),
+        text: "天空非常蓝".into(),
+        translator_version: "translator-2".into(),
+    });
+    let second = store(&service, vec![repeat]);
+    service
+        .review_extraction(
+            &context(TENANT),
+            &ReviewExtraction {
+                extraction_id: second.clone(),
+                decisions: vec![ExtractionReviewDecision {
+                    proposal_id: format!("{second}:0"),
+                    accept: true,
+                    reason: None,
+                }],
+            },
+        )
+        .expect("review");
+    let hits = service
+        .search(
+            &context(TENANT),
+            &SearchMemory {
+                query: MemoryQuery {
+                    query: "天空".into(),
+                    kinds: Vec::new(),
+                    language: None,
+                    after: None,
+                    before: None,
+                    min_trust: None,
+                    max_results: 10,
+                    detail: memory_domain::domain::DetailLevel::Title,
+                    max_tokens: 4000,
+                    rerank: Some("off".into()),
+                    namespaces: Vec::new(),
+                    plan: false,
+                    tenant_wide: false,
+                },
+            },
+        )
+        .expect("search");
+    assert_eq!(hits.items.len(), 1, "one claim, not a duplicate");
 }
 
 #[test]

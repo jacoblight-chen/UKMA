@@ -74,7 +74,7 @@ fn expected_counts() -> BTreeMap<&'static str, usize> {
         ("code", 48),      // gap-fill 2026-12-17: + list_file_tree, control_flow
         ("database", 6),   // Database Intelligence (DBAPI-01..06), 2026-12-26
         ("document", 29),  // + document.download (OpenViking parity)
-        ("memory", 60),    // ADR-093: + memory.chat
+        ("memory", 61),    // ADR-093: + memory.chat; MAPI-54: + user_signal_record
         ("namespace", 19), // + namespace.edit (OpenViking parity), + namespace.read
         ("live", 10),
         ("peers", 4),

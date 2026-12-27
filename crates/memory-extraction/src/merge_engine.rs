@@ -164,7 +164,16 @@ impl MergeEngine {
                 let existing = existing.ok_or(MergeError::MissingTarget(target_id.clone()))?;
                 // Deep-merge: combine arrays, override scalars with newer values.
                 let merged = deep_merge(&existing.payload, &new.payload);
-                let confidence = (new.confidence + existing.importance) / 2.0;
+                // Independent-source merge (§25.4, FMA §10.5):
+                // `1 - ∏(1 - cᵢ)`, capped at 0.99. Two independent claims
+                // about the same fact raise confidence; the previous average
+                // could lower it below either source, which no independent-
+                // source formula may do.
+                let confidence =
+                    memory_domain::merge_confidence(&[new.confidence, existing.importance])
+                        .map_err(|error| MergeError::IncompatiblePayloads {
+                            reason: format!("merge confidences are invalid: {error}"),
+                        })?;
                 Ok(MergeResult {
                     action: "merge".into(),
                     payload: merged,
@@ -363,6 +372,49 @@ mod tests {
         assert_eq!(result.action, "update");
         assert_eq!(result.payload, serde_json::json!({"a": 1, "b": 2}));
         assert_eq!(result.confidence, 0.9);
+    }
+
+    #[test]
+    fn execute_merge_uses_the_independent_source_formula() {
+        let engine = MergeEngine::new();
+        let new = make_extraction(MemoryKind::Semantic, serde_json::json!({"b": 2}), 0.5);
+        let existing = make_existing("e1", MemoryKind::Semantic, serde_json::json!({"a": 1}));
+        let result = engine
+            .execute(
+                &MergeDecision::Merge {
+                    target_id: "e1".into(),
+                },
+                &new,
+                Some(&existing),
+            )
+            .unwrap();
+        assert_eq!(result.action, "merge");
+        // 1 - (1-0.5)(1-0.7) = 0.85, never the old average (0.6).
+        assert!(
+            (result.confidence - 0.85).abs() < 1e-12,
+            "confidence = {}",
+            result.confidence
+        );
+        // The merge never lowers confidence below either source (0.7 > 0.5,
+        // so the stronger source is the binding bound).
+        assert!(result.confidence >= 0.7);
+    }
+
+    #[test]
+    fn execute_merge_refuses_invalid_confidences() {
+        let engine = MergeEngine::new();
+        let new = make_extraction(MemoryKind::Semantic, serde_json::json!({}), 1.5);
+        let existing = make_existing("e1", MemoryKind::Semantic, serde_json::json!({}));
+        let error = engine
+            .execute(
+                &MergeDecision::Merge {
+                    target_id: "e1".into(),
+                },
+                &new,
+                Some(&existing),
+            )
+            .expect_err("confidence above 1 is refused");
+        assert!(matches!(error, MergeError::IncompatiblePayloads { .. }));
     }
 
     #[test]

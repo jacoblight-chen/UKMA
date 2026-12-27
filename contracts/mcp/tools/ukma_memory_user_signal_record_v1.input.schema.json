@@ -1,0 +1,189 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/memory.user_signal_record.request.schema.json",
+  "title": "memory.user_signal_record Request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version",
+    "operation",
+    "context",
+    "input"
+  ],
+  "properties": {
+    "api_version": {
+      "const": "1"
+    },
+    "operation": {
+      "const": "ukma.memory.user_signal_record.v1"
+    },
+    "context": {
+      "$ref": "#/$defs/shared.RequestContext"
+    },
+    "input": {
+      "$ref": "#/$defs/wire.UserSignalRecord"
+    }
+  },
+  "$defs": {
+    "wire.UserSignalRecord": {
+      "additionalProperties": false,
+      "description": "`memory.user_signal_record` request (MAPI-54).\n\nExplicit user feedback on one memory item (§3.5 `user_signal`). Signals are append-only ranking input: they never rewrite content, verification state or ACLs.",
+      "properties": {
+        "memory_id": {
+          "description": "Memory item the feedback is about.",
+          "type": "string"
+        },
+        "note": {
+          "description": "Optional operator note recorded with the signal.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "signal": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/wire.UserSignalValue"
+            }
+          ],
+          "description": "Feedback value: `positive` | `negative` | `absent`."
+        }
+      },
+      "required": [
+        "memory_id",
+        "signal"
+      ],
+      "type": "object"
+    },
+    "wire.UserSignalValue": {
+      "description": "The serialisable form of [`UserSignal`] used at the wire (§3.5).",
+      "oneOf": [
+        {
+          "description": "Explicit positive feedback.",
+          "enum": [
+            "positive"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Explicit negative feedback.",
+          "enum": [
+            "negative"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Back to the neutral prior.",
+          "enum": [
+            "absent"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "shared.ID": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "shared.ISODate": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "shared.Consistency": {
+      "enum": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ]
+    },
+    "shared.ScopeRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tenant_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "project_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "repo_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "workspace_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "agent_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "session_id": {
+          "$ref": "#/$defs/shared.ID"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "project_id"
+      ]
+    },
+    "shared.RequestContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "request_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "trace_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "scope": {
+          "$ref": "#/$defs/shared.ScopeRef"
+        },
+        "principal_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "deadline_at": {
+          "$ref": "#/$defs/shared.ISODate"
+        },
+        "consistency": {
+          "$ref": "#/$defs/shared.Consistency"
+        },
+        "required_generation": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "snapshot_id": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "idempotency_key": {
+          "$ref": "#/$defs/shared.ID"
+        },
+        "expected_etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "delegation_token": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "request_id",
+        "trace_id",
+        "scope",
+        "principal_id",
+        "scopes",
+        "consistency"
+      ]
+    }
+  }
+}

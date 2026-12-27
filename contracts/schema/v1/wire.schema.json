@@ -6244,6 +6244,17 @@
           "additionalProperties": true,
           "description": "Structured payload; `content` is used as the body when present.",
           "type": "object"
+        },
+        "translation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TranslationProposal"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "An authorized translation of the claim proposed by the extractor (§25.4). Carried through review and stored beside the claim, so an accepted translation becomes the first real producer of `SemanticFact.translations`-shaped data on the item store. Optional; absent keeps the pre-existing shape."
         }
       },
       "required": [
@@ -6765,6 +6776,13 @@
     "FoldedResult": {
       "description": "Result of folding (§34.1, §21.5).",
       "properties": {
+        "dominant_language": {
+          "description": "The largest group in [`Self::language_distribution`]; ties break alphabetically so the choice is deterministic. `None` when there is no distribution (no sources), which folding refuses. Additive field.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "fold_level": {
           "description": "Fold depth; each fold increments it.",
           "format": "uint32",
@@ -6782,6 +6800,14 @@
           },
           "type": "array"
         },
+        "language_distribution": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "description": "Share of folded sources per language, in `[0,1]` and summing to 1 (§4.7 language-distribution analysis). Computed from the sources' own language tags; empty only when there are no sources, which folding refuses. Additive field.",
+          "type": "object"
+        },
         "protected_evidence_refs": {
           "description": "Evidence that must never be dropped.",
           "items": {
@@ -6797,8 +6823,15 @@
           "type": "array"
         },
         "summary": {
-          "description": "Summary text.",
+          "description": "Summary text. Always the primary-language digest, so a single-language consumer keeps working unchanged (§4.7).",
           "type": "string"
+        },
+        "summary_secondary": {
+          "description": "Secondary-language summaries of the fold (§4.7). Empty in this build: folding has no translation producer, so a monolingual fold degrades to an empty list and [`Self::summary`] stays the only text. Additive — absent serialises as the pre-existing shape.",
+          "items": {
+            "$ref": "#/$defs/FoldedSummaryVariant"
+          },
+          "type": "array"
         },
         "token_count": {
           "description": "Tokens in the summary.",
@@ -6821,6 +6854,24 @@
         "summary",
         "token_count",
         "trust_score"
+      ],
+      "type": "object"
+    },
+    "FoldedSummaryVariant": {
+      "description": "One language variant of a folded summary (§4.7).",
+      "properties": {
+        "language": {
+          "description": "BCP-47 language of the variant.",
+          "type": "string"
+        },
+        "text": {
+          "description": "Summary text in that language.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "language",
+        "text"
       ],
       "type": "object"
     },
@@ -19581,6 +19632,29 @@
       ],
       "type": "object"
     },
+    "TranslationProposal": {
+      "description": "A translation proposal attached to an extraction (FMA §25.4).",
+      "properties": {
+        "language": {
+          "description": "BCP-47 target language.",
+          "type": "string"
+        },
+        "text": {
+          "description": "Translated utterance of the claim.",
+          "type": "string"
+        },
+        "translator_version": {
+          "description": "Translator version recorded on the accepted translation.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "language",
+        "text",
+        "translator_version"
+      ],
+      "type": "object"
+    },
     "TraversalQuery": {
       "description": "Request: bounded traversal of the code graph (`CAPI-07/08/09`).",
       "properties": {
@@ -20231,6 +20305,91 @@
         "updated_at"
       ],
       "type": "object"
+    },
+    "UserSignalReceipt": {
+      "description": "`memory.user_signal_record` response (MAPI-54).",
+      "properties": {
+        "memory_id": {
+          "description": "Memory item the signal was recorded on.",
+          "type": "string"
+        },
+        "signal": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/UserSignalValue"
+            }
+          ],
+          "description": "Value recorded (echoed)."
+        },
+        "signals_recorded": {
+          "description": "Total signals now recorded on the item.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "memory_id",
+        "signal",
+        "signals_recorded"
+      ],
+      "type": "object"
+    },
+    "UserSignalRecord": {
+      "additionalProperties": false,
+      "description": "`memory.user_signal_record` request (MAPI-54).\n\nExplicit user feedback on one memory item (§3.5 `user_signal`). Signals are append-only ranking input: they never rewrite content, verification state or ACLs.",
+      "properties": {
+        "memory_id": {
+          "description": "Memory item the feedback is about.",
+          "type": "string"
+        },
+        "note": {
+          "description": "Optional operator note recorded with the signal.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "signal": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/UserSignalValue"
+            }
+          ],
+          "description": "Feedback value: `positive` | `negative` | `absent`."
+        }
+      },
+      "required": [
+        "memory_id",
+        "signal"
+      ],
+      "type": "object"
+    },
+    "UserSignalValue": {
+      "description": "The serialisable form of [`UserSignal`] used at the wire (§3.5).",
+      "oneOf": [
+        {
+          "description": "Explicit positive feedback.",
+          "enum": [
+            "positive"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Explicit negative feedback.",
+          "enum": [
+            "negative"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Back to the neutral prior.",
+          "enum": [
+            "absent"
+          ],
+          "type": "string"
+        }
+      ]
     },
     "ValidateLink": {
       "description": "`traceability.validate_link` (TAPI-02).",
@@ -21473,6 +21632,10 @@
     "memory.update_revision": {
       "request": "UpdateMemory",
       "response": "MemoryChangeReceipt"
+    },
+    "memory.user_signal_record": {
+      "request": "UserSignalRecord",
+      "response": "UserSignalReceipt"
     },
     "memory.validity_set": {
       "request": "ValiditySet",

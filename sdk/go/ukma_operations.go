@@ -207,6 +207,7 @@ var OPERATIONS = []OperationSpec{
 	{ID: "system.run_job", URI: "ukma.system.run_job.v1", MCP: "ukma_system_run_job_v1", Scopes: []string{"system:manage"}, Idempotency: "required"},
 	{ID: "system.run_tool", URI: "ukma.system.run_tool.v1", MCP: "ukma_system_run_tool_v1", Scopes: []string{"system:manage"}, Idempotency: "not_required"},
 	{ID: "memory.refresh_summary", URI: "ukma.memory.refresh_summary.v1", MCP: "ukma_memory_refresh_summary_v1", Scopes: []string{"memory:write"}, Idempotency: "required"},
+	{ID: "memory.user_signal_record", URI: "ukma.memory.user_signal_record.v1", MCP: "ukma_memory_user_signal_record_v1", Scopes: []string{"memory:write"}, Idempotency: "required"},
 	{ID: "memory.privacy_upsert", URI: "ukma.memory.privacy_upsert.v1", MCP: "ukma_memory_privacy_upsert_v1", Scopes: []string{"memory:write"}, Idempotency: "required"},
 	{ID: "memory.privacy_get", URI: "ukma.memory.privacy_get.v1", MCP: "ukma_memory_privacy_get_v1", Scopes: []string{"memory:read"}, Idempotency: "not_required"},
 	{ID: "memory.privacy_activate", URI: "ukma.memory.privacy_activate.v1", MCP: "ukma_memory_privacy_activate_v1", Scopes: []string{"memory:write"}, Idempotency: "required"},
@@ -742,6 +743,8 @@ type SystemRunToolRequest struct{ Payload json.RawMessage }
 type SystemRunToolResponse struct{ Payload json.RawMessage }
 type MemoryRefreshSummaryRequest struct{ Payload json.RawMessage }
 type MemoryRefreshSummaryResponse struct{ Payload json.RawMessage }
+type MemoryUserSignalRecordRequest struct{ Payload json.RawMessage }
+type MemoryUserSignalRecordResponse struct{ Payload json.RawMessage }
 type MemoryPrivacyUpsertRequest struct{ Payload json.RawMessage }
 type MemoryPrivacyUpsertResponse struct{ Payload json.RawMessage }
 type MemoryPrivacyGetRequest struct{ Payload json.RawMessage }

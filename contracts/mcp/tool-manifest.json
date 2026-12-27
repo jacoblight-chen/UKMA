@@ -4915,6 +4915,33 @@
       ]
     },
     {
+      "name": "ukma_memory_user_signal_record_v1",
+      "description": "memory.user_signal_record (api v1)",
+      "operation_id": "memory.user_signal_record",
+      "operation_uri": "ukma.memory.user_signal_record.v1",
+      "input_schema": "contracts/mcp/tools/ukma_memory_user_signal_record_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/memory.user_signal_record.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/memory.user_signal_record.response.schema.json",
+      "required_scopes": [
+        "memory:write"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "INVALID_ARGUMENT",
+        "NOT_FOUND"
+      ]
+    },
+    {
       "name": "ukma_memory_privacy_upsert_v1",
       "description": "memory.privacy_upsert (api v1)",
       "operation_id": "memory.privacy_upsert",

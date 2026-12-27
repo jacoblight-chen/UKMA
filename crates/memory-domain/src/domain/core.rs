@@ -25,6 +25,24 @@ pub struct RefreshSummary {
     pub max_records: Option<u32>,
 }
 
+/// `memory.user_signal_record` request (MAPI-54).
+///
+/// Explicit user feedback on one memory item (§3.5 `user_signal`). Signals are
+/// append-only ranking input: they never rewrite content, verification state
+/// or ACLs.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UserSignalRecord {
+    /// Memory item the feedback is about.
+    pub memory_id: String,
+    /// Feedback value: `positive` | `negative` | `absent`.
+    pub signal: crate::facts::UserSignalValue,
+    /// Optional operator note recorded with the signal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
 /// `memory.compile_context` request (MAPI-45, M9-S16).
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

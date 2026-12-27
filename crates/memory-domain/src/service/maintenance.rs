@@ -286,6 +286,97 @@ impl MemoryService {
         })
     }
 
+    /// Tally every live episode into the §7.4 retention ladder stages.
+    ///
+    /// Read-only by design: the ladder is *advisory* — it answers "which
+    /// episodes are due for key-facts compression or purge candidacy", while
+    /// the actual state transitions stay with `decide_sweep` and its guards
+    /// (a scan that purges would be a second, guard-less lifecycle path).
+    /// `last_referenced_at` (not `last_review`) is the reference fact: the
+    /// sweep refreshes `last_review` itself and would vouch for every record.
+    ///
+    /// Not a `JobKind`: the job registry is a closed set (§27.3); adding a
+    /// kind is a registration-flow change, and this scan needs no worker
+    /// scheduling to be useful — callers ask for the tally on demand.
+    pub fn retention_ladder_scan(&self, now: i64) -> Result<MaintenanceReport> {
+        let state = self.lock();
+        let mut full = 0u64;
+        let mut facts_only = 0u64;
+        let mut purge_candidates = 0u64;
+        let mut retained = 0u64;
+        for item in state.items.values() {
+            if item.tombstoned {
+                continue;
+            }
+            let Some(episode) = item.episode.as_ref() else {
+                continue;
+            };
+            if now < episode.created_at {
+                // A clock skew is reported, never clamped (§23.1).
+                return Err(MemoryError::InvalidInstant {
+                    detail: format!(
+                        "sweep instant {now} precedes creation of episode {}",
+                        episode.id
+                    ),
+                });
+            }
+            let age_hours = (now - episode.created_at) as f64 / 3_600.0;
+            let stage = fsrs::retention_stage(age_hours, episode.last_referenced_at, now).map_err(
+                |error| MemoryError::InvalidInstant {
+                    detail: format!("episode {}: {error}", episode.id),
+                },
+            )?;
+            match stage {
+                fsrs::RetentionStage::Full => full += 1,
+                fsrs::RetentionStage::FactsOnly => facts_only += 1,
+                fsrs::RetentionStage::PurgeCandidate => purge_candidates += 1,
+                fsrs::RetentionStage::RetainedByReference => retained += 1,
+            }
+        }
+        Ok(MaintenanceReport {
+            summary: format!(
+                "retention ladder: {full} full, {facts_only} facts-only, \
+                 {purge_candidates} purge candidates, {retained} retained by reference"
+            ),
+            touched: facts_only + purge_candidates + retained,
+            checkpoint: Some(format!(
+                "retention_ladder:{full}:{facts_only}:{purge_candidates}:{retained}"
+            )),
+        })
+    }
+
+    /// Record that a consumer re-referenced an episode at `now` (FMA §7.4).
+    ///
+    /// The producer side of the ladder: without it `last_referenced_at` would
+    /// be a field nobody writes, and every past-horizon episode would look
+    /// unreferenced. The reference fact does not change searchable text or
+    /// retrieval state, so it marks no index staleness.
+    pub fn mark_episode_referenced(&self, id: &str, now: i64) -> Result<()> {
+        let mut state = self.lock();
+        let item = state
+            .items
+            .get_mut(id)
+            .ok_or_else(|| MemoryError::NotFound {
+                resource: id.to_string(),
+            })?;
+        if item.tombstoned {
+            return Err(MemoryError::StateConflict {
+                resource: id.to_string(),
+                state: "tombstoned".to_string(),
+                operation: "mark_referenced".to_string(),
+            });
+        }
+        let episode = item
+            .episode
+            .as_mut()
+            .ok_or_else(|| MemoryError::StateConflict {
+                resource: id.to_string(),
+                state: "non-episodic".to_string(),
+                operation: "mark_referenced".to_string(),
+            })?;
+        episode.mark_referenced(now)
+    }
+
     /// Expire reconsolidation windows whose labile period has passed.
     fn reconsolidation_close(&self, now: i64) -> Result<MaintenanceReport> {
         let mut state = self.lock();
