@@ -240,13 +240,26 @@ impl OpenAiLlm {
         }
     }
 
-    /// Build from environment (`UKMA_LLM_BASE_URL`, `UKMA_LLM_API_KEY`, `UKMA_LLM_MODEL`).
+    /// Build from the unified configuration's `llm` section (ADR-105; the
+    /// `UKMA_LLM_*` environment variables win per field, the API key named
+    /// — never written — via `api_key_env`).
     pub fn from_env() -> LlmResult<Self> {
-        let base_url = std::env::var("UKMA_LLM_BASE_URL").map_err(|_| LlmError::Unavailable {
-            reason: "UKMA_LLM_BASE_URL not set".into(),
-        })?;
-        let api_key = std::env::var("UKMA_LLM_API_KEY").unwrap_or_default();
-        let model = std::env::var("UKMA_LLM_MODEL").unwrap_or_else(|_| "gpt-4o-mini".to_string());
+        let config = ukma_config::load();
+        let base_url = config
+            .llm
+            .base_url
+            .value
+            .clone()
+            .ok_or(LlmError::Unavailable {
+                reason: "UKMA_LLM_BASE_URL is not set (nor an [llm] base_url)".into(),
+            })?;
+        let api_key = config.llm.resolve_api_key().unwrap_or_default();
+        let model = config
+            .llm
+            .model
+            .value
+            .clone()
+            .unwrap_or_else(|| "gpt-4o-mini".to_string());
         Ok(Self::new(&base_url, &api_key, &model))
     }
 }

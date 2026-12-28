@@ -21,7 +21,6 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use super::llm_setup::{llm_config_path, read_llm_config};
 use crate::setup::SetupContext;
 use crate::Parsed;
 use ukma_hooks::HookTarget;
@@ -138,30 +137,23 @@ fn probe_gateway(url: &str) -> bool {
     }
 }
 
-/// The model endpoint: configured by the environment or the config file. The
-/// detail names the model but never the key (log hygiene, INV-18 / S11-S01).
+/// The model endpoint: resolved through the unified configuration (ADR-105:
+/// environment > project file > user file > defaults). The detail names the
+/// model but never the key (log hygiene, INV-18 / S11-S01).
 fn llm() -> Check {
-    let env_set = [
-        std::env::var("UKMA_LLM_BASE_URL").is_ok(),
-        std::env::var("UKMA_LLM_API_KEY").is_ok(),
-        std::env::var("UKMA_LLM_MODEL").is_ok(),
-    ]
-    .iter()
-    .all(|value| *value);
-    if env_set {
-        let model = std::env::var("UKMA_LLM_MODEL").unwrap_or_default();
-        return Check {
+    let config = ukma_config::load();
+    let llm = &config.llm;
+    let base_url = llm.base_url.value.clone();
+    let model = llm.model.value.clone().unwrap_or_default();
+    let key_set = llm.resolve_api_key().is_some();
+    match base_url {
+        Some(_) => Check {
             name: "llm",
             status: Status::Ok,
-            detail: format!("configured (env): model={model}"),
-        };
-    }
-    let path = llm_config_path();
-    match read_llm_config(&path) {
-        Some(config) => Check {
-            name: "llm",
-            status: Status::Ok,
-            detail: format!("configured (file): model={}", config.model),
+            detail: format!(
+                "configured: model={model}, api_key={}",
+                if key_set { "set" } else { "unset" }
+            ),
         },
         None => Check {
             name: "llm",

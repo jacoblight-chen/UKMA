@@ -124,7 +124,13 @@ fn a_real_probe_of_the_sqlite_adapter_yields_its_capability_declaration() {
     assert_eq!(declaration.backend_kind, BackendKind::Sql);
     assert_eq!(
         declaration.supported_ports,
-        vec!["MetadataPort", "OutboxPort", "FullTextPort", "VectorPort"],
+        vec![
+            "MetadataPort",
+            "OutboxPort",
+            "FullTextPort",
+            "VectorPort",
+            "GraphPort"
+        ],
         "the probe, not a config claim, decides which ports exist"
     );
     assert!(
@@ -350,7 +356,15 @@ fn the_real_sqlite_adapter_serves_its_declared_ports_through_the_router() {
 fn a_required_port_with_no_adapter_fails_the_gate() {
     let store = ukma_adapter_sqlite::SqliteStore::open(temp_db("nograph")).unwrap();
     let probes: Vec<&dyn CapabilityProbe> = vec![&store];
-    let capabilities = probe_all(&probes);
+    // The sqlite adapter now serves the graph port durably; to exercise
+    // the "required port with no adapter" gate, simulate a deployment
+    // whose probe does not declare it (e.g. a pre-dedicated-store build).
+    let mut capabilities = probe_all(&probes);
+    for declaration in capabilities.iter_mut() {
+        declaration
+            .supported_ports
+            .retain(|port| port != "GraphPort");
+    }
     let sql = Arc::new(store);
     let router = StorageRouter::new(
         Arc::new(graph_engine::InMemoryGraphStore::new()),
@@ -361,7 +375,7 @@ fn a_required_port_with_no_adapter_fails_the_gate() {
         sql.clone(),
     )
     .with_capabilities(capabilities);
-    // The probe does not declare GraphPort or ArtifactPort.
+    // The declaration does not include GraphPort or ArtifactPort.
     match router.assert_ready(&[Port::Graph]) {
         Err(StorageError::CapabilityUnavailable { capability }) => {
             assert_eq!(capability, "GraphPort");

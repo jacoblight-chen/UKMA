@@ -7,8 +7,11 @@
 //! Profiles (ADR-021 / ADR-057):
 //! - `memory`  — in-process ports, not durable; tests and benchmarks only.
 //! - `sqlite`  — canonical metadata + outbox in SQLite (WAL, full sync) and
-//!   content-addressed artifacts on the filesystem. Full-text and vector are
-//!   rebuildable projections held in memory (ADR-021).
+//!   content-addressed artifacts on the filesystem. Full-text, vector and the
+//!   graph are **durable dedicated stores** in the same file (own tables, own
+//!   connections, WAL + `busy_timeout` for cross-process writer safety); their
+//!   search indexes are in-process copies loaded at open (brute-force vector
+//!   scan — no ANN approximation).
 //! - `postgres` — declared but not built in this binary (`CAPABILITY_UNAVAILABLE`).
 
 use std::path::{Path, PathBuf};
@@ -21,7 +24,7 @@ use storage_ports::capabilities::CapabilityProbe;
 use storage_ports::testing::{
     InMemoryArtifact, InMemoryFullText, InMemoryMetadata, InMemoryOutbox, InMemoryVector,
 };
-use storage_ports::{ArtifactPort, FullTextPort, MetadataPort, OutboxPort, VectorPort};
+use storage_ports::{ArtifactPort, FullTextPort, GraphPort, MetadataPort, OutboxPort, VectorPort};
 use storage_router::{Port, StorageRouter};
 use ukma_adapter_filesystem::FilesystemArtifacts;
 use ukma_adapter_sqlite::SqliteStore;
@@ -37,6 +40,15 @@ pub mod cjk;
 
 /// The append-only LLM usage audit (ADR-090 follow-on).
 pub mod usage;
+
+/// Serializes every test in this crate that mutates the process-global
+/// `UKMA_*` environment: `std::env` is shared across the harness's parallel
+/// threads *and* across the test modules (lib, llm, usage), so per-module
+/// locks cannot prevent a config-writing test in one module from leaking
+/// `UKMA_USER_CONFIG` into a fail-closed test in another. One crate-wide
+/// lock covers all of them.
+#[cfg(test)]
+pub(crate) static TEST_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// The scope a profile reads and writes.
 ///
@@ -113,16 +125,12 @@ impl Composed {
     }
 }
 
-/// Environment flag that makes a missing key a reported failure instead of a
-/// silent fallback to plaintext.
-const ENV_ENCRYPTION_REQUIRED: &str = "UKMA_ENCRYPTION_REQUIRED";
-
 /// Report the at-rest encryption state honestly.
 ///
 /// A key that cannot be used is `unavailable`, never `on`: claiming encryption
 /// while writing plaintext is worse than admitting it is off.
 pub fn encryption_state() -> (&'static str, Option<String>) {
-    match ukma_crypto::Cipher::from_env() {
+    match cipher_from_config() {
         Ok(Some(_)) => ("on", None),
         Ok(None) => {
             if required() {
@@ -141,10 +149,34 @@ pub fn encryption_state() -> (&'static str, Option<String>) {
     }
 }
 
+/// The at-rest encryption key, resolved from the unified configuration
+/// (ADR-105): the environment variable the `[encryption]` section names
+/// (default `UKMA_ENCRYPTION_KEY`) wins over the file layer by reading the
+/// live environment at use time. An unset (or empty) variable is "no key",
+/// never an error — the `required` check decides what that state means.
+fn cipher_from_config() -> Result<Option<ukma_crypto::Cipher>, ukma_crypto::CryptoError> {
+    let config = ukma_config::load();
+    let key = config.encryption.key_if_set();
+    let key_id = config
+        .encryption
+        .key_id
+        .value
+        .clone()
+        .filter(|value| !value.trim().is_empty());
+    match (key, key_id) {
+        (None, None) => Ok(None),
+        (Some(key), Some(id)) => Ok(Some(ukma_crypto::Cipher::new(id, &key)?)),
+        (Some(_), None) => Err(ukma_crypto::CryptoError::InvalidKey(
+            "UKMA_ENCRYPTION_KEY_ID is required".to_string(),
+        )),
+        (None, Some(_)) => Err(ukma_crypto::CryptoError::InvalidKey(
+            "UKMA_ENCRYPTION_KEY is required".to_string(),
+        )),
+    }
+}
+
 fn required() -> bool {
-    std::env::var(ENV_ENCRYPTION_REQUIRED)
-        .map(|value| matches!(value.trim(), "1" | "true" | "yes"))
-        .unwrap_or(false)
+    ukma_config::load().encryption.required.value
 }
 
 /// Build a storage router from a profile descriptor.
@@ -183,25 +215,30 @@ pub fn build(config: &AdapterProfileConfig) -> Result<Composed, String> {
             );
             let capabilities = vec![sqlite.capabilities(), artifacts.capabilities()];
             let metadata: Arc<dyn MetadataPort> = sqlite.clone() as Arc<dyn MetadataPort>;
-            let fulltext: Arc<dyn FullTextPort> = sqlite.clone() as Arc<dyn FullTextPort>;
-            let vector: Arc<dyn VectorPort> = sqlite.clone() as Arc<dyn VectorPort>;
+            // Full-text, vector and the graph are dedicated durable stores in
+            // the same file (own tables, own connections). The router gets
+            // the dedicated stores directly; `SqliteStore` keeps its port
+            // impls as a facade over the same stores.
+            let fulltext: Arc<dyn FullTextPort> = sqlite.fulltext_store().clone();
+            let vector: Arc<dyn VectorPort> = sqlite.vector_store().clone();
+            let graph: Arc<dyn GraphPort> = sqlite.graph_store().clone();
             let outbox: Arc<dyn OutboxPort> = sqlite.clone() as Arc<dyn OutboxPort>;
             let artifact: Arc<dyn ArtifactPort> = artifacts.clone() as Arc<dyn ArtifactPort>;
-            let router = StorageRouter::new(
-                Arc::new(InMemoryGraphStore::new()),
-                metadata,
-                fulltext,
-                vector,
-                artifact,
-                outbox,
-            )
-            .with_capabilities(capabilities);
+            let router = StorageRouter::new(graph, metadata, fulltext, vector, artifact, outbox)
+                .with_capabilities(capabilities);
             // S01 requires the ports the memory domain actually uses. The
             // artifact port is wired but not asserted here: the filesystem
             // adapter does not claim the canonical minimum profile (§40.5) and
-            // memory persistence does not depend on it yet.
+            // memory persistence does not depend on it yet. The graph port is
+            // asserted: the sqlite adapter now serves it durably.
             router
-                .assert_ready(&[Port::Metadata, Port::Outbox, Port::FullText, Port::Vector])
+                .assert_ready(&[
+                    Port::Metadata,
+                    Port::Outbox,
+                    Port::FullText,
+                    Port::Vector,
+                    Port::Graph,
+                ])
                 .map_err(|error| error.to_string())?;
             Ok(Composed {
                 router: Arc::new(router),
@@ -209,7 +246,7 @@ pub fn build(config: &AdapterProfileConfig) -> Result<Composed, String> {
                 encryption: state,
                 warnings: {
                     let mut warnings = vec![
-                        "full-text and vector are in-memory projections rebuilt on restart"
+                        "vector search runs a brute-force scan over the durable store (no ANN approximation); full-text search runs BM25 over the durable index"
                             .to_string(),
                     ];
                     warnings.extend(note);
@@ -360,15 +397,15 @@ pub fn memory_service_on(
     // deployment *did* set, which is a lie about the deployment, not about the
     // environment.
     let mut gateway_encryption: Option<Arc<dyn memory_domain::service::AtRestEncryption>> = None;
-    match ukma_crypto::Cipher::from_env() {
+    match cipher_from_config() {
         Ok(Some(cipher)) => {
             // One key, two owners: the persistence backend seals stored
             // values, the gateway port seals gateway secrets. `Cipher` is not
-            // `Clone`; the process environment is stable for the process, so
-            // the gateway consumer loads its own instance. A second load that
-            // no longer yields a key is a misconfiguration — named, never a
-            // silent fallback to the unwired (fail-closed) state.
-            let gateway_cipher = match ukma_crypto::Cipher::from_env() {
+            // `Clone`; the resolved configuration is stable for the process,
+            // so the gateway consumer loads its own instance. A second load
+            // that no longer yields a key is a misconfiguration — named,
+            // never a silent fallback to the unwired (fail-closed) state.
+            let gateway_cipher = match cipher_from_config() {
                 Ok(Some(cipher)) => cipher,
                 Ok(None) => {
                     return Err(
@@ -407,10 +444,16 @@ pub fn memory_service_on(
     if let Some(port) = gateway_encryption {
         service = service.with_at_rest_encryption(port);
     }
+    let config = ukma_config::load();
     let service = attach_llm_ports(
         service,
         llm::llm_runtime(),
-        std::env::var_os("UKMA_COMPILE_MODEL").is_some(),
+        config
+            .extraction
+            .compile_model
+            .value
+            .as_deref()
+            .is_some_and(|model| !model.trim().is_empty()),
     );
     let service = attach_cjk_analyzer(service);
     #[cfg(feature = "onnx")]
@@ -420,20 +463,24 @@ pub fn memory_service_on(
 }
 
 /// Attach the provisioned cross-encoder reranker when the operator opts in
-/// (FC-C3): `UKMA_RERANKER_MODEL` set to a registered reranker model name
+/// (FC-C3): `UKMA_RERANKER_MODEL` (or `[rerank] model` in the unified
+/// config, ADR-105) set to a registered reranker model name
 /// (e.g. `bge-reranker-v2-m3`) wires the sequence-classification session from
 /// the provisioning ledger (`~/.codegraph/onnx_models/<name>`); unset keeps
 /// the fused-ranking behaviour with no reranker attached.
 ///
-/// The gate is an explicit env var for the same reason as [`attach_cjk_analyzer`]:
+/// The gate is an explicit setting for the same reason as [`attach_cjk_analyzer`]:
 /// reranking changes result order, so it is a deployment decision. A set-but-
 /// unloadable reranker is a startup **error** (an explicit request that cannot
 /// be honoured is never silently dropped into the no-reranker path).
 #[cfg(feature = "onnx")]
 pub fn attach_reranker(service: MemoryService) -> Result<MemoryService, String> {
-    let Some(name) = std::env::var("UKMA_RERANKER_MODEL")
-        .ok()
-        .filter(|value| !value.is_empty())
+    let Some(name) = ukma_config::load()
+        .rerank
+        .model
+        .value
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
     else {
         return Ok(service);
     };
@@ -539,29 +586,32 @@ pub fn attach_llm_ports(
     service
 }
 
-/// Profile selection from the environment.
+/// Profile selection from the unified configuration (ADR-105).
 ///
-/// - `UKMA_PROFILE` = `memory` | `sqlite` | `postgres` (unset: no profile)
-/// - `UKMA_DB_PATH` = SQLite file (required for `sqlite`)
-/// - `UKMA_TENANT_ID` / `UKMA_PROJECT_ID` (default `default/default`)
+/// Resolution: environment (`UKMA_PROFILE`, `UKMA_DB_PATH`, `UKMA_TENANT_ID`,
+/// `UKMA_PROJECT_ID`, `UKMA_PG_URL`, `UKMA_QDRANT_URL`) > the
+/// `[profile]` section of `<cwd>/.ukma/ukma.json` / `~/.ukma/ukma.json` >
+/// the built-in defaults (`default`/`default` ids; empty kind).
 ///
-/// An unset `UKMA_PROFILE` resolves to `None` — the library wiring stays
+/// An unset profile resolves to `None` — the library wiring stays
 /// hermetic so test suites (which never run a binary's `main`) keep their
 /// isolation even under workspace-wide feature unification. The *factory*
 /// default (durable `sqlite`) is applied by the deployment entry points via
 /// [`apply_factory_storage_default`], never here.
 pub fn profile_from_env() -> Result<Option<AdapterProfileConfig>, String> {
-    let profile = std::env::var("UKMA_PROFILE").unwrap_or_default();
-    if profile.is_empty() || profile == "memory" {
+    let config = ukma_config::load();
+    let kind = config.profile.kind.value.clone();
+    if kind.is_empty() || kind == "memory" {
         return Ok(None);
     }
-    let tenant_id = std::env::var("UKMA_TENANT_ID").unwrap_or_else(|_| "default".to_string());
-    let project_id = std::env::var("UKMA_PROJECT_ID").unwrap_or_else(|_| "default".to_string());
-    match profile.as_str() {
+    let tenant_id = config.profile.tenant_id.value.clone();
+    let project_id = config.profile.project_id.value.clone();
+    match kind.as_str() {
         "sqlite" => {
-            let path = std::env::var("UKMA_DB_PATH").map_err(|_| {
-                "UKMA_PROFILE=sqlite requires UKMA_DB_PATH=<file>.sqlite".to_string()
-            })?;
+            let path = config.profile.db_path.value.clone();
+            if path.trim().is_empty() {
+                return Err("profile `sqlite` requires the SQLite file path (UKMA_DB_PATH or [profile] db_path)".to_string());
+            }
             Ok(Some(AdapterProfileConfig {
                 kind: AdapterProfileKind::Sqlite { path },
                 tenant_id,
@@ -570,8 +620,8 @@ pub fn profile_from_env() -> Result<Option<AdapterProfileConfig>, String> {
         }
         "postgres" => Ok(Some(AdapterProfileConfig {
             kind: AdapterProfileKind::Postgres {
-                url: std::env::var("UKMA_PG_URL").unwrap_or_default(),
-                qdrant_url: std::env::var("UKMA_QDRANT_URL").unwrap_or_default(),
+                url: config.profile.postgres_url.value.clone(),
+                qdrant_url: config.profile.qdrant_url.value.clone(),
             },
             tenant_id,
             project_id,
@@ -612,21 +662,25 @@ pub fn default_sqlite_path() -> Result<String, String> {
 /// default reaches every deployment surface (MCP stdio, HTTP, hooks, worker)
 /// through the existing environment-driven wiring, while library-level test
 /// suites (which never run `main`) stay hermetic.
+///
+/// A profile stated in *any* layer (environment or config file, per ADR-105)
+/// is never overwritten: an operator who pinned `kind = "memory"` in
+/// `ukma.json` keeps the hermetic opt-out even though no environment
+/// variable names a profile.
 pub fn apply_factory_storage_default() {
-    let stated = std::env::var("UKMA_PROFILE").unwrap_or_default();
-    if !stated.trim().is_empty() {
+    let config = ukma_config::load();
+    if !config.profile.kind.value.trim().is_empty() {
         return;
     }
     std::env::set_var("UKMA_PROFILE", "sqlite");
-    let db_path = std::env::var("UKMA_DB_PATH").unwrap_or_default();
-    if db_path.trim().is_empty() {
+    if config.profile.db_path.value.trim().is_empty() {
         match default_sqlite_path() {
             Ok(path) => std::env::set_var("UKMA_DB_PATH", path),
             Err(error) => {
                 // Loud, not silent: without a resolvable path the sqlite
-                // profile refuses below (`UKMA_PROFILE=sqlite requires
-                // UKMA_DB_PATH`), so a deployment cannot accidentally fall
-                // back to in-memory and lose data.
+                // profile refuses below (`profile sqlite requires the
+                // SQLite file path`), so a deployment cannot accidentally
+                // fall back to in-memory and lose data.
                 eprintln!("ukma: {error}");
             }
         }
@@ -826,6 +880,108 @@ mod tests {
                 tenant_wide: false,
             },
         }
+    }
+
+    /// The sqlite profile's dedicated stores (graph, vector, full-text)
+    /// are durable: a write survives rebuilding the whole service from
+    /// the same file. (Before the dedicated stores existed, the graph
+    /// port was in-memory and this test would see nothing on rebuild.)
+    #[test]
+    fn sqlite_profile_restores_dedicated_stores_across_rebuilds() {
+        use graph_engine::ids::{DeterministicIdGenerator, IdGenerator, IdKind};
+        use graph_engine::store::ScopeKey;
+        use graph_engine::types::{GraphNode, NodeType, PropertyMap};
+        use storage_ports::{EmbeddingProfile, FullTextDoc, Metric, VectorItem};
+
+        let path = temp_db("dedicated");
+        let _ = std::fs::remove_file(&path);
+        let config = config(&path);
+        let scope = Composed::scope(&config);
+        let gscope = ScopeKey::new(&scope.tenant_id, &scope.project_id);
+
+        // First build: write through the router's ports.
+        {
+            let composed = build(&config).expect("first build");
+            let node = GraphNode::new(
+                DeterministicIdGenerator::default().next(IdKind::Node),
+                NodeType::CodeFile,
+                PropertyMap::new().with("name", "engine.rs"),
+            );
+            composed
+                .router
+                .graph()
+                .put_node(&gscope, &node)
+                .expect("graph write");
+            composed
+                .router
+                .vector()
+                .declare_profile(
+                    &scope,
+                    &EmbeddingProfile {
+                        profile_id: "bge-m3".into(),
+                        model_id: "bge-m3".into(),
+                        model_revision: "1".into(),
+                        dimension: 2,
+                        metric: Metric::Cosine,
+                        normalization: "l2".into(),
+                    },
+                )
+                .expect("profile declared");
+            composed
+                .router
+                .vector()
+                .upsert(
+                    &scope,
+                    "bge-m3",
+                    &[VectorItem {
+                        id: "a".into(),
+                        revision: "r1".into(),
+                        vector: vec![1.0, 0.0],
+                        metadata: std::collections::BTreeMap::new(),
+                    }],
+                )
+                .expect("vector write");
+            composed
+                .router
+                .fulltext()
+                .index(
+                    &scope,
+                    "icu-v1",
+                    &FullTextDoc {
+                        id: "d1".into(),
+                        revision: "r1".into(),
+                        fields: std::collections::BTreeMap::from([(
+                            "content".to_string(),
+                            "the build uses sqlite wal".to_string(),
+                        )]),
+                    },
+                )
+                .expect("full-text write");
+        }
+
+        // Second build from the same file: everything is still there.
+        let composed = build(&config).expect("second build");
+        assert_eq!(
+            composed.router.graph().node_ids(&gscope).unwrap().len(),
+            1,
+            "the graph node must survive a rebuild"
+        );
+        let hits = composed
+            .router
+            .vector()
+            .search(&scope, "bge-m3", &[1.0, 0.0], 5, None)
+            .expect("vector search");
+        assert_eq!(hits.len(), 1, "the vector must survive a rebuild");
+        let hits = composed
+            .router
+            .fulltext()
+            .search(&scope, "icu-v1", Some("content"), "wal", 5)
+            .expect("full-text search");
+        assert_eq!(
+            hits.len(),
+            1,
+            "the full-text document must survive a rebuild"
+        );
     }
 
     /// M9-S01 acceptance: state survives a new service instance over the same file.
@@ -1172,6 +1328,7 @@ mod tests {
 
     #[test]
     fn extraction_fails_closed_without_configuration() {
+        let _guard = lock_env_tests();
         for name in [
             memory_extraction::ENV_BASE_URL,
             memory_extraction::ENV_API_KEY,
@@ -1201,13 +1358,9 @@ mod tests {
         assert!(error.contains("tenant_id"));
     }
 
-    /// Serializes the tests that mutate `UKMA_*` environment variables:
-    /// `std::env` is process-global and the test harness runs tests in
-    /// parallel threads, so two env-reading tests would otherwise race.
-    static ENV_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
+    /// Locks the crate-wide env lock (see `TEST_ENV_LOCK`).
     fn lock_env_tests() -> std::sync::MutexGuard<'static, ()> {
-        ENV_TEST_LOCK
+        super::TEST_ENV_LOCK
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }

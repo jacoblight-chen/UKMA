@@ -1,5 +1,11 @@
 //! The host config-file surface behind the four system config operations
-//! (SYS-49..52): `~/.ukma/llm.json` and `~/.ukma/db.json`.
+//! (SYS-49..52). The live surface is the unified configuration (ADR-105):
+//! the `[llm]` and `[db]` sections of `.ukma/ukma.json`, read via
+//! [`ukma_config`] and written by [`database_intelligence::config`]
+//! (`load_db_config` / `write_db_config`). These helpers keep the legacy
+//! `~/.ukma/llm.json` / `~/.ukma/db.json` shape alive for `ukma config
+//! migrate` (and for the `LlmFileConfig` wire type `system.llm_config_set`
+//! still decodes).
 //!
 //! One rule per file:
 //! - **`llm.json`** (`UKMA_LLM_CONFIG` overrides the path): the generation
@@ -20,14 +26,7 @@
 //! once at startup. The wire view says so (`restart_required`), because a
 //! config write that silently does nothing until restart is a trap.
 
-use std::path::{Path, PathBuf};
-
 use serde::{Deserialize, Serialize};
-
-/// The environment variable that names the LLM config file (the CLI's
-/// `ENV_LLM_CONFIG`; duplicated here so the gateway does not depend on the
-/// CLI crate — the value is the contract, not an implementation detail).
-pub const ENV_LLM_CONFIG: &str = "UKMA_LLM_CONFIG";
 
 /// The generation endpoint, as `ukma llm-setup` writes it. The field
 /// strictness is deliberate (see the module docs): no `#[serde(default)]`
@@ -52,78 +51,25 @@ fn default_timeout_secs() -> u64 {
     120
 }
 
-impl LlmFileConfig {
-    /// Whether the credential is present (non-blank).
-    pub fn api_key_set(&self) -> bool {
-        !self.api_key.trim().is_empty()
-    }
-}
-
-/// The LLM config file path: `UKMA_LLM_CONFIG` else `~/.ukma/llm.json`.
-pub fn llm_config_path() -> PathBuf {
-    if let Some(path) = std::env::var(ENV_LLM_CONFIG)
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-    {
-        return PathBuf::from(path);
-    }
-    let home = std::env::var_os("USERPROFILE")
-        .or_else(|| std::env::var_os("HOME"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
-    home.join(".ukma").join("llm.json")
-}
-
-/// Read the LLM config file. A missing or malformed file is `None`, not an
-/// error: "not configured yet" is a state the surface reports (the same
-/// contract as the CLI's `read_llm_config`).
-pub fn read_llm_config(path: &Path) -> Option<LlmFileConfig> {
-    let text = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str::<LlmFileConfig>(&text).ok()
-}
-
-/// Write the LLM config file (creating the parent directory). Pretty
-/// JSON with a trailing newline — the shape `ukma llm-setup --show` and
-/// the SDK read back.
-pub fn write_llm_config(path: &Path, config: &LlmFileConfig) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let text = serde_json::to_string_pretty(config)
-        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error))?;
-    std::fs::write(path, format!("{text}\n"))
-}
-
-/// Write the database boot config (the typed `DbConfig` — its
-/// `deny_unknown_fields` means a serialised config can never carry a
-/// credential, so this write path is credential-free by construction).
-pub fn write_db_config(
-    path: &Path,
-    config: &database_intelligence::config::DbConfig,
-) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let text = serde_json::to_string_pretty(config)
-        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error))?;
-    std::fs::write(path, format!("{text}\n"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn a_partial_llm_file_reads_as_unconfigured_like_the_cli() {
-        // The field strictness is the point: a file missing `model` must
-        // not parse here when the CLI refuses it.
+    fn the_wire_type_is_strict_about_its_fields() {
+        // The field strictness is the point: a partial shape (missing
+        // `model`) must not parse — the wire type is the input contract
+        // of `system.llm_config_set`.
         let dir =
             std::env::temp_dir().join(format!("ukma-config-files-partial-{}", std::process::id()));
         let path = dir.join("llm.json");
         std::fs::create_dir_all(&dir).expect("create dir");
         std::fs::write(&path, r#"{"base_url":"https://x/v1","api_key":"k"}"#)
             .expect("write partial");
-        assert_eq!(read_llm_config(&path), None);
+        assert!(serde_json::from_str::<LlmFileConfig>(
+            &std::fs::read_to_string(&path).expect("read")
+        )
+        .is_err());
 
         // The complete shape parses, and the credential is only visible
         // through the boolean the wire view uses.
@@ -132,9 +78,11 @@ mod tests {
             r#"{"base_url":"https://x/v1","api_key":"k","model":"m","timeout_secs":30}"#,
         )
         .expect("write complete");
-        let config = read_llm_config(&path).expect("complete file parses");
+        let config: LlmFileConfig =
+            serde_json::from_str(&std::fs::read_to_string(&path).expect("read"))
+                .expect("complete shape parses");
         assert_eq!(config.timeout_secs, 30);
-        assert!(config.api_key_set());
+        assert!(!config.api_key.trim().is_empty());
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -149,7 +97,8 @@ mod tests {
             r#"{"base_url":"https://x/v1","api_key":"k","model":"m"}"#,
         )
         .expect("write");
-        let config = read_llm_config(&path).expect("parses");
+        let config: LlmFileConfig =
+            serde_json::from_str(&std::fs::read_to_string(&path).expect("read")).expect("parses");
         assert_eq!(config.timeout_secs, 120);
         std::fs::remove_dir_all(&dir).ok();
     }

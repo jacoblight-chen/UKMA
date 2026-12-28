@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/ukma-contract-check",
+    "crates/ukma-config",
     "tools/wire-schema",
     "tools/release-evidence",
     "tools/memory-eval",

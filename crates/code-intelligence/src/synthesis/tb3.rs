@@ -4609,7 +4609,7 @@ impl LanguageSynthesizer for MediatrDispatchSynthesizer {
                 if added >= MAX_PER_FILE {
                     continue;
                 }
-                let targets: Vec<&Symbol> = set.as_slice().to_vec();
+                let targets: Vec<&Symbol> = set.to_vec();
                 let reach = mediatr_reachable(&targets, &m[2], ctx.files);
                 for t in reach {
                     if disp.id == t.id {

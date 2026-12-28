@@ -53,6 +53,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 storage-ports = { path = "../storage-ports" }
+ukma-config = { path = "../ukma-config" }
 ukma-contracts = { path = "../ukma-contracts" }
 ukma-worker = { path = "../ukma-worker" }
 ukma-pack = { path = "../ukma-pack" }

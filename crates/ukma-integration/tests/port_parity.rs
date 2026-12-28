@@ -144,7 +144,11 @@ fn canonical_contract(store: &dyn CanonicalStore, label: &str, artifacts: &Files
     assert!(artifacts.get(&other, &hash.hash).is_err());
 }
 
-/// The derived projections (in-memory by design in both profiles).
+/// The derived projections. In profile A (embedded JSON) they are
+/// in-memory by design; in profile B (SQLite) they are durable
+/// dedicated stores whose search index is an in-process copy loaded
+/// at open, so a contract run against profile B also exercises the
+/// durable stores' write path.
 fn derived_contract<F, V>(fulltext: &F, vector: &V, label: &str)
 where
     F: FullTextPort,
@@ -259,6 +263,29 @@ fn profile_b_sqlite_passes_the_same_contract() {
     assert_eq!(
         reloaded.get_manifest(&scope, "code").unwrap().as_deref(),
         Some("gen-2")
+    );
+    // The derived projections are durable in profile B: the document and
+    // vector written above still answer searches after a reopen.
+    assert_eq!(
+        <SqliteStore as FullTextPort>::search(&reloaded, &scope, "icu-v1", None, "graph", 10)
+            .unwrap()
+            .len(),
+        1,
+        "the full-text document must survive a reopen"
+    );
+    assert_eq!(
+        <SqliteStore as VectorPort>::search(
+            &reloaded,
+            &scope,
+            "bge-m3",
+            &[1.0, 0.0, 0.0, 0.0],
+            5,
+            None
+        )
+        .unwrap()
+        .len(),
+        1,
+        "the vector must survive a reopen"
     );
     assert!(reloaded.file_size() > 0, "the SQL database is a real file");
     cleanup(&database);

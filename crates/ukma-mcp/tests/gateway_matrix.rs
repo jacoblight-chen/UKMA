@@ -512,7 +512,10 @@ fn storage_status_reports_the_configured_profile() {
         durable: true,
         encryption: "off".into(),
         adapters: vec!["sqlite".into(), "filesystem-artifacts".into()],
-        warnings: vec!["full-text and vector are in-memory projections rebuilt on restart".into()],
+        warnings: vec![
+            "vector search runs a brute-force scan over the durable store (no ANN approximation); full-text search runs BM25 over the durable index"
+                .into(),
+        ],
     });
     let gateway = grant(
         build(&services).expect("gateway builds"),

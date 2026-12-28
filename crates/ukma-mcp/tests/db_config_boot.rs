@@ -1,10 +1,11 @@
-//! The boot auto-connect wiring (`~/.ukma/db.json` at the gateway).
+//! The boot auto-connect wiring (the `db` section of the unified
+//! configuration at the gateway, ADR-105).
 //!
 //! `Services::with_db_connections_from_config` reads the deployment config
-//! file and registers its well-formed entries under the scope the file
-//! declares. These tests pin the honest boundaries: a declared sqlite
-//! connection is registered at boot, an entry whose credential variable is
-//! unset is skipped (never connected credential-less), and no file means no
+//! and registers its well-formed entries under the scope it declares.
+//! These tests pin the honest boundaries: a declared sqlite connection is
+//! registered at boot, an entry whose credential variable is unset is
+//! skipped (never connected credential-less), and no file means no
 //! connections. The env is process-wide, so the scenarios run under a mutex.
 
 use std::sync::Mutex;
@@ -15,7 +16,7 @@ use ukma_mcp::Services;
 /// Serialises the env-mutating tests: `std::env::set_var` is process-wide.
 static ENV_LOCK: Mutex<()> = Mutex::new(());
 
-const CONFIG_VAR: &str = "UKMA_DB_CONFIG";
+const CONFIG_VAR: &str = "UKMA_USER_CONFIG";
 
 /// A context in the default scope, holding every database scope.
 fn default_scope_context() -> RequestContext {
@@ -76,13 +77,17 @@ fn a_declared_sqlite_connection_is_registered_at_boot() {
     let path = temp_config(
         "sqlite",
         r#"{
-            "connections": [
-                { "connection_id": "boot-main", "engine": "sqlite", "endpoint": ":memory:" }
-            ]
+            "db": {
+                "connections": [
+                    { "connection_id": "boot-main", "engine": "sqlite", "endpoint": ":memory:" }
+                ]
+            }
         }"#,
     );
     let previous = std::env::var(CONFIG_VAR).ok();
     std::env::set_var(CONFIG_VAR, &path);
+    std::env::remove_var("UKMA_DB_TENANT_ID");
+    std::env::remove_var("UKMA_DB_PROJECT_ID");
     let ids = connection_ids(&Services::in_memory().with_db_connections_from_config());
     match previous {
         Some(value) => std::env::set_var(CONFIG_VAR, value),
@@ -100,18 +105,23 @@ fn an_entry_whose_credential_variable_is_unset_is_skipped() {
     let path = temp_config(
         "missing-credential",
         r#"{
-            "connections": [
-                {
-                    "connection_id": "guarded",
-                    "engine": "postgres",
-                    "endpoint": "db.example.com:5432",
-                    "credential_env": "UKMA_DB_BOOT_ABSENT_CREDENTIAL"
-                }
-            ]
+            "db": {
+                "connections": [
+                    {
+                        "connection_id": "guarded",
+                        "engine": "postgres",
+                        "endpoint": "db.example.com:5432",
+                        "credential_env": "UKMA_DB_BOOT_ABSENT_CREDENTIAL"
+                    }
+                ]
+            }
         }"#,
     );
     let previous = std::env::var(CONFIG_VAR).ok();
     std::env::set_var(CONFIG_VAR, &path);
+    std::env::remove_var("UKMA_DB_BOOT_ABSENT_CREDENTIAL");
+    std::env::remove_var("UKMA_DB_TENANT_ID");
+    std::env::remove_var("UKMA_DB_PROJECT_ID");
     let ids = connection_ids(&Services::in_memory().with_db_connections_from_config());
     match previous {
         Some(value) => std::env::set_var(CONFIG_VAR, value),
@@ -126,20 +136,23 @@ fn an_entry_whose_credential_variable_is_unset_is_skipped() {
 #[test]
 fn a_file_that_carries_a_credential_field_registers_nothing() {
     let _guard = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
-    // The domain config refuses to parse a `credential` field, so the boot
-    // sees "no config" and connects nothing — a secret on disk can never
-    // become a live connection.
+    // The connection shape refuses a `credential` field
+    // (`deny_unknown_fields`), so the layer is malformed and skipped —
+    // the boot sees "no config" and connects nothing. A secret on disk
+    // can never become a live connection.
     let path = temp_config(
         "credential",
         r#"{
-            "connections": [
-                {
-                    "connection_id": "leaky",
-                    "engine": "sqlite",
-                    "endpoint": ":memory:",
-                    "credential": "hunter2"
-                }
-            ]
+            "db": {
+                "connections": [
+                    {
+                        "connection_id": "leaky",
+                        "engine": "sqlite",
+                        "endpoint": ":memory:",
+                        "credential": "hunter2"
+                    }
+                ]
+            }
         }"#,
     );
     let previous = std::env::var(CONFIG_VAR).ok();

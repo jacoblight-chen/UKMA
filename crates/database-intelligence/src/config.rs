@@ -1,5 +1,11 @@
-//! `~/.ukma/db.json` — the deployment config for the Database Intelligence
-//! domain (the database analogue of `~/.ukma/llm.json`).
+//! The `db` section of the unified UKMA configuration (ADR-105) — the
+//! deployment config for the Database Intelligence domain.
+//!
+//! Resolution (per field): environment (`UKMA_DB_*`) >
+//! `<cwd>/.ukma/ukma.json` > `~/.ukma/ukma.json` > defaults. The legacy
+//! `~/.ukma/db.json` file is deprecated; `ukma config migrate` folds it
+//! into the `db` section (see [`db_config_path`] / [`read_db_config`],
+//! still available for that migration and for direct file use).
 //!
 //! Design decisions this module enforces (not just documents):
 //! - **credentials never live in the file**: a connection names the
@@ -8,9 +14,9 @@
 //!   carrying a `credential` field fails to parse — a refused write is an
 //!   honest refusal, silent acceptance would be a credential leak
 //!   (`deny_unknown_fields`).
-//! - a missing or malformed file is `None`, never an error: "not configured
-//!   yet" is a state the deployment reports, not a failure (the same contract
-//!   as the LLM config file).
+//! - a missing or malformed layer is reported (named) and skipped, never a
+//!   hard error: "not configured yet" is a state the deployment reports, not
+//!   a failure.
 //! - the config declares the `(tenant_id, project_id)` scope its connections
 //!   are auto-connected under, so the operator always knows where a boot-time
 //!   connection is visible; the default matches the CLI's default scope.
@@ -21,7 +27,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::domain::DatabaseEngine;
 
-/// The environment variable that names the database config file.
+/// The environment variable that names the legacy database config file
+/// (deprecated; reported by the unified loader when set).
 pub const ENV_DB_CONFIG: &str = "UKMA_DB_CONFIG";
 
 /// The tenant the connections land in when the file names none.
@@ -146,11 +153,79 @@ pub fn db_config_path() -> PathBuf {
     home.join(".ukma").join("db.json")
 }
 
-/// Read the config file. A missing or malformed file is `None`, not an error,
-/// because "not configured yet" is a state the deployment reports.
+/// Read the legacy config file (the `ukma config migrate` source). A missing
+/// or malformed file is `None`, not an error, because "not configured yet"
+/// is a state the deployment reports.
 pub fn read_db_config(path: &PathBuf) -> Option<DbConfig> {
     let text = std::fs::read_to_string(path).ok()?;
     serde_json::from_str::<DbConfig>(&text).ok()
+}
+
+/// Load the `db` section from the unified configuration (ADR-105):
+/// environment > project file > user file > defaults. `None` when no
+/// connections are declared anywhere — the honest "not configured" state
+/// the boot-time auto-connect expects.
+pub fn load_db_config() -> Option<DbConfig> {
+    let config = ukma_config::load();
+    if config.db.connections.value.is_empty() {
+        return None;
+    }
+    Some(DbConfig {
+        connections: config
+            .db
+            .connections
+            .value
+            .iter()
+            .map(|connection| DbConnectionConfig {
+                connection_id: connection.connection_id.clone(),
+                engine: connection.engine.clone(),
+                endpoint: connection.endpoint.clone(),
+                database: connection.database.clone(),
+                credential_env: connection.credential_env.clone(),
+            })
+            .collect(),
+        tenant_id: Some(config.db.tenant_id.value.clone()),
+        project_id: Some(config.db.project_id.value.clone()),
+    })
+}
+
+/// Write the `db` section into the project-layer unified config file
+/// (ADR-105): `<cwd>/.ukma/ukma.json` (or `UKMA_CONFIG`). The other
+/// sections of the file are preserved; a missing file is created. A
+/// plaintext `credential` in `config` is impossible by type (the field is
+/// `credential_env`), so the write is structurally credential-free.
+pub fn write_db_config(config: &DbConfig) -> Result<(), String> {
+    use ukma_config::{DbConnectionFile, DbFile, UkmaConfigFile};
+    let path = ukma_config::project_config_path();
+    let mut file: UkmaConfigFile = std::fs::read_to_string(&path)
+        .ok()
+        .filter(|text| !text.trim().is_empty())
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    file.db = Some(DbFile {
+        tenant_id: config.tenant_id.clone(),
+        project_id: config.project_id.clone(),
+        connections: Some(
+            config
+                .connections
+                .iter()
+                .map(|connection| DbConnectionFile {
+                    connection_id: connection.connection_id.clone(),
+                    engine: connection.engine.clone(),
+                    endpoint: connection.endpoint.clone(),
+                    database: connection.database.clone(),
+                    credential_env: connection.credential_env.clone(),
+                })
+                .collect(),
+        ),
+    });
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
+    }
+    let json = serde_json::to_string_pretty(&file)
+        .map_err(|error| format!("cannot serialize the config: {error}"))?;
+    std::fs::write(&path, json).map_err(|error| format!("cannot write {}: {error}", path.display()))
 }
 
 #[cfg(test)]

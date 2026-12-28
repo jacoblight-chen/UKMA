@@ -1,10 +1,12 @@
-//! LLM autonomy (S11-S01, ADR-090).
+//! LLM autonomy (S11-S01, ADR-090, ADR-105).
 //!
-//! One process-wide LLM runtime, built from the environment:
-//! - `UKMA_LLM_BASE_URL` / `UKMA_LLM_API_KEY` / `UKMA_LLM_MODEL` ??the
-//!   OpenAI-compatible endpoint (the same variables the extraction service
-//!   has always used);
-//! - `UKMA_LLM_TIMEOUT_SECS` ??per-call timeout (default 120s).
+//! One process-wide LLM runtime, built from the unified configuration
+//! (environment > `.ukma/ukma.json` > defaults):
+//! - `UKMA_LLM_BASE_URL` / `UKMA_LLM_API_KEY` / `UKMA_LLM_MODEL` /
+//!   `UKMA_LLM_TIMEOUT_SECS` ?? the OpenAI-compatible endpoint; the file
+//!   layer is the `[llm]` section, with the API key named (never written)
+//!   via `api_key_env`;
+//! - `UKMA_LLM_TIMEOUT_SECS` ?? per-call timeout (default 120s).
 //!
 //! An unconfigured process stays on the existing fail-closed paths: no
 //! consolidation port, the heuristic planner, the deterministic compiler,
@@ -26,15 +28,8 @@ use memory_extraction::{
     ExtractionFailure, ExtractionService, ENV_API_KEY, ENV_BASE_URL, ENV_MODEL,
 };
 
-/// The LLM config file shape: `(base_url, api_key, model, timeout_secs)`;
-/// a missing or empty field is `None`.
-type LlmConfigFile = (Option<String>, Option<String>, Option<String>, Option<u64>);
-
 /// Environment variable naming the per-call timeout in seconds.
 pub const ENV_TIMEOUT_SECS: &str = "UKMA_LLM_TIMEOUT_SECS";
-
-/// The default per-call timeout.
-pub const DEFAULT_TIMEOUT_SECS: u64 = 120;
 
 /// Phase 12 S04 (ADR-104): the opt-in flag that routes the model port
 /// through the local gateway proxy (default off; the S11-S01 direct
@@ -58,19 +53,19 @@ pub struct LlmRuntime {
 }
 
 impl LlmRuntime {
-    /// Build from the environment. Never fails: a missing configuration is an
-    /// honest "unwired", which is what the fail-closed paths expect.
+    /// Build from the unified configuration (ADR-105). Never fails: a
+    /// missing configuration is an honest "unwired", which is what the
+    /// fail-closed paths expect.
     pub fn from_env() -> Self {
+        let config = ukma_config::load();
+        let llm = &config.llm;
         // Phase 12 S04 (ADR-104): the opt-in arm routes the model port
         // through the local gateway proxy (base URL = the loopback
         // proxy, credential = the issued gateway key). Off by default;
         // when it does not resolve, the S11-S01 direct path below is
         // taken unchanged.
         if let Some((base_url, model)) = Self::via_gateway_config() {
-            if let Some(key) = std::env::var(ENV_GATEWAY_KEY)
-                .ok()
-                .filter(|value| !value.trim().is_empty())
-            {
+            if let Some(key) = llm.resolve_gateway_key() {
                 #[cfg(feature = "openai")]
                 return Self {
                     provider: Some(Arc::new(OpenAiLlm::with_timeout(
@@ -86,46 +81,19 @@ impl LlmRuntime {
                 let _ = (base_url, model, key);
             }
         }
-        let read = |name: &str| {
-            std::env::var(name)
-                .ok()
-                .filter(|value| !value.trim().is_empty())
-        };
-        // Fallback: when the environment is incomplete, the config file
-        // (`UKMA_LLM_CONFIG` else `~/.ukma/llm.json`, written by
-        // `ukma llm-setup`) fills the missing fields. The environment
-        // wins per field, so a partial env plus a file still resolves.
-        let (file_base, file_key, file_model, file_timeout) =
-            Self::config_file().unwrap_or_default();
-        // The timeout is only consumed by the openai adapter; acknowledge it in
-        // a build without that feature so the destructure stays warning-free.
-        #[cfg(not(feature = "openai"))]
-        let _ = file_timeout;
-        let base_url = read(ENV_BASE_URL)
-            .or(file_base)
-            .filter(|value| !value.trim().is_empty());
-        let api_key = read(ENV_API_KEY)
-            .or(file_key)
-            .filter(|value| !value.trim().is_empty());
-        let model = read(ENV_MODEL)
-            .or(file_model)
-            .filter(|value| !value.trim().is_empty());
-        if base_url.is_none() || api_key.is_none() || model.is_none() {
+        // Environment > file: `llm` is already resolved per field by
+        // `ukma_config` (the `[llm]` section of `.ukma/ukma.json`, the
+        // API key named — never written — via `api_key_env`).
+        let Some((base_url, api_key, model, timeout_secs)) = llm.resolve_endpoint() else {
             return Self { provider: None };
-        }
+        };
         #[cfg(feature = "openai")]
         {
-            let timeout_secs = std::env::var(ENV_TIMEOUT_SECS)
-                .ok()
-                .and_then(|value| value.trim().parse::<u64>().ok())
-                .filter(|secs| *secs >= 1)
-                .or(file_timeout)
-                .unwrap_or(DEFAULT_TIMEOUT_SECS);
             Self {
                 provider: Some(Arc::new(OpenAiLlm::with_timeout(
-                    base_url.as_ref().unwrap(),
-                    api_key.as_ref().unwrap(),
-                    model.as_ref().unwrap(),
+                    &base_url,
+                    &api_key,
+                    &model,
                     Duration::from_secs(timeout_secs),
                 ))),
             }
@@ -135,43 +103,9 @@ impl LlmRuntime {
         // says "unwired" instead of naming a model that does not exist.
         #[cfg(not(feature = "openai"))]
         {
+            let _ = (base_url, api_key, model, timeout_secs);
             Self { provider: None }
         }
-    }
-
-    /// The LLM config file fallback: `UKMA_LLM_CONFIG` else
-    /// `~/.ukma/llm.json` (the file `ukma llm-setup` writes). Returns
-    /// `(base_url, api_key, model, timeout_secs)`; missing or empty fields
-    /// are `None`. A missing or malformed file is `None` (an honest
-    /// "no config"), never an error ??the fail-closed paths expect that.
-    fn config_file() -> Option<LlmConfigFile> {
-        let path = std::env::var("UKMA_LLM_CONFIG")
-            .ok()
-            .filter(|value| !value.trim().is_empty())
-            .map(std::path::PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("USERPROFILE")
-                    .or_else(|| std::env::var_os("HOME"))
-                    .map(|home| {
-                        std::path::PathBuf::from(home)
-                            .join(".ukma")
-                            .join("llm.json")
-                    })
-            })?;
-        let content = std::fs::read_to_string(&path).ok()?;
-        let value = serde_json::from_str::<serde_json::Value>(&content).ok()?;
-        let field = |name: &str| -> Option<String> {
-            value
-                .get(name)
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_string)
-                .filter(|text| !text.trim().is_empty())
-        };
-        let timeout = value
-            .get("timeout_secs")
-            .and_then(serde_json::Value::as_u64)
-            .filter(|secs| *secs >= 1);
-        Some((field("base_url"), field("api_key"), field("model"), timeout))
     }
 
     /// Build around an already-configured provider (tests, embedders).
@@ -181,28 +115,23 @@ impl LlmRuntime {
         }
     }
 
-    /// The resolved via-gateway configuration (ADR-104). `Some` only
-    /// when `UKMA_LLM_VIA_GATEWAY=1` AND the gateway key AND the model
-    /// are set; the key itself is never returned (log hygiene, INV-18) ??    /// only the loopback base URL and the model. `None` keeps the
-    /// S11-S01 direct path.
+    /// The resolved via-gateway configuration (ADR-104, ADR-105). `Some`
+    /// only when `UKMA_LLM_VIA_GATEWAY=1` (or `[llm] via_gateway = "1"`)
+    /// AND the gateway key AND the model are set; the key itself is never
+    /// returned (log hygiene, INV-18) ?? only the loopback base URL and
+    /// the model. `None` keeps the S11-S01 direct path.
     pub fn via_gateway_config() -> Option<(String, String)> {
-        let read = |name: &str| {
-            std::env::var(name)
-                .ok()
-                .filter(|value| !value.trim().is_empty())
-        };
-        if read(ENV_LLM_VIA_GATEWAY).as_deref() != Some("1") {
+        let config = ukma_config::load();
+        let llm = &config.llm;
+        if llm.via_gateway.value.as_deref() != Some("1") {
             return None;
         }
-        if read(ENV_GATEWAY_KEY).is_none() || read(ENV_MODEL).is_none() {
+        if llm.resolve_gateway_key().is_none() || llm.model.value.is_none() {
             return None;
         }
-        let port = read(ENV_GATEWAY_PORT)
-            .and_then(|value| value.trim().parse::<u16>().ok())
-            .unwrap_or(DEFAULT_GATEWAY_PORT);
         Some((
-            format!("http://127.0.0.1:{port}/v1"),
-            read(ENV_MODEL).unwrap(),
+            format!("http://127.0.0.1:{}/v1", llm.gateway_port.value),
+            llm.model.value.clone().unwrap_or_default(),
         ))
     }
 
@@ -239,17 +168,13 @@ impl LlmRuntime {
             .clone()
     }
 
-    /// The effective per-call timeout in seconds (env-driven, default 120).
+    /// The effective per-call timeout in seconds (config-driven, default 120).
     pub fn timeout_secs(&self) -> u64 {
         Self::env_timeout_secs()
     }
 
     fn env_timeout_secs() -> u64 {
-        std::env::var(ENV_TIMEOUT_SECS)
-            .ok()
-            .and_then(|value| value.trim().parse::<u64>().ok())
-            .filter(|secs| *secs >= 1)
-            .unwrap_or(DEFAULT_TIMEOUT_SECS)
+        ukma_config::load().llm.timeout_secs.value
     }
 
     /// Whether the runtime serves a provider.
@@ -264,18 +189,26 @@ impl LlmRuntime {
             .map(|provider| provider.id().to_string())
     }
 
-    /// An honest note for the unwired state: which variables are missing.
-    /// Never includes their values.
+    /// An honest note for the unwired state: which settings are missing.
+    /// Never includes their values. The names are the canonical
+    /// environment variables (the top precedence layer, ADR-105).
     pub fn missing_vars(&self) -> Option<Vec<&'static str>> {
-        let missing: Vec<&'static str> = [ENV_BASE_URL, ENV_API_KEY, ENV_MODEL]
-            .into_iter()
-            .filter(|name| {
-                std::env::var(name)
-                    .ok()
-                    .filter(|value| !value.trim().is_empty())
-                    .is_none()
-            })
-            .collect();
+        let llm = &ukma_config::load().llm;
+        let missing: Vec<&'static str> = [
+            (
+                ENV_BASE_URL,
+                llm.base_url.value.as_deref().is_none_or(str::is_empty),
+            ),
+            (ENV_API_KEY, llm.resolve_api_key().is_none()),
+            (
+                ENV_MODEL,
+                llm.model.value.as_deref().is_none_or(str::is_empty),
+            ),
+        ]
+        .into_iter()
+        .filter(|(_, missing)| *missing)
+        .map(|(name, _)| name)
+        .collect();
         if self.is_wired() || missing.is_empty() {
             None
         } else {
@@ -304,15 +237,13 @@ impl LlmRuntime {
 
     /// The wire block for `system.capabilities` (T7).
     pub fn capabilities(&self) -> serde_json::Value {
+        let config = ukma_config::load();
         if let Some(provider) = self.provider.as_ref() {
             serde_json::json!({
                 "status": "wired",
                 "provider": provider.id(),
-                "model": std::env::var(ENV_MODEL).ok().filter(|value| !value.trim().is_empty()),
-                "timeout_secs": std::env::var(ENV_TIMEOUT_SECS)
-                    .ok()
-                    .and_then(|value| value.trim().parse::<u64>().ok())
-                    .unwrap_or(DEFAULT_TIMEOUT_SECS),
+                "model": config.llm.model.value.clone().filter(|value| !value.trim().is_empty()),
+                "timeout_secs": config.llm.timeout_secs.value,
             })
         } else {
             let mut block = serde_json::json!({
@@ -368,33 +299,33 @@ pub struct VlmRuntime {
 }
 
 impl VlmRuntime {
-    /// Build from the environment. Never fails: a missing configuration is an
-    /// honest "unwired".
+    /// Build from the unified configuration (ADR-105). Never fails: a
+    /// missing configuration is an honest "unwired".
     pub fn from_env() -> Self {
-        let read = |name: &str| {
-            std::env::var(name)
-                .ok()
-                .filter(|value| !value.trim().is_empty())
-        };
-        let base_url = read(ENV_VLM_BASE_URL);
-        let api_key = read(ENV_VLM_API_KEY);
-        let model = read(ENV_VLM_MODEL);
-        if base_url.is_none() || model.is_none() {
+        let config = ukma_config::load();
+        let vlm = &config.vlm;
+        let Some(base_url) = vlm.base_url.value.clone() else {
             return Self { provider: None };
-        }
+        };
+        let Some(model) = vlm
+            .model
+            .value
+            .clone()
+            .filter(|value| !value.trim().is_empty())
+        else {
+            return Self { provider: None };
+        };
+        // The vision path shares the text timeout (one process, one timeout
+        // set); the API key is named, never written (ADR-105).
+        let api_key = config.resolve_vlm_api_key();
         #[cfg(feature = "openai")]
         {
-            let timeout_secs = std::env::var(ENV_TIMEOUT_SECS)
-                .ok()
-                .and_then(|value| value.trim().parse::<u64>().ok())
-                .filter(|secs| *secs >= 1)
-                .unwrap_or(DEFAULT_TIMEOUT_SECS);
             Self {
                 provider: Some(Arc::new(OpenAiVlm::with_timeout(
-                    base_url.as_ref().unwrap(),
-                    api_key.as_ref().unwrap_or(&String::new()),
-                    model.as_ref().unwrap(),
-                    Duration::from_secs(timeout_secs),
+                    &base_url,
+                    api_key.as_deref().unwrap_or(""),
+                    &model,
+                    Duration::from_secs(config.llm.timeout_secs.value),
                 ))),
             }
         }
@@ -429,18 +360,20 @@ impl VlmRuntime {
             .map(|provider| provider.id().to_string())
     }
 
-    /// An honest note for the unwired state: which variables are missing.
-    /// Never includes their values.
+    /// An honest note for the unwired state: which settings are missing.
+    /// Never includes their values. The names are the canonical
+    /// environment variables (the top precedence layer, ADR-105). The
+    /// model has a default (`gpt-4o-mini`), so it is never "missing".
     pub fn missing_vars(&self) -> Option<Vec<&'static str>> {
-        let missing: Vec<&'static str> = [ENV_VLM_BASE_URL, ENV_VLM_MODEL]
-            .into_iter()
-            .filter(|name| {
-                std::env::var(name)
-                    .ok()
-                    .filter(|value| !value.trim().is_empty())
-                    .is_none()
-            })
-            .collect();
+        let vlm = &ukma_config::load().vlm;
+        let missing: Vec<&'static str> = [(
+            ENV_VLM_BASE_URL,
+            vlm.base_url.value.as_deref().is_none_or(str::is_empty),
+        )]
+        .into_iter()
+        .filter(|(_, missing)| *missing)
+        .map(|(name, _)| name)
+        .collect();
         if self.is_wired() || missing.is_empty() {
             None
         } else {
@@ -484,19 +417,30 @@ pub fn install_vlm_runtime(runtime: VlmRuntime) -> &'static VlmRuntime {
 mod config_file_tests {
     use super::LlmRuntime;
 
-    /// The config file fills the fields the environment leaves unset.
+    /// ADR-105: the `[llm]` section of the unified config file fills the
+    /// fields the environment leaves unset; the API key is named
+    /// (`api_key_env`), never written.
     #[test]
-    fn a_config_file_fills_missing_env_fields() {
-        let path =
-            std::env::temp_dir().join(format!("ukma-composition-llm-{}.json", std::process::id()));
+    fn the_unified_config_file_fills_missing_env_fields() {
+        // The `UKMA_USER_CONFIG` write is process-global: without the
+        // crate-wide lock a parallel fail-closed test (e.g. the extraction
+        // one in `lib.rs`) would read this test's config and not fail.
+        let _env_guard = crate::TEST_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let dir = std::env::temp_dir().join(format!("ukma-composition-llm-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("ukma.json");
         let _ = std::fs::remove_file(&path);
         std::fs::write(
             &path,
-            r#"{"base_url":"https://example.com/v1","api_key":"k","model":"m","timeout_secs":33}"#,
+            r#"{"llm":{"base_url":"https://example.com/v1","model":"m","api_key_env":"UKMA_TEST_UNIFIED_LLM_KEY"}}"#,
         )
         .expect("wrote config");
-        let previous = std::env::var("UKMA_LLM_CONFIG");
-        std::env::set_var("UKMA_LLM_CONFIG", &path);
+        let previous_user = std::env::var("UKMA_USER_CONFIG");
+        let previous_key = std::env::var("UKMA_TEST_UNIFIED_LLM_KEY");
+        std::env::set_var("UKMA_USER_CONFIG", &path);
+        std::env::set_var("UKMA_TEST_UNIFIED_LLM_KEY", "k");
         for name in [
             "UKMA_LLM_BASE_URL",
             "UKMA_LLM_API_KEY",
@@ -511,10 +455,13 @@ mod config_file_tests {
             "the config file should resolve a provider"
         );
         // Cleanup: restore the environment and remove the file.
-        std::env::set_var("UKMA_LLM_CONFIG", "C:\\does-not-exist-ukma-test.json");
-        match previous {
-            std::result::Result::Ok(value) => std::env::set_var("UKMA_LLM_CONFIG", value),
-            std::result::Result::Err(_) => std::env::remove_var("UKMA_LLM_CONFIG"),
+        match previous_user {
+            std::result::Result::Ok(value) => std::env::set_var("UKMA_USER_CONFIG", value),
+            std::result::Result::Err(_) => std::env::remove_var("UKMA_USER_CONFIG"),
+        }
+        match previous_key {
+            std::result::Result::Ok(value) => std::env::set_var("UKMA_TEST_UNIFIED_LLM_KEY", value),
+            std::result::Result::Err(_) => std::env::remove_var("UKMA_TEST_UNIFIED_LLM_KEY"),
         }
         let _ = std::fs::remove_file(&path);
     }

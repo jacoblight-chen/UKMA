@@ -857,6 +857,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "ukma-config",
  "ukma-contracts",
 ]
 
@@ -1007,6 +1008,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "storage-ports",
+ "ukma-config",
  "ukma-contracts",
  "ukma-types",
  "ureq",
@@ -1071,6 +1073,7 @@ dependencies = [
  "serde",
  "serde_json",
  "storage-ports",
+ "ukma-config",
  "ureq",
 ]
 
@@ -1687,9 +1690,6 @@ dependencies = [
 [[package]]
 name = "indexing-engine"
 version = "0.2.1"
-dependencies = [
- "serde",
-]
 
 [[package]]
 name = "indexmap"
@@ -1717,6 +1717,7 @@ version = "0.2.1"
 dependencies = [
  "serde",
  "serde_json",
+ "ukma-config",
  "ureq",
 ]
 
@@ -2130,6 +2131,7 @@ dependencies = [
  "memory-domain",
  "serde",
  "serde_json",
+ "ukma-config",
  "ukma-contracts",
 ]
 
@@ -4220,6 +4222,7 @@ name = "ukma-adapter-sqlite"
 version = "0.2.1"
 dependencies = [
  "code-intelligence",
+ "graph-engine",
  "rusqlite",
  "serde_json",
  "sha2 0.10.9",
@@ -4277,6 +4280,7 @@ dependencies = [
  "ukma-adapter-sqlite",
  "ukma-bot",
  "ukma-composition",
+ "ukma-config",
  "ukma-contracts",
  "ukma-crypto",
  "ukma-hooks",
@@ -4293,7 +4297,6 @@ version = "0.2.1"
 dependencies = [
  "serde",
  "serde_json",
- "ukma-contracts",
 ]
 
 [[package]]
@@ -4311,9 +4314,18 @@ dependencies = [
  "storage-router",
  "ukma-adapter-filesystem",
  "ukma-adapter-sqlite",
+ "ukma-config",
  "ukma-contracts",
  "ukma-crypto",
  "ukma-pack",
+]
+
+[[package]]
+name = "ukma-config"
+version = "0.2.1"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -4415,6 +4427,7 @@ dependencies = [
  "ukma-adapter-dbclient",
  "ukma-adapter-sqlite",
  "ukma-composition",
+ "ukma-config",
  "ukma-contracts",
  "ukma-crypto",
  "ukma-hooks",
@@ -4444,6 +4457,7 @@ dependencies = [
  "napi",
  "napi-derive",
  "serde_json",
+ "ukma-config",
  "ukma-mcp",
  "ukma-server",
 ]

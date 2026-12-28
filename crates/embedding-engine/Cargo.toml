@@ -15,9 +15,9 @@ description = "Embedding/reranker ports and model profile registry (§7.4, §25.
 # `half` (FC-C3) reads FP16 tensors — the bge-reranker-v2-m3 export is an FP16
 # monolith, so its `logits` output is FLOAT16; `half` is ort's own element-type
 # crate (pure Rust, no native code), enabled only under this feature.
-onnx = ["dep:ort", "dep:serde_json", "dep:regex", "dep:half", "ort/half"]
+onnx = ["dep:ort", "dep:serde_json", "dep:regex", "dep:half", "ort/half", "dep:ukma-config"]
 # OpenAI-compatible API provider. Requires `ureq` for HTTP and `serde_json`.
-openai = ["dep:ureq", "dep:serde_json"]
+openai = ["dep:ureq", "dep:serde_json", "dep:ukma-config"]
 # Multi-vector-space manager (per-memory-kind HNSW collections).
 vector-space = ["dep:retrieval-engine"]
 # Emits JSON Schema for the wire types (contract closure, see ADR-058).
@@ -26,6 +26,10 @@ schema = ["dep:schemars"]
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 storage-ports = { path = "../storage-ports" }
+# Unified configuration (ADR-105): the ONNX model root and the OpenAI-
+# compatible embedding endpoint resolve through it (env > file > default).
+# Feature-gated: both consumers are behind `onnx` / `openai`.
+ukma-config = { path = "../ukma-config", optional = true }
 # Optional, feature-gated. `load-dynamic` defers ONNX Runtime loading to
 # runtime (no build-time native library, no build-time download).
 ort = { version = "2.0.0-rc.15", optional = true, default-features = false, features = [

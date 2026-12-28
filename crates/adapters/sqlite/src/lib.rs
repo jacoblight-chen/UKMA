@@ -1,22 +1,29 @@
 //! SQLite adapter (profile B): canonical metadata and the durable outbox live in
-//! real SQL tables inside real transactions; full text and vector stay **derived,
-//! rebuildable projections** held in memory, exactly like the embedded JSON
-//! adapter (§6.4: derived indexes are not the source of truth).
+//! real SQL tables inside real transactions. Full text, vector and the memory
+//! graph are **durable dedicated stores** in the same file: each keeps its own
+//! SQL tables (`fts_doc`, `vector_profile`/`vector_item`, `graph_node`/`graph_edge`)
+//! and its own connection, and each search index is an in-process copy loaded
+//! from those tables at open (honest: vector search is a brute-force scan — no
+//! ANN approximation; full-text search is BM25 over the loaded documents).
 //!
 //! Why this is a genuine second backend rather than a renamed file store:
-//! - every canonical mutation is a SQL transaction (`BEGIN IMMEDIATE` … `COMMIT`),
-//!   so a crash mid-write cannot leave a half-applied revision;
+//! - every mutation (canonical or store) is a SQL transaction (`BEGIN IMMEDIATE`
+//!   … `COMMIT`), so a crash mid-write cannot leave a half-applied revision;
 //! - concurrency control is the database's (unique keys, transactions), not a
 //!   `Mutex` over a JSON blob;
 //! - `PRAGMA journal_mode = WAL` and `synchronous = FULL` give the durability the
 //!   minimum profile asks for, and the file can be opened by any SQLite tool.
 //!
-//! Stated limits (not hidden): one process opens the database (SQLite allows more,
-//! this adapter does not manage multi-process contention beyond WAL), and the
-//! derived projections are rebuilt from canonical data plus outbox replay.
+//! Concurrency, stated rather than hidden: WAL plus `busy_timeout`
+//! ([`DEFAULT_BUSY_TIMEOUT_MS`]) serialize writes across connections, so several
+//! processes may hold the file open — readers read concurrently with a writer,
+//! and a contending writer queues until the timeout instead of failing with
+//! `SQLITE_BUSY`. The `writer` table's fencing token remains the
+//! application-level single-writer protocol for the canonical state across
+//! processes.
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
@@ -25,7 +32,6 @@ use storage_ports::capabilities::{
     AdapterCapabilities, BackendKind, CapabilityProbe, TransactionScope,
 };
 use storage_ports::error::{io_error, PortResult, StorageError};
-use storage_ports::testing::{InMemoryFullText, InMemoryVector};
 use storage_ports::{
     validate_scope, EmbeddingProfile, FullTextDoc, FullTextHit, FullTextPort, MetadataEntry,
     MetadataPort, OutboxEvent, OutboxPort, VectorHit, VectorItem, VectorPort,
@@ -34,9 +40,33 @@ use ukma_contracts::ScopeRef;
 
 pub mod delegation;
 pub mod documents;
+pub mod fts_store;
 pub mod graph_persistence;
+pub mod graph_store;
 pub mod snapshot;
+pub mod vector_store;
 pub mod wal_valve;
+
+pub use fts_store::SqliteFullTextStore;
+pub use graph_store::SqliteGraphStore;
+pub use vector_store::SqliteVectorStore;
+
+/// How long a contending writer queues (ms) before `SQLITE_BUSY` is surfaced.
+/// This is what makes a second process holding the same file open safe: its
+/// `BEGIN IMMEDIATE` waits for the live writer instead of failing.
+pub const DEFAULT_BUSY_TIMEOUT_MS: u32 = 5000;
+
+/// The pragmas every store connection of the profile applies: WAL + full sync
+/// for durability, `busy_timeout` for cross-connection writer safety, and an
+/// explicit `wal_autocheckpoint` bound.
+pub(crate) fn configure_connection(connection: &Connection) -> rusqlite::Result<()> {
+    connection.pragma_update(None, "journal_mode", "WAL")?;
+    connection.pragma_update(None, "synchronous", "FULL")?;
+    connection.pragma_update(None, "foreign_keys", "ON")?;
+    connection.pragma_update(None, "busy_timeout", DEFAULT_BUSY_TIMEOUT_MS)?;
+    connection.pragma_update(None, "wal_autocheckpoint", 1000)?;
+    Ok(())
+}
 
 pub use wal_valve::{
     ValveDecision, ValveState, WalValve, WalValveConfig, WalValveReport,
@@ -140,11 +170,16 @@ fn to_internal(error: rusqlite::Error) -> StorageError {
 }
 
 /// One SQLite-backed canonical store.
+///
+/// Also owns the profile's dedicated durable stores (full text, vector,
+/// graph) — the same file, their own connections, so the whole profile is
+/// one inspectable, one-backup-unit SQLite database.
 pub struct SqliteStore {
     path: PathBuf,
     connection: Mutex<Connection>,
-    fulltext: InMemoryFullText,
-    vector: InMemoryVector,
+    fulltext: Arc<SqliteFullTextStore>,
+    vector: Arc<SqliteVectorStore>,
+    graph: Arc<SqliteGraphStore>,
 }
 
 impl SqliteStore {
@@ -158,16 +193,10 @@ impl SqliteStore {
             )
         })?;
         // Durability and concurrency: WAL + full sync is what the minimum profile
-        // means by "durable canonical transaction".
-        connection
-            .pragma_update(None, "journal_mode", "WAL")
-            .map_err(to_internal)?;
-        connection
-            .pragma_update(None, "synchronous", "FULL")
-            .map_err(to_internal)?;
-        connection
-            .pragma_update(None, "foreign_keys", "ON")
-            .map_err(to_internal)?;
+        // means by "durable canonical transaction"; `busy_timeout` makes a
+        // writer from another connection or process queue instead of failing
+        // with SQLITE_BUSY.
+        configure_connection(&connection).map_err(to_internal)?;
         connection.execute_batch(DDL).map_err(to_internal)?;
         let user_version: i64 = {
             let mut statement = connection
@@ -185,17 +214,43 @@ impl SqliteStore {
         connection
             .pragma_update(None, "user_version", SCHEMA_VERSION)
             .map_err(to_internal)?;
+        // The dedicated stores open their own connections on the same file;
+        // a failure here is a typed error, never a silent in-memory fallback.
+        let fulltext = Arc::new(SqliteFullTextStore::open(&path)?);
+        let vector = Arc::new(SqliteVectorStore::open(&path)?);
+        let graph = Arc::new(SqliteGraphStore::open(&path).map_err(|error| {
+            StorageError::Internal(format!("cannot open the graph store: {error}"))
+        })?);
         Ok(Self {
             path,
             connection: Mutex::new(connection),
-            fulltext: InMemoryFullText::new(),
-            vector: InMemoryVector::new(),
+            fulltext,
+            vector,
+            graph,
         })
     }
 
     /// Database file this adapter writes.
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// The durable vector store (same file, its own connection). Clones the
+    /// handle; all holders share the same store.
+    pub fn vector_store(&self) -> Arc<SqliteVectorStore> {
+        self.vector.clone()
+    }
+
+    /// The durable full-text store (same file, its own connection). Clones
+    /// the handle; all holders share the same store.
+    pub fn fulltext_store(&self) -> Arc<SqliteFullTextStore> {
+        self.fulltext.clone()
+    }
+
+    /// The durable graph store (same file, its own connection). Clones the
+    /// handle; all holders share the same store.
+    pub fn graph_store(&self) -> Arc<SqliteGraphStore> {
+        self.graph.clone()
     }
 
     /// Flush WAL contents into the main database file (used by backup drills).
@@ -349,6 +404,7 @@ impl CapabilityProbe for SqliteStore {
                 "OutboxPort".to_string(),
                 "FullTextPort".to_string(),
                 "VectorPort".to_string(),
+                "GraphPort".to_string(),
             ],
             transaction_scope: TransactionScope::MultiAggregate,
             atomic_batch: true,

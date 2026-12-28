@@ -17,6 +17,7 @@ serde_json = "1"
 # locally — byte-for-byte the scan the server's `--index-cwd` performs — and
 # then drives `code.analyze_repository` over the wire. Everything else is
 # plain HTTP against the gateway; there is no in-process engine.
+ukma-config = { path = "../ukma-config" }
 ukma-mcp = { path = "../ukma-mcp" }
 
 [dev-dependencies]

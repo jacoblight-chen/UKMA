@@ -8,6 +8,7 @@ description = "SQLite adapter: canonical metadata + durable outbox in real SQL t
 
 [dependencies]
 code-intelligence = { path = "../../code-intelligence" }
+graph-engine = { path = "../../graph-engine" }
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde_json = "1"
 sha2 = "0.10"

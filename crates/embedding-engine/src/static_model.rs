@@ -50,7 +50,9 @@ pub fn resolve_static_model_dir() -> Option<PathBuf> {
 /// `ukma model install <name>` writes into `<root>/<name>/`; the runtime
 /// auto-resolves the same directory (see the CLI `embedding_backend`).
 pub fn resolve_onnx_models_root() -> Option<PathBuf> {
-    if let Ok(dir) = std::env::var("UKMA_ONNX_MODELS_DIR") {
+    // The unified configuration's `embedding.onnx_models_dir` (ADR-105; the
+    // `UKMA_ONNX_MODELS_DIR` environment variable wins).
+    if let Some(dir) = ukma_config::load().embedding.onnx_models_dir.value.clone() {
         if !dir.trim().is_empty() {
             return Some(PathBuf::from(dir));
         }

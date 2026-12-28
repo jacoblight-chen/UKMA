@@ -29,9 +29,12 @@ const NATIVE_SAFETY_POLL_SECS: u64 = 30;
 #[cfg(windows)]
 const NUDGE_FILE: &str = "watch.nudge";
 
-/// The safety poll interval from `UKMA_DAEMON_POLL_SECS` (clamped to `[1, 3600]`).
+/// The safety poll interval from the unified configuration's
+/// `daemon.poll_secs` (ADR-105; `UKMA_DAEMON_POLL_SECS` wins), clamped to
+/// `[1, 3600]`.
 pub fn poll_interval() -> Duration {
-    poll_interval_from(std::env::var("UKMA_DAEMON_POLL_SECS").ok().as_deref())
+    let value = ukma_config::load().daemon.poll_secs.value;
+    poll_interval_from(Some(&value.to_string()))
 }
 
 /// The interval for an explicit setting (pure, so tests need no environment).

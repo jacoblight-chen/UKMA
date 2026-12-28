@@ -7,12 +7,14 @@ use std::sync::Arc;
 
 use ukma_contracts::StorageStatus;
 
-/// The bootstrap identity directory: root is created from `UKMA_ROOT_API_KEY`
-/// and nothing else (ADR-068).
+/// The bootstrap identity directory: root is created from the configured
+/// root API key (ADR-105: `UKMA_ROOT_API_KEY` or the variable the
+/// `[security]` section names — ADR-068: and nothing else).
 pub fn default_directory() -> Arc<std::sync::Mutex<ukma_security::Directory>> {
+    let config = ukma_config::load();
     let mut directory = ukma_security::Directory::new();
-    let tenant = std::env::var("UKMA_TENANT_ID").unwrap_or_else(|_| "default".to_string());
-    let root_key = std::env::var(ukma_security::ENV_ROOT_API_KEY).ok();
+    let tenant = config.profile.tenant_id.value.clone();
+    let root_key = config.resolve_root_api_key();
     directory.bootstrap_root(root_key.as_deref(), &tenant, now_seconds());
     Arc::new(std::sync::Mutex::new(directory))
 }

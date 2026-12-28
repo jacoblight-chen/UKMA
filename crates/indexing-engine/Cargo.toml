@@ -5,6 +5,3 @@ edition = "2021"
 license = "Apache-2.0"
 publish = false
 description = "Ingestion job state machine, orthogonal commit/projection phases and generation publication (§7.5, §40.4)"
-
-[dependencies]
-serde = { version = "1", features = ["derive"] }

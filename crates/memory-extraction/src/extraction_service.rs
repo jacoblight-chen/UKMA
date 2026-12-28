@@ -19,11 +19,12 @@ use serde_json::Value;
 use crate::memory_schema::{ExtractionConfig, MemoryTypeSchema};
 use crate::react_extractor::{ExtractionError, ReactExtractor, TurnInput};
 
-/// Environment variable naming the model endpoint.
+/// The canonical environment variable naming the model endpoint (the top
+/// precedence layer of the unified configuration, ADR-105).
 pub const ENV_BASE_URL: &str = "UKMA_LLM_BASE_URL";
-/// Environment variable naming the API key.
+/// The canonical environment variable naming the API key.
 pub const ENV_API_KEY: &str = "UKMA_LLM_API_KEY";
-/// Environment variable naming the model.
+/// The canonical environment variable naming the model.
 pub const ENV_MODEL: &str = "UKMA_LLM_MODEL";
 
 /// Where the model configuration came from. Recorded so a run is auditable.
@@ -60,29 +61,38 @@ impl ExtractorConfig {
         }
     }
 
-    /// Read the configuration from the environment.
+    /// Read the configuration from the unified configuration (ADR-105):
+    /// environment (`UKMA_LLM_*`) > `.ukma/ukma.json` > defaults.
     ///
     /// Fails closed: a partial configuration is an error, never a silent
     /// fallback to a null model (ADR-065).
     pub fn from_env() -> Result<Self, ExtractionFailure> {
-        let read = |name: &str| {
-            std::env::var(name)
-                .ok()
-                .filter(|value| !value.trim().is_empty())
-        };
-        let missing: Vec<&str> = [ENV_BASE_URL, ENV_API_KEY, ENV_MODEL]
-            .into_iter()
-            .filter(|name| read(name).is_none())
-            .collect();
+        let llm = &ukma_config::load().llm;
+        let missing: Vec<&str> = [
+            (
+                ENV_BASE_URL,
+                llm.base_url.value.as_deref().is_none_or(str::is_empty),
+            ),
+            (ENV_API_KEY, llm.resolve_api_key().is_none()),
+            (
+                ENV_MODEL,
+                llm.model.value.as_deref().is_none_or(str::is_empty),
+            ),
+        ]
+        .into_iter()
+        .filter(|(_, missing)| *missing)
+        .map(|(name, _)| name)
+        .collect();
         if !missing.is_empty() {
             return Err(ExtractionFailure::ModelUnavailable {
                 detail: format!("missing {}", missing.join(", ")),
             });
         }
+        let (base_url, api_key, model, _) = llm.resolve_endpoint().expect("all fields checked");
         Ok(Self {
-            base_url: read(ENV_BASE_URL).expect("checked"),
-            api_key: read(ENV_API_KEY).expect("checked"),
-            model: read(ENV_MODEL).expect("checked"),
+            base_url,
+            api_key,
+            model,
             source: ConfigSource::Environment,
         })
     }

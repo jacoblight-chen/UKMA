@@ -48,6 +48,7 @@ database-intelligence = { path = "../database-intelligence" }
 ukma-contracts = { path = "../ukma-contracts" }
 memory-domain = { path = "../memory-domain" }
 ukma-composition = { path = "../ukma-composition" }
+ukma-config = { path = "../ukma-config" }
 ukma-worker = { path = "../ukma-worker" }
 ukma-hooks = { path = "../ukma-hooks" }
 ukma-pack = { path = "../ukma-pack" }

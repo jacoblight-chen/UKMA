@@ -790,90 +790,6 @@ fn quoted(text: &str) -> Option<&str> {
     None
 }
 
-#[cfg(test)]
-mod extract_import_path_tests {
-    use super::extract_import_path;
-
-    #[test]
-    fn extracts_rust_use_paths() {
-        assert_eq!(
-            extract_import_path("use std::collections::BTreeMap;"),
-            Some("std::collections::BTreeMap".to_string())
-        );
-        assert_eq!(
-            extract_import_path("use Foo\\Bar;"),
-            Some("Foo\\Bar".to_string())
-        );
-    }
-
-    #[test]
-    fn extracts_quoted_specifiers() {
-        assert_eq!(
-            extract_import_path("import \"fmt\""),
-            Some("fmt".to_string())
-        );
-        assert_eq!(
-            extract_import_path("import { readFile } from \"fs\";"),
-            Some("fs".to_string())
-        );
-        assert_eq!(
-            extract_import_path("require \"json\""),
-            Some("json".to_string())
-        );
-        assert_eq!(
-            extract_import_path("import \"./Other.sol\";"),
-            Some("./Other.sol".to_string())
-        );
-    }
-
-    #[test]
-    fn extracts_angled_includes() {
-        assert_eq!(
-            extract_import_path("#include <stdio.h>"),
-            Some("stdio.h".to_string())
-        );
-    }
-
-    #[test]
-    fn extracts_unquoted_module_paths() {
-        assert_eq!(
-            extract_import_path("import java.util.List;"),
-            Some("java.util.List".to_string())
-        );
-        assert_eq!(
-            extract_import_path("import Data.List"),
-            Some("Data.List".to_string())
-        );
-        assert_eq!(
-            extract_import_path("import kotlin.math.abs"),
-            Some("kotlin.math.abs".to_string())
-        );
-        assert_eq!(
-            extract_import_path("import scala.collection.mutable"),
-            Some("scala.collection.mutable".to_string())
-        );
-        assert_eq!(
-            extract_import_path("import Foundation"),
-            Some("Foundation".to_string())
-        );
-        assert_eq!(extract_import_path("import Enum"), Some("Enum".to_string()));
-    }
-
-    #[test]
-    fn strips_keyword_only_declarations() {
-        assert_eq!(
-            extract_import_path("use strict;"),
-            Some("strict".to_string())
-        );
-    }
-
-    #[test]
-    fn empty_or_bare_keyword_is_none() {
-        assert_eq!(extract_import_path(""), None);
-        assert_eq!(extract_import_path("import;"), None);
-    }
-}
-
 impl ParserPort for TreeSitterParser {
     fn support(&self, language: &str) -> SupportLevel {
         if language == self.spec.language {
@@ -989,5 +905,89 @@ fn shift_lines(parsed: &mut ParsedSource, offset: usize) {
     for symbol in parsed.symbols.iter_mut() {
         symbol.definition.line_start += delta;
         symbol.definition.line_end += delta;
+    }
+}
+
+#[cfg(test)]
+mod extract_import_path_tests {
+    use super::extract_import_path;
+
+    #[test]
+    fn extracts_rust_use_paths() {
+        assert_eq!(
+            extract_import_path("use std::collections::BTreeMap;"),
+            Some("std::collections::BTreeMap".to_string())
+        );
+        assert_eq!(
+            extract_import_path("use Foo\\Bar;"),
+            Some("Foo\\Bar".to_string())
+        );
+    }
+
+    #[test]
+    fn extracts_quoted_specifiers() {
+        assert_eq!(
+            extract_import_path("import \"fmt\""),
+            Some("fmt".to_string())
+        );
+        assert_eq!(
+            extract_import_path("import { readFile } from \"fs\";"),
+            Some("fs".to_string())
+        );
+        assert_eq!(
+            extract_import_path("require \"json\""),
+            Some("json".to_string())
+        );
+        assert_eq!(
+            extract_import_path("import \"./Other.sol\";"),
+            Some("./Other.sol".to_string())
+        );
+    }
+
+    #[test]
+    fn extracts_angled_includes() {
+        assert_eq!(
+            extract_import_path("#include <stdio.h>"),
+            Some("stdio.h".to_string())
+        );
+    }
+
+    #[test]
+    fn extracts_unquoted_module_paths() {
+        assert_eq!(
+            extract_import_path("import java.util.List;"),
+            Some("java.util.List".to_string())
+        );
+        assert_eq!(
+            extract_import_path("import Data.List"),
+            Some("Data.List".to_string())
+        );
+        assert_eq!(
+            extract_import_path("import kotlin.math.abs"),
+            Some("kotlin.math.abs".to_string())
+        );
+        assert_eq!(
+            extract_import_path("import scala.collection.mutable"),
+            Some("scala.collection.mutable".to_string())
+        );
+        assert_eq!(
+            extract_import_path("import Foundation"),
+            Some("Foundation".to_string())
+        );
+        assert_eq!(extract_import_path("import Enum"), Some("Enum".to_string()));
+    }
+
+    #[test]
+    fn strips_keyword_only_declarations() {
+        assert_eq!(
+            extract_import_path("use strict;"),
+            Some("strict".to_string())
+        );
+    }
+
+    #[test]
+    fn empty_or_bare_keyword_is_none() {
+        assert_eq!(extract_import_path(""), None);
+        assert_eq!(extract_import_path("import;"), None);
     }
 }

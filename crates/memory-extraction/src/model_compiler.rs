@@ -14,14 +14,19 @@ use intelligence_core::llm_provider::{ChatMessage, LlmProvider};
 
 use crate::extraction_service::{ExtractionFailure, ExtractorConfig};
 
-/// Environment flag that enables model-authored compilation.
+/// Environment flag that enables model-authored compilation (the canonical
+/// name; `[extraction] compile_model` in the unified config resolves it,
+/// ADR-105).
 pub const ENV_COMPILE_MODEL: &str = "UKMA_COMPILE_MODEL";
 
-/// Whether the flag is set.
+/// Whether the flag is set (environment > file, ADR-105).
 pub fn enabled_from_env() -> bool {
-    std::env::var(ENV_COMPILE_MODEL)
-        .map(|value| matches!(value.trim(), "1" | "true" | "yes"))
-        .unwrap_or(false)
+    ukma_config::load()
+        .extraction
+        .compile_model
+        .value
+        .as_deref()
+        .is_some_and(|value| matches!(value.trim(), "1" | "true" | "yes"))
 }
 
 /// A compilation author backed by the shared LLM port.

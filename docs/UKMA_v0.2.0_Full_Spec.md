@@ -46,7 +46,7 @@
 4. **多表面、單 gateway**：MCP／LSP／CLI／HTTP／WebDAV／IDE／N-API 全部經同一 gateway 的 scope 驗證鏈；封閉registry 決定一切投影。
 5. **Fail-closed 安全**：deny-by-default scope、fail-closed storage-router、fail-closed URL 媒體來源、誠實拒絕優於靜默降級。
 6. **來源指紋**：Writer Owner fencing、revision 鏈、etag CAS、Outbox 事件審計、Derivation Provenance（U8）。
-7. **Tri-stream 上游移植**：B2 = colbymchenry/codegraph（MIT，19/19 slices 移植）；C2 = volcengine/OpenViking（AGPL-3.0，clean-room design port，6/6）；`copy_detection_gate` 防止逐字複製。
+7. **Tri-stream 上游移植**：B2 = colbymchenry/codegraph（MIT，19/19 slices 移植）；C2 = volcengine/OpenViking（AGPL-3.0，clean-room design port，6/6）。移植 provenance（上游 commit、來源路徑、授權、測試對照）記錄於 `NOTICE`（migration ledger 已於 2026-12 除役，見 git history）；專案本身不自帶上游源碼，build／test 亦不要求任何上游 checkout。
 
 ---
 

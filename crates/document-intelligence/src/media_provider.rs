@@ -137,12 +137,11 @@ pub struct TesseractOcr {
 
 #[cfg(feature = "ocr-tesseract")]
 impl TesseractOcr {
-    /// Construct from the environment, probing the binary once.
+    /// Construct from the unified configuration's `media.tesseract_bin`
+    /// (ADR-105; `UKMA_TESSERACT_BIN` wins, default `tesseract`), probing
+    /// the binary once.
     pub fn from_env() -> Option<Self> {
-        let bin = std::env::var(ENV_TESSERACT_BIN)
-            .ok()
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| "tesseract".to_string());
+        let bin = ukma_config::load().media.tesseract_bin.value.clone();
         let probe = std::process::Command::new(&bin)
             .arg("--version")
             .stdout(std::process::Stdio::null())
@@ -271,17 +270,26 @@ pub struct HttpMediaProvider {
 
 #[cfg(feature = "http-media")]
 impl HttpMediaProvider {
-    /// Construct from `UKMA_MEDIA_BASE_URL` / `UKMA_MEDIA_API_KEY` /
-    /// `UKMA_MEDIA_MODEL`. A partial configuration is `None`, not a guess.
+    /// Construct from the unified configuration's `media` section
+    /// (ADR-105; the `UKMA_MEDIA_*` environment variables win per field,
+    /// the API key named — never written — via `media_api_key_env`).
+    /// A partial configuration is `None`, not a guess.
     pub fn from_env() -> Option<Self> {
-        let base_url = std::env::var(ENV_MEDIA_BASE_URL)
-            .ok()
+        let config = ukma_config::load();
+        let base_url = config
+            .media
+            .base_url
+            .value
+            .clone()
             .filter(|value| !value.trim().is_empty())?;
-        let api_key = std::env::var(ENV_MEDIA_API_KEY)
-            .ok()
+        let api_key = config
+            .resolve_media_api_key()
             .filter(|value| !value.trim().is_empty())?;
-        let model = std::env::var(ENV_MEDIA_MODEL)
-            .ok()
+        let model = config
+            .media
+            .model
+            .value
+            .clone()
             .filter(|value| !value.trim().is_empty())?;
         Some(Self::new(base_url, api_key, model))
     }

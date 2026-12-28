@@ -17,6 +17,12 @@ pub use usage::usage;
 use usage::{routes, tools};
 mod commands;
 
+/// The process-wide lock for tests that mutate `UKMA_*` environment
+/// variables (they are process-global; every such test takes this one
+/// lock so a cleanup in one module cannot land inside another's body).
+#[cfg(test)]
+pub(crate) static TEST_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub use commands::chat;
 use commands::hook_commands::hook;
 pub use commands::parse::parse;
@@ -629,6 +635,7 @@ pub fn run(
         "statusline" => commands::diagnostics::statusline(parsed),
         "llm-setup" => commands::llm_setup::llm_setup(parsed),
         "db-setup" => commands::db_setup::db_setup(parsed),
+        "config" => commands::config_commands::config(parsed),
         "chat" => commands::chat::run_chat(gateway, parsed, commands::chat::resolve_llm()),
         "session-pin" => {
             let session_id = positional

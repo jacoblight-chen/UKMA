@@ -492,12 +492,11 @@ impl Services {
     /// - registration does not need a driver: a connection whose engine has no
     ///   compiled driver registers without a probe and answers
     ///   `CAPABILITY_UNAVAILABLE` on profile/query — reported, never faked;
-    /// - connections land in the `(tenant_id, project_id)` scope the file
-    ///   declares (default `tenant-dev`/`project-dev`, the CLI's default).
+    /// - connections land in the `(tenant_id, project_id)` scope the
+    ///   `[db]` section of the unified config declares (ADR-105; default
+    ///   `tenant-dev`/`project-dev`, the CLI's default).
     pub fn with_db_connections_from_config(self) -> Self {
-        let Some(config) = database_intelligence::config::read_db_config(
-            &database_intelligence::config::db_config_path(),
-        ) else {
+        let Some(config) = database_intelligence::config::load_db_config() else {
             return self;
         };
         auto_connect_configured(&self.database, &config);

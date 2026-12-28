@@ -176,15 +176,28 @@ impl OpenAiVlm {
         }
     }
 
-    /// Build from environment (`UKMA_VLM_BASE_URL`, `UKMA_VLM_API_KEY`,
-    /// `UKMA_VLM_MODEL`). Kept separate from the text `LlmProvider` because a
-    /// deployment often routes vision to a different model / endpoint.
+    /// Build from the unified configuration's `vlm` section (ADR-105; the
+    /// `UKMA_VLM_*` environment variables win per field, the API key named
+    /// — never written — via `vlm_api_key_env`). Kept separate from the
+    /// text `LlmProvider` because a deployment often routes vision to a
+    /// different model / endpoint.
     pub fn from_env() -> VlmResult<Self> {
-        let base_url = std::env::var("UKMA_VLM_BASE_URL").map_err(|_| VlmError::Unavailable {
-            reason: "UKMA_VLM_BASE_URL not set".into(),
-        })?;
-        let api_key = std::env::var("UKMA_VLM_API_KEY").unwrap_or_default();
-        let model = std::env::var("UKMA_VLM_MODEL").unwrap_or_else(|_| "gpt-4o-mini".to_string());
+        let config = ukma_config::load();
+        let base_url = config
+            .vlm
+            .base_url
+            .value
+            .clone()
+            .ok_or(VlmError::Unavailable {
+                reason: "UKMA_VLM_BASE_URL is not set (nor a [vlm] base_url)".into(),
+            })?;
+        let api_key = config.resolve_vlm_api_key().unwrap_or_default();
+        let model = config
+            .vlm
+            .model
+            .value
+            .clone()
+            .unwrap_or_else(|| "gpt-4o-mini".to_string());
         Ok(Self::new(&base_url, &api_key, &model))
     }
 }

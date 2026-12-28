@@ -28,20 +28,28 @@ impl OpenAiProvider {
         }
     }
 
-    /// Build from environment variables (`UKMA_EMBED_BASE_URL`, `UKMA_EMBED_API_KEY`,
-    /// `UKMA_EMBED_MODEL`). Returns `MODEL_UNAVAILABLE` if unset.
+    /// Build from the unified configuration (ADR-105): the `embedding`
+    /// section, with `UKMA_EMBED_*` environment variables winning per field.
+    /// Returns `MODEL_UNAVAILABLE` when the base URL is unset.
     pub fn from_env() -> EmbeddingResult<Self> {
+        let config = ukma_config::load();
         let base_url =
-            std::env::var("UKMA_EMBED_BASE_URL").map_err(|_| EmbeddingError::ModelUnavailable {
-                profile_id: "openai".into(),
-            })?;
-        let api_key = std::env::var("UKMA_EMBED_API_KEY").unwrap_or_default();
-        let model_name = std::env::var("UKMA_EMBED_MODEL")
-            .unwrap_or_else(|_| "text-embedding-3-small".to_string());
-        let dimension = std::env::var("UKMA_EMBED_DIMENSION")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(1536);
+            config
+                .embedding
+                .base_url
+                .value
+                .clone()
+                .ok_or(EmbeddingError::ModelUnavailable {
+                    profile_id: "openai".into(),
+                })?;
+        let api_key = config.resolve_embedding_api_key().unwrap_or_default();
+        let model_name = config
+            .embedding
+            .model
+            .value
+            .clone()
+            .unwrap_or_else(|| "text-embedding-3-small".to_string());
+        let dimension = config.embedding.dimension.value.unwrap_or(1536) as usize;
         Ok(Self::new(&base_url, &api_key, &model_name, dimension))
     }
 

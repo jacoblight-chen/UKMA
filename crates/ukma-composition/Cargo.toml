@@ -25,6 +25,7 @@ embedding-engine = { path = "../embedding-engine", optional = true }
 # no dependency on it (ports and adapters).
 jieba-rs = "0.7"
 ukma-crypto = { path = "../ukma-crypto" }
+ukma-config = { path = "../ukma-config" }
 intelligence-core = { path = "../intelligence-core" }
 memory-domain = { path = "../memory-domain" }
 memory-extraction = { path = "../memory-extraction" }

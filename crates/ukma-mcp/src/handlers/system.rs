@@ -1651,53 +1651,53 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
     Ok(())
 }
 
-/// The four deployment config-file operations (SYS-49..52, spec §11): the
-/// wire surface over `~/.ukma/llm.json` and `~/.ukma/db.json`. Reads mask
+/// The four deployment config operations (SYS-49..52, spec §11): the wire
+/// surface over the `[llm]` and `[db]` sections of the unified
+/// configuration (ADR-105; the legacy `~/.ukma/llm.json` / `~/.ukma/db.json`
+/// files are deprecated — `ukma config migrate` folds them in). Reads mask
 /// the LLM credential; writes are host-file writes reported with
-/// `restart_required` (the runtime reads each file once per process).
+/// `restart_required` (the runtime reads the config once per process).
 fn register_config_file_ops(
     gateway: &mut Gateway,
     system_ops: &Arc<SystemOpsState>,
 ) -> Result<(), String> {
     use super::config_files;
-    use database_intelligence::config::{db_config_path, read_db_config, DbConfig};
+    use database_intelligence::config::{
+        load_db_config as load_db_section, write_db_config as write_db_section, DbConfig,
+    };
+    use ukma_config::project_config_path;
 
-    // `system.llm_config_get` (SYS-49): the model config, credential masked.
+    // `system.llm_config_get` (SYS-49): the model config (the `[llm]`
+    // section of the unified configuration, ADR-105), credential masked.
     gateway.register(
         "system.llm_config_get",
         Arc::new(|_ctx: &OpContext, _input: &Value| {
-            let path = config_files::llm_config_path();
-            let result = match config_files::read_llm_config(&path) {
-                Some(config) => serde_json::json!({
-                    "configured": true,
-                    "path": path.display().to_string(),
-                    "base_url": config.base_url,
-                    "model": config.model,
-                    "timeout_secs": config.timeout_secs,
-                    "api_key_set": config.api_key_set(),
-                    "api_key_masked": if config.api_key_set() {
-                        Value::from("***")
-                    } else {
-                        Value::Null
-                    },
-                }),
-                None => serde_json::json!({
-                    "configured": false,
-                    "path": path.display().to_string(),
-                    "base_url": Value::Null,
-                    "model": Value::Null,
-                    "timeout_secs": Value::Null,
-                    "api_key_set": false,
-                    "api_key_masked": Value::Null,
-                }),
-            };
+            let path = project_config_path();
+            let llm = &ukma_config::load().llm;
+            let key_set = llm.resolve_api_key().is_some();
+            let configured = llm.base_url.value.is_some();
+            let result = serde_json::json!({
+                "configured": configured,
+                "path": path.display().to_string(),
+                "base_url": llm.base_url.value,
+                "model": llm.model.value,
+                "timeout_secs": llm.timeout_secs.value,
+                "api_key_set": key_set,
+                "api_key_masked": if key_set {
+                    Value::from("***")
+                } else {
+                    Value::Null
+                },
+            });
             Ok(GatewayOutcome::data(result))
         }),
     )?;
 
-    // `system.llm_config_set` (SYS-50): merge-write the model config.
-    // Absent fields keep their current (or default) values; the credential
-    // travels in the request and lands in the host file — it is never
+    // `system.llm_config_set` (SYS-50): merge-write the model config into
+    // the `[llm]` section of the unified configuration (ADR-105). Absent
+    // fields keep their current (or default) values; a plaintext `api_key`
+    // travels in the request and lands in the file *as the environment
+    // variable name* `UKMA_LLM_API_KEY` (never as a value) — it is never
     // echoed back (the response carries the mask).
     {
         let ops = Arc::clone(system_ops);
@@ -1768,33 +1768,54 @@ fn register_config_file_ops(
                 {
                     return Ok(GatewayOutcome::data(replay));
                 }
-                let path = config_files::llm_config_path();
+                let path = project_config_path();
                 // Merge over the existing config: absent fields keep the
-                // file's (or the default's) values.
-                let mut next = config_files::read_llm_config(&path).unwrap_or_default();
+                // file's (or the default's) values (ADR-105). A plaintext
+                // `api_key` in the request is converted to the environment
+                // variable name `UKMA_LLM_API_KEY` — the unified file
+                // never stores a credential value.
+                let mut file: ukma_config::UkmaConfigFile = std::fs::read_to_string(&path)
+                    .ok()
+                    .filter(|text| !text.trim().is_empty())
+                    .and_then(|text| serde_json::from_str(&text).ok())
+                    .unwrap_or_default();
+                let mut next = file.llm.take().unwrap_or_default();
                 if input.get("base_url").is_some() {
-                    next.base_url = overrides.base_url;
+                    next.base_url = Some(overrides.base_url);
                 }
                 if input.get("api_key").is_some() {
-                    next.api_key = overrides.api_key;
+                    next.api_key_env = Some("UKMA_LLM_API_KEY".to_string());
                 }
                 if input.get("model").is_some() {
-                    next.model = overrides.model;
+                    next.model = Some(overrides.model);
                 }
                 if input.get("timeout_secs").is_some() {
-                    next.timeout_secs = overrides.timeout_secs;
+                    next.timeout_secs = Some(overrides.timeout_secs);
                 }
-                config_files::write_llm_config(&path, &next).map_err(|error| {
+                file.llm = Some(next);
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent).map_err(|error| {
+                        GatewayError::internal(format!("cannot create parent: {error}"))
+                    })?;
+                }
+                let json = serde_json::to_string_pretty(&file).map_err(|error| {
+                    GatewayError::internal(format!("cannot serialize the config: {error}"))
+                })?;
+                std::fs::write(&path, json).map_err(|error| {
                     GatewayError::internal(format!("could not write {}: {error}", path.display()))
                 })?;
+                // The effective values the *next* boot resolves (the
+                // environment still wins per field, ADR-105).
+                let next = ukma_config::load().llm;
+                let key_set = next.resolve_api_key().is_some();
                 let result = serde_json::json!({
                     "configured": true,
                     "path": path.display().to_string(),
-                    "base_url": next.base_url,
-                    "model": next.model,
-                    "timeout_secs": next.timeout_secs,
-                    "api_key_set": next.api_key_set(),
-                    "api_key_masked": if next.api_key_set() {
+                    "base_url": next.base_url.value,
+                    "model": next.model.value,
+                    "timeout_secs": next.timeout_secs.value,
+                    "api_key_set": key_set,
+                    "api_key_masked": if key_set {
                         Value::from("***")
                     } else {
                         Value::Null
@@ -1814,8 +1835,8 @@ fn register_config_file_ops(
     gateway.register(
         "system.db_config_get",
         Arc::new(|_ctx: &OpContext, _input: &Value| {
-            let path = db_config_path();
-            let result = match read_db_config(&path) {
+            let path = project_config_path();
+            let result = match load_db_section() {
                 Some(config) => serde_json::json!({
                     "configured": true,
                     "path": path.display().to_string(),
@@ -1868,8 +1889,8 @@ fn register_config_file_ops(
                 {
                     return Ok(GatewayOutcome::data(replay));
                 }
-                let path = db_config_path();
-                super::config_files::write_db_config(&path, &config).map_err(|error| {
+                let path = project_config_path();
+                write_db_section(&config).map_err(|error| {
                     GatewayError::internal(format!("could not write {}: {error}", path.display()))
                 })?;
                 let result = serde_json::json!({

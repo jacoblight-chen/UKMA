@@ -770,9 +770,11 @@ fn new_token() -> String {
     token
 }
 
-/// The idle timeout from `UKMA_DAEMON_IDLE_SECS` (clamped to `[10s, 24h]`).
+/// The idle timeout from the unified configuration's `daemon.idle_secs`
+/// (ADR-105; `UKMA_DAEMON_IDLE_SECS` wins), clamped to `[10s, 24h]`.
 pub fn idle_timeout() -> Duration {
-    idle_timeout_from(std::env::var("UKMA_DAEMON_IDLE_SECS").ok().as_deref())
+    let value = ukma_config::load().daemon.idle_secs.value;
+    idle_timeout_from(Some(&value.to_string()))
 }
 
 /// The timeout for an explicit setting (pure, so tests need no environment).

@@ -1,13 +1,17 @@
-//! `ukma db-setup` — the database config file wizard.
+//! `ukma db-setup` — the database config wizard.
 //!
-//! The database analogue of `ukma llm-setup`: it reads and writes
-//! `~/.ukma/db.json` (or the file `--config` / `UKMA_DB_CONFIG` names), the
-//! file the gateway auto-connects at boot.
+//! The database analogue of `ukma llm-setup`: it reads and writes the `db`
+//! section of the unified configuration (ADR-105: environment >
+//! `<cwd>/.ukma/ukma.json` > `~/.ukma/ukma.json`), the settings the
+//! gateway auto-connects at boot. `--config` names a *legacy* config file
+//! directly (the `~/.ukma/db.json` shape, kept for `ukma config migrate`
+//! and direct file use).
 //!
-//! The credential rule this wizard enforces by construction: the file stores
-//! the *environment variable name* (`credential_env`), never the secret. The
-//! wizard has no `--password`-style flag at all — a credential that only
-//! exists in the operator's environment cannot leak through this surface.
+//! The credential rule this wizard enforces by construction: the config
+//! stores the *environment variable name* (`credential_env`), never the
+//! secret. The wizard has no `--password`-style flag at all — a credential
+//! that only exists in the operator's environment cannot leak through this
+//! surface.
 //!
 //! Modes:
 //! - no flags (or `--show`): report the current config — every field except
@@ -23,7 +27,9 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use database_intelligence::config::{db_config_path, read_db_config, DbConnectionConfig};
+use database_intelligence::config::{
+    load_db_config, read_db_config, write_db_config, DbConfig, DbConnectionConfig,
+};
 use database_intelligence::domain::{ConnectionSpec, DatabaseEngine};
 use database_intelligence::service::DatabaseDriverPort;
 
@@ -44,20 +50,24 @@ pub fn db_setup(parsed: &Parsed) -> Result<String, crate::CliError> {
         return Ok(out);
     }
 
-    // `--config` is the shared config-path flag (`llm-setup` fills the same
-    // field); the fallback is the well-known `~/.ukma/db.json`.
-    let path = parsed
-        .llm_config
+    // `--config` names a *legacy* config file directly (the `~/.ukma/db.json`
+    // shape, kept for `ukma config migrate` and direct file use); without
+    // it the `db` section of the unified configuration is the surface
+    // (ADR-105).
+    let explicit = parsed.llm_config.clone().map(PathBuf::from);
+    let path = explicit
         .clone()
-        .map(PathBuf::from)
-        .unwrap_or_else(db_config_path);
+        .unwrap_or_else(ukma_config::project_config_path);
 
     let write_mode = parsed.db_engine.is_some() || parsed.db_remove.is_some();
     if !write_mode {
-        return show(&path, parsed.check);
+        return show(explicit.as_ref(), parsed.check);
     }
 
-    let mut config = read_db_config(&path).unwrap_or_default();
+    let mut config: DbConfig = match &explicit {
+        Some(path) => read_db_config(path).unwrap_or_default(),
+        None => load_db_config().unwrap_or_default(),
+    };
 
     if let Some(remove) = &parsed.db_remove {
         let before = config.connections.len();
@@ -105,15 +115,23 @@ pub fn db_setup(parsed: &Parsed) -> Result<String, crate::CliError> {
         }
     }
 
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|error| {
-            CliError::Setup(format!("cannot create {}: {error}", parent.display()))
-        })?;
+    match &explicit {
+        Some(path) => {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).map_err(|error| {
+                    CliError::Setup(format!("cannot create {}: {error}", parent.display()))
+                })?;
+            }
+            let json = serde_json::to_string_pretty(&config)
+                .map_err(|error| CliError::Setup(format!("cannot serialize config: {error}")))?;
+            std::fs::write(path, json).map_err(|error| {
+                CliError::Setup(format!("cannot write {}: {error}", path.display()))
+            })?;
+        }
+        None => write_db_config(&config).map_err(|error| {
+            CliError::Setup(format!("cannot write {}: {error}", path.display()))
+        })?,
     }
-    let json = serde_json::to_string_pretty(&config)
-        .map_err(|error| CliError::Setup(format!("cannot serialize config: {error}")))?;
-    std::fs::write(&path, json)
-        .map_err(|error| CliError::Setup(format!("cannot write {}: {error}", path.display())))?;
 
     let mut out = String::new();
     let _ = writeln!(&mut out, "wrote database config to {}", path.display());
@@ -137,9 +155,13 @@ pub fn db_setup(parsed: &Parsed) -> Result<String, crate::CliError> {
 
 /// Show mode: report the current config. The credential is only ever shown as
 /// "set"/"unset" for the variable it names — the value never exists here.
-fn show(path: &PathBuf, check: bool) -> Result<String, CliError> {
+fn show(explicit: Option<&PathBuf>, check: bool) -> Result<String, CliError> {
     let mut out = String::new();
-    let Some(config) = read_db_config(path) else {
+    let (path, config) = match explicit {
+        Some(path) => (path.clone(), read_db_config(path)),
+        None => (ukma_config::project_config_path(), load_db_config()),
+    };
+    let Some(config) = config else {
         let _ = writeln!(
             &mut out,
             "no database config ({}); run `ukma db-setup --engine <sqlite|postgres|mysql> \

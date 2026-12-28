@@ -22,7 +22,7 @@
 - **分析**：影響面（`analyze_impact`・`affected_cross_tier`・`parameter_flow`・`control_flow`）、死碼（`dead_code`・`find_dead_imports`）、環繞依賴（`find_circular_deps`）、複雜度（`analyze_complexity`）、熱點路徑（`find_hot_paths`）、入口點（`find_entry_points`）、變更分類（`change_classify`）。
 - **上下文組裝**：唯讀的 `get_read_context`／`get_ai_context`／`get_curated_context`／`get_edit_context`／`get_module_summary`／`list_routes`／`list_file_tree`；檢索走 `retrieval-engine`（RRF 融合）＋ `context-engine` budget。
 - **Git 歷史挖掘**：`mining_history`・`mining_history_file`・`search_git_history`・`compare_revisions`・`branch_rescan`・`pr_context`／`pr_review_workflow`。
-- **Synthesis passes（tri-stream 移植）**：B2 = colbymchenry/codegraph（MIT）19/19 slices；C2 = volcengine/OpenViking（AGPL-3.0）clean-room design port 6/6；`tristream.rs`＋`copy_detection.rs`（`copy_detection_gate` 防止逐字複製）；合成 pass：`synthesis/{boundary,sfc,tb2,tb3}.rs`（router/test-request/cross-tier 等）。
+- **Synthesis passes（tri-stream 移植）**：B2 = colbymchenry/codegraph（MIT）19/19 slices；C2 = volcengine/OpenViking（AGPL-3.0）clean-room design port 6/6；`tristream.rs`＋`copy_detection.rs`（複製偵測 primitive；原 `copy_detection_gate` 測試已於 2026-12 退役，provenance 記錄於 `NOTICE`）；合成 pass：`synthesis/{boundary,sfc,tb2,tb3}.rs`（router/test-request/cross-tier 等）。
 - **Pro 安全偵測器**：`pro/{scanner,finding,vuln,suppress,service}.rs`；含 4 支 harness-only Tier-3 偵測器；VS2022 表面策略（`vs2022_surface.rs`）。
 - **延伸**：SFC／liquid／DFM／MyBatis 專用抽引器、`federation`／`federation_bridge`、`connector_delegation`、`llm_planner`、`edge_identity`、`index_freshness`、`parse_budget`。
 
@@ -42,7 +42,7 @@
 1. **誠實支援等級**：語言註冊表如實回報每個語言的支援層級；不支援的查詢誠實拒絕，不靜默降級。
 2. **鎖定的上游基線**：tree-sitter 語法版本鎖定（`Cargo.toml` 逐一 pin；kotlin 以 `tree-sitter-kotlin-ng` fork 替代，記錄於 ADR-049 O-08 與 kotlin ledger），使解析基底與 CodeGraph 使用的語法版本一致。
 3. **一條錯邊 worse than 缺邊（D6）**：遠端來源／credential 守衛复用 `memory-domain` 的共享實作（git-source classification、SHA gate、credential hygiene），絕不二次實作。
-4. **移植闸門**：tri-stream 上游移植必須通過 `copy_detection_gate`（B2 MIT 需 attribution；C2 AGPL 僅 clean-room design port）。
+4. **移植 provenance**：tri-stream 上游移植的上游 commit、來源路徑、授權與測試對照記錄於 `NOTICE`（migration ledger 已於 2026-12 除役，見 git history）（B2 MIT 需 attribution；C2 AGPL 僅 clean-room design port）。原 `copy_detection_gate` 閘門測試已退役；專案不自帶上游源碼，build／test 亦不要求上游 checkout。
 5. **唯讀上下文**：context 組裝操作全部唯讀（無 etag／idempotency），且如實回報檢索 mode（lexical vs semantic）。
 
 ---
@@ -78,7 +78,7 @@ flowchart TB
         RES --> SVC["service/<br/>analysis・impact・context・mining・queries・symbols・revisions…"]
         SVC --> SYN["synthesis/<br/>boundary・sfc・tb2・tb3 passes"]
         SVC --> PRO["pro/<br/>安全偵測器（scanner・finding・vuln・suppress）"]
-        SVC --> TS["tristream.rs・copy_detection.rs<br/>B2/C2 移植闸門"]
+        SVC --> TS["tristream.rs・copy_detection.rs<br/>B2/C2 移植 provenance・複製偵測"]
         SVC --> EXT["dfm・liquid・mybatis・sfc_extractor<br/>federation・connector_delegation・llm_planner"]
     end
 
@@ -253,7 +253,7 @@ erDiagram
 
 ### 5.5 版本與闸門
 
-`api_major: 1`・`SCHEMA_CLOSED`：新增操作須走完整註冊流程（wire $defs → registry 15 欄位 → fixtures → counts 更新 → codegen → `ukma-contract-check`）。上游移植闸門：`copy_detection_gate` 與 migration ledger（pin 上游 commit、來源路徑、授權與測試）。
+`api_major: 1`・`SCHEMA_CLOSED`：新增操作須走完整註冊流程（wire $defs → registry 15 欄位 → fixtures → counts 更新 → codegen → `ukma-contract-check`）。上游移植 provenance：`NOTICE` 與 migration ledger（git history；pin 上游 commit、來源路徑、授權與測試）。
 
 ---
 
@@ -290,7 +290,7 @@ erDiagram
 | `resolution.rs`・`resolution_specs/`                                                 | 符號解析規則（exact/possible/unresolved）                                                                                                                                      |
 | `service/`                                                                           | 14 個服務模組：`analysis`・`advanced`・`classify`・`complexity`・`context`・`graph_ops`・`impact`・`indexing`・`inmemory_sources`・`mining`・`queries`・`revisions`・`symbols` |
 | `synthesis/{boundary,sfc,tb2,tb3}.rs`                                                | 合成 passes（tri-stream 移植產物）                                                                                                                                             |
-| `tristream.rs`・`copy_detection.rs`・`extract_gate.rs`                               | 上游移植闸門與複製偵測                                                                                                                                                         |
+| `tristream.rs`・`copy_detection.rs`・`extract_gate.rs`                               | 上游移植 provenance 與複製偵測                                                                                                                                                         |
 | `pro/`                                                                               | 安全偵測器：`scanner`・`finding`・`vuln`・`suppress`・`service`・`wire`                                                                                                        |
 | `*_extractor.rs`                                                                     | 專用抽引器：`dfm`・`liquid`・`mybatis`・`sfc`                                                                                                                                  |
 | `edge_identity.rs`・`index_freshness.rs`・`parse_budget.rs`・`persistence.rs`        | 邊身分・索引新鮮度・解析預算・持久化                                                                                                                                           |
@@ -302,7 +302,7 @@ erDiagram
 
 ### 8.2 測試（`crates/code-intelligence/tests/`，24 檔）
 
-`advanced_ops`・`b2_languages`・`b2_sfc_languages`・`capi_matrix`・`change_classify_ops`・`copy_detection_gate`・`cross_tier`・`dynamic_boundary_ops`・`edge_identity_ops`・`extract_gate_ops`・`gap_closure`・`golden/`・`index_freshness_ops`・`mining_ops`・`parity_matrix`・`pro_matrix`・`pro_parity`・`revision_materialize`・`routes_golden`・`s2_languages`・`s2_rust_parity`・`synthesis_honesty`・`synthesis_perf`・`tb2_resolution_engine`・`wp3_ingestion`。
+`advanced_ops`・`b2_languages`・`b2_sfc_languages`・`capi_matrix`・`change_classify_ops`・`cross_tier`・`dynamic_boundary_ops`・`edge_identity_ops`・`extract_gate_ops`・`gap_closure`・`golden/`・`index_freshness_ops`・`mining_ops`・`parity_matrix`・`pro_matrix`・`pro_parity`・`revision_materialize`・`routes_golden`・`s2_languages`・`s2_rust_parity`・`synthesis_honesty`・`synthesis_perf`・`tb2_resolution_engine`・`wp3_ingestion`。
 
 ---
 
@@ -334,7 +334,7 @@ crates/code-intelligence/
 | `contracts/fixtures/v1/code.<op>/`                               | 每操作 valid/invalid fixtures                 |
 | `contracts/events/code.*/`                                       | 4 個事件的 payload schema                     |
 | `crates/code-intelligence/src/domain.rs`                         | Symbol・CodeEdge・語言註冊表                  |
-| `crates/code-intelligence/src/tristream.rs`・`copy_detection.rs` | B2/C2 移植闸門                                |
+| `crates/code-intelligence/src/tristream.rs`・`copy_detection.rs` | B2/C2 移植 provenance・複製偵測                |
 | `crates/code-intelligence/src/service/`                          | 48 操作的服務實作                             |
 | `crates/code-intelligence/src/pro/`                              | Pro 安全偵測器（含 4 支 harness-only Tier-3） |
 | `crates/code-intelligence/src/synthesis/`                        | 合成 passes（tb2/tb3/sfc/boundary）           |
@@ -346,7 +346,7 @@ crates/code-intelligence/
 
 ## 11. 網域專章：tri-stream 移植與誠實性闸門
 
-1. **B2（codegraph）**：MIT 授權，19/19 slices 移植；上游 commit 與來源路徑記錄於 migration ledger；`copy_detection_gate` 逐檔檢查逐字複製。
+1. **B2（codegraph）**：MIT 授權，19/19 slices 移植；上游 commit 與來源路徑記錄於 `NOTICE`（migration ledger 已於 2026-12 除役，見 git history）。
 2. **C2（OpenViking）**：AGPL-3.0，僅 clean-room design port（6/6）；不複製源码。
 3. **合成 honesty**：`synthesis_honesty` 測試鎖定合成結果的誠實性（不確定性如實標示）；`synthesis_perf` 鎖定效能回退。
 4. **Pro 偵測器矩陣**：`pro_matrix`／`pro_parity` 測試鎖定 41 個 `pro` 域操作與偵測器輸出的 parity；Tier-3 harness-only 偵測器不接線產品路徑。
@@ -357,5 +357,5 @@ crates/code-intelligence/
 ## 附錄：權威與過時声明
 
 - 本文件的數字為 2026-12-27 實測（operation registry `code.*` 48 條、scope registry 3 個 code scopes、event registry 4 個 code 事件）。契約成長時以 `contracts/` 為準並同步更新本文件。
-- 上游移植的權威記錄是 migration ledger 與 `copy_detection_gate`，不是本文件。
+- 上游移植的權威記錄是 `NOTICE` 與 migration ledger（git history），不是本文件。
 - 上位系統規格為 `docs/UKMA_v0.2.0_Full_Spec.md`；其第 11 章以前的通用契約（驗證鏈、錯誤集、事件投遞）不在本文件重複。

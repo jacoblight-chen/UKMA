@@ -72,8 +72,11 @@ pub(crate) fn hook(parsed: &Parsed) -> Result<String, CliError> {
         // no query.
         ukma_hooks::HookEvent {
             event: kind,
-            session_id: std::env::var("UKMA_SESSION_ID")
-                .ok()
+            session_id: ukma_config::load()
+                .hooks
+                .session_id
+                .value
+                .clone()
                 .or_else(|| pinned_session.clone())
                 .unwrap_or_else(|| "cli-session".into()),
             agent_id: None,
@@ -190,10 +193,15 @@ pub(crate) fn hook_memory_service() -> Result<memory_domain::service::MemoryServ
 
 /// The request context a hook acts under.
 ///
-/// Scopes come from `UKMA_HOOK_SCOPES` (comma separated) and default to read and
+/// Scopes come from the unified configuration's `hooks.scopes` (ADR-105;
+/// `UKMA_HOOK_SCOPES` wins; comma separated) and default to read and
 /// write: a hook's whole purpose is to append a turn and read context back.
 pub(crate) fn hook_context() -> ukma_contracts::RequestContext {
-    let scopes = std::env::var("UKMA_HOOK_SCOPES")
+    let hooks = &ukma_config::load().hooks;
+    let scopes = hooks
+        .scopes
+        .value
+        .as_deref()
         .map(|value| {
             value
                 .split(',')
@@ -202,17 +210,17 @@ pub(crate) fn hook_context() -> ukma_contracts::RequestContext {
                 .map(str::to_string)
                 .collect::<Vec<_>>()
         })
-        .unwrap_or_else(|_| vec!["memory:read".to_string(), "memory:write".to_string()]);
+        .unwrap_or_else(|| vec!["memory:read".to_string(), "memory:write".to_string()]);
     ukma_contracts::RequestContext {
         request_id: format!("hook-req-{}", std::process::id()),
         trace_id: format!("hook-trace-{}", std::process::id()),
         scope: ukma_contracts::ScopeRef {
-            tenant_id: std::env::var("UKMA_TENANT_ID").unwrap_or_else(|_| "default".into()),
-            project_id: std::env::var("UKMA_PROJECT_ID").unwrap_or_else(|_| "default".into()),
+            tenant_id: hooks.tenant_id.value.clone(),
+            project_id: hooks.project_id.value.clone(),
             repo_id: None,
             workspace_id: None,
-            agent_id: Some(std::env::var("UKMA_AGENT_ID").unwrap_or_else(|_| "agent".into())),
-            session_id: std::env::var("UKMA_SESSION_ID").ok(),
+            agent_id: hooks.agent_id.value.clone(),
+            session_id: hooks.session_id.value.clone(),
         },
         principal_id: "ukma-hook".into(),
         scopes,

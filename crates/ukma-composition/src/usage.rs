@@ -188,9 +188,9 @@ mod tests {
     use std::sync::Arc;
 
     // Both `from_env` tests write `UKMA_USAGE_AUDIT`; the process environment
-    // is shared across parallel test threads, so one test's write can flip
-    // the other's `from_env()` outcome. Serialize them.
-    static ENV_TEST_LOCK: Mutex<()> = Mutex::new(());
+    // is shared across parallel test threads (and modules), so one test's
+    // write can flip another's `from_env()` outcome. Serialize them on the
+    // crate-wide lock (see `crate::TEST_ENV_LOCK`).
 
     /// A temp path unique per test + process, removed up front so a stale file
     /// from an earlier run never influences the assertion.
@@ -261,7 +261,7 @@ mod tests {
 
     #[test]
     fn the_env_flag_disables_the_recorder() {
-        let _env_guard = ENV_TEST_LOCK
+        let _env_guard = crate::TEST_ENV_LOCK
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let name = "UKMA_USAGE_AUDIT";
@@ -276,7 +276,7 @@ mod tests {
 
     #[test]
     fn from_env_honours_an_explicit_log_path() {
-        let _env_guard = ENV_TEST_LOCK
+        let _env_guard = crate::TEST_ENV_LOCK
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let path = temp_path("envpath");

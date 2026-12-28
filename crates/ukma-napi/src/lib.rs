@@ -54,12 +54,17 @@ impl Client {
         }
     }
 
-    /// The endpoint, from `UKMA_GATEWAY_URL` (default `http://127.0.0.1:8080`).
+    /// The endpoint, from the unified configuration's `gateway.url`
+    /// (ADR-105; the `UKMA_GATEWAY_URL` environment variable wins,
+    /// default `http://127.0.0.1:8080`).
     fn from_env() -> Self {
-        Self::new(
-            std::env::var("UKMA_GATEWAY_URL")
-                .unwrap_or_else(|_| "http://127.0.0.1:8080".to_string()),
-        )
+        let url = ukma_config::load()
+            .gateway
+            .url
+            .value
+            .clone()
+            .unwrap_or_else(|| "http://127.0.0.1:8080".to_string());
+        Self::new(url)
     }
 }
 

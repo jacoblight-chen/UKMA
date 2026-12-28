@@ -46,10 +46,15 @@ distinct licence postures:
 - Track C (volcengine/OpenViking, AGPL): a clean-room design port only (D6
   decision C-a). No OpenViking source code is copied, vendored, or linked; the
   upstream process is not spawned and no AGPL library is linked. The port
-  re-implements the design in UKMA's own code. The Phase 5 code-copy gate
-  (crates/code-intelligence/tests/copy_detection_gate.rs; decision ADR-092)
-  checks the clean-room port modules against the upstream source and records
-  zero verbatim code copies, which is the D6 "zero AGPL code" evidence.
+  re-implements the design in UKMA's own code. The Phase 5 code-copy audit
+  (decision ADR-092; gate
+  crates/code-intelligence/tests/copy_detection_gate.rs, retired 2026-12
+  together with the upstream checkouts) checked the clean-room port modules
+  against the upstream source and recorded zero verbatim code copies — the D6
+  "zero AGPL code" evidence — against an OpenViking comparison corpus locked
+  at commit fc456f29bea9ac9fa9edade85d97f51561dc093a (main, 2026-12-28).
+  The project bundles no upstream code, and no UKMA build or test requires an
+  upstream checkout.
 
 Accordingly, no AGPL (or GPL / SSPL / BUSL / Elastic / Commons-Clause) code is
 copied, vendored, or linked anywhere in this product.

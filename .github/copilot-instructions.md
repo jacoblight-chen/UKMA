@@ -8,7 +8,7 @@
 - Do not add a dependency on a specific database to `ukma-contracts`.
 - Domain knowledge must not be subject to memory TTL or folding.
 - Maintain tenant/project isolation, optimistic concurrency, idempotency and outbox semantics.
-- CodeGraph migration is pending: before copying its source, pin upstream commit and record source path, license and tests in the migration ledger.
+- UKMA is a standalone project: no build or test may require an external CodeGraph / OpenViking checkout. Upstream provenance of the tri-stream ports is recorded in `NOTICE` (the migration ledger was retired 2026-12 and lives in git history).
 - Ask for explicit architecture approval before changing wire-level public API semantics.
 - Use `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --all-targets` as acceptance checks.
 - A test cannot be claimed as passed unless actually executed in Rust.
