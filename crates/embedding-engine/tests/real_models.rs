@@ -214,6 +214,182 @@ mod real_models {
         );
     }
 
+    /// FC-C3 live smoke: the provisioned bge-reranker-v2-m3 FP16 monolith
+    /// scores query/document pairs through the true cross-encoder session.
+    ///
+    /// Gated on the provisioned ledger directory (or `UKMA_RERANKER_MODEL_DIR`
+    /// override) plus `ORT_LIB_LOCATION`; when absent the test prints SKIP and
+    /// passes. Assertions are the session contract on *real* FP16 bytes:
+    /// relevant pair outranks irrelevant, scores are sigmoid-bounded,
+    /// deterministic, and a wrong profile is `MODEL_UNAVAILABLE`.
+    #[test]
+    fn real_cross_encoder_reranks_relevant_first() {
+        let dir = std::env::var("UKMA_RERANKER_MODEL_DIR")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                embedding_engine::resolve_onnx_model_dir("bge-reranker-v2-m3")
+                    .filter(|d| d.is_dir())
+            });
+        let Some(dir) = dir else {
+            eprintln!("SKIP real_cross_encoder_reranks_relevant_first (no provisioned bge-reranker-v2-m3 directory and no UKMA_RERANKER_MODEL_DIR)");
+            return;
+        };
+        if std::env::var("ORT_LIB_LOCATION")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .is_none()
+        {
+            eprintln!("SKIP real_cross_encoder_reranks_relevant_first (ORT_LIB_LOCATION unset)");
+            return;
+        }
+        let model_path = dir.join("model.onnx");
+        let tokenizer_path = dir.join("tokenizer.json");
+        assert!(
+            model_path.is_file(),
+            "provisioned model.onnx missing in {dir:?}"
+        );
+        assert!(
+            tokenizer_path.is_file(),
+            "provisioned tokenizer.json missing in {dir:?}"
+        );
+        let tokenizer = embedding_engine::HfTokenizer::from_file(&tokenizer_path.to_string_lossy())
+            .expect("the provisioned tokenizer.json must parse");
+        let reranker = embedding_engine::RealOnnxReranker::load(
+            &model_path.to_string_lossy(),
+            "bge-reranker-v2-m3",
+            Box::new(tokenizer),
+            8192,
+        )
+        .expect("the FP16 cross-encoder session must load");
+
+        let query = "What is the capital of France?";
+        let scored = reranker
+            .rerank(
+                "bge-reranker-v2-m3",
+                query,
+                &[
+                    (
+                        "irrelevant".to_string(),
+                        "The quarterly revenue grew by 12 percent after the merger.".to_string(),
+                    ),
+                    (
+                        "relevant".to_string(),
+                        "Paris is the capital and largest city of France.".to_string(),
+                    ),
+                ],
+            )
+            .expect("real cross-encoder rerank");
+        assert_eq!(scored.len(), 2);
+        // Bounded: every score is a sigmoid squash in (0, 1).
+        for (_, score) in &scored {
+            assert!(
+                (0.0..1.0).contains(score),
+                "score {score} must be sigmoid-bounded"
+            );
+        }
+        // Ordering: the relevant pair outranks the irrelevant one.
+        assert_eq!(
+            scored.first().map(|(id, _)| id.as_str()),
+            Some("relevant"),
+            "cross-encoder order: {scored:?}"
+        );
+        let relevant = scored[0].1;
+        let irrelevant = scored[1].1;
+        assert!(
+            relevant > irrelevant,
+            "relevant {relevant} must outrank irrelevant {irrelevant}"
+        );
+        // Determinism: the same pair scores identically on a second run.
+        let first = reranker
+            .rerank(
+                "bge-reranker-v2-m3",
+                query,
+                &[(
+                    "relevant".to_string(),
+                    "Paris is the capital and largest city of France.".to_string(),
+                )],
+            )
+            .expect("determinism run");
+        assert_eq!(
+            first[0].1, relevant,
+            "cross-encoder scores must be deterministic"
+        );
+        // Wrong profile is unavailable, never inferred on.
+        assert!(matches!(
+            reranker.rerank(
+                "some-other-profile",
+                query,
+                &[("x".to_string(), "y".to_string())]
+            ),
+            Err(EmbeddingError::ModelUnavailable { .. })
+        ));
+        eprintln!(
+            "OK real_cross_encoder_reranks_relevant_first: relevant={relevant:.4} irrelevant={irrelevant:.4}"
+        );
+    }
+
+    /// FC-C1 live smoke: the installed folding-MLP (operator training run,
+    /// pinned digest `ec37d529…93fdb`) loads through the Rust consumer and
+    /// scores a complete 22-d vector.
+    ///
+    /// Gated on the provisioned `scorer_models/folding-mlp` directory (or
+    /// `UKMA_SCORER_MODEL_DIR`) plus `ORT_LIB_LOCATION`; when absent the test
+    /// prints SKIP and passes. No quality claim rides on this test — it
+    /// proves the *consumer* runs the provisioned bytes, not the model's
+    /// value (the promotion gate owns that question).
+    #[test]
+    fn real_folding_mlp_scores_the_installed_model() {
+        let dir = std::env::var("UKMA_SCORER_MODEL_DIR")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                let root = std::env::var("USERPROFILE")
+                    .or_else(|_| std::env::var("HOME"))
+                    .map(std::path::PathBuf::from)
+                    .ok()?;
+                let dir = root
+                    .join(".codegraph")
+                    .join("scorer_models")
+                    .join("folding-mlp");
+                dir.is_dir().then_some(dir)
+            });
+        let Some(dir) = dir else {
+            eprintln!("SKIP real_folding_mlp_scores_the_installed_model (no installed scorer_models/folding-mlp and no UKMA_SCORER_MODEL_DIR)");
+            return;
+        };
+        if std::env::var("ORT_LIB_LOCATION")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .is_none()
+        {
+            eprintln!("SKIP real_folding_mlp_scores_the_installed_model (ORT_LIB_LOCATION unset)");
+            return;
+        }
+        let model_path = dir.join("model.onnx");
+        assert!(
+            model_path.is_file(),
+            "installed model.onnx missing in {dir:?}"
+        );
+        let scorer = embedding_engine::MlpScorer::load(&model_path.to_string_lossy())
+            .expect("the installed folding-MLP must load");
+        // A complete, neutral 22-d vector in the fixed §22.2 order.
+        let features = vec![0.5f32; embedding_engine::FOLDING_MLP_INPUT_DIM];
+        let score = scorer.score(&features).expect("score the neutral vector");
+        assert!(
+            (0.0..=1.0).contains(&score),
+            "the sigmoid graph must bound the score: {score}"
+        );
+        let again = scorer.score(&features).expect("determinism run");
+        assert_eq!(score, again, "the graph must be deterministic");
+        // An incomplete vector is refused, not zero-filled (§22.2).
+        let short = vec![0.5f32; embedding_engine::FOLDING_MLP_INPUT_DIM - 1];
+        assert!(scorer.score(&short).is_err());
+        eprintln!("OK real_folding_mlp_scores_the_installed_model: score={score:.4}");
+    }
+
     /// Authorization/availability path: a profile other than the loaded one
     /// must be reported unavailable (no cross-profile inference).
     #[test]

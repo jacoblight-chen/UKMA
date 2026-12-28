@@ -10,6 +10,13 @@
 //!   upgrade, --version)
 
 fn main() {
+    // The factory storage default: with no `UKMA_PROFILE` stated, the
+    // shipped binary runs the durable `sqlite` profile at
+    // `<cwd>/.ukma/ukma.sqlite` (or the operator's `UKMA_DB_PATH`). The
+    // library wiring stays hermetic for tests; this is where the deployment
+    // default is applied.
+    ukma_composition::apply_factory_storage_default();
+
     let args: Vec<String> = std::env::args().skip(1).collect();
     let parsed = match ukma_cli::parse(&args) {
         Ok(parsed) => parsed,

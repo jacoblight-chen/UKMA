@@ -8,6 +8,8 @@
 //!   surface never confirms what exists outside the caller's visibility;
 //! - signals survive a persistence round trip.
 
+use std::sync::Arc;
+
 use memory_domain::domain::{
     EpisodeInput, EpisodeOutcome, EpisodeType, Evidence, StoreEpisode, UserSignalRecord,
 };
@@ -15,7 +17,9 @@ use memory_domain::facts::UserSignalValue;
 use memory_domain::persistence::MemoryPersistence;
 use memory_domain::service::MemoryService;
 use memory_domain::MemoryError;
-use storage_ports::testing::InMemoryMetadata;
+use serde_json::json;
+use storage_ports::testing::{InMemoryMetadata, InMemoryOutbox};
+use storage_ports::OutboxPort;
 use ukma_contracts::{Consistency, RequestContext, ScopeRef};
 
 const TENANT: &str = "tenant-x";
@@ -112,6 +116,57 @@ fn a_signal_is_appended_and_counts_accumulate() {
     // The wire enum round-trips through its lowercase form.
     let wire: serde_json::Value = serde_json::to_value(UserSignalValue::Absent).unwrap();
     assert_eq!(wire, serde_json::json!("absent"));
+}
+
+/// The registered audit event `memory.user_signal.recorded` (§40.6): the
+/// write is auditable like any other state change, and the payload is the
+/// closed `{operation_id, memory_id, signal}` set — the free-text note stays
+/// on the item and never travels on the outbox.
+#[test]
+fn a_recorded_signal_is_anchored_on_the_outbox_without_the_note() {
+    let outbox = Arc::new(InMemoryOutbox::new());
+    let scope = ScopeRef {
+        tenant_id: TENANT.into(),
+        project_id: PROJECT.into(),
+        repo_id: None,
+        workspace_id: None,
+        agent_id: Some(AGENT.into()),
+        session_id: Some("session-x".into()),
+    };
+    let service = MemoryService::new().with_outbox(outbox.clone(), scope.clone());
+    let ctx = writer();
+    let id = store_episode(&service, &ctx, "the sky is blue");
+    service
+        .user_signal_record(
+            &ctx,
+            &UserSignalRecord {
+                memory_id: id.clone(),
+                signal: UserSignalValue::Positive,
+                note: Some("useful".into()),
+            },
+        )
+        .expect("signal");
+    let events = outbox
+        .pending(&scope, "audit-consumer", 100)
+        .expect("pending");
+    let recorded = events
+        .iter()
+        .find(|e| e.event_type == "memory.user_signal.recorded")
+        .expect("the signal audit event is on the outbox");
+    assert_eq!(recorded.aggregate_ref, id);
+    assert_eq!(
+        recorded.payload,
+        json!({
+            "operation_id": "memory.user_signal_record",
+            "memory_id": id,
+            "signal": "positive",
+        }),
+        "the audit payload is the closed set — the signal value only"
+    );
+    assert!(
+        !recorded.payload.to_string().contains("useful"),
+        "the free-text note stays on the item, never on the outbox"
+    );
 }
 
 #[test]

@@ -64,6 +64,12 @@ pub struct StorageRouter {
     artifact: Arc<dyn ArtifactPort>,
     outbox: Arc<dyn OutboxPort>,
     capabilities: Vec<AdapterCapabilities>,
+    /// Declared vector shard count for query routing (FC-D1). `1` is the
+    /// undeclared/single-collection default; a deployment that partitions the
+    /// vector space declares its real count with
+    /// [`StorageRouter::with_vector_shards`], and [`StorageRouter::assert_ready`]
+    /// refuses a count the attached vector adapter does not physically provide.
+    vector_shards: usize,
 }
 
 impl StorageRouter {
@@ -84,7 +90,50 @@ impl StorageRouter {
             artifact,
             outbox,
             capabilities: Vec::new(),
+            vector_shards: 1,
         }
+    }
+
+    /// Declare the vector shard count the deployment partitions vectors into
+    /// (FC-D1). The declaration is validated against the attached vector
+    /// adapter's physical `shard_count` by [`StorageRouter::assert_ready`]:
+    /// a deployment may never require more shards than the adapter provides.
+    pub fn with_vector_shards(mut self, shards: usize) -> Self {
+        self.vector_shards = shards;
+        self
+    }
+
+    /// The declared vector shard count.
+    pub fn vector_shards(&self) -> usize {
+        self.vector_shards
+    }
+
+    /// Route a query language to its vector shard (FC-D1): the deterministic
+    /// `storage_ports::language_shard` mapping within the declared shard
+    /// count. `None` (no language signal) routes to shard 0. Returns `None`
+    /// only for an undeclared (zero) shard set ??there is no shard to route
+    /// to, and inventing one would be a fabrication.
+    pub fn vector_shard_for(&self, language: Option<&str>) -> Option<usize> {
+        storage_ports::language_shard(language, self.vector_shards)
+    }
+
+    /// Fail closed when the declared vector shard count exceeds what the
+    /// attached vector adapter physically provides (FC-D1). The adapter's
+    /// `shard_count` is a probe fact; a declaration above it is a deployment
+    /// that would silently lose shards.
+    pub fn assert_vector_shards(&self) -> PortResult<()> {
+        if self.vector_shards <= self.vector.shard_count() {
+            return Ok(());
+        }
+        Err(StorageError::InvalidArgument {
+            field: "vector_shards",
+            reason: format!(
+                "the deployment declares {} vector shards but the attached adapter \
+                 physically provides {} (CAPABILITY_UNAVAILABLE: VectorPort.shard_count)",
+                self.vector_shards,
+                self.vector.shard_count()
+            ),
+        })
     }
 
     /// Attach probed capabilities (last write wins per `adapter_id`).
@@ -148,6 +197,11 @@ impl StorageRouter {
                         port.as_str()
                     )));
                 }
+            }
+            // FC-D1: a required vector port must also physically provide the
+            // declared shard count.
+            if *port == Port::Vector {
+                self.assert_vector_shards()?;
             }
         }
         Ok(())
@@ -338,7 +392,7 @@ mod tests {
     fn readiness_is_decided_by_capabilities_not_by_the_declared_versions() {
         // Pinned honest boundary: `logical_contract_version` /
         // `adapter_schema_version` are carried by the declaration for
-        // operators, but the gate never compares them — version drift is
+        // operators, but the gate never compares them ??version drift is
         // surfaced through `capabilities()`, never a startup refusal.
         let mut mismatched = full_profile("a");
         mismatched.logical_contract_version = "9.9.9".into();
@@ -347,5 +401,66 @@ mod tests {
         assert!(router
             .assert_ready(&[Port::Graph, Port::Metadata, Port::Outbox, Port::Vector])
             .is_ok());
+    }
+
+    // ---- FC-D1: vector shard declaration and query-language routing ----
+
+    fn wired_with_vector(vector: Arc<dyn VectorPort>) -> StorageRouter {
+        StorageRouter::new(
+            Arc::new(graph_engine::InMemoryGraphStore::new()),
+            Arc::new(InMemoryMetadata::new()),
+            Arc::new(InMemoryFullText::new()),
+            vector,
+            Arc::new(InMemoryArtifact::new()),
+            Arc::new(InMemoryOutbox::new()),
+        )
+    }
+
+    #[test]
+    fn query_language_routing_follows_the_declared_shard_count() {
+        let router = wired(vec![full_profile("a")]).with_vector_shards(4);
+        assert_eq!(router.vector_shards(), 4);
+        // Deterministic, in range, and equal to the port-level contract.
+        for language in [Some("en"), Some("zh-Hant"), None] {
+            let shard = router.vector_shard_for(language).expect("declared shards");
+            assert_eq!(
+                Some(shard),
+                storage_ports::language_shard(language, 4),
+                "the router and the port contract must agree"
+            );
+        }
+        // The undeclared default is a single shard.
+        let plain = wired(vec![full_profile("a")]);
+        assert_eq!(plain.vector_shards(), 1);
+        assert_eq!(plain.vector_shard_for(Some("ja")), Some(0));
+    }
+
+    #[test]
+    fn a_declaration_above_the_physical_shard_count_is_refused() {
+        // Positive: the REAL physical partition (`ShardedVectorStore` over
+        // four sub-stores) satisfies a 4-shard declaration — the declaration
+        // is validated against a genuine `shard_count() == 4`, not a stand-in.
+        let physical = storage_ports::sharding::ShardedVectorStore::new(
+            (0..4)
+                .map(|_| {
+                    Arc::new(storage_ports::testing::InMemoryVector::new()) as Arc<dyn VectorPort>
+                })
+                .collect(),
+        )
+        .expect("four real shards");
+        assert_eq!(physical.shard_count(), 4);
+        let ok = wired_with_vector(Arc::new(physical))
+            .with_capabilities(vec![full_profile("sharded")])
+            .with_vector_shards(4);
+        assert!(ok.assert_vector_shards().is_ok());
+        assert!(ok.assert_ready(&[Port::Vector]).is_ok());
+        // Negative: the same declaration against a single-collection adapter
+        // is refused ??the shards would be a naming fiction.
+        let bad = wired(vec![full_profile("a")]).with_vector_shards(4);
+        let error = bad.assert_vector_shards().unwrap_err();
+        assert_eq!(error.code(), "INVALID_ARGUMENT");
+        assert!(error.to_string().contains("physically provides"));
+        // And `assert_ready` enforces it for a required vector port too.
+        assert!(bad.assert_ready(&[Port::Vector]).is_err());
     }
 }

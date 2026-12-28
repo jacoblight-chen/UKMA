@@ -11,14 +11,18 @@
 //! - [`runtime`] — ONNX Runtime session wrapper and pooling
 //! - [`embedder`] — [`RealOnnxEmbedder`] implementing [`crate::EmbeddingPort`]
 //!   and [`crate::RerankerPort`]
+//! - [`cross_encoder`] — [`RealOnnxReranker`]: the true cross-encoder
+//!   session (FC-C3) consuming sequence-classification graphs
 
+mod cross_encoder;
 mod embedder;
-mod runtime;
+pub(crate) mod runtime;
 mod tokenizer;
 
+pub use cross_encoder::RealOnnxReranker;
 pub use embedder::RealOnnxEmbedder;
 pub use runtime::{OnnxRuntime, Pooling};
-pub use tokenizer::{HfTokenizer, HfTokenizerError, Tokenizer, WhitespaceTokenizer};
+pub use tokenizer::{HfTokenizer, HfTokenizerError, PairTokens, Tokenizer, WhitespaceTokenizer};
 
 #[cfg(test)]
 mod tests {

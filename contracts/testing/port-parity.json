@@ -13,6 +13,27 @@
     "scope": "metadata CAS + revision + content-derived etag + stable key order over five identical writes",
     "not_verified": "three-way equivalence (profile C needs PostgreSQL, Qdrant and Neo4j)"
   },
+  "sql_alternatives": [
+    {
+      "adapter": "ukma-adapter-mysql",
+      "status": "implemented",
+      "replaces_slot": "MetadataPort + OutboxPort of profile C (PostgreSQL alternative)",
+      "ports": {
+        "MetadataPort": "available when configured",
+        "OutboxPort": "available when configured"
+      },
+      "not_implemented": [
+        "FullTextPort (PostgreSQL is the profile-C implementation)",
+        "VectorPort (Qdrant is the profile-C implementation)"
+      ],
+      "requires": ["UKMA_MYSQL_DSN"],
+      "evidence": "crates/adapters/mysql/tests/canonical_contract.rs (skips honestly without a live server; the parity report records which profiles were really exercised)",
+      "limits": [
+        "MySQL 8+ / MariaDB 10.6+, InnoDB only",
+        "single connection per store (canonical single-writer), no pool"
+      ]
+    }
+  ],
   "profiles": [
     {
       "id": "A",

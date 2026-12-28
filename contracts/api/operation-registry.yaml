@@ -5870,7 +5870,8 @@ operations:
       - INTERNAL
       - INVALID_ARGUMENT
       - NOT_FOUND
-    events: []
+    events:
+      - memory.user_signal.recorded
     storage_ports:
       - MetadataStore
     tests:

@@ -298,6 +298,18 @@ pub struct VectorHit {
 
 /// Vector index.
 pub trait VectorPort: Send + Sync {
+    /// Number of physical shards this adapter separates vectors into (FC-D1).
+    ///
+    /// The default `1` is the honest declaration of a single-collection
+    /// adapter. An adapter that physically partitions vectors (per-language
+    /// collections, partitioned tables, shard-routed clusters) overrides this
+    /// with its real count; the storage router refuses a deployment that
+    /// requires more shards than the adapter declares. The declaration is a
+    /// probe fact about the adapter, never a configuration claim.
+    fn shard_count(&self) -> usize {
+        1
+    }
+
     /// Register a profile in scope; re-declaring the same id is idempotent.
     fn declare_profile(&self, scope: &ScopeRef, profile: &EmbeddingProfile) -> PortResult<()>;
 

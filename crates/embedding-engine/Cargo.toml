@@ -12,7 +12,10 @@ description = "Embedding/reranker ports and model profile registry (§7.4, §25.
 # ONNX Runtime at *runtime* (`load-dynamic`), so the build still needs no
 # native library; the runtime + model files are provisioned by the deployment.
 # `serde_json` is a pre-existing workspace component (no new SBOM entry).
-onnx = ["dep:ort", "dep:serde_json", "dep:regex"]
+# `half` (FC-C3) reads FP16 tensors — the bge-reranker-v2-m3 export is an FP16
+# monolith, so its `logits` output is FLOAT16; `half` is ort's own element-type
+# crate (pure Rust, no native code), enabled only under this feature.
+onnx = ["dep:ort", "dep:serde_json", "dep:regex", "dep:half", "ort/half"]
 # OpenAI-compatible API provider. Requires `ureq` for HTTP and `serde_json`.
 openai = ["dep:ureq", "dep:serde_json"]
 # Multi-vector-space manager (per-memory-kind HNSW collections).
@@ -29,6 +32,11 @@ ort = { version = "2.0.0-rc.15", optional = true, default-features = false, feat
     "std",
     "load-dynamic",
     "api-31",
+] }
+# IEEE-754 half precision (FC-C3: FP16 cross-encoder logits). Only used under
+# the `onnx` feature; the same crate `ort`'s `half` feature builds on.
+half = { version = "2", optional = true, default-features = false, features = [
+    "num-traits",
 ] }
 # Only used by the HF-compatible BPE tokenizer under the `onnx` feature.
 serde_json = { version = "1", optional = true }

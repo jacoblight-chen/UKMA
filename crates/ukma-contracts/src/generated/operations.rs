@@ -4247,7 +4247,7 @@ pub const OPERATIONS: &[OperationSpec] = &[
         idempotency: Idempotency::Required,
         concurrency: Concurrency::NotApplicable,
         error_codes: &["INVALID_SCHEMA", "UNAUTHENTICATED", "FORBIDDEN", "INTERNAL", "INVALID_ARGUMENT", "NOT_FOUND"],
-        events: &[],
+        events: &["memory.user_signal.recorded"],
         storage_ports: &["MetadataStore"],
         tests: &["MAPI-54"],
         mcp_tool: "ukma_memory_user_signal_record_v1",

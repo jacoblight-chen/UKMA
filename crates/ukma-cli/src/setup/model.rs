@@ -57,6 +57,10 @@ pub enum ModelKind {
     Onnx,
     /// A static lookup-table model (`model.safetensors`).
     Static,
+    /// A small ONNX scoring model (FC-C1: the 22-d folding MLP,
+    /// `model.onnx`, no tokenizer — it consumes a fixed-order feature vector,
+    /// not text).
+    Scorer,
 }
 
 impl ModelKind {
@@ -64,12 +68,14 @@ impl ModelKind {
         match self {
             ModelKind::Onnx => "onnx",
             ModelKind::Static => "static",
+            ModelKind::Scorer => "scorer",
         }
     }
     fn parse(value: &str) -> Option<Self> {
         match value {
             "onnx" => Some(ModelKind::Onnx),
             "static" => Some(ModelKind::Static),
+            "scorer" => Some(ModelKind::Scorer),
             _ => None,
         }
     }
@@ -400,6 +406,10 @@ fn target_dir(root: &Path, kind: ModelKind, name: &str) -> PathBuf {
     match kind {
         ModelKind::Static => root.join("static_models").join(DEFAULT_STATIC_MODEL_NAME),
         ModelKind::Onnx => root.join("onnx_models").join(name),
+        // FC-C1: scorer models get their own root — the runtime auto-resolve
+        // for embedding sessions (`resolve_onnx_model_dir`) must never pick a
+        // scorer graph up as an embedder.
+        ModelKind::Scorer => root.join("scorer_models").join(name),
     }
 }
 
@@ -791,6 +801,51 @@ mod tests {
             tokenizer.sha256.len(),
             64,
             "the upstream tokenizer.json is pinned"
+        );
+    }
+
+    #[test]
+    fn the_folding_mlp_entry_pins_the_operator_training_bytes_and_stays_offline() {
+        // FC-C1: the manifest pins the digest of the operator's OWN training
+        // run (the reproducible pipeline's 2026-12-27 artifact; the manifest
+        // note declares the provenance — self-converted bytes, not
+        // third-party certified). The URL stays empty: there is no upstream
+        // or third-party source for these bytes, so the network path fails
+        // closed and installation remains an explicit offline `--from <dir>`
+        // verified against the pinned digest.
+        let manifest: ModelManifest =
+            serde_json::from_str(DEFAULT_MANIFEST).expect("the embedded manifest parses");
+        let mlp = manifest
+            .models
+            .iter()
+            .find(|m| m.name == "folding-mlp")
+            .expect("folding-mlp entry");
+        assert_eq!(
+            mlp.kind, "scorer",
+            "the scorer kind distinguishes it from embedders"
+        );
+        assert_eq!(mlp.dimension, 22, "the §22.2 fixed feature count");
+        let weights = mlp
+            .files
+            .iter()
+            .find(|f| f.name == "model.onnx")
+            .expect("weights file");
+        assert!(
+            weights.url.is_empty(),
+            "no upstream bytes exist for this graph"
+        );
+        assert_eq!(
+            weights.sha256.len(),
+            64,
+            "the operator training artifact must be pinned by digest"
+        );
+        // The kind parses and routes to its own root, never into the embedder
+        // auto-resolve directory.
+        assert_eq!(mlp.kind(), Some(ModelKind::Scorer));
+        let dir = target_dir(Path::new("root"), ModelKind::Scorer, "folding-mlp");
+        assert_eq!(
+            dir,
+            Path::new("root").join("scorer_models").join("folding-mlp")
         );
     }
 

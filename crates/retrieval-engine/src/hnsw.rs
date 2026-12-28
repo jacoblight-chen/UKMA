@@ -168,6 +168,19 @@ impl Hnsw {
             .map(|node| node.level)
     }
 
+    /// The live vector stored for `id`, if the point is indexed.
+    ///
+    /// Exists for the Matryoshka two-stage retrieval (FC-C2): the coarse
+    /// (truncated-dimension) stage recalls a shortlist through the graph and
+    /// the fine stage re-scores exactly those ids at full dimension, which
+    /// needs read access to the stored vector without a graph search.
+    pub fn vector(&self, id: &str) -> Option<&[f32]> {
+        self.nodes
+            .iter()
+            .find(|node| node.id == id && !node.deleted)
+            .map(|node| node.vector.as_slice())
+    }
+
     /// Number of indexed (non-deleted) points.
     pub fn len(&self) -> usize {
         self.nodes.iter().filter(|node| !node.deleted).count()

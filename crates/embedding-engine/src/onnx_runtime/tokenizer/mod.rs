@@ -18,11 +18,49 @@ use serde_json::Value;
 use std::collections::HashMap;
 use unigram::{parse_unigram_pre_tokenizer, unigram_chunks, unigram_segment, UnigramPreTok};
 
+/// One pair-encoded `(query, document)` sequence for a cross-encoder
+/// reranker (FC-C3): the flat token ids plus the per-position
+/// `token_type_ids` segment markers (0 = query segment, 1 = document
+/// segment) and an all-ones attention mask.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PairTokens {
+    /// Flat token ids, special tokens included when the model declares them.
+    pub ids: Vec<i64>,
+    /// Segment marker per position: 0 for the query, 1 for the document.
+    pub token_type_ids: Vec<i64>,
+    /// One per position (no padding in a batch-1 session).
+    pub attention_mask: Vec<i64>,
+}
+
 /// Tokenization seam. Real, model-matching tokenizers are provided by the
 /// deployment; the default is a deterministic fallback.
 pub trait Tokenizer: Send + Sync {
     /// Tokenize `text` into at most `max_len` token ids.
     fn tokenize(&self, text: &str, max_len: usize) -> Vec<i64>;
+
+    /// Pair-encode `(first, second)` for cross-encoder reranking (FC-C3).
+    ///
+    /// The default concatenates the two single-text encodings with segment
+    /// markers and **no** special tokens — a wiring fallback, not a
+    /// model-correct pair encoding. Model-matching tokenizers
+    /// ([`HfTokenizer`]) override it with the family's real wrapping
+    /// (`<s> A </s></s> B </s>` for the SentencePiece/Unigram family).
+    fn tokenize_pair(&self, first: &str, second: &str, max_len: usize) -> PairTokens {
+        let a = self.tokenize(first, max_len);
+        let b = self.tokenize(second, max_len);
+        let mut ids = Vec::with_capacity(a.len() + b.len());
+        ids.extend_from_slice(&a);
+        ids.extend_from_slice(&b);
+        let mut token_type_ids = Vec::with_capacity(ids.len());
+        token_type_ids.extend(std::iter::repeat_n(0i64, a.len()));
+        token_type_ids.extend(std::iter::repeat_n(1i64, b.len()));
+        let attention_mask = std::iter::repeat_n(1i64, ids.len()).collect();
+        PairTokens {
+            ids,
+            token_type_ids,
+            attention_mask,
+        }
+    }
 }
 
 /// Deterministic whitespace tokenizer (wiring fallback, not semantic).
@@ -549,6 +587,72 @@ impl Tokenizer for HfTokenizer {
                 out.push(*eos_id);
                 out
             }
+        }
+    }
+}
+
+/// Pair encoding and special-token access for the cross-encoder reranker
+/// (FC-C3).
+impl HfTokenizer {
+    /// The model's declared wrapping tokens: `(start, end)` — BPE/WordPiece
+    /// `[CLS]`/`[SEP]` when declared, the Unigram `<s>`/`</s>` pair always.
+    fn specials(&self) -> (Option<i64>, Option<i64>) {
+        match &self.inner {
+            HfInner::Bpe {
+                start_token,
+                end_token,
+                ..
+            } => (*start_token, *end_token),
+            HfInner::WordPiece {
+                start_token,
+                end_token,
+                ..
+            } => (*start_token, *end_token),
+            HfInner::Unigram { bos_id, eos_id, .. } => (Some(*bos_id), Some(*eos_id)),
+        }
+    }
+
+    /// Model-correct pair encoding: `start A end end B end` (RoBERTa /
+    /// SentencePiece pair form), with `token_type_ids` 0 for the query
+    /// segment and 1 from the second separator onwards. Truncation keeps
+    /// `ids` and `token_type_ids` in sync and never cuts below the leading
+    /// token, so the sequence stays parseable at any length.
+    pub fn tokenize_pair(&self, first: &str, second: &str, max_len: usize) -> PairTokens {
+        let a = self.tokenize_content(first);
+        let b = self.tokenize_content(second);
+        let (start, end) = self.specials();
+        let mut ids: Vec<i64> = Vec::new();
+        let mut types: Vec<i64> = Vec::new();
+        if let Some(s) = start {
+            ids.push(s);
+            types.push(0);
+        }
+        for id in &a {
+            ids.push(*id);
+            types.push(0);
+        }
+        if let Some(e) = end {
+            ids.push(e);
+            types.push(0);
+            ids.push(e);
+            types.push(1);
+        }
+        for id in &b {
+            ids.push(*id);
+            types.push(1);
+        }
+        if let Some(e) = end {
+            ids.push(e);
+            types.push(1);
+        }
+        let keep = max_len.min(ids.len());
+        ids.truncate(keep);
+        types.truncate(keep);
+        let attention_mask = std::iter::repeat_n(1i64, ids.len()).collect();
+        PairTokens {
+            ids,
+            token_type_ids: types,
+            attention_mask,
         }
     }
 }

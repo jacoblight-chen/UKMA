@@ -28,4 +28,7 @@ pub use folding::{
     OVER_FOLD_IMPORTANCE,
 };
 pub use paging::{checksum, page_in, page_out, OpenedPage, PageError, PageRecord};
-pub use scorer::BaselineScorer;
+pub use scorer::{
+    measure_quality, promotion_decision, BaselineScorer, QualityDomain, QualityReport,
+    QualitySample, PRODUCT_DOMAIN_MIN_SAMPLES,
+};

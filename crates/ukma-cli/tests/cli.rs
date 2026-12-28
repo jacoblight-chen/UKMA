@@ -193,10 +193,12 @@ fn the_worker_needs_exactly_one_mode_and_a_durable_profile() {
     assert!(matches!(both, ukma_cli::CliError::Usage(_)), "{both:?}");
 
     // The in-memory profile has no durable queue, so it is refused rather than
-    // silently doing nothing.
-    std::env::remove_var("UKMA_PROFILE");
-    let memory = run(&gateway, &parse("worker --once"), None).expect_err("no profile");
+    // silently doing nothing. The factory default is now `sqlite`
+    // (<cwd>/.ukma/ukma.sqlite), so the opt-out must be explicit.
+    std::env::set_var("UKMA_PROFILE", "memory");
+    let memory = run(&gateway, &parse("worker --once"), None).expect_err("memory profile");
     assert!(matches!(memory, ukma_cli::CliError::Setup(_)), "{memory:?}");
+    std::env::remove_var("UKMA_PROFILE");
 }
 
 #[test]

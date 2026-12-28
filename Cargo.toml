@@ -7,6 +7,7 @@ members = [
     "apps/ukma-server",
     "crates/adapters/filesystem",
     "crates/adapters/postgres",
+    "crates/adapters/mysql",
     "crates/adapters/qdrant",
     "crates/adapters/neo4j",
     "crates/adapters/embedded",

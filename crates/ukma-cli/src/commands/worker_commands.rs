@@ -22,8 +22,8 @@ pub(crate) fn worker_loop(parsed: &Parsed) -> Result<String, CliError> {
     let composed = ukma_composition::build(&config).map_err(CliError::Setup)?;
     if composed.profile == "memory" {
         return Err(CliError::Setup(
-            "the `memory` profile has no durable queue; set UKMA_PROFILE=sqlite \
-             and UKMA_DB_PATH, or pass --db <path>"
+            "the `memory` profile has no durable queue; unset UKMA_PROFILE (the \
+             default is sqlite at <cwd>/.ukma/ukma.sqlite), or pass --db <path>"
                 .into(),
         ));
     }

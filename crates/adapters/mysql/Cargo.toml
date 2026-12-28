@@ -1,0 +1,20 @@
+[package]
+name = "ukma-adapter-mysql"
+version = "0.2.1"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "MySQL canonical adapter: MetadataPort, OutboxPort, canonical schema version and capability probing (profile C SQL alternative)"
+
+[dependencies]
+storage-ports = { path = "../../storage-ports" }
+ukma-contracts = { path = "../../ukma-contracts" }
+serde_json = "1"
+sha2 = "0.10"
+# The only backend SDK in this crate: SQL clients are allowed under
+# `crates/adapters/` and nowhere else (ADR-021, ADR-061). Same pure-Rust
+# client family as `ukma-adapter-dbclient`, without its `minimal` restriction.
+mysql = { version = "25", default-features = false, features = ["minimal"] }
+
+[dev-dependencies]
+ukma-adapter-embedded = { path = "../embedded" }

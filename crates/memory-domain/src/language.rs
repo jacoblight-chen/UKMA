@@ -23,7 +23,19 @@ pub const TRANSLATION_CACHE_TTL_HOURS: f64 = 24.0;
 /// Laplace prior for the language preference (§25.4 `alpha=1.0`).
 pub const LANGUAGE_PRIOR_ALPHA: f64 = 1.0;
 /// Reference number of logical language shards (§25.3).
-pub const LANGUAGE_SHARD_COUNT: usize = 4;
+///
+/// The value lives in the port contract (`storage_ports::DEFAULT_LANGUAGE_SHARD_COUNT`)
+/// so the vector-port shard declaration, the storage router's query routing and
+/// this domain share one sharding rule — FC-D1 upgraded the local constant to
+/// a reference to the contract it must agree with.
+pub const LANGUAGE_SHARD_COUNT: usize = storage_ports::DEFAULT_LANGUAGE_SHARD_COUNT;
+
+/// The vector shard a language routes to (FC-D1): the deterministic
+/// `storage_ports::language_shard` mapping within [`LANGUAGE_SHARD_COUNT`].
+/// `None` (no language signal) routes to shard 0.
+pub fn shard_of(language: Option<&str>) -> Option<usize> {
+    storage_ports::language_shard(language, LANGUAGE_SHARD_COUNT)
+}
 
 /// Writing system of a character run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -813,6 +825,23 @@ mod tests {
         assert_eq!(LANGUAGE_SHARD_COUNT, 4);
         assert_eq!(OMEGA_SOURCE, 0.95);
         assert_eq!(OMEGA_TRANS, 0.9);
+    }
+
+    #[test]
+    fn language_shard_routing_is_deterministic_and_in_range() {
+        // FC-D1: the domain's shard accounting routes through the port
+        // contract, so it can never drift from the router's rule.
+        assert_eq!(
+            LANGUAGE_SHARD_COUNT,
+            storage_ports::DEFAULT_LANGUAGE_SHARD_COUNT
+        );
+        for tag in [Some("en"), Some("zh-Hant"), Some("ja"), None] {
+            let shard = shard_of(tag).expect("a non-zero shard count");
+            assert!(shard < LANGUAGE_SHARD_COUNT, "tag {tag:?} -> {shard}");
+            assert_eq!(shard, shard_of(tag).unwrap(), "routing is deterministic");
+        }
+        // No language signal has a declared home, not a random one.
+        assert_eq!(shard_of(None), Some(0));
     }
 
     #[test]

@@ -17,8 +17,9 @@ use std::process::{Command, Output, Stdio};
 const BINARY: &str = env!("CARGO_BIN_EXE_ukma");
 
 /// Run `ukma <args>` with `event_json` on stdin, in a throwaway working
-/// directory, with no profile environment so the hook falls back to its
-/// in-memory store (the documented default profile).
+/// directory, with no profile environment: the factory default (`sqlite` at
+/// `<cwd>/.ukma/ukma.sqlite`) applies inside the unique temp dir, so each
+/// call gets a fresh database and nothing leaks between calls.
 fn hook(args: &[&str], event_json: &str) -> Output {
     // Unique per call: tests in this binary run in parallel, and two cases may
     // pass the same args (a shared directory would be raced away mid-spawn).

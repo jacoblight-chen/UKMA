@@ -57,6 +57,23 @@ struct VectorSpace {
     dimension: usize,
 }
 
+/// The Matryoshka coarse space (FC-C2): a second per-kind HNSW collection at
+/// the smallest registered Matryoshka dimension (256 of the 1024-d reference
+/// space). Its vectors are the L2-renormalised leading prefixes of the full
+/// vectors, so a query can recall a shortlist cheaply and the fine stage
+/// re-scores exactly those ids at full dimension — the truncated stage never
+/// ships as a final score (`truncation_status` semantics).
+struct CoarseSpace {
+    manager: VectorSpaceManager,
+    dimension: usize,
+}
+
+/// Recall expansion of the coarse stage: the shortlist is this many times the
+/// requested limit, so a coarse-rank miss does not automatically delete a
+/// document from the answer (the fine stage still re-scores the whole
+/// shortlist).
+const COARSE_OVERFETCH: usize = 4;
+
 /// The memory retrieval index.
 ///
 /// Documents are partitioned by `(tenant, project)` for candidate filtering:
@@ -69,6 +86,10 @@ pub struct MemoryIndex {
     total_len: usize,
     generation: u64,
     vectors: Option<VectorSpace>,
+    /// The Matryoshka coarse recall space (FC-C2), present only when the
+    /// fine dimension is strictly larger than the coarse one and the coarse
+    /// dimension is registered.
+    coarse: Option<CoarseSpace>,
     /// The CJK analyser document text is tokenized with (FC-C4). `None` is
     /// the historical single-character granularity. The analyser must be set
     /// before documents are inserted and stay stable for their lifetime: a
@@ -105,6 +126,7 @@ impl MemoryIndex {
             total_len: 0,
             generation: 0,
             vectors: None,
+            coarse: None,
             cjk_analyzer: None,
         }
     }
@@ -149,10 +171,49 @@ impl MemoryIndex {
         let mut index = Self::new();
         index.vectors = Some(VectorSpace {
             manager,
-            profile_id,
+            profile_id: profile_id.clone(),
             dimension,
         });
+        // FC-C2: the Matryoshka coarse space exists only when the fine
+        // dimension is strictly larger than a registered coarse dimension.
+        // For any other dimension the index stays single-stage (the caller's
+        // `two_stage_vector_rank` answers `None` and the single-stage path
+        // runs unchanged).
+        if let Some(coarse_dimension) = embedding_engine::matryoshka::MATRYOSHKA_DIMENSIONS
+            .iter()
+            .copied()
+            .find(|candidate| *candidate < dimension)
+        {
+            let mut coarse_manager = VectorSpaceManager::new();
+            let coarse_profile = embedding_engine::ModelProfile {
+                profile_id: format!("{profile_id}@matryoshka-{coarse_dimension}"),
+                model_id: profile_id,
+                model_revision: "1".to_string(),
+                digest: String::new(),
+                tokenizer_revision: "tok-1".to_string(),
+                dimension: coarse_dimension,
+                metric: Metric::Cosine,
+                normalization: "l2".to_string(),
+                language_support: vec!["*".to_string()],
+                privacy_policy: embedding_engine::PrivacyPolicy::LocalOnly,
+            };
+            for kind in Kind::ALL {
+                coarse_manager
+                    .register(kind, coarse_profile.clone())
+                    .map_err(|error| format!("register coarse {kind:?}: {error:?}"))?;
+            }
+            index.coarse = Some(CoarseSpace {
+                manager: coarse_manager,
+                dimension: coarse_dimension,
+            });
+        }
         Ok(index)
+    }
+
+    /// The coarse Matryoshka dimension when the index maintains a coarse
+    /// recall space (FC-C2); `None` for single-stage indexes.
+    pub fn coarse_dimension(&self) -> Option<usize> {
+        self.coarse.as_ref().map(|space| space.dimension)
     }
 
     /// Generation token; advances only when the whole index is rebuilt.
@@ -195,6 +256,7 @@ impl MemoryIndex {
         if let Some((profile_id, dimension)) = profile {
             if let Ok(fresh) = Self::with_vectors(profile_id, dimension) {
                 self.vectors = fresh.vectors;
+                self.coarse = fresh.coarse;
             }
         }
         self.generation += 1;
@@ -239,6 +301,20 @@ impl MemoryIndex {
             let kind = kind_to_vector_kind(kind);
             let _ = space.manager.insert(kind, id, vector, Vec::new());
         }
+        // FC-C2: maintain the coarse recall space. A vector whose Matryoshka
+        // prefix is degenerate (zero norm — refused by `truncate`) stays in
+        // the fine space only: such a vector carries no direction to match on
+        // at any dimension, so missing it from coarse recall is the honest
+        // cost, not something to paper over with a fabricated prefix.
+        let coarse_dimension = self.coarse.as_ref().map(|space| space.dimension);
+        if let (Some(coarse), Some(vector), Some(coarse_dimension)) =
+            (self.coarse.as_mut(), vector, coarse_dimension)
+        {
+            let kind = kind_to_vector_kind(kind);
+            if let Ok(prefix) = embedding_engine::matryoshka_truncate(vector, coarse_dimension) {
+                let _ = coarse.manager.insert(kind, id, &prefix, Vec::new());
+            }
+        }
     }
 
     /// Remove one document (no-op when absent).
@@ -263,6 +339,9 @@ impl MemoryIndex {
         self.total_len = self.total_len.saturating_sub(doc.len);
         if let Some(space) = self.vectors.as_mut() {
             space.manager.delete(kind_to_vector_kind(doc.kind), id);
+        }
+        if let Some(coarse) = self.coarse.as_mut() {
+            coarse.manager.delete(kind_to_vector_kind(doc.kind), id);
         }
     }
 
@@ -447,6 +526,75 @@ impl MemoryIndex {
         ranked
     }
 
+    /// Matryoshka two-stage vector ranking (FC-C2, FMA §10.3/§10.4).
+    ///
+    /// Stage 1 (coarse): the query is truncated to the coarse Matryoshka
+    /// dimension (256) and recalled through the coarse HNSW space with a
+    /// [`COARSE_OVERFETCH`] expansion. Stage 2 (fine): exactly the shortlisted
+    /// ids are re-scored at the **full** dimension against their stored full
+    /// vectors — the truncated stage never ships as a final score, which is
+    /// what keeps `truncation_status`'s "requires local quality test" verdict
+    /// off the wire: the quality-relevant score is always the full one.
+    ///
+    /// Returns `None` when this index is single-stage (no vector channel, or
+    /// a dimension with no registered smaller Matryoshka prefix); the caller
+    /// then keeps the single-stage [`Self::vector_rank`] path unchanged.
+    pub fn two_stage_vector_rank(
+        &self,
+        query_vector: &[f32],
+        candidates: &[String],
+        limit: usize,
+    ) -> Option<Vec<(String, f64)>> {
+        let space = self.vectors.as_ref()?;
+        let coarse = self.coarse.as_ref()?;
+        if query_vector.len() != space.dimension {
+            return None;
+        }
+        let coarse_prefix =
+            embedding_engine::matryoshka_truncate(query_vector, coarse.dimension).ok()?;
+        let allowed: BTreeSet<&str> = candidates.iter().map(String::as_str).collect();
+        // Stage 1: coarse recall with the expansion factor.
+        let recall = limit.saturating_mul(COARSE_OVERFETCH).max(limit);
+        let mut shortlist: Vec<String> = Vec::new();
+        for kind in Kind::ALL {
+            if let Ok(hits) = coarse.manager.search(kind, &coarse_prefix, recall, None) {
+                for hit in hits {
+                    if allowed.contains(hit.id.as_str()) && !shortlist.contains(&hit.id) {
+                        shortlist.push(hit.id);
+                    }
+                }
+            }
+        }
+        // Stage 2: full-dimension re-score of the shortlist only. An id lives
+        // in exactly one kind's collection; the scan finds it without the
+        // caller having to know which.
+        let mut ranked: Vec<(String, f64)> = Vec::new();
+        for id in &shortlist {
+            let Some(full) = Kind::ALL
+                .iter()
+                .filter_map(|kind| space.manager.vector(*kind, id))
+                .next()
+            else {
+                continue;
+            };
+            let score: f64 = query_vector
+                .iter()
+                .zip(full.iter())
+                .map(|(a, b)| f64::from(*a) * f64::from(*b))
+                .sum();
+            ranked.push((id.clone(), score));
+        }
+        ranked.sort_by(|left, right| {
+            right
+                .1
+                .partial_cmp(&left.1)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| left.0.cmp(&right.0))
+        });
+        ranked.truncate(limit);
+        Some(ranked)
+    }
+
     /// Rebuild the whole index from canonical documents.
     ///
     /// The generation advances exactly once, after the last insert, so no reader
@@ -465,10 +613,12 @@ impl MemoryIndex {
         >,
     {
         let vectors = self.vectors.take();
+        let coarse = self.coarse.take();
         let analyzer = self.cjk_analyzer.take();
         let generation = self.generation;
         *self = Self::new();
         self.vectors = vectors;
+        self.coarse = coarse;
         self.cjk_analyzer = analyzer;
         self.generation = generation;
         for (id, kind, tenant_id, project_id, text, vector) in documents {
@@ -485,6 +635,54 @@ fn kind_to_vector_kind(kind: MemoryKind) -> Kind {
         MemoryKind::Semantic => Kind::Semantic,
         MemoryKind::Procedural => Kind::Procedural,
     }
+}
+
+/// Deterministic 1024-d unit vector: a shared 256-d Matryoshka prefix
+/// pattern plus a per-document tail (FC-C2 tests).
+#[cfg(test)]
+fn doc_vector(prefix_id: u8, tail_id: u8) -> Vec<f32> {
+    let mut vector = Vec::with_capacity(1024);
+    for index in 0..256 {
+        vector.push(if (index + usize::from(prefix_id)) % 7 == 0 {
+            0.5
+        } else {
+            0.01
+        });
+    }
+    for index in 0..768 {
+        vector.push(if index % 5 == usize::from(tail_id) % 5 {
+            0.4
+        } else {
+            0.02
+        });
+    }
+    let norm: f32 = vector.iter().map(|x| x * x).sum::<f32>().sqrt();
+    vector.iter().map(|x| x / norm).collect()
+}
+
+/// Deterministic query: the 256-d prefix pattern of `prefix_id` plus the
+/// tail pattern of `tail_id` (same component counts as [`doc_vector`], so
+/// query and document norms stay aligned and the comparison is about the
+/// patterns, not a normalisation artefact).
+#[cfg(test)]
+fn query_vector(prefix_id: u8, tail_id: u8) -> Vec<f32> {
+    let mut vector = Vec::with_capacity(1024);
+    for index in 0..256 {
+        vector.push(if (index + usize::from(prefix_id)) % 7 == 0 {
+            0.5
+        } else {
+            0.0
+        });
+    }
+    for index in 0..768 {
+        vector.push(if index % 5 == usize::from(tail_id) % 5 {
+            0.4
+        } else {
+            0.0
+        });
+    }
+    let norm: f32 = vector.iter().map(|x| x * x).sum::<f32>().sqrt();
+    vector.iter().map(|x| x / norm).collect()
 }
 
 #[cfg(test)]
@@ -710,5 +908,111 @@ mod tests {
         let (ids, overflow) = index.candidates(&tokens, "t", None);
         assert!(overflow, "the cap must be reported");
         assert!(ids.is_empty());
+    }
+
+    // ---- FC-C2: Matryoshka two-stage retrieval ----
+
+    #[test]
+    fn a_1024_dim_index_maintains_the_256_dim_coarse_space() {
+        let index = MemoryIndex::with_vectors("bge-m3-int8-1024", 1024).unwrap();
+        assert_eq!(index.coarse_dimension(), Some(256));
+        assert_eq!(index.vector_dimension(), 1024);
+    }
+
+    #[test]
+    fn a_dimension_without_a_smaller_registered_prefix_stays_single_stage() {
+        // 384 (bge-small) is not a registered Matryoshka dimension and 256 is
+        // the only smaller one — but 256 < 384 IS registered, so a 384 index
+        // does get a coarse space; 256 itself has none.
+        let index = MemoryIndex::with_vectors("bge-small-384", 256).unwrap();
+        assert_eq!(index.coarse_dimension(), None);
+        let query = doc_vector(1, 0);
+        assert_eq!(
+            index.two_stage_vector_rank(&query, &["a".to_string()], 4),
+            None,
+            "a single-stage index must answer None so the caller keeps its path"
+        );
+    }
+
+    #[test]
+    fn two_stage_scores_come_from_the_full_dimension_not_the_truncated_prefix() {
+        let mut index = MemoryIndex::with_vectors("bge-m3-int8-1024", 1024).unwrap();
+        // a and b share the 256-d prefix (coarse tie); a matches the query
+        // tail, b does not (fine distinguishes them). tail ids 0 and 1 carry
+        // the same component count, so the norms align and the fine score is
+        // about the patterns, not a normalisation artefact.
+        index.upsert(
+            "a",
+            MemoryKind::Episodic,
+            "t",
+            "p",
+            "alpha",
+            Some(&doc_vector(1, 0)),
+        );
+        index.upsert(
+            "b",
+            MemoryKind::Episodic,
+            "t",
+            "p",
+            "beta",
+            Some(&doc_vector(1, 1)),
+        );
+        let candidates = vec!["a".to_string(), "b".to_string()];
+        let ranked = index
+            .two_stage_vector_rank(&query_vector(1, 0), &candidates, 4)
+            .expect("two-stage path");
+        assert_eq!(ranked[0].0, "a", "the full-dimension winner must lead");
+        // The score is the full-dimension dot, equal to the single-stage score.
+        let single = index.vector_rank(&query_vector(1, 0), &candidates, 4);
+        let single_a = single.iter().find(|(id, _)| id == "a").map(|(_, s)| *s);
+        assert!(
+            (ranked[0].1 - single_a.unwrap()).abs() < 1e-5,
+            "two-stage score {} must equal the full-dimension score {}",
+            ranked[0].1,
+            single_a.unwrap()
+        );
+    }
+
+    #[test]
+    fn remove_takes_a_document_out_of_both_spaces() {
+        let mut index = MemoryIndex::with_vectors("bge-m3-int8-1024", 1024).unwrap();
+        index.upsert(
+            "a",
+            MemoryKind::Episodic,
+            "t",
+            "p",
+            "alpha",
+            Some(&doc_vector(1, 0)),
+        );
+        index.remove("a");
+        let candidates = vec!["a".to_string()];
+        let ranked = index
+            .two_stage_vector_rank(&query_vector(1, 0), &candidates, 4)
+            .expect("two-stage path");
+        assert!(
+            ranked.is_empty(),
+            "a removed id must not survive in the coarse space"
+        );
+    }
+
+    #[test]
+    fn a_zero_prefix_vector_stays_fine_only_and_is_never_fabricated_into_coarse() {
+        let mut index = MemoryIndex::with_vectors("bge-m3-int8-1024", 1024).unwrap();
+        // Zero 256-d prefix, non-zero tail: `truncate` refuses it, so the
+        // document exists in the fine space only — an honest coarse-recall
+        // miss, not a fabricated prefix.
+        let mut vector = vec![0.0f32; 1024];
+        vector[500] = 1.0;
+        index.upsert("z", MemoryKind::Episodic, "t", "p", "zeta", Some(&vector));
+        let candidates = vec!["z".to_string()];
+        let ranked = index
+            .two_stage_vector_rank(&query_vector(1, 0), &candidates, 4)
+            .expect("two-stage path");
+        assert!(
+            ranked.is_empty(),
+            "a degenerate prefix must not be papered over"
+        );
+        // The fine space still holds it (single stage can still find it).
+        assert!(!index.vector_rank(&vector, &candidates, 4).is_empty());
     }
 }

@@ -176,6 +176,15 @@ impl VectorSpaceManager {
             })
     }
 
+    /// The live vector stored for `id` in a kind's index, if present.
+    ///
+    /// Used by the Matryoshka two-stage retrieval (FC-C2): the fine stage
+    /// re-scores the coarse stage's shortlist at full dimension by reading
+    /// exactly these vectors, never by re-embedding.
+    pub fn vector(&self, kind: Kind, id: &str) -> Option<&[f32]> {
+        self.indexes.get(&kind).and_then(|idx| idx.vector(id))
+    }
+
     /// Search all registered kinds and return results grouped by kind.
     pub fn search_all(
         &self,

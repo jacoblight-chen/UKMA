@@ -319,10 +319,28 @@ impl MemoryService {
             note: request.note.clone(),
             recorded_at: now,
         });
+        // Explicit user feedback is ranking input a promotion review reads, so
+        // the write is auditable like any other state change (§40.6). The
+        // event carries the closed {operation_id, memory_id, signal} set — the
+        // free-text note stays on the item, where the same visibility rules
+        // apply, and never travels on the outbox.
+        let signals_recorded = item.user_signals.len() as u32;
+        let rev = state.next_sequence();
+        self.record_event(
+            "memory.user_signal.recorded",
+            &request.memory_id,
+            rev,
+            None,
+            serde_json::json!({
+                "operation_id": "memory.user_signal_record",
+                "memory_id": request.memory_id,
+                "signal": request.signal,
+            }),
+        );
         Ok(UserSignalReceipt {
             memory_id: request.memory_id.clone(),
             signal: request.signal,
-            signals_recorded: item.user_signals.len() as u32,
+            signals_recorded,
         })
     }
 

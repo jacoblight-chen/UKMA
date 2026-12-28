@@ -52,7 +52,7 @@ pub use embedding_engine::{
 #[cfg(feature = "onnx")]
 pub use embedding_engine::{
     resolve_onnx_model_dir, resolve_onnx_models_root, resolve_static_model_dir, HfTokenizer,
-    Model2VecEmbedder, Pooling, RealOnnxEmbedder,
+    Model2VecEmbedder, Pooling, RealOnnxEmbedder, RealOnnxReranker,
 };
 pub use error::{DomainFailure, GatewayError};
 pub use gateway::{Gateway, GatewayOutcome, Handler};

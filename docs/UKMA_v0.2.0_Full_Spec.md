@@ -527,14 +527,15 @@ plus 投影欄位：`operation_uri`（`ukma.<op>.v1`）、`mcp_tool`、`server_m
 
 ### 8.2 儲存 adapters（`crates/adapters/`）
 
-| Adapter      | Profile | 實作埠                      |
-| ------------ | ------- | --------------------------- |
-| `embedded`   | A       | 全埠（單檔）                |
-| `filesystem` | A       | Artifact/Metadata           |
-| `sqlite`     | B       | Metadata/FullText/Outbox 等 |
-| `postgres`   | C       | Metadata                    |
-| `qdrant`     | C       | Vector                      |
-| `neo4j`      | C       | Graph                       |
+| Adapter      | Profile | 實作埠                                                               |
+| ------------ | ------- | -------------------------------------------------------------------- |
+| `embedded`   | A       | 全埠（單檔）                                                         |
+| `filesystem` | A       | Artifact/Metadata                                                    |
+| `sqlite`     | B       | Metadata/FullText/Outbox 等                                          |
+| `postgres`   | C       | Metadata                                                             |
+| `mysql`      | C       | Metadata/Outbox（SQL 替代；FullText/Vector 由 postgres/qdrant 承担） |
+| `qdrant`     | C       | Vector                                                               |
+| `neo4j`      | C       | Graph                                                                |
 
 ### 8.3 應用與表面（`apps/` 與根目錄）
 
@@ -565,7 +566,7 @@ UKMA/
 │   ├── mcp/                    #   tool-manifest.json + tools/*.input.schema.json
 │   └── testing/                #   port-parity.json・test-coverage.json・third-party-inventory.json
 ├── crates/                     # L1–L4 Rust crates（30 + adapters/）
-│   ├── adapters/{embedded,filesystem,sqlite,postgres,qdrant,neo4j}/
+│   ├── adapters/{embedded,filesystem,sqlite,postgres,mysql,qdrant,neo4j}/
 │   ├── memory-domain/  code-intelligence/  document-intelligence/  traceability-engine/
 │   ├── retrieval-engine/  context-engine/  embedding-engine/  indexing-engine/
 │   ├── storage-ports/  storage-router/  graph-engine/  intelligence-core/

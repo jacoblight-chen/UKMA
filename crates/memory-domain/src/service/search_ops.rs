@@ -901,9 +901,35 @@ impl MemoryService {
                 ) {
                     Ok(vectors) if vectors.len() == 1 => {
                         let scope_ids: Vec<String> = candidate_ids.clone();
-                        vector = state
-                            .index
-                            .vector_rank(&vectors[0], &scope_ids, per_channel);
+                        // FC-C2: Matryoshka two-stage retrieval when the index
+                        // carries a coarse recall space (256d coarse recall →
+                        // full-dimension re-score); single-stage indexes keep
+                        // the historical path unchanged.
+                        let coarse = state.index.coarse_dimension();
+                        match state.index.two_stage_vector_rank(
+                            &vectors[0],
+                            &scope_ids,
+                            per_channel,
+                        ) {
+                            Some(ranked) => {
+                                if let Some(coarse_dim) = coarse {
+                                    let full_dim = state.index.vector_dimension();
+                                    report.defaults.push((
+                                        "two_stage_vector",
+                                        format!(
+                                            "coarse {coarse_dim}d recall -> {full_dim}d full-dimension re-score; the truncated stage never ships as a final score"
+                                        ),
+                                    ));
+                                }
+                                vector = ranked;
+                            }
+                            None => {
+                                vector =
+                                    state
+                                        .index
+                                        .vector_rank(&vectors[0], &scope_ids, per_channel);
+                            }
+                        }
                         report.executed.push("vector");
                     }
                     Ok(_) => report.skipped.push((

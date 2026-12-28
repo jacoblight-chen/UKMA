@@ -22,8 +22,11 @@ pub mod error;
 pub mod migration;
 pub mod migrations;
 pub mod ports;
+pub mod sharding;
 pub mod snapshot;
 pub mod testing;
+
+pub use sharding::{language_shard, DEFAULT_LANGUAGE_SHARD_COUNT};
 
 pub use capabilities::{AdapterCapabilities, BackendKind, CapabilityProbe, TransactionScope};
 pub use error::{io_error, PortResult, StorageError};

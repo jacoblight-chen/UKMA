@@ -31,6 +31,12 @@ const DEFAULT_ADDR: &str = "127.0.0.1:8080";
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 fn main() {
+    // The factory storage default: with no `UKMA_PROFILE` stated, the server
+    // runs the durable `sqlite` profile at `<cwd>/.ukma/ukma.sqlite` (or the
+    // operator's `UKMA_DB_PATH`). `UKMA_PROFILE=memory` remains the explicit
+    // opt-out; the boot below then binds the durable service explicitly.
+    ukma_composition::apply_factory_storage_default();
+
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut mode = "serve".to_string();
     let mut addr = DEFAULT_ADDR.to_string();
@@ -140,13 +146,15 @@ fn main() {
             }
         },
         None => {
-            // A durable profile (`UKMA_PROFILE=sqlite` + `UKMA_DB_PATH`) binds
-            // the gateway to the composition-root service. Without this, the
-            // in-memory gateway ignores the profile entirely — its memory
-            // service never carries the configured encryption, so every
-            // gateway secret write refuses even with `UKMA_ENCRYPTION_KEY` set
-            // (the K5 browser-test finding). A profile build failure is fatal:
-            // a deployment must not silently serve from an in-memory domain.
+            // The factory default (and any stated durable profile) binds the
+            // gateway to the composition-root service: `apply_factory_storage_default`
+            // above resolves an unstated environment to `sqlite` at
+            // `<cwd>/.ukma/ukma.sqlite`. Without this, the in-memory gateway
+            // ignores the profile entirely — its memory service never carries
+            // the configured encryption, so every gateway secret write refuses
+            // even with `UKMA_ENCRYPTION_KEY` set (the K5 browser-test
+            // finding). A profile build failure is fatal: a deployment must
+            // not silently serve from an in-memory domain.
             match ukma_composition::shared_memory_from_env() {
                 Ok(Some(memory)) => {
                     // The same boot wiring `Server::in_memory()` builds, with

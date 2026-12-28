@@ -772,6 +772,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
+name = "crunchy"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
+
+[[package]]
 name = "crypto-common"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1057,6 +1063,7 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 name = "embedding-engine"
 version = "0.2.1"
 dependencies = [
+ "half",
  "ort",
  "regex",
  "retrieval-engine",
@@ -1313,6 +1320,18 @@ dependencies = [
  "serde",
  "serde_json",
  "ukma-contracts",
+]
+
+[[package]]
+name = "half"
+version = "2.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6ea2d84b969582b4b1864a92dc5d27cd2b77b622a8d79306834f1be5ba20d84b"
+dependencies = [
+ "cfg-if",
+ "crunchy",
+ "num-traits",
+ "zerocopy",
 ]
 
 [[package]]
@@ -1923,6 +1942,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "libm"
+version = "0.2.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
+
+[[package]]
 name = "libredox"
 version = "0.1.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2411,6 +2436,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
 dependencies = [
  "autocfg",
+ "libm",
 ]
 
 [[package]]
@@ -2455,6 +2481,7 @@ version = "2.0.0-rc.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "37c87aa7a90b7ff3e0fe36cccd475df8d67f15f07f4d6c370c4b38464232813c"
 dependencies = [
+ "half",
  "libloading 0.9.0",
  "ndarray",
  "ort-sys",
@@ -4142,6 +4169,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ukma-adapter-mysql"
+version = "0.2.1"
+dependencies = [
+ "mysql",
+ "serde_json",
+ "sha2 0.10.9",
+ "storage-ports",
+ "ukma-adapter-embedded",
+ "ukma-contracts",
+]
+
+[[package]]
 name = "ukma-adapter-neo4j"
 version = "0.2.1"
 dependencies = [
@@ -4261,6 +4300,7 @@ dependencies = [
 name = "ukma-composition"
 version = "0.2.1"
 dependencies = [
+ "embedding-engine",
  "graph-engine",
  "intelligence-core",
  "jieba-rs",

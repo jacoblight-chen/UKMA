@@ -51,6 +51,47 @@ impl OnnxRuntime {
             .filter(|s| !s.is_empty())
     }
 
+    /// The process-wide ONNX Runtime environment (ort allows exactly **one**
+    /// per process: a second `build()` fails with "only one environment is
+    /// allowed per process", which the runtime maps to `MODEL_UNAVAILABLE`).
+    ///
+    /// The embedding runtime, the FC-C3 cross-encoder session and the FC-C1
+    /// folding-MLP scorer all open sessions through this one environment, so
+    /// a process that loads several models shares the environment instead of
+    /// the second load failing on ort's one-env rule. The outcome (success
+    /// or failure) is cached: the library path is process-stable deployment
+    /// state, and a failed first attempt is not retried with different bytes.
+    fn shared_environment() -> Option<ort::environment::Environment> {
+        static ENVIRONMENT: std::sync::OnceLock<Option<ort::environment::Environment>> =
+            std::sync::OnceLock::new();
+        ENVIRONMENT
+            .get_or_init(|| {
+                // `load-dynamic`: load the ONNX Runtime library at runtime.
+                let lib = Self::library_path()?;
+                ort::init_from(lib).ok()?.build().ok()
+            })
+            .clone()
+    }
+
+    /// Open `model_path` into an inference session against the deployment-
+    /// provided ONNX Runtime library (`ORT_LIB_LOCATION`). Shared by the
+    /// embedding runtime, the FC-C3 cross-encoder session and the FC-C1
+    /// folding-MLP scorer, so all three fail with the same
+    /// `MODEL_UNAVAILABLE` when the runtime is absent.
+    pub(crate) fn open_session(model_path: &str) -> EmbeddingResult<Session> {
+        let env = Self::shared_environment().ok_or_else(|| EmbeddingError::ModelUnavailable {
+            profile_id: "onnx".to_string(),
+        })?;
+        Session::builder(&env)
+            .map_err(|_| EmbeddingError::ModelUnavailable {
+                profile_id: "onnx".to_string(),
+            })?
+            .commit_from_file(model_path)
+            .map_err(|_| EmbeddingError::ModelUnavailable {
+                profile_id: "onnx".to_string(),
+            })
+    }
+
     /// Load the ONNX Runtime library and open `model_path` into a session.
     ///
     /// Fails (and therefore degrades) when the library or model file is absent.
@@ -74,26 +115,7 @@ impl OnnxRuntime {
         pooling: Pooling,
         max_seq_len: usize,
     ) -> EmbeddingResult<Self> {
-        // `load-dynamic`: load the ONNX Runtime library at runtime.
-        let lib = Self::library_path().ok_or_else(|| EmbeddingError::ModelUnavailable {
-            profile_id: "onnx".to_string(),
-        })?;
-        let env = ort::init_from(lib)
-            .map_err(|_| EmbeddingError::ModelUnavailable {
-                profile_id: "onnx".to_string(),
-            })?
-            .build()
-            .map_err(|_| EmbeddingError::ModelUnavailable {
-                profile_id: "onnx".to_string(),
-            })?;
-        let session = Session::builder(&env)
-            .map_err(|_| EmbeddingError::ModelUnavailable {
-                profile_id: "onnx".to_string(),
-            })?
-            .commit_from_file(model_path)
-            .map_err(|_| EmbeddingError::ModelUnavailable {
-                profile_id: "onnx".to_string(),
-            })?;
+        let session = Self::open_session(model_path)?;
         // Parse the declared graph inputs so `run_one` can synthesize the
         // `past_key_values` tensors a KV-cache decoder export requires.
         // A parse failure is not fatal: no-cache exports (e.g. BGE-M3)
@@ -376,10 +398,22 @@ mod tests {
 
     /// Failure path: no ONNX Runtime library provisioned (`ORT_LIB_LOCATION`
     /// unset) -> `ModelUnavailable`, so the semantic channel degrades.
+    ///
+    /// The env var is removed **and restored**: these unit tests run in the
+    /// same process as the environment-gated `real_models` integration test
+    /// (different binaries, but a leaky test process must not depend on run
+    /// order), and a persistent terminal's `ORT_LIB_LOCATION` is real
+    /// deployment state — removing it without restoring poisons every later
+    /// test in the same process (observed: `real_cross_encoder_reranks…`
+    /// failing with `ModelUnavailable` after this test ran first).
     #[test]
     fn load_without_runtime_library_degrades_to_model_unavailable() {
+        let saved = std::env::var("ORT_LIB_LOCATION").ok();
         std::env::remove_var("ORT_LIB_LOCATION");
         let result = OnnxRuntime::load("does-not-exist.onnx");
+        if let Some(value) = saved {
+            std::env::set_var("ORT_LIB_LOCATION", value);
+        }
         assert!(
             matches!(result, Err(EmbeddingError::ModelUnavailable { .. })),
             "expected ModelUnavailable"

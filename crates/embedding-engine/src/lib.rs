@@ -25,9 +25,13 @@ mod onnx_proto;
 mod onnx_runtime;
 #[cfg(feature = "onnx")]
 pub use onnx_runtime::{
-    HfTokenizer, HfTokenizerError, OnnxRuntime, Pooling, RealOnnxEmbedder, Tokenizer,
-    WhitespaceTokenizer,
+    HfTokenizer, HfTokenizerError, OnnxRuntime, PairTokens, Pooling, RealOnnxEmbedder,
+    RealOnnxReranker, Tokenizer, WhitespaceTokenizer,
 };
+#[cfg(feature = "onnx")]
+mod mlp_scorer;
+#[cfg(feature = "onnx")]
+pub use mlp_scorer::{MlpScorer, FOLDING_MLP_INPUT_DIM};
 #[cfg(feature = "onnx")]
 mod static_model;
 #[cfg(feature = "onnx")]

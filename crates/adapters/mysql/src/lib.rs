@@ -1,0 +1,856 @@
+//! MySQL canonical adapter (profile C, SQL alternative to PostgreSQL).
+//!
+//! Serves the authoritative side of §6.2 — [`MetadataPort`] (CAS, manifests,
+//! single-writer fencing) and [`OutboxPort`] (durable at-least-once with
+//! `(event_id, consumer)` dedup) — from real SQL in real InnoDB transactions,
+//! plus the canonical schema version (FM-006, ADR-059). The derived projections
+//! (full-text and vectors) are **not** part of this adapter: PostgreSQL and
+//! Qdrant remain the only profile-C implementations of those ports, and that
+//! is stated in the capability declaration instead of pretended (ADR-022:
+//! values come from real probes, never from configuration claims).
+//!
+//! Availability is **configuration driven**: [`capabilities_with`] reports
+//! unavailable when no DSN is supplied, so the router keeps failing closed
+//! instead of degrading silently (ADR-038).
+//!
+//! Backend requirements: MySQL 8+ or MariaDB 10.6+. Every table is created as
+//! `InnoDB` with `utf8mb4` and a **binary collation** — stated, not assumed:
+//! MyISAM would break the transactional contract, and a case-insensitive
+//! collation would break `typed_key_equality` (the port contract).
+
+use std::sync::Mutex;
+
+use mysql::prelude::*;
+use mysql::{Conn, OptsBuilder, Value as MySqlValue};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use storage_ports::capabilities::{
+    unavailable_adapter, AdapterCapabilities, BackendKind, CapabilityProbe, TransactionScope,
+};
+use storage_ports::ports::{validate_scope, MetadataEntry, MetadataPort, OutboxEvent, OutboxPort};
+use storage_ports::{PortResult, StorageError};
+use ukma_contracts::ScopeRef;
+
+/// Physical DDL version of this adapter.
+const DDL_VERSION: &str = "1";
+
+/// Environment variable an operator sets to enable this adapter.
+pub const DSN_ENV: &str = "UKMA_MYSQL_DSN";
+
+/// Statement DDL. Mirrors the PostgreSQL adapter's tables in MySQL dialect:
+/// explicit `InnoDB` engine, `utf8mb4_bin` collation (byte-exact key equality
+/// for the `typed_key_equality` capability), ASCII scope columns (the composite
+/// key must stay within the 3072-byte index limit), and JSON payloads stored as
+/// `LONGTEXT` — the value format is the store's own `serde_json`, never the
+/// server's JSON type.
+const DDL: &str = "
+CREATE TABLE IF NOT EXISTS metadata (
+    scope    VARCHAR(512) CHARACTER SET ascii NOT NULL,
+    mkey     VARCHAR(512) NOT NULL,
+    revision BIGINT       NOT NULL,
+    etag     VARCHAR(64)  NOT NULL,
+    value    LONGTEXT     NOT NULL,
+    PRIMARY KEY (scope, mkey)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS manifest (
+    scope      VARCHAR(512) CHARACTER SET ascii NOT NULL,
+    mname      VARCHAR(512) NOT NULL,
+    generation TEXT         NOT NULL,
+    PRIMARY KEY (scope, mname)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS writer (
+    scope     VARCHAR(512) CHARACTER SET ascii NOT NULL,
+    aggregate VARCHAR(512) NOT NULL,
+    token     VARCHAR(512) NOT NULL,
+    PRIMARY KEY (scope, aggregate)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS outbox (
+    scope              VARCHAR(512) CHARACTER SET ascii NOT NULL,
+    seq                BIGINT       NOT NULL,
+    event_id           VARCHAR(512) NOT NULL,
+    event_type         VARCHAR(512) NOT NULL,
+    event_version      INT          NOT NULL,
+    aggregate_ref      VARCHAR(512) NOT NULL,
+    aggregate_revision BIGINT       NOT NULL,
+    payload            LONGTEXT     NOT NULL,
+    idempotency_key    VARCHAR(512),
+    PRIMARY KEY (scope, event_id),
+    KEY outbox_pending (scope, seq)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS outbox_ack (
+    scope    VARCHAR(512) CHARACTER SET ascii NOT NULL,
+    consumer VARCHAR(512) NOT NULL,
+    event_id VARCHAR(512) NOT NULL,
+    PRIMARY KEY (scope, consumer, event_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS outbox_dead (
+    scope    VARCHAR(512) CHARACTER SET ascii NOT NULL,
+    consumer VARCHAR(512) NOT NULL,
+    event_id VARCHAR(512) NOT NULL,
+    reason   TEXT         NOT NULL,
+    PRIMARY KEY (scope, consumer, event_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS canonical_schema (
+    sid     INT PRIMARY KEY,
+    version INT NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS adapter_ddl (
+    sid     INT PRIMARY KEY,
+    version VARCHAR(32) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+";
+
+fn scope_key(scope: &ScopeRef) -> String {
+    format!(
+        "{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}",
+        scope.tenant_id,
+        scope.project_id,
+        scope.repo_id.as_deref().unwrap_or(""),
+        scope.workspace_id.as_deref().unwrap_or(""),
+        scope.agent_id.as_deref().unwrap_or(""),
+        scope.session_id.as_deref().unwrap_or("")
+    )
+}
+
+fn etag_of(key: &str, revision: u64, value: &Value) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(key.as_bytes());
+    hasher.update(revision.to_le_bytes());
+    hasher.update(value.to_string().as_bytes());
+    let digest = hasher.finalize();
+    let mut out = String::with_capacity(16);
+    for byte in &digest[..8] {
+        out.push_str(&format!("{byte:02x}"));
+    }
+    out
+}
+
+/// Smallest string greater than every string starting with `prefix`.
+///
+/// `list` needs the prefix enforced on *every* page, not just the first: a cursor
+/// alone would let keys after the prefix range (e.g. `other:1` after `canon:*`)
+/// leak into a later page.
+fn prefix_upper(prefix: &str) -> Option<String> {
+    let mut chars: Vec<char> = prefix.chars().collect();
+    while let Some(last) = chars.pop() {
+        if let Some(next) = char::from_u32(u32::from(last) + 1) {
+            chars.push(next);
+            return Some(chars.into_iter().collect());
+        }
+    }
+    None
+}
+
+fn internal(message: impl Into<String>) -> StorageError {
+    StorageError::Internal(message.into())
+}
+
+fn lock_error() -> StorageError {
+    internal("mysql connection lock poisoned")
+}
+
+fn to_internal(error: mysql::Error) -> StorageError {
+    internal(format!("mysql: {error}"))
+}
+
+fn decode_value(raw: &str, column: &'static str) -> Result<Value, StorageError> {
+    serde_json::from_str(raw)
+        .map_err(|error| internal(format!("column {column} is not JSON: {error}")))
+}
+
+/// Text columns arrive as `MySqlValue::Bytes`; decode strictly.
+fn mysql_text(value: &MySqlValue) -> Result<String, StorageError> {
+    match value {
+        MySqlValue::Bytes(bytes) => String::from_utf8(bytes.clone())
+            .map_err(|error| internal(format!("column is not valid UTF-8: {error}"))),
+        other => Err(internal(format!("unexpected text column {other:?}"))),
+    }
+}
+
+/// A parameterised query: `exec_iter` (binary protocol) with rows unwrapped to
+/// owned `MySqlValue`s, so the decoding stays in one place instead of
+/// per-column casts.
+fn query_rows(
+    client: &mut Conn,
+    sql: &str,
+    params: Vec<MySqlValue>,
+) -> PortResult<Vec<Vec<MySqlValue>>> {
+    let mut result = client.exec_iter(sql, params).map_err(to_internal)?;
+    let mut rows = Vec::new();
+    if let Some(iter) = result.iter() {
+        for row in iter {
+            let row = row.map_err(to_internal)?;
+            rows.push(row.unwrap());
+        }
+    }
+    Ok(rows)
+}
+
+/// Integer columns arrive in the shape the crate decoded them to; the DDL uses
+/// `BIGINT`/`INT`, which this crate maps to its native integer values. Both
+/// the native variant and the raw `Bytes` form are accepted so the decoding
+/// never depends on a crate-internal wire detail.
+fn mysql_int(value: &MySqlValue) -> Result<i64, StorageError> {
+    match value {
+        MySqlValue::Int(value) => Ok(*value),
+        MySqlValue::UInt(value) => i64::try_from(*value)
+            .map_err(|error| internal(format!("unsigned value out of range: {error}"))),
+        MySqlValue::Bytes(bytes) => {
+            let raw: [u8; 8] = bytes
+                .as_slice()
+                .try_into()
+                .map_err(|_| internal(format!("integer column has width {}", bytes.len())))?;
+            Ok(i64::from_le_bytes(raw))
+        }
+        other => Err(internal(format!("unexpected integer column {other:?}"))),
+    }
+}
+
+fn unsigned(value: &MySqlValue, column: &'static str) -> Result<u64, StorageError> {
+    u64::try_from(mysql_int(value)?)
+        .map_err(|error| internal(format!("negative {column}: {error}")))
+}
+
+/// Redacts credentials before a DSN reaches an error message.
+///
+/// Recognised form: `mysql://user:pass@host/db` — everything before `@` is
+/// masked. A bare `host:port` is echoed (it is not a secret).
+fn dsn_hint(dsn: &str) -> String {
+    match dsn.rsplit_once('@') {
+        Some((_, tail)) => format!("***@{tail}"),
+        None => dsn.to_string(),
+    }
+}
+
+/// Build connection options from a DSN.
+///
+/// `mysql://[user[:pass]@]host[:port][/database]` is the canonical form; a bare
+/// `host[:port]` connects without credentials (deployment-level authentication
+/// or a local test server).
+fn connect_opts(dsn: &str) -> Result<Conn, mysql::Error> {
+    if let Some(rest) = dsn.strip_prefix("mysql://") {
+        let (authority, database) = match rest.split_once('/') {
+            Some((authority, database)) => (authority, Some(database)),
+            None => (rest, None),
+        };
+        let (userinfo, hostport) = match authority.split_once('@') {
+            Some((userinfo, hostport)) => (Some(userinfo), hostport),
+            None => (None, authority),
+        };
+        let (host, port) = match hostport.rsplit_once(':') {
+            Some((host, port)) => (host, port.parse::<u16>().ok()),
+            None => (hostport, None),
+        };
+        let mut builder = OptsBuilder::new()
+            .ip_or_hostname(Some(host))
+            .tcp_port(port.unwrap_or(3306))
+            .prefer_socket(false);
+        if let Some(userinfo) = userinfo {
+            match userinfo.split_once(':') {
+                Some((user, password)) => {
+                    builder = builder.user(Some(user)).pass(Some(password));
+                }
+                None => builder = builder.user(Some(userinfo)),
+            }
+        }
+        if let Some(database) = database.filter(|db| !db.is_empty()) {
+            builder = builder.db_name(Some(database.to_string()));
+        }
+        return Conn::new(builder);
+    }
+    let (host, port) = match dsn.rsplit_once(':') {
+        Some((host, port)) => (host, port.parse::<u16>().ok()),
+        None => (dsn, None),
+    };
+    Conn::new(
+        OptsBuilder::new()
+            .ip_or_hostname(Some(host))
+            .tcp_port(port.unwrap_or(3306))
+            .prefer_socket(false),
+    )
+}
+
+/// Canonical store backed by MySQL / MariaDB (InnoDB).
+pub struct MysqlStore {
+    dsn: String,
+    client: Mutex<Conn>,
+}
+
+impl MysqlStore {
+    /// Connect and apply the DDL. One connection, owned by the store: the
+    /// canonical store needs a single writer, not a pool.
+    ///
+    /// # Errors
+    /// Returns [`StorageError::Internal`] when the server is unreachable or the
+    /// DDL cannot be applied.
+    pub fn connect(dsn: &str) -> PortResult<Self> {
+        let mut client = connect_opts(dsn)
+            .map_err(|error| internal(format!("cannot connect to `{}`: {error}", dsn_hint(dsn))))?;
+        // Each statement is `CREATE TABLE IF NOT EXISTS`, so re-running the DDL
+        // is idempotent; concurrent creators race on the primary key and the
+        // loser's IF NOT EXISTS resolves on retry.
+        for statement in split_ddl(DDL) {
+            client
+                .query_drop(statement)
+                .map_err(|error| internal(format!("cannot apply DDL: {error}")))?;
+        }
+        client
+            .exec_drop(
+                "INSERT INTO adapter_ddl (sid, version) VALUES (1, ?)
+                 ON DUPLICATE KEY UPDATE version = VALUES(version)",
+                (DDL_VERSION.to_string(),),
+            )
+            .map_err(to_internal)?;
+        Ok(Self {
+            dsn: dsn.to_string(),
+            client: Mutex::new(client),
+        })
+    }
+
+    /// Connect using [`DSN_ENV`].
+    ///
+    /// # Errors
+    /// Returns [`StorageError::CapabilityUnavailable`] when the variable is unset.
+    pub fn from_env() -> PortResult<Self> {
+        match std::env::var(DSN_ENV) {
+            Ok(dsn) if !dsn.trim().is_empty() => Self::connect(&dsn),
+            _ => Err(StorageError::CapabilityUnavailable {
+                capability: "mysql",
+            }),
+        }
+    }
+
+    /// DSN this store was opened with.
+    pub fn dsn(&self) -> &str {
+        &self.dsn
+    }
+
+    /// Deletes every row of one scope. Used by tests and by the cutover runbook;
+    /// it is scope-keyed, so it can never touch another tenant's data.
+    ///
+    /// # Errors
+    /// Returns the underlying SQL error.
+    pub fn purge_scope(&self, scope: &ScopeRef) -> PortResult<u64> {
+        validate_scope(scope)?;
+        let mut client = self.client.lock().map_err(|_| lock_error())?;
+        let key = scope_key(scope);
+        let mut removed = 0u64;
+        for table in [
+            "metadata",
+            "manifest",
+            "writer",
+            "outbox",
+            "outbox_ack",
+            "outbox_dead",
+        ] {
+            let sql = format!("DELETE FROM {table} WHERE scope = ?");
+            client
+                .exec_drop(sql.as_str(), (key.clone(),))
+                .map_err(to_internal)?;
+            removed += client.affected_rows();
+        }
+        Ok(removed)
+    }
+
+    /// Run `body` inside a transaction that commits on success and rolls back on
+    /// any error. The whole canonical surface writes through this helper so the
+    /// transactional contract has exactly one shape.
+    fn transaction<T, F>(&self, body: F) -> PortResult<T>
+    where
+        F: FnOnce(&mut Conn) -> PortResult<T>,
+    {
+        let mut client = self.client.lock().map_err(|_| lock_error())?;
+        client
+            .query_drop("START TRANSACTION")
+            .map_err(to_internal)?;
+        match body(&mut client) {
+            Ok(value) => {
+                client.query_drop("COMMIT").map_err(to_internal)?;
+                Ok(value)
+            }
+            Err(error) => {
+                // Best effort: a failed ROLLBACK must not mask the original error.
+                let _ = client.query_drop("ROLLBACK");
+                Err(error)
+            }
+        }
+    }
+}
+
+/// Split the DDL script on statement-terminating semicolons.
+fn split_ddl(script: &str) -> impl Iterator<Item = &str> {
+    script.split(';').map(str::trim).filter(|s| !s.is_empty())
+}
+
+impl MetadataPort for MysqlStore {
+    fn put_cas(
+        &self,
+        scope: &ScopeRef,
+        key: &str,
+        value: Value,
+        expected_revision: Option<u64>,
+    ) -> PortResult<MetadataEntry> {
+        validate_scope(scope)?;
+        let key_owned = key.to_string();
+        let scope_key_value = scope_key(scope);
+        self.transaction(move |client| {
+            // `FOR UPDATE` gives the read-modify-write the same serialisation
+            // PostgreSQL's row lock provides: under InnoDB's default REPEATABLE
+            // READ a plain SELECT would not lock the row.
+            let rows = query_rows(
+                client,
+                "SELECT revision FROM metadata WHERE scope = ? AND mkey = ? FOR UPDATE",
+                vec![
+                    MySqlValue::Bytes(scope_key_value.as_bytes().to_vec()),
+                    MySqlValue::Bytes(key_owned.as_bytes().to_vec()),
+                ],
+            )?;
+            let current = rows
+                .first()
+                .and_then(|row| row.first())
+                .map(|revision| unsigned(revision, "metadata.revision"))
+                .transpose()?;
+            let revision = match (current, expected_revision) {
+                (None, None) => 1,
+                (None, Some(expected)) => {
+                    return Err(StorageError::Conflict {
+                        collection: "metadata",
+                        key: key.to_string(),
+                        expected_revision: expected,
+                        actual_revision: 0,
+                    })
+                }
+                (Some(actual), Some(expected)) if actual != expected => {
+                    return Err(StorageError::Conflict {
+                        collection: "metadata",
+                        key: key.to_string(),
+                        expected_revision: expected,
+                        actual_revision: actual,
+                    })
+                }
+                (Some(actual), _) => actual + 1,
+            };
+            let etag = etag_of(key, revision, &value);
+            client
+                .exec_drop(
+                    "INSERT INTO metadata (scope, mkey, revision, etag, value)
+                     VALUES (?, ?, ?, ?, ?)
+                     ON DUPLICATE KEY UPDATE
+                       revision = VALUES(revision), etag = VALUES(etag), value = VALUES(value)",
+                    (
+                        scope_key_value.clone(),
+                        key_owned.clone(),
+                        revision,
+                        etag.clone(),
+                        value.to_string(),
+                    ),
+                )
+                .map_err(to_internal)?;
+            Ok(MetadataEntry {
+                key: key.to_string(),
+                revision,
+                etag,
+                value,
+            })
+        })
+    }
+
+    fn get(&self, scope: &ScopeRef, key: &str) -> PortResult<Option<MetadataEntry>> {
+        validate_scope(scope)?;
+        let mut client = self.client.lock().map_err(|_| lock_error())?;
+        let rows = query_rows(
+            &mut client,
+            "SELECT mkey, revision, etag, value FROM metadata WHERE scope = ? AND mkey = ?",
+            vec![
+                MySqlValue::Bytes(scope_key(scope).into_bytes()),
+                MySqlValue::Bytes(key.as_bytes().to_vec()),
+            ],
+        )?;
+        match rows.first() {
+            None => Ok(None),
+            Some(row) => Ok(Some(MetadataEntry {
+                key: mysql_text(&row[0])?,
+                revision: unsigned(&row[1], "metadata.revision")?,
+                etag: mysql_text(&row[2])?,
+                value: decode_value(&mysql_text(&row[3])?, "metadata.value")?,
+            })),
+        }
+    }
+
+    fn list(
+        &self,
+        scope: &ScopeRef,
+        prefix: &str,
+        limit: usize,
+        cursor: Option<&str>,
+    ) -> PortResult<(Vec<MetadataEntry>, Option<String>)> {
+        validate_scope(scope)?;
+        let mut client = self.client.lock().map_err(|_| lock_error())?;
+        // The prefix bounds every page (not only the first), and a cursor is the
+        // last key already returned, so the next page starts strictly after it.
+        let lower = prefix.to_string();
+        let upper = prefix_upper(prefix);
+        let cursor_owned = cursor.map(str::to_string);
+        let mut params: Vec<MySqlValue> = vec![MySqlValue::Bytes(scope_key(scope).into_bytes())];
+        let mut sql = String::from(
+            "SELECT mkey, revision, etag, value FROM metadata WHERE scope = ? AND mkey >= ?",
+        );
+        params.push(MySqlValue::Bytes(lower.into_bytes()));
+        if let Some(upper) = &upper {
+            sql.push_str(" AND mkey < ?");
+            params.push(MySqlValue::Bytes(upper.clone().into_bytes()));
+        }
+        if let Some(cursor_owned) = &cursor_owned {
+            sql.push_str(" AND mkey > ?");
+            params.push(MySqlValue::Bytes(cursor_owned.clone().into_bytes()));
+        }
+        sql.push_str(" ORDER BY mkey ASC LIMIT ?");
+        params.push(MySqlValue::UInt((limit as u64) + 1));
+        let rows = query_rows(&mut client, &sql, params)?;
+        let mut entries: Vec<MetadataEntry> = Vec::new();
+        for row in &rows {
+            entries.push(MetadataEntry {
+                key: mysql_text(&row[0])?,
+                revision: unsigned(&row[1], "metadata.revision")?,
+                etag: mysql_text(&row[2])?,
+                value: decode_value(&mysql_text(&row[3])?, "metadata.value")?,
+            });
+        }
+        let next = if entries.len() > limit {
+            entries.truncate(limit);
+            entries.last().map(|entry| entry.key.clone())
+        } else {
+            None
+        };
+        Ok((entries, next))
+    }
+
+    fn put_manifest(&self, scope: &ScopeRef, name: &str, generation: &str) -> PortResult<()> {
+        validate_scope(scope)?;
+        let mut client = self.client.lock().map_err(|_| lock_error())?;
+        client
+            .exec_drop(
+                "INSERT INTO manifest (scope, mname, generation) VALUES (?, ?, ?)
+                 ON DUPLICATE KEY UPDATE generation = VALUES(generation)",
+                (scope_key(scope), name.to_string(), generation.to_string()),
+            )
+            .map_err(to_internal)?;
+        Ok(())
+    }
+
+    fn get_manifest(&self, scope: &ScopeRef, name: &str) -> PortResult<Option<String>> {
+        validate_scope(scope)?;
+        let mut client = self.client.lock().map_err(|_| lock_error())?;
+        let rows = query_rows(
+            &mut client,
+            "SELECT generation FROM manifest WHERE scope = ? AND mname = ?",
+            vec![
+                MySqlValue::Bytes(scope_key(scope).into_bytes()),
+                MySqlValue::Bytes(name.as_bytes().to_vec()),
+            ],
+        )?;
+        match rows.first().and_then(|row| row.first()) {
+            Some(generation) => Ok(Some(mysql_text(generation)?)),
+            None => Ok(None),
+        }
+    }
+
+    fn acquire_writer(&self, scope: &ScopeRef, aggregate: &str, token: &str) -> PortResult<()> {
+        validate_scope(scope)?;
+        let aggregate_owned = aggregate.to_string();
+        let token_owned = token.to_string();
+        self.transaction(move |client| {
+            let rows = query_rows(
+                client,
+                "SELECT token FROM writer WHERE scope = ? AND aggregate = ? FOR UPDATE",
+                vec![
+                    MySqlValue::Bytes(scope_key(scope).into_bytes()),
+                    MySqlValue::Bytes(aggregate_owned.as_bytes().to_vec()),
+                ],
+            )?;
+            match rows.first().and_then(|row| row.first()) {
+                Some(current) if mysql_text(current)? != token => Err(StorageError::Conflict {
+                    collection: "writer",
+                    key: aggregate.to_string(),
+                    expected_revision: 0,
+                    actual_revision: 1,
+                }),
+                _ => {
+                    client
+                        .exec_drop(
+                            "INSERT INTO writer (scope, aggregate, token) VALUES (?, ?, ?)
+                             ON DUPLICATE KEY UPDATE token = VALUES(token)",
+                            (
+                                scope_key(scope),
+                                aggregate_owned.clone(),
+                                token_owned.clone(),
+                            ),
+                        )
+                        .map_err(to_internal)?;
+                    Ok(())
+                }
+            }
+        })
+    }
+}
+
+impl OutboxPort for MysqlStore {
+    fn enqueue(&self, scope: &ScopeRef, event: OutboxEvent) -> PortResult<()> {
+        validate_scope(scope)?;
+        let scope_key_value = scope_key(scope);
+        self.transaction(move |client| {
+            let rows = query_rows(
+                client,
+                "SELECT MAX(seq) FROM outbox WHERE scope = ?",
+                vec![MySqlValue::Bytes(scope_key_value.as_bytes().to_vec())],
+            )?;
+            let next: u64 = match rows.first().and_then(|row| row.first()) {
+                Some(MySqlValue::NULL) | None => 1,
+                Some(value) => unsigned(value, "outbox.seq")? + 1,
+            };
+            client
+                .exec_drop(
+                    "INSERT INTO outbox
+                     (scope, seq, event_id, event_type, event_version, aggregate_ref,
+                      aggregate_revision, payload, idempotency_key)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     ON DUPLICATE KEY UPDATE seq = seq",
+                    (
+                        scope_key_value.clone(),
+                        next,
+                        event.event_id.clone(),
+                        event.event_type.clone(),
+                        event.event_version,
+                        event.aggregate_ref.clone(),
+                        event.aggregate_revision,
+                        event.payload.to_string(),
+                        event.idempotency_key,
+                    ),
+                )
+                .map_err(to_internal)?;
+            Ok(())
+        })
+    }
+
+    fn pending(
+        &self,
+        scope: &ScopeRef,
+        consumer: &str,
+        limit: usize,
+    ) -> PortResult<Vec<OutboxEvent>> {
+        validate_scope(scope)?;
+        let mut client = self.client.lock().map_err(|_| lock_error())?;
+        let scope = scope_key(scope);
+        let consumer = consumer.to_string();
+        let rows = query_rows(
+            &mut client,
+            "SELECT event_id, event_type, event_version, aggregate_ref, aggregate_revision,
+                    payload, idempotency_key
+             FROM outbox
+             WHERE scope = ?
+               AND event_id NOT IN (SELECT event_id FROM outbox_ack WHERE scope = ? AND consumer = ?)
+               AND event_id NOT IN (SELECT event_id FROM outbox_dead WHERE scope = ? AND consumer = ?)
+             ORDER BY seq ASC LIMIT ?",
+            vec![
+                MySqlValue::Bytes(scope.as_bytes().to_vec()),
+                MySqlValue::Bytes(scope.as_bytes().to_vec()),
+                MySqlValue::Bytes(consumer.as_bytes().to_vec()),
+                MySqlValue::Bytes(scope.as_bytes().to_vec()),
+                MySqlValue::Bytes(consumer.as_bytes().to_vec()),
+                MySqlValue::UInt(limit as u64),
+            ],
+        )?;
+        let mut events = Vec::new();
+        for row in &rows {
+            events.push(OutboxEvent {
+                event_id: mysql_text(&row[0])?,
+                event_type: mysql_text(&row[1])?,
+                event_version: u64::try_from(mysql_int(&row[2])?)
+                    .map_err(|error| internal(format!("negative event_version: {error}")))?
+                    as u32,
+                aggregate_ref: mysql_text(&row[3])?,
+                aggregate_revision: unsigned(&row[4], "aggregate_revision")?,
+                payload: decode_value(&mysql_text(&row[5])?, "outbox.payload")?,
+                idempotency_key: match &row[6] {
+                    MySqlValue::NULL => None,
+                    key => Some(mysql_text(key)?),
+                },
+            });
+        }
+        Ok(events)
+    }
+
+    fn ack(&self, scope: &ScopeRef, consumer: &str, event_id: &str) -> PortResult<()> {
+        validate_scope(scope)?;
+        let mut client = self.client.lock().map_err(|_| lock_error())?;
+        client
+            .exec_drop(
+                "INSERT IGNORE INTO outbox_ack (scope, consumer, event_id) VALUES (?, ?, ?)",
+                (scope_key(scope), consumer.to_string(), event_id.to_string()),
+            )
+            .map_err(to_internal)?;
+        Ok(())
+    }
+
+    fn dead_letter(
+        &self,
+        scope: &ScopeRef,
+        consumer: &str,
+        event_id: &str,
+        reason: &str,
+    ) -> PortResult<()> {
+        validate_scope(scope)?;
+        let mut client = self.client.lock().map_err(|_| lock_error())?;
+        client
+            .exec_drop(
+                "INSERT INTO outbox_dead (scope, consumer, event_id, reason) VALUES (?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE reason = VALUES(reason)",
+                (
+                    scope_key(scope),
+                    consumer.to_string(),
+                    event_id.to_string(),
+                    reason.to_string(),
+                ),
+            )
+            .map_err(to_internal)?;
+        Ok(())
+    }
+
+    fn dead_letters(&self, scope: &ScopeRef, consumer: &str) -> PortResult<Vec<String>> {
+        validate_scope(scope)?;
+        let mut client = self.client.lock().map_err(|_| lock_error())?;
+        let rows = query_rows(
+            &mut client,
+            "SELECT event_id FROM outbox_dead WHERE scope = ? AND consumer = ? ORDER BY event_id",
+            vec![
+                MySqlValue::Bytes(scope_key(scope).into_bytes()),
+                MySqlValue::Bytes(consumer.as_bytes().to_vec()),
+            ],
+        )?;
+        rows.iter()
+            .map(|row| {
+                row.first()
+                    .map(mysql_text)
+                    .unwrap_or_else(|| Err(internal("empty row")))
+            })
+            .collect()
+    }
+}
+
+impl storage_ports::SchemaVersionPort for MysqlStore {
+    fn schema_version(&self) -> PortResult<u32> {
+        let mut client = self.client.lock().map_err(|_| lock_error())?;
+        let rows = query_rows(
+            &mut client,
+            "SELECT version FROM canonical_schema WHERE sid = 1",
+            vec![],
+        )?;
+        match rows.first().and_then(|row| row.first()) {
+            Some(version) => {
+                let value = mysql_int(version)?;
+                if value > 0 {
+                    Ok(value as u32)
+                } else {
+                    Ok(storage_ports::migrations::legacy_canonical_version())
+                }
+            }
+            // No row yet: a database created before versioning existed is v1.
+            None => Ok(storage_ports::migrations::legacy_canonical_version()),
+        }
+    }
+
+    fn set_schema_version(&self, version: u32) -> PortResult<()> {
+        let mut client = self.client.lock().map_err(|_| lock_error())?;
+        client
+            .exec_drop(
+                "INSERT INTO canonical_schema (sid, version) VALUES (1, ?)
+                 ON DUPLICATE KEY UPDATE version = VALUES(version)",
+                (version,),
+            )
+            .map_err(to_internal)?;
+        Ok(())
+    }
+}
+
+impl storage_ports::MigrationStore for MysqlStore {
+    fn metadata(&self) -> &dyn MetadataPort {
+        self
+    }
+}
+
+impl CapabilityProbe for MysqlStore {
+    fn capabilities(&self) -> AdapterCapabilities {
+        capabilities_with(Some(self.dsn()))
+    }
+}
+
+/// Capabilities as the router sees them: available only with a real DSN.
+pub fn capabilities_with(dsn: Option<&str>) -> AdapterCapabilities {
+    match dsn {
+        Some(dsn) if !dsn.trim().is_empty() => AdapterCapabilities {
+            adapter_id: "mysql".to_string(),
+            adapter_version: "0.1.0".to_string(),
+            backend_kind: BackendKind::Sql,
+            logical_contract_version: "1.2.3".to_string(),
+            adapter_schema_version: DDL_VERSION.to_string(),
+            supported_ports: vec!["MetadataPort".to_string(), "OutboxPort".to_string()],
+            transaction_scope: TransactionScope::MultiAggregate,
+            atomic_batch: true,
+            compare_and_swap: true,
+            snapshot_reads: true,
+            acl_filtering: true,
+            stable_cursor: true,
+            native_graph_traversal: false,
+            vector_filters: false,
+            fulltext_analyzers: Vec::new(),
+            durable_outbox: true,
+            backup_restore: true,
+            max_batch_size: 1000,
+            available: true,
+            unavailable_reason: String::new(),
+        },
+        _ => unavailable_adapter(
+            "mysql",
+            BackendKind::Sql,
+            "no MySQL DSN configured: set UKMA_MYSQL_DSN to enable the MySQL canonical store",
+        ),
+    }
+}
+
+/// Capabilities from the environment.
+pub fn capabilities() -> AdapterCapabilities {
+    let dsn = std::env::var(DSN_ENV).ok();
+    capabilities_with(dsn.as_deref())
+}
+
+/// Whether [`DSN_ENV`] is set.
+pub fn is_configured() -> bool {
+    std::env::var(DSN_ENV)
+        .map(|dsn| !dsn.trim().is_empty())
+        .unwrap_or(false)
+}
+
+/// Convenience scope constructor used by the contract tests.
+pub fn default_scope(tenant_id: &str, project_id: &str) -> ScopeRef {
+    ScopeRef {
+        tenant_id: tenant_id.to_string(),
+        project_id: project_id.to_string(),
+        repo_id: None,
+        workspace_id: None,
+        agent_id: None,
+        session_id: None,
+    }
+}
+
+/// Convenience event constructor used by the contract tests.
+pub fn event(event_id: &str, event_type: &str, revision: u64) -> OutboxEvent {
+    OutboxEvent {
+        event_id: event_id.to_string(),
+        event_type: event_type.to_string(),
+        event_version: 1,
+        aggregate_ref: format!("test:{event_id}"),
+        aggregate_revision: revision,
+        payload: serde_json::json!({"event": event_type}),
+        idempotency_key: None,
+    }
+}

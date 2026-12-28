@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/events/memory.user_signal.recorded.payload.schema.json",
+  "title": "memory.user_signal.recorded payload (closed; the operator note stays on the item)",
+  "description": "Audit record for one `memory.user_signal_record` write (MAPI-54, §3.5). Explicit user feedback is ranking input a promotion review reads, so the write is auditable like any other state change. The free-text note is deliberately NOT carried here: notes may contain sensitive content and live on the memory item, where the same visibility rules apply.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "operation_id",
+    "memory_id",
+    "signal"
+  ],
+  "properties": {
+    "operation_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "memory_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "signal": {
+      "description": "The recorded feedback value (wire form of §3.5 `UserSignal`).",
+      "enum": [
+        "positive",
+        "negative",
+        "absent"
+      ]
+    }
+  }
+}

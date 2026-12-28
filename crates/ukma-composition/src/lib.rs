@@ -413,8 +413,79 @@ pub fn memory_service_on(
         std::env::var_os("UKMA_COMPILE_MODEL").is_some(),
     );
     let service = attach_cjk_analyzer(service);
+    #[cfg(feature = "onnx")]
+    let service = attach_reranker(service)?;
     service.restore().map_err(|error| error.to_string())?;
     Ok(service)
+}
+
+/// Attach the provisioned cross-encoder reranker when the operator opts in
+/// (FC-C3): `UKMA_RERANKER_MODEL` set to a registered reranker model name
+/// (e.g. `bge-reranker-v2-m3`) wires the sequence-classification session from
+/// the provisioning ledger (`~/.codegraph/onnx_models/<name>`); unset keeps
+/// the fused-ranking behaviour with no reranker attached.
+///
+/// The gate is an explicit env var for the same reason as [`attach_cjk_analyzer`]:
+/// reranking changes result order, so it is a deployment decision. A set-but-
+/// unloadable reranker is a startup **error** (an explicit request that cannot
+/// be honoured is never silently dropped into the no-reranker path).
+#[cfg(feature = "onnx")]
+pub fn attach_reranker(service: MemoryService) -> Result<MemoryService, String> {
+    let Some(name) = std::env::var("UKMA_RERANKER_MODEL")
+        .ok()
+        .filter(|value| !value.is_empty())
+    else {
+        return Ok(service);
+    };
+    let model = embedding_engine::reranker::from_name(&name).ok_or_else(|| {
+        format!(
+            "UKMA_RERANKER_MODEL names `{name}`, which is not a registered reranker model; \
+             registered: {:?}",
+            embedding_engine::RERANKER_MODELS
+                .iter()
+                .map(|model| model.name)
+                .collect::<Vec<_>>()
+        )
+    })?;
+    let dir = embedding_engine::resolve_onnx_model_dir(model.name).ok_or_else(|| {
+        format!(
+            "reranker `{}` is named but not provisioned; run \
+             `ukma model install {} --from <dir>` first",
+            model.name, model.name
+        )
+    })?;
+    let model_path = dir.join("model.onnx");
+    if !model_path.is_file() {
+        return Err(format!(
+            "reranker `{}` has no `model.onnx` in {}",
+            model.name,
+            dir.display()
+        ));
+    }
+    // The model-matching tokenizer is required, not optional: a whitespace
+    // fallback would produce confidently wrong cross-encoder scores, and a
+    // wrong score is worse than no reranker.
+    let tokenizer_path = dir.join("tokenizer.json");
+    if !tokenizer_path.is_file() {
+        return Err(format!(
+            "reranker `{}` has no `tokenizer.json` in {}; a cross-encoder \
+             session without its model-matching tokenizer is never wired",
+            model.name,
+            dir.display()
+        ));
+    }
+    let tokenizer = Box::new(
+        embedding_engine::HfTokenizer::from_file(&tokenizer_path.to_string_lossy())
+            .map_err(|error| format!("reranker tokenizer: {error}"))?,
+    );
+    let reranker = embedding_engine::RealOnnxReranker::load(
+        &model_path.to_string_lossy(),
+        model.profile_id,
+        tokenizer,
+        8192,
+    )
+    .map_err(|error| format!("reranker `{}` failed to load: {error:?}", model.name))?;
+    Ok(service.with_reranker(std::sync::Arc::new(reranker)))
 }
 
 /// Attach the dictionary-driven CJK analyser when the operator opts in
@@ -470,9 +541,15 @@ pub fn attach_llm_ports(
 
 /// Profile selection from the environment.
 ///
-/// - `UKMA_PROFILE` = `memory` (default) | `sqlite` | `postgres`
+/// - `UKMA_PROFILE` = `memory` | `sqlite` | `postgres` (unset: no profile)
 /// - `UKMA_DB_PATH` = SQLite file (required for `sqlite`)
 /// - `UKMA_TENANT_ID` / `UKMA_PROJECT_ID` (default `default/default`)
+///
+/// An unset `UKMA_PROFILE` resolves to `None` — the library wiring stays
+/// hermetic so test suites (which never run a binary's `main`) keep their
+/// isolation even under workspace-wide feature unification. The *factory*
+/// default (durable `sqlite`) is applied by the deployment entry points via
+/// [`apply_factory_storage_default`], never here.
 pub fn profile_from_env() -> Result<Option<AdapterProfileConfig>, String> {
     let profile = std::env::var("UKMA_PROFILE").unwrap_or_default();
     if profile.is_empty() || profile == "memory" {
@@ -502,6 +579,57 @@ pub fn profile_from_env() -> Result<Option<AdapterProfileConfig>, String> {
         other => Err(format!(
             "unknown UKMA_PROFILE `{other}`; expected memory|sqlite|postgres"
         )),
+    }
+}
+
+/// The factory-default SQLite location: `<cwd>/.ukma/ukma.sqlite`.
+///
+/// `.ukma/` is the project's tool directory (the one `ukma init` creates and
+/// `uninit` removes); it is created here when absent because the default must
+/// work before `ukma init` has run. A user-supplied `UKMA_DB_PATH` keeps the
+/// strict behavior: a missing parent directory is an error, never a silent
+/// `mkdir -p` that would mask a typo.
+pub fn default_sqlite_path() -> Result<String, String> {
+    let cwd = std::env::current_dir().map_err(|error| {
+        format!("cannot resolve the working directory for the default UKMA_DB_PATH: {error}")
+    })?;
+    let dir = cwd.join(".ukma");
+    std::fs::create_dir_all(&dir)
+        .map_err(|error| format!("cannot create {}: {error}", dir.display()))?;
+    Ok(dir.join("ukma.sqlite").to_string_lossy().into_owned())
+}
+
+/// Apply the factory storage default at a deployment entry point.
+///
+/// When the environment states no profile, the shipped binaries run the
+/// durable `sqlite` profile: `UKMA_PROFILE=sqlite` is set, and
+/// `UKMA_DB_PATH` is filled with [`default_sqlite_path`] unless the operator
+/// already named one. `UKMA_PROFILE=memory` remains the explicit opt-out
+/// (tests and benchmarks), and an operator-stated profile is never
+/// overwritten.
+///
+/// This lives here — called from each binary's `main` — so the factory
+/// default reaches every deployment surface (MCP stdio, HTTP, hooks, worker)
+/// through the existing environment-driven wiring, while library-level test
+/// suites (which never run `main`) stay hermetic.
+pub fn apply_factory_storage_default() {
+    let stated = std::env::var("UKMA_PROFILE").unwrap_or_default();
+    if !stated.trim().is_empty() {
+        return;
+    }
+    std::env::set_var("UKMA_PROFILE", "sqlite");
+    let db_path = std::env::var("UKMA_DB_PATH").unwrap_or_default();
+    if db_path.trim().is_empty() {
+        match default_sqlite_path() {
+            Ok(path) => std::env::set_var("UKMA_DB_PATH", path),
+            Err(error) => {
+                // Loud, not silent: without a resolvable path the sqlite
+                // profile refuses below (`UKMA_PROFILE=sqlite requires
+                // UKMA_DB_PATH`), so a deployment cannot accidentally fall
+                // back to in-memory and lose data.
+                eprintln!("ukma: {error}");
+            }
+        }
     }
 }
 
@@ -1073,10 +1201,101 @@ mod tests {
         assert!(error.contains("tenant_id"));
     }
 
+    /// Serializes the tests that mutate `UKMA_*` environment variables:
+    /// `std::env` is process-global and the test harness runs tests in
+    /// parallel threads, so two env-reading tests would otherwise race.
+    static ENV_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn lock_env_tests() -> std::sync::MutexGuard<'static, ()> {
+        ENV_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    #[test]
+    fn unset_profile_resolves_to_no_persistence_for_library_callers() {
+        // The library wiring stays hermetic: an unset `UKMA_PROFILE` is
+        // `None`, so test suites keep isolation even when the `profiles`
+        // feature is unified on by a sibling workspace member. The factory
+        // default (sqlite) is applied by binary entry points via
+        // `apply_factory_storage_default`, never here.
+        let _guard = lock_env_tests();
+        std::env::set_var("UKMA_PROFILE", "");
+        std::env::remove_var("UKMA_DB_PATH");
+        assert!(
+            profile_from_env().expect("unset must resolve").is_none(),
+            "an unset UKMA_PROFILE must resolve to no profile (library-hermetic)"
+        );
+    }
+
+    #[test]
+    fn explicit_memory_profile_opts_out_of_persistence() {
+        // `UKMA_PROFILE=memory` remains the honest opt-out for tests and
+        // benchmarks: `None` means "no persistence configured".
+        let _guard = lock_env_tests();
+        std::env::set_var("UKMA_PROFILE", "memory");
+        std::env::remove_var("UKMA_DB_PATH");
+        assert!(
+            profile_from_env().expect("memory must resolve").is_none(),
+            "UKMA_PROFILE=memory must resolve to the in-memory profile"
+        );
+    }
+
+    #[test]
+    fn default_sqlite_path_is_project_local_under_dot_ukma() {
+        // The factory default location: <cwd>/.ukma/ukma.sqlite, with the
+        // tool directory created because the default must work before
+        // `ukma init` has run.
+        let path = default_sqlite_path().expect("the default path resolves");
+        let normalized = path.replace('\\', "/");
+        assert!(
+            normalized.ends_with(".ukma/ukma.sqlite"),
+            "default path must be <cwd>/.ukma/ukma.sqlite, got {path}"
+        );
+    }
+
+    #[test]
+    fn factory_default_injects_sqlite_without_overriding_a_stated_profile() {
+        let _guard = lock_env_tests();
+        // (a) An operator-stated profile is never overwritten.
+        std::env::set_var("UKMA_PROFILE", "memory");
+        std::env::remove_var("UKMA_DB_PATH");
+        apply_factory_storage_default();
+        assert_eq!(
+            std::env::var("UKMA_PROFILE").expect("profile set"),
+            "memory",
+            "a stated profile must survive the factory default"
+        );
+        // (b) An unset profile resolves to the durable sqlite default.
+        std::env::set_var("UKMA_PROFILE", "");
+        std::env::remove_var("UKMA_DB_PATH");
+        apply_factory_storage_default();
+        assert_eq!(
+            std::env::var("UKMA_PROFILE").expect("profile set"),
+            "sqlite",
+            "the factory default is the durable sqlite profile"
+        );
+        let db_path = std::env::var("UKMA_DB_PATH").expect("db path filled");
+        assert!(
+            db_path.replace('\\', "/").ends_with(".ukma/ukma.sqlite"),
+            "the default db path must be project-local, got {db_path}"
+        );
+        // (c) The injected environment must actually resolve.
+        let config = profile_from_env()
+            .expect("the injected environment resolves")
+            .expect("sqlite is a profile");
+        match &config.kind {
+            AdapterProfileKind::Sqlite { path } => assert_eq!(*path, db_path),
+            other => panic!("expected sqlite, got {other:?}"),
+        }
+        std::env::remove_var("UKMA_DB_PATH");
+    }
+
     #[test]
     fn malformed_profile_is_reported_not_silently_degraded() {
         // ADR-022: a configuration failure must be reported (stderr), never
         // silently degraded into an in-memory pack store.
+        let _guard = lock_env_tests();
         std::env::set_var("UKMA_PROFILE", "bogus-profile");
         std::env::remove_var("UKMA_DB_PATH");
         match profile_from_env() {

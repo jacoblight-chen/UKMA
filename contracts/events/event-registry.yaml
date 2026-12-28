@@ -734,6 +734,22 @@ events:
     produced_by:
       - memory.refresh_summary
     family: memory.summary.*
+  - event_type: memory.user_signal.recorded
+    event_version: "1"
+    aggregate_kind: memory_item
+    payload_schema_id: https://schemas.ukma.dev/v1/events/memory.user_signal.recorded.payload.schema.json
+    payload_schema_path: contracts/events/memory.user_signal.recorded/memory.user_signal.recorded.payload.schema.json
+    required_scopes:
+      - memory:write
+    producer: MemoryService
+    consumers: *id004
+    ordering_key: memory_id
+    dedup_key: operation_id
+    privacy_class: internal
+    retention_policy: P2Y
+    produced_by:
+      - memory.user_signal_record
+    family: memory.user_signal.*
   - event_type: memory.privacy.updated
     event_version: "1"
     aggregate_kind: privacy_catalog

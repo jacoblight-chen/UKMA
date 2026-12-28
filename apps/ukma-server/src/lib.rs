@@ -14,7 +14,7 @@ use ukma_composition::llm::LlmRuntime;
 use ukma_contracts::generated::OPERATIONS;
 use ukma_contracts::{Consistency, RequestContext, RequestEnvelope, ResponseStatus, ScopeRef};
 use ukma_mcp::rest::{self, Route};
-use ukma_mcp::{default_gateway, manifest_json, Gateway};
+use ukma_mcp::{manifest_json, Gateway};
 
 pub mod pool;
 pub mod ratelimit;
@@ -403,8 +403,18 @@ impl Server {
     }
 
     /// Serve the in-memory development gateway.
+    ///
+    /// The memory service is bound **explicitly** to a fresh in-memory
+    /// instance: the factory default profile is now `sqlite`, so the plain
+    /// `default_gateway()` wiring would resolve the process-wide *durable*
+    /// shared runtime (one store per process, persisted across runs) — which
+    /// would break the isolation this constructor promises. The deployed
+    /// server does not use this path: `main.rs` binds the durable service
+    /// from the profile explicitly.
     pub fn in_memory() -> Self {
-        Self::new(default_gateway())
+        let services = ukma_mcp::Services::in_memory()
+            .with_memory(std::sync::Arc::new(memory_domain::MemoryService::new()));
+        Self::new(ukma_mcp::build(&services).expect("the default handler set registers cleanly"))
     }
 
     /// The gateway behind the server.
@@ -1329,7 +1339,16 @@ mod tests {
         // One gateway, two surfaces: the daemon side keeps its own
         // `Arc<Gateway>` clone (what `ukma --mcp` holds) and the HTTP
         // surface is built from the same `Arc` — not a second gateway.
-        let shared = std::sync::Arc::new(default_gateway());
+        // The memory service is bound explicitly to a fresh in-memory
+        // instance: the factory default profile is now `sqlite`, and the
+        // plain `default_gateway()` wiring would resolve the process-wide
+        // durable shared runtime (fixed ids/etags would then meet records
+        // committed by an earlier run of this same test).
+        let services = ukma_mcp::Services::in_memory()
+            .with_memory(std::sync::Arc::new(memory_domain::MemoryService::new()));
+        let shared = std::sync::Arc::new(
+            ukma_mcp::build(&services).expect("the default handler set registers cleanly"),
+        );
         let daemon_side = std::sync::Arc::clone(&shared);
         let server = Server::from_arc(std::sync::Arc::clone(&shared));
 
