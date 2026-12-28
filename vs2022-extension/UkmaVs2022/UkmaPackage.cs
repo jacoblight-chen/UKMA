@@ -13,15 +13,16 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using System.Threading.Tasks;
 using EnvDTE;
 using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio.Shell.Interop;
-using Task = System.Threading.Tasks.Task;
+using GuidAttribute = System.Runtime.InteropServices.GuidAttribute;
 
 namespace UkmaVs2022
 {
     [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
-    [Guid("3f6a9c2e-4b1d-4e8a-9c5f-a1b2c3d4e5f6")]
+    [GuidAttribute("3f6a9c2e-4b1d-4e8a-9c5f-a1b2c3d4e5f6")]
     [ProvideAutoLoad(Microsoft.VisualStudio.Shell.Interop.UIContextGuids80.SolutionExists,
         PackageAutoLoadFlags.BackgroundLoad)]
     public sealed class UkmaPackage : AsyncPackage
@@ -51,7 +52,11 @@ namespace UkmaVs2022
 
         private void RegisterCommands()
         {
-            var commandService = (OleMenuCommandService)GetService(typeof(IMenuCommandService));
+            // In the VS 2022 SDK (17.x) the service is registered as
+            // OleMenuCommandService itself (there is no IMenuCommandService
+            // interface in the 17.4 surface).
+            var commandService =
+                GetService(typeof(OleMenuCommandService)) as OleMenuCommandService;
             if (commandService == null)
             {
                 return;
@@ -70,12 +75,19 @@ namespace UkmaVs2022
         private void RegisterOne(
             OleMenuCommandService commandService, int cid, string title, Func<Task> execute)
         {
-            // Bind to the dedicated AsyncDelegate constructor (the handler is a
-            // parameterless async delegate), not the generic Delegate overload.
+            // The 17.4 SDK execute overload takes a System.EventHandler (not
+            // an OLE-interop AsyncDelegate) and a
+            // System.ComponentModel.Design.CommandID; the title is a ctor
+            // parameter in this surface.
+            EventHandler handler = (sender, e) =>
+            {
+                var task = execute();
+                // RunAsync surfaces its own errors; observe the task so it
+                // never goes unobserved if it faults.
+                task.ContinueWith(t => { var _ = t.Exception; });
+            };
             var command = new OleMenuCommand(
-                (Microsoft.VisualStudio.Shell.AsyncDelegate)execute,
-                new Microsoft.VisualStudio.Shell.CommandID(CommandSet, cid));
-            command.Properties.Add("Text", title);
+                handler, new System.ComponentModel.Design.CommandID(CommandSet, cid), title);
             commandService.AddCommand(command);
         }
 
@@ -111,6 +123,28 @@ namespace UkmaVs2022
             }
         }
 
+        // The full path of the active document through the DTE COM
+        // `FileCode` extension. The `EnvDTE8E.FileCode` interface only
+        // ships in the VS installation (no NuGet package carries it), so
+        // the COM property is read through `dynamic`; a non-file-based
+        // active document yields `null`.
+        private static string ActiveDocumentPath(DTE dte)
+        {
+            if (dte == null)
+            {
+                return null;
+            }
+            try
+            {
+                dynamic doc = dte.ActiveDocument;
+                return (string)doc.FileCode.FullName;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         private async Task<string> GetProjectDirectoryAsync()
         {
             DTE dte = null;
@@ -126,8 +160,7 @@ namespace UkmaVs2022
             {
                 // 1. The active document's directory (the common case: a C#/C++
                 //    file is open).
-                var item = dte.ActiveDocument as FileCode;
-                var path = item?.FullName;
+                var path = ActiveDocumentPath(dte);
                 if (!string.IsNullOrEmpty(path) && System.IO.Path.IsPathRooted(path))
                 {
                     return System.IO.Path.GetDirectoryName(path);
@@ -150,8 +183,7 @@ namespace UkmaVs2022
             try
             {
                 var dte = (DTE)await GetServiceAsync(typeof(EnvDTE.DTE));
-                var fileCode = dte?.ActiveDocument as FileCode;
-                file = fileCode?.FullName ?? "";
+                file = ActiveDocumentPath(dte) ?? "";
                 var textDoc = dte?.ActiveDocument as TextDocument;
                 var sel = textDoc?.Selection as TextSelection;
                 if (sel != null)
@@ -177,25 +209,31 @@ namespace UkmaVs2022
         {
             try
             {
-                await JoinableTaskFactory.Run(async () =>
+                // The 17.4 JoinableTaskFactory.Run returns void, so marshal
+                // with SwitchToMainThreadAsync (awaitable) and then make the
+                // interop calls synchronously on the main thread.
+                await JoinableTaskFactory.SwitchToMainThreadAsync();
+                var window =
+                    GetService(typeof(SVsOutputWindow)) as IVsOutputWindow;
+                if (window == null)
                 {
-                    var window = (IVsOutputWindow)await GetServiceAsync(typeof(SVsOutputWindow));
-                    if (window == null)
-                    {
-                        return;
-                    }
-                    IVsOutputWindowPane pane;
-                    var paneGuid = new Guid("9c2e4f1a-7b3d-4c5b-8a7f-b2c3d4e5f6a7");
-                    window.CreatePane(ref paneGuid, "UKMA " + name, 1, 1, out pane);
-                    if (pane == null)
-                    {
-                        pane = (IVsOutputWindowPane)window.FindPane(ref paneGuid);
-                    }
-                    if (pane != null)
-                    {
-                        pane.OutputStringText(text ?? string.Empty);
-                    }
-                });
+                    return;
+                }
+                IVsOutputWindowPane pane;
+                var paneGuid = new Guid("9c2e4f1a-7b3d-4c5b-8a7f-b2c3d4e5f6a7");
+                // The 17.4 interop CreatePane is (ref Guid, string paneName,
+                // int dwFlags, int fClearWithSolution) — no frameName, no
+                // cookie out-param; the pane is fetched with GetPane (this
+                // surface has no FindPane), and text goes through
+                // OutputStringThreadSafe (no OutputStringText on the 17.4
+                // pane).
+                window.CreatePane(ref paneGuid, "UKMA " + name, 1, 1);
+                window.GetPane(ref paneGuid, out pane);
+                if (pane != null)
+                {
+                    pane.Activate();
+                    pane.OutputStringThreadSafe(text ?? string.Empty);
+                }
             }
             catch
             {

@@ -92,6 +92,31 @@ pub fn exit_code(error: &CliError) -> i32 {
     }
 }
 
+/// A unique idempotency key for one CLI call. The registry requires a
+/// key on `Idempotency::Required` operations, but a fixed per-operation
+/// key would turn the second call with different arguments into an
+/// `IDEMPOTENCY_CONFLICT`. The key is therefore unique per call: a
+/// wall-clock component (each `ukma` invocation is a fresh process, so a
+/// counter alone would repeat keys across invocations; the wall clock
+/// keeps keys unique even against a persisted idempotency ledger) plus a
+/// monotonic per-process counter (distinguishes calls within one
+/// process). Explicit retries still work: a caller that supplies its own
+/// key gets the normal same-key/same-payload → dedup and
+/// same-key/different-payload → conflict semantics from the services.
+fn unique_call_key(operation: &str) -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+    static SEQUENCE: AtomicU64 = AtomicU64::new(1);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    format!(
+        "cli-{operation}-{nanos}-{}",
+        SEQUENCE.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
 /// Options that shape the request context.
 #[derive(Debug, Clone)]
 pub struct Options {
@@ -152,8 +177,19 @@ impl Options {
             consistency: Consistency::Eventual,
             required_generation: None,
             snapshot_id: None,
-            idempotency_key: Some(format!("cli-{operation}")),
-            expected_etag: Some("\"cli-etag\"".into()),
+            // Each CLI call is a fresh explicit action, not a retry: a
+            // unique idempotency key per call (the registry requires a key
+            // on `Idempotency::Required` ops; a fixed per-operation key
+            // would turn the second call with different arguments into an
+            // IDEMPOTENCY_CONFLICT, and each `ukma` invocation is a fresh
+            // process, so the wall-clock component keeps keys unique across
+            // invocations even against a persisted idempotency ledger) and
+            // no expected etag (a fixed value would fail the lost-update
+            // guard on every etag-guarded operation; the registry gate
+            // then requires an inline `expected_etag` on those operations,
+            // which the manifest advertises via `expected_etag_required`).
+            idempotency_key: Some(unique_call_key(operation)),
+            expected_etag: None,
             delegation_token: None,
         }
     }

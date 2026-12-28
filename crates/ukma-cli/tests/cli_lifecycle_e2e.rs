@@ -2,24 +2,29 @@
 //!
 //! `cli.rs` proves each command in isolation (each against a fresh gateway);
 //! this suite drives one session timeline — health → capabilities → write →
-//! replay → conflict → search → describe → scoped refusal — through a **single
-//! gateway**, so state and the idempotency table carry across commands exactly
-//! as they do for a real shell session:
+//! replay → new write → search → describe → scoped refusal — through a
+//! **single gateway**, so state carries across commands exactly as it does
+//! for a real shell session:
 //!
 //! ```text
 //! health ─► capabilities ─► call remember ─► call remember (replay: same ref)
 //!     │                                        │
-//!     │        call remember (same key, new content: IDEMPOTENCY_CONFLICT)
+//!     │        call remember (new content: a fresh record)
 //!     ├─► call search (the read path answers)
 //!     ├─► describe (the registry describes the operation just called)
 //!     └─► call with a scope the operation does not require: FORBIDDEN
 //! ```
 //!
 //! Invariants under test:
-//! - One gateway, many commands: the idempotency table survives across calls.
-//! - PROP-02 / idempotency: a replay returns the original resource; a
-//!   different payload under the same key is a conflict, never a silent
-//!   overwrite.
+//! - One gateway, many commands: the store survives across calls.
+//! - PROP-02 / idempotency: the CLI carries a unique idempotency key per
+//!   call (each call is a fresh explicit action; a fixed per-operation key
+//!   would turn the second call with different arguments into an
+//!   IDEMPOTENCY_CONFLICT). Re-recording the same (scope, kind, content)
+//!   dedups onto the original record; a different content is a fresh
+//!   record. The same-key / different-payload conflict contract is a
+//!   service-level contract (an explicit caller key) and is covered by the
+//!   domain suites and `import --import-key`.
 //! - The CLI surfaces the closed error set as typed `CliError::Api` values
 //!   with stable exit codes.
 
@@ -78,7 +83,10 @@ fn full_cli_session_lifecycle_on_one_gateway() {
         "{memory_ref}"
     );
 
-    // --- replay: the same content under the stable CLI key is one record ---
+    // --- replay: the same content re-recorded is one record ---------------
+    // (the CLI carries a unique idempotency key per call, so the dedup
+    // here is the content fingerprint: one record per (scope, kind,
+    // content), the ref is stable, the version is bumped)
     let replay = run_on(&gateway, &format!("call memory.remember {REMEMBER_BODY}"))
         .expect("the replay succeeds");
     let replay_body: serde_json::Value =
@@ -86,21 +94,27 @@ fn full_cli_session_lifecycle_on_one_gateway() {
     assert_eq!(
         replay_body["data"]["memory_ref"],
         memory_ref.as_str(),
-        "the idempotency table survived across CLI invocations on one gateway"
+        "one record per (scope, kind, content) across CLI invocations on one gateway"
     );
 
-    // --- conflict: a different payload under the same key is refused -------
-    // (the CLI command line is whitespace-split, so the JSON body carries no
-    // spaces — the same constraint a real shell imposes without quoting)
-    let conflict = run_on(
+    // --- fresh write: a different content is a different record -----------
+    // (each CLI call is a fresh explicit action with a unique key; the
+    // same-key / different-payload conflict is a service-level contract for
+    // explicit caller keys, covered by the domain suites and import)
+    let fresh = run_on(
         &gateway,
         r#"call memory.remember {"content":"a-different-fact","kind":"semantic"}"#,
     )
-    .expect_err("the same key with new content conflicts");
-    match conflict {
-        CliError::Api { code, .. } => assert_eq!(code, "IDEMPOTENCY_CONFLICT"),
-        other => panic!("unexpected {other:?}"),
-    }
+    .expect("a different content is a fresh write, never a conflict");
+    let fresh_body: serde_json::Value = serde_json::from_str(&extract_json(&fresh)).expect("json");
+    assert_eq!(fresh_body["status"], "ok", "{fresh_body}");
+    assert_ne!(
+        fresh_body["data"]["memory_ref"]
+            .as_str()
+            .expect("memory ref"),
+        memory_ref.as_str(),
+        "a different content mints a different record"
+    );
 
     // --- read: the search path answers on the same gateway -----------------
     let searched = run_on(&gateway, r#"call memory.search {"query":{"query":"parser","kinds":[],"max_results":10,"detail":"summary","max_tokens":1000,"namespaces":[],"plan":false}}"#)

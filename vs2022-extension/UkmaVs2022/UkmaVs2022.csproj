@@ -18,6 +18,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- OleMenuCommandService derives from System.Design's MenuCommandService;
+         the net472 reference must be explicit for an SDK-style build. -->
+    <Reference Include="System.Design" />
+    <!-- `dynamic` binding (reading the DTE COM object's FileCode extension,
+         which has no shippable net472 reference assembly). -->
+    <Reference Include="Microsoft.CSharp" />
     <!-- VSSDK.BuildTools provides the VSIX packaging targets (it imports
          Microsoft.VsVsix.targets, which produces the .vsix). This is the
          recommended SDK-style path for VS 2022 extensions; it is the fix for

@@ -224,6 +224,81 @@ fn mcp_stdio_full_session_against_a_shared_gateway() {
 }
 
 #[test]
+fn mcp_stdio_consecutive_mutation_calls_with_new_arguments_are_fresh_writes() {
+    // Regression: the dev context used to carry a fixed per-operation
+    // idempotency key, so a second `memory.store_episode` with a different
+    // summary hit IDEMPOTENCY_CONFLICT (reused key, different payload).
+    // Each local-trusted call is now a fresh explicit action with a unique
+    // key: consecutive writes with new arguments are independent writes,
+    // each with its own resource id. The same-key / different-payload
+    // conflict contract still holds when a caller supplies a key explicitly
+    // (covered at the service level, e.g. memory-domain `w29_remember`).
+    let gateway = gateway();
+    let session = StdioSession::new(&gateway);
+
+    let response = parse(
+        &session
+            .handle_line(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#)
+            .expect("a response"),
+    );
+    assert_eq!(response["result"]["protocolVersion"], "2024-11-05");
+
+    let response = parse(
+        &session
+            .handle_line(&mcp_store_line(2, "session-1", "the first episode"))
+            .expect("a response"),
+    );
+    assert_eq!(response["result"]["isError"], false, "{response}");
+    let receipt = envelope_of(&response)["data"].clone();
+    assert_eq!(receipt["changed"], true, "{receipt}");
+    let first_id = receipt["resource_id"]
+        .as_str()
+        .expect("resource id")
+        .to_string();
+
+    let response = parse(
+        &session
+            .handle_line(&mcp_store_line(3, "session-2", "the second episode"))
+            .expect("a response"),
+    );
+    assert_eq!(
+        response["result"]["isError"], false,
+        "a second call with new arguments must not be an IDEMPOTENCY_CONFLICT: {response}"
+    );
+    let receipt = envelope_of(&response)["data"].clone();
+    assert_eq!(receipt["changed"], true, "{receipt}");
+    assert_ne!(
+        receipt["resource_id"].as_str().expect("resource id"),
+        first_id.as_str(),
+        "two different writes are two records"
+    );
+}
+
+#[test]
+fn mcp_stdio_etag_guarded_operations_require_an_inline_etag() {
+    // Failure path of the unique-key context: `expected_etag` is no longer a
+    // fixed value (a fixed value failed the lost-update guard on every
+    // etag-guarded operation). The registry gate now refuses with an
+    // explicit message when the inline etag the manifest advertises
+    // (`expected_etag_required`) is missing.
+    let gateway = gateway();
+    let session = StdioSession::new(&gateway);
+
+    let response = parse(
+        &session
+            .handle_line(
+                r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ukma_memory_update_revision_v1","arguments":{}}}"#,
+            )
+            .expect("a response"),
+    );
+    let text = content_text(&response);
+    assert!(
+        text.contains("expected_etag"),
+        "the gate message names the missing inline etag: {response}"
+    );
+}
+
+#[test]
 fn mcp_stdio_profiles_hide_tools_from_both_projection_and_calls() {
     let gateway = gateway();
     // A filtered profile: the core surface only (search + symbol info + AI

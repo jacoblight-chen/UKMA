@@ -218,9 +218,10 @@ fn run_tool_dispatches_the_database_ops_under_their_mcp_names() {
 #[test]
 fn the_mutating_ops_succeed_with_the_cli_derived_idempotency_key() {
     // The registry declares connect/disconnect idempotency-required, and the
-    // CLI mints a deterministic key per operation (`cli-<operation>`), so the
-    // full six-op surface is usable from the command line: connect succeeds,
-    // and the same call is a *replay* (the stored result), never a new effect.
+    // CLI mints a unique key per call, so the full six-op surface is usable
+    // from the command line: connect succeeds, and re-connecting the same
+    // connection id is a state-based no-op (`created: false`), never a new
+    // effect.
     let gateway = ukma_mcp::default_gateway();
     let connected = run(
         &gateway,

@@ -256,6 +256,31 @@ impl<'a> StdioSession<'a> {
     }
 }
 
+/// A unique idempotency key for one local-trusted call. The registry
+/// requires a key on `Idempotency::Required` operations, but a fixed
+/// per-operation key would turn the second call with different arguments
+/// into an `IDEMPOTENCY_CONFLICT`. The key is therefore unique per call:
+/// a wall-clock component (distinguishes keys across process restarts, so
+/// a persisted idempotency ledger never sees a repeated key with a new
+/// payload) plus a monotonic per-process counter (distinguishes calls
+/// within one process). Explicit retries still work: a caller that supplies
+/// its own key (e.g. via an LSP context override) gets the normal
+/// same-key/same-payload → dedup and same-key/different-payload → conflict
+/// semantics from the services.
+fn unique_call_key(transport: &str, operation: &str) -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+    static SEQUENCE: AtomicU64 = AtomicU64::new(1);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    format!(
+        "{transport}-{operation}-{nanos}-{}",
+        SEQUENCE.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
 /// The local-trusted request context for one call (mirrors the CLI:
 /// expected scopes are the operation's required scopes, and the default
 /// `EnvelopeScopes` resolver grants exactly those). `transport` labels the
@@ -285,8 +310,16 @@ pub(crate) fn dev_context(
         consistency: Consistency::Eventual,
         required_generation: None,
         snapshot_id: None,
-        idempotency_key: Some(format!("{transport}-{operation}")),
-        expected_etag: Some(format!("\"{transport}-etag\"")),
+        // Each call on a local-trusted channel (CLI, MCP stdio, LSP) is a
+        // fresh explicit action, not a retry: a unique idempotency key per
+        // call (a fixed per-operation key would turn the second call with
+        // different arguments into an IDEMPOTENCY_CONFLICT) and no expected
+        // etag (a fixed value would fail the lost-update guard on every
+        // etag-guarded operation; the registry gate then requires an
+        // inline `expected_etag` on those operations, which the manifest
+        // advertises via `expected_etag_required`).
+        idempotency_key: Some(unique_call_key(transport, operation)),
+        expected_etag: None,
         delegation_token: None,
     }
 }
