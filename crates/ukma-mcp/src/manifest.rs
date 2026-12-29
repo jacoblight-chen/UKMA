@@ -35,8 +35,10 @@ pub const DOMAIN_OPERATION_COUNT: usize = 282;
 /// `uninit`, `update_configuration`, `parser_metrics`), and the four
 /// config-file operations (SYS-49..52: `llm_config_get` / `llm_config_set` /
 /// `db_config_get` / `db_config_set` over `~/.ukma/llm.json` and
-/// `~/.ukma/db.json`).
-pub const SYSTEM_OPERATION_COUNT: usize = 53;
+/// `~/.ukma/db.json`), and the two unified-configuration operations
+/// (SYS-53..54: `config_get` / `config_set` over `.ukma/ukma.json`,
+/// ADR-105).
+pub const SYSTEM_OPERATION_COUNT: usize = 55;
 /// Prefix shared by every MCP tool name.
 pub const TOOL_PREFIX: &str = "ukma_";
 

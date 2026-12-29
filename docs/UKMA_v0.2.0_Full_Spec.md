@@ -27,12 +27,12 @@
 
 | 量                  | 值                                               |
 | ------------------- | ------------------------------------------------ |
-| 註冊操作            | **335**（282 domain + 53 system；17 個網域）     |
+| 註冊操作            | **337**（282 domain + 55 system；17 個網域）     |
 | Scope               | **50**（deny-by-default）                        |
 | 封閉錯誤碼          | **53**                                           |
 | 註冊事件            | **70**（closed registry，outbox 投遞）           |
-| JSON Schema         | 672 檔（335×2 request/response + shared + wire） |
-| MCP tools           | 335（每操作 1:1 投影）                           |
+| JSON Schema         | 676 檔（337×2 request/response + shared + wire） |
+| MCP tools           | 337（每操作 1:1 投影）                           |
 | Rust crate          | 32 個 + 7 個儲存/客戶端 adapter                  |
 | Storage port traits | 11                                               |
 
@@ -59,7 +59,7 @@ UKMA 為六層式架構；每一層包含多個模組（crate）或元件，依�
 | 層     | 名稱                   | 職責                                                                                                                                   | 成員                                                                                                                                                                                            |
 | ------ | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | L5     | 存取表面層             | 協定適配、使用者互動；不含業務邏輯                                                                                                     | `ukma-cli`、`apps/ukma-server`、`apps/ukma-bot`、`web-studio`、`desktop`、`vscode-extension`、`jetbrains`、`vs2022-extension`、`dsh-ukma`、`github-action`、`npm`、`sdk/{go,python,typescript}` |
-| L4     | 編排與閘道層           | 驗證鏈、服務接線、生命週期                                                                                                             | `ukma-mcp`（gateway + 335 handlers）、`ukma-composition`、`ukma-hooks`、`ukma-privacy`、`ukma-security`、`ukma-worker`、`ukma-code-runtime`、`ukma-napi`                                        |
+| L4     | 編排與閘道層           | 驗證鏈、服務接線、生命週期                                                                                                             | `ukma-mcp`（gateway + 337 handlers）、`ukma-composition`、`ukma-hooks`、`ukma-privacy`、`ukma-security`、`ukma-worker`、`ukma-code-runtime`、`ukma-napi`                                        |
 | L3     | 網域服務層             | 知識網域與記憶抽取；網域之間**不同高度**（實測：`code-intelligence` 依賴 `memory-domain`；`memory-domain` 依賴 `traceability-engine`） | `code-intelligence`、`database-intelligence`、`document-intelligence`、`memory-domain`、`memory-extraction`、`traceability-engine`                                                              |
 | L2b    | 共享服務層             | 無領域依賴、供多網域共用；只依賴 storage-ports／契約                                                                                   | `retrieval-engine`、`embedding-engine`                                                                                                                                                          |
 | L2a    | 共用核心層             | 型別、圖引擎、儲存埠與路由、CRYPTO                                                                                                     | `intelligence-core`、`graph-engine`、`ukma-types`、`storage-ports`、`storage-router`、`ukma-crypto`                                                                                             |
@@ -156,7 +156,7 @@ flowchart TD
     IDEM -->|是| CAS["idempotency key 比對 + etag CAS（ETAG_MISMATCH 拒絕）"]
     IDEM -->|否| DISPATCH
 
-    CAS --> DISPATCH["路由至 domain handler（335 ops・1:1 投影）"]
+    CAS --> DISPATCH["路由至 domain handler（337 ops・1:1 投影）"]
 
     DISPATCH --> KIND{"讀或寫？"}
     KIND -->|讀| RETRIEVE["檢索：vector + full-text + graph 融合（retrieval-engine・context-engine budget 組裝）"]
@@ -469,9 +469,9 @@ plus 投影欄位：`operation_uri`（`ukma.<op>.v1`）、`mcp_tool`、`server_m
 
 | 表面          | 協定                | 進入點                                                           | 說明                                                                                                 |
 | ------------- | ------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| MCP           | JSON-RPC 2.0 stdio  | `ukma --mcp`                                                     | 335 tools，1:1 操作投影；`--watch` 熱替換索引                                                        |
+| MCP           | JSON-RPC 2.0 stdio  | `ukma --mcp`                                                     | 337 tools，1:1 操作投影；`--watch` 熱替換索引                                                        |
 | LSP           | JSON-RPC 2.0 stdio  | `ukma --lsp`                                                     | 語言伺服器表面                                                                                       |
-| HTTP          | REST                | `apps/ukma-server`                                               | `POST /api/v1/<domain>/<op>`（335 routes）+ `GET /api/v1/health`；features：webdav/tls/stream/studio |
+| HTTP          | REST                | `apps/ukma-server`                                               | `POST /api/v1/<domain>/<op>`（337 routes）+ `GET /api/v1/health`；features：webdav/tls/stream/studio |
 | SSE           | `text/event-stream` | `GET /api/v1/jobs/{id}/stream`・`/api/v1/llm/chat/stream`        | 進度／聊天串流                                                                                       |
 | WebDAV        | HTTP methods        | `/dav`（ADR-083）                                                | 6 個 WebDAV 方法映射 namespace ops                                                                   |
 | CLI           | argv                | `ukma <command>`                                                 | client + setup；`--run-tool` 單次執行                                                                |
@@ -510,7 +510,7 @@ plus 投影欄位：`operation_uri`（`ukma.<op>.v1`）、`mcp_tool`、`server_m
 | `storage-router`        | 多後端路由，fail-closed                                                                                                                                 |
 | `ukma-types`            | 共用 wire 型別                                                                                                                                          |
 | `ukma-crypto`           | 雜湊/加密原語（sha256、etag、簽章）                                                                                                                     |
-| `ukma-mcp`              | gateway、335 handlers（bind! 巨集）、manifest 計數 ratchet、McpToolRegistry、ingest 8 adapters、stdio 安全 profile                                      |
+| `ukma-mcp`              | gateway、337 handlers（bind! 巨集）、manifest 計數 ratchet、McpToolRegistry、ingest 8 adapters、stdio 安全 profile                                      |
 | `ukma-composition`      | 服務接線（Services 結構）、usage 審計                                                                                                                   |
 | `ukma-hooks`            | 5 個生命週期點（session_start/prompt/turn_end/session_end/error，非阻斷、installer 冪等）                                                               |
 | `ukma-privacy`          | 隱私政策、PII 處理                                                                                                                                      |
@@ -597,13 +597,13 @@ UKMA/
 
 | 檔案／路徑                                                            | 元件    | 說明                                             |
 | --------------------------------------------------------------------- | ------- | ------------------------------------------------ |
-| `contracts/api/operation-registry.yaml`                               | L0 契約 | 335 操作・15 欄位・counts（权威）                |
+| `contracts/api/operation-registry.yaml`                               | L0 契約 | 337 操作・15 欄位・counts（权威）                |
 | `contracts/api/error-registry.yaml`                                   | L0 契約 | 53 封閉錯誤碼                                    |
 | `contracts/api/scope-registry.yaml`                                   | L0 契約 | 47 scopes（deny-by-default）                     |
 | `contracts/events/event-registry.yaml`                                | L0 契約 | 70 註冊事件                                      |
 | `contracts/schema/v1/wire.schema.json`                                | L0 契約 | wire $defs（domain 型別鏡像）                    |
 | `contracts/fixtures/v1/<op>/`                                         | L0 契約 | op id 權威目錄名（dot-form）                     |
-| `contracts/mcp/tool-manifest.json`                                    | L0 契約 | 335 MCP tools 投影                               |
+| `contracts/mcp/tool-manifest.json`                                    | L0 契約 | 337 MCP tools 投影                               |
 | `scripts/gen_contracts.py`                                            | codegen | rust/mcp/ts/go/python 生成                       |
 | `tools/wire-schema/src/main.rs`                                       | codegen | `wire_table!` 型別映射                           |
 | `crates/ukma-contract-check/src/main.rs`                              | 闸門    | DOC-01 計數 ratchet + 9 組检查                   |
@@ -662,6 +662,6 @@ UKMA/
 
 ## 附錄：權威與過時声明
 
-- 本文件數字為 2026-12-26 實測（registry `counts.total: 335`、scope 50、error 53、event 70）。契約成長時以 `contracts/` 為準並同步更新本文件。
+- 本文件數字為 2026-12-26 實測（registry `counts.total: 337`、scope 50、error 53、event 70）。契約成長時以 `contracts/` 為準並同步更新本文件。
 - `README.md` 中引用的舊版 spec 節號（§1/§6/§14 等）指向 git 歷史中的 v0.2.0 Full Spec；registry 後設資料的 `source:` 欄位同屬歷史指涉。機器闸門（`ukma-contract-check`）不讀本文件。
 - 旧版 43 節全文可由 `git log --follow docs/UKMA_v0.2.0_Full_Spec.md` 追溯。

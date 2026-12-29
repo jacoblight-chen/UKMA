@@ -13,14 +13,14 @@ counts:
   peers: 4
   gateway: 24
   traceability: 17
-  system: 53
+  system: 55
   pro: 41
   skill: 5
   mcp_tool: 4
   kanban: 5
   hooks: 2
   oauth: 5
-  total: 335
+  total: 337
 field_contract: §41.1 — every operation MUST carry all 15 fields
 operations:
   - operation_id: code.analyze_repository
@@ -10138,11 +10138,18 @@ operations:
     mcp_tool: ukma_system_parser_metrics_v1
     server_method: POST /api/v1/system/parser_metrics
     declaration_section: "36.4"
-  # Deployment config-file operations (SYS-49..52, spec §11 two-layer
-  # deployment config): the wire surface over `~/.ukma/llm.json` and
-  # `~/.ukma/db.json`. Reads mask the LLM credential (never echoed);
-  # writes are host-file writes that take effect at the next gateway boot
-  # (the runtime reads the file once per process).
+  # Deployment config-file operations (SYS-49..54, spec §11 two-layer
+  # deployment config): the wire surface over the unified configuration
+  # (ADR-105, `.ukma/ukma.json`; the legacy `~/.ukma/llm.json` /
+  # `~/.ukma/db.json` are deprecated). Reads mask every credential
+  # (never echoed); writes are host-file writes that take effect at the
+  # next gateway boot (the runtime reads the file once per process).
+  # SYS-53/54 expose the whole file: `system.config_get` returns the
+  # resolved (env > project > user > default) view of every section plus
+  # the load report; `system.config_set` field-level-merges any subset of
+  # sections into the project layer and refuses unknown sections and
+  # plaintext credential fields (the same `deny_unknown_fields` the file
+  # itself enforces).
   - operation_id: system.llm_config_get
     api_major: 1
     domain: system
@@ -10254,6 +10261,62 @@ operations:
     operation_uri: ukma.system.db_config_set.v1
     mcp_tool: ukma_system_db_config_set_v1
     server_method: POST /api/v1/system/db_config_set
+    declaration_section: "11"
+  - operation_id: system.config_get
+    api_major: 1
+    domain: system
+    request_schema: https://schemas.ukma.dev/v1/system.config_get.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/system.config_get.response.schema.json
+    required_scopes:
+      - system:read
+    preconditions:
+      - authorized_scope
+    state_machine: read_only
+    consistency_modes: *id001
+    idempotency: not_required
+    concurrency: immutable_snapshot
+    error_codes:
+      - INVALID_SCHEMA
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+    events: []
+    storage_ports:
+      - MetadataStore
+    tests:
+      - SYS-53
+    operation_uri: ukma.system.config_get.v1
+    mcp_tool: ukma_system_config_get_v1
+    server_method: POST /api/v1/system/config_get
+    declaration_section: "11"
+  - operation_id: system.config_set
+    api_major: 1
+    domain: system
+    request_schema: https://schemas.ukma.dev/v1/system.config_set.request.schema.json
+    response_schema: https://schemas.ukma.dev/v1/system.config_set.response.schema.json
+    required_scopes:
+      - system:manage
+    preconditions:
+      - authorized_scope
+    state_machine: update
+    consistency_modes: *id001
+    idempotency: required
+    concurrency: not_applicable
+    error_codes:
+      - INVALID_SCHEMA
+      - INVALID_ARGUMENT
+      - UNAUTHENTICATED
+      - FORBIDDEN
+      - INTERNAL
+      - IDEMPOTENCY_CONFLICT
+    events: []
+    storage_ports:
+      - MetadataStore
+    tests:
+      - SYS-54
+    operation_uri: ukma.system.config_set.v1
+    mcp_tool: ukma_system_config_set_v1
+    server_method: POST /api/v1/system/config_set
     declaration_section: "11"
   - operation_id: hooks.prompt_inject
     api_major: 1

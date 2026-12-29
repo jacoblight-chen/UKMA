@@ -1,5 +1,6 @@
 //! System operation bindings (register_system).
 
+use super::config_unified::register_config_ops;
 use super::{
     directory_error, pack_cipher, pack_error, require_key_admin, require_manage, JobIndex,
     JobRecord,
@@ -22,7 +23,7 @@ use ukma_contracts::StorageStatus;
 
 /// Shared state for the gap-filling system operations (2026-12-17,
 /// SYS-41..48). The development profile holds it in-process; it does not
-/// survive a restart — that is stated plainly, not hidden.
+/// survive a restart ??that is stated plainly, not hidden.
 #[derive(Debug, Default)]
 pub struct SystemOpsState {
     inner: std::sync::Mutex<SystemOpsInner>,
@@ -65,7 +66,7 @@ fn system_ops_etag(op: &str, inner: &SystemOpsInner) -> String {
 /// The shared write guard: `ETAG_MISMATCH` when a present `expected_etag`
 /// is stale; `Some(recorded)` when `idempotency_key` plus fingerprint was
 /// already applied (a replay, not a re-apply).
-fn system_ops_guard(
+pub(crate) fn system_ops_guard(
     op: &str,
     inner: &SystemOpsInner,
     ctx: &OpContext,
@@ -92,7 +93,7 @@ fn system_ops_guard(
 }
 
 /// Record the applied result under the idempotency key (when present).
-fn system_ops_remember(
+pub(crate) fn system_ops_remember(
     inner: &mut SystemOpsInner,
     ctx: &OpContext,
     fingerprint: &str,
@@ -1648,13 +1649,14 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
         )?;
     }
     register_config_file_ops(gateway, &system_ops)?;
+    register_config_ops(gateway, &system_ops)?;
     Ok(())
 }
 
 /// The four deployment config operations (SYS-49..52, spec §11): the wire
 /// surface over the `[llm]` and `[db]` sections of the unified
 /// configuration (ADR-105; the legacy `~/.ukma/llm.json` / `~/.ukma/db.json`
-/// files are deprecated — `ukma config migrate` folds them in). Reads mask
+/// files are deprecated ??`ukma config migrate` folds them in). Reads mask
 /// the LLM credential; writes are host-file writes reported with
 /// `restart_required` (the runtime reads the config once per process).
 fn register_config_file_ops(
@@ -1697,7 +1699,7 @@ fn register_config_file_ops(
     // the `[llm]` section of the unified configuration (ADR-105). Absent
     // fields keep their current (or default) values; a plaintext `api_key`
     // travels in the request and lands in the file *as the environment
-    // variable name* `UKMA_LLM_API_KEY` (never as a value) — it is never
+    // variable name* `UKMA_LLM_API_KEY` (never as a value) ??it is never
     // echoed back (the response carries the mask).
     {
         let ops = Arc::clone(system_ops);
@@ -1772,7 +1774,7 @@ fn register_config_file_ops(
                 // Merge over the existing config: absent fields keep the
                 // file's (or the default's) values (ADR-105). A plaintext
                 // `api_key` in the request is converted to the environment
-                // variable name `UKMA_LLM_API_KEY` — the unified file
+                // variable name `UKMA_LLM_API_KEY` ??the unified file
                 // never stores a credential value.
                 let mut file: ukma_config::UkmaConfigFile = std::fs::read_to_string(&path)
                     .ok()

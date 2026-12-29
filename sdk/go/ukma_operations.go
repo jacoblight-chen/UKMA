@@ -352,6 +352,8 @@ var OPERATIONS = []OperationSpec{
 	{ID: "system.llm_config_set", URI: "ukma.system.llm_config_set.v1", MCP: "ukma_system_llm_config_set_v1", Scopes: []string{"system:manage"}, Idempotency: "required"},
 	{ID: "system.db_config_get", URI: "ukma.system.db_config_get.v1", MCP: "ukma_system_db_config_get_v1", Scopes: []string{"system:read"}, Idempotency: "not_required"},
 	{ID: "system.db_config_set", URI: "ukma.system.db_config_set.v1", MCP: "ukma_system_db_config_set_v1", Scopes: []string{"system:manage"}, Idempotency: "required"},
+	{ID: "system.config_get", URI: "ukma.system.config_get.v1", MCP: "ukma_system_config_get_v1", Scopes: []string{"system:read"}, Idempotency: "not_required"},
+	{ID: "system.config_set", URI: "ukma.system.config_set.v1", MCP: "ukma_system_config_set_v1", Scopes: []string{"system:manage"}, Idempotency: "required"},
 	{ID: "hooks.prompt_inject", URI: "ukma.hooks.prompt_inject.v1", MCP: "ukma_hooks_prompt_inject_v1", Scopes: []string{"code:read"}, Idempotency: "not_required"},
 	{ID: "database.connect", URI: "ukma.database.connect.v1", MCP: "ukma_database_connect_v1", Scopes: []string{"database:connect"}, Idempotency: "required"},
 	{ID: "database.disconnect", URI: "ukma.database.disconnect.v1", MCP: "ukma_database_disconnect_v1", Scopes: []string{"database:connect"}, Idempotency: "required"},
@@ -1033,6 +1035,10 @@ type SystemDbConfigGetRequest struct{ Payload json.RawMessage }
 type SystemDbConfigGetResponse struct{ Payload json.RawMessage }
 type SystemDbConfigSetRequest struct{ Payload json.RawMessage }
 type SystemDbConfigSetResponse struct{ Payload json.RawMessage }
+type SystemConfigGetRequest struct{ Payload json.RawMessage }
+type SystemConfigGetResponse struct{ Payload json.RawMessage }
+type SystemConfigSetRequest struct{ Payload json.RawMessage }
+type SystemConfigSetResponse struct{ Payload json.RawMessage }
 type HooksPromptInjectRequest struct{ Payload json.RawMessage }
 type HooksPromptInjectResponse struct{ Payload json.RawMessage }
 type DatabaseConnectRequest struct{ Payload json.RawMessage }

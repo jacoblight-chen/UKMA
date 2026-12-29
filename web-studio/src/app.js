@@ -3877,6 +3877,61 @@ export async function start(doc, options = {}) {
     paint();
   };
 
+  // The unified config write (SYS-54): a JSON editor for a partial
+  // `UkmaConfigFile`. The gateway's typed decode (deny_unknown_fields)
+  // rejects unknown sections and plaintext credentials; a zero-section body
+  // is refused. A fresh idempotency key per submit — each submit is a new
+  // intent (a deterministic key would replay the recorded result after a
+  // later edit instead of writing again).
+  const settingsConfigFileSet = async (form) => {
+    if (!caps.canManageConfig) {
+      flash('FORBIDDEN', 'writing the unified configuration needs system:manage');
+      return;
+    }
+    const data = new win.FormData(form);
+    const raw = String(data.get('config_file_json') ?? '').trim();
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      flash('INVALID_ARGUMENT', 'the configuration is not valid JSON');
+      return;
+    }
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      Array.isArray(parsed) ||
+      Object.keys(parsed).length === 0
+    ) {
+      flash('INVALID_ARGUMENT', 'provide at least one configuration section (a JSON object of section → fields)');
+      return;
+    }
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('system.config_set', parsed, {
+      idempotencyKey: `studio-config-file-${Date.now()}`,
+    });
+    if (!result.ok) {
+      // flash() sets `phase: 'error'` and paints; do not reset the phase, or
+      // the banner (rendered only while `phase === 'error'`) is hidden.
+      flash(result.error.code, result.error.message);
+      return;
+    }
+    settingsNote(
+      'system.config_set',
+      result,
+      `configuration file written (${(result.data?.sections ?? []).join(', ')}) — effective at next gateway boot`,
+    );
+    // The write response is not the resolved view; re-read so the page shows
+    // what is now on disk.
+    const refreshed = await client.call('system.config_get', {});
+    if (refreshed.ok) {
+      state = { ...state, configFile: refreshed.data ?? null };
+    }
+    state = { ...state, phase: 'idle' };
+    paint();
+  };
+
   /**
    * Dedicated handler for the code symbol find form.
    *
@@ -5730,6 +5785,11 @@ export async function start(doc, options = {}) {
     if (form.dataset.form === 'settings-db-config-set') {
       event.preventDefault();
       await settingsDbConfigSet(form);
+      return;
+    }
+    if (form.dataset.form === 'settings-config-file-set') {
+      event.preventDefault();
+      await settingsConfigFileSet(form);
       return;
     }
     if (form.dataset.form === 'extraction') {

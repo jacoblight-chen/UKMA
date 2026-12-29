@@ -40,7 +40,7 @@
 
 | 量       | 值                                                                                                                                                       |
 | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 註冊操作 | **61**（`memory.*`；全 registry 335 操作中最多的網域；次多為 system 53）                                                                                 |
+| 註冊操作 | **61**（`memory.*`；全 registry 337 操作中最多的網域；次多為 system 55）                                                                                 |
 | Scope    | **11**：`memory:read`・`write`・`review`・`fold`・`consolidate`・`delegate`・`forget`・`session_manage`・`manage`・`procedure_write`・`procedure_review` |
 | 註冊事件 | **30**（`memory.*` 封閉集：working/episode/fact/procedure/consolidation/reconsolidation/session/privacy/extraction/history/chat/user_signal 家族）       |
 | 記憶層   | 4（Working・Episodic・Semantic・Procedural）                                                                                                             |

@@ -335,6 +335,8 @@ OPERATIONS: List[Dict[str, Any]] = [
     {"id": "system.llm_config_set", "uri": "ukma.system.llm_config_set.v1", "mcp": "ukma_system_llm_config_set_v1", "scopes": ["system:manage"], "idempotency": "required"},
     {"id": "system.db_config_get", "uri": "ukma.system.db_config_get.v1", "mcp": "ukma_system_db_config_get_v1", "scopes": ["system:read"], "idempotency": "not_required"},
     {"id": "system.db_config_set", "uri": "ukma.system.db_config_set.v1", "mcp": "ukma_system_db_config_set_v1", "scopes": ["system:manage"], "idempotency": "required"},
+    {"id": "system.config_get", "uri": "ukma.system.config_get.v1", "mcp": "ukma_system_config_get_v1", "scopes": ["system:read"], "idempotency": "not_required"},
+    {"id": "system.config_set", "uri": "ukma.system.config_set.v1", "mcp": "ukma_system_config_set_v1", "scopes": ["system:manage"], "idempotency": "required"},
     {"id": "hooks.prompt_inject", "uri": "ukma.hooks.prompt_inject.v1", "mcp": "ukma_hooks_prompt_inject_v1", "scopes": ["code:read"], "idempotency": "not_required"},
     {"id": "database.connect", "uri": "ukma.database.connect.v1", "mcp": "ukma_database_connect_v1", "scopes": ["database:connect"], "idempotency": "required"},
     {"id": "database.disconnect", "uri": "ukma.database.disconnect.v1", "mcp": "ukma_database_disconnect_v1", "scopes": ["database:connect"], "idempotency": "required"},
@@ -5855,6 +5857,102 @@ class SystemDbConfigSetResponse:
 
 
 @dataclass
+class SystemConfigGetRequest:
+    payload: Dict[str, Any] = field(default_factory=dict)
+    def to_input(self) -> Dict[str, Any]:
+        return dict(self.payload)
+
+
+@dataclass
+class SystemConfigGetResponse:
+    path: Optional[str] = None
+    user_path: Optional[str] = None
+    report: Optional[Dict[str, Any]] = None
+    profile: Optional[Dict[str, Any]] = None
+    encryption: Optional[Dict[str, Any]] = None
+    llm: Optional[Dict[str, Any]] = None
+    vlm: Optional[Dict[str, Any]] = None
+    embedding: Optional[Dict[str, Any]] = None
+    rerank: Optional[Dict[str, Any]] = None
+    db: Optional[Dict[str, Any]] = None
+    gateway: Optional[Dict[str, Any]] = None
+    hooks: Optional[Dict[str, Any]] = None
+    daemon: Optional[Dict[str, Any]] = None
+    extraction: Optional[Dict[str, Any]] = None
+    media: Optional[Dict[str, Any]] = None
+    security: Optional[Dict[str, Any]] = None
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "SystemConfigGetResponse":
+        return cls(
+            path=data.get("path"),
+            user_path=data.get("user_path"),
+            report=data.get("report"),
+            profile=data.get("profile"),
+            encryption=data.get("encryption"),
+            llm=data.get("llm"),
+            vlm=data.get("vlm"),
+            embedding=data.get("embedding"),
+            rerank=data.get("rerank"),
+            db=data.get("db"),
+            gateway=data.get("gateway"),
+            hooks=data.get("hooks"),
+            daemon=data.get("daemon"),
+            extraction=data.get("extraction"),
+            media=data.get("media"),
+            security=data.get("security"),
+        )
+
+
+@dataclass
+class SystemConfigSetRequest:
+    profile: Optional[Dict[str, Any]] = None
+    encryption: Optional[Dict[str, Any]] = None
+    llm: Optional[Dict[str, Any]] = None
+    vlm: Optional[Dict[str, Any]] = None
+    embedding: Optional[Dict[str, Any]] = None
+    rerank: Optional[Dict[str, Any]] = None
+    db: Optional[Dict[str, Any]] = None
+    gateway: Optional[Dict[str, Any]] = None
+    hooks: Optional[Dict[str, Any]] = None
+    daemon: Optional[Dict[str, Any]] = None
+    extraction: Optional[Dict[str, Any]] = None
+    media: Optional[Dict[str, Any]] = None
+    security: Optional[Dict[str, Any]] = None
+    def to_input(self) -> Dict[str, Any]:
+        return {
+            "profile": self.profile,
+            "encryption": self.encryption,
+            "llm": self.llm,
+            "vlm": self.vlm,
+            "embedding": self.embedding,
+            "rerank": self.rerank,
+            "db": self.db,
+            "gateway": self.gateway,
+            "hooks": self.hooks,
+            "daemon": self.daemon,
+            "extraction": self.extraction,
+            "media": self.media,
+            "security": self.security,
+        }
+
+
+@dataclass
+class SystemConfigSetResponse:
+    written: Optional[bool] = None
+    path: Optional[str] = None
+    sections: Optional[List[Any]] = None
+    restart_required: Optional[bool] = None
+    @classmethod
+    def from_data(cls, data: Dict[str, Any]) -> "SystemConfigSetResponse":
+        return cls(
+            written=data.get("written"),
+            path=data.get("path"),
+            sections=data.get("sections"),
+            restart_required=data.get("restart_required"),
+        )
+
+
+@dataclass
 class HooksPromptInjectRequest:
     payload: Dict[str, Any] = field(default_factory=dict)
     def to_input(self) -> Dict[str, Any]:
@@ -7600,6 +7698,16 @@ class UkmaOperations:
     def system_db_config_set(self, request: SystemDbConfigSetRequest) -> SystemDbConfigSetResponse:
         data = self._call("system.db_config_set", request.to_input())
         return SystemDbConfigSetResponse.from_data(data)
+
+
+    def system_config_get(self, request: SystemConfigGetRequest) -> SystemConfigGetResponse:
+        data = self._call("system.config_get", request.to_input())
+        return SystemConfigGetResponse.from_data(data)
+
+
+    def system_config_set(self, request: SystemConfigSetRequest) -> SystemConfigSetResponse:
+        data = self._call("system.config_set", request.to_input())
+        return SystemConfigSetResponse.from_data(data)
 
 
     def hooks_prompt_inject(self, request: HooksPromptInjectRequest) -> HooksPromptInjectResponse:

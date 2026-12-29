@@ -4596,6 +4596,112 @@ ${connections.length > 0
 }
 
 /**
+ * The unified config sections, in display order (ADR-105). The resolved read
+ * (`system.config_get`) and the file write (`system.config_set`) share these
+ * names.
+ *
+ * @type {string[]}
+ */
+const CONFIG_SECTIONS = [
+  'profile', 'encryption', 'llm', 'vlm', 'embedding', 'rerank', 'db',
+  'gateway', 'hooks', 'daemon', 'extraction', 'media', 'security',
+];
+
+/**
+ * One config value: scalars as text, booleans as on/off badges, nested
+ * objects/arrays as JSON. Credentials arrive masked on the wire, so a JSON
+ * value can never echo a secret (ADR-105).
+ *
+ * @param {unknown} value
+ * @returns {string}
+ */
+function renderConfigValue(value) {
+  if (value === null || value === undefined) return '—';
+  if (typeof value === 'boolean') {
+    return `<span class="badge${value ? '' : ' badge--warn'}">${value ? 'on' : 'off'}</span>`;
+  }
+  if (typeof value === 'object') {
+    return `<code>${text(JSON.stringify(value))}</code>`;
+  }
+  return `<code>${text(value)}</code>`;
+}
+
+/**
+ * One config section as a key → value table (the resolved view).
+ *
+ * @param {string} name
+ * @param {object} section
+ * @returns {string}
+ */
+function renderConfigSection(name, section) {
+  if (!section || typeof section !== 'object') {
+    return `<h3>${text(name)}</h3><p class="muted">—</p>`;
+  }
+  const rows = Object.entries(section)
+    .map(
+      ([key, value]) => `<tr>
+  <td><code>${text(key)}</code></td>
+  <td>${renderConfigValue(value)}</td>
+</tr>`,
+    )
+    .join('');
+  return `
+<h3>${text(name)}</h3>
+<table class="asset-table">
+  <thead><tr><th>field</th><th>resolved value</th></tr></thead>
+  <tbody>${rows}</tbody>
+</table>`;
+}
+
+/**
+ * The unified `ukma.json` resolved view (`system.config_get`): the file paths,
+ * the layer load report, and every section with its resolved values. Two
+ * honest boundaries stay on the page:
+ * - **credentials are masked** — `*_set` plus the fixed mask `***` come back,
+ *   never the secret; the write names the environment variable, not the value.
+ * - **writes take effect at the next boot** — the runtime reads the file once
+ *   per process; the write response says so (`restart_required`).
+ *
+ * @param {object|null} data
+ * @returns {string}
+ */
+function renderConfigFile(data) {
+  if (!data || typeof data !== 'object') return '<p class="muted">No file read yet.</p>';
+  const report = data.report ?? {};
+  const layerRow = (name) => {
+    const layer = report[name];
+    if (!layer || typeof layer !== 'object') {
+      return `<tr><td>${text(name)}</td><td>—</td><td>—</td></tr>`;
+    }
+    const loaded = layer.loaded === true;
+    return `<tr>
+  <td>${text(name)}</td>
+  <td><span class="badge${loaded ? '' : ' badge--warn'}">${loaded ? 'loaded' : 'not loaded'}</span></td>
+  <td><code>${text(layer.path ?? '—')}</code></td>
+</tr>`;
+  };
+  const layers = ['project', 'user'].map(layerRow).join('');
+  const warnings =
+    Array.isArray(report.warnings) && report.warnings.length > 0
+      ? `<p class="muted">Warnings: ${report.warnings
+          .map((w) => `<span class="badge badge--warn">${text(w)}</span>`)
+          .join(' ')}</p>`
+      : '<p class="muted">No warnings.</p>';
+  const sections = CONFIG_SECTIONS.filter((name) => data[name] !== undefined)
+    .map((name) => renderConfigSection(name, data[name]))
+    .join('');
+  return `
+<p><span class="badge">unified config</span> project <code>${text(data.path ?? '—')}</code> · user <code>${text(data.user_path ?? '—')}</code></p>
+<h3>Layer load report</h3>
+<table class="asset-table">
+  <thead><tr><th>layer</th><th>status</th><th>path</th></tr></thead>
+  <tbody>${layers}</tbody>
+</table>
+${warnings}
+${sections}`;
+}
+
+/**
  * Models & configuration: what the gateway reports about its model wiring,
  * the host config files it reads, and the runtime configuration keys it
  * accepts.
@@ -4762,8 +4868,8 @@ ${dbConnFields}
   const configForm = caps.canManageConfig
     ? `
 <form data-form="settings-config-set" class="asset-form">
-  <h3>Set a gateway runtime key</h3>
-  <p class="muted">Writes one gateway runtime configuration key (<code>system.update_configuration</code>, SYS-47; needs <code>system:manage</code>). The call is idempotent and etag-gated: submit the current <code>expected_etag</code> when you know it — the gateway promotes an inline <code>expected_etag</code> into the request context. This is the gateway's in-memory runtime store, distinct from the host config files above.</p>
+  <h3>Set a gateway runtime key <span class="badge badge--warn">runtime-only</span></h3>
+  <p class="muted">Writes one gateway runtime configuration key (<code>system.update_configuration</code>, SYS-47; needs <code>system:manage</code>). <strong>Runtime-only: it changes this running process and is not persisted to <code>ukma.json</code></strong> — a restart discards it; use the unified config write above for durable changes. The call is idempotent and etag-gated: submit the current <code>expected_etag</code> when you know it — the gateway promotes an inline <code>expected_etag</code> into the request context.</p>
   <label for="settings-config-key">key</label>
   <input id="settings-config-key" name="key" autocomplete="off" required />
   <label for="settings-config-value-type">value type</label>
@@ -4784,6 +4890,30 @@ ${dbConnFields}
 </form>`
     : '';
 
+  // ---- the unified ukma.json (ADR-105) ----
+  // The read is the generic `data-op` form; the write is a JSON editor for a
+  // partial `UkmaConfigFile` (field-level merge). Both are scope-gated.
+  const configFileReadForm = caps.canReadSystem
+    ? `
+<form data-form="settings-config-file-get" data-op="system.config_get" data-result="configFile" class="asset-form">
+  <h3>Read the unified configuration</h3>
+  <p class="muted">Reads the server host's unified config file (<code>system.config_get</code>, SYS-53; needs <code>system:read</code>): the resolved effective values of all sections plus the layer load report. Credentials are masked on the wire — <code>*_set</code> and the fixed mask <code>***</code> come back, never the secret.</p>
+  <button type="submit">Read ukma.json</button>
+</form>
+${state.configFile ? `<h3>ukma.json (resolved)</h3>${renderConfigFile(state.configFile)}` : ''}`
+    : '';
+
+  const configFileWriteForm = caps.canManageConfig
+    ? `
+<form data-form="settings-config-file-set" class="asset-form">
+  <h3>Write the unified configuration</h3>
+  <p class="muted">Merges a partial <code>ukma.json</code> (<code>system.config_set</code>, SYS-54; needs <code>system:manage</code>). Paste a JSON object of <code>section → fields</code>; <strong>fields you omit keep their current values</strong> (field-level merge, not a section replacement). Sections: ${CONFIG_SECTIONS.map((s) => `<code>${text(s)}</code>`).join(' ')}. Credentials are <strong>environment-variable names</strong> (<code>api_key_env</code>, <code>key_env</code>, …) — a plaintext secret is refused. <strong>Takes effect at the next gateway boot</strong> — the runtime reads the file once per process.</p>
+  <label for="settings-config-file-json">configuration (JSON)</label>
+  <textarea id="settings-config-file-json" name="config_file_json" rows="6" autocomplete="off" required>{}</textarea>
+  <button type="submit">Write ukma.json</button>
+</form>`
+    : '';
+
   const audit = settings.lastAction
     ? `<p class="muted">Last action: <code>${text(settings.lastAction.op)}</code> — ${text(settings.lastAction.message)}</p>`
     : '';
@@ -4791,9 +4921,11 @@ ${dbConnFields}
   return `
 <section class="card" id="asset-settings">
   <h2>Models &amp; configuration</h2>
-  <p class="muted">Model wiring status, the host config files (<code>~/.ukma/llm.json</code>, <code>~/.ukma/db.json</code>), and gateway runtime keys. File writes take effect at the next gateway boot; the CLI wizards (<code>ukma llm-setup</code> / <code>ukma db-setup</code>) manage the same files from the host shell.</p>
+  <p class="muted">Model wiring status, the unified config file (<code>.ukma/ukma.json</code>, <code>~/.ukma/ukma.json</code>), the legacy host files (<code>~/.ukma/llm.json</code>, <code>~/.ukma/db.json</code>), and gateway runtime keys. File writes take effect at the next gateway boot; the CLI wizards (<code>ukma llm-setup</code> / <code>ukma db-setup</code>) manage the same files from the host shell.</p>
   ${capsButton}
   ${llmBlock}
+  ${configFileReadForm}
+  ${configFileWriteForm}
   ${llmFileReadForm}
   ${llmFileWriteForm}
   ${dbFileReadForm}

@@ -123,6 +123,11 @@ export function createState({ scopes }) {
     llmConfigFile: null,
     /** The `~/.ukma/db.json` view (`system.db_config_get`; credential-free). */
     dbConfigFile: null,
+    /**
+     * The unified `ukma.json` resolved view (`system.config_get`): all 13
+     * sections with masked credentials plus the layer load report. ADR-105.
+     */
+    configFile: null,
     /** Document Intelligence: generic operations results. */
     docOps: null,
     /** Fractal memory domain: generic operations results. */

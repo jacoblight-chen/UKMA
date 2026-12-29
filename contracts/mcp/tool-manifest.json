@@ -8857,6 +8857,58 @@
       ]
     },
     {
+      "name": "ukma_system_config_get_v1",
+      "description": "system.config_get (api v1)",
+      "operation_id": "system.config_get",
+      "operation_uri": "ukma.system.config_get.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_config_get_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.config_get.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.config_get.response.schema.json",
+      "required_scopes": [
+        "system:read"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "not_required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL"
+      ]
+    },
+    {
+      "name": "ukma_system_config_set_v1",
+      "description": "system.config_set (api v1)",
+      "operation_id": "system.config_set",
+      "operation_uri": "ukma.system.config_set.v1",
+      "input_schema": "contracts/mcp/tools/ukma_system_config_set_v1.input.schema.json",
+      "input_schema_id": "https://schemas.ukma.dev/v1/system.config_set.request.schema.json",
+      "output_schema_id": "https://schemas.ukma.dev/v1/system.config_set.response.schema.json",
+      "required_scopes": [
+        "system:manage"
+      ],
+      "consistency_modes": [
+        "eventual",
+        "read_your_writes",
+        "snapshot",
+        "strict_generation"
+      ],
+      "idempotency": "required",
+      "error_codes": [
+        "INVALID_SCHEMA",
+        "INVALID_ARGUMENT",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "INTERNAL",
+        "IDEMPOTENCY_CONFLICT"
+      ]
+    },
+    {
       "name": "ukma_hooks_prompt_inject_v1",
       "description": "hooks.prompt_inject (api v1)",
       "operation_id": "hooks.prompt_inject",

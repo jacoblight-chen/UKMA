@@ -331,6 +331,8 @@ export type OperationId =
   | 'system.llm_config_set' |
   | 'system.db_config_get' |
   | 'system.db_config_set' |
+  | 'system.config_get' |
+  | 'system.config_set' |
   | 'hooks.prompt_inject' |
   | 'database.connect' |
   | 'database.disconnect' |
@@ -676,6 +678,8 @@ export const OPERATIONS: readonly OperationSpec[] = [
   { id: 'system.llm_config_set', uri: 'ukma.system.llm_config_set.v1', mcp: 'ukma_system_llm_config_set_v1', scopes: ['system:manage'], idempotency: 'required' },
   { id: 'system.db_config_get', uri: 'ukma.system.db_config_get.v1', mcp: 'ukma_system_db_config_get_v1', scopes: ['system:read'], idempotency: 'not_required' },
   { id: 'system.db_config_set', uri: 'ukma.system.db_config_set.v1', mcp: 'ukma_system_db_config_set_v1', scopes: ['system:manage'], idempotency: 'required' },
+  { id: 'system.config_get', uri: 'ukma.system.config_get.v1', mcp: 'ukma_system_config_get_v1', scopes: ['system:read'], idempotency: 'not_required' },
+  { id: 'system.config_set', uri: 'ukma.system.config_set.v1', mcp: 'ukma_system_config_set_v1', scopes: ['system:manage'], idempotency: 'required' },
   { id: 'hooks.prompt_inject', uri: 'ukma.hooks.prompt_inject.v1', mcp: 'ukma_hooks_prompt_inject_v1', scopes: ['code:read'], idempotency: 'not_required' },
   { id: 'database.connect', uri: 'ukma.database.connect.v1', mcp: 'ukma_database_connect_v1', scopes: ['database:connect'], idempotency: 'required' },
   { id: 'database.disconnect', uri: 'ukma.database.disconnect.v1', mcp: 'ukma_database_disconnect_v1', scopes: ['database:connect'], idempotency: 'required' },

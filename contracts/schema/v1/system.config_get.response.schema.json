@@ -1,0 +1,303 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ukma.dev/v1/system.config_get.response.schema.json",
+  "title": "system.config_get response",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "api_version",
+    "request_id",
+    "trace_id",
+    "status",
+    "warnings",
+    "partial_reasons",
+    "freshness"
+  ],
+  "properties": {
+    "api_version": {
+      "const": "1"
+    },
+    "request_id": {
+      "$ref": "shared.schema.json#/$defs/ID"
+    },
+    "trace_id": {
+      "$ref": "shared.schema.json#/$defs/ID"
+    },
+    "status": {
+      "enum": ["ok", "partial", "error"]
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "user_path": { "type": "string", "minLength": 1 },
+        "report": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "project": {
+              "oneOf": [
+                { "type": "null" },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "path": { "type": "string" },
+                    "loaded": { "type": "boolean" }
+                  },
+                  "required": ["path", "loaded"]
+                }
+              ]
+            },
+            "user": {
+              "oneOf": [
+                { "type": "null" },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "path": { "type": "string" },
+                    "loaded": { "type": "boolean" }
+                  },
+                  "required": ["path", "loaded"]
+                }
+              ]
+            },
+            "warnings": { "type": "array", "items": { "type": "string" } }
+          },
+          "required": ["project", "user", "warnings"]
+        },
+        "profile": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "type": ["string", "null"] },
+            "db_path": { "type": ["string", "null"] },
+            "tenant_id": { "type": "string" },
+            "project_id": { "type": "string" },
+            "postgres_url": { "type": ["string", "null"] },
+            "qdrant_url": { "type": ["string", "null"] }
+          },
+          "required": ["kind", "db_path", "tenant_id", "project_id", "postgres_url", "qdrant_url"]
+        },
+        "encryption": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "key_env": { "type": "string" },
+            "key_id": { "type": ["string", "null"] },
+            "required": { "type": "boolean" },
+            "key_set": { "type": "boolean" }
+          },
+          "required": ["key_env", "key_id", "required", "key_set"]
+        },
+        "llm": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "base_url": { "type": ["string", "null"] },
+            "model": { "type": ["string", "null"] },
+            "timeout_secs": { "type": "integer", "minimum": 1 },
+            "via_gateway": { "type": ["string", "null"] },
+            "gateway_port": { "type": "integer", "minimum": 1 },
+            "api_key_set": { "type": "boolean" },
+            "api_key_masked": { "type": ["string", "null"] },
+            "gateway_key_set": { "type": "boolean" }
+          },
+          "required": ["base_url", "model", "timeout_secs", "via_gateway", "gateway_port", "api_key_set", "api_key_masked", "gateway_key_set"]
+        },
+        "vlm": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "base_url": { "type": ["string", "null"] },
+            "model": { "type": "string" },
+            "api_key_set": { "type": "boolean" }
+          },
+          "required": ["base_url", "model", "api_key_set"]
+        },
+        "embedding": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "base_url": { "type": ["string", "null"] },
+            "model": { "type": ["string", "null"] },
+            "dimension": { "type": ["integer", "null"], "minimum": 1 },
+            "onnx_model_path": { "type": ["string", "null"] },
+            "onnx_tokenizer_path": { "type": ["string", "null"] },
+            "onnx_models_dir": { "type": ["string", "null"] },
+            "api_key_set": { "type": "boolean" }
+          },
+          "required": ["base_url", "model", "dimension", "onnx_model_path", "onnx_tokenizer_path", "onnx_models_dir", "api_key_set"]
+        },
+        "rerank": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "model_dir": { "type": ["string", "null"] },
+            "model": { "type": ["string", "null"] }
+          },
+          "required": ["model_dir", "model"]
+        },
+        "db": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "tenant_id": { "type": "string" },
+            "project_id": { "type": "string" },
+            "connections": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "connection_id": { "type": ["string", "null"] },
+                  "engine": { "type": "string", "minLength": 1 },
+                  "endpoint": { "type": "string", "minLength": 1 },
+                  "database": { "type": "string" },
+                  "credential_env": { "type": ["string", "null"] }
+                },
+                "required": ["connection_id", "engine", "endpoint", "database", "credential_env"]
+              }
+            }
+          },
+          "required": ["tenant_id", "project_id", "connections"]
+        },
+        "gateway": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "url": { "type": ["string", "null"] },
+            "port": { "type": ["integer", "null"], "minimum": 1 },
+            "key_set": { "type": "boolean" }
+          },
+          "required": ["url", "port", "key_set"]
+        },
+        "hooks": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "scopes": { "type": ["string", "null"] },
+            "tenant_id": { "type": "string" },
+            "project_id": { "type": "string" },
+            "agent_id": { "type": ["string", "null"] },
+            "session_id": { "type": ["string", "null"] }
+          },
+          "required": ["scopes", "tenant_id", "project_id", "agent_id", "session_id"]
+        },
+        "daemon": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "poll_secs": { "type": "integer", "minimum": 1 },
+            "idle_secs": { "type": "integer", "minimum": 1 }
+          },
+          "required": ["poll_secs", "idle_secs"]
+        },
+        "extraction": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "compile_model": { "type": ["string", "null"] }
+          },
+          "required": ["compile_model"]
+        },
+        "media": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "tesseract_bin": { "type": "string" },
+            "base_url": { "type": ["string", "null"] },
+            "model": { "type": ["string", "null"] },
+            "api_key_set": { "type": "boolean" }
+          },
+          "required": ["tesseract_bin", "base_url", "model", "api_key_set"]
+        },
+        "security": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "root_api_key_set": { "type": "boolean" }
+          },
+          "required": ["root_api_key_set"]
+        }
+      },
+      "required": [
+        "path",
+        "user_path",
+        "report",
+        "profile",
+        "encryption",
+        "llm",
+        "vlm",
+        "embedding",
+        "rerank",
+        "db",
+        "gateway",
+        "hooks",
+        "daemon",
+        "extraction",
+        "media",
+        "security"
+      ]
+    },
+    "error": {
+      "$ref": "shared.schema.json#/$defs/ErrorDetail"
+    },
+    "warnings": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "partial_reasons": {
+      "type": "array",
+      "items": { "$ref": "shared.schema.json#/$defs/PartialReason" }
+    },
+    "snapshot_id": {
+      "$ref": "shared.schema.json#/$defs/ID"
+    },
+    "index_generation": {
+      "$ref": "shared.schema.json#/$defs/ID"
+    },
+    "freshness": {
+      "enum": ["current", "stale", "rebuilding", "unknown"]
+    },
+    "observed_revision": {
+      "$ref": "shared.schema.json#/$defs/ID"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "status": { "const": "error" } },
+        "required": ["status"]
+      },
+      "then": {
+        "required": ["error"],
+        "not": { "required": ["data"] }
+      }
+    },
+    {
+      "if": {
+        "properties": { "status": { "const": "ok" } },
+        "required": ["status"]
+      },
+      "then": {
+        "required": ["data"],
+        "not": { "required": ["error"] }
+      }
+    },
+    {
+      "if": {
+        "properties": { "status": { "const": "partial" } },
+        "required": ["status"]
+      },
+      "then": {
+        "required": ["partial_reasons"],
+        "properties": {
+          "partial_reasons": { "minItems": 1 }
+        }
+      }
+    }
+  ]
+}

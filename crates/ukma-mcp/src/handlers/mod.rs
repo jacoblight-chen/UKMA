@@ -1,4 +1,4 @@
-//! Handlers for the 281 domain operations and the 49 system operations.
+//! Handlers for the 282 domain operations and the 55 system operations (337 total).
 //!
 //! Each handler is a thin adapter: decode the input into the canonical request
 //! type, call the domain service with the trusted context, encode the response.
@@ -1026,6 +1026,7 @@ macro_rules! bind_pro {
 // One module per register_* group (GOD_FILE_REFACTOR_PLAN P4a).
 mod code;
 mod config_files;
+mod config_unified;
 mod database;
 mod document;
 pub mod hooks;
