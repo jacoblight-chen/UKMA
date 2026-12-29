@@ -330,6 +330,25 @@ fn the_config_set_is_a_field_level_merge_not_a_section_replacement() {
         read["llm"]["model"], "m-first",
         "the earlier field must not be clobbered by a partial write"
     );
+    // The same field-level rule holds inside the profile section: a partial
+    // profile write (tenant only) keeps the mysql kind and DSN from before.
+    data_of(
+        &gateway,
+        "system.config_set",
+        json!({"profile": {"kind": "mysql", "mysql_url": "mysql://root@127.0.0.1:3306/ukma_test"}}),
+    );
+    data_of(
+        &gateway,
+        "system.config_set",
+        json!({"profile": {"tenant_id": "tenant-x"}}),
+    );
+    let read = data_of(&gateway, "system.config_get", json!({}));
+    assert_eq!(read["profile"]["kind"], "mysql");
+    assert_eq!(
+        read["profile"]["mysql_url"], "mysql://root@127.0.0.1:3306/ukma_test",
+        "the earlier profile field must not be clobbered by a partial write"
+    );
+    assert_eq!(read["profile"]["tenant_id"], "tenant-x");
     std::fs::remove_dir_all(&dir).ok();
 }
 

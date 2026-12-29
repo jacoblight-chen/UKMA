@@ -104,7 +104,7 @@ pub struct UkmaConfigFile {
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProfileFile {
-    /// `memory` / `sqlite` / `postgres`.
+    /// `memory` / `sqlite` / `postgres` / `mysql`.
     #[serde(default)]
     pub kind: Option<String>,
     #[serde(default)]
@@ -117,6 +117,10 @@ pub struct ProfileFile {
     pub postgres_url: Option<String>,
     #[serde(default)]
     pub qdrant_url: Option<String>,
+    /// MySQL DSN (`mysql://user[:pass@]host[:port]/database`), used when
+    /// `kind` is `mysql`.
+    #[serde(default)]
+    pub mysql_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -320,7 +324,8 @@ settings!(
         tenant_id: String, "UKMA_TENANT_ID", "default".to_string();
         project_id: String, "UKMA_PROJECT_ID", "default".to_string();
         postgres_url: String, "UKMA_PG_URL", String::new();
-        qdrant_url: String, "UKMA_QDRANT_URL", String::new()
+        qdrant_url: String, "UKMA_QDRANT_URL", String::new();
+        mysql_url: String, "UKMA_MYSQL_URL", String::new()
     }
 );
 
@@ -991,6 +996,11 @@ fn resolve(merged: &UkmaConfigFile) -> UkmaConfig {
                 profile.and_then(|profile| profile.qdrant_url.as_deref()),
                 None,
             ),
+            mysql_url: resolve_string(
+                "UKMA_MYSQL_URL",
+                profile.and_then(|profile| profile.mysql_url.as_deref()),
+                None,
+            ),
         },
         encryption: EncryptionSettings {
             key_env: Resolved::new(
@@ -1293,6 +1303,38 @@ mod tests {
         let config = load_with(Some(&project), Some(&user));
         assert_eq!(config.profile.tenant_id.value, "project-tenant");
         std::fs::remove_file(&user).unwrap();
+        std::fs::remove_file(&project).unwrap();
+    }
+
+    #[test]
+    fn the_mysql_profile_url_resolves_from_file_and_env() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // The default is empty (no DSN stated).
+        let config = load_with(None, None);
+        assert_eq!(config.profile.mysql_url.value, "");
+        assert_eq!(config.profile.mysql_url.source, Source::Default);
+        // The file layer fills kind and DSN together.
+        let project = temp("mysql-profile");
+        write(
+            &project,
+            r#"{"profile": {"kind": "mysql", "mysql_url": "mysql://root@127.0.0.1:3306/ukma_test"}}"#,
+        );
+        let config = load_with(Some(&project), None);
+        assert_eq!(config.profile.kind.value, "mysql");
+        assert_eq!(
+            config.profile.mysql_url.value,
+            "mysql://root@127.0.0.1:3306/ukma_test"
+        );
+        assert_eq!(config.profile.mysql_url.source, Source::File);
+        // The environment wins over the file.
+        std::env::set_var("UKMA_MYSQL_URL", "mysql://root@127.0.0.1:33306/other");
+        let config = load_with(Some(&project), None);
+        assert_eq!(
+            config.profile.mysql_url.value,
+            "mysql://root@127.0.0.1:33306/other"
+        );
+        assert_eq!(config.profile.mysql_url.source, Source::Env);
+        std::env::remove_var("UKMA_MYSQL_URL");
         std::fs::remove_file(&project).unwrap();
     }
 

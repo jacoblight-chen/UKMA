@@ -34,7 +34,8 @@
             "tenant_id": { "type": "string" },
             "project_id": { "type": "string" },
             "postgres_url": { "type": "string" },
-            "qdrant_url": { "type": "string" }
+            "qdrant_url": { "type": "string" },
+            "mysql_url": { "type": "string" }
           },
           "required": []
         },

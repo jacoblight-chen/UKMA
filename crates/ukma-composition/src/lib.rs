@@ -272,6 +272,24 @@ pub fn build(config: &AdapterProfileConfig) -> Result<Composed, String> {
                     .to_string(),
             )
         }
+        AdapterProfileKind::Mysql { url } => {
+            // Same fail-closed shape as `postgres`: the reachability probe runs
+            // first, and the build then refuses honestly. The MySQL canonical
+            // adapter serves Metadata + Outbox only (the derived projections —
+            // full-text, vectors, graph — are PostgreSQL/Qdrant or the SQLite
+            // file), so it cannot satisfy the canonical minimum profile the
+            // memory domain asserts; that boundary is stated, not faked.
+            if !probe_reachable(url, 3306) {
+                return Err(capability_unavailable("mysql", "MySQL", url));
+            }
+            Err(
+                "profile `mysql` passed the reachability probe but the storage build is \
+                 declared but not wired in this binary (the MySQL canonical adapter serves \
+                 Metadata + Outbox only, below the canonical minimum profile); see \
+                 ADR-061/ADR-062"
+                    .to_string(),
+            )
+        }
     }
 }
 
@@ -626,8 +644,22 @@ pub fn profile_from_env() -> Result<Option<AdapterProfileConfig>, String> {
             tenant_id,
             project_id,
         })),
+        "mysql" => {
+            let url = config.profile.mysql_url.value.clone();
+            if url.trim().is_empty() {
+                return Err(
+                    "profile `mysql` requires the MySQL DSN (UKMA_MYSQL_URL or profile.mysql_url)"
+                        .to_string(),
+                );
+            }
+            Ok(Some(AdapterProfileConfig {
+                kind: AdapterProfileKind::Mysql { url },
+                tenant_id,
+                project_id,
+            }))
+        }
         other => Err(format!(
-            "unknown UKMA_PROFILE `{other}`; expected memory|sqlite|postgres"
+            "unknown UKMA_PROFILE `{other}`; expected memory|sqlite|postgres|mysql"
         )),
     }
 }
@@ -1395,6 +1427,68 @@ mod tests {
     }
 
     #[test]
+    fn mysql_profile_requires_a_dsn_and_resolves_when_given_one() {
+        let _guard = lock_env_tests();
+        // (a) A stated mysql profile without a DSN is a named refusal, never
+        // a silent fallback (the sqlite arm's rule, mirrored).
+        std::env::set_var("UKMA_PROFILE", "mysql");
+        std::env::remove_var("UKMA_MYSQL_URL");
+        let missing = profile_from_env().expect_err("mysql without a DSN must be refused");
+        assert!(
+            missing.contains("mysql"),
+            "the refusal must name the profile, got: {missing}"
+        );
+        // (b) With the DSN set, the profile resolves to the Mysql kind.
+        std::env::set_var("UKMA_MYSQL_URL", "mysql://root@127.0.0.1:3306/ukma_test");
+        let config = profile_from_env()
+            .expect("mysql must resolve")
+            .expect("mysql is a profile");
+        match &config.kind {
+            AdapterProfileKind::Mysql { url } => assert_eq!(
+                url, "mysql://root@127.0.0.1:3306/ukma_test",
+                "the DSN must come from UKMA_MYSQL_URL"
+            ),
+            other => panic!("expected the Mysql kind, got {other:?}"),
+        }
+        std::env::remove_var("UKMA_MYSQL_URL");
+    }
+
+    #[test]
+    fn the_mysql_build_arm_fails_closed_on_an_unreachable_server() {
+        // ADR-062: the reachability probe runs before any storage is handed
+        // to the stack; a refused connect on a closed local port is the
+        // hermetic stand-in for a downed server.
+        let config = AdapterProfileConfig {
+            kind: AdapterProfileKind::Mysql {
+                url: "mysql://root@127.0.0.1:1/ukma_test".to_string(),
+            },
+            tenant_id: "tenant-a".into(),
+            project_id: "proj-1".into(),
+        };
+        let error = match build(&config) {
+            Err(error) => error,
+            Ok(_) => panic!("an unreachable MySQL must be refused"),
+        };
+        assert!(
+            error.contains("mysql") || error.contains("MySQL"),
+            "the refusal must name the service, got: {error}"
+        );
+    }
+
+    #[test]
+    fn an_unknown_profile_kind_names_every_accepted_value() {
+        let _guard = lock_env_tests();
+        std::env::set_var("UKMA_PROFILE", "oracle");
+        std::env::remove_var("UKMA_DB_PATH");
+        std::env::remove_var("UKMA_MYSQL_URL");
+        let error = profile_from_env().expect_err("an unknown kind must be refused");
+        assert!(
+            error.contains("memory|sqlite|postgres|mysql"),
+            "the refusal must list every accepted kind, got: {error}"
+        );
+    }
+
+    #[test]
     fn default_sqlite_path_is_project_local_under_dot_ukma() {
         // The factory default location: <cwd>/.ukma/ukma.sqlite, with the
         // tool directory created because the default must work before
@@ -1454,7 +1548,7 @@ mod tests {
         match profile_from_env() {
             Err(message) => assert_eq!(
                 message,
-                "unknown UKMA_PROFILE `bogus-profile`; expected memory|sqlite|postgres"
+                "unknown UKMA_PROFILE `bogus-profile`; expected memory|sqlite|postgres|mysql"
             ),
             Ok(_) => panic!("a malformed profile must be refused"),
         }

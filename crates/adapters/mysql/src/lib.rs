@@ -39,10 +39,13 @@ pub const DSN_ENV: &str = "UKMA_MYSQL_DSN";
 
 /// Statement DDL. Mirrors the PostgreSQL adapter's tables in MySQL dialect:
 /// explicit `InnoDB` engine, `utf8mb4_bin` collation (byte-exact key equality
-/// for the `typed_key_equality` capability), ASCII scope columns (the composite
-/// key must stay within the 3072-byte index limit), and JSON payloads stored as
-/// `LONGTEXT` — the value format is the store's own `serde_json`, never the
-/// server's JSON type.
+/// for the `typed_key_equality` capability), ASCII **identifier** columns —
+/// scope, and the outbox `event_id` / `consumer` that join a composite key —
+/// so every composite key stays within the 3072-byte index limit (three
+/// utf8mb4 `VARCHAR(512)` key columns would be 4608 bytes; identifiers are
+/// ASCII by contract, and a non-ASCII value fails loudly at insert instead of
+/// being truncated), and JSON payloads stored as `LONGTEXT` — the value format
+/// is the store's own `serde_json`, never the server's JSON type.
 const DDL: &str = "
 CREATE TABLE IF NOT EXISTS metadata (
     scope    VARCHAR(512) CHARACTER SET ascii NOT NULL,
@@ -67,7 +70,7 @@ CREATE TABLE IF NOT EXISTS writer (
 CREATE TABLE IF NOT EXISTS outbox (
     scope              VARCHAR(512) CHARACTER SET ascii NOT NULL,
     seq                BIGINT       NOT NULL,
-    event_id           VARCHAR(512) NOT NULL,
+    event_id           VARCHAR(512) CHARACTER SET ascii NOT NULL,
     event_type         VARCHAR(512) NOT NULL,
     event_version      INT          NOT NULL,
     aggregate_ref      VARCHAR(512) NOT NULL,
@@ -79,14 +82,14 @@ CREATE TABLE IF NOT EXISTS outbox (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 CREATE TABLE IF NOT EXISTS outbox_ack (
     scope    VARCHAR(512) CHARACTER SET ascii NOT NULL,
-    consumer VARCHAR(512) NOT NULL,
-    event_id VARCHAR(512) NOT NULL,
+    consumer VARCHAR(512) CHARACTER SET ascii NOT NULL,
+    event_id VARCHAR(512) CHARACTER SET ascii NOT NULL,
     PRIMARY KEY (scope, consumer, event_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 CREATE TABLE IF NOT EXISTS outbox_dead (
     scope    VARCHAR(512) CHARACTER SET ascii NOT NULL,
-    consumer VARCHAR(512) NOT NULL,
-    event_id VARCHAR(512) NOT NULL,
+    consumer VARCHAR(512) CHARACTER SET ascii NOT NULL,
+    event_id VARCHAR(512) CHARACTER SET ascii NOT NULL,
     reason   TEXT         NOT NULL,
     PRIMARY KEY (scope, consumer, event_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
@@ -151,6 +154,23 @@ fn lock_error() -> StorageError {
 
 fn to_internal(error: mysql::Error) -> StorageError {
     internal(format!("mysql: {error}"))
+}
+
+/// How many times a transaction is attempted before a transient lock abort
+/// (deadlock / lock-wait timeout) is surfaced to the caller.
+const LOCK_RETRY_LIMIT: u8 = 5;
+
+/// True for the two InnoDB lock aborts that roll the whole transaction back
+/// and are safe to retry: 1213 (deadlock victim) and 1205 (lock-wait timeout).
+/// The check is on the mapped error's reason, which carries the server's
+/// canonical `ERROR <code>` text from the MySQL server.
+fn is_transient_lock_abort(error: &StorageError) -> bool {
+    match error {
+        StorageError::Internal(reason) => {
+            reason.contains("ERROR 1213") || reason.contains("ERROR 1205")
+        }
+        _ => false,
+    }
 }
 
 fn decode_value(raw: &str, column: &'static str) -> Result<Value, StorageError> {
@@ -286,6 +306,16 @@ impl MysqlStore {
     pub fn connect(dsn: &str) -> PortResult<Self> {
         let mut client = connect_opts(dsn)
             .map_err(|error| internal(format!("cannot connect to `{}`: {error}", dsn_hint(dsn))))?;
+        // READ COMMITTED for every transaction on this connection: it matches
+        // PostgreSQL's server default (the cross-backend parity the canonical
+        // contract tests), and it drops InnoDB's next-key/gap locking, which
+        // under the REPEATABLE READ default deadlocks concurrent writers on
+        // *different* scopes (adjacent index gaps). The transactional contract
+        // needs no snapshot isolation — every read-modify-write holds `FOR
+        // UPDATE` row locks, which READ COMMITTED keeps.
+        client
+            .query_drop("SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED")
+            .map_err(to_internal)?;
         // Each statement is `CREATE TABLE IF NOT EXISTS`, so re-running the DDL
         // is idempotent; concurrent creators race on the primary key and the
         // loser's IF NOT EXISTS resolves on retry.
@@ -355,23 +385,36 @@ impl MysqlStore {
     /// Run `body` inside a transaction that commits on success and rolls back on
     /// any error. The whole canonical surface writes through this helper so the
     /// transactional contract has exactly one shape.
-    fn transaction<T, F>(&self, body: F) -> PortResult<T>
+    ///
+    /// Transient InnoDB lock aborts (deadlock victim 1213, lock-wait timeout
+    /// 1205) are retried up to [`LOCK_RETRY_LIMIT`] times: the server has
+    /// already rolled the transaction back, and every operation here is a
+    /// read-modify-write under `FOR UPDATE`, so a fresh attempt re-reads the
+    /// current state instead of acting on a stale one.
+    fn transaction<T, F>(&self, mut body: F) -> PortResult<T>
     where
-        F: FnOnce(&mut Conn) -> PortResult<T>,
+        F: FnMut(&mut Conn) -> PortResult<T>,
     {
         let mut client = self.client.lock().map_err(|_| lock_error())?;
-        client
-            .query_drop("START TRANSACTION")
-            .map_err(to_internal)?;
-        match body(&mut client) {
-            Ok(value) => {
-                client.query_drop("COMMIT").map_err(to_internal)?;
-                Ok(value)
-            }
-            Err(error) => {
-                // Best effort: a failed ROLLBACK must not mask the original error.
-                let _ = client.query_drop("ROLLBACK");
-                Err(error)
+        let mut attempts = 0u8;
+        loop {
+            attempts += 1;
+            client
+                .query_drop("START TRANSACTION")
+                .map_err(to_internal)?;
+            match body(&mut client) {
+                Ok(value) => {
+                    client.query_drop("COMMIT").map_err(to_internal)?;
+                    return Ok(value);
+                }
+                Err(error) => {
+                    // Best effort: a failed ROLLBACK must not mask the original error.
+                    let _ = client.query_drop("ROLLBACK");
+                    if attempts < LOCK_RETRY_LIMIT && is_transient_lock_abort(&error) {
+                        continue;
+                    }
+                    return Err(error);
+                }
             }
         }
     }
@@ -395,8 +438,8 @@ impl MetadataPort for MysqlStore {
         let scope_key_value = scope_key(scope);
         self.transaction(move |client| {
             // `FOR UPDATE` gives the read-modify-write the same serialisation
-            // PostgreSQL's row lock provides: under InnoDB's default REPEATABLE
-            // READ a plain SELECT would not lock the row.
+            // PostgreSQL's row lock provides: under InnoDB a plain SELECT would
+            // not lock the row (at any isolation level).
             let rows = query_rows(
                 client,
                 "SELECT revision FROM metadata WHERE scope = ? AND mkey = ? FOR UPDATE",
@@ -446,11 +489,13 @@ impl MetadataPort for MysqlStore {
                     ),
                 )
                 .map_err(to_internal)?;
+            // Cloned, not moved: the transaction body may run again on a
+            // transient lock abort, so it must not consume its captures.
             Ok(MetadataEntry {
                 key: key.to_string(),
                 revision,
                 etag,
-                value,
+                value: value.clone(),
             })
         })
     }
@@ -624,7 +669,9 @@ impl OutboxPort for MysqlStore {
                         event.aggregate_ref.clone(),
                         event.aggregate_revision,
                         event.payload.to_string(),
-                        event.idempotency_key,
+                        // Cloned, not moved: the transaction body may run again
+                        // on a transient lock abort.
+                        event.idempotency_key.clone(),
                     ),
                 )
                 .map_err(to_internal)?;

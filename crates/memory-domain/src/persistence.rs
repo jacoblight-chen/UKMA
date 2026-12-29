@@ -664,6 +664,10 @@ pub enum AdapterProfileKind {
     Sqlite { path: String },
     /// PostgreSQL + Qdrant (production deployment).
     Postgres { url: String, qdrant_url: String },
+    /// MySQL canonical store (profile C's SQL alternative: Metadata + Outbox;
+    /// the derived projections stay with PostgreSQL/Qdrant or the SQLite
+    /// file, and the capability declaration says so).
+    Mysql { url: String },
 }
 
 /// Configuration for building a StorageRouter from a profile.

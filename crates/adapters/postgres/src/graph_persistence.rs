@@ -24,8 +24,11 @@ use ukma_contracts::ScopeRef;
 /// (distinct from the main store's `DDL_LOCK_KEY`).
 const GRAPH_DDL_LOCK_KEY: i64 = 9_156_002;
 
-/// The DDL version of the graph tables this adapter knows.
-const GRAPH_DDL_VERSION: i64 = 1;
+/// The DDL version of the graph tables this adapter knows. The type matches
+/// the `graph_ddl.version` column (`INTEGER`): the server infers the
+/// parameter type from the insert target, and an `i64` parameter against an
+/// `Int4` column is a client-side type refusal (`WrongType`).
+const GRAPH_DDL_VERSION: i32 = 1;
 
 /// The DDL of the graph tables (idempotent).
 const GRAPH_DDL: &str = "
@@ -106,12 +109,18 @@ impl PostgresCodeGraphStore {
         client
             .execute("SELECT pg_advisory_lock($1)", &[&GRAPH_DDL_LOCK_KEY])
             .map_err(to_code)?;
+        // The DDL runs first (idempotent, advisory-locked): the version table
+        // must exist before it can be read, so a first-ever connection would
+        // otherwise fail on a missing `graph_ddl` relation. Creating the
+        // tables is a no-op when a (possibly newer) schema is already there,
+        // so the version gate below stays the single refusal point.
+        client.batch_execute(GRAPH_DDL).map_err(to_code)?;
         // A schema version newer than this adapter's is refused rather than
         // silently reset (the mirror of the SQLite `user_version` gate).
-        let stored: Option<i64> = client
+        let stored: Option<i32> = client
             .query_opt("SELECT version FROM graph_ddl WHERE id = 1", &[])
             .map_err(to_code)?
-            .map(|row| row.get::<_, i64>(0));
+            .map(|row| row.get::<_, i32>(0));
         if let Some(version) = stored {
             if version > GRAPH_DDL_VERSION {
                 let _ = client.execute("SELECT pg_advisory_unlock($1)", &[&GRAPH_DDL_LOCK_KEY]);
@@ -120,7 +129,6 @@ impl PostgresCodeGraphStore {
                 )));
             }
         }
-        client.batch_execute(GRAPH_DDL).map_err(to_code)?;
         client
             .execute(
                 "INSERT INTO graph_ddl (id, version) VALUES (1, $1)

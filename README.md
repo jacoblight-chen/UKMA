@@ -958,6 +958,8 @@ UKMA 以 `pro` domain 提供 29 個 read-only 的 CodeGraph Pro 相容 operation
 
 UKMA **不綁定任何特定模型**；所有 AI 能力都是**可選**的，未配置時誠實 fail-closed（`MODEL_UNAVAILABLE` / `unwired`），其餘功能照常。AI 分三層、彼此獨立：**LLM（chat 生成）**、**VLM（視覺）**、**嵌入模型（on-device 語意檢索）**，加上**媒體 provider**（OCR 等能力，不是 LLM）。
 
+> **統一設定檔（ADR-105）**：所有設定（含以下模型接線）統一收進 `.ukma/ukma.json` / `~/.ukma/ukma.json`；完整範本、逐欄環境變數對映與硬規則見 [docs/UKMA_Configuration_Template.md](docs/UKMA_Configuration_Template.md)。舊的 `~/.ukma/llm.json` / `~/.ukma/db.json` 已棄用（`ukma config migrate` 搬遷）。
+
 ### LLM（chat）— 單一 process-wide provider
 
 整個進程**只有一個** LLM provider（`LlmRuntime`，ADR-090），避免同一進程對兩個不同模型；所有 LLM 消費者（`memory.chat`、`memory.extract`、`memory.fold`、`memory.consolidate`、code-intelligence 的 query planner）共用它。
