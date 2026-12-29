@@ -26,15 +26,15 @@
   },
   "$defs": {
     "wire.SkillRead": {
-      "description": "`skill.read` request: read a skill.",
+      "description": "`skill.read` request (SKILL-05): read a skill by id.",
       "properties": {
-        "skill_ref": {
-          "description": "The skill to read.",
+        "skill_id": {
+          "description": "The skill identifier.",
           "type": "string"
         }
       },
       "required": [
-        "skill_ref"
+        "skill_id"
       ],
       "type": "object"
     },

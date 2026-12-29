@@ -1027,3 +1027,48 @@ fn every_e2e_scenario_has_a_registered_operation_behind_it() {
     let _: Value = json!({ "tenant": TENANT });
     let _ = foreign_ctx("tenant-z");
 }
+
+// ---------------------------------------------------------------------------
+// A cross-scope `requirement_scope` is a FORBIDDEN refusal, never an INTERNAL
+// fault: the registry declares FORBIDDEN (never CROSS_SCOPE_DENIED) for the
+// traceability operations, so the gateway must surface the domain's
+// cross-scope denial as FORBIDDEN instead of rewriting it to a 500.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn e2e_api_13_a_foreign_requirement_scope_is_forbidden_not_internal() {
+    let env = env();
+    let context = ctx();
+    let response = env.dispatch(
+        "traceability.query_coverage",
+        &context,
+        json!({
+            "requirement_scope": {
+                "tenant_id": "other",
+                "project_id": "other",
+                "repo_id": null,
+                "workspace_id": null,
+                "agent_id": null,
+                "session_id": null
+            },
+            "requirement_refs": [],
+            "implementation_kinds": [],
+            "accepted_only": false,
+            "include_unindexed": false,
+            "page": { "cursor": null, "limit": 20 }
+        }),
+    );
+    let error = response
+        .error
+        .clone()
+        .expect("a foreign requirement scope is refused");
+    assert_eq!(error.code, "FORBIDDEN", "unexpected code: {error:?}");
+    assert!(
+        error.safe_message.starts_with("cross-scope denial:"),
+        "the honest wording is used, got: {error:?}"
+    );
+    assert!(
+        response.warnings.is_empty(),
+        "a declared code must not raise a drift warning: {response:?}"
+    );
+}

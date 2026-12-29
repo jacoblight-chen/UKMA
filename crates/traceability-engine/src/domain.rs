@@ -1081,7 +1081,13 @@ impl fmt::Display for TraceError {
             TraceError::NotFound { resource } => write!(f, "{resource} not found"),
             TraceError::Forbidden { required_scope } => write!(f, "missing scope {required_scope}"),
             TraceError::CrossScopeDenied { requested, actual } => {
-                write!(f, "scope {requested} cannot access {actual}")
+                // Same wording rule as `MemoryError::CrossScopeDenied`: the
+                // fields carry whatever the denial compared, not necessarily
+                // two scopes.
+                write!(
+                    f,
+                    "cross-scope denial: requested `{requested}`, actual `{actual}`"
+                )
             }
             TraceError::EtagMismatch { expected, actual } => {
                 write!(f, "etag mismatch: expected {expected}, found {actual}")

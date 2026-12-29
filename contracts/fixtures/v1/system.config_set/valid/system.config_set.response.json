@@ -1,0 +1,17 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "written": true,
+    "path": "F:/proj/.ukma/ukma.json",
+    "sections": [
+      "llm"
+    ],
+    "restart_required": true
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

@@ -12,7 +12,10 @@
 //!   connections, WAL + `busy_timeout` for cross-process writer safety); their
 //!   search indexes are in-process copies loaded at open (brute-force vector
 //!   scan — no ANN approximation).
-//! - `postgres` — declared but not built in this binary (`CAPABILITY_UNAVAILABLE`).
+//! - `postgres` — PostgreSQL (Metadata/Outbox/FullText/Graph) + Qdrant
+//!   (Vector) over REST, filesystem artifacts; built with the `pgqdrant`
+//!   feature (ADR-061/ADR-062). Without it the profile stays a fail-closed
+//!   reachability probe.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -266,29 +269,151 @@ pub fn build(config: &AdapterProfileConfig) -> Result<Composed, String> {
             if !probe_reachable(qdrant_url, 6333) {
                 return Err(capability_unavailable("qdrant", "Qdrant", qdrant_url));
             }
-            Err(
-                "profile `postgres` passed the reachability probes but the storage build is \
-                 declared but not wired in this binary; see ADR-061/ADR-062"
-                    .to_string(),
-            )
+            // Both services answered: with the `pgqdrant` feature the storage
+            // build is wired — PostgreSQL serves Metadata/Outbox/FullText/Graph
+            // and Qdrant serves Vector, over the canonical minimum profile the
+            // memory domain asserts. Without the feature the build refuses
+            // honestly instead of pretending the adapters exist.
+            #[cfg(feature = "pgqdrant")]
+            {
+                let postgres = Arc::new(
+                    ukma_adapter_postgres::PostgresStore::connect(url)
+                        .map_err(|error| error.to_string())?,
+                );
+                let api_key = std::env::var("UKMA_QDRANT_API_KEY")
+                    .ok()
+                    .filter(|value| !value.trim().is_empty());
+                let qdrant = Arc::new(
+                    ukma_adapter_qdrant::QdrantStore::connect(qdrant_url, api_key)
+                        .map_err(|error| error.to_string())?,
+                );
+                // The artifact port has no database owner in profile C; the
+                // filesystem adapter serves it durably, as in the sqlite arm.
+                let artifacts = Arc::new(
+                    FilesystemArtifacts::open(pgqdrant_artifact_root()?)
+                        .map_err(|error| error.to_string())?,
+                );
+                let capabilities = vec![
+                    CapabilityProbe::capabilities(&*postgres),
+                    CapabilityProbe::capabilities(&*qdrant),
+                ];
+                let graph: Arc<dyn GraphPort> = postgres.clone();
+                let metadata: Arc<dyn MetadataPort> = postgres.clone();
+                let fulltext: Arc<dyn FullTextPort> = postgres.clone();
+                let vector: Arc<dyn VectorPort> = qdrant.clone();
+                let outbox: Arc<dyn OutboxPort> = postgres.clone();
+                let artifact: Arc<dyn ArtifactPort> = artifacts.clone() as Arc<dyn ArtifactPort>;
+                let router =
+                    StorageRouter::new(graph, metadata, fulltext, vector, artifact, outbox)
+                        .with_capabilities(capabilities);
+                // The same canonical minimum the sqlite arm asserts (§40.5):
+                // Metadata, Outbox, FullText, Vector and Graph must answer.
+                router
+                    .assert_ready(&[
+                        Port::Metadata,
+                        Port::Outbox,
+                        Port::FullText,
+                        Port::Vector,
+                        Port::Graph,
+                    ])
+                    .map_err(|error| error.to_string())?;
+                let mut warnings = vec![
+                    "artifacts are filesystem-backed under the profile's artifact root; a \
+                     postgres-only backup misses them"
+                        .to_string(),
+                ];
+                warnings.extend(note);
+                Ok(Composed {
+                    router: Arc::new(router),
+                    profile: "postgres",
+                    encryption: state,
+                    warnings,
+                    adapters: vec![
+                        "postgres".to_string(),
+                        "qdrant".to_string(),
+                        "filesystem-artifacts".to_string(),
+                    ],
+                })
+            }
+            #[cfg(not(feature = "pgqdrant"))]
+            {
+                let _ = (url, qdrant_url);
+                Err(
+                    "profile `postgres` passed the reachability probes but the storage build \
+                     is declared but not wired in this binary; build with `--features pgqdrant` \
+                     to attach the PostgreSQL + Qdrant adapters; see ADR-061/ADR-062"
+                        .to_string(),
+                )
+            }
         }
         AdapterProfileKind::Mysql { url } => {
-            // Same fail-closed shape as `postgres`: the reachability probe runs
-            // first, and the build then refuses honestly. The MySQL canonical
-            // adapter serves Metadata + Outbox only (the derived projections —
-            // full-text, vectors, graph — are PostgreSQL/Qdrant or the SQLite
-            // file), so it cannot satisfy the canonical minimum profile the
-            // memory domain asserts; that boundary is stated, not faked.
+            // Same fail-closed shape as `postgres`: the reachability probe
+            // runs first, and the build then refuses honestly. With the
+            // `mysqlprofile` feature the MySQL canonical adapter serves every
+            // canonical port (Metadata/Outbox in SQL, native ngram full-text,
+            // brute-force vector k-NN, and the graph tables), so the canonical
+            // minimum the memory domain asserts is satisfied. Without the
+            // feature the build refuses instead of pretending the adapter
+            // exists.
             if !probe_reachable(url, 3306) {
                 return Err(capability_unavailable("mysql", "MySQL", url));
             }
-            Err(
-                "profile `mysql` passed the reachability probe but the storage build is \
-                 declared but not wired in this binary (the MySQL canonical adapter serves \
-                 Metadata + Outbox only, below the canonical minimum profile); see \
-                 ADR-061/ADR-062"
-                    .to_string(),
-            )
+            #[cfg(feature = "mysqlprofile")]
+            {
+                let mysql = Arc::new(
+                    ukma_adapter_mysql::MysqlStore::connect(url)
+                        .map_err(|error| error.to_string())?,
+                );
+                let artifacts = Arc::new(
+                    FilesystemArtifacts::open(mysql_artifact_root()?)
+                        .map_err(|error| error.to_string())?,
+                );
+                let capabilities = vec![CapabilityProbe::capabilities(&*mysql)];
+                let graph: Arc<dyn GraphPort> = mysql.clone();
+                let metadata: Arc<dyn MetadataPort> = mysql.clone();
+                let fulltext: Arc<dyn FullTextPort> = mysql.clone();
+                let vector: Arc<dyn VectorPort> = mysql.clone();
+                let outbox: Arc<dyn OutboxPort> = mysql.clone();
+                let artifact: Arc<dyn ArtifactPort> = artifacts.clone() as Arc<dyn ArtifactPort>;
+                let router =
+                    StorageRouter::new(graph, metadata, fulltext, vector, artifact, outbox)
+                        .with_capabilities(capabilities);
+                router
+                    .assert_ready(&[
+                        Port::Metadata,
+                        Port::Outbox,
+                        Port::FullText,
+                        Port::Vector,
+                        Port::Graph,
+                    ])
+                    .map_err(|error| error.to_string())?;
+                let mut warnings = vec![
+                    "the vector index is an exact brute-force k-NN computed in-process over the \
+                     MySQL rows (no ANN approximation)"
+                        .to_string(),
+                    "artifacts are filesystem-backed under the profile's artifact root; a \
+                     mysql-only backup misses them"
+                        .to_string(),
+                ];
+                warnings.extend(note);
+                Ok(Composed {
+                    router: Arc::new(router),
+                    profile: "mysql",
+                    encryption: state,
+                    warnings,
+                    adapters: vec!["mysql".to_string(), "filesystem-artifacts".to_string()],
+                })
+            }
+            #[cfg(not(feature = "mysqlprofile"))]
+            {
+                let _ = url;
+                Err(
+                    "profile `mysql` passed the reachability probe but the storage build is \
+                     declared but not wired in this binary; build with `--features mysqlprofile` \
+                     to attach the MySQL canonical adapter; see ADR-061/ADR-062"
+                        .to_string(),
+                )
+            }
         }
     }
 }
@@ -317,6 +442,13 @@ fn probe_reachable(url: &str, default_port: u16) -> bool {
 fn split_host_port(url: &str, default_port: u16) -> (String, u16) {
     let without_scheme = url.split_once("://").map(|(_, rest)| rest).unwrap_or(url);
     let hostport = without_scheme.split(['/', '?', '#']).next().unwrap_or("");
+    // A URL may carry userinfo (`postgres://user:pass@host:5432/db`); the
+    // probe addresses the host, so the credentials must be stripped or the
+    // "host" would include them and never resolve.
+    let hostport = hostport
+        .rsplit_once('@')
+        .map(|(_, host)| host)
+        .unwrap_or(hostport);
     match hostport.rsplit_once(':') {
         Some((host, port)) => (
             host.to_string(),
@@ -815,6 +947,35 @@ fn artifact_root(db_path: &str) -> Result<PathBuf, String> {
         .and_then(|stem| stem.to_str())
         .unwrap_or("ukma");
     let root = parent.join(format!("{stem}.artifacts"));
+    std::fs::create_dir_all(&root)
+        .map_err(|error| format!("cannot create artifact root {}: {error}", root.display()))?;
+    Ok(root)
+}
+
+/// The artifact root for the PostgreSQL + Qdrant profile: the project tool
+/// directory's `ukma-postgres.artifacts` (the DSN carries no filesystem path,
+/// so the root cannot be derived from it the way the sqlite arm derives one).
+/// Created here because the port must be usable before any init step ran.
+#[cfg(feature = "pgqdrant")]
+fn pgqdrant_artifact_root() -> Result<PathBuf, String> {
+    let dir = std::env::current_dir()
+        .map_err(|error| format!("cannot resolve the working directory: {error}"))?
+        .join(".ukma");
+    let root = dir.join("ukma-postgres.artifacts");
+    std::fs::create_dir_all(&root)
+        .map_err(|error| format!("cannot create artifact root {}: {error}", root.display()))?;
+    Ok(root)
+}
+
+/// The artifact root for the MySQL profile: the project tool directory's
+/// `ukma-mysql.artifacts` (same reasoning as the PostgreSQL arm — the DSN
+/// carries no filesystem path).
+#[cfg(feature = "mysqlprofile")]
+fn mysql_artifact_root() -> Result<PathBuf, String> {
+    let dir = std::env::current_dir()
+        .map_err(|error| format!("cannot resolve the working directory: {error}"))?
+        .join(".ukma");
+    let root = dir.join("ukma-mysql.artifacts");
     std::fs::create_dir_all(&root)
         .map_err(|error| format!("cannot create artifact root {}: {error}", root.display()))?;
     Ok(root)
@@ -1337,6 +1498,26 @@ mod tests {
         assert!(
             error.contains("PostgreSQL"),
             "the dsn service is named first: {error}"
+        );
+    }
+
+    #[test]
+    fn the_probe_host_parsing_strips_url_userinfo_and_ports() {
+        // A DSN carrying credentials must probe the host, never the
+        // `user@host` token (DNS would never resolve it).
+        assert_eq!(
+            split_host_port("postgres://ukma:secret@db.example.com:5432/ukma", 5432),
+            ("db.example.com".to_string(), 5432)
+        );
+        assert_eq!(
+            split_host_port("http://127.0.0.1:6333", 6333),
+            ("127.0.0.1".to_string(), 6333)
+        );
+        // A userinfo-only password containing '@' still resolves the last
+        // '@' as the credentials/host boundary (URL semantics).
+        assert_eq!(
+            split_host_port("postgres://u:p@ss@localhost/db", 5432),
+            ("localhost".to_string(), 5432)
         );
     }
 

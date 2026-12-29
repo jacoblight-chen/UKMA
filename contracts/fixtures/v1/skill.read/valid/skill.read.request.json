@@ -13,6 +13,6 @@
     "consistency": "eventual"
   },
   "input": {
-    "skill_ref": "x"
+    "skill_id": "x"
   }
 }

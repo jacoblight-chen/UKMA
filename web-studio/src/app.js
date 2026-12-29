@@ -3528,10 +3528,12 @@ export async function start(doc, options = {}) {
 
   // The boot list loader, guarded by its own scope. A failure here is silent
   // by design (the console's Refresh button is the explicit retry); the
-  // gateway is the authority either way.
-  const loadDatabaseConnections = async () => {
+  // gateway is the authority either way. `includeProfiles` reports the built
+  // profile flag per connection — the boot loader omits it, so a fresh
+  // connect+introspection can re-list with the flag to tell the truth.
+  const loadDatabaseConnections = async (includeProfiles = false) => {
     if (!caps.canReadDatabase) return;
-    const result = await client.call('database.connections', { include_profiles: false });
+    const result = await client.call('database.connections', { include_profiles: includeProfiles });
     if (!result.ok) return;
     const connections = Array.isArray(result.data?.connections) ? result.data.connections : [];
     state = { ...state, dbConnections: connections };
@@ -3586,6 +3588,27 @@ export async function start(doc, options = {}) {
     if (result.ok) {
       state = { ...state, phase: 'idle' };
       await loadDatabaseConnections();
+      // The query flow needs a built profile (the gateway refuses a query
+      // whose connection has none — "run database.profile first"); introspect
+      // the fresh connection right away so "Run query" works without a second
+      // manual step. A profile failure is not fatal: the honest notice stays
+      // on the page and the manual "Get profile" button remains.
+      const freshId = String(
+        result.data?.connection_id ?? input.connection_id ?? '',
+      ).trim();
+      if (freshId && caps.canReadDatabase) {
+        const profile = await client.call('database.profile', {
+          connection_id: freshId,
+          refresh: false,
+        });
+        if (profile.ok) {
+          state = { ...state, dbResult: profile.data ?? null };
+          // Re-list with the profile flag so the connections table reflects
+          // the introspection that just happened (the boot loader omits it,
+          // which would otherwise keep showing "not built").
+          await loadDatabaseConnections(true);
+        }
+      }
     } else {
       flash(result.error.code, result.error.message);
     }
@@ -3727,6 +3750,21 @@ export async function start(doc, options = {}) {
   // (model wiring, adapters, operation counts) and `system.storage_status`
   // (the profile actually serving reads). A storage refusal does not hide
   // the capabilities snapshot — the status block shows what arrived.
+  // The settings editors prefill from the resolved config, so entering the
+  // page pulls the read once — the operator sees the current values without
+  // pressing "Read ukma.json" first. The pull happens only when the page has
+  // no snapshot yet (a manual read still refreshes it), and a failure stays
+  // silent: the editors simply start blank, and the manual button remains.
+  const settingsAutoLoad = async () => {
+    if (!caps.canReadSystem || state.view !== 'settings') return;
+    if (state.configFile) return;
+    const result = await client.call('system.config_get', {});
+    if (result.ok) {
+      state = { ...state, configFile: result.data ?? null };
+      paint();
+    }
+  };
+
   const settingsCapabilities = async () => {
     if (!caps.canReadSystem) {
       flash('FORBIDDEN', 'reading gateway capabilities needs system:read');
@@ -5031,6 +5069,9 @@ export async function start(doc, options = {}) {
     if (action === 'nav') {
       state = setView(state, target.dataset.view);
       paint();
+      // The settings editors prefill from the resolved config: entering the
+      // page pulls the read once so they are never blank on arrival.
+      await settingsAutoLoad();
       return;
     }
     if (action === 'op-row-add' || action === 'op-row-remove') {
@@ -5829,13 +5870,19 @@ export async function start(doc, options = {}) {
 
   await loadHealth();
   await loadSessions();
+  // The settings editors prefill from the resolved config: a deep-linked
+  // settings page pulls the read once at boot, like entering the page via
+  // the nav.
+  await settingsAutoLoad();
   // Track C: the connection console, guarded by its own scopes.
   await loadGatewayKeys();
   await loadOauthClients();
-  // Track C item 3: a deep-linked session opens at boot (on the sessions page).
+  // Track C item 3: a deep-linked session opens at boot. The sessions page
+  // is the link's default landing — but an explicit `?view=` deep link wins,
+  // or the session parameter would silently swallow it.
   if (config.session && caps.canBrowse) {
     await openSession(config.session);
-    state = setView(state, 'sessions');
+    if (!config.view) state = setView(state, 'sessions');
   }
   await resetAndLoadTree();
   // S12-A: the domain consoles, each guarded by its own scope.

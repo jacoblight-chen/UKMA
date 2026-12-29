@@ -863,7 +863,10 @@ impl fmt::Display for MemoryError {
                 write!(f, "missing scope {required_scope}")
             }
             MemoryError::CrossScopeDenied { requested, actual } => {
-                write!(f, "scope {requested} cannot access {actual}")
+                // The fields carry whatever the denial compared — a
+                // tenant/project pair or a session/agent identity — so the
+                // message must not claim both are "scopes".
+                write!(f, "cross-scope denial: requested `{requested}`, actual `{actual}`")
             }
             MemoryError::EtagMismatch { expected, actual } => {
                 write!(f, "etag mismatch: expected {expected}, found {actual}")

@@ -28,6 +28,22 @@ webdav = []
 # streaming path (rather than the honest `llm_unavailable` degradation) opts
 # in with `--features openai`.
 openai = ["ukma-composition/openai"]
+# The PostgreSQL + Qdrant storage build (profile C, ADR-061/062): the
+# composition root wires the `postgres` profile to real adapters. Off by
+# default; opts in with `--features pgqdrant` alongside `UKMA_PROFILE=postgres`
+# (plus `UKMA_PG_URL` / `UKMA_QDRANT_URL`).
+pgqdrant = ["ukma-composition/pgqdrant"]
+# The MySQL storage build (profile C SQL alternative, ADR-061/062): the
+# composition root wires the `mysql` profile to the MySQL canonical adapter
+# (every canonical port). Off by default; opts in with `--features mysqlprofile`
+# alongside `UKMA_PROFILE=mysql` (plus `UKMA_MYSQL_URL`).
+mysqlprofile = ["ukma-composition/mysqlprofile"]
+# The external database drivers (DBAPI-01..06): attaches the sqlite/postgres/
+# mysql clients when the matching `UKMA_DB_*_ENDPOINT` variable is set. Off by
+# default; a deployment opts in with `--features dbclients` and the endpoint
+# variables. Without the feature (or without a variable) every engine stays
+# `CAPABILITY_UNAVAILABLE` — never empty rows.
+dbclients = ["ukma-mcp/dbclients"]
 # The C-b federation bridge surface (D6, P4 exit gate): the server acts as a
 # federation **peer** -- `POST /federation/bridge` accepts a wire envelope,
 # dispatches the named operation through the same gateway authorization chain

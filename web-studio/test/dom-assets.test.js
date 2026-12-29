@@ -2139,3 +2139,67 @@ test('a_reader_sees_the_snapshots_console_as_unavailable', async () => {
   assert.ok(!section.includes('data-form="snapshot-restore"'), 'no restore zone');
   studio.destroy();
 });
+
+// ---- the Database console: connect auto-builds the profile ----
+
+// The gateway refuses a query whose connection has no built profile ("run
+// database.profile first"); the studio introspects a fresh connection right
+// after a successful connect so "Run query" works without a second step.
+test('a_successful_connect_auto_builds_the_profile_so_query_works', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(
+    ['database:read', 'database:connect', 'database:query'],
+    calls,
+    {
+      'database.connect': {
+        status: 'ok',
+        data: { connection_id: 'demo-db', engine: 'sqlite', endpoint: 'f:/x.db', profile_built: false },
+      },
+    },
+  );
+  await submit('db-connect', {
+    engine: 'sqlite',
+    endpoint: 'F:/UKMA/target/studio-test.db',
+    database: '',
+    connection_id: 'demo-db',
+    credential: '',
+  });
+  assert.ok(
+    calls.some((entry) => entry.operation === 'database.connect'),
+    'the connect request went out',
+  );
+  const profile = calls.find((entry) => entry.operation === 'database.profile');
+  assert.ok(profile, 'the profile is built right after connect');
+  assert.deepEqual(profile.input, { connection_id: 'demo-db', refresh: false });
+  studio.destroy();
+});
+
+test('a_profile_failure_after_connect_does_not_roll_it_back', async () => {
+  const calls = [];
+  const { studio, submit } = await bootStudio(
+    ['database:read', 'database:connect'],
+    calls,
+    {
+      'database.connect': { status: 'ok', data: { connection_id: 'demo-db' } },
+      'database.profile': {
+        status: 'error',
+        error: { code: 'INTERNAL', safe_message: 'introspection failed', retryable: false },
+      },
+    },
+  );
+  await submit('db-connect', {
+    engine: 'sqlite',
+    endpoint: 'F:/x.db',
+    database: '',
+    connection_id: '',
+    credential: '',
+  });
+  const profile = calls.find((entry) => entry.operation === 'database.profile');
+  assert.ok(profile, 'the profile attempt still goes out');
+  assert.equal(
+    studio.state.phase,
+    'idle',
+    'the connect success is not rolled back by a profile failure',
+  );
+  studio.destroy();
+});

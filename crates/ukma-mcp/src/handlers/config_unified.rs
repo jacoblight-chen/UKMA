@@ -187,6 +187,54 @@ pub fn register_config_ops(
                         false,
                     ));
                 }
+                // The published request schema constrains these six fields to
+                // `minimum: 1`; the typed decode cannot express a minimum, so
+                // enforce it here — the same refusal the legacy
+                // `system.llm_config_set` makes for its `timeout_secs`.
+                let checks: Vec<(&str, Option<u64>)> = vec![
+                    (
+                        "llm.timeout_secs",
+                        file_input.llm.as_ref().and_then(|llm| llm.timeout_secs),
+                    ),
+                    (
+                        "llm.gateway_port",
+                        file_input
+                            .llm
+                            .as_ref()
+                            .and_then(|llm| llm.gateway_port.map(u64::from)),
+                    ),
+                    (
+                        "embedding.dimension",
+                        file_input
+                            .embedding
+                            .as_ref()
+                            .and_then(|embedding| embedding.dimension.map(u64::from)),
+                    ),
+                    (
+                        "gateway.port",
+                        file_input
+                            .gateway
+                            .as_ref()
+                            .and_then(|gateway| gateway.port.map(u64::from)),
+                    ),
+                    (
+                        "daemon.poll_secs",
+                        file_input.daemon.as_ref().and_then(|daemon| daemon.poll_secs),
+                    ),
+                    (
+                        "daemon.idle_secs",
+                        file_input.daemon.as_ref().and_then(|daemon| daemon.idle_secs),
+                    ),
+                ];
+                for (name, secs) in checks {
+                    if secs.is_some_and(|secs| secs < 1) {
+                        return Err(GatewayError::new(
+                            "INVALID_ARGUMENT",
+                            format!("{name} must be at least 1"),
+                            false,
+                        ));
+                    }
+                }
                 let fingerprint = format!("config-file|{input}");
                 let mut inner = ops.lock();
                 if let Some(replay) =

@@ -918,3 +918,19 @@ fn episodic_state_machine_is_reachable_only_through_legal_moves() {
     assert!(!EpisodeState::Tombstoned.is_live());
     assert!(!EpisodeState::Purged.is_live());
 }
+
+#[test]
+fn cross_scope_denial_message_does_not_claim_two_scopes() {
+    // The compared fields can carry a session/agent identity, not only
+    // scopes, so the wording must not call them scopes. The gateway still
+    // maps the denial to NOT_FOUND/FORBIDDEN (existence never leaks); the
+    // domain message itself stays honest about what was compared.
+    let err = memory_domain::domain::MemoryError::CrossScopeDenied {
+        requested: "demo/studio".into(),
+        actual: "demo/studio".into(),
+    };
+    let text = err.to_string();
+    assert!(text.starts_with("cross-scope denial:"), "got: {text}");
+    assert!(!text.contains("cannot access"), "got: {text}");
+    assert_eq!(err.code(), "CROSS_SCOPE_DENIED");
+}

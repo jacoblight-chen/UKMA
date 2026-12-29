@@ -14,6 +14,18 @@ openai = ["intelligence-core/openai"]
 # sequence-classification session (`UKMA_RERANKER_MODEL` opt-in) to the
 # persistent service. Off by default: the ONNX runtime is a deployment asset.
 onnx = ["dep:embedding-engine", "embedding-engine/onnx"]
+# The PostgreSQL + Qdrant storage build (profile C, ADR-061/062): wires
+# `AdapterProfileKind::Postgres` to a real router (PostgreSQL serves
+# Metadata/Outbox/FullText/Graph, Qdrant serves Vector). Off by default: the
+# `postgres` profile stays a reachability probe without it. Opts in with
+# `--features pgqdrant`.
+pgqdrant = ["dep:ukma-adapter-postgres", "dep:ukma-adapter-qdrant"]
+# The MySQL storage build (profile C SQL alternative, ADR-061/062): wires
+# `AdapterProfileKind::Mysql` to a real router — the MySQL canonical adapter
+# serves every canonical port (Metadata/Outbox/FullText with the native ngram
+# parser, brute-force Vector, Graph). Off by default; opts in with
+# `--features mysqlprofile`.
+mysqlprofile = ["dep:ukma-adapter-mysql"]
 
 [dependencies]
 serde_json = "1"
@@ -36,3 +48,9 @@ ukma-contracts = { path = "../ukma-contracts" }
 ukma-pack = { path = "../ukma-pack" }
 ukma-adapter-filesystem = { path = "../adapters/filesystem" }
 ukma-adapter-sqlite = { path = "../adapters/sqlite" }
+# The profile-C adapters; optional, only the `pgqdrant` feature pulls them in.
+ukma-adapter-postgres = { path = "../adapters/postgres", optional = true }
+ukma-adapter-qdrant = { path = "../adapters/qdrant", optional = true }
+# The MySQL canonical adapter; optional, only the `mysqlprofile` feature pulls
+# it in.
+ukma-adapter-mysql = { path = "../adapters/mysql", optional = true }

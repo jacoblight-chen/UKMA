@@ -185,3 +185,43 @@ test('mc_ui_t11_the_config_fetch_forwards_the_deep_link_query', async () => {
   assert.equal(config.principalId, 'operator');
   assert.deepEqual(config.scopes, ['memory:read', 'memory:write']);
 });
+
+test('mc_ui_t12_an_explicit_view_deep_link_wins_over_the_session_landing', async () => {
+  // A URL carrying both `session` and `view` must land on the explicit view:
+  // the session deep link still opens (its turns load), but it must not
+  // silently swallow the view the operator asked for.
+  const doc = fakeDocument();
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    const envelope = JSON.parse(init.body);
+    calls.push(envelope.operation);
+    if (envelope.operation === 'memory.session_get') {
+      return {
+        ok: true,
+        async json() {
+          return {
+            status: 'ok',
+            data: {
+              session_id: 's-1',
+              state: 'active',
+              turn_count: 1,
+              turns: [],
+              etag: 'e1',
+              updated_at: 't1',
+            },
+          };
+        },
+      };
+    }
+    return bootFetch(calls)(url, init);
+  };
+  const win = {
+    UKMA_STUDIO: { ...IDENTITY, view: 'browser', session: 's-1' },
+    fetch: fetchImpl,
+  };
+  const studio = await start(doc, { win, fetchImpl });
+  assert.equal(studio.state.view, 'browser', 'the explicit view survives boot');
+  assert.ok(calls.includes('memory.session_get'), 'the session still opens');
+  assert.equal(studio.state.selectedSession?.session_id, 's-1');
+  studio.destroy();
+});

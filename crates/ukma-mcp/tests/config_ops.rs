@@ -306,6 +306,49 @@ fn the_config_set_writes_the_file_and_the_read_agrees_with_the_write() {
 }
 
 #[test]
+fn the_config_set_refuses_the_schema_minimums_the_typed_decode_cannot_express() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = temp_dir("set-minimums");
+    point_at(&dir);
+    let gateway = grant(default_gateway(), &["system:read", "system:manage"]);
+    // The published request schema constrains these six fields to
+    // `minimum: 1`; the typed decode cannot express a minimum, so the
+    // handler enforces it (the same refusal the legacy `llm_config_set`
+    // makes for its `timeout_secs`).
+    for input in [
+        json!({"llm": {"timeout_secs": 0}}),
+        json!({"llm": {"gateway_port": 0}}),
+        json!({"embedding": {"dimension": 0}}),
+        json!({"gateway": {"port": 0}}),
+        json!({"daemon": {"poll_secs": 0}}),
+        json!({"daemon": {"idle_secs": 0}}),
+    ] {
+        let code = code_of(&gateway, "system.config_set", input.clone());
+        assert_eq!(
+            code, "INVALID_ARGUMENT",
+            "refused with the declared validation code for {input}"
+        );
+    }
+    assert!(
+        !dir.join("ukma.json").exists(),
+        "a refused merge touches no file"
+    );
+    // The legal minimum (1) passes and lands on disk.
+    let data = data_of(
+        &gateway,
+        "system.config_set",
+        json!({"llm": {"timeout_secs": 1}, "daemon": {"poll_secs": 1}}),
+    );
+    assert_eq!(data["written"], true);
+    let on_disk: Value = serde_json::from_str(
+        &std::fs::read_to_string(dir.join("ukma.json")).expect("file written"),
+    )
+    .expect("file is JSON");
+    assert_eq!(on_disk["llm"]["timeout_secs"], 1);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
 fn the_config_set_is_a_field_level_merge_not_a_section_replacement() {
     let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = temp_dir("set-merge");

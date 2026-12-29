@@ -80,7 +80,7 @@ fn expected_counts() -> BTreeMap<&'static str, usize> {
         ("peers", 4),
         ("gateway", 24), // gap-fill: + new_context, context_remaining
         ("traceability", 17),
-        ("system", 53), // + 4 config-file ops (llm/db config get/set, SYS-49..52)
+        ("system", 55), // + 4 config-file ops (SYS-49..52); + config_get/config_set (SYS-53/54, ADR-105)
         ("pro", 41), // A-r2 gap closure: + 8 Tier-3 bounty detectors; W-1.4: + 4 harness-only detectors
         ("oauth", 5), // ADR-094
         ("skill", 5),

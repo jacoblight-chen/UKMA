@@ -26,36 +26,32 @@
   },
   "$defs": {
     "wire.SkillCreate": {
-      "description": "`skill.create` request: create a skill definition (TC2, ADR-INT-008).",
+      "description": "`skill.create` request (SKILL-01): the sole mutation entry. The shape mirrors the runtime `SkillCreateRequest` in the MCP handler.",
       "properties": {
-        "body": {
-          "description": "The skill body (SKILL.md).",
+        "content": {
+          "description": "The skill content.",
           "type": "string"
-        },
-        "description": {
-          "description": "The skill description.",
-          "type": [
-            "string",
-            "null"
-          ]
         },
         "name": {
           "description": "The skill name.",
           "type": "string"
         },
-        "version": {
-          "description": "The initial version.",
-          "format": "uint64",
-          "minimum": 0.0,
+        "skill_id": {
+          "description": "The skill identifier.",
+          "type": "string"
+        },
+        "source": {
+          "description": "The raw source supplied by the caller (classified server-side).",
           "type": [
-            "integer",
+            "string",
             "null"
           ]
         }
       },
       "required": [
-        "body",
-        "name"
+        "content",
+        "name",
+        "skill_id"
       ],
       "type": "object"
     },

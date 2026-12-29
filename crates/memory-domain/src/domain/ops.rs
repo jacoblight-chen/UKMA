@@ -327,32 +327,37 @@ pub struct McpToolUnregister {
     pub reason: Option<String>,
 }
 
-/// `skill.create` request: create a skill definition (TC2, ADR-INT-008).
+/// `skill.create` request (SKILL-01): the sole mutation entry. The shape
+/// mirrors the runtime `SkillCreateRequest` in the MCP handler.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillCreate {
+    /// The skill identifier.
+    pub skill_id: String,
     /// The skill name.
     pub name: String,
-    /// The skill description.
+    /// The skill content.
+    pub content: String,
+    /// The raw source supplied by the caller (classified server-side).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    /// The skill body (SKILL.md).
-    pub body: String,
-    /// The initial version.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub version: Option<u64>,
+    pub source: Option<String>,
 }
 
-/// `skill.create` / `skill.update` / `skill.remove` response: lifecycle
-/// acknowledgement.
+/// The stored skill record returned by `skill.create`, `skill.read`,
+/// `skill.update` and `skill.remove` (mirrors the runtime `SkillRecord`).
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SkillAck {
-    /// The skill reference.
-    pub skill_ref: String,
-    /// The resulting version.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub version: Option<u64>,
+pub struct SkillRecord {
+    /// The skill identifier.
+    pub skill_id: String,
+    /// The skill name.
+    pub name: String,
+    /// The raw source as supplied by the caller.
+    pub source: String,
+    /// The classified source (the pure policy's `AddSkillSource` token).
+    pub source_kind: String,
+    /// The skill content.
+    pub content: String,
 }
 
 /// `skill.update` request: update a skill definition.
@@ -379,47 +384,24 @@ pub struct SkillRemove {
     pub reason: Option<String>,
 }
 
-/// `skill.read` request: read a skill.
+/// `skill.read` request (SKILL-05): read a skill by id.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillRead {
-    /// The skill to read.
-    pub skill_ref: String,
+    /// The skill identifier.
+    pub skill_id: String,
 }
 
-/// `skill.read` response.
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SkillReadResult {
-    /// The skill reference.
-    pub skill_ref: String,
-    /// The skill name.
-    pub name: String,
-    /// The skill body.
-    pub body: String,
-    /// The skill version.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub version: Option<u64>,
-}
-
-/// `skill.list` request: list skills.
+/// `skill.list` request (SKILL-04): the runtime ignores any input, so the
+/// wire request carries no fields.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct SkillList {
-    /// The filter expression.
-    pub filter: Option<String>,
-}
+pub struct SkillList {}
 
-/// `skill.list` response.
+/// `skill.list` response: the record array the runtime returns.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SkillListResult {
-    /// The skill references.
-    pub skills: Vec<String>,
-    /// `skills.len()`.
-    pub count: u64,
-}
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillListResult(pub Vec<SkillRecord>);
 
 /// `system.run_tool` request: run a tool one-shot. The `graph_only` flag
 /// restricts the read to the graph projection (embeddings skipped).

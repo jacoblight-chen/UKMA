@@ -46,6 +46,9 @@
             },
             "qdrant_url": {
               "type": "string"
+            },
+            "mysql_url": {
+              "type": "string"
             }
           },
           "required": []

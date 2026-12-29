@@ -161,6 +161,14 @@ impl MemoryService {
             .filter(|session| {
                 session.tenant_id == requested.tenant_id
                     && session.project_id == requested.project_id
+                    // The same agent check `session_of` (and therefore
+                    // `session_get`) applies: a caller that declares an agent
+                    // sees only that agent's sessions, so a listed session is
+                    // always openable (no "listed but NOT_FOUND" row).
+                    && !requested
+                        .agent_id
+                        .as_deref()
+                        .is_some_and(|agent| agent != session.agent_id)
                     && (wanted.is_none() || Some(session.state) == wanted)
             })
             .map(|session| SessionSummary {

@@ -4,7 +4,11 @@
   "trace_id": "x",
   "status": "ok",
   "data": {
-    "skill_ref": "x"
+    "skill_id": "x",
+    "name": "n",
+    "source": "",
+    "source_kind": "data",
+    "content": "b"
   },
   "warnings": [],
   "partial_reasons": [],

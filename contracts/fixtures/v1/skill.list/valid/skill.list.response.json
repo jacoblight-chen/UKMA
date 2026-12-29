@@ -3,10 +3,7 @@
   "request_id": "x",
   "trace_id": "x",
   "status": "ok",
-  "data": {
-    "skills": [],
-    "count": 0
-  },
+  "data": [],
   "warnings": [],
   "partial_reasons": [],
   "freshness": "current"

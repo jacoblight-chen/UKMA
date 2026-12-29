@@ -23,7 +23,11 @@
     "input": {
       "type": "object",
       "additionalProperties": false,
-      "properties": {},
+      "properties": {
+        "scope": {
+          "$ref": "#/$defs/shared.ScopeRef"
+        }
+      },
       "required": []
     }
   },

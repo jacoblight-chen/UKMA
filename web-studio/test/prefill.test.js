@@ -19,12 +19,18 @@ const renderSource = readFileSync(`${here}/../../src/render.js`, 'utf8');
 const toolSchemas = `${here}/../../../contracts/mcp/tools`;
 
 // One panel call: (stateKey, operationId, label, prefill, resultSlot). The
-// prefill is always a single-quoted string literal in the source.
-const PANEL_RE = /renderGenericOpPanel\(\s*'([^']+)',\s*'([^']+)',\s*'[^']*',\s*'([^']*)'/g;
+// prefill is a single-quoted string literal — or a template literal whose
+// `${...}` scope expressions the test stubs with a caller identity (the
+// traceability consoles prefill the live tenant/project).
+const PANEL_RE = /renderGenericOpPanel\(\s*'([^']+)',\s*'([^']+)',\s*'[^']*',\s*(?:'([^']*)'|`([^`]*)`)/g;
 
 function panelPrefills() {
   const out = [];
-  for (const m of renderSource.matchAll(PANEL_RE)) out.push({ op: m[2], prefill: m[3] });
+  for (const m of renderSource.matchAll(PANEL_RE)) {
+    const prefill =
+      m[3] !== undefined ? m[3] : m[4].replace(/\$\{[^}]*\}/g, 'acme');
+    out.push({ op: m[2], prefill });
+  }
   return out;
 }
 

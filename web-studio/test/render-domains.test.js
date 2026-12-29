@@ -481,3 +481,37 @@ test('the_jobs_console_gates_run_and_cancel_on_system_manage', () => {
   assert.ok(!plain.includes('data-form="job-run"'), 'read-only: the run form is hidden');
   assert.ok(!plain.includes('data-form="job-cancel"'), 'read-only: the cancel form is hidden');
 });
+
+// The traceability consoles prefill the caller's own scope into their scope
+// templates: the server refuses a `requirement_scope` / `scope` that is not
+// the caller's context scope, so a placeholder `default/default` template
+// could only ever be refused.
+test('the_traceability_console_prefills_the_caller_scope_into_its_templates', () => {
+  const scopes = [...WHO.scopes, 'trace:read'];
+  const base = { ...createState({ scopes }) };
+  const opts = () => ({ who: { ...WHO, scopes }, health: null });
+
+  const coverage = renderStudio({ ...base, view: 'trace-coverage' }, opts());
+  assert.ok(
+    coverage.includes('&quot;tenant_id&quot;: &quot;acme&quot;'),
+    'the coverage template carries the caller tenant',
+  );
+  assert.ok(
+    coverage.includes('&quot;project_id&quot;: &quot;prod&quot;'),
+    'the coverage template carries the caller project',
+  );
+  assert.ok(
+    !coverage.includes('&quot;tenant_id&quot;: &quot;default&quot;'),
+    'no placeholder scope that could only be refused',
+  );
+
+  const ops = renderStudio({ ...base, view: 'trace-ops' }, opts());
+  assert.ok(
+    ops.includes('&quot;tenant_id&quot;: &quot;acme&quot;'),
+    'the design-gaps/compare templates carry the caller tenant',
+  );
+  assert.ok(
+    !ops.includes('&quot;tenant_id&quot;: &quot;default&quot;'),
+    'no placeholder scope in the ops templates',
+  );
+});

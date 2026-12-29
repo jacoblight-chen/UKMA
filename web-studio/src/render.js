@@ -4202,9 +4202,12 @@ ${renderGenericOpPanel('trace-revoke-link', 'traceability.revoke_link', 'Revoke 
  * Traceability: coverage queries.
  *
  * @param {object} state
+ * @param {object} [who] The current identity — the scope templates prefill the
+ *   live tenant/project because the server refuses a `requirement_scope` that
+ *   is not the caller's own context scope (tenant isolation).
  * @returns {string}
  */
-function renderTraceCoverage(state) {
+function renderTraceCoverage(state, who) {
   const caps = stateCapabilities(state);
   if (!caps.canReadTrace) {
     return '<section class="card"><h2>Traceability coverage</h2><p class="badge badge--warn">You do not have <code>trace:read</code>.</p></section>';
@@ -4217,7 +4220,7 @@ function renderTraceCoverage(state) {
 <section class="card">
   <h2>Traceability coverage</h2>
   <p class="muted">Query coverage, explain with evidence, analyze change impact.</p>
-  ${renderGenericOpPanel('trace-query-coverage', 'traceability.query_coverage', 'Query coverage', '{"accepted_only": false, "implementation_kinds": [], "include_unindexed": false, "page": {"limit": 20}, "requirement_refs": [], "requirement_scope": {"tenant_id": "default", "project_id": "default"}}', 'traceCoverage')}
+  ${renderGenericOpPanel('trace-query-coverage', 'traceability.query_coverage', 'Query coverage', `{"accepted_only": false, "implementation_kinds": [], "include_unindexed": false, "page": {"limit": 20}, "requirement_refs": [], "requirement_scope": {"tenant_id": "${attributeValue(who?.tenantId ?? 'default')}", "project_id": "${attributeValue(who?.projectId ?? 'default')}"}}`, 'traceCoverage')}
   ${renderGenericOpPanel('trace-explain', 'traceability.explain_with_evidence', 'Explain with evidence', '{"claim": "...", "max_tokens": 500, "refs": []}', 'traceCoverage')}
   ${renderGenericOpPanel('trace-change-impact', 'traceability.analyze_change_impact', 'Analyze change impact', '{"changed": [], "kinds": [], "max_depth": 2, "page": {"limit": 20}}', 'traceCoverage')}
   ${resultHtml}
@@ -4228,9 +4231,11 @@ function renderTraceCoverage(state) {
  * Traceability: generic operations panel.
  *
  * @param {object} state
+ * @param {object} [who] The current identity — the scope templates prefill the
+ *   live tenant/project (the server refuses a foreign scope).
  * @returns {string}
  */
-function renderTraceOps(state) {
+function renderTraceOps(state, who) {
   const caps = stateCapabilities(state);
   if (!caps.canReadTrace) {
     return '<section class="card"><h2>Traceability operations</h2><p class="badge badge--warn">You do not have <code>trace:read</code>.</p></section>';
@@ -4243,9 +4248,9 @@ function renderTraceOps(state) {
 <section class="card">
   <h2>Traceability operations</h2>
   <p class="muted">Advanced traceability operations (design gaps, revalidation, derivations, etc.).</p>
-  ${renderGenericOpPanel('trace-design-gaps', 'traceability.find_design_gaps', 'Find design gaps', '{"requirement_refs": [], "scope": {"tenant_id": "default", "project_id": "default"}}', 'traceOps')}
+  ${renderGenericOpPanel('trace-design-gaps', 'traceability.find_design_gaps', 'Find design gaps', `{"requirement_refs": [], "scope": {"tenant_id": "${attributeValue(who?.tenantId ?? 'default')}", "project_id": "${attributeValue(who?.projectId ?? 'default')}"}}`, 'traceOps')}
   ${renderGenericOpPanel('trace-design-verify', 'traceability.design_verify', 'Design verify', '{"design_ref": "...", "dimension": "code"}', 'traceOps')}
-  ${renderGenericOpPanel('trace-compare-revs', 'traceability.compare_revisions', 'Compare revisions', '{"from_revision": "...", "to_revision": "...", "scope": {"tenant_id": "default", "project_id": "default"}}', 'traceOps')}
+  ${renderGenericOpPanel('trace-compare-revs', 'traceability.compare_revisions', 'Compare revisions', `{"from_revision": "...", "to_revision": "...", "scope": {"tenant_id": "${attributeValue(who?.tenantId ?? 'default')}", "project_id": "${attributeValue(who?.projectId ?? 'default')}"}}`, 'traceOps')}
   ${renderGenericOpPanel('trace-derivation-record', 'traceability.derivation_record', 'Record derivation', '{"derivation": {"derivation_id": "...", "method": "derive", "producer": "agent", "inputs": [], "confidence": 0.9, "produced_at": "1970-01-01T00:00:00Z", "source_hash": "sha256:...", "target_hash": "sha256:..."}}', 'traceOps')}
   ${renderGenericOpPanel('trace-derivation-get', 'traceability.derivation_get', 'Get derivation', '{"derivation_id": "..."}', 'traceOps')}
   ${renderGenericOpPanel('trace-revalidate', 'traceability.revalidate_stale', 'Revalidate stale', '{"asynchronous": true, "link_refs": [], "policy_id": "..."}', 'traceOps')}
@@ -4691,7 +4696,7 @@ ${fields.map((field) => renderConfigField(section, field, configFieldPrefill(fil
   return `
 <form data-form="settings-config-form-set" class="asset-form">
   <h3>Write the unified configuration</h3>
-  <p class="muted">Typed form for <code>system.config_set</code> (SYS-54; needs <code>system:manage</code>): one collapsible group per section. <strong>Blank fields keep their current values</strong> (field-level merge, not a section replacement) — fields prefilled from the read above show the current values; clear a field you want left untouched only if it is blank in the file. The <code>profile</code> section has its own editor; <code>db.connections</code> (the boot-time connection list) is edited with <code>ukma db-setup</code> on the host or <code>system.db_config_set</code> over the wire. Credentials are <strong>environment-variable names</strong> (<code>api_key_env</code>, <code>key_env</code>, …) — a plaintext secret is refused. <strong>Takes effect at the next gateway boot</strong> — the runtime reads the file once per process.</p>
+  <p class="muted">Typed form for <code>system.config_set</code> (SYS-54; needs <code>system:manage</code>): one collapsible group per section. The form is prefilled with the resolved values on arrival (the page pulls the read automatically; Refresh via Read for the latest). <strong>Blank fields keep their current values</strong> (field-level merge, not a section replacement). The <code>profile</code> section has its own editor; <code>db.connections</code> (the boot-time connection list) is edited with <code>ukma db-setup</code> on the host or <code>system.db_config_set</code> over the wire. Credentials are <strong>environment-variable names</strong> (<code>api_key_env</code>, <code>key_env</code>, …) — a plaintext secret is refused. <strong>Takes effect at the next gateway boot</strong> — the runtime reads the file once per process.</p>
 ${details}
   <button type="submit">Write ukma.json</button>
 </form>`;
@@ -4966,7 +4971,7 @@ function renderSettings(state) {
     profileEditForm = `
 <form data-form="settings-config-profile-set" class="asset-form">
   <h4>Storage profile <code>(profile)</code></h4>
-  <p class="muted">Typed editor for the <code>profile</code> section via <code>system.config_set</code> (SYS-54; needs <code>system:manage</code>). The kind dropdown picks the L1 storage backend; the matching backend field follows it. <strong>Blank fields keep their current values</strong> (field-level merge) — switching kind does not erase the previous backend's URL. <strong>Takes effect at the next gateway boot</strong> — the runtime reads the file once per process. Read ukma.json first to prefill this form with the current values.</p>
+  <p class="muted">Typed editor for the <code>profile</code> section via <code>system.config_set</code> (SYS-54; needs <code>system:manage</code>). The kind dropdown picks the L1 storage backend; the matching backend field follows it. <strong>Blank fields keep their current values</strong> (field-level merge) — switching kind does not erase the previous backend's URL. <strong>Takes effect at the next gateway boot</strong> — the runtime reads the file once per process. The fields are prefilled with the resolved values on arrival.</p>
   <label for="settings-profile-kind">kind</label>
   <select id="settings-profile-kind" name="profile_kind">${kindOptions}</select>
   <fieldset>
@@ -5054,8 +5059,8 @@ const PAGE_RENDERERS = {
   'code-graph': (s) => renderCodeGraph(s),
   'code-ops': (s) => renderCodeOps(s),
   'trace-links': (s) => renderTraceLinks(s),
-  'trace-coverage': (s) => renderTraceCoverage(s),
-  'trace-ops': (s) => renderTraceOps(s),
+  'trace-coverage': (s, o) => renderTraceCoverage(s, o.who),
+  'trace-ops': (s, o) => renderTraceOps(s, o.who),
   database: (s) => renderDatabaseConsole(s),
   'database-ops': (s) => renderDatabaseOps(s),
   settings: (s) => renderSettings(s),

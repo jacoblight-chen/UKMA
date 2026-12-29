@@ -249,6 +249,137 @@ fn an_unknown_state_filter_is_invalid() {
     assert_eq!(code, "INVALID_ARGUMENT");
 }
 
+fn context_with_agent(tenant: &str, scopes: &[&str], agent: Option<&str>) -> RequestContext {
+    let mut ctx = context(tenant, scopes);
+    ctx.scope.agent_id = agent.map(str::to_string);
+    ctx
+}
+
+fn dispatch_ctx(gateway: &Gateway, operation: &str, ctx: RequestContext, input: Value) -> Value {
+    let response = gateway.dispatch(RequestEnvelope {
+        api_version: "1".into(),
+        operation: operation.into(),
+        context: ctx,
+        input,
+    });
+    serde_json::to_value(response).expect("json")
+}
+
+#[test]
+fn session_list_matches_session_get_agent_isolation() {
+    let gateway = gateway();
+    // The default context's agent (`agent-s`) creates the session.
+    let append = ok(
+        &gateway,
+        "memory.session_append",
+        TENANT,
+        json!({ "session_id": "s-agent", "role": "user", "text": "hi", "index": null }),
+    );
+    assert_eq!(append["appended"], true);
+
+    // A reader with a different agent: the session is not listed, and the
+    // matching `session_get` is NOT_FOUND — list and get must not disagree.
+    let b = context_with_agent(TENANT, &["memory:read"], Some("agent-b"));
+    let listed = dispatch_ctx(
+        &gateway,
+        "memory.session_list",
+        b.clone(),
+        json!({ "state": null, "page": { "cursor": null, "limit": 10 } }),
+    );
+    let items = listed["data"]["items"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        items.iter().all(|row| row["session_id"] != "s-agent"),
+        "agent-b must not see agent-s's session: {listed}"
+    );
+    let got = dispatch_ctx(
+        &gateway,
+        "memory.session_get",
+        b,
+        json!({ "session_id": "s-agent", "include_turns": false }),
+    );
+    assert_eq!(got["status"], "error");
+    assert_eq!(got["error"]["code"], "NOT_FOUND");
+
+    // An agent-less reader (the admin / HTTP-server path) still lists every
+    // session in the tenant/project — the pre-fix behaviour is preserved.
+    let none = context_with_agent(TENANT, &["memory:read"], None);
+    let listed = dispatch_ctx(
+        &gateway,
+        "memory.session_list",
+        none,
+        json!({ "state": null, "page": { "cursor": null, "limit": 10 } }),
+    );
+    let items = listed["data"]["items"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        items.iter().any(|row| row["session_id"] == "s-agent"),
+        "an agent-less reader still lists every session: {listed}"
+    );
+}
+
+#[test]
+fn cross_scope_denial_message_stays_honest_and_does_not_leak() {
+    let gateway = gateway();
+    // Store an episode under agent-s's sandbox (session `s-msg`).
+    let stored = ok(
+        &gateway,
+        "memory.store_episode",
+        TENANT,
+        json!({
+            "input": {
+                "agent_depth": 0,
+                "agent_id": "agent-s",
+                "episode_type": "conversation_turn",
+                "evidence": [],
+                "importance_score": 0.5,
+                "key_facts": [],
+                "language": "en",
+                "outcome": "success",
+                "session_id": "s-msg",
+                "source_refs": [],
+                "summary": "cross-scope message test"
+            }
+        }),
+    );
+    let episode_id = stored["resource_id"].as_str().expect("resource_id");
+
+    // Consolidating from another agent's sandbox is denied. The gateway maps
+    // the denial to NOT_FOUND (existence never leaks) and normalises it to
+    // FORBIDDEN because `memory.consolidate` does not declare NOT_FOUND — the
+    // message must stay honest and must not name the item's sandbox.
+    let b = context_with_agent(TENANT, &["memory:consolidate"], Some("agent-b"));
+    let res = dispatch_ctx(
+        &gateway,
+        "memory.consolidate",
+        b,
+        json!({
+            "asynchronous": true,
+            "episode_refs": [{ "id": episode_id, "kind": "episodic", "revision": "" }],
+            "policy_id": "deterministic-v1"
+        }),
+    );
+    assert_eq!(res["status"], "error", "full response: {res}");
+    assert_eq!(res["error"]["code"], "FORBIDDEN");
+    let message = res["error"]["safe_message"].as_str().unwrap_or_default();
+    assert!(
+        message.starts_with("cross-scope denial:"),
+        "the honest wording is used, got: {message}"
+    );
+    assert!(
+        !message.contains("cannot access"),
+        "the misleading 'scope X cannot access Y' wording is gone, got: {message}"
+    );
+    assert!(
+        !message.contains("s-msg") && !message.contains("agent-s"),
+        "the denial must not leak the item's sandbox, got: {message}"
+    );
+}
+
 #[test]
 fn session_operations_are_registered_with_the_expected_contract() {
     for id in [

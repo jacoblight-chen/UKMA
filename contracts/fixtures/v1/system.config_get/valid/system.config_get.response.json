@@ -1,0 +1,97 @@
+{
+  "api_version": "1",
+  "request_id": "x",
+  "trace_id": "x",
+  "status": "ok",
+  "data": {
+    "path": "F:/proj/.ukma/ukma.json",
+    "user_path": "C:/Users/dev/.ukma/ukma.json",
+    "report": {
+      "project": {
+        "path": "F:/proj/.ukma/ukma.json",
+        "loaded": true
+      },
+      "user": null,
+      "warnings": []
+    },
+    "profile": {
+      "kind": "local",
+      "db_path": "F:/proj/.ukma/ukma.db",
+      "tenant_id": "t1",
+      "project_id": "p1",
+      "postgres_url": null,
+      "qdrant_url": null,
+      "mysql_url": null
+    },
+    "encryption": {
+      "key_env": "UKMA_KEY",
+      "key_id": null,
+      "required": false,
+      "key_set": false
+    },
+    "llm": {
+      "base_url": null,
+      "model": "m1",
+      "timeout_secs": 30,
+      "via_gateway": null,
+      "gateway_port": 1,
+      "api_key_set": false,
+      "api_key_masked": null,
+      "gateway_key_set": false
+    },
+    "vlm": {
+      "base_url": null,
+      "model": "v1",
+      "api_key_set": false
+    },
+    "embedding": {
+      "base_url": null,
+      "model": "e1",
+      "dimension": 768,
+      "onnx_model_path": null,
+      "onnx_tokenizer_path": null,
+      "onnx_models_dir": null,
+      "api_key_set": false
+    },
+    "rerank": {
+      "model_dir": null,
+      "model": null
+    },
+    "db": {
+      "tenant_id": "t1",
+      "project_id": "p1",
+      "connections": []
+    },
+    "gateway": {
+      "url": null,
+      "port": null,
+      "key_set": false
+    },
+    "hooks": {
+      "scopes": null,
+      "tenant_id": "t1",
+      "project_id": "p1",
+      "agent_id": null,
+      "session_id": null
+    },
+    "daemon": {
+      "poll_secs": 5,
+      "idle_secs": 60
+    },
+    "extraction": {
+      "compile_model": null
+    },
+    "media": {
+      "tesseract_bin": "tesseract",
+      "base_url": null,
+      "model": null,
+      "api_key_set": false
+    },
+    "security": {
+      "root_api_key_set": true
+    }
+  },
+  "warnings": [],
+  "partial_reasons": [],
+  "freshness": "current"
+}

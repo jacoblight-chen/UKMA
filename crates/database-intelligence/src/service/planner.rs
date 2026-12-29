@@ -41,7 +41,36 @@ pub(crate) fn plan_query(
     if is_passthrough(trimmed) {
         return passthrough_plan(profile, trimmed, max_rows);
     }
+    // The planner serves reads only. A statement that *begins* with a DDL/DML
+    // verb is never a natural-language question, so refusing it here names the
+    // real reason instead of letting it fall into profile-match (where an
+    // empty profile would answer "no tables to match" — true, but misleading).
+    if is_write_statement(trimmed) {
+        return Err(DatabaseError::InvalidArgument {
+            field: "query",
+            reason: format!(
+                "the query surface is read-only; `{}` is a write statement — only SELECT statements (or plain-language questions) are planned",
+                trimmed.split_whitespace().next().unwrap_or(trimmed).to_ascii_uppercase()
+            ),
+        });
+    }
     profile_match_plan(profile, trimmed, max_rows)
+}
+
+/// Whether the text *begins* with a SQL data-definition or data-manipulation
+/// verb. Only the leading word is considered, so a plain-language question
+/// that merely contains "delete" or "create" mid-sentence still profiles.
+fn is_write_statement(text: &str) -> bool {
+    const WRITE_VERBS: [&str; 10] = [
+        "insert", "update", "delete", "create", "drop", "alter", "truncate", "replace", "merge",
+        "upsert",
+    ];
+    let first = text
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    WRITE_VERBS.contains(&first.as_str())
 }
 
 /// Whether the text reads as a SQL statement (a leading `SELECT`).
@@ -331,6 +360,50 @@ mod tests {
     fn an_unmatched_question_is_refused_not_guessed() {
         let error = plan_query(&profile(), "quantum flux capacitor", 50).expect_err("refused");
         assert_eq!(error.code(), "INVALID_ARGUMENT");
+    }
+
+    #[test]
+    fn a_write_statement_is_refused_as_read_only_not_as_a_missing_profile() {
+        // The surface is read-only: a leading DDL/DML verb is named as such,
+        // never dressed up as "the profile has no tables to match" (the K5
+        // finding: `CREATE TABLE` on an empty `:memory:` connection).
+        for statement in [
+            "CREATE TABLE studio_notes (id INTEGER PRIMARY KEY, note TEXT)",
+            "INSERT INTO users (name) VALUES ('x')",
+            "UPDATE users SET name = 'y'",
+            "DELETE FROM users",
+            "drop table users",
+        ] {
+            let error = plan_query(&profile(), statement, 50).expect_err("refused");
+            assert_eq!(error.code(), "INVALID_ARGUMENT");
+            let message = error.to_string();
+            assert!(
+                message.contains("read-only"),
+                "the refusal must name the read-only surface: {message}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_write_verb_mid_sentence_still_profiles_as_a_question() {
+        // Only the *leading* word is a statement verb: a natural-language
+        // question that merely contains "delete" still reaches profile-match.
+        let plan = plan_query(&profile(), "show me the deleted user emails", 50)
+            .expect("still planned as a question");
+        assert_eq!(plan.strategy, QueryStrategy::ProfileMatch);
+    }
+
+    #[test]
+    fn a_write_statement_on_an_empty_profile_is_also_read_only() {
+        let empty = DatabaseProfile {
+            connection_id: "empty".into(),
+            engine: "sqlite".into(),
+            database: String::new(),
+            tables: Vec::new(),
+            built_at: "2026-01-01T00:00:00Z".into(),
+        };
+        let error = plan_query(&empty, "CREATE TABLE t (id INTEGER)", 50).expect_err("refused");
+        assert!(error.to_string().contains("read-only"));
     }
 
     #[test]

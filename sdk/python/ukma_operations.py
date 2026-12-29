@@ -5858,9 +5858,11 @@ class SystemDbConfigSetResponse:
 
 @dataclass
 class SystemConfigGetRequest:
-    payload: Dict[str, Any] = field(default_factory=dict)
+    scope: Optional[Any] = None
     def to_input(self) -> Dict[str, Any]:
-        return dict(self.payload)
+        return {
+            "scope": self.scope,
+        }
 
 
 @dataclass

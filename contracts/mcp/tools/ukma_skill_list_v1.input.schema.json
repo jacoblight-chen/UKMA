@@ -26,17 +26,7 @@
   },
   "$defs": {
     "wire.SkillList": {
-      "description": "`skill.list` request: list skills.",
-      "properties": {
-        "filter": {
-          "default": null,
-          "description": "The filter expression.",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
+      "description": "`skill.list` request (SKILL-04): the runtime ignores any input, so the wire request carries no fields.",
       "type": "object"
     },
     "shared.ID": {

@@ -107,7 +107,15 @@ impl DomainFailure for database_intelligence::domain::DatabaseError {
 
 impl DomainFailure for traceability_engine::TraceError {
     fn code(&self) -> &'static str {
-        traceability_engine::TraceError::code(self)
+        match self {
+            // A scope outside the caller's context is a refusal, not a server
+            // fault: the traceability registry declares `FORBIDDEN` (never
+            // `CROSS_SCOPE_DENIED`) for every operation, and the honest
+            // `cross-scope denial: requested ..., actual ...` message names
+            // only scopes the caller already sent or holds — nothing leaks.
+            traceability_engine::TraceError::CrossScopeDenied { .. } => crate::error::FORBIDDEN,
+            other => traceability_engine::TraceError::code(other),
+        }
     }
     fn message(&self) -> String {
         self.to_string()

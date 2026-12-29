@@ -18042,28 +18042,6 @@
       ],
       "type": "object"
     },
-    "SkillAck": {
-      "description": "`skill.create` / `skill.update` / `skill.remove` response: lifecycle acknowledgement.",
-      "properties": {
-        "skill_ref": {
-          "description": "The skill reference.",
-          "type": "string"
-        },
-        "version": {
-          "description": "The resulting version.",
-          "format": "uint64",
-          "minimum": 0.0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "skill_ref"
-      ],
-      "type": "object"
-    },
     "SkillAudit": {
       "additionalProperties": false,
       "description": "`memory.skill_audit` request (Phase 12 S11, ADR-110).\n\nReads the append-only change history of one registered skill: who wrote each version, when, and whether it was a registration or an update. Ownership is the last writer.",
@@ -18137,36 +18115,32 @@
       "type": "object"
     },
     "SkillCreate": {
-      "description": "`skill.create` request: create a skill definition (TC2, ADR-INT-008).",
+      "description": "`skill.create` request (SKILL-01): the sole mutation entry. The shape mirrors the runtime `SkillCreateRequest` in the MCP handler.",
       "properties": {
-        "body": {
-          "description": "The skill body (SKILL.md).",
+        "content": {
+          "description": "The skill content.",
           "type": "string"
-        },
-        "description": {
-          "description": "The skill description.",
-          "type": [
-            "string",
-            "null"
-          ]
         },
         "name": {
           "description": "The skill name.",
           "type": "string"
         },
-        "version": {
-          "description": "The initial version.",
-          "format": "uint64",
-          "minimum": 0.0,
+        "skill_id": {
+          "description": "The skill identifier.",
+          "type": "string"
+        },
+        "source": {
+          "description": "The raw source supplied by the caller (classified server-side).",
           "type": [
-            "integer",
+            "string",
             "null"
           ]
         }
       },
       "required": [
-        "body",
-        "name"
+        "content",
+        "name",
+        "skill_id"
       ],
       "type": "object"
     },
@@ -18321,84 +18295,59 @@
       "type": "object"
     },
     "SkillList": {
-      "description": "`skill.list` request: list skills.",
-      "properties": {
-        "filter": {
-          "default": null,
-          "description": "The filter expression.",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
+      "description": "`skill.list` request (SKILL-04): the runtime ignores any input, so the wire request carries no fields.",
       "type": "object"
     },
     "SkillListResult": {
-      "description": "`skill.list` response.",
-      "properties": {
-        "count": {
-          "description": "`skills.len()`.",
-          "format": "uint64",
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "skills": {
-          "description": "The skill references.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
+      "description": "`skill.list` response: the record array the runtime returns.",
+      "items": {
+        "$ref": "#/$defs/SkillRecord"
       },
-      "required": [
-        "count",
-        "skills"
-      ],
-      "type": "object"
+      "type": "array"
     },
     "SkillRead": {
-      "description": "`skill.read` request: read a skill.",
+      "description": "`skill.read` request (SKILL-05): read a skill by id.",
       "properties": {
-        "skill_ref": {
-          "description": "The skill to read.",
+        "skill_id": {
+          "description": "The skill identifier.",
           "type": "string"
         }
       },
       "required": [
-        "skill_ref"
+        "skill_id"
       ],
       "type": "object"
     },
-    "SkillReadResult": {
-      "description": "`skill.read` response.",
+    "SkillRecord": {
+      "description": "The stored skill record returned by `skill.create`, `skill.read`, `skill.update` and `skill.remove` (mirrors the runtime `SkillRecord`).",
       "properties": {
-        "body": {
-          "description": "The skill body.",
+        "content": {
+          "description": "The skill content.",
           "type": "string"
         },
         "name": {
           "description": "The skill name.",
           "type": "string"
         },
-        "skill_ref": {
-          "description": "The skill reference.",
+        "skill_id": {
+          "description": "The skill identifier.",
           "type": "string"
         },
-        "version": {
-          "description": "The skill version.",
-          "format": "uint64",
-          "minimum": 0.0,
-          "type": [
-            "integer",
-            "null"
-          ]
+        "source": {
+          "description": "The raw source as supplied by the caller.",
+          "type": "string"
+        },
+        "source_kind": {
+          "description": "The classified source (the pure policy's `AddSkillSource` token).",
+          "type": "string"
         }
       },
       "required": [
-        "body",
+        "content",
         "name",
-        "skill_ref"
+        "skill_id",
+        "source",
+        "source_kind"
       ],
       "type": "object"
     },
@@ -21923,7 +21872,7 @@
     },
     "skill.create": {
       "request": "SkillCreate",
-      "response": "SkillAck"
+      "response": "SkillRecord"
     },
     "skill.list": {
       "request": "SkillList",
@@ -21931,15 +21880,15 @@
     },
     "skill.read": {
       "request": "SkillRead",
-      "response": "SkillReadResult"
+      "response": "SkillRecord"
     },
     "skill.remove": {
       "request": "SkillRemove",
-      "response": "SkillAck"
+      "response": "SkillRecord"
     },
     "skill.update": {
       "request": "SkillUpdate",
-      "response": "SkillAck"
+      "response": "SkillRecord"
     },
     "system.reindex": {
       "request": "ReindexSystem",

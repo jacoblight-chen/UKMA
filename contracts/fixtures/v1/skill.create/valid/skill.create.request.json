@@ -13,7 +13,8 @@
     "consistency": "eventual"
   },
   "input": {
+    "skill_id": "x",
     "name": "n",
-    "body": "b"
+    "content": "b"
   }
 }
