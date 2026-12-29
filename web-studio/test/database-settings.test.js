@@ -79,7 +79,7 @@ test('the_state_declares_the_database_and_settings_slots', () => {
   assert.deepEqual(state.dbConnections, []);
   assert.equal(state.dbResult, null);
   assert.equal(state.dbOps, null);
-  assert.deepEqual(state.settings, { capabilities: null, lastAction: null });
+  assert.deepEqual(state.settings, { capabilities: null, storageStatus: null, lastAction: null });
   assert.equal(state.assets.dbLastAction, null);
 });
 
@@ -265,80 +265,28 @@ test('the_settings_page_refuses_without_system_scopes', () => {
   assert.ok(!html.includes('data-form="settings-config-set"'));
 });
 
-// ---- the host config-file surface (SYS-49..52) ----
+// ---- the legacy host-file surface (SYS-49..52) is retired from the page ----
 
-test('the_settings_page_offers_the_config_file_reads_and_writes', () => {
+test('the_settings_page_no_longer_offers_the_legacy_file_forms', () => {
   const state = setView(createState({ scopes: WHO.scopes }), 'settings');
   const html = render(state);
-  // The reads are generic data-op forms writing into the declared slots.
-  assert.match(html, /data-op="system\.llm_config_get"[^>]*data-result="llmConfigFile"/);
-  assert.match(html, /data-op="system\.db_config_get"[^>]*data-result="dbConfigFile"/);
-  // The writes are dedicated forms.
-  assert.match(html, /data-form="settings-llm-config-set"/);
-  assert.match(html, /data-form="settings-db-config-set"/);
-  // The honest boundaries are stated: restart_required + masked key + the
-  // credential_env rule.
-  assert.match(html, /next gateway boot/);
-  assert.match(html, /never echoed back/);
-  assert.match(html, /credential_env/);
+  // The legacy llm/db forms were a duplicate surface over the unified
+  // config's [llm]/[db] sections (ADR-105); the typed unified form covers
+  // them. The wire operations remain, but the page stops offering them.
+  assert.ok(!html.includes('data-form="settings-llm-config-get"'), 'the legacy llm read form leaked');
+  assert.ok(!html.includes('data-form="settings-llm-config-set"'), 'the legacy llm write form leaked');
+  assert.ok(!html.includes('data-form="settings-db-config-get"'), 'the legacy db read form leaked');
+  assert.ok(!html.includes('data-form="settings-db-config-set"'), 'the legacy db write form leaked');
+  // The unified form still covers the same sections.
+  assert.match(html, /data-form="settings-config-form-set"/);
+  assert.match(html, /<summary><code>llm<\/code><\/summary>/);
+  assert.match(html, /<summary><code>db<\/code><\/summary>/);
 });
 
-test('the_settings_page_hides_the_config_file_writes_without_manage', () => {
+test('the_legacy_file_forms_stay_gone_without_manage', () => {
   const state = setView(createState({ scopes: ['system:read'] }), 'settings');
   const html = render(state);
-  assert.match(html, /data-op="system\.llm_config_get"/);
-  assert.match(html, /data-op="system\.db_config_get"/);
-  assert.ok(!html.includes('data-form="settings-llm-config-set"'), 'a write form leaked without system:manage');
-  assert.ok(!html.includes('data-form="settings-db-config-set"'), 'a write form leaked without system:manage');
-});
-
-test('the_llm_file_view_shows_the_mask_never_a_secret', () => {
-  const state = setView(
-    {
-      ...createState({ scopes: WHO.scopes }),
-      llmConfigFile: {
-        configured: true,
-        path: '/home/dev/.ukma/llm.json',
-        base_url: 'https://api.openai.com/v1',
-        model: 'gpt-4o-mini',
-        timeout_secs: 120,
-        api_key_set: true,
-        api_key_masked: '***',
-      },
-    },
-    'settings',
-  );
-  const html = render(state);
-  assert.match(html, /configured/);
-  assert.match(html, /gpt-4o-mini/);
-  assert.match(html, /\*\*\*/);
-  assert.match(html, /never shown in full/);
-});
-
-test('the_db_file_view_renders_the_credential_free_connection_table', () => {
-  const state = setView(
-    {
-      ...createState({ scopes: WHO.scopes }),
-      dbConfigFile: {
-        configured: true,
-        path: '/home/dev/.ukma/db.json',
-        tenant_id: 'tenant-dev',
-        project_id: 'project-dev',
-        connections: [
-          {
-            connection_id: null,
-            engine: 'postgres',
-            endpoint: 'db.internal:5432',
-            database: 'app',
-            credential_env: 'UKMA_DB_POSTGRES_PASSWORD',
-          },
-        ],
-      },
-    },
-    'settings',
-  );
-  const html = render(state);
-  assert.match(html, /db\.internal:5432/);
-  assert.match(html, /UKMA_DB_POSTGRES_PASSWORD/);
-  assert.match(html, /\(derived\)/);
+  assert.ok(!html.includes('settings-llm-config'));
+  assert.ok(!html.includes('settings-db-config'));
+  assert.ok(!html.includes('data-form="settings-config-form-set"'), 'a write form leaked without system:manage');
 });

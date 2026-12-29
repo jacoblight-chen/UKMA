@@ -4322,7 +4322,7 @@ function renderDatabaseConsole(state) {
     ? `
 <form data-form="db-connect" class="asset-form">
   <h3>Register a connection</h3>
-  <p class="muted">The credential travels over the wire for this call only — the studio never persists it, and the server never logs or echoes it. For the boot-time file config (<code>~/.ukma/db.json</code>, auto-connected at the next gateway start) use the Models &amp; configuration page or <code>ukma db-setup</code> on the server host.</p>
+  <p class="muted">The credential travels over the wire for this call only — the studio never persists it, and the server never logs or echoes it. For the boot-time file config (the <code>db</code> section of the unified config, auto-connected at the next gateway start) use <code>ukma db-setup</code> on the server host or <code>system.db_config_set</code> over the wire.</p>
   <label for="db-connect-engine">engine</label>
   <select id="db-connect-engine" name="engine" required>
     <option value="sqlite">sqlite</option>
@@ -4536,66 +4536,6 @@ function renderDatabaseOps(state) {
 }
 
 /**
- * The `~/.ukma/llm.json` file view (`system.llm_config_get` result), with
- * the credential state stated as the wire reports it: `api_key_set` plus
- * the fixed mask — the secret itself never crosses the wire, so there is
- * nothing to mask on the client.
- *
- * @param {object|null} view
- * @returns {string}
- */
-function renderLlmConfigFile(view) {
-  if (!view || typeof view !== 'object') return '<p class="muted">No file read yet.</p>';
-  if (!view.configured) {
-    return `<p class="muted">Not configured — no readable config at <code>${text(view.path ?? '—')}</code>.</p>`;
-  }
-  return `
-<p><span class="badge">configured</span> <code>${text(view.path ?? '—')}</code></p>
-<ul>
-  <li>base_url: <code>${text(view.base_url ?? '—')}</code></li>
-  <li>model: <code>${text(view.model ?? '—')}</code></li>
-  <li>timeout: ${text(view.timeout_secs ?? '—')}s</li>
-  <li>api_key: ${view.api_key_set ? `set (${text(view.api_key_masked ?? '***')}) — never shown in full` : 'not set'}</li>
-</ul>`;
-}
-
-/**
- * The `~/.ukma/db.json` file view (`system.db_config_get` result). The
- * wire view is credential-free by construction: each connection names the
- * environment variable holding its credential (`credential_env`), never the
- * secret.
- *
- * @param {object|null} view
- * @returns {string}
- */
-function renderDbConfigFile(view) {
-  if (!view || typeof view !== 'object') return '<p class="muted">No file read yet.</p>';
-  if (!view.configured) {
-    return `<p class="muted">Not configured — no readable config at <code>${text(view.path ?? '—')}</code>.</p>`;
-  }
-  const connections = Array.isArray(view.connections) ? view.connections : [];
-  const rows = connections
-    .map(
-      (conn) => `<tr>
-  <td><code>${text(conn.connection_id ?? '(derived)')}</code></td>
-  <td>${text(conn.engine ?? '—')}</td>
-  <td><code>${text(conn.endpoint ?? '—')}</code></td>
-  <td>${text(conn.database || '—')}</td>
-  <td><code>${text(conn.credential_env ?? '—')}</code></td>
-</tr>`,
-    )
-    .join('');
-  return `
-<p><span class="badge">configured</span> <code>${text(view.path ?? '—')}</code> · scope ${text(view.tenant_id ?? 'default')}/${text(view.project_id ?? 'default')}</p>
-${connections.length > 0
-    ? `<table class="asset-table">
-  <thead><tr><th>connection</th><th>engine</th><th>endpoint</th><th>database</th><th>credential_env</th></tr></thead>
-  <tbody>${rows}</tbody>
-</table>`
-    : '<p class="muted">No connections declared.</p>'}`;
-}
-
-/**
  * The unified config sections, in display order (ADR-105). The resolved read
  * (`system.config_get`) and the file write (`system.config_set`) share these
  * names.
@@ -4606,6 +4546,156 @@ const CONFIG_SECTIONS = [
   'profile', 'encryption', 'llm', 'vlm', 'embedding', 'rerank', 'db',
   'gateway', 'hooks', 'daemon', 'extraction', 'media', 'security',
 ];
+
+/**
+ * The writable fields of every section, in form order — one entry per field,
+ * shared by the typed write form and (through `configSectionPrefill`) the
+ * resolved view's display order. Types: `text` (a plain input), `number`
+ * (a numeric input; the handler coerces), `bool` (a tri-state select:
+ * keep / true / false). `profile` and `db.connections` are absent: the
+ * profile has its dedicated editor and the connection list is edited with
+ * `ukma db-setup` / `system.db_config_set`.
+ *
+ * `hint` documents a non-obvious field (an env-var name, a unit); it is
+ * never interpolated into the field's accessible name.
+ *
+ * @type {Record<string, Array<{name: string, type: 'text'|'number'|'bool', hint?: string}>>}
+ */
+const CONFIG_FORM_SECTIONS = {
+  encryption: [
+    { name: 'key_env', hint: 'the environment variable holding the at-rest key' },
+    { name: 'key_id' },
+    { name: 'required', type: 'bool' },
+  ],
+  llm: [
+    { name: 'base_url' },
+    { name: 'api_key_env', hint: 'the environment variable holding the API key' },
+    { name: 'model' },
+    { name: 'timeout_secs', type: 'number' },
+    { name: 'via_gateway', hint: 'set to 1 to route the model port through the local gateway proxy' },
+    { name: 'gateway_key_env', hint: 'the environment variable holding the issued gateway key' },
+    { name: 'gateway_port', type: 'number' },
+  ],
+  vlm: [
+    { name: 'base_url' },
+    { name: 'api_key_env', hint: 'the environment variable holding the API key' },
+    { name: 'model' },
+  ],
+  embedding: [
+    { name: 'base_url' },
+    { name: 'api_key_env', hint: 'the environment variable holding the API key' },
+    { name: 'model' },
+    { name: 'dimension', type: 'number' },
+    { name: 'onnx_model_path', hint: 'the provisioned model_int8.onnx path' },
+    { name: 'onnx_tokenizer_path' },
+    { name: 'onnx_models_dir', hint: 'root directory for provisioned ONNX models' },
+  ],
+  rerank: [
+    { name: 'model_dir', hint: 'directory of a provisioned cross-encoder reranker' },
+    { name: 'model' },
+  ],
+  db: [
+    { name: 'tenant_id' },
+    { name: 'project_id' },
+  ],
+  gateway: [
+    { name: 'url' },
+    { name: 'key_env', hint: 'the environment variable holding the issued gateway key' },
+    { name: 'port', type: 'number' },
+  ],
+  hooks: [
+    { name: 'scopes', hint: 'comma-separated scope list' },
+    { name: 'tenant_id' },
+    { name: 'project_id' },
+    { name: 'agent_id' },
+    { name: 'session_id' },
+  ],
+  daemon: [
+    { name: 'poll_secs', type: 'number' },
+    { name: 'idle_secs', type: 'number' },
+  ],
+  extraction: [{ name: 'compile_model' }],
+  media: [
+    { name: 'tesseract_bin' },
+    { name: 'base_url' },
+    { name: 'api_key_env', hint: 'the environment variable holding the API key' },
+    { name: 'model' },
+  ],
+  security: [
+    { name: 'root_api_key_env', hint: 'the environment variable holding the root API key bootstrap' },
+  ],
+};
+
+/**
+ * Render one typed form field. Blank (or "keep" for a boolean) keeps the
+ * current value; a filled field is the only thing that travels in the merge
+ * body. The field's accessible name is just `section.field` — the hint, if
+ * any, is a sibling paragraph, so screen readers do not read the boilerplate
+ * "(blank keeps the current value)" dozens of times.
+ *
+ * @param {string} section
+ * @param {{name: string, type?: 'text'|'number'|'bool', hint?: string}} field
+ * @param {string} prefill the resolved current value, as a string ('' when unset)
+ * @returns {string}
+ */
+function renderConfigField(section, field, prefill) {
+  const id = `settings-cfg-${section}-${field.name}`;
+  const name = `${section}.${field.name}`;
+  if (field.type === 'bool') {
+    return `  <label for="${id}">${section}.${field.name}</label>
+  <select id="${id}" name="${attributeValue(name)}">
+    <option value="" selected>keep the current value</option>
+    <option value="true"${prefill === 'true' ? ' selected' : ''}>true</option>
+    <option value="false"${prefill === 'false' ? ' selected' : ''}>false</option>
+  </select>`;
+  }
+  const numeric = field.type === 'number';
+  return `  <label for="${id}">${section}.${field.name}${field.hint ? ` — ${text(field.hint)}` : ''}</label>
+  <input id="${id}" name="${attributeValue(name)}" value="${attributeValue(prefill)}" autocomplete="off"${numeric ? ' type="number" min="0" step="1"' : ''} />`;
+}
+
+/**
+ * The prefill string for one field of the resolved view: `null`/undefined is
+ * blank (the file layer never set it), a boolean renders as "true"/"false"
+ * for the tri-state select.
+ *
+ * @param {object} sectionView
+ * @param {string} name
+ * @returns {string}
+ */
+function configFieldPrefill(sectionView, name) {
+  const value = sectionView?.[name];
+  if (value === null || value === undefined) return '';
+  return typeof value === 'boolean' ? String(value) : String(value);
+}
+
+/**
+ * The typed write form for every section except `profile` (its own editor)
+ * — one collapsible `<details>` per section, each prefilled from the last
+ * resolved read when one exists. A single submit sends every filled field
+ * across all sections; blank fields keep their current values.
+ *
+ * @param {object} state
+ * @returns {string}
+ */
+function renderConfigForm(state) {
+  const file = state.configFile ?? {};
+  const details = Object.entries(CONFIG_FORM_SECTIONS)
+    .map(
+      ([section, fields]) => `<details class="op-fields">
+  <summary><code>${text(section)}</code></summary>
+${fields.map((field) => renderConfigField(section, field, configFieldPrefill(file[section], field.name))).join('\n')}
+</details>`,
+    )
+    .join('\n');
+  return `
+<form data-form="settings-config-form-set" class="asset-form">
+  <h3>Write the unified configuration</h3>
+  <p class="muted">Typed form for <code>system.config_set</code> (SYS-54; needs <code>system:manage</code>): one collapsible group per section. <strong>Blank fields keep their current values</strong> (field-level merge, not a section replacement) — fields prefilled from the read above show the current values; clear a field you want left untouched only if it is blank in the file. The <code>profile</code> section has its own editor; <code>db.connections</code> (the boot-time connection list) is edited with <code>ukma db-setup</code> on the host or <code>system.db_config_set</code> over the wire. Credentials are <strong>environment-variable names</strong> (<code>api_key_env</code>, <code>key_env</code>, …) — a plaintext secret is refused. <strong>Takes effect at the next gateway boot</strong> — the runtime reads the file once per process.</p>
+${details}
+  <button type="submit">Write ukma.json</button>
+</form>`;
+}
 
 /**
  * One config value: scalars as text, booleans as on/off badges, nested
@@ -4702,23 +4792,32 @@ ${sections}`;
 }
 
 /**
- * Models & configuration: what the gateway reports about its model wiring,
- * the host config files it reads, and the runtime configuration keys it
- * accepts.
+ * Models & configuration — the unified-config page (ADR-105).
  *
- * The file surface (SYS-49..52): this page reads and writes the server
- * host's `~/.ukma/llm.json` (`system.llm_config_get` / `system.llm_config_set`)
- * and `~/.ukma/db.json` (`system.db_config_get` / `system.db_config_set`).
+ * The page is organised around the one config file the runtime reads:
+ * `.ukma/ukma.json` / `~/.ukma/ukma.json`.
+ *
+ * - **Status** — the gateway's own report: model wiring (`system.capabilities`)
+ *   and the storage profile it is actually serving (`system.storage_status`).
+ *   A snapshot, not a poll — the Refresh button re-pulls both.
+ * - **Read** — `system.config_get`: the resolved effective values of all
+ *   sections plus the layer load report, credentials masked.
+ * - **Edit** — `system.config_set`: the storage-profile editor (kind dropdown
+ *   + the backend fields that kind makes relevant) and one collapsible group
+ *   per remaining section. Blank fields keep their current values.
+ * - **Runtime** — `system.update_configuration`: a running-process key, not
+ *   persisted; labeled as such.
+ *
+ * The legacy host-file surface (SYS-49..52) is retired from the page: its
+ * handlers already write the unified file's `[llm]` and `[db]` sections. The
+ * wire operations remain for remote operators; `ukma llm-setup` /
+ * `ukma db-setup` manage the same values from the host shell.
+ *
  * Two honest boundaries stay on the page:
- * - **writes take effect at the next boot** — the runtime reads each file
+ * - **writes take effect at the next boot** — the runtime reads the file
  *   once per process; the response says so (`restart_required`).
- * - **the LLM credential is masked on the read path** — `api_key_set` plus
- *   the fixed mask `***`; the secret only travels on a write, into the
- *   host file, and is never echoed. The db config is credential-free by
- *   construction (`credential_env` names an environment variable).
- * The CLI wizards (`ukma llm-setup` / `ukma db-setup`) manage the same
- * files; the wire surface exists so a remote operator does not need shell
- * access to the host.
+ * - **credentials are masked on the read path** — `*_set` plus the fixed
+ *   mask `***`; the file stores environment-variable names, never secrets.
  *
  * @param {object} state
  * @returns {string}
@@ -4727,24 +4826,39 @@ function renderSettings(state) {
   const caps = stateCapabilities(state);
   const settings = state.settings ?? { capabilities: null, lastAction: null };
   const caps_ = settings.capabilities;
+  const storage = settings.storageStatus ?? null;
   const llm = caps_ && typeof caps_ === 'object' ? caps_.llm : null;
 
   if (!caps.canReadSystem && !caps.canManageConfig) {
     return '<section class="card"><h2>Models &amp; configuration</h2><p class="badge badge--warn">You do not have <code>system:read</code> or <code>system:manage</code>.</p></section>';
   }
 
+  // ---- 1. status ----
   const llmBlock = !llm
     ? ''
     : llm && llm.status === 'wired'
-      ? `<h3>AI model wiring</h3>
-<p><span class="badge">wired</span> provider <code>${text(llm.provider ?? '—')}</code> · model ${text(llm.model ?? '—')} · timeout ${text(llm.timeout_secs ?? '—')}s</p>`
-      : `<h3>AI model wiring</h3>
-<p><span class="badge badge--warn">unwired</span> ${text(llm?.note ?? 'no model provider is configured in this build')}</p>`;
+      ? `<p><span class="badge">model wired</span> provider <code>${text(llm.provider ?? '—')}</code> · model ${text(llm.model ?? '—')} · timeout ${text(llm.timeout_secs ?? '—')}s</p>`
+      : `<p><span class="badge badge--warn">model unwired</span> ${text(llm?.note ?? 'no model provider is configured in this build')}</p>`;
+  const storageBlock = !storage
+    ? ''
+    : `<p><span class="badge${storage.durable ? '' : ' badge--warn'}">storage ${text(storage.profile ?? '—')}</span> ${storage.durable ? 'durable' : 'not durable (tests/benchmarks only)'} · adapter <code>${text((storage.adapters ?? [])[0] ?? '—')}</code>${Array.isArray(storage.warnings) && storage.warnings.length > 0 ? ` · ${storage.warnings.map((w) => `<span class="badge badge--warn">${text(w)}</span>`).join(' ')}` : ''}</p>`;
+  const statusBlock = caps.canReadSystem
+    ? `
+<section>
+  <h3>Status</h3>
+  ${llmBlock || storageBlock ? `${llmBlock}${storageBlock}` : '<p class="muted">No snapshot yet — press Refresh to pull the gateway report.</p>'}
+  <form data-form="settings-capabilities" class="asset-form">
+    <button type="submit">Refresh status</button>
+  </form>
+</section>`
+    : '';
 
+  // The capabilities snapshot keeps its detail tables (adapters, domain
+  // counts) in a collapsible block — the summary line above is what most
+  // operators need at a glance.
   const adaptersTable =
     Array.isArray(caps_?.adapters) && caps_.adapters.length > 0
-      ? `<h3>Storage adapters</h3>
-<table class="asset-table">
+      ? `<table class="asset-table">
   <thead><tr><th>adapter</th><th>version</th><th>backend</th><th>ports</th></tr></thead>
   <tbody>
     ${caps_.adapters
@@ -4760,159 +4874,118 @@ function renderSettings(state) {
   </tbody>
 </table>`
       : '';
-
   const domainsTable =
     caps_ && typeof caps_.domains === 'object'
-      ? `<h3>Operations by domain</h3>
-<p class="muted">${Object.entries(caps_.domains)
+      ? `<p class="muted">${Object.entries(caps_.domains)
           .map(([domain, count]) => `${text(domain)}: ${text(count)}`)
           .join(' · ')}</p>`
       : '';
+  const capsDetail =
+    adaptersTable || domainsTable
+      ? `<details class="op-fields">
+  <summary>Adapter &amp; operation details</summary>
+  ${adaptersTable}
+  ${domainsTable}
+</details>`
+      : '';
 
-  const capsButton = caps.canReadSystem
-    ? `
-<form data-form="settings-capabilities" class="asset-form">
-  <h3>Gateway capabilities</h3>
-  <p class="muted">Reads <code>system.capabilities</code>: the model wiring block, storage adapters, and per-domain operation counts. A snapshot is not polled — press to refresh.</p>
-  <button type="submit">Refresh capabilities</button>
-</form>`
-    : '';
-
-  // ---- the host config files (SYS-49..52) ----
-  const llmFileReadForm = caps.canReadSystem
-    ? `
-<form data-form="settings-llm-config-get" data-op="system.llm_config_get" data-result="llmConfigFile" class="asset-form">
-  <h3>Read the model config file</h3>
-  <p class="muted">Reads the server host's <code>~/.ukma/llm.json</code> (<code>system.llm_config_get</code>). The credential is masked on the wire — only <code>api_key_set</code> and the fixed mask <code>***</code> come back, never the secret.</p>
-  <button type="submit">Read llm.json</button>
-</form>
-${state.llmConfigFile
-    ? `<h3>llm.json</h3>${renderLlmConfigFile(state.llmConfigFile)}`
-    : ''}`
-    : '';
-
-  const llmFileWriteForm = caps.canManageConfig
-    ? `
-<form data-form="settings-llm-config-set" class="asset-form">
-  <h3>Write the model config file</h3>
-  <p class="muted">Merges over <code>~/.ukma/llm.json</code> (<code>system.llm_config_set</code>, SYS-50; needs <code>system:manage</code>). Absent fields keep their current values. <strong>Takes effect at the next gateway boot</strong> — the runtime reads the file once per process. The API key travels in this request only; it is written to the host file and never echoed back.</p>
-  <label for="settings-llm-base-url">base_url (optional)</label>
-  <input id="settings-llm-base-url" name="base_url" autocomplete="off" placeholder="https://api.openai.com/v1" />
-  <label for="settings-llm-api-key">api_key (optional; leave empty to keep the current key)</label>
-  <input id="settings-llm-api-key" name="api_key" type="password" autocomplete="new-password" />
-  <label for="settings-llm-model">model (optional)</label>
-  <input id="settings-llm-model" name="model" autocomplete="off" placeholder="gpt-4o-mini" />
-  <label for="settings-llm-timeout">timeout_secs (optional)</label>
-  <input id="settings-llm-timeout" name="timeout_secs" type="number" min="1" step="1" />
-  <button type="submit">Write llm.json</button>
-</form>`
-    : '';
-
-  const dbFileReadForm = caps.canReadSystem
-    ? `
-<form data-form="settings-db-config-get" data-op="system.db_config_get" data-result="dbConfigFile" class="asset-form">
-  <h3>Read the database config file</h3>
-  <p class="muted">Reads the server host's <code>~/.ukma/db.json</code> (<code>system.db_config_get</code>). Credential-free by construction: each connection names the environment variable holding its credential.</p>
-  <button type="submit">Read db.json</button>
-</form>
-${state.dbConfigFile
-    ? `<h3>db.json</h3>${renderDbConfigFile(state.dbConfigFile)}`
-    : ''}`
-    : '';
-
-  // The connections are one fieldset per connection (engine is a dropdown of
-  // the compiled drivers), not a hand-written JSON array. Rows live in
-  // `settings.dbConnRows` so Add/Remove survives the repaint; the defaults
-  // seed one empty sqlite row.
-  const dbConnRows = state.settings?.dbConnRows?.length
-    ? state.settings.dbConnRows
-    : [{ engine: 'sqlite', endpoint: '', database: '', credential_env: '' }];
-  const dbConnFields = dbConnRows
-    .map((row, i) => {
-      const engines = ['sqlite', 'postgres', 'mysql']
-        .map((v) => `<option value="${v}"${row.engine === v ? ' selected' : ''}>${v}</option>`)
-        .join('');
-      return `<fieldset class="op-fields">
-  <legend>Connection ${i + 1}</legend>
-  <label for="dbconn${i}_engine">engine</label>
-  <select id="dbconn${i}_engine" name="dbconn${i}_engine">${engines}</select>
-  <label for="dbconn${i}_endpoint">endpoint (host:port, or a SQLite file path)</label>
-  <input id="dbconn${i}_endpoint" name="dbconn${i}_endpoint" value="${attributeValue(row.endpoint)}" autocomplete="off" required />
-  <label for="dbconn${i}_database">database / schema (optional; empty for SQLite)</label>
-  <input id="dbconn${i}_database" name="dbconn${i}_database" value="${attributeValue(row.database)}" autocomplete="off" />
-  <label for="dbconn${i}_credential_env">credential_env (optional; the environment variable holding the credential — never the secret itself)</label>
-  <input id="dbconn${i}_credential_env" name="dbconn${i}_credential_env" value="${attributeValue(row.credential_env)}" autocomplete="off" />
-  <button type="button" data-action="db-conn-remove" data-index="${attributeValue(i)}">Remove this connection</button>
-</fieldset>`;
-    })
-    .join('\n');
-  const dbFileWriteForm = caps.canManageConfig
-    ? `
-<form data-form="settings-db-config-set" class="asset-form">
-  <h3>Write the database config file</h3>
-  <p class="muted">Replaces <code>~/.ukma/db.json</code> (<code>system.db_config_set</code>, SYS-52; needs <code>system:manage</code>). <strong>Takes effect at the next gateway boot</strong> — boot-time connections are auto-connected once at startup; live connections are managed on the Database page (<code>database.connect</code>). A <code>credential</code> key is refused — the config file names the environment variable (<code>credential_env</code>), never the secret.</p>
-${dbConnFields}
-  <button type="button" data-action="db-conn-add">Add another connection</button>
-  <label for="settings-db-tenant">tenant_id (optional)</label>
-  <input id="settings-db-tenant" name="tenant_id" autocomplete="off" />
-  <label for="settings-db-project">project_id (optional)</label>
-  <input id="settings-db-project" name="project_id" autocomplete="off" />
-  <button type="submit">Write db.json</button>
-</form>`
-    : '';
+  // The legacy host-file forms (SYS-49..52) are retired from this page:
+  // their handlers already read and write the *unified* config file
+  // (ADR-105), so they were a duplicate surface over the same `[llm]` and
+  // `[db]` sections the typed form covers. The wire operations remain
+  // for remote operators; only the page stops offering them.
 
   const manageWarn = caps.canManageConfig
     ? ''
-    : '<p class="badge badge--warn">Writing configuration needs <code>system:manage</code>.</p>';
+    : '<p class="badge badge--warn">Editing configuration needs <code>system:manage</code>.</p>';
 
-  const configForm = caps.canManageConfig
+  // ---- 3. runtime (not persisted) ----
+  const runtimeForm = caps.canManageConfig
     ? `
-<form data-form="settings-config-set" class="asset-form">
-  <h3>Set a gateway runtime key <span class="badge badge--warn">runtime-only</span></h3>
-  <p class="muted">Writes one gateway runtime configuration key (<code>system.update_configuration</code>, SYS-47; needs <code>system:manage</code>). <strong>Runtime-only: it changes this running process and is not persisted to <code>ukma.json</code></strong> — a restart discards it; use the unified config write above for durable changes. The call is idempotent and etag-gated: submit the current <code>expected_etag</code> when you know it — the gateway promotes an inline <code>expected_etag</code> into the request context.</p>
-  <label for="settings-config-key">key</label>
-  <input id="settings-config-key" name="key" autocomplete="off" required />
-  <label for="settings-config-value-type">value type</label>
-  <select id="settings-config-value-type" name="value_type">
-    <option value="string" selected>string</option>
-    <option value="number">number</option>
-    <option value="boolean">boolean</option>
-    <option value="json">json (for objects / arrays)</option>
-  </select>
-  <label for="settings-config-value">value</label>
-  <input id="settings-config-value" name="value" autocomplete="off" />
-  <label for="settings-config-value-json">value — JSON (used only when the type is "json")</label>
-  <textarea id="settings-config-value-json" name="value_json" rows="2" hidden>{}</textarea>
-  <p class="muted">The typed fields cover strings, numbers and booleans; objects and arrays need the JSON field — switch the type to "json" to use it.</p>
-  <label for="settings-config-etag">expected_etag (the gateway requires it — e.g. <code>config-v0</code>; each successful set advances it)</label>
-  <input id="settings-config-etag" name="expected_etag" autocomplete="off" />
-  <button type="submit">Set key</button>
-</form>`
+<section>
+  <h3>Runtime key <span class="badge badge--warn">runtime-only</span></h3>
+  <form data-form="settings-config-set" class="asset-form">
+    <p class="muted">Writes one gateway runtime configuration key (<code>system.update_configuration</code>, SYS-47; needs <code>system:manage</code>). <strong>Runtime-only: it changes this running process and is not persisted to <code>ukma.json</code></strong> — a restart discards it; use the config editors above for durable changes. The call is idempotent and etag-gated: submit the current <code>expected_etag</code> when you know it — the gateway promotes an inline <code>expected_etag</code> into the request context.</p>
+    <label for="settings-config-key">key</label>
+    <input id="settings-config-key" name="key" autocomplete="off" required />
+    <label for="settings-config-value-type">value type</label>
+    <select id="settings-config-value-type" name="value_type">
+      <option value="string" selected>string</option>
+      <option value="number">number</option>
+      <option value="boolean">boolean</option>
+      <option value="json">json (for objects / arrays)</option>
+    </select>
+    <label for="settings-config-value">value</label>
+    <input id="settings-config-value" name="value" autocomplete="off" />
+    <label for="settings-config-value-json">value — JSON (used only when the type is "json")</label>
+    <textarea id="settings-config-value-json" name="value_json" rows="2" hidden>{}</textarea>
+    <p class="muted">The typed fields cover strings, numbers and booleans; objects and arrays need the JSON field — switch the type to "json" to use it.</p>
+    <label for="settings-config-etag">expected_etag (the gateway requires it — e.g. <code>config-v0</code>; each successful set advances it)</label>
+    <input id="settings-config-etag" name="expected_etag" autocomplete="off" />
+    <button type="submit">Set key</button>
+  </form>
+</section>`
     : '';
 
-  // ---- the unified ukma.json (ADR-105) ----
-  // The read is the generic `data-op` form; the write is a JSON editor for a
-  // partial `UkmaConfigFile` (field-level merge). Both are scope-gated.
+  // ---- 2. read ----
   const configFileReadForm = caps.canReadSystem
     ? `
-<form data-form="settings-config-file-get" data-op="system.config_get" data-result="configFile" class="asset-form">
+<section>
   <h3>Read the unified configuration</h3>
-  <p class="muted">Reads the server host's unified config file (<code>system.config_get</code>, SYS-53; needs <code>system:read</code>): the resolved effective values of all sections plus the layer load report. Credentials are masked on the wire — <code>*_set</code> and the fixed mask <code>***</code> come back, never the secret.</p>
-  <button type="submit">Read ukma.json</button>
-</form>
-${state.configFile ? `<h3>ukma.json (resolved)</h3>${renderConfigFile(state.configFile)}` : ''}`
+  <form data-form="settings-config-file-get" data-op="system.config_get" data-result="configFile" class="asset-form">
+    <p class="muted">Reads the server host's unified config file (<code>system.config_get</code>, SYS-53; needs <code>system:read</code>): the resolved effective values of all sections plus the layer load report. Credentials are masked on the wire — <code>*_set</code> and the fixed mask <code>***</code> come back, never the secret. The read also prefills the editors below.</p>
+    <button type="submit">Read ukma.json</button>
+  </form>
+  ${state.configFile ? `<h4>ukma.json (resolved)</h4>${renderConfigFile(state.configFile)}` : ''}
+</section>`
     : '';
 
-  const configFileWriteForm = caps.canManageConfig
-    ? `
-<form data-form="settings-config-file-set" class="asset-form">
-  <h3>Write the unified configuration</h3>
-  <p class="muted">Merges a partial <code>ukma.json</code> (<code>system.config_set</code>, SYS-54; needs <code>system:manage</code>). Paste a JSON object of <code>section → fields</code>; <strong>fields you omit keep their current values</strong> (field-level merge, not a section replacement). Sections: ${CONFIG_SECTIONS.map((s) => `<code>${text(s)}</code>`).join(' ')}. Credentials are <strong>environment-variable names</strong> (<code>api_key_env</code>, <code>key_env</code>, …) — a plaintext secret is refused. <strong>Takes effect at the next gateway boot</strong> — the runtime reads the file once per process.</p>
-  <label for="settings-config-file-json">configuration (JSON)</label>
-  <textarea id="settings-config-file-json" name="config_file_json" rows="6" autocomplete="off" required>{}</textarea>
-  <button type="submit">Write ukma.json</button>
-</form>`
-    : '';
+  // ---- 3. edit ----
+  // ---- the typed storage-profile editor ----
+  // A typed wrapper around `system.config_set` for the `profile` section:
+  // a kind dropdown plus the backend fields that kind makes relevant. Only
+  // the fields matching the selected kind travel in the merge body, so
+  // switching kind never sends (or erases) the previous backend's URL; the
+  // form states the merge boundary honestly. The fields prefill from the
+  // last resolved read (`state.configFile`) when one exists.
+  const PROFILE_KINDS = ['memory', 'sqlite', 'postgres', 'mysql'];
+  let profileEditForm = '';
+  if (caps.canManageConfig) {
+    const p = state.configFile?.profile ?? {};
+    const kind = PROFILE_KINDS.includes(p.kind) ? p.kind : 'sqlite';
+    const kindOptions = PROFILE_KINDS.map(
+      (v) => `<option value="${v}"${kind === v ? ' selected' : ''}>${v}</option>`,
+    ).join('');
+    const kindField = (kindValue, fieldName, legend, hint) => `
+<fieldset data-kind-for="${kindValue}"${kind === kindValue ? '' : ' hidden'}>
+  <legend>${legend}</legend>
+  <label for="settings-profile-${fieldName}">${fieldName} (optional; blank keeps the current value)</label>
+  <input id="settings-profile-${fieldName}" name="${fieldName}" value="${attributeValue(p[fieldName] ?? '')}" autocomplete="off" />
+  <p class="muted">${hint}</p>
+</fieldset>`;
+    profileEditForm = `
+<form data-form="settings-config-profile-set" class="asset-form">
+  <h4>Storage profile <code>(profile)</code></h4>
+  <p class="muted">Typed editor for the <code>profile</code> section via <code>system.config_set</code> (SYS-54; needs <code>system:manage</code>). The kind dropdown picks the L1 storage backend; the matching backend field follows it. <strong>Blank fields keep their current values</strong> (field-level merge) — switching kind does not erase the previous backend's URL. <strong>Takes effect at the next gateway boot</strong> — the runtime reads the file once per process. Read ukma.json first to prefill this form with the current values.</p>
+  <label for="settings-profile-kind">kind</label>
+  <select id="settings-profile-kind" name="profile_kind">${kindOptions}</select>
+  <fieldset>
+    <legend>Scope</legend>
+    <label for="settings-profile-tenant_id">tenant_id (optional)</label>
+    <input id="settings-profile-tenant_id" name="tenant_id" value="${attributeValue(p.tenant_id ?? '')}" autocomplete="off" />
+    <label for="settings-profile-project_id">project_id (optional)</label>
+    <input id="settings-profile-project_id" name="project_id" value="${attributeValue(p.project_id ?? '')}" autocomplete="off" />
+  </fieldset>
+${kindField('sqlite', 'db_path', 'SQLite storage', 'The SQLite database file used when kind is <code>sqlite</code>.')}
+${kindField('postgres', 'postgres_url', 'PostgreSQL', 'The PostgreSQL DSN used when kind is <code>postgres</code>.')}
+${kindField('mysql', 'mysql_url', 'MySQL', 'The MySQL DSN (<code>mysql://user[:pass@]host[:port]/database</code>) used when kind is <code>mysql</code>.')}
+  <label for="settings-profile-qdrant_url">qdrant_url (optional; the vector backend for the postgres profile)</label>
+  <input id="settings-profile-qdrant_url" name="qdrant_url" value="${attributeValue(p.qdrant_url ?? '')}" autocomplete="off" />
+  <button type="submit">Write storage profile</button>
+</form>`;
+  }
+
+  const configFileWriteForm = caps.canManageConfig ? renderConfigForm(state) : '';
 
   const audit = settings.lastAction
     ? `<p class="muted">Last action: <code>${text(settings.lastAction.op)}</code> — ${text(settings.lastAction.message)}</p>`
@@ -4921,19 +4994,17 @@ ${state.configFile ? `<h3>ukma.json (resolved)</h3>${renderConfigFile(state.conf
   return `
 <section class="card" id="asset-settings">
   <h2>Models &amp; configuration</h2>
-  <p class="muted">Model wiring status, the unified config file (<code>.ukma/ukma.json</code>, <code>~/.ukma/ukma.json</code>), the legacy host files (<code>~/.ukma/llm.json</code>, <code>~/.ukma/db.json</code>), and gateway runtime keys. File writes take effect at the next gateway boot; the CLI wizards (<code>ukma llm-setup</code> / <code>ukma db-setup</code>) manage the same files from the host shell.</p>
-  ${capsButton}
-  ${llmBlock}
+  <p class="muted">The gateway's unified config file (<code>.ukma/ukma.json</code>, <code>~/.ukma/ukma.json</code>, ADR-105): status, resolved read, typed editors, and runtime-only keys. File writes take effect at the next gateway boot; the CLI wizards (<code>ukma llm-setup</code> / <code>ukma db-setup</code>) manage the same values from the host shell. The legacy <code>llm.json</code> / <code>db.json</code> file forms are retired — the unified config covers the same sections (<code>llm</code>, <code>db</code>).</p>
+  ${statusBlock}
+  ${capsDetail}
   ${configFileReadForm}
-  ${configFileWriteForm}
-  ${llmFileReadForm}
-  ${llmFileWriteForm}
-  ${dbFileReadForm}
-  ${dbFileWriteForm}
-  ${manageWarn}
-  ${adaptersTable}
-  ${domainsTable}
-  ${configForm}
+  <section>
+    <h3>Edit the configuration</h3>
+    ${manageWarn}
+    ${profileEditForm}
+    ${configFileWriteForm}
+  </section>
+  ${runtimeForm}
   ${audit}
 </section>`;
 }

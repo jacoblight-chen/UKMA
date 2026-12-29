@@ -114,15 +114,13 @@ export function createState({ scopes }) {
     dbResult: null,
     /** Database Intelligence: generic operations results. */
     dbOps: null,
-    /** Models & configuration: the `system.capabilities` snapshot and config audit. */
+    /** Models & configuration: the `system.capabilities` snapshot, the
+     *  `system.storage_status` snapshot, and the config audit. */
     settings: {
       capabilities: null,
+      storageStatus: null,
       lastAction: null,
     },
-    /** The `~/.ukma/llm.json` view (`system.llm_config_get`; credential masked). */
-    llmConfigFile: null,
-    /** The `~/.ukma/db.json` view (`system.db_config_get`; credential-free). */
-    dbConfigFile: null,
     /**
      * The unified `ukma.json` resolved view (`system.config_get`): all 13
      * sections with masked credentials plus the layer load report. ADR-105.

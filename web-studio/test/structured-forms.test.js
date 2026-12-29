@@ -8,7 +8,6 @@ import test from 'node:test';
 
 import {
   buildGenericInput,
-  collectDbConnRows,
   coerceOpValue,
   parseConfigValue,
   templateLookup,
@@ -90,30 +89,8 @@ test('templateLookup_walks_dotted_paths', () => {
   assert.equal(templateLookup(t, 'nope.deep'), undefined);
 });
 
-// ---- db-config connection rows (pure) ----
-
-test('collectDbConnRows_groups_rows_by_index_and_drops_empty_credential_env', () => {
-  const rows = collectDbConnRows([
-    ['dbconn1_engine', 'postgres'],
-    ['dbconn1_endpoint', 'db:5432'],
-    ['dbconn0_engine', 'sqlite'],
-    ['dbconn0_endpoint', 'data/app.db'],
-    ['dbconn0_database', ''],
-    ['tenant_id', 'acme'],
-  ]);
-  assert.deepEqual(rows, [
-    { engine: 'sqlite', endpoint: 'data/app.db', database: '' },
-    { engine: 'postgres', endpoint: 'db:5432', database: '' },
-  ]);
-  const withEnv = collectDbConnRows([
-    ['dbconn0_engine', 'mysql'],
-    ['dbconn0_endpoint', 'h:3306'],
-    ['dbconn0_credential_env', 'MY_DB_PW'],
-  ]);
-  assert.deepEqual(withEnv, [
-    { engine: 'mysql', endpoint: 'h:3306', database: '', credential_env: 'MY_DB_PW' },
-  ]);
-});
+// ---- db-config connection rows: retired with the legacy form ----
+// (collectDbConnRows was removed together with the legacy db.json form.)
 
 // ---- typed runtime-key value (pure) ----
 
@@ -153,35 +130,13 @@ test('nested_template_objects_render_as_fieldsets_and_numbers_as_number_inputs',
   assert.match(html, /name="direction"[\s\S]*?<option value="in" selected>in<\/option>[\s\S]*?<option value="out">out<\/option>/);
 });
 
-test('the_db_config_form_renders_connection_rows_with_an_engine_dropdown', () => {
+test('the_settings_page_no_longer_renders_db_connection_rows', () => {
   const state = setView(createState({ scopes: WHO.scopes }), 'settings');
   const html = renderStudio(state, { who: WHO, health: null });
-  assert.match(html, /name="dbconn0_engine"[\s\S]*?<option value="sqlite" selected>sqlite<\/option>/);
-  assert.match(html, /name="dbconn0_endpoint"[^>]*required/);
-  assert.match(html, /name="dbconn0_credential_env"/);
-  assert.match(html, /data-action="db-conn-add"/);
-  assert.match(html, /data-action="db-conn-remove" data-index="0"/);
-  assert.equal(html.includes('connections (JSON array)'), false, 'the JSON array textarea is gone');
-});
-
-test('stored_connection_rows_survive_the_render', () => {
-  const state = setView(
-    {
-      ...createState({ scopes: WHO.scopes }),
-      settings: {
-        capabilities: null,
-        lastAction: null,
-        dbConnRows: [
-          { engine: 'postgres', endpoint: 'db:5432', database: 'app', credential_env: 'PG_PW' },
-        ],
-      },
-    },
-    'settings',
-  );
-  const html = renderStudio(state, { who: WHO, health: null });
-  assert.match(html, /<option value="postgres" selected>postgres<\/option>/);
-  assert.match(html, /name="dbconn0_endpoint" value="db:5432"/);
-  assert.match(html, /name="dbconn0_credential_env" value="PG_PW"/);
+  // The db-config connection rows were part of the retired legacy db.json
+  // form; live connections live on the Database page (database.connect).
+  assert.equal(html.includes('dbconn0_engine'), false, 'the legacy connection rows leaked back');
+  assert.equal(html.includes('data-action="db-conn-add"'), false);
 });
 
 test('the_runtime_key_value_form_is_typed_with_a_json_escape', () => {

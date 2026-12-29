@@ -261,8 +261,15 @@ ukma config show      # 印出解析後的有效設定（憑證遮罩）＋來�
 | `system.config_set`（SYS-54） | `system:manage`（冪等鍵） | 欄位層級合併部分 `UkmaConfigFile`；拒未知區段／明文憑證 |
 | `system.update_configuration`（SYS-47） | `system:manage` | **僅 runtime**：改執行中進程的 key map，不落盤 |
 
-web-studio 的 System → Models & configuration 頁提供這三個操作的完整
-圖形介面（讀取解析視圖＋JSON 寫入表單＋runtime-only 標籤）。
+web-studio 的 System → Models & configuration 頁（ADR-105 統一設定檔頁面）
+版面：**Status**（模型接線＋storage profile 摘要，Refresh 同時拉
+`system.capabilities` 與 `system.storage_status`）→ **Read**（解析視圖，
+13 區段＋層級載入報告，並預填下方編輯器）→ **Edit**（`profile` 專用
+編輯表單——kind 下拉＋依 kind 條件顯示 db_path / postgres_url /
+mysql_url；其余 12 區段為收合的 `<details>` 群組，欄位預填解析值，
+空白欄位保留現值）→ **Runtime key**（標註 runtime-only）。舊的
+llm.json / db.json 專屬表單已退役（其 wire 操作 SYS-49..52 保留，寫入
+的正是統一設定檔的 `llm` / `db` 區段）。
 
 ---
 

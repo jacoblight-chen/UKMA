@@ -227,34 +227,6 @@ export function buildGenericInput(template, entries) {
 }
 
 /**
- * Collect the db-config connection rows from form entries named
- * `dbconn<i>_<field>`. Rows come back in index order; a row with no fields at
- * all is skipped (a removed row leaves no trace).
- *
- * @param {Iterable<[string, string]>} entries FormData entries
- * @returns {Array<{engine: string, endpoint: string, database: string, credential_env?: string}>}
- */
-export function collectDbConnRows(entries) {
-  const rows = new Map();
-  for (const [name, raw] of entries) {
-    const m = /^dbconn(\d+)_(engine|endpoint|database|credential_env)$/.exec(name);
-    if (!m) continue;
-    const idx = Number(m[1]);
-    if (!rows.has(idx)) {
-      rows.set(idx, { engine: 'sqlite', endpoint: '', database: '', credential_env: '' });
-    }
-    rows.get(idx)[m[2]] = String(raw).trim();
-  }
-  return [...rows.entries()]
-    .sort((a, b) => a[0] - b[0])
-    .map(([, row]) => {
-      const out = { engine: row.engine, endpoint: row.endpoint, database: row.database };
-      if (row.credential_env) out.credential_env = row.credential_env;
-      return out;
-    });
-}
-
-/**
  * Parse the runtime-key value form into a typed JSON value. The typed fields
  * cover strings, numbers and booleans; objects/arrays go through the JSON
  * field (type "json"). Throws on an invalid number or JSON value.

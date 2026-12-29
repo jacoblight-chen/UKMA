@@ -169,7 +169,6 @@ import {
   docSetTagsInput,
   evaluateEvictionInput,
   buildGenericInput,
-  collectDbConnRows,
   genericInvokeKey,
   parseConfigValue,
   getIngestJobInput,
@@ -3724,21 +3723,39 @@ export async function start(doc, options = {}) {
     };
   };
 
+  // The status refresh pulls both gateway reports: `system.capabilities`
+  // (model wiring, adapters, operation counts) and `system.storage_status`
+  // (the profile actually serving reads). A storage refusal does not hide
+  // the capabilities snapshot — the status block shows what arrived.
   const settingsCapabilities = async () => {
     if (!caps.canReadSystem) {
       flash('FORBIDDEN', 'reading gateway capabilities needs system:read');
       return;
     }
     const result = await client.call('system.capabilities', {});
+    let storage = null;
+    let storageResult = null;
+    if (result.ok) {
+      storageResult = await client.call('system.storage_status', {});
+      if (storageResult.ok) storage = storageResult.data ?? null;
+    }
     if (result.ok) {
       state = {
         ...state,
-        settings: { ...(state.settings ?? {}), capabilities: result.data ?? null },
+        settings: {
+          ...(state.settings ?? {}),
+          capabilities: result.data ?? null,
+          storageStatus: storage,
+        },
       };
     } else {
       flash(result.error.code, result.error.message);
     }
-    settingsNote('system.capabilities', result, 'capabilities refreshed');
+    settingsNote(
+      'system.capabilities',
+      result,
+      storage ? 'status refreshed (capabilities + storage)' : 'capabilities refreshed',
+    );
     paint();
   };
 
@@ -3787,129 +3804,63 @@ export async function start(doc, options = {}) {
     paint();
   };
 
-  // The host config-file writes (SYS-50 / SYS-52). The reads are generic
-  // `data-op` forms (system.llm_config_get / system.db_config_get); the
-  // writes are dedicated because each submit is a new intent: a
-  // deterministic key would replay the recorded result after a later edit
-  // instead of writing again.
-  const settingsLlmConfigSet = async (form) => {
-    if (!caps.canManageConfig) {
-      flash('FORBIDDEN', 'writing the model config file needs system:manage');
-      return;
-    }
-    const data = new win.FormData(form);
-    /** @type {Record<string, unknown>} */
-    const input = {};
-    const base = String(data.get('base_url') ?? '').trim();
-    if (base) input.base_url = base;
-    const model = String(data.get('model') ?? '').trim();
-    if (model) input.model = model;
-    const timeoutRaw = String(data.get('timeout_secs') ?? '').trim();
-    if (timeoutRaw) {
-      const timeout = Number(timeoutRaw);
-      if (!Number.isInteger(timeout) || timeout < 1) {
-        flash('INVALID_ARGUMENT', 'timeout_secs must be an integer >= 1');
-        return;
-      }
-      input.timeout_secs = timeout;
-    }
-    // The api key is only sent when the operator typed one; an empty field
-    // keeps the file's current key (the merge semantics of the operation).
-    const apiKey = String(data.get('api_key') ?? '');
-    if (apiKey) input.api_key = apiKey;
-    if (Object.keys(input).length === 0) {
-      flash('INVALID_ARGUMENT', 'fill at least one field to write');
-      return;
-    }
-    state = { ...state, phase: 'saving' };
-    paint();
-    const result = await client.call('system.llm_config_set', input, {
-      idempotencyKey: `studio-llm-config-${Date.now()}`,
-    });
-    if (result.ok) {
-      // The write response is the masked view; show it as the file state.
-      state = { ...state, llmConfigFile: result.data ?? null };
-    } else {
-      flash(result.error.code, result.error.message);
-    }
-    settingsNote('system.llm_config_set', result, 'model config file written (effective at next boot)');
-    state = { ...state, phase: result.ok ? 'idle' : state.phase };
-    paint();
-  };
+  // The unified config write (SYS-54): a typed form with one fieldset per
+  // section. Only the fields the operator filled in travel in the merge body
+  // (`section.field` names); blank means "keep the current value". The
+  // gateway's typed decode (deny_unknown_fields) rejects unknown sections and
+  // plaintext credentials regardless. A fresh idempotency key per submit —
+  // each submit is a new intent (a deterministic key would replay the
+  // recorded result after a later edit instead of writing again).
+  //
+  // Numeric fields arrive as strings from FormData; an empty numeric input
+  // means "keep" (omitted), a filled one is coerced to an integer so the
+  // wire type matches the schema.
+  const CONFIG_FORM_NUMERIC = new Set([
+    'llm.timeout_secs',
+    'llm.gateway_port',
+    'embedding.dimension',
+    'gateway.port',
+    'daemon.poll_secs',
+    'daemon.idle_secs',
+  ]);
+  // The boolean fields arrive as "true"/"false" strings from the select; the
+  // wire schema wants real booleans.
+  const CONFIG_FORM_BOOL = new Set(['encryption.required']);
 
-  const settingsDbConfigSet = async (form) => {
-    if (!caps.canManageConfig) {
-      flash('FORBIDDEN', 'writing the database config file needs system:manage');
-      return;
-    }
-    const data = new win.FormData(form);
-    // One fieldset per connection (engine dropdown + text fields); the rows
-    // are collected from their `dbconn<i>_<field>` names, not a JSON array.
-    const connections = collectDbConnRows(data.entries());
-    if (connections.length === 0) {
-      flash('INVALID_ARGUMENT', 'at least one connection is required');
-      return;
-    }
-    for (const conn of connections) {
-      if (!conn.endpoint) {
-        flash('INVALID_ARGUMENT', 'every connection needs an endpoint');
-        return;
-      }
-    }
-    /** @type {Record<string, unknown>} */
-    const input = { connections };
-    const tenant = String(data.get('tenant_id') ?? '').trim();
-    if (tenant) input.tenant_id = tenant;
-    const project = String(data.get('project_id') ?? '').trim();
-    if (project) input.project_id = project;
-    state = { ...state, phase: 'saving' };
-    paint();
-    const result = await client.call('system.db_config_set', input, {
-      idempotencyKey: `studio-db-config-${Date.now()}`,
-    });
-    if (result.ok) {
-      state = { ...state, dbConfigFile: { configured: true, connections, ...(input.tenant_id ? { tenant_id: input.tenant_id } : {}), ...(input.project_id ? { project_id: input.project_id } : {}) } };
-    } else {
-      flash(result.error.code, result.error.message);
-    }
-    settingsNote('system.db_config_set', result, 'database config file written (effective at next boot)');
-    state = { ...state, phase: result.ok ? 'idle' : state.phase };
-    paint();
-  };
-
-  // The unified config write (SYS-54): a JSON editor for a partial
-  // `UkmaConfigFile`. The gateway's typed decode (deny_unknown_fields)
-  // rejects unknown sections and plaintext credentials; a zero-section body
-  // is refused. A fresh idempotency key per submit — each submit is a new
-  // intent (a deterministic key would replay the recorded result after a
-  // later edit instead of writing again).
-  const settingsConfigFileSet = async (form) => {
+  const settingsConfigFormSet = async (form) => {
     if (!caps.canManageConfig) {
       flash('FORBIDDEN', 'writing the unified configuration needs system:manage');
       return;
     }
     const data = new win.FormData(form);
-    const raw = String(data.get('config_file_json') ?? '').trim();
-    let parsed;
-    try {
-      parsed = JSON.parse(raw);
-    } catch {
-      flash('INVALID_ARGUMENT', 'the configuration is not valid JSON');
-      return;
+    /** @type {Record<string, Record<string, unknown>>} */
+    const sections = {};
+    for (const [name, raw] of data.entries()) {
+      const dot = name.indexOf('.');
+      if (dot < 1) continue;
+      const section = name.slice(0, dot);
+      const field = name.slice(dot + 1);
+      const value = String(raw ?? '').trim();
+      if (!value) continue; // blank keeps the current value
+      const coerced = CONFIG_FORM_NUMERIC.has(name)
+        ? Number(value)
+        : CONFIG_FORM_BOOL.has(name)
+          ? value === 'true'
+          : value;
+      if (CONFIG_FORM_NUMERIC.has(name) && !Number.isFinite(coerced)) {
+        flash('INVALID_ARGUMENT', `the field ${name} must be a number`);
+        return;
+      }
+      (sections[section] ??= {})[field] = coerced;
     }
-    if (
-      typeof parsed !== 'object' ||
-      parsed === null ||
-      Array.isArray(parsed) ||
-      Object.keys(parsed).length === 0
-    ) {
-      flash('INVALID_ARGUMENT', 'provide at least one configuration section (a JSON object of section → fields)');
+    if (Object.keys(sections).length === 0) {
+      flash('INVALID_ARGUMENT', 'fill in at least one field to write');
       return;
     }
     state = { ...state, phase: 'saving' };
     paint();
-    const result = await client.call('system.config_set', parsed, {
-      idempotencyKey: `studio-config-file-${Date.now()}`,
+    const result = await client.call('system.config_set', sections, {
+      idempotencyKey: `studio-config-form-${Date.now()}`,
     });
     if (!result.ok) {
       // flash() sets `phase: 'error'` and paints; do not reset the phase, or
@@ -3920,10 +3871,61 @@ export async function start(doc, options = {}) {
     settingsNote(
       'system.config_set',
       result,
-      `configuration file written (${(result.data?.sections ?? []).join(', ')}) — effective at next gateway boot`,
+      `configuration file written (${Object.keys(sections).join(', ')}) — effective at next gateway boot`,
     );
     // The write response is not the resolved view; re-read so the page shows
     // what is now on disk.
+    const refreshed = await client.call('system.config_get', {});
+    if (refreshed.ok) {
+      state = { ...state, configFile: refreshed.data ?? null };
+    }
+    state = { ...state, phase: 'idle' };
+    paint();
+  };
+
+  // The typed storage-profile editor: a wrapper around `system.config_set`
+  // for the `profile` section. Only the backend field matching the selected
+  // kind travels in the merge body — switching kind never sends (and the
+  // field-level merge never erases) the previous backend's URL. A fresh
+  // idempotency key per submit, then a re-read so the page shows what is
+  // now on disk.
+  const settingsProfileSet = async (form) => {
+    if (!caps.canManageConfig) {
+      flash('FORBIDDEN', 'writing the unified configuration needs system:manage');
+      return;
+    }
+    const data = new win.FormData(form);
+    const kind = String(data.get('profile_kind') ?? '').trim();
+    if (!['memory', 'sqlite', 'postgres', 'mysql'].includes(kind)) {
+      flash('INVALID_ARGUMENT', 'kind must be memory, sqlite, postgres or mysql');
+      return;
+    }
+    /** @type {Record<string, unknown>} */
+    const profile = { kind };
+    const backendField = { sqlite: 'db_path', postgres: 'postgres_url', mysql: 'mysql_url' }[kind];
+    if (backendField) {
+      const value = String(data.get(backendField) ?? '').trim();
+      if (value) profile[backendField] = value;
+    }
+    for (const name of ['tenant_id', 'project_id', 'qdrant_url']) {
+      const value = String(data.get(name) ?? '').trim();
+      if (value) profile[name] = value;
+    }
+    state = { ...state, phase: 'saving' };
+    paint();
+    const result = await client.call('system.config_set', { profile }, {
+      idempotencyKey: `studio-config-profile-${Date.now()}`,
+    });
+    if (!result.ok) {
+      // flash() sets `phase: 'error'` and paints; do not reset the phase.
+      flash(result.error.code, result.error.message);
+      return;
+    }
+    settingsNote(
+      'system.config_set',
+      result,
+      'storage profile written — effective at next gateway boot',
+    );
     const refreshed = await client.call('system.config_get', {});
     if (refreshed.ok) {
       state = { ...state, configFile: refreshed.data ?? null };
@@ -5074,27 +5076,6 @@ export async function start(doc, options = {}) {
       });
       return;
     }
-    if (action === 'db-conn-add' || action === 'db-conn-remove') {
-      // The db-config connection rows live in state so Add/Remove survives
-      // the repaint; the rows currently on screen (including typed values)
-      // are collected from the form first, so nothing the operator entered
-      // is lost by the re-render.
-      const form = target.closest('form');
-      if (!form) return;
-      const rows = collectDbConnRows(new win.FormData(form).entries());
-      const blank = { engine: 'sqlite', endpoint: '', database: '', credential_env: '' };
-      let next;
-      if (action === 'db-conn-add') {
-        next = [...rows, blank];
-      } else {
-        const idx = Number(target.dataset.index);
-        next = rows.filter((_, i) => i !== idx);
-        if (next.length === 0) next = [blank];
-      }
-      state = { ...state, settings: { ...(state.settings ?? {}), dbConnRows: next } };
-      paint();
-      return;
-    }
     if (action === 'nav-toggle') {
       // The sidebar accordion: clicking a group toggle opens its submenu and
       // closes every other group; clicking the open one closes it. A single
@@ -5777,19 +5758,14 @@ export async function start(doc, options = {}) {
       await settingsConfigSet(form);
       return;
     }
-    if (form.dataset.form === 'settings-llm-config-set') {
+    if (form.dataset.form === 'settings-config-form-set') {
       event.preventDefault();
-      await settingsLlmConfigSet(form);
+      await settingsConfigFormSet(form);
       return;
     }
-    if (form.dataset.form === 'settings-db-config-set') {
+    if (form.dataset.form === 'settings-config-profile-set') {
       event.preventDefault();
-      await settingsDbConfigSet(form);
-      return;
-    }
-    if (form.dataset.form === 'settings-config-file-set') {
-      event.preventDefault();
-      await settingsConfigFileSet(form);
+      await settingsProfileSet(form);
       return;
     }
     if (form.dataset.form === 'extraction') {
@@ -5824,9 +5800,18 @@ export async function start(doc, options = {}) {
 
   // The runtime-key value form: the JSON field only applies when the type
   // dropdown says "json" — hide whichever field does not (an external module
-  // listener, so the strict CSP is untouched).
+  // listener, so the strict CSP is untouched). The storage-profile form works
+  // the same way: the kind dropdown shows only the matching backend fieldset.
   const onChange = (event) => {
     const target = event.target;
+    if (target?.name === 'profile_kind') {
+      const form = target.closest('form');
+      if (!form) return;
+      for (const field of form.querySelectorAll('[data-kind-for]')) {
+        field.hidden = field.dataset.kindFor !== target.value;
+      }
+      return;
+    }
     if (target?.name !== 'value_type') return;
     const form = target.closest('form');
     if (!form) return;
