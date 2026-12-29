@@ -3,16 +3,20 @@
 //! Serves the authoritative side of §6.2 — [`MetadataPort`] (CAS, manifests,
 //! single-writer fencing) and [`OutboxPort`] (durable at-least-once with
 //! `(event_id, consumer)` dedup) — from real SQL in real transactions, plus the
-//! canonical schema version (FM-006, ADR-059). The derived projections
-//! (full-text and vectors) are delegated to the in-process ports exactly like the
-//! SQLite adapter does: a PostgreSQL-only deployment would use `tsvector` and
-//! pgvector, and that is stated as a limit instead of pretended.
+//! canonical schema version (FM-006, ADR-059). The derived projections are
+//! served in-database as well: full-text over `tsvector` (`ts_rank_cd`),
+//! vectors over **pgvector** (exact k-NN through the `<=>` / `<#>` / `<->`
+//! operators — no ANN approximation, stated), and the graph CRUD tables
+//! (`graph_node` / `graph_edge`) behind [`GraphPort`]. The pgvector extension
+//! is created on connect and a schema-v1 `REAL[]` vector column is migrated
+//! in place; a server without the extension refuses with a named error.
 //!
 //! Availability is **configuration driven**: [`capabilities_with`] reports
 //! unavailable when no DSN is supplied, so the router keeps failing closed
 //! instead of degrading silently (ADR-038).
 
 pub mod graph_persistence;
+pub mod graph_port;
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -30,8 +34,10 @@ use storage_ports::ports::{
 use storage_ports::{PortResult, StorageError};
 use ukma_contracts::ScopeRef;
 
-/// Physical DDL version of this adapter.
-const DDL_VERSION: &str = "1";
+/// Physical DDL version of this adapter. v2 adds the graph tables and moves
+/// the vector column to the pgvector `vector` type (a v1 `REAL[]` column is
+/// migrated in place on connect).
+const DDL_VERSION: &str = "2";
 
 /// Environment variable an operator sets to enable profile C's canonical store.
 pub const DSN_ENV: &str = "UKMA_POSTGRES_DSN";
@@ -105,14 +111,30 @@ CREATE TABLE IF NOT EXISTS vector_profile (
     PRIMARY KEY (scope, profile_id)
 );
 CREATE TABLE IF NOT EXISTS vector_item (
-    scope      TEXT  NOT NULL,
-    profile_id TEXT  NOT NULL,
-    id         TEXT  NOT NULL,
-    revision   TEXT  NOT NULL,
-    vector     REAL[] NOT NULL,
-    metadata   JSONB NOT NULL,
+    scope      TEXT   NOT NULL,
+    profile_id TEXT   NOT NULL,
+    id         TEXT   NOT NULL,
+    revision   TEXT   NOT NULL,
+    vector     vector NOT NULL,
+    metadata   JSONB  NOT NULL,
     PRIMARY KEY (scope, profile_id, id)
 );
+CREATE TABLE IF NOT EXISTS graph_node (
+    scope   TEXT NOT NULL,
+    id      TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    PRIMARY KEY (scope, id)
+);
+CREATE TABLE IF NOT EXISTS graph_edge (
+    scope   TEXT NOT NULL,
+    id      TEXT NOT NULL,
+    src     TEXT NOT NULL,
+    dst     TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    PRIMARY KEY (scope, id)
+);
+CREATE INDEX IF NOT EXISTS graph_edge_src ON graph_edge (scope, src);
+CREATE INDEX IF NOT EXISTS graph_edge_dst ON graph_edge (scope, dst);
 CREATE TABLE IF NOT EXISTS canonical_schema (
     id      INTEGER PRIMARY KEY CHECK (id = 1),
     version INTEGER NOT NULL
@@ -221,9 +243,42 @@ impl PostgresStore {
         client
             .execute("SELECT pg_advisory_lock($1)", &[&DDL_LOCK_KEY])
             .map_err(to_internal)?;
+        // The vector column is the pgvector `vector` type, so the extension
+        // must exist before the DDL runs. A server without it refuses here
+        // with a named error — the adapter never silently degrades.
+        client
+            .batch_execute("CREATE EXTENSION IF NOT EXISTS vector")
+            .map_err(|error| {
+                internal(format!(
+                    "the pgvector extension is required (CREATE EXTENSION vector failed: \
+                     {error}); install pgvector on the server"
+                ))
+            })?;
         let applied = client.batch_execute(DDL).map_err(to_internal);
+        // Schema v1 stored vectors as `REAL[]`; migrate the column in place
+        // (idempotent: a `vector` column is left untouched). The conversion
+        // goes through the array's text form (`{1,2}` -> `[1,2]`).
+        let migrate = client
+            .query_opt(
+                "SELECT udt_name FROM information_schema.columns
+                 WHERE table_name = 'vector_item' AND column_name = 'vector'",
+                &[],
+            )
+            .map_err(to_internal)?;
+        // `information_schema` reports the internal type name: `_float4` is
+        // `REAL[]`, `vector` the extension type.
+        let migrated = match migrate.map(|row| row.get::<_, String>(0)).as_deref() {
+            Some("_float4") => client
+                .batch_execute(
+                    "ALTER TABLE vector_item ALTER COLUMN vector TYPE vector
+                     USING ('[' || array_to_string(vector, ',') || ']')::vector",
+                )
+                .map_err(to_internal),
+            _ => Ok(()),
+        };
         let _ = client.execute("SELECT pg_advisory_unlock($1)", &[&DDL_LOCK_KEY]);
         applied?;
+        migrated?;
         client
             .execute(
                 "INSERT INTO adapter_ddl (id, version) VALUES (1, $1)
@@ -848,10 +903,16 @@ impl VectorPort for PostgresStore {
         for item in items {
             let metadata = serde_json::to_value(&item.metadata)
                 .map_err(|error| internal(format!("vector metadata: {error}")))?;
+            // The parameter stays a float array (the `real[]` serialization
+            // the client already has); the server-side double cast keeps the
+            // parameter inference at `real[]` while the column receives the
+            // pgvector `vector` type. A `$5::vector` literal would make the
+            // server infer the parameter as `vector`, which the client's
+            // array serialization cannot produce.
             transaction
                 .execute(
                     "INSERT INTO vector_item (scope, profile_id, id, revision, vector, metadata)
-                     VALUES ($1, $2, $3, $4, $5, $6)
+                     VALUES ($1, $2, $3, $4, $5::real[]::vector, $6)
                      ON CONFLICT (scope, profile_id, id) DO UPDATE
                      SET revision = excluded.revision, vector = excluded.vector,
                          metadata = excluded.metadata",
@@ -916,22 +977,20 @@ impl VectorPort for PostgresStore {
             _ => None,
         };
         let mut client = self.client.lock().map_err(|_| lock_error())?;
-        // Exact k-NN inside the database over float4[]: no ANN approximation, no
-        // in-process copy, and the metric comes from the declared profile.
+        // Exact k-NN inside the database over the pgvector `vector` type: no
+        // ANN approximation, no in-process copy, and the metric comes from the
+        // declared profile. The operators are the extension's native ones:
+        // `<=>` cosine distance, `<#>` negative inner product, `<->` Euclidean
+        // distance; the scores are converted back to the port's semantics
+        // (similarity-like, higher is better) exactly as the v1 float4[] path
+        // computed them.
+        // The query parameter stays a float array (`real[]` serialization);
+        // the double cast keeps the inference at `real[]` and hands the
+        // operator a `vector` operand (see the upsert note).
         let score = match profile.metric {
-            Metric::Cosine => {
-                "(SELECT COALESCE(sum(x * y), 0) FROM unnest(i.vector, $4::real[]) AS t(x, y))
-                 / NULLIF(
-                     (SELECT sqrt(COALESCE(sum(x * x), 0)) FROM unnest(i.vector) AS t(x))
-                     * (SELECT sqrt(COALESCE(sum(y * y), 0)) FROM unnest($4::real[]) AS t(y)),
-                     0)"
-            }
-            Metric::Dot => {
-                "(SELECT COALESCE(sum(x * y), 0) FROM unnest(i.vector, $4::real[]) AS t(x, y))"
-            }
-            Metric::L2 => {
-                "-sqrt((SELECT COALESCE(sum((x - y) * (x - y)), 0) FROM unnest(i.vector, $4::real[]) AS t(x, y)))"
-            }
+            Metric::Cosine => "(1 - (i.vector <=> $4::real[]::vector))",
+            Metric::Dot => "(-1 * (i.vector <#> $4::real[]::vector))",
+            Metric::L2 => "(-1 * (i.vector <-> $4::real[]::vector))",
         };
         let sql = format!(
             "SELECT i.id, i.revision, {score} AS score
@@ -993,6 +1052,7 @@ impl CapabilityProbe for PostgresStore {
                 "OutboxPort".to_string(),
                 "FullTextPort".to_string(),
                 "VectorPort".to_string(),
+                "GraphPort".to_string(),
             ],
             transaction_scope: TransactionScope::MultiAggregate,
             atomic_batch: true,
@@ -1027,6 +1087,7 @@ pub fn capabilities_with(dsn: Option<&str>) -> AdapterCapabilities {
                     "OutboxPort".to_string(),
                     "FullTextPort".to_string(),
                     "VectorPort".to_string(),
+                    "GraphPort".to_string(),
                 ],
                 transaction_scope: TransactionScope::MultiAggregate,
                 atomic_batch: true,

@@ -3,11 +3,18 @@
 //! Serves the authoritative side of §6.2 — [`MetadataPort`] (CAS, manifests,
 //! single-writer fencing) and [`OutboxPort`] (durable at-least-once with
 //! `(event_id, consumer)` dedup) — from real SQL in real InnoDB transactions,
-//! plus the canonical schema version (FM-006, ADR-059). The derived projections
-//! (full-text and vectors) are **not** part of this adapter: PostgreSQL and
-//! Qdrant remain the only profile-C implementations of those ports, and that
-//! is stated in the capability declaration instead of pretended (ADR-022:
-//! values come from real probes, never from configuration claims).
+//! plus the canonical schema version (FM-006, ADR-059). The derived
+//! projections are served too, each with its stated boundary (ADR-022: values
+//! come from real probes, never from configuration claims):
+//! - **FullTextPort** — native `FULLTEXT ... WITH PARSER ngram` ranking
+//!   (`MATCH ... AGAINST`, natural-language mode); field-scoped search keeps
+//!   the native document score and filters by the requested field.
+//! - **VectorPort** — exact brute-force k-NN computed in-process over the
+//!   stored float arrays (MySQL 8 has no native vector type; no ANN
+//!   approximation, the same honesty the SQLite adapter states).
+//! - **GraphPort** — the CRUD graph contract over `graph_node`/`graph_edge`
+//!   tables with indexed endpoints; traversal stays the engine's job
+//!   (`native_graph_traversal` remains false).
 //!
 //! Availability is **configuration driven**: [`capabilities_with`] reports
 //! unavailable when no DSN is supplied, so the router keeps failing closed
@@ -31,8 +38,13 @@ use storage_ports::ports::{validate_scope, MetadataEntry, MetadataPort, OutboxEv
 use storage_ports::{PortResult, StorageError};
 use ukma_contracts::ScopeRef;
 
-/// Physical DDL version of this adapter.
-const DDL_VERSION: &str = "1";
+/// Physical DDL version of this adapter. v2 adds the graph, vector and
+/// fulltext tables (the canonical derived projections this adapter serves).
+const DDL_VERSION: &str = "2";
+
+mod fulltext_port;
+mod graph_port;
+mod vector_port;
 
 /// Environment variable an operator sets to enable this adapter.
 pub const DSN_ENV: &str = "UKMA_MYSQL_DSN";
@@ -100,6 +112,51 @@ CREATE TABLE IF NOT EXISTS canonical_schema (
 CREATE TABLE IF NOT EXISTS adapter_ddl (
     sid     INT PRIMARY KEY,
     version VARCHAR(32) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS graph_node (
+    scope   VARCHAR(512) CHARACTER SET ascii NOT NULL,
+    id      VARCHAR(512) CHARACTER SET ascii NOT NULL,
+    payload LONGTEXT     NOT NULL,
+    PRIMARY KEY (scope, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS graph_edge (
+    scope   VARCHAR(512) CHARACTER SET ascii NOT NULL,
+    id      VARCHAR(512) CHARACTER SET ascii NOT NULL,
+    src     VARCHAR(512) CHARACTER SET ascii NOT NULL,
+    dst     VARCHAR(512) CHARACTER SET ascii NOT NULL,
+    payload LONGTEXT     NOT NULL,
+    PRIMARY KEY (scope, id),
+    KEY graph_edge_src (scope, src),
+    KEY graph_edge_dst (scope, dst)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS vector_profile (
+    scope          VARCHAR(512) CHARACTER SET ascii NOT NULL,
+    profile_id     VARCHAR(512) CHARACTER SET ascii NOT NULL,
+    model_id       VARCHAR(512) NOT NULL,
+    model_revision VARCHAR(512) NOT NULL,
+    dimension      INT          NOT NULL,
+    metric         VARCHAR(32)  NOT NULL,
+    normalization  VARCHAR(64)  NOT NULL,
+    PRIMARY KEY (scope, profile_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS vector_item (
+    scope      VARCHAR(512) CHARACTER SET ascii NOT NULL,
+    profile_id VARCHAR(512) CHARACTER SET ascii NOT NULL,
+    id         VARCHAR(512) CHARACTER SET ascii NOT NULL,
+    revision   VARCHAR(512) NOT NULL,
+    vector     LONGTEXT     NOT NULL,
+    metadata   LONGTEXT     NOT NULL,
+    PRIMARY KEY (scope, profile_id, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS fulltext_doc (
+    scope    VARCHAR(512) CHARACTER SET ascii NOT NULL,
+    analyzer VARCHAR(128) CHARACTER SET ascii NOT NULL,
+    id       VARCHAR(512) CHARACTER SET ascii NOT NULL,
+    revision VARCHAR(512) NOT NULL,
+    fields   LONGTEXT     NOT NULL,
+    all_text LONGTEXT     NOT NULL,
+    PRIMARY KEY (scope, analyzer, id),
+    FULLTEXT KEY fulltext_all (all_text) WITH PARSER ngram
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 ";
 
@@ -840,7 +897,13 @@ pub fn capabilities_with(dsn: Option<&str>) -> AdapterCapabilities {
             backend_kind: BackendKind::Sql,
             logical_contract_version: "1.2.3".to_string(),
             adapter_schema_version: DDL_VERSION.to_string(),
-            supported_ports: vec!["MetadataPort".to_string(), "OutboxPort".to_string()],
+            supported_ports: vec![
+                "MetadataPort".to_string(),
+                "OutboxPort".to_string(),
+                "FullTextPort".to_string(),
+                "VectorPort".to_string(),
+                "GraphPort".to_string(),
+            ],
             transaction_scope: TransactionScope::MultiAggregate,
             atomic_batch: true,
             compare_and_swap: true,
@@ -848,8 +911,8 @@ pub fn capabilities_with(dsn: Option<&str>) -> AdapterCapabilities {
             acl_filtering: true,
             stable_cursor: true,
             native_graph_traversal: false,
-            vector_filters: false,
-            fulltext_analyzers: Vec::new(),
+            vector_filters: true,
+            fulltext_analyzers: vec!["ngram-v1".to_string()],
             durable_outbox: true,
             backup_restore: true,
             max_batch_size: 1000,

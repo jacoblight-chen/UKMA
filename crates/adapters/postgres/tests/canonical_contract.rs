@@ -430,3 +430,72 @@ fn vectors_are_searched_in_the_database_and_the_profile_survives_a_reconnect() {
     );
     store.purge_scope(&scope).unwrap();
 }
+
+#[test]
+fn the_graph_port_is_crud_with_cascading_and_scope_isolation() {
+    use graph_engine::ids::{CanonicalId, IdKind, Ulid};
+    use graph_engine::store::{GraphStore, ScopeKey};
+    use graph_engine::types::{EdgeType, GraphEdge, GraphNode, NodeType, PropertyMap};
+
+    let (store, scope) = needs_server!("graph");
+    let scope_key = ScopeKey::new(scope.tenant_id.clone(), scope.project_id.clone());
+    let node_id = |n: u8| CanonicalId::from_parts(IdKind::Node, Ulid([n; 16]));
+    let edge_id = |n: u8| CanonicalId::from_parts(IdKind::Edge, Ulid([n; 16]));
+
+    // put + get round-trips the payload.
+    let node = GraphNode::new(node_id(1), NodeType::CodeFile, PropertyMap::new());
+    store.put_node(&scope_key, &node).unwrap();
+    let loaded = store
+        .get_node(&scope_key, &node_id(1))
+        .unwrap()
+        .expect("node");
+    assert_eq!(loaded.id, node_id(1));
+    assert_eq!(loaded.revision, node.revision);
+
+    // A second node and an edge between them.
+    let node2 = GraphNode::new(node_id(2), NodeType::Function, PropertyMap::new());
+    store.put_node(&scope_key, &node2).unwrap();
+    let edge = GraphEdge::new(
+        edge_id(1),
+        node_id(1),
+        node_id(2),
+        EdgeType::Contains,
+        PropertyMap::new(),
+    );
+    store.put_edge(&scope_key, &edge).unwrap();
+
+    // Adjacency and deterministic iteration.
+    assert_eq!(
+        store.outgoing_edge_ids(&scope_key, &node_id(1)).unwrap(),
+        vec![edge_id(1)]
+    );
+    assert_eq!(
+        store.incoming_edge_ids(&scope_key, &node_id(2)).unwrap(),
+        vec![edge_id(1)]
+    );
+    assert_eq!(
+        store.node_ids(&scope_key).unwrap(),
+        vec![node_id(1), node_id(2)]
+    );
+    assert_eq!(store.edge_ids(&scope_key).unwrap(), vec![edge_id(1)]);
+
+    // delete_node cascades to the incident edge.
+    store.delete_node(&scope_key, &node_id(1)).unwrap();
+    assert!(store.get_node(&scope_key, &node_id(1)).unwrap().is_none());
+    assert!(store.get_edge(&scope_key, &edge_id(1)).unwrap().is_none());
+    assert_eq!(store.node_ids(&scope_key).unwrap(), vec![node_id(2)]);
+
+    // A foreign scope sees nothing (existence is never leaked).
+    let foreign = ScopeKey::new("tenant-other", "proj-other");
+    assert!(store.get_node(&foreign, &node_id(2)).unwrap().is_none());
+    assert!(store.node_ids(&foreign).unwrap().is_empty());
+
+    // A persistent store never refuses a flush.
+    store.flush().unwrap();
+
+    // Clean up: deleting every node cascades its edges.
+    for id in store.node_ids(&scope_key).unwrap() {
+        store.delete_node(&scope_key, &id).unwrap();
+    }
+    assert!(store.node_ids(&scope_key).unwrap().is_empty());
+}

@@ -4174,6 +4174,7 @@ dependencies = [
 name = "ukma-adapter-mysql"
 version = "0.2.1"
 dependencies = [
+ "graph-engine",
  "mysql",
  "serde_json",
  "sha2 0.10.9",
@@ -4198,6 +4199,7 @@ name = "ukma-adapter-postgres"
 version = "0.2.1"
 dependencies = [
  "code-intelligence",
+ "graph-engine",
  "postgres",
  "serde_json",
  "sha2 0.10.9",

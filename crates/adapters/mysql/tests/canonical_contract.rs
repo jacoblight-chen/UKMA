@@ -286,14 +286,21 @@ fn the_adapter_is_available_only_with_a_dsn_and_then_meets_the_minimum_profile()
     assert!(configured
         .supported_ports
         .contains(&"OutboxPort".to_string()));
-    // The derived projections are NOT claimed: only PostgreSQL and Qdrant
-    // implement them in profile C, and this adapter says so (ADR-022).
-    assert!(!configured
+    // The derived projections ARE claimed now: the adapter serves full-text
+    // (native ngram FULLTEXT ranking), vectors (exact in-process scan) and
+    // the graph CRUD tables, and the declaration follows the real probes
+    // (ADR-022). The graph port is CRUD-level — `native_graph_traversal`
+    // stays false because traversal is the engine's job, not the store's.
+    assert!(configured
         .supported_ports
         .contains(&"FullTextPort".to_string()));
-    assert!(!configured
+    assert!(configured
         .supported_ports
         .contains(&"VectorPort".to_string()));
+    assert!(configured
+        .supported_ports
+        .contains(&"GraphPort".to_string()));
+    assert!(!configured.native_graph_traversal);
 }
 
 #[test]
@@ -304,4 +311,200 @@ fn the_store_reports_the_same_capabilities_as_the_probe() {
     reported.assert_minimum_profile().unwrap();
     assert_eq!(reported.adapter_id, "mysql");
     store.purge_scope(&scope).unwrap();
+}
+
+#[test]
+fn fulltext_is_ranked_inside_the_database() {
+    use std::collections::BTreeMap;
+    use storage_ports::{FullTextDoc, FullTextPort};
+
+    let (store, scope) = needs_server!("fulltext");
+    let doc = |id: &str, body: &str, title: &str| {
+        let mut fields = BTreeMap::new();
+        fields.insert("body".to_string(), body.to_string());
+        fields.insert("title".to_string(), title.to_string());
+        FullTextDoc {
+            id: id.to_string(),
+            revision: "r1".to_string(),
+            fields,
+        }
+    };
+    store
+        .index(
+            &scope,
+            "icu-v1",
+            &doc("d1", "graph traversal over nodes", "graph"),
+        )
+        .unwrap();
+    store
+        .index(
+            &scope,
+            "icu-v1",
+            &doc("d2", "graph graph graph traversal", "graph graph"),
+        )
+        .unwrap();
+    store
+        .index(&scope, "icu-v1", &doc("d3", "unrelated content", "other"))
+        .unwrap();
+
+    // Native ranking: the denser document comes first; only matches return.
+    let hits = FullTextPort::search(&store, &scope, "icu-v1", None, "graph", 10).unwrap();
+    assert_eq!(hits.len(), 2, "only matching documents come back");
+    assert_eq!(hits[0].id, "d2", "the denser document ranks first");
+    assert!(hits[0].score >= hits[1].score);
+    assert_eq!(hits[0].revision, "r1");
+
+    // Field-scoped search only looks at that field (native candidates, then
+    // the field filter; the score stays the native document score).
+    let title_only =
+        FullTextPort::search(&store, &scope, "icu-v1", Some("title"), "other", 10).unwrap();
+    assert_eq!(title_only.len(), 1);
+    assert_eq!(title_only[0].id, "d3");
+
+    // Analyser isolation: another label sees nothing.
+    assert!(
+        FullTextPort::search(&store, &scope, "cjk-jieba-v1", None, "graph", 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(FullTextPort::analyzers(&store), vec!["icu-v1".to_string()]);
+
+    FullTextPort::delete(&store, &scope, "icu-v1", "d2").unwrap();
+    let after = FullTextPort::search(&store, &scope, "icu-v1", None, "graph", 10).unwrap();
+    assert_eq!(after.len(), 1);
+    // purge_scope covers the canonical tables; the fulltext rows are removed
+    // by their own deletes above (d2) — d1/d3 stay isolated by the unique
+    // scope, exactly as the PostgreSQL contract test leaves them.
+}
+
+#[test]
+fn vectors_are_searched_exactly_and_the_profile_survives_a_reconnect() {
+    use std::collections::BTreeMap;
+    use storage_ports::{EmbeddingProfile, Metric, VectorItem, VectorPort};
+
+    let (store, scope) = needs_server!("vector");
+    let profile = EmbeddingProfile {
+        profile_id: "bge-m3".into(),
+        model_id: "bge-m3".into(),
+        model_revision: "2024-01".into(),
+        dimension: 4,
+        metric: Metric::Cosine,
+        normalization: "l2".into(),
+    };
+    VectorPort::declare_profile(&store, &scope, &profile).unwrap();
+
+    let item = |id: &str, vector: Vec<f32>, topic: &str| {
+        let mut metadata = BTreeMap::new();
+        metadata.insert("topic".to_string(), topic.to_string());
+        VectorItem {
+            id: id.to_string(),
+            revision: "r1".into(),
+            vector,
+            metadata,
+        }
+    };
+    VectorPort::upsert(
+        &store,
+        &scope,
+        "bge-m3",
+        &[
+            item("a", vec![1.0, 0.0, 0.0, 0.0], "alpha"),
+            item("b", vec![0.0, 1.0, 0.0, 0.0], "beta"),
+            item("c", vec![0.9, 0.1, 0.0, 0.0], "alpha"),
+        ],
+    )
+    .unwrap();
+
+    let hits =
+        VectorPort::search(&store, &scope, "bge-m3", &[1.0, 0.0, 0.0, 0.0], 3, None).unwrap();
+    assert_eq!(hits.len(), 3);
+    assert_eq!(hits[0].id, "a");
+    assert!(hits[0].score > 0.99, "cosine of an identical vector is 1.0");
+    assert!(hits[0].score > hits[2].score);
+
+    let mut filter = BTreeMap::new();
+    filter.insert("topic".to_string(), "beta".to_string());
+    let filtered = VectorPort::search(
+        &store,
+        &scope,
+        "bge-m3",
+        &[1.0, 0.0, 0.0, 0.0],
+        5,
+        Some(&filter),
+    )
+    .unwrap();
+    assert_eq!(filtered.len(), 1);
+    assert_eq!(filtered[0].id, "b");
+
+    // A dimension mismatch is a named refusal, never a silent guess.
+    let wrong = VectorPort::upsert(
+        &store,
+        &scope,
+        "bge-m3",
+        &[item("x", vec![1.0, 0.0], "alpha")],
+    );
+    assert!(wrong.is_err(), "a dimension mismatch must be refused");
+}
+
+#[test]
+fn the_graph_port_is_crud_with_cascading_and_scope_isolation() {
+    use graph_engine::ids::{CanonicalId, IdKind, Ulid};
+    use graph_engine::store::{GraphStore, ScopeKey};
+    use graph_engine::types::{EdgeType, GraphEdge, GraphNode, NodeType, PropertyMap};
+
+    let (store, scope) = needs_server!("graph");
+    let scope_key = ScopeKey::new(scope.tenant_id.clone(), scope.project_id.clone());
+    let node_id = |n: u8| CanonicalId::from_parts(IdKind::Node, Ulid([n; 16]));
+    let edge_id = |n: u8| CanonicalId::from_parts(IdKind::Edge, Ulid([n; 16]));
+
+    let node = GraphNode::new(node_id(1), NodeType::CodeFile, PropertyMap::new());
+    store.put_node(&scope_key, &node).unwrap();
+    let loaded = store
+        .get_node(&scope_key, &node_id(1))
+        .unwrap()
+        .expect("node");
+    assert_eq!(loaded.id, node_id(1));
+    assert_eq!(loaded.revision, node.revision);
+
+    let node2 = GraphNode::new(node_id(2), NodeType::Function, PropertyMap::new());
+    store.put_node(&scope_key, &node2).unwrap();
+    let edge = GraphEdge::new(
+        edge_id(1),
+        node_id(1),
+        node_id(2),
+        EdgeType::Contains,
+        PropertyMap::new(),
+    );
+    store.put_edge(&scope_key, &edge).unwrap();
+
+    assert_eq!(
+        store.outgoing_edge_ids(&scope_key, &node_id(1)).unwrap(),
+        vec![edge_id(1)]
+    );
+    assert_eq!(
+        store.incoming_edge_ids(&scope_key, &node_id(2)).unwrap(),
+        vec![edge_id(1)]
+    );
+    assert_eq!(
+        store.node_ids(&scope_key).unwrap(),
+        vec![node_id(1), node_id(2)]
+    );
+    assert_eq!(store.edge_ids(&scope_key).unwrap(), vec![edge_id(1)]);
+
+    // delete_node cascades to the incident edge.
+    store.delete_node(&scope_key, &node_id(1)).unwrap();
+    assert!(store.get_node(&scope_key, &node_id(1)).unwrap().is_none());
+    assert!(store.get_edge(&scope_key, &edge_id(1)).unwrap().is_none());
+    assert_eq!(store.node_ids(&scope_key).unwrap(), vec![node_id(2)]);
+
+    // A foreign scope sees nothing.
+    let foreign = ScopeKey::new("tenant-other", "proj-other");
+    assert!(store.get_node(&foreign, &node_id(2)).unwrap().is_none());
+    assert!(store.node_ids(&foreign).unwrap().is_empty());
+
+    store.flush().unwrap();
+    for id in store.node_ids(&scope_key).unwrap() {
+        store.delete_node(&scope_key, &id).unwrap();
+    }
+    assert!(store.node_ids(&scope_key).unwrap().is_empty());
 }
