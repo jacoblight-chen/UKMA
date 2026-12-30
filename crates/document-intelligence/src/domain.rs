@@ -1601,6 +1601,11 @@ pub struct ReindexReport {
     pub checkpoint: Option<String>,
     /// Per-document outcomes.
     pub results: Vec<ReindexDocReport>,
+    /// The job state when the report was rendered: `running` (the asynchronous
+    /// receipt — the walk has not finished; observe `system.get_job` for the
+    /// final stage and counts), `ready`, or `cancelled`.
+    #[serde(default)]
+    pub state: String,
 }
 
 // ---------------------------------------------------------------------------

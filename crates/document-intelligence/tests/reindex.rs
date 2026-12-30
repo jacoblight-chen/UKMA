@@ -519,6 +519,55 @@ fn system_reindex_cancel_leaves_job_cancelled_with_partial_result() {
 }
 
 #[test]
+fn begin_system_reindex_returns_a_receipt_and_cancel_stops_the_walk() {
+    let (svc, _source, _gate) =
+        rig_with_gate(&[("art:1", "# A\n\ndoc one\n"), ("art:2", "# B\n\ndoc two\n")]);
+    let ctx = index_read_ctx();
+    ingest(&svc, &ctx, "art:1");
+    ingest(&svc, &ctx, "art:2");
+
+    // The first half: a receipt, before any document is walked.
+    let receipt = svc
+        .begin_system_reindex(
+            &ctx,
+            &ReindexSystem {
+                mode: ReindexMode::Full,
+            },
+        )
+        .expect("begin");
+    assert_eq!(
+        receipt.state, "running",
+        "the receipt reports the job running"
+    );
+    assert_eq!(receipt.total, 2);
+    assert_eq!(receipt.processed, 0, "the walk has not started");
+    assert!(receipt.results.is_empty());
+
+    // A cancel between the halves stops the walk before its first document.
+    svc.cancel_system_reindex(&receipt.job_id);
+    let report = svc
+        .complete_system_reindex(&ctx, &receipt.job_id, ReindexMode::Full)
+        .expect("complete");
+    assert!(report.cancelled, "the walk stopped at the gate");
+    assert_eq!(report.processed, 0, "no document was walked");
+    assert_eq!(report.state, "cancelled");
+    assert_eq!(job_stage(&svc, &ctx, &report.job_id), "cancelled");
+}
+
+#[test]
+fn completing_an_unknown_reindex_job_is_not_found() {
+    let (svc, _source) = rig(&[("art:1", "# A\n\ndoc one\n")]);
+    let ctx = index_read_ctx();
+    let err = svc
+        .complete_system_reindex(&ctx, "reindex-never-begun", ReindexMode::Full)
+        .unwrap_err();
+    assert!(
+        matches!(err, DocumentError::NotFound { .. }),
+        "an unknown job must be NotFound, not a silent no-op: {err:?}"
+    );
+}
+
+#[test]
 fn system_reindex_checkpoint_is_last_processed_document() {
     let (svc, _) = rig(&[("art:1", "# A\n\ndoc one\n"), ("art:2", "# B\n\ndoc two\n")]);
     let ctx = index_read_ctx();

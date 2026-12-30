@@ -80,7 +80,30 @@ impl DocumentService {
     /// `system.reindex` (SYS-REINDEX-01): re-derive every in-scope document.
     /// Job-based; walks in `document_id` order, records a checkpoint, and
     /// honours the external cancel gate.
+    ///
+    /// The synchronous convenience form: [`Self::begin_system_reindex`]
+    /// submits the job and [`Self::complete_system_reindex`] walks it on the
+    /// calling thread. The gateway runs the two halves apart (the receipt goes
+    /// back immediately, the walk runs in the background) so a concurrent
+    /// `system.cancel_job` can reach the job while it runs.
     pub fn system_reindex(
+        &self,
+        ctx: &RequestContext,
+        request: &ReindexSystem,
+    ) -> Result<ReindexReport> {
+        let receipt = self.begin_system_reindex(ctx, request)?;
+        let job_id = receipt.job_id.clone();
+        self.complete_system_reindex(ctx, &job_id, request.mode)
+    }
+
+    /// `system.reindex` (SYS-REINDEX-01), first half: submit the job, snapshot
+    /// the in-scope documents, and return the receipt (`state: "running"`).
+    ///
+    /// Starting a job resets the external cancel gate: a cancel that stopped a
+    /// previous walk must not leak into this one. One service walks one system
+    /// reindex at a time — a second `begin` while a walk runs replaces the
+    /// pending list under its own job id and re-arms the gate.
+    pub fn begin_system_reindex(
         &self,
         ctx: &RequestContext,
         request: &ReindexSystem,
@@ -101,10 +124,45 @@ impl DocumentService {
                 .filter(|(_, doc)| Self::scope_in(ctx, &doc.scope))
                 .map(|(id, _)| id.clone())
                 .collect();
+            state
+                .pending_reindexes
+                .insert(job_id.clone(), in_scope.clone());
             (job_id, in_scope)
         };
+        // A fresh walk starts with the gate cleared.
+        if let Some(gate) = &self.cancel {
+            gate.store(false, Ordering::SeqCst);
+        }
+        let _ = request;
+        Ok(ReindexReport {
+            job_id,
+            total: in_scope.len() as u32,
+            state: "running".to_string(),
+            ..ReindexReport::default()
+        })
+    }
+
+    /// `system.reindex` (SYS-REINDEX-01), second half: walk the begun job's
+    /// in-scope documents to completion (or to the cancel gate) and return the
+    /// final report (`state: "ready"` / `"cancelled"`).
+    pub fn complete_system_reindex(
+        &self,
+        ctx: &RequestContext,
+        job_id: &str,
+        mode: ReindexMode,
+    ) -> Result<ReindexReport> {
+        self.authorizer.require_scope(ctx, SCOPE_INDEX)?;
+        let in_scope = {
+            let mut state = self.lock();
+            state
+                .pending_reindexes
+                .remove(job_id)
+                .ok_or_else(|| DocumentError::NotFound {
+                    resource: format!("system reindex job {job_id}"),
+                })?
+        };
         let mut report = ReindexReport {
-            job_id: job_id.clone(),
+            job_id: job_id.to_string(),
             total: in_scope.len() as u32,
             ..ReindexReport::default()
         };
@@ -113,11 +171,11 @@ impl DocumentService {
             // The cancel gate is checked before each document: once set, the
             // reindex stops here and the job is left `Cancelled`.
             if self.cancel_requested() {
-                self.cancel_job(&job_id, "system.reindex cancelled");
+                self.cancel_job(job_id, "system.reindex cancelled");
                 report.cancelled = true;
                 break;
             }
-            match self.reindex_one(ctx, document_id, request.mode) {
+            match self.reindex_one(ctx, document_id, mode) {
                 Ok((content_hash, block_count)) => {
                     report.processed += 1;
                     checkpoint = Some(document_id.clone());
@@ -147,10 +205,31 @@ impl DocumentService {
         // On completion (not cancelled) advance the job to `Ready`.
         if !report.cancelled {
             let mut state = self.lock();
-            let _ = advance_to(&mut state, &job_id, Stage::Ready);
+            let _ = advance_to(&mut state, job_id, Stage::Ready);
+            report.state = "ready".to_string();
+        } else {
+            report.state = "cancelled".to_string();
         }
         report.checkpoint = checkpoint;
         Ok(report)
+    }
+
+    /// Cancel a begun system reindex job by id: set the external cancel gate
+    /// so a running walk stops before its next document, and mark the job
+    /// cancelled in the job manager.
+    ///
+    /// Honest boundary: without an attached cancel gate ([`Self::with_cancel_signal`])
+    /// a running walk cannot be stopped mid-flight — the job is still marked
+    /// (its final advance to `Ready` is then refused for a cancelled job), but
+    /// the documents already walked stay walked. Cancellation of a job that
+    /// never began is accepted and recorded (the pending list simply never
+    /// runs). This is the seam the gateway's authorized `system.cancel_job`
+    /// calls; the gateway owns the authorization decision.
+    pub fn cancel_system_reindex(&self, job_id: &str) {
+        if let Some(gate) = &self.cancel {
+            gate.store(true, Ordering::SeqCst);
+        }
+        self.cancel_job(job_id, "system.reindex cancelled via system.cancel_job");
     }
 
     /// Re-derive one in-scope document: obtain the bytes, re-parse, swap the

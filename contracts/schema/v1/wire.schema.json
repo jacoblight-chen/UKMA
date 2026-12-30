@@ -15998,6 +15998,11 @@
           },
           "type": "array"
         },
+        "state": {
+          "default": "",
+          "description": "The job state when the report was rendered: `running` (the asynchronous receipt — the walk has not finished; observe `system.get_job` for the final stage and counts), `ready`, or `cancelled`.",
+          "type": "string"
+        },
         "total": {
           "description": "The total in-scope documents.",
           "format": "uint32",

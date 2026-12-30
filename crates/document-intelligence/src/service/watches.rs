@@ -160,7 +160,7 @@ impl DocumentService {
         entry.stale = false;
         entry.next_due_at = next_due_at;
         drop(state);
-        if let Some(outbox) = &self.outbox {
+        if let Some(outbox) = self.outbox.lock().ok().and_then(|slot| slot.clone()) {
             let _ = outbox.enqueue(
                 &watch.scope,
                 OutboxEvent {
@@ -192,7 +192,7 @@ impl DocumentService {
         entry.stale = true;
         entry.next_due_at = next_due_at;
         drop(state);
-        if let Some(outbox) = &self.outbox {
+        if let Some(outbox) = self.outbox.lock().ok().and_then(|slot| slot.clone()) {
             let _ = outbox.enqueue(
                 &watch.scope,
                 OutboxEvent {
@@ -326,5 +326,111 @@ mod clock_seam_tests {
             report.touched, 0,
             "a real-clock watch (due ~now+600) is never due at 1000"
         );
+    }
+}
+
+#[cfg(test)]
+mod outbox_seam_tests {
+    use super::*;
+    use storage_ports::testing::InMemoryOutbox;
+    use storage_ports::OutboxPort;
+    use ukma_contracts::Consistency;
+
+    fn service() -> DocumentService {
+        let store = Arc::new({
+            let mut store = InMemoryDocuments::new();
+            store.put_text("src-a", "# Hello\n\n- fact\n");
+            store
+        });
+        // A fixed clock (t=0) so a refresh at 1000 is deterministically due.
+        DocumentService::new(Arc::new(crate::parsers::DocumentParsers::new()), store)
+            .with_clock(|| 0)
+    }
+
+    fn ctx() -> RequestContext {
+        RequestContext {
+            request_id: "req-outbox".into(),
+            trace_id: "trace-outbox".into(),
+            scope: ScopeRef {
+                tenant_id: "tenant-a".into(),
+                project_id: "proj-a".into(),
+                repo_id: None,
+                workspace_id: None,
+                agent_id: None,
+                session_id: None,
+            },
+            principal_id: "principal".into(),
+            scopes: vec!["document:read".into(), "document:index".into()],
+            deadline_at: None,
+            consistency: Consistency::ReadYourWrites,
+            required_generation: None,
+            snapshot_id: None,
+            idempotency_key: None,
+            expected_etag: None,
+            delegation_token: None,
+        }
+    }
+
+    /// Positive: the post-construction attach (the production seam) takes, and
+    /// a later refresh publishes `document.watch.refreshed` through it.
+    #[test]
+    fn positive_post_construction_attach_publishes_watch_events() {
+        let service = service();
+        let outbox = Arc::new(InMemoryOutbox::new());
+        let sink: Arc<dyn OutboxPort> = outbox.clone();
+        assert!(service.attach_outbox(sink), "the first attach takes");
+        let ctx = ctx();
+        service
+            .register_watch(&ctx, "https://example.com/sync", "src-a", 600)
+            .expect("watch registration succeeds");
+        let report = service
+            .refresh_due_watches(1000)
+            .expect("refresh pass runs");
+        assert_eq!(report.touched, 1);
+        // The event lands under the watch's scope for any consumer.
+        let pending = outbox
+            .pending(&ctx.scope, "domain-events", 10)
+            .expect("pending reads");
+        assert!(
+            pending
+                .iter()
+                .any(|event| event.event_type == "document.watch.refreshed"),
+            "the refreshed event was published through the attached sink"
+        );
+    }
+
+    /// Negative: a second attach is refused — two sinks would split the event
+    /// truth. The builder sink counts as attached too.
+    #[test]
+    fn negative_a_second_attach_is_refused() {
+        let svc = service();
+        let first: Arc<dyn OutboxPort> = Arc::new(InMemoryOutbox::new());
+        let second: Arc<dyn OutboxPort> = Arc::new(InMemoryOutbox::new());
+        assert!(svc.attach_outbox(Arc::clone(&first)));
+        assert!(
+            !svc.attach_outbox(second),
+            "a second sink must be refused, not silently kept"
+        );
+        // The builder path is the same single-sink rule.
+        let wired = service().with_outbox(first);
+        assert!(
+            !wired.attach_outbox(Arc::new(InMemoryOutbox::new())),
+            "a builder sink blocks a later attach"
+        );
+    }
+
+    /// Posture: without any sink the refresh still runs — it just publishes
+    /// nowhere (the honest in-memory development profile).
+    #[test]
+    fn without_a_sink_the_refresh_still_runs() {
+        let service = service();
+        let ctx = ctx();
+        service
+            .register_watch(&ctx, "https://example.com/sync", "src-a", 600)
+            .expect("watch registration succeeds");
+        let report = service
+            .refresh_due_watches(1000)
+            .expect("refresh pass runs");
+        assert_eq!(report.touched, 1, "the refresh is not gated on a sink");
     }
 }

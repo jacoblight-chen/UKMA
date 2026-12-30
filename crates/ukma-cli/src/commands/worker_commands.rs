@@ -57,6 +57,14 @@ pub(crate) fn worker_loop(parsed: &Parsed) -> Result<String, CliError> {
         "memory-audit",
         std::sync::Arc::clone(composed.router.outbox()),
     );
+    // ADR-066 / ADR-084: the second consumer covers the traceability and
+    // document domain events on the same queue (`trace.link.*`,
+    // `document.watch.*`), each consumer keeping its own delivery cursor.
+    let domain_drain = ukma_worker::OutboxDrain::new(
+        ukma_composition::scope_of(&config),
+        "domain-events",
+        std::sync::Arc::clone(composed.router.outbox()),
+    );
 
     // Scheduled backups (ADR-070). The scheduler shares the profile's metadata
     // port, so a backup lands beside the state it snapshots and survives the
@@ -155,6 +163,12 @@ pub(crate) fn worker_loop(parsed: &Parsed) -> Result<String, CliError> {
                 code: error.code().to_string(),
                 message: error.to_string(),
             })?;
+        let domain_events = domain_drain
+            .run_once(&project_domain_event)
+            .map_err(|error| CliError::Api {
+                code: error.code().to_string(),
+                message: error.to_string(),
+            })?;
         let backup = backups
             .run(now_seconds() as i64)
             .map_err(|error| CliError::Api {
@@ -178,6 +192,8 @@ pub(crate) fn worker_loop(parsed: &Parsed) -> Result<String, CliError> {
                 "failures": report.failures,
                 "events_delivered": events.delivered,
                 "events_dead_lettered": events.dead_lettered,
+                "domain_events_delivered": domain_events.delivered,
+                "domain_events_dead_lettered": domain_events.dead_lettered,
                 "backup": backup,
             })
             .to_string(),
@@ -214,6 +230,40 @@ pub(crate) fn now_seconds() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs())
         .unwrap_or(0)
+}
+
+/// The domain-event integrity gate: an event without an id, a type, or an
+/// aggregate reference — or with a zero version — is dead-lettered by name.
+/// The projector is idempotent in `event_id` (the outbox dedup key), as the
+/// at-least-once contract requires.
+fn project_domain_event(
+    event: &storage_ports::OutboxEvent,
+) -> Result<(), memory_domain::domain::MemoryError> {
+    if event.event_id.is_empty() {
+        return Err(memory_domain::domain::MemoryError::InvalidArgument {
+            field: "event_id".to_string(),
+            reason: "empty event id".to_string(),
+        });
+    }
+    if event.event_type.is_empty() {
+        return Err(memory_domain::domain::MemoryError::InvalidArgument {
+            field: "event_type".to_string(),
+            reason: "empty event type".to_string(),
+        });
+    }
+    if event.aggregate_ref.is_empty() {
+        return Err(memory_domain::domain::MemoryError::InvalidArgument {
+            field: "aggregate_ref".to_string(),
+            reason: "empty aggregate reference".to_string(),
+        });
+    }
+    if event.event_version < 1 {
+        return Err(memory_domain::domain::MemoryError::InvalidArgument {
+            field: "event_version".to_string(),
+            reason: "event version must be at least 1".to_string(),
+        });
+    }
+    Ok(())
 }
 
 /// The profile the worker runs against: `--db <path>` wins over the environment.

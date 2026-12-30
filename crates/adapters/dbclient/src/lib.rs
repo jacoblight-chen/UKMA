@@ -69,6 +69,11 @@ pub fn compiled_engines() -> Vec<&'static str> {
 
 /// Whether the deployment configured at least one external database endpoint.
 /// Honest by construction: it reads the environment, never assumes.
+///
+/// Audit note (2026-12 L0–L5 inventory): no production caller yet — the
+/// boot paths attach drivers per engine via `attach_drivers_from_env`. Kept
+/// as public surface (a host may want the same fact); removing it would be
+/// an API change without a behaviour gain.
 pub fn any_db_endpoint_from_env() -> bool {
     let mut configured = false;
     #[cfg(feature = "sqlite")]

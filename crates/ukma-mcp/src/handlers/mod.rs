@@ -4,7 +4,7 @@
 //! type, call the domain service with the trusted context, encode the response.
 //! No business rule lives here and no operation is dispatched by name matching.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
@@ -18,6 +18,7 @@ use database_intelligence::service::DatabaseService;
 use document_intelligence::parsers::DocumentParsers;
 use document_intelligence::service::{DocumentService, InMemoryDocuments};
 use memory_domain::service::MemoryService;
+use storage_ports::OutboxPort;
 use traceability_engine::service::TraceabilityService;
 
 use crate::context::OpContext;
@@ -362,10 +363,16 @@ impl Services {
                     code_intelligence::persistence::InMemoryCodeGraphStore::new(),
                 )),
             ),
-            document: Arc::new(DocumentService::new(
-                Arc::new(DocumentParsers::new()),
-                Arc::new(InMemoryDocuments::new()),
-            )),
+            document: Arc::new(
+                DocumentService::new(
+                    Arc::new(DocumentParsers::new()),
+                    Arc::new(InMemoryDocuments::new()),
+                )
+                // The system-reindex cancel gate: `system.reindex` runs as a
+                // cancellable background job and `system.cancel_job` sets this
+                // gate (the walk stops before its next document).
+                .with_cancel_signal(Arc::new(AtomicBool::new(false))),
+            ),
             // No driver is attached by default: a connection whose engine has
             // no driver answers `CAPABILITY_UNAVAILABLE` — never empty rows.
             database: Arc::new(DatabaseService::new()),
@@ -442,6 +449,7 @@ impl Services {
                 Arc::new(DocumentParsers::new()),
                 Arc::new(document_intelligence::FileDocumentSourcePort::new()),
             )
+            .with_cancel_signal(Arc::new(AtomicBool::new(false)))
             .with_architecture_port(Arc::new(ArchitectureFactsAdapter {
                 code: Arc::clone(&this.code),
             })),
@@ -460,6 +468,7 @@ impl Services {
             Arc::new(DocumentParsers::new()),
             Arc::new(InMemoryDocuments::new()),
         )
+        .with_cancel_signal(Arc::new(AtomicBool::new(false)))
         .with_media(
             provider,
             Arc::new(document_intelligence::InMemoryDerivedArtifacts::new()),
@@ -574,6 +583,25 @@ impl Services {
             eprintln!("ukma: a document persistence port is already attached; keeping it");
         }
         self
+    }
+
+    /// Attach the composition root's durable outbox so the traceability and
+    /// document domains record their registered events (ADR-066 / ADR-084):
+    /// link-state changes (`trace.link.*`) and watch refreshes
+    /// (`document.watch.*`) reach the same durable queue the memory domain
+    /// already writes to, and the worker's drain projects them.
+    ///
+    /// Without this attachment both domains mutate silently — the events are
+    /// not recorded (the honest in-memory posture). Call it **after** any
+    /// method that rebuilds the document service (`with_media_from_env`), or
+    /// the attachment lands on a service that is then replaced.
+    pub fn with_event_outbox(self, outbox: Arc<dyn OutboxPort>, scope: ScopeRef) -> Self {
+        let mut this = self;
+        this.trace = Arc::new(TraceabilityService::new().with_outbox(scope, Arc::clone(&outbox)));
+        if !this.document.attach_outbox(Arc::clone(&outbox)) {
+            eprintln!("ukma: a document event outbox is already attached; keeping it");
+        }
+        this
     }
 
     /// Bind the Pro service (e.g. populated from the indexed working tree).

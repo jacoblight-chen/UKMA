@@ -1,9 +1,10 @@
 //! Phase 12 / S08 (ADR-107): `system.reindex` (DAPI-REINDEX-02), end-to-end
 //! through the MCP gateway.
 //!
-//! The five classes are exercised:
-//! 1. Positive — a scope-scoped walk processes every in-scope document
-//!    (checkpoint, per-document results) and the job reaches `Ready`.
+//! The classes are exercised:
+//! 1. Positive — the response is a **receipt** (`state: "running"`); the
+//!    background walk processes every in-scope document and the job reaches
+//!    `Ready` with the counts in its diagnostics.
 //! 2. Invalid schema — an unknown mode is refused.
 //! 3. Authorization — `document:index` is required.
 //! 4. Idempotency — the op is `Idempotency::Required`; a dispatch without an
@@ -11,9 +12,12 @@
 //! 5. Cancel — the cancel gate set mid-walk stops the walk; the job stays
 //!    `Cancelled` (never `Ready`), and the checkpoint points at the last
 //!    processed document.
+//! 6. Cancel via `system.cancel_job` — a concurrent cancel request stops the
+//!    running background walk before its next document.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use document_intelligence::domain::DocumentSource;
 use document_intelligence::parsers::DocumentParsers;
@@ -28,6 +32,13 @@ const PROJECT: &str = "project-reindex-sys";
 const PRINCIPAL: &str = "principal-reindex-sys";
 const READ_ONLY: &[&str] = &["document:read"];
 const ALL_SCOPES: &[&str] = &["document:index", "document:read", "system:read"];
+/// `system.cancel_job` is a management operation on top of the reindex scopes.
+const MANAGE_SCOPES: &[&str] = &[
+    "document:index",
+    "document:read",
+    "system:read",
+    "system:manage",
+];
 
 static SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -108,12 +119,14 @@ fn code(response: &Value) -> &str {
 type CancelGate = (Arc<AtomicBool>, u64);
 
 /// A source port with an optional read-armed cancel gate (the gate is set on
-/// the Nth read, to cancel a walk mid-flight).
+/// the Nth read, to cancel a walk mid-flight) and an optional per-read
+/// throttle (to keep a walk observably mid-flight for a concurrent cancel).
 #[derive(Default)]
 struct TestSource {
     inner: Arc<Mutex<InMemoryDocuments>>,
     reads: Arc<AtomicU64>,
     arm: Arc<Mutex<Option<CancelGate>>>,
+    throttle_ms: Arc<AtomicU64>,
 }
 
 impl TestSource {
@@ -133,6 +146,10 @@ impl TestSource {
     fn reset_reads(&self) {
         self.reads.store(0, Ordering::SeqCst);
     }
+    /// Slow every read by `ms` (0 disables the throttle).
+    fn throttle(&self, ms: u64) {
+        self.throttle_ms.store(ms, Ordering::SeqCst);
+    }
 }
 
 impl DocumentSourcePort for TestSource {
@@ -145,6 +162,10 @@ impl DocumentSourcePort for TestSource {
                     gate.store(true, Ordering::SeqCst);
                 }
             }
+        }
+        let throttle = self.throttle_ms.load(Ordering::SeqCst);
+        if throttle > 0 {
+            std::thread::sleep(Duration::from_millis(throttle));
         }
         let inner = self.inner.lock().expect("the source lock is not poisoned");
         inner.read(source)
@@ -210,17 +231,58 @@ fn ingest(
         .to_string()
 }
 
-fn job_stage(gateway: &ukma_mcp::Gateway, job_id: &str) -> String {
-    let view = ok(
-        gateway,
-        "system.get_job",
-        &ctx(),
-        json!({ "job_id": job_id }),
-    );
-    view["stage"]
-        .as_str()
-        .expect("the job view carries a stage")
-        .to_string()
+/// Poll `system.get_job` until the job reaches a terminal stage (`ready`,
+/// `cancelled`, `failed`) and return the final view. The walk runs in the
+/// background, so the receipt alone never carries the counts.
+fn wait_for_job(gateway: &ukma_mcp::Gateway, job_id: &str) -> Value {
+    for _ in 0..1_000 {
+        let view = ok(
+            gateway,
+            "system.get_job",
+            &ctx(),
+            json!({ "job_id": job_id }),
+        );
+        let stage = view["stage"].as_str().unwrap_or("");
+        if matches!(stage, "ready" | "cancelled" | "failed") {
+            return view;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("the job {job_id} never reached a terminal stage")
+}
+
+/// Poll until the background walk has written its **final** record (the
+/// diagnostics carry the walk's counts). `system.cancel_job` marks the index
+/// record `cancelled` immediately, so the stage alone can observe the cancel
+/// before the walk finishes; the final record is the one with counts.
+fn wait_for_walk(gateway: &ukma_mcp::Gateway, job_id: &str) -> Value {
+    for _ in 0..1_000 {
+        let view = ok(
+            gateway,
+            "system.get_job",
+            &ctx(),
+            json!({ "job_id": job_id }),
+        );
+        if diagnostics_of(&view).contains("processed ") {
+            return view;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("the walk for job {job_id} never wrote its final record")
+}
+
+/// The diagnostics as one string (the final walk counts live there).
+fn diagnostics_of(view: &Value) -> String {
+    view["diagnostics"]
+        .as_array()
+        .map(|entries| {
+            entries
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(" | ")
+        })
+        .unwrap_or_default()
 }
 
 // ---------------------------------------------------------------------------
@@ -248,28 +310,37 @@ fn a_walk_processes_every_in_scope_document_and_reaches_ready() {
     let data = &result;
     let job_id = data["job_id"].as_str().expect("a job id").to_string();
     assert_eq!(
+        data["state"].as_str(),
+        Some("running"),
+        "the response is the receipt of a background walk: {data}"
+    );
+    assert_eq!(
         data["total"].as_u64().unwrap_or(0),
         3,
         "three in-scope documents: {data}"
     );
-    assert_eq!(data["processed"].as_u64().unwrap_or(0), 3, "{data}");
-    assert_eq!(data["failed"].as_u64().unwrap_or(1), 0, "{data}");
-    assert_eq!(data["cancelled"], false, "{data}");
-    let checkpoint = data["checkpoint"].as_str().expect("a checkpoint");
+    // The walk finishes in the background; the job carries the final counts.
+    let final_view = wait_for_job(&gateway, &job_id);
+    assert_eq!(
+        final_view["stage"], "ready",
+        "the job reaches Ready: {final_view}"
+    );
+    let diagnostics = diagnostics_of(&final_view);
+    assert!(
+        diagnostics.contains("processed 3 of 3"),
+        "every document was walked: {diagnostics}"
+    );
+    assert!(
+        diagnostics.contains("failed 0"),
+        "no document failed: {diagnostics}"
+    );
+    let checkpoint = diagnostics
+        .split(" | ")
+        .find_map(|entry| entry.strip_prefix("checkpoint "))
+        .expect("the checkpoint names the last processed document");
     assert!(
         ingested.iter().any(|id| id == checkpoint),
         "the checkpoint is a processed document: {checkpoint}"
-    );
-    let results = data["results"].as_array().expect("per-document results");
-    assert_eq!(results.len(), 3, "{data}");
-    for entry in results.iter() {
-        assert_eq!(entry["status"].as_str(), Some("ok"), "{data}");
-    }
-    // The job advances to Ready (it was not cancelled).
-    assert_eq!(
-        job_stage(&gateway, &job_id),
-        "ready",
-        "the job reaches Ready"
     );
 }
 
@@ -360,25 +431,84 @@ fn a_cancelled_walk_stops_and_the_job_stays_cancelled() {
     );
     let data = &result;
     let job_id = data["job_id"].as_str().expect("a job id").to_string();
-    assert_eq!(data["cancelled"], true, "{data}");
     assert_eq!(
-        data["processed"].as_u64().unwrap_or(0),
-        2,
-        "the walk stopped before the last document: {data}"
+        data["state"].as_str(),
+        Some("running"),
+        "the response is the receipt: {data}"
+    );
+    // The job stayed Cancelled (never advanced to Ready), and the walk's
+    // partial counts are in the job's diagnostics.
+    let final_view = wait_for_job(&gateway, &job_id);
+    assert_eq!(
+        final_view["stage"], "cancelled",
+        "the job stays Cancelled: {final_view}"
+    );
+    let diagnostics = diagnostics_of(&final_view);
+    assert!(
+        diagnostics.contains("processed 2 of 3"),
+        "the walk stopped before the last document: {diagnostics}"
     );
     assert!(
-        data["checkpoint"].is_string(),
-        "the checkpoint is the last processed document: {data}"
+        diagnostics.contains("checkpoint "),
+        "the checkpoint names the last processed document: {diagnostics}"
     );
-    let results = data["results"].as_array().expect("per-document results");
-    assert_eq!(results.len(), 2, "{data}");
-    for entry in results.iter() {
-        assert_eq!(entry["status"].as_str(), Some("ok"), "{data}");
-    }
-    // The job stayed Cancelled (never advanced to Ready).
+}
+
+// ---------------------------------------------------------------------------
+// 6. Cancel via system.cancel_job (the concurrent-request path)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_cancel_job_during_the_walk_stops_the_background_walk() {
+    let source = Arc::new(TestSource::new());
+    let gate = Arc::new(AtomicBool::new(false));
+    let gateway = gateway(MANAGE_SCOPES, Arc::clone(&source), Some(Arc::clone(&gate)));
+    let manager = ctx();
+    // Ingest three documents.
+    ingest(&gateway, &source, &manager, "a", "# A\n\nFirst.\n");
+    ingest(&gateway, &source, &manager, "b", "# B\n\nSecond.\n");
+    ingest(&gateway, &source, &manager, "c", "# C\n\nThird.\n");
+
+    // A throttled walk (3 x 200 ms) is observably mid-flight when the cancel
+    // lands: the walk checks the gate before each document, so a cancel set
+    // during the first read stops it before a later document.
+    source.throttle(200);
+    let receipt = ok(
+        &gateway,
+        "system.reindex",
+        &manager,
+        json!({ "mode": "full" }),
+    );
+    let job_id = receipt["job_id"].as_str().expect("a job id").to_string();
+    std::thread::sleep(Duration::from_millis(100));
+    // `system.cancel_job` declares `Concurrency::ExpectedEtag`: the envelope
+    // must carry one (the handler itself only reads `job_id`).
+    let mut cancel_ctx = context(TENANT, MANAGE_SCOPES);
+    cancel_ctx.expected_etag = Some("\"etag-1\"".into());
+    let cancelled = ok(
+        &gateway,
+        "system.cancel_job",
+        &cancel_ctx,
+        json!({ "job_id": job_id }),
+    );
     assert_eq!(
-        job_stage(&gateway, &job_id),
-        "cancelled",
-        "the job stays Cancelled"
+        cancelled["stage"], "cancelled",
+        "the cancel is accepted on a running reindex: {cancelled}"
+    );
+    let final_view = wait_for_walk(&gateway, &job_id);
+    assert_eq!(
+        final_view["stage"], "cancelled",
+        "the job stays Cancelled: {final_view}"
+    );
+    let diagnostics = diagnostics_of(&final_view);
+    let processed: u64 = diagnostics
+        .split(" | ")
+        .find_map(|entry| entry.strip_prefix("processed "))
+        .and_then(|entry| entry.split(" of ").next())
+        .and_then(|value| value.parse().ok())
+        .expect("the diagnostics carry the processed count");
+    assert!(
+        processed < 3,
+        "the walk stopped before the last document: {diagnostics}"
     );
 }

@@ -104,7 +104,7 @@ flowchart TB
 
     subgraph L1["L1 儲存 adapter 層"]
         direction LR
-        AEmb["embedded<br/>（A）"] ~~~ AFS["filesystem<br/>（A）"] ~~~ ASQL["sqlite<br/>（B）"] ~~~ APSQL["postgres<br/>（C）"] ~~~ AQD["qdrant<br/>（C）"] ~~~ ANEO["neo4j<br/>（C）"]
+        AEmb["embedded<br/>（A）"] ~~~ AFS["filesystem<br/>（A）"] ~~~ ASQL["sqlite<br/>（B）"] ~~~ APSQL["postgres<br/>（C）"] ~~~ AQD["qdrant<br/>（C）"] ~~~ ANEO["neo4j<br/>（C）"] ~~~ AMYSQL["mysql<br/>（C SQL）"] ~~~ ADBC["dbclient<br/>（外部 DB 驱动）"]
     end
 
     STORE[("資料儲存")]
@@ -535,6 +535,7 @@ plus 投影欄位：`operation_uri`（`ukma.<op>.v1`）、`mcp_tool`、`server_m
 | `mysql`      | C       | Metadata/Outbox（SQL 替代；FullText/Vector 由 postgres/qdrant 承担） |
 | `qdrant`     | C       | Vector                                                               |
 | `neo4j`      | C       | Graph                                                                |
+| `dbclient`   | —       | 外部資料庫驱动（sqlite/postgres/mysql；`UKMA_DB_*_ENDPOINT` 逐引擎接線，供 `database.connect` 使用，非儲存 profile 埠） |
 
 > **Neo4j 接線（postgres profile 的選填圖附加元件）**：`profile.neo4j_url`（或 `UKMA_NEO4J_URL`）設定時，`postgres` profile 的 Graph 埠改由 Neo4j 承擔（PostgreSQL 仍负责 Metadata/Outbox/FullText，Qdrant 负责 Vector）；需 `--features pgqdrant,neo4jprofile` 組建，未接線組建在啟動探測前即拒絕（build-time refusal）。憑證僅經環境變數（`UKMA_NEO4J_USER` / `UKMA_NEO4J_PASSWORD` / `UKMA_NEO4J_DATABASE`），永不寫入設定檔。未設定時 Graph 埠由 PostgreSQL graph 表承担，行為不變。
 

@@ -69,7 +69,10 @@ const KNOWN_LARGE: [(&str, usize); 5] = [
     // FC-C4's `with_cjk_analyzer` field + setter and the analyser wiring in
     // `rebuild_index` / `rebuild_skill_index` added the rest: the analyzer is
     // service-level configuration consumed by both index projections.
-    ("crates/memory-domain/src/service/mod.rs", 2_845),
+    // +5 lines: the 2026-12 L0–L5 audit's keep-all documentation notes on
+    // `TranslationCachePort` (the honest-unavailable seam a future translation
+    // model attaches through) — bounded debt, split-or-extend decision taken.
+    ("crates/memory-domain/src/service/mod.rs", 2_850),
     // The gateway domain (Phase 12 S01-S04) lives in one module by design
     // (ADR-101..ADR-104): upstreams, profiles, keys, capture and the S04
     // proxy data plane share the sealed-key invariants (INV-18). The

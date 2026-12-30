@@ -11,8 +11,11 @@ name = "ukma"
 path = "src/main.rs"
 
 [features]
-# Enables the real ONNX Runtime path (off by default).
-onnx = ["ukma-mcp/onnx"]
+# Enables the real ONNX Runtime path (off by default). Also propagates into
+# the composition root so the FC-C3 reranker opt-in (`UKMA_RERANKER_MODEL`)
+# is servable: without `ukma-composition/onnx` a stated opt-in is a named
+# refusal (a build cannot silently drop an explicit request).
+onnx = ["ukma-mcp/onnx", "ukma-composition/onnx"]
 # Wires the OpenAI-compatible LLM provider (off by default, matching the
 # README capability table). `ukma chat` and the gateway's LLM runtime resolve
 # providers through it. `ukma init`'s document stage no longer needs it: the
@@ -22,7 +25,27 @@ openai = ["ukma-composition/openai"]
 osv = ["ukma-mcp/osv"]
 # Profile-driven persistence (M9-S01): memory survives a restart when
 # UKMA_PROFILE/UKMA_DB_PATH are set.
+# Audit note (2026-12 L0–L5 inventory): a compatibility alias — the CLI's
+# ukma-server dependency already unifies the mcp `profiles` feature, so this
+# one changes nothing on its own. Kept (not removed) so historical build
+# lines that spell it out keep working.
 profiles = ["ukma-mcp/profiles"]
+# The PostgreSQL + Qdrant storage build (profile C, ADR-061/062): the
+# composition root wires the `postgres` profile to real adapters. Without it
+# a stated postgres profile is the build-time refusal naming these features —
+# the convenience alias the refusal message assumes exists.
+pgqdrant = ["ukma-composition/pgqdrant"]
+# The MySQL storage build (profile C SQL alternative): the composition root
+# wires the `mysql` profile to the MySQL canonical adapter.
+mysqlprofile = ["ukma-composition/mysqlprofile"]
+# The Neo4j graph add-on for the postgres profile: the composition root wires
+# `profile.neo4j_url` to a real Neo4j graph adapter.
+neo4jprofile = ["ukma-composition/neo4jprofile"]
+# The concrete media adapters (M9-S15-T5/T6): local Tesseract OCR and/or the
+# HTTP media service. Off by default; without it `media.tesseract_bin` and the
+# media config state are inert and `document.describe_media` answers
+# capability-unavailable.
+media = ["ukma-mcp/media"]
 # `ukma db-setup --check` probes beyond sqlite with the real postgres/mysql
 # drivers (off by default; the sqlite driver always compiles).
 db-postgres = ["ukma-adapter-dbclient/postgres"]

@@ -281,6 +281,7 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
     {
         let jobs_before_cancel = jobs.clone();
         let jobs = jobs.clone();
+        let document = Arc::clone(document);
         gateway.register(
             "system.cancel_job",
             Arc::new(move |ctx: &OpContext, input: &Value| {
@@ -289,6 +290,12 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
                     .and_then(Value::as_str)
                     .ok_or_else(|| GatewayError::invalid_schema("job_id is required"))?;
                 let record = jobs.cancel(&ctx.scope.tenant_id, &ctx.scope.project_id, job_id)?;
+                // A running `system.reindex` is a background walk: signal its
+                // domain job too, so the walk stops before its next document
+                // (the index record is already marked cancelled above).
+                if record.kind == "system.reindex" {
+                    document.cancel_system_reindex(&record.job_id);
+                }
                 Ok(GatewayOutcome::data(record.json()).with_warning(
                     "cancellation stops further work; committed canonical data is kept",
                 ))
@@ -1365,10 +1372,13 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
             }),
         )?;
     }
-    // S12-S08 (G-208): whole-scope re-index as a cancellable job. The job
-    // lives in the document service's job manager; it is mirrored into the
-    // gateway job index so `system.get_job` can observe it like any other
-    // job (the final stage is visible: `ready` or `cancelled`).
+    // S12-S08 (G-208): whole-scope re-index as a cancellable background job.
+    // The job lives in the document service's job manager; it is mirrored into
+    // the gateway job index so `system.get_job` can observe it like any other
+    // job: first `running` (cancellable), then the terminal `ready` /
+    // `cancelled` / `failed` with the walk's counts in its diagnostics. The
+    // response is the receipt (`state: "running"`): the walk continues in the
+    // background and `system.cancel_job` stops it before its next document.
     {
         let document = Arc::clone(document);
         let jobs = jobs.clone();
@@ -1377,30 +1387,105 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
             Arc::new(move |ctx: &OpContext, input: &Value| {
                 let request_context = ctx.to_request_context();
                 let request: ReindexSystem = decode(input)?;
-                let report = document
-                    .system_reindex(&request_context, &request)
+                let receipt = document
+                    .begin_system_reindex(&request_context, &request)
                     .map_err(from_domain)?;
-                let data = encode(&report)?;
-                let cancelled = data
-                    .get("cancelled")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
+                let job_id = receipt.job_id.clone();
+                let tenant_id = request_context.scope.tenant_id.clone();
+                let project_id = request_context.scope.project_id.clone();
                 jobs.record(JobRecord {
-                    job_id: data
-                        .get("job_id")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_string(),
-                    tenant_id: request_context.scope.tenant_id.clone(),
-                    project_id: request_context.scope.project_id.clone(),
+                    job_id: job_id.clone(),
+                    tenant_id: tenant_id.clone(),
+                    project_id: project_id.clone(),
                     kind: "system.reindex".to_string(),
-                    stage: if cancelled { "cancelled" } else { "ready" }.to_string(),
-                    canonical_committed: true,
-                    cancellable: false,
-                    cancelled,
-                    diagnostics: Vec::new(),
+                    stage: "running".to_string(),
+                    canonical_committed: false,
+                    cancellable: true,
+                    cancelled: false,
+                    diagnostics: vec![format!("{} document(s) in scope", receipt.total)],
                 });
-                Ok(GatewayOutcome::data(data))
+                let mode = request.mode;
+                let background = Arc::clone(&document);
+                let background_jobs = jobs.clone();
+                // The fallback path (thread start failed) still needs its own
+                // handles: the walk closure takes the originals.
+                let fallback_ctx = request_context.clone();
+                let fallback_job = job_id.clone();
+                let fallback_tenant = tenant_id.clone();
+                let fallback_project = project_id.clone();
+                let spawned = std::thread::Builder::new()
+                    .name("ukma-reindex".to_string())
+                    .spawn(move || {
+                        let record = match background.complete_system_reindex(
+                            &request_context,
+                            &job_id,
+                            mode,
+                        ) {
+                            Ok(report) => {
+                                let cancelled = report.cancelled;
+                                let mut diagnostics = vec![
+                                    format!("processed {} of {}", report.processed, report.total),
+                                    format!("failed {}", report.failed),
+                                ];
+                                diagnostics.push(match report.checkpoint {
+                                    Some(checkpoint) => format!("checkpoint {checkpoint}"),
+                                    None => "no checkpoint".to_string(),
+                                });
+                                JobRecord {
+                                    job_id,
+                                    tenant_id,
+                                    project_id,
+                                    kind: "system.reindex".to_string(),
+                                    stage: if cancelled {
+                                        "cancelled".to_string()
+                                    } else {
+                                        "ready".to_string()
+                                    },
+                                    canonical_committed: true,
+                                    cancellable: false,
+                                    cancelled,
+                                    diagnostics,
+                                }
+                            }
+                            Err(error) => JobRecord {
+                                job_id,
+                                tenant_id,
+                                project_id,
+                                kind: "system.reindex".to_string(),
+                                stage: "failed".to_string(),
+                                canonical_committed: false,
+                                cancellable: false,
+                                cancelled: false,
+                                diagnostics: vec![error.to_string()],
+                            },
+                        };
+                        background_jobs.record(record);
+                    });
+                if spawned.is_err() {
+                    // The background thread could not start: finish the walk on
+                    // this thread rather than lose the job (a reported
+                    // synchronous completion, never a silent drop).
+                    let report = document
+                        .complete_system_reindex(&fallback_ctx, &fallback_job, mode)
+                        .map_err(from_domain)?;
+                    let cancelled = report.cancelled;
+                    jobs.record(JobRecord {
+                        job_id: fallback_job,
+                        tenant_id: fallback_tenant,
+                        project_id: fallback_project,
+                        kind: "system.reindex".to_string(),
+                        stage: if cancelled { "cancelled" } else { "ready" }.to_string(),
+                        canonical_committed: true,
+                        cancellable: false,
+                        cancelled,
+                        diagnostics: vec![
+                            format!("processed {} of {}", report.processed, report.total),
+                            format!("failed {}", report.failed),
+                        ],
+                    });
+                    return Ok(GatewayOutcome::data(encode(&report)?));
+                }
+                Ok(GatewayOutcome::data(encode(&receipt)?))
             }),
         )?;
     }

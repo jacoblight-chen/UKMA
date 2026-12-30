@@ -21,7 +21,9 @@ path = "src/main.rs"
 tls = ["dep:rustls", "dep:rustls-pemfile"]
 # The WebDAV surface (Phase 10, ADR-083): the six WebDAV methods over the
 # namespace ops, as an envelope client. Off by default; a deployment opts in
-# with `--features webdav` and `Server::with_webdav`.
+# with `--features webdav` — the server binary then mounts the surface at
+# `/dav` (read-write) on the gateway's own memory service at boot, with no
+# further configuration. Library users construct it with `Server::with_webdav`.
 webdav = []
 # The OpenAI-compatible chat-stream surface: wires `LlmRuntime` (composition)
 # to the SSE endpoint. Off by default; a deployment that wants the live
@@ -45,6 +47,17 @@ mysqlprofile = ["ukma-composition/mysqlprofile"]
 # `UKMA_NEO4J_DATABASE` credentials). Previously reachable only by spelling out
 # `--features ukma-composition/neo4jprofile`; this is the convenience alias.
 neo4jprofile = ["ukma-composition/neo4jprofile"]
+# The real ONNX Runtime path for the FC-C3 reranker opt-in
+# (`UKMA_RERANKER_MODEL` / `[rerank] model`): the composition root attaches
+# the provisioned cross-encoder. Off by default; without it a stated opt-in
+# is a named refusal at boot, never a silent drop into the no-reranker path.
+onnx = ["ukma-composition/onnx"]
+# The concrete media adapters (M9-S15-T5/T6): local Tesseract OCR and/or the
+# HTTP media service behind `document.describe_media`. Off by default; the
+# document-intelligence `http-media` dependency below covers the HTTP side,
+# this feature additionally enables the Tesseract OCR path (the `media`
+# feature of the gateway) so `media.tesseract_bin` is not inert.
+media = ["ukma-mcp/media"]
 # The external database drivers (DBAPI-01..06): attaches the sqlite/postgres/
 # mysql clients when the matching `UKMA_DB_*_ENDPOINT` variable is set. Off by
 # default; a deployment opts in with `--features dbclients` and the endpoint

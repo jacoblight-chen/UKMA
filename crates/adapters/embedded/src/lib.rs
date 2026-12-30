@@ -520,6 +520,10 @@ impl CapabilityProbe for EmbeddedStore {
 
 /// Declared-but-unavailable adapter used by profiles B (sql) and C (hybrid)
 /// until a real backend is wired; it must never pretend to serve traffic (§6.3).
+///
+/// Audit note (2026-12 L0–L5 inventory): exercised by this crate's own tests;
+/// no production caller states an unavailable adapter through it yet. Kept as
+/// the honest-declaration seam (§6.3) — the tests are its contract.
 pub fn unavailable_adapter_capabilities(adapter_id: &str, reason: &str) -> AdapterCapabilities {
     storage_ports::capabilities::unavailable_adapter(adapter_id, BackendKind::Hybrid, reason)
 }

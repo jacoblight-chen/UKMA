@@ -202,6 +202,11 @@ pub(crate) struct ServiceState {
     job_documents: BTreeMap<String, String>,
     job_scopes: BTreeMap<String, ScopeRef>,
     job_requests: BTreeMap<String, DocumentIngest>,
+    /// In-scope document lists of begun-but-not-completed system reindex jobs
+    /// (`begin_system_reindex` records them; `complete_system_reindex` takes
+    /// them out and walks). The async seam: the job id is a fact before the
+    /// walk starts, so a concurrent `system.cancel_job` can target it.
+    pending_reindexes: BTreeMap<String, Vec<String>>,
     dedup: BTreeMap<String, String>,
     idempotency: BTreeMap<String, (String, String)>,
     /// Registered remote-resource watches (ADR-084, S11).
@@ -327,8 +332,10 @@ pub struct DocumentService {
     /// place to store its output would have to return text with no provenance.
     derived: Option<Arc<dyn DerivedArtifactPort>>,
     /// Durable event sink for `document.watch.*` events (ADR-084). Absent means
-    /// refreshes still run, they just publish nowhere.
-    outbox: Option<Arc<dyn OutboxPort>>,
+    /// refreshes still run, they just publish nowhere. Attachable after
+    /// construction (the same seam as `persistence`): the live index is built
+    /// before the deployment knows its outbox.
+    outbox: Mutex<Option<Arc<dyn OutboxPort>>>,
     /// The deployment's wall clock (ADR-084 seam): watch due-times are
     /// `clock() + schedule`, so a deployment — or a test — offers one clock to
     /// both the registration and the refresh pass.
@@ -360,7 +367,7 @@ impl DocumentService {
             architecture: None,
             media: None,
             derived: None,
-            outbox: None,
+            outbox: Mutex::new(None),
             clock: Box::new(now_secs),
             persistence: Mutex::new(None),
             state: Mutex::new(ServiceState::default()),
@@ -378,8 +385,24 @@ impl DocumentService {
     /// Wire the durable event sink (enables `document.watch.*` event
     /// publication, ADR-084).
     pub fn with_outbox(mut self, outbox: Arc<dyn OutboxPort>) -> Self {
-        self.outbox = Some(outbox);
+        self.outbox = Mutex::new(Some(outbox));
         self
+    }
+
+    /// Attach the durable event sink after construction (the seam the
+    /// production wiring uses: the document service is built before the
+    /// deployment resolves its outbox). A second attach is refused — two
+    /// sinks would split the event truth.
+    ///
+    /// Returns `true` when the sink was attached, `false` when one is already
+    /// attached.
+    pub fn attach_outbox(&self, outbox: Arc<dyn OutboxPort>) -> bool {
+        let mut slot = self.outbox.lock().expect("document outbox slot poisoned");
+        if slot.is_some() {
+            return false;
+        }
+        *slot = Some(outbox);
+        true
     }
 
     /// Offer the deployment's wall clock (ADR-084 seam). The same clock the

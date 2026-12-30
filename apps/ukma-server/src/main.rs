@@ -116,13 +116,13 @@ fn main() {
             // watch loop keeps current. The boot wiring is the same as the
             // non-watch indexed gateway plus the swap handle.
             let root = std::path::Path::new(&path);
-            match ukma_mcp::gateway_with_indexed_hot(&[root], &Default::default()) {
-                Ok((gateway, handle)) => {
+            match ukma_mcp::gateway_with_indexed_hot_with_services(&[root], &Default::default()) {
+                Ok((gateway, handle, services)) => {
                     eprintln!("ukma-server: watching {} (hot-swap on change)", path);
                     let handle = std::sync::Arc::new(handle);
                     let watcher = std::sync::Arc::clone(&handle);
                     ukma_mcp::spawn_watch_loop(watcher);
-                    Server::new(gateway)
+                    with_dav(Server::new(gateway), services.memory)
                 }
                 Err(error) => {
                     eprintln!("ukma-server: {error}");
@@ -130,15 +130,19 @@ fn main() {
                 }
             }
         }
-        Some(path) => match ukma_mcp::gateway_with_indexed_cwd(std::path::Path::new(&path)) {
-            Ok((gateway, index)) => {
+        Some(path) => match ukma_mcp::gateway_with_indexed_policy_with_services(
+            std::slice::from_ref(&std::path::Path::new(&path)),
+            &Default::default(),
+            Default::default(),
+        ) {
+            Ok((gateway, index, services)) => {
                 // Diagnostics go to stderr so they never mix into the HTTP
                 // response stream.
                 eprintln!(
                     "ukma-server: indexed {} files at revision {}",
                     index.files, index.commit_sha
                 );
-                Server::new(gateway)
+                with_dav(Server::new(gateway), services.memory)
             }
             Err(error) => {
                 eprintln!("ukma-server: {error}");
@@ -167,6 +171,22 @@ fn main() {
                         .with_packs_from_env()
                         .with_llm_from_env()
                         .with_memory(std::sync::Arc::clone(&memory));
+                    // ADR-066 / ADR-084: the same durable outbox the memory
+                    // service records to also carries the traceability link
+                    // events and the `document.watch.*` events, so the worker
+                    // drain projects them too. An outbox that cannot be
+                    // resolved leaves the two domains in their honest
+                    // in-memory posture (mutations succeed, events are not
+                    // recorded) — reported, never fatal.
+                    match ukma_composition::shared_event_outbox_from_env() {
+                        Ok(Some(outbox)) => {
+                            services = services.with_event_outbox(outbox.port, outbox.scope);
+                        }
+                        Ok(None) => {}
+                        Err(error) => {
+                            eprintln!("ukma-server: event outbox unavailable: {error}");
+                        }
+                    }
                     // Live-document durability (the sqlite profile): the
                     // gateway flushes committed document mutations through the
                     // store, and the boot replays the default scope, so an
@@ -197,7 +217,7 @@ fn main() {
                     match ukma_mcp::build(&services) {
                         Ok(gateway) => {
                             eprintln!("ukma-server: memory bound to the durable profile");
-                            Server::new(gateway)
+                            with_dav(Server::new(gateway), std::sync::Arc::clone(&memory))
                         }
                         Err(error) => {
                             eprintln!("ukma-server: {error}");
@@ -205,7 +225,19 @@ fn main() {
                         }
                     }
                 }
-                Ok(None) => Server::in_memory(),
+                Ok(None) => {
+                    // The explicit opt-out (`UKMA_PROFILE=memory`): a fresh
+                    // in-process memory service, bound by hand so the WebDAV
+                    // mount gets the same handle the gateway serves.
+                    let memory = std::sync::Arc::new(memory_domain::MemoryService::new());
+                    let services =
+                        ukma_mcp::Services::in_memory().with_memory(std::sync::Arc::clone(&memory));
+                    let server = Server::new(
+                        ukma_mcp::build(&services)
+                            .expect("the default handler set registers cleanly"),
+                    );
+                    with_dav(server, memory)
+                }
                 Err(error) => {
                     eprintln!("ukma-server: durable memory unavailable: {error}");
                     std::process::exit(2);
@@ -279,6 +311,24 @@ fn required(args: &[String], index: usize, flag: &str) -> String {
             std::process::exit(2);
         }
     }
+}
+
+/// Mount the WebDAV surface (Phase 10, ADR-083) on the served server.
+///
+/// The binary attaches the surface whenever it is compiled with
+/// `--features webdav`, bound to the very memory service the gateway was
+/// built with, in read-write mode. Without the feature the call is the
+/// identity: every boot branch keeps one code path and the `/dav` route
+/// answers its honest 404 ("the surface is not configured").
+#[cfg(feature = "webdav")]
+fn with_dav(server: Server, memory: Arc<memory_domain::MemoryService>) -> Server {
+    eprintln!("ukma-server: WebDAV surface mounted at /dav (read-write)");
+    server.with_webdav(memory, false)
+}
+
+#[cfg(not(feature = "webdav"))]
+fn with_dav(server: Server, _memory: Arc<memory_domain::MemoryService>) -> Server {
+    server
 }
 
 fn positive(args: &[String], index: usize, flag: &str) -> usize {
@@ -356,6 +406,18 @@ fn start_worker() {
                 "memory-audit",
                 std::sync::Arc::clone(composed.router.outbox()),
             );
+            // ADR-066 / ADR-084: the second consumer covers the domain events
+            // the traceability and document domains record on the same queue
+            // (`trace.link.*`, `document.watch.*`). Each consumer keeps its own
+            // delivery cursor and dedup, so a dead-letter here never hides an
+            // event from the memory-audit projection and vice versa. Its
+            // projector is the event-integrity gate: an event without a type,
+            // version, or aggregate reference is dead-lettered by name.
+            let domain_drain = ukma_worker::OutboxDrain::new(
+                ukma_composition::scope_of(&config),
+                "domain-events",
+                std::sync::Arc::clone(composed.router.outbox()),
+            );
             eprintln!("ukma-server: worker {owner} running");
             loop {
                 match worker.run_once() {
@@ -389,6 +451,42 @@ fn start_worker() {
                         );
                     }
                     Err(error) => eprintln!("ukma-server: drain: {error}"),
+                    _ => {}
+                }
+                match domain_drain.run_once(&|event| {
+                    if event.event_id.is_empty() {
+                        return Err(ukma_worker::MemoryError::InvalidArgument {
+                            field: "event_id".to_string(),
+                            reason: "empty event id".to_string(),
+                        });
+                    }
+                    if event.event_type.is_empty() {
+                        return Err(ukma_worker::MemoryError::InvalidArgument {
+                            field: "event_type".to_string(),
+                            reason: "empty event type".to_string(),
+                        });
+                    }
+                    if event.aggregate_ref.is_empty() {
+                        return Err(ukma_worker::MemoryError::InvalidArgument {
+                            field: "aggregate_ref".to_string(),
+                            reason: "empty aggregate reference".to_string(),
+                        });
+                    }
+                    if event.event_version < 1 {
+                        return Err(ukma_worker::MemoryError::InvalidArgument {
+                            field: "event_version".to_string(),
+                            reason: "event version must be at least 1".to_string(),
+                        });
+                    }
+                    Ok(())
+                }) {
+                    Ok(events) if events.delivered > 0 || events.dead_lettered > 0 => {
+                        eprintln!(
+                            "ukma-server: domain-events drain: {} projected ({} dead-lettered)",
+                            events.delivered, events.dead_lettered
+                        );
+                    }
+                    Err(error) => eprintln!("ukma-server: domain-events drain: {error}"),
                     _ => {}
                 }
                 std::thread::sleep(std::time::Duration::from_secs(30));

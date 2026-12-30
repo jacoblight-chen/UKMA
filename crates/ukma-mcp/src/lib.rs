@@ -134,6 +134,20 @@ pub fn gateway_with_indexed_policy(
     options: &IndexOptions,
     policy: code_intelligence::search::SearchPolicy,
 ) -> Result<(Gateway, CwdIndex), String> {
+    let (gateway, index, _services) =
+        gateway_with_indexed_policy_with_services(roots, options, policy)?;
+    Ok((gateway, index))
+}
+
+/// Like [`gateway_with_indexed_policy`], but also returns the wired
+/// [`Services`]. Hosts that build surfaces directly on the domain services
+/// (ukma-server mounts the WebDAV surface on `services.memory`) need the
+/// handle: the gateway alone hides them behind handler closures.
+pub fn gateway_with_indexed_policy_with_services(
+    roots: &[&std::path::Path],
+    options: &IndexOptions,
+    policy: code_intelligence::search::SearchPolicy,
+) -> Result<(Gateway, CwdIndex, Services), String> {
     let mut indexed = index::index_multi(roots, options)
         .map_err(|error| format!("indexing {roots:?}: {error}"))?;
     // The `@cwd` alias stands for the scanned revision on every transport
@@ -153,7 +167,7 @@ pub fn gateway_with_indexed_policy(
     let services =
         services.with_init_documents(roots.first().copied().unwrap_or(std::path::Path::new(".")));
     let gateway = build(&services)?;
-    Ok((gateway, indexed.index))
+    Ok((gateway, indexed.index, services))
 }
 
 /// Like [`gateway_with_indexed`], but the code domain is bound to a
@@ -172,6 +186,16 @@ pub fn gateway_with_indexed_hot(
     roots: &[&std::path::Path],
     options: &IndexOptions,
 ) -> Result<(Gateway, SwappableIndexHandle), String> {
+    let (gateway, handle, _services) = gateway_with_indexed_hot_with_services(roots, options)?;
+    Ok((gateway, handle))
+}
+
+/// Like [`gateway_with_indexed_hot`], but also returns the wired
+/// [`Services`] (see [`gateway_with_indexed_policy_with_services`]).
+pub fn gateway_with_indexed_hot_with_services(
+    roots: &[&std::path::Path],
+    options: &IndexOptions,
+) -> Result<(Gateway, SwappableIndexHandle, Services), String> {
     let mut indexed = index::index_multi(roots, options)
         .map_err(|error| format!("indexing {roots:?}: {error}"))?;
     indexed.sources = indexed
@@ -215,6 +239,7 @@ pub fn gateway_with_indexed_hot(
             roots: roots.iter().map(|root| (*root).to_path_buf()).collect(),
             options: options.clone(),
         },
+        services,
     ))
 }
 
@@ -671,6 +696,113 @@ mod hot_swap_tests {
         assert!(swappable
             .snapshot(&RepoRevision::git("repo", unregistered))
             .is_err());
+    }
+}
+
+#[cfg(test)]
+mod indexed_services_tests {
+    use super::*;
+    use memory_domain::domain::core::{Remember, RememberKind};
+    use std::fs;
+    use ukma_contracts::{Consistency, RequestContext, ScopeRef};
+
+    fn temp_tree(name: &str) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "ukma-indexed-services-{name}-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).expect("create the test tree");
+        fs::write(path.join("main.rs"), "fn main() {}\n").expect("write a source file");
+        path
+    }
+
+    fn ctx() -> RequestContext {
+        let mut ctx = RequestContext {
+            request_id: "req".into(),
+            trace_id: "trace".into(),
+            scope: ScopeRef {
+                tenant_id: "t".into(),
+                project_id: "p".into(),
+                repo_id: None,
+                workspace_id: None,
+                agent_id: None,
+                session_id: None,
+            },
+            principal_id: "principal".into(),
+            scopes: vec!["memory:write".to_string()],
+            deadline_at: None,
+            consistency: Consistency::ReadYourWrites,
+            required_generation: None,
+            snapshot_id: None,
+            idempotency_key: None,
+            expected_etag: None,
+            delegation_token: None,
+        };
+        ctx.idempotency_key = Some("idem-indexed-services".into());
+        ctx
+    }
+
+    /// Positive: the `_with_services` factory returns the wired services, and
+    /// the memory handle they carry is live — this is the same handle the
+    /// server binary hands to `Server::with_webdav` (the WebDAV boot mount).
+    #[test]
+    fn positive_indexed_gateway_returns_a_live_memory_service() {
+        let root = temp_tree("policy");
+        let roots = [root.as_path()];
+        let (_gateway, index, services) = gateway_with_indexed_policy_with_services(
+            &roots,
+            &IndexOptions::default(),
+            SearchPolicy::default(),
+        )
+        .expect("build the indexed gateway");
+        assert!(index.files >= 1, "the tree was indexed");
+        let result = services
+            .memory
+            .remember(
+                &ctx(),
+                &Remember {
+                    content: "the services handle is live".into(),
+                    kind: RememberKind::Semantic,
+                    confidence: None,
+                    scope: None,
+                },
+            )
+            .expect("the returned memory service accepts a write");
+        assert!(!result.memory_ref.is_empty());
+    }
+
+    /// Positive: the hot factory returns the same live services alongside the
+    /// swap handle.
+    #[test]
+    fn positive_hot_gateway_returns_a_live_memory_service() {
+        let root = temp_tree("hot");
+        let roots = [root.as_path()];
+        let (_gateway, _handle, services) =
+            gateway_with_indexed_hot_with_services(&roots, &IndexOptions::default())
+                .expect("build the hot gateway");
+        let result = services
+            .memory
+            .remember(
+                &ctx(),
+                &Remember {
+                    content: "the hot services handle is live".into(),
+                    kind: RememberKind::Semantic,
+                    confidence: None,
+                    scope: None,
+                },
+            )
+            .expect("the returned memory service accepts a write");
+        assert!(!result.memory_ref.is_empty());
+    }
+
+    /// Positive: the plain factory still drops the services (unchanged shape).
+    #[test]
+    fn positive_plain_factory_shape_is_unchanged() {
+        let root = temp_tree("plain");
+        let (_gateway, index) = gateway_with_indexed(&[root.as_path()], &IndexOptions::default())
+            .expect("build the indexed gateway");
+        assert!(index.files >= 1, "the tree was indexed");
     }
 }
 

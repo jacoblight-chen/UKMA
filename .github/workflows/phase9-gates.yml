@@ -56,6 +56,40 @@ jobs:
       - name: tls clippy
         run: cargo clippy -p ukma-server --all-targets --features tls -- -D warnings
 
+  features:
+    # The opt-in feature builds are exactly what no default job compiles: a
+    # broken combination used to pass CI unnoticed (the `onnx` reranker path
+    # carried a borrow error for weeks because nothing built it). This gate
+    # builds (and lints) every deployment-facing feature combination.
+    name: G-FEAT opt-in feature builds (server/cli/composition)
+    runs-on: ubuntu-latest
+    needs: baseline
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: server full-feature build
+        run: >-
+          cargo check -p ukma-server
+          --features onnx,openai,pgqdrant,mysqlprofile,neo4jprofile,media,webdav,dbclients,federation-bridge,tls
+      - name: server full-feature clippy
+        run: >-
+          cargo clippy -p ukma-server --all-targets
+          --features onnx,openai,pgqdrant,mysqlprofile,neo4jprofile,media,webdav,dbclients,federation-bridge,tls
+          -- -D warnings
+      - name: cli full-feature build
+        run: >-
+          cargo check -p ukma-cli
+          --features onnx,openai,osv,profiles,pgqdrant,mysqlprofile,neo4jprofile,media,db-postgres,db-mysql
+      - name: composition onnx tests
+        # The onnx-gated paths (real reranker/embedder loaders) only compile —
+        # and only run — in an onnx build.
+        run: cargo test -p ukma-composition --features onnx
+      - name: composition openai build
+        run: cargo check -p ukma-composition --features openai
+
   memory-eval:
     name: G-MC11 memory evaluation (M9-S16)
     runs-on: ubuntu-latest
@@ -111,6 +145,14 @@ jobs:
         continue-on-error: true
       - name: G-MC7 pack restore
         run: cargo test -p ukma-pack --test round_trip
+        continue-on-error: true
+      # The media/chat-gated e2e tests (doc_source's http-media arms,
+      # media_engine) never ran anywhere: no job enabled the features, so the
+      # cfg'd code compiled to nothing in CI. This step is the only place they
+      # execute; soft like the other integration slice gates (the http-media
+      # arms touch loopback sockets).
+      - name: G-DOC media and chat feature e2e
+        run: cargo test -p ukma-integration --features http-media,chat
         continue-on-error: true
       - name: G-MC9 claim level
         run: cargo test -p ukma-integration --test claim_level

@@ -79,6 +79,11 @@ fn to_code(error: postgres::Error) -> CodeError {
 }
 
 /// The PostgreSQL-backed code graph store.
+///
+/// Audit note (2026-12 L0–L5 inventory): the production composition wires the
+/// in-memory / file graph stores; this durable store is exercised by the
+/// integration tests (the persistent-graph arms). Kept: it is the durability
+/// seam a deployment opts into, and its tests are the contract.
 pub struct PostgresCodeGraphStore {
     dsn: String,
     client: Mutex<Client>,

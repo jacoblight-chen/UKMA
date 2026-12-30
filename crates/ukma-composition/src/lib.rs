@@ -22,7 +22,7 @@
 //!   reachability probe.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use graph_engine::InMemoryGraphStore;
 use memory_domain::persistence::{MetadataBackend, PersistenceBackend};
@@ -58,6 +58,23 @@ mod embedded;
 mod document_persistence;
 
 pub use document_persistence::shared_document_persistence_from_env;
+
+/// The deployment attachment family: the opt-in ports (reranker, embedder,
+/// CJK analyser, LLM ports) wired onto the persistent service from the
+/// unified configuration (split out of the root; re-exported below).
+mod attach;
+
+pub use attach::{attach_cjk_analyzer, attach_embedder, attach_llm_ports, attach_reranker};
+
+/// The process-wide shared runtime: one durable memory service (plus its
+/// storage status and event outbox) per process (split out of the root;
+/// re-exported below).
+mod shared;
+
+pub use shared::{
+    shared_event_outbox_from_env, shared_memory_from_env, shared_storage_status_from_env,
+    SharedEventOutbox,
+};
 
 /// Serializes every test in this crate that mutates the process-global
 /// `UKMA_*` environment: `std::env` is shared across the harness's parallel
@@ -690,6 +707,12 @@ pub fn memory_service_on(
     let mut service = MemoryService::new()
         .with_persistence(backend)
         .with_artifacts(Arc::clone(composed.router.artifact()))
+        // ADR-080 INV-12: the namespace ops synchronise their vectors against
+        // the profile's vector store (write re-embeds, move updates the uri,
+        // remove deletes). Without this attachment every profile ran the
+        // namespace ops with the sync silently skipped — the integration
+        // tests always attached it, the composition root had forgotten to.
+        .with_vector(Arc::clone(composed.router.vector()))
         .with_outbox(Arc::clone(composed.router.outbox()), scope);
     if let Some(port) = gateway_encryption {
         service = service.with_at_rest_encryption(port);
@@ -706,134 +729,10 @@ pub fn memory_service_on(
             .is_some_and(|model| !model.trim().is_empty()),
     );
     let service = attach_cjk_analyzer(service);
-    #[cfg(feature = "onnx")]
     let service = attach_reranker(service)?;
+    let service = attach_embedder(service)?;
     service.restore().map_err(|error| error.to_string())?;
     Ok(service)
-}
-
-/// Attach the provisioned cross-encoder reranker when the operator opts in
-/// (FC-C3): `UKMA_RERANKER_MODEL` (or `[rerank] model` in the unified
-/// config, ADR-105) set to a registered reranker model name
-/// (e.g. `bge-reranker-v2-m3`) wires the sequence-classification session from
-/// the provisioning ledger (`~/.codegraph/onnx_models/<name>`); unset keeps
-/// the fused-ranking behaviour with no reranker attached.
-///
-/// The gate is an explicit setting for the same reason as [`attach_cjk_analyzer`]:
-/// reranking changes result order, so it is a deployment decision. A set-but-
-/// unloadable reranker is a startup **error** (an explicit request that cannot
-/// be honoured is never silently dropped into the no-reranker path).
-#[cfg(feature = "onnx")]
-pub fn attach_reranker(service: MemoryService) -> Result<MemoryService, String> {
-    let Some(name) = ukma_config::load()
-        .rerank
-        .model
-        .value
-        .as_deref()
-        .filter(|value| !value.trim().is_empty())
-    else {
-        return Ok(service);
-    };
-    let model = embedding_engine::reranker::from_name(&name).ok_or_else(|| {
-        format!(
-            "UKMA_RERANKER_MODEL names `{name}`, which is not a registered reranker model; \
-             registered: {:?}",
-            embedding_engine::RERANKER_MODELS
-                .iter()
-                .map(|model| model.name)
-                .collect::<Vec<_>>()
-        )
-    })?;
-    let dir = embedding_engine::resolve_onnx_model_dir(model.name).ok_or_else(|| {
-        format!(
-            "reranker `{}` is named but not provisioned; run \
-             `ukma model install {} --from <dir>` first",
-            model.name, model.name
-        )
-    })?;
-    let model_path = dir.join("model.onnx");
-    if !model_path.is_file() {
-        return Err(format!(
-            "reranker `{}` has no `model.onnx` in {}",
-            model.name,
-            dir.display()
-        ));
-    }
-    // The model-matching tokenizer is required, not optional: a whitespace
-    // fallback would produce confidently wrong cross-encoder scores, and a
-    // wrong score is worse than no reranker.
-    let tokenizer_path = dir.join("tokenizer.json");
-    if !tokenizer_path.is_file() {
-        return Err(format!(
-            "reranker `{}` has no `tokenizer.json` in {}; a cross-encoder \
-             session without its model-matching tokenizer is never wired",
-            model.name,
-            dir.display()
-        ));
-    }
-    let tokenizer = Box::new(
-        embedding_engine::HfTokenizer::from_file(&tokenizer_path.to_string_lossy())
-            .map_err(|error| format!("reranker tokenizer: {error}"))?,
-    );
-    let reranker = embedding_engine::RealOnnxReranker::load(
-        &model_path.to_string_lossy(),
-        model.profile_id,
-        tokenizer,
-        8192,
-    )
-    .map_err(|error| format!("reranker `{}` failed to load: {error:?}", model.name))?;
-    Ok(service.with_reranker(std::sync::Arc::new(reranker)))
-}
-
-/// Attach the dictionary-driven CJK analyser when the operator opts in
-/// (FC-C4): `UKMA_CJK_ANALYZER` set (any value) wires
-/// [`cjk::JiebaCjkAnalyzer`]; unset keeps the domain's historical
-/// single-character CJK granularity.
-///
-/// The gate is an explicit env var, mirroring `UKMA_COMPILE_MODEL`: CJK
-/// segmentation is part of the index's tokenization contract, so upgrading it
-/// is a deployment decision, never a silent default. With the analyser
-/// attached, the first index rebuild after start re-tokenizes every document,
-/// so an existing deployment sees word-level retrieval after one rebuild — no
-/// manual migration step.
-pub fn attach_cjk_analyzer(service: MemoryService) -> MemoryService {
-    if std::env::var_os("UKMA_CJK_ANALYZER").is_some() {
-        service.with_cjk_analyzer(Arc::new(cjk::JiebaCjkAnalyzer::new()))
-    } else {
-        service
-    }
-}
-
-/// Attach the process-wide LLM runtime's ports to a memory service
-/// (S11-S01, ADR-090).
-///
-/// With an unwired runtime the service is returned untouched: every
-/// fail-closed path stays exactly as the domain defines it (ADR-065).
-/// `compile_model` is the explicit opt-in flag (S11-S01-T6): the model-based
-/// compilation arm is wired only when the operator enables
-/// `UKMA_COMPILE_MODEL`, so compiled output stays deterministic unless
-/// requested. Extraction stays external by design: the runtime exposes it
-/// through [`llm::LlmRuntime::extraction_service`], not a domain port.
-pub fn attach_llm_ports(
-    service: MemoryService,
-    llm: &llm::LlmRuntime,
-    compile_model: bool,
-) -> MemoryService {
-    let Some(provider) = llm.provider() else {
-        return service;
-    };
-    let service = service
-        .with_consolidation(Arc::new(memory_extraction::LlmConsolidationPort::new(
-            Arc::clone(&provider),
-        )))
-        .with_planner(Arc::new(memory_extraction::LlmPlanner::new(Arc::clone(
-            &provider,
-        ))));
-    if compile_model {
-        return service
-            .with_compile_author(Arc::new(memory_extraction::LlmCompileAuthor::new(provider)));
-    }
-    service
 }
 
 /// Profile selection from the unified configuration (ADR-105).
@@ -1003,51 +902,6 @@ pub fn profile_c_probe(dsn: Option<&str>, qdrant_url: Option<&str>) -> Result<()
          not wired in this binary; see ADR-061/ADR-062"
             .to_string(),
     )
-}
-
-struct SharedRuntime {
-    memory: Arc<MemoryService>,
-    status: StorageStatus,
-}
-
-static SHARED: OnceLock<SharedRuntime> = OnceLock::new();
-
-fn shared() -> Result<Option<&'static SharedRuntime>, String> {
-    if let Some(runtime) = SHARED.get() {
-        return Ok(Some(runtime));
-    }
-    let Some(config) = profile_from_env()? else {
-        return Ok(None);
-    };
-    let composed = build(&config)?;
-    let status = storage_status(&composed);
-    // One construction path for every durable `MemoryService`: the shared
-    // runtime used to build its own service here and had drifted away from
-    // `memory_service_on` (no persistence cipher, no gateway encryption port
-    // — the K5 browser test finding). Both consumers must wire encryption
-    // identically, so the shared runtime delegates.
-    let service = memory_service_on(&composed, &config)?;
-    // A concurrent first call may have won the race; both runtimes are
-    // equivalent, so prefer the installed one to keep a single writer owner.
-    let installed = SHARED.get_or_init(|| SharedRuntime {
-        memory: Arc::new(service),
-        status,
-    });
-    Ok(Some(installed))
-}
-
-/// One `MemoryService` per process, built from `UKMA_PROFILE`.
-///
-/// Returning `None` means "no persistence configured" (development default).
-/// An error is reported rather than silently falling back, so a misconfigured
-/// deployment cannot lose data by accident.
-pub fn shared_memory_from_env() -> Result<Option<Arc<MemoryService>>, String> {
-    Ok(shared()?.map(|runtime| Arc::clone(&runtime.memory)))
-}
-
-/// The storage status of the process-wide runtime, when one is configured.
-pub fn shared_storage_status_from_env() -> Result<Option<StorageStatus>, String> {
-    Ok(shared()?.map(|runtime| runtime.status.clone()))
 }
 
 pub(crate) fn artifact_root(db_path: &str) -> Result<PathBuf, String> {
@@ -1309,6 +1163,55 @@ mod tests {
             .search(&ctx, &query())
             .expect("search after restore");
         assert_eq!(page.items.len(), 1, "the episode must survive a restart");
+    }
+
+    /// ADR-080 INV-12: the composition root attaches the profile's vector
+    /// store, so a namespace write synchronises its derived vector into the
+    /// very store the router serves. The integration tests always attached the
+    /// port by hand; the root had forgotten to, leaving every deployed profile
+    /// running the namespace ops with the sync silently skipped.
+    #[test]
+    fn namespace_write_syncs_the_profile_vector_store() {
+        use memory_domain::domain::{NamespaceRef, NamespaceWrite};
+
+        let path = temp_db("ns-vector");
+        let _ = std::fs::remove_file(&path);
+        let config = config(&path);
+        let composed = build(&config).expect("build");
+        let service = memory_service_on(&composed, &config).expect("service");
+
+        let mut ctx = context();
+        ctx.scopes.push("namespace:write".into());
+        service
+            .namespace_write(
+                &ctx,
+                &NamespaceWrite {
+                    resource: NamespaceRef {
+                        path: "ukma://t1/p1/memory/entity-1".into(),
+                        domain: "memory".into(),
+                        entity_id: "entity-1".into(),
+                    },
+                    content_ref: "ukma://t1/p1/memory/entity-1/r1".into(),
+                    expected_etag: None,
+                },
+            )
+            .expect("namespace write");
+
+        // The derived vector landed in the profile's vector store, declared on
+        // demand under the request's scope (the same scope the write used).
+        let profile = composed
+            .router
+            .vector()
+            .profile(&ctx.scope, "namespace")
+            .expect("profile read")
+            .expect("the write must declare the namespace profile");
+        assert_eq!(profile.dimension, 8);
+        let hits = composed
+            .router
+            .vector()
+            .search(&ctx.scope, "namespace", &[0.0; 8], 1, None)
+            .expect("search");
+        assert_eq!(hits.len(), 1, "the derived vector must be synchronised");
     }
 
     /// S11-S01: an unwired runtime leaves the service exactly as the domain
@@ -1900,5 +1803,141 @@ mod tests {
             shared_pack_store_from_env().is_none(),
             "a malformed profile must fall back to the in-memory store (reported), not build a durable one"
         );
+    }
+
+    /// A build without the `onnx` feature refuses a stated reranker opt-in by
+    /// name — never a silent drop into the no-reranker path (the no-feature
+    /// twin of the loader's named-but-unprovisioned rule). In a feature build
+    /// the loader path applies instead; it depends on provisioned assets and
+    /// is covered by embedding-engine's own tests.
+    #[cfg(not(feature = "onnx"))]
+    #[test]
+    fn a_stated_reranker_is_refused_when_the_build_lacks_onnx() {
+        let _guard = lock_env_tests();
+        // Hermetic file layer: point the user config at a nonexistent temp
+        // path so neither the env nor any file states a reranker before the
+        // test sets one.
+        let dir = std::env::temp_dir().join(format!("ukma-reranker-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let previous = std::env::var("UKMA_USER_CONFIG").ok();
+        std::env::set_var("UKMA_USER_CONFIG", dir.join("ukma.json"));
+
+        // Unset: no opt-in, the service comes back untouched.
+        std::env::remove_var("UKMA_RERANKER_MODEL");
+        let _untouched = attach_reranker(MemoryService::new()).expect("unset must be kept");
+
+        // Stated: an explicit request this build cannot serve is a named
+        // refusal, never a silent drop.
+        std::env::set_var("UKMA_RERANKER_MODEL", "bge-reranker-v2-m3");
+        let error = attach_reranker(MemoryService::new())
+            .expect_err("a stated opt-in must be refused, not silently dropped");
+        assert!(
+            error.contains("onnx") && error.contains("bge-reranker-v2-m3"),
+            "the refusal must name the model and the missing feature, got: {error}"
+        );
+
+        std::env::remove_var("UKMA_RERANKER_MODEL");
+        match previous {
+            Some(value) => std::env::set_var("UKMA_USER_CONFIG", value),
+            None => std::env::remove_var("UKMA_USER_CONFIG"),
+        }
+    }
+
+    /// Hermetic config sandbox for the embedder opt-in tests: points
+    /// `UKMA_USER_CONFIG` at a nonexistent temp path (so no file states an
+    /// embedding setting) and clears the `UKMA_EMBED_*` variables. Returns the
+    /// previous `UKMA_USER_CONFIG` value for the caller to restore.
+    fn embed_test_sandbox(name: &str) -> Option<String> {
+        let dir = std::env::temp_dir().join(format!("ukma-embed-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let previous = std::env::var("UKMA_USER_CONFIG").ok();
+        std::env::set_var("UKMA_USER_CONFIG", dir.join("ukma.json"));
+        std::env::remove_var("UKMA_EMBED_MODEL");
+        std::env::remove_var("UKMA_EMBED_BASE_URL");
+        std::env::remove_var("UKMA_EMBED_DIMENSION");
+        std::env::remove_var("UKMA_ONNX_MODEL_PATH");
+        std::env::remove_var("UKMA_ONNX_TOKENIZER_PATH");
+        previous
+    }
+
+    fn restore_user_config(previous: Option<String>) {
+        match previous {
+            Some(value) => std::env::set_var("UKMA_USER_CONFIG", value),
+            None => std::env::remove_var("UKMA_USER_CONFIG"),
+        }
+    }
+
+    /// Positive: with no `[embedding]` setting the service comes back
+    /// untouched — lexical-only retrieval stays the default.
+    #[test]
+    fn unstated_embedding_keeps_the_service_untouched() {
+        let _guard = lock_env_tests();
+        let previous = embed_test_sandbox("unstated");
+        attach_embedder(MemoryService::new()).expect("unstated must be kept");
+        restore_user_config(previous);
+    }
+
+    /// Negative: an unrecognised model name is refused with the registered
+    /// list — never a silent drop into the lexical-only path.
+    #[test]
+    fn unknown_embedding_model_is_refused() {
+        let _guard = lock_env_tests();
+        let previous = embed_test_sandbox("unknown");
+        std::env::set_var("UKMA_EMBED_MODEL", "not-a-model");
+        let error =
+            attach_embedder(MemoryService::new()).expect_err("an unknown model must be refused");
+        assert!(
+            error.contains("not a registered embedding model") && error.contains("not-a-model"),
+            "the refusal must name the model, got: {error}"
+        );
+        restore_user_config(previous);
+    }
+
+    /// Positive: `static` is the deterministic channel — attachable in any
+    /// build (no ONNX runtime, no provisioning). The service does not expose
+    /// its embedder, so the claim under test is the accept itself; the
+    /// channel's behaviour is embedding-engine's own contract.
+    #[test]
+    fn static_embedding_attaches_in_any_build() {
+        let _guard = lock_env_tests();
+        let previous = embed_test_sandbox("static");
+        std::env::set_var("UKMA_EMBED_MODEL", "static");
+        attach_embedder(MemoryService::new()).expect("static must attach");
+        restore_user_config(previous);
+    }
+
+    /// Negative: a build without `onnx` refuses a stated ONNX model by name —
+    /// never a silent drop into the lexical-only path.
+    #[cfg(not(feature = "onnx"))]
+    #[test]
+    fn stated_onnx_model_is_refused_without_the_feature() {
+        let _guard = lock_env_tests();
+        let previous = embed_test_sandbox("onnx-refusal");
+        std::env::set_var("UKMA_EMBED_MODEL", "bge-small");
+        let error = attach_embedder(MemoryService::new())
+            .expect_err("a stated ONNX opt-in must be refused, not silently dropped");
+        assert!(
+            error.contains("onnx") && error.contains("bge-small"),
+            "the refusal must name the model and the missing feature, got: {error}"
+        );
+        restore_user_config(previous);
+    }
+
+    /// Negative: a build without `openai` refuses a stated remote endpoint by
+    /// name — never a silent drop into the lexical-only path.
+    #[cfg(not(feature = "openai"))]
+    #[test]
+    fn stated_openai_endpoint_is_refused_without_the_feature() {
+        let _guard = lock_env_tests();
+        let previous = embed_test_sandbox("openai-refusal");
+        std::env::set_var("UKMA_EMBED_MODEL", "text-embedding-3-small");
+        std::env::set_var("UKMA_EMBED_BASE_URL", "http://127.0.0.1:9/v1");
+        let error = attach_embedder(MemoryService::new())
+            .expect_err("a stated endpoint must be refused, not silently dropped");
+        assert!(
+            error.contains("openai") && error.contains("http://127.0.0.1:9/v1"),
+            "the refusal must name the endpoint and the missing feature, got: {error}"
+        );
+        restore_user_config(previous);
     }
 }

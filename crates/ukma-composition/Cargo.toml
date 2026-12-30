@@ -8,12 +8,14 @@ description = "Composition root: build concrete storage adapters and a persisten
 
 [features]
 default = []
-# Enables the OpenAI-compatible model adapter used by extraction (ADR-065).
-openai = ["intelligence-core/openai"]
+# Enables the OpenAI-compatible model adapter used by extraction (ADR-065)
+# and the OpenAI-compatible embedding provider (`[embedding] base_url`).
+openai = ["intelligence-core/openai", "embedding-engine/openai"]
 # True cross-encoder reranker (FC-C3): enables attaching a provisioned
 # sequence-classification session (`UKMA_RERANKER_MODEL` opt-in) to the
-# persistent service. Off by default: the ONNX runtime is a deployment asset.
-onnx = ["dep:embedding-engine", "embedding-engine/onnx"]
+# persistent service, and the real ONNX embedding path (`[embedding] model`).
+# Off by default: the ONNX runtime is a deployment asset.
+onnx = ["embedding-engine/onnx"]
 # The PostgreSQL + Qdrant storage build (profile C, ADR-061/062): wires
 # `AdapterProfileKind::Postgres` to a real router (PostgreSQL serves
 # Metadata/Outbox/FullText/Graph, Qdrant serves Vector). Off by default: the
@@ -34,9 +36,10 @@ neo4jprofile = ["dep:ukma-adapter-neo4j"]
 
 [dependencies]
 serde_json = "1"
-# The cross-encoder reranker session behind `RerankerPort` (FC-C3); optional,
-# only the `onnx` feature pulls it in.
-embedding-engine = { path = "../embedding-engine", optional = true }
+# The embedding/reranker ports and model registry. Required (pure Rust, no
+# native dependency); only the `onnx` / `openai` features pull the concrete
+# runtimes (real ONNX inference / the OpenAI-compatible HTTP provider) into it.
+embedding-engine = { path = "../embedding-engine" }
 # The CJK analysis adapter (FC-C4): the dictionary-driven segmenter behind
 # the `memory_domain::search::CjkAnalyzer` port. Pure Rust; the domain keeps
 # no dependency on it (ports and adapters).

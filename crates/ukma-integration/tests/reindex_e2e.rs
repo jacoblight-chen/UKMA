@@ -9,9 +9,10 @@
 //!    (`changed = false`, the content hash is stable).
 //! 3. Fail-closed: an unavailable source fails the reindex and leaves the
 //!    previous index intact (the old text stays searchable).
-//! 4. Job cancel: a cancelled `system.reindex` reports `cancelled = true`,
-//!    checkpoints the last processed document, and its job never reaches
-//!    `Ready`.
+//! 4. Job cancel: `system.reindex` answers with a receipt (`state:
+//!    "running"`); a walk stopped by the cancel gate leaves its job
+//!    `Cancelled` (never `Ready`), with the partial counts and the checkpoint
+//!    of the last processed document in the job's diagnostics.
 //! 5. Per-URI containment: one failing document never silences the walk —
 //!    it is reported as `failed` with an error, and the other documents are
 //!    still processed.
@@ -236,17 +237,38 @@ fn search_hits(gateway: &ukma_mcp::Gateway, context: &RequestContext, query: &st
         .collect()
 }
 
-fn job_stage(gateway: &ukma_mcp::Gateway, job_id: &str) -> String {
-    let view = ok(
-        gateway,
-        "system.get_job",
-        &ctx(),
-        json!({ "job_id": job_id }),
-    );
-    view["stage"]
-        .as_str()
-        .expect("the job view carries a stage")
-        .to_string()
+/// Poll `system.get_job` until the job reaches a terminal stage (`ready`,
+/// `cancelled`, `failed`) and return the final view: `system.reindex` answers
+/// with a receipt while the walk runs in the background.
+fn wait_for_job(gateway: &ukma_mcp::Gateway, job_id: &str) -> Value {
+    for _ in 0..1_000 {
+        let view = ok(
+            gateway,
+            "system.get_job",
+            &ctx(),
+            json!({ "job_id": job_id }),
+        );
+        let stage = view["stage"].as_str().unwrap_or("");
+        if matches!(stage, "ready" | "cancelled" | "failed") {
+            return view;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("the job {job_id} never reached a terminal stage")
+}
+
+/// The diagnostics as one string (the final walk counts live there).
+fn diagnostics_of(view: &Value) -> String {
+    view["diagnostics"]
+        .as_array()
+        .map(|entries| {
+            entries
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(" | ")
+        })
+        .unwrap_or_default()
 }
 
 // ---------------------------------------------------------------------------
@@ -385,20 +407,26 @@ fn a_cancelled_system_reindex_never_reaches_ready() {
     );
     let data = &result;
     let job_id = data["job_id"].as_str().expect("a job id").to_string();
-    assert_eq!(data["cancelled"], true, "{data}");
     assert_eq!(
-        data["processed"].as_u64().unwrap_or(0),
-        2,
-        "the walk stopped before the last document: {data}"
+        data["state"].as_str(),
+        Some("running"),
+        "the response is the receipt of a background walk: {data}"
+    );
+    // The job never reaches Ready: the walk stopped at the cancel gate and
+    // the partial counts are in the job's diagnostics.
+    let final_view = wait_for_job(&gateway, &job_id);
+    assert_eq!(
+        final_view["stage"], "cancelled",
+        "the job stays Cancelled: {final_view}"
+    );
+    let diagnostics = diagnostics_of(&final_view);
+    assert!(
+        diagnostics.contains("processed 2 of 3"),
+        "the walk stopped before the last document: {diagnostics}"
     );
     assert!(
-        data["checkpoint"].is_string(),
-        "the checkpoint is the last processed document: {data}"
-    );
-    assert_eq!(
-        job_stage(&gateway, &job_id),
-        "cancelled",
-        "the job stays Cancelled"
+        diagnostics.contains("checkpoint "),
+        "the checkpoint names the last processed document: {diagnostics}"
     );
 }
 
@@ -425,32 +453,25 @@ fn one_failing_document_does_not_silence_the_walk() {
     );
     let data = &result;
     let job_id = data["job_id"].as_str().expect("a job id").to_string();
-    assert_eq!(data["failed"].as_u64().unwrap_or(0), 1, "{data}");
     assert_eq!(
-        data["processed"].as_u64().unwrap_or(0),
-        2,
-        "the walk continued past the failure: {data}"
+        data["state"].as_str(),
+        Some("running"),
+        "the response is the receipt of a background walk: {data}"
     );
-    assert_eq!(data["cancelled"], false, "{data}");
-    let results = data["results"].as_array().expect("per-document results");
-    assert_eq!(results.len(), 3, "all three documents were walked: {data}");
-    let ok_count = results
-        .iter()
-        .filter(|entry| entry["status"].as_str() == Some("ok"))
-        .count();
-    assert_eq!(ok_count, 2, "{data}");
-    let failed = results
-        .iter()
-        .find(|entry| entry["status"].as_str() == Some("failed"))
-        .expect("a failed entry is reported");
-    let error = failed["error"]
-        .as_str()
-        .expect("the failure carries an error");
-    assert!(!error.is_empty(), "the failure is never silent: {error}");
-    // The job still reaches Ready: per-URI failures are contained.
+    // The job still reaches Ready: per-URI failures are contained, and the
+    // walk's counts are in the job's diagnostics.
+    let final_view = wait_for_job(&gateway, &job_id);
     assert_eq!(
-        job_stage(&gateway, &job_id),
-        "ready",
-        "the job reaches Ready"
+        final_view["stage"], "ready",
+        "the job reaches Ready: {final_view}"
+    );
+    let diagnostics = diagnostics_of(&final_view);
+    assert!(
+        diagnostics.contains("processed 2 of 3"),
+        "the walk continued past the failure: {diagnostics}"
+    );
+    assert!(
+        diagnostics.contains("failed 1"),
+        "the failure is counted, never silent: {diagnostics}"
     );
 }

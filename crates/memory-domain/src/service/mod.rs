@@ -76,6 +76,11 @@ pub trait CompileAuthorPort: Send + Sync {
 
 /// A translation cache the maintenance worker can warm without the domain
 /// owning a model. `language` is the source language tag to warm.
+///
+/// Audit note (2026-12 L0–L5 inventory): no implementation ships yet — the
+/// maintenance report states the cache as unavailable when none is attached
+/// (honest, never a silent skip). Kept as the seam a future translation
+/// model would attach through; do not read its absence as a wiring defect.
 pub trait TranslationCachePort: Send + Sync {
     fn warm(&self, language: &str, now: i64) -> Result<u64>;
 }

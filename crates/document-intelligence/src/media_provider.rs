@@ -722,6 +722,7 @@ mod tests {
     /// cost-ceiling refusal), not the scheduler — so a `CapabilityUnavailable`
     /// (the transport/status branch) is retried with a small backoff. A
     /// persistent failure still fails the test.
+    #[cfg(feature = "http-media")]
     fn describe_past_transport_flakes(
         provider: &HttpMediaProvider,
         spec: &MediaSpec<'_>,
