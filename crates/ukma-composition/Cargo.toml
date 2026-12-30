@@ -54,6 +54,9 @@ ukma-contracts = { path = "../ukma-contracts" }
 ukma-pack = { path = "../ukma-pack" }
 ukma-adapter-filesystem = { path = "../adapters/filesystem" }
 ukma-adapter-sqlite = { path = "../adapters/sqlite" }
+# The embedded JSON canonical store (the `embedded` single-host profile): pure
+# Rust, no external service, so it is wired unconditionally like sqlite.
+ukma-adapter-embedded = { path = "../adapters/embedded" }
 # The profile-C adapters; optional, only the `pgqdrant` feature pulls them in.
 ukma-adapter-postgres = { path = "../adapters/postgres", optional = true }
 ukma-adapter-qdrant = { path = "../adapters/qdrant", optional = true }

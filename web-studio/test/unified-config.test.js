@@ -332,8 +332,8 @@ test('the_profile_editor_is_offered_with_the_kind_dropdown_and_honest_boundaries
   const html = render(state);
   assert.match(html, /data-form="settings-config-profile-set"/);
   assert.match(html, /name="profile_kind"/);
-  // All four L1 backends are offered.
-  for (const kind of ['memory', 'sqlite', 'postgres', 'mysql']) {
+  // All five L1 backends are offered.
+  for (const kind of ['memory', 'embedded', 'sqlite', 'postgres', 'mysql']) {
     assert.match(html, new RegExp(`<option value="${kind}"`), `the ${kind} option is missing`);
   }
   // The honest boundaries: field-level merge + restart.
@@ -359,7 +359,9 @@ test('the_profile_editor_shows_only_the_fieldset_matching_the_current_kind', () 
   // The postgres fieldset is visible; the others are hidden by kind.
   assert.match(html, /data-kind-for="postgres"(?![^>]*hidden)/);
   assert.match(html, /data-kind-for="mysql"[^>]*hidden/);
-  assert.match(html, /data-kind-for="sqlite"[^>]*hidden/);
+  // The storage-file fieldset is shared by sqlite and embedded; both are
+  // hidden when the resolved kind is postgres.
+  assert.match(html, /data-kind-for="sqlite embedded"[^>]*hidden/);
   // The selected option follows the resolved kind.
   assert.match(html, /value="postgres" selected/);
 });

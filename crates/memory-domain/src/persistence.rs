@@ -662,6 +662,13 @@ pub enum AdapterProfileKind {
     Memory,
     /// SQLite file-backed (embedded deployment).
     Sqlite { path: String },
+    /// Embedded JSON canonical store (single-host deployment: one authoritative
+    /// writer, no cross-process safety). The reduced profile tier — it serves
+    /// Metadata/Outbox/FullText/Vector canonically and Graph via a
+    /// development-grade file store, so the build asserts the four canonical
+    /// ports and does not assert Graph readiness (the graph store is not
+    /// canonical-grade; the warnings say so).
+    Embedded { path: String },
     /// PostgreSQL + Qdrant (production deployment).
     Postgres { url: String, qdrant_url: String },
     /// MySQL canonical store (profile C's SQL alternative: Metadata + Outbox;

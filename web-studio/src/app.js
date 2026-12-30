@@ -3934,19 +3934,28 @@ export async function start(doc, options = {}) {
     }
     const data = new win.FormData(form);
     const kind = String(data.get('profile_kind') ?? '').trim();
-    if (!['memory', 'sqlite', 'postgres', 'mysql'].includes(kind)) {
-      flash('INVALID_ARGUMENT', 'kind must be memory, sqlite, postgres or mysql');
+    if (!['memory', 'embedded', 'sqlite', 'postgres', 'mysql'].includes(kind)) {
+      flash('INVALID_ARGUMENT', 'kind must be memory, embedded, sqlite, postgres or mysql');
       return;
     }
     /** @type {Record<string, unknown>} */
     const profile = { kind };
-    const backendField = { sqlite: 'db_path', postgres: 'postgres_url', mysql: 'mysql_url' }[kind];
+    // `db_path` serves both the sqlite and the embedded backend (one storage
+    // file field, shared by the two kinds).
+    const backendField = {
+      embedded: 'db_path',
+      sqlite: 'db_path',
+      postgres: 'postgres_url',
+      mysql: 'mysql_url',
+    }[kind];
     if (backendField) {
       let value = String(data.get(backendField) ?? '').trim();
       // The shared-mode block prefills `db_path`; if the operator typed only
       // the shared directory, derive the same path here (belt and braces —
-      // the input handler normally fills the field already).
-      if (!value && backendField === 'db_path') {
+      // the input handler normally fills the field already). The derived
+      // `<dir>/ukma-team.sqlite` shape is the sqlite team deployment; the
+      // embedded store keeps whatever path the operator typed.
+      if (!value && backendField === 'db_path' && kind === 'sqlite') {
         const sharedDir = String(data.get('shared_dir') ?? '').trim();
         if (sharedDir) value = `${sharedDir.replace(/[\\/]+$/, '')}/ukma-team.sqlite`;
       }
@@ -5870,7 +5879,9 @@ export async function start(doc, options = {}) {
       const form = target.closest('form');
       if (!form) return;
       for (const field of form.querySelectorAll('[data-kind-for]')) {
-        field.hidden = field.dataset.kindFor !== target.value;
+        // A fieldset may serve several kinds (space-separated); show it only
+        // when the selected kind is among them.
+        field.hidden = !field.dataset.kindFor.split(/\s+/).includes(target.value);
       }
       return;
     }

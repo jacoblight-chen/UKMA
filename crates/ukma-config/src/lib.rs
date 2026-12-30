@@ -104,7 +104,7 @@ pub struct UkmaConfigFile {
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProfileFile {
-    /// `memory` / `sqlite` / `postgres` / `mysql`.
+    /// `memory` / `embedded` / `sqlite` / `postgres` / `mysql`.
     #[serde(default)]
     pub kind: Option<String>,
     #[serde(default)]

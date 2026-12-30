@@ -38,6 +38,13 @@ pgqdrant = ["ukma-composition/pgqdrant"]
 # (every canonical port). Off by default; opts in with `--features mysqlprofile`
 # alongside `UKMA_PROFILE=mysql` (plus `UKMA_MYSQL_URL`).
 mysqlprofile = ["ukma-composition/mysqlprofile"]
+# The Neo4j graph add-on for the postgres profile: the composition root wires
+# `profile.neo4j_url` to a real Neo4j graph adapter. Off by default; opts in
+# with `--features neo4jprofile` alongside `pgqdrant` and `UKMA_PROFILE=postgres`
+# (plus `UKMA_NEO4J_URL` and the `UKMA_NEO4J_USER` / `UKMA_NEO4J_PASSWORD` /
+# `UKMA_NEO4J_DATABASE` credentials). Previously reachable only by spelling out
+# `--features ukma-composition/neo4jprofile`; this is the convenience alias.
+neo4jprofile = ["ukma-composition/neo4jprofile"]
 # The external database drivers (DBAPI-01..06): attaches the sqlite/postgres/
 # mysql clients when the matching `UKMA_DB_*_ENDPOINT` variable is set. Off by
 # default; a deployment opts in with `--features dbclients` and the endpoint

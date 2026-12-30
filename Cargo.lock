@@ -4309,6 +4309,7 @@ dependencies = [
  "serde_json",
  "storage-ports",
  "storage-router",
+ "ukma-adapter-embedded",
  "ukma-adapter-filesystem",
  "ukma-adapter-mysql",
  "ukma-adapter-neo4j",

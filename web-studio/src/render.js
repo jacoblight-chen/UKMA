@@ -4953,7 +4953,7 @@ function renderSettings(state) {
   // switching kind never sends (or erases) the previous backend's URL; the
   // form states the merge boundary honestly. The fields prefill from the
   // last resolved read (`state.configFile`) when one exists.
-  const PROFILE_KINDS = ['memory', 'sqlite', 'postgres', 'mysql'];
+  const PROFILE_KINDS = ['memory', 'embedded', 'sqlite', 'postgres', 'mysql'];
   let profileEditForm = '';
   if (caps.canManageConfig) {
     const p = state.configFile?.profile ?? {};
@@ -4967,8 +4967,11 @@ function renderSettings(state) {
     // shared location into `db_path` — no new wire field is introduced.
     const currentDbPath = String(p.db_path ?? '').trim();
     const derivedPathLabel = currentDbPath || '<dir>/ukma-team.sqlite';
+    // `kindValue` may name several kinds (space-separated) when one field
+    // serves more than one backend — `db_path` is shared by `sqlite` and
+    // `embedded`. The fieldset shows when the selected kind is in the list.
     const kindField = (kindValue, fieldName, legend, hint) => `
-<fieldset data-kind-for="${kindValue}"${kind === kindValue ? '' : ' hidden'}>
+<fieldset data-kind-for="${kindValue}"${kindValue.split(/\s+/).includes(kind) ? '' : ' hidden'}>
   <legend>${legend}</legend>
   <label for="settings-profile-${fieldName}">${fieldName} (optional; blank keeps the current value)</label>
   <input id="settings-profile-${fieldName}" name="${fieldName}" value="${attributeValue(p[fieldName] ?? '')}" autocomplete="off" />
@@ -4987,7 +4990,7 @@ function renderSettings(state) {
     <label for="settings-profile-project_id">project_id (optional)</label>
     <input id="settings-profile-project_id" name="project_id" value="${attributeValue(p.project_id ?? '')}" autocomplete="off" />
   </fieldset>
-${kindField('sqlite', 'db_path', 'SQLite storage', 'The SQLite database file used when kind is <code>sqlite</code>.')}
+${kindField('sqlite embedded', 'db_path', 'Storage file', 'The storage file used when kind is <code>sqlite</code> (SQLite database) or <code>embedded</code> (JSON canonical store). The parent directory must already exist.')}
 ${kindField('postgres', 'postgres_url', 'PostgreSQL', 'The PostgreSQL DSN used when kind is <code>postgres</code>.')}
 <fieldset data-kind-for="sqlite"${kind === 'sqlite' ? '' : ' hidden'}>
   <legend>Same-host small-team sharing (recommended for teams)</legend>

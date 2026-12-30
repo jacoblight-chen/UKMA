@@ -67,8 +67,8 @@ ukma config show      # 印出解析後的有效設定（憑證遮罩）＋來�
 {
   // ── 儲存／記憶域 profile（工廠輸入：選 adapter 組合） ─────────────
   "profile": {
-    "kind": "memory",                    // "memory"（全記憶）/ "sqlite" / "postgres" / "mysql"；預設 ""（執行期決定）
-    "db_path": "./.ukma/data/ukma.db",   // SQLite 檔案路徑（kind=sqlite 時使用）
+    "kind": "memory",                    // "memory"（全記憶）/ "embedded"（單主機 JSON canonical store）/ "sqlite" / "postgres" / "mysql"；預設 ""（執行期決定）
+    "db_path": "./.ukma/data/ukma.db",   // 儲存檔案路徑（kind=sqlite 時為 SQLite 檔；kind=embedded 時為 JSON store 檔）
     "tenant_id": "tenant-dev",           // 多租戶隔離；預設 "default"
     "project_id": "project-dev",         // 專案隔離；預設 "default"
     "postgres_url": "",                  // Postgres DSN（kind=postgres 時）
@@ -228,7 +228,41 @@ small-team sharing」區塊：輸入共用目錄即预填 `db_path` 為 `<dir>/u
 （仍可手改），並列出上述检查清单。此區塊**不新增 wire 欄位**——衍生值仍以
 ordinary `db_path` 经 `system.config_set` 寫入。
 
-### 2.2 文件知識持久化（live document store）
+### 2.2 轻量单机部署：embedded（JSON canonical store）
+
+`embedded` profile 是**轻量单机**选项：canonical metadata 与 durable outbox 存成一个
+JSON 档，full-text/vector 是**衍生、可重建的投影**、持在内存（§6.4：衍生索引不是
+source of truth），Graph 由 development-grade 的 JSON file store 承担，artifacts 走
+filesystem。适合单进程、单写入者的本机部署。
+
+```jsonc
+{
+  "profile": {
+    "kind": "embedded",
+    // JSON store 档路径。父目录必须已存在；档在首次 flush 时建立。
+    "db_path": "D:\\ukma-embedded\\ukma.json",
+    "tenant_id": "team-acme",
+    "project_id": "default"
+  }
+}
+```
+
+**这个 profile 的诚实边界**（明文陈述、不隐藏）：
+
+1. **单进程、单写入者**：no cross-process safety。并发／多进程部署请用 sqlite 或
+   Profile C。
+2. **写入选缓、`flush()` 是提交点**：canonical 写暂存内存、在 flush（整份 snapshot 的
+   atomic temp+rename）才落盘。composition 把 flush 接成 **post-save commit hook**——
+   每个成功的 mutating 操作后（memory 状态整批写完）flush 一次，所以每个操作都 durable，
+   但**每操作重写整份档**（O(state)/操作；适合轻量部署，不适合高吞吐）。
+3. **Graph 不 assert readiness**：file graph store 非 canonical-grade（没有自己的 durable
+   canonical transaction／outbox），所以 build 只 assert Metadata/Outbox/FullText/Vector
+   四个 canonical 埠，**不** assert Graph。
+4. **没有 live document store**：`embedded` profile 的文件持久化回传 `None`（与
+   postgres/mysql 同一明文状态，见 §2.3）。
+5. 衍生投影（full-text/vector）重启后靠重放 outbox 重建（§6.4 架构）。
+
+### 2.3 文件知識持久化（live document store）
 
 文件域的 live 索引（agent 經 `document.ingest` 吃進的解析結果）預設是
 **進程內記憶體**：session 中的 ingest 重啟即失憶。sqlite profile 現在提供

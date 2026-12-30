@@ -6,6 +6,10 @@
 //!
 //! Profiles (ADR-021 / ADR-057):
 //! - `memory`  — in-process ports, not durable; tests and benchmarks only.
+//! - `embedded` — single-host JSON canonical store (`EmbeddedStore`): Metadata/
+//!   Outbox/FullText/Vector canonically, Graph via a development-grade file
+//!   store. One authoritative writer, no cross-process safety; the reduced
+//!   profile tier (build asserts the four canonical ports, not Graph).
 //! - `sqlite`  — canonical metadata + outbox in SQLite (WAL, full sync) and
 //!   content-addressed artifacts on the filesystem. Full-text, vector and the
 //!   graph are **durable dedicated stores** in the same file (own tables, own
@@ -43,6 +47,17 @@ pub mod cjk;
 
 /// The append-only LLM usage audit (ADR-090 follow-on).
 pub mod usage;
+
+/// The `embedded` single-host profile: its composition build, its post-save
+/// durability decorator, and its tests (split out of the root so the root
+/// stays a thin aggregator).
+mod embedded;
+
+/// The live-document persistence wiring: which profiles get a durable document
+/// store and where it sits (split out of the root; re-exported below).
+mod document_persistence;
+
+pub use document_persistence::shared_document_persistence_from_env;
 
 /// Serializes every test in this crate that mutates the process-global
 /// `UKMA_*` environment: `std::env` is shared across the harness's parallel
@@ -100,6 +115,13 @@ pub fn extraction_service_from_env(
     })
 }
 
+/// A durable-commit callback: flushes canonical state that the backing
+/// adapter buffers in memory to stable storage. Returns a typed storage error
+/// on failure. The embedded profile buffers writes and persists at
+/// `EmbeddedStore::flush`; this hook is what makes a gateway mutation durable
+/// without paying a full-snapshot rewrite per individual `put_cas`.
+pub type PostSaveFlush = Arc<dyn Fn() -> storage_ports::PortResult<()> + Send + Sync>;
+
 /// A wired storage stack plus the facts a status surface must report.
 pub struct Composed {
     /// The router every domain port resolves through.
@@ -112,6 +134,14 @@ pub struct Composed {
     pub warnings: Vec<String>,
     /// Adapter ids serving the ports, in a stable order.
     pub adapters: Vec<String>,
+    /// Optional commit hook fired after a memory-persistence save batch.
+    ///
+    /// `None` for profiles whose port writes are already durable (sqlite,
+    /// postgres, mysql commit per write). `Some` for the embedded profile,
+    /// whose canonical adapter buffers writes in memory and only persists at
+    /// `flush()`; [`memory_service_on`] wraps the persistence backend so the
+    /// hook runs once per save batch, making each gateway mutation durable.
+    pub post_save_flush: Option<PostSaveFlush>,
 }
 
 impl Composed {
@@ -208,6 +238,7 @@ pub fn build(config: &AdapterProfileConfig) -> Result<Composed, String> {
                     warnings
                 },
                 adapters: vec!["in-memory".to_string()],
+                post_save_flush: None,
             })
         }
         AdapterProfileKind::Sqlite { path } => {
@@ -256,8 +287,10 @@ pub fn build(config: &AdapterProfileConfig) -> Result<Composed, String> {
                     warnings
                 },
                 adapters: vec!["sqlite".to_string(), "filesystem-artifacts".to_string()],
+                post_save_flush: None,
             })
         }
+        AdapterProfileKind::Embedded { path } => embedded::build(path, state, note),
         AdapterProfileKind::Postgres { url, qdrant_url } => {
             // The optional Neo4j graph add-on (profile.neo4j_url /
             // UKMA_NEO4J_URL). A stated add-on that this binary cannot serve
@@ -392,6 +425,7 @@ pub fn build(config: &AdapterProfileConfig) -> Result<Composed, String> {
                     encryption: state,
                     warnings,
                     adapters,
+                    post_save_flush: None,
                 })
             }
             #[cfg(not(feature = "pgqdrant"))]
@@ -461,6 +495,7 @@ pub fn build(config: &AdapterProfileConfig) -> Result<Composed, String> {
                     encryption: state,
                     warnings,
                     adapters: vec!["mysql".to_string(), "filesystem-artifacts".to_string()],
+                    post_save_flush: None,
                 })
             }
             #[cfg(not(feature = "mysqlprofile"))]
@@ -641,7 +676,13 @@ pub fn memory_service_on(
             return Err(format!("at-rest encryption is misconfigured: {error}"));
         }
     }
-    let backend: Arc<dyn PersistenceBackend> = Arc::new(metadata_backend);
+    let backend: Arc<dyn PersistenceBackend> = match composed.post_save_flush.clone() {
+        Some(flush) => Arc::new(embedded::FlushAfterSaveBackend {
+            inner: Arc::new(metadata_backend),
+            flush,
+        }),
+        None => Arc::new(metadata_backend),
+    };
     // ADR-066: the same durable outbox the router owns is where the domain
     // records its events, so a restart neither loses nor duplicates them.
     // ADR-064: the same durable artifact store is where archived turn bodies
@@ -827,6 +868,17 @@ pub fn profile_from_env() -> Result<Option<AdapterProfileConfig>, String> {
                 project_id,
             }))
         }
+        "embedded" => {
+            let path = config.profile.db_path.value.clone();
+            if path.trim().is_empty() {
+                return Err("profile `embedded` requires the JSON store path (UKMA_DB_PATH or [profile] db_path)".to_string());
+            }
+            Ok(Some(AdapterProfileConfig {
+                kind: AdapterProfileKind::Embedded { path },
+                tenant_id,
+                project_id,
+            }))
+        }
         "postgres" => Ok(Some(AdapterProfileConfig {
             kind: AdapterProfileKind::Postgres {
                 url: config.profile.postgres_url.value.clone(),
@@ -850,7 +902,7 @@ pub fn profile_from_env() -> Result<Option<AdapterProfileConfig>, String> {
             }))
         }
         other => Err(format!(
-            "unknown UKMA_PROFILE `{other}`; expected memory|sqlite|postgres|mysql"
+            "unknown UKMA_PROFILE `{other}`; expected memory|embedded|sqlite|postgres|mysql"
         )),
     }
 }
@@ -993,63 +1045,12 @@ pub fn shared_memory_from_env() -> Result<Option<Arc<MemoryService>>, String> {
     Ok(shared()?.map(|runtime| Arc::clone(&runtime.memory)))
 }
 
-/// The live-document persistence port for the configured profile, built from
-/// `UKMA_PROFILE` (the durability seam of `document-intelligence`).
-///
-/// Returning `None` means "no document persistence configured": the memory
-/// profile never gets one, and the postgres/mysql profiles stay `None` until
-/// their own document adapter lands — the live index is process-scoped for
-/// them, stated rather than faked. The sqlite profile gets a durable store
-/// beside its database file (the `<stem>.artifacts` convention: same directory,
-/// same backup boundary). An error (a store that cannot be opened) is reported
-/// rather than silently falling back.
-///
-/// Each call opens the store fresh; the port holds one WAL connection, and
-/// sqlite's busy timeout covers concurrent writers, so a deployment that
-/// needs a single instance holds on to the one it gets.
-pub fn shared_document_persistence_from_env(
-) -> Result<Option<Arc<dyn document_intelligence::service::DocumentPersistencePort>>, String> {
-    let Some(config) = profile_from_env()? else {
-        return Ok(None);
-    };
-    match config.kind {
-        AdapterProfileKind::Sqlite { path } => {
-            let store_path = documents_store_path(&path)?;
-            let store =
-                ukma_adapter_sqlite::live_documents::SqliteDocumentPersistence::open(&store_path)
-                    .map_err(|error| error.to_string())?;
-            Ok(Some(Arc::new(store)))
-        }
-        // The postgres/mysql arms need their own document adapter; until then
-        // the live index is process-scoped for those profiles. `Memory` is the
-        // honest opt-out (profile_from_env never returns it, but the match
-        // stays exhaustive).
-        AdapterProfileKind::Memory
-        | AdapterProfileKind::Postgres { .. }
-        | AdapterProfileKind::Mysql { .. } => Ok(None),
-    }
-}
-
-/// The live-document store beside the profile database: same directory, same
-/// stem, `-documents.sqlite` suffix (the `<stem>.artifacts` convention). The
-/// parent is the profile's own parent — a shared team database gets a shared
-/// store beside it, a project-local one stays local.
-fn documents_store_path(db_path: &str) -> Result<PathBuf, String> {
-    let path = Path::new(db_path);
-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    let stem = path
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .unwrap_or("ukma");
-    Ok(parent.join(format!("{stem}-documents.sqlite")))
-}
-
 /// The storage status of the process-wide runtime, when one is configured.
 pub fn shared_storage_status_from_env() -> Result<Option<StorageStatus>, String> {
     Ok(shared()?.map(|runtime| runtime.status.clone()))
 }
 
-fn artifact_root(db_path: &str) -> Result<PathBuf, String> {
+pub(crate) fn artifact_root(db_path: &str) -> Result<PathBuf, String> {
     let path = Path::new(db_path);
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     let stem = path
@@ -1752,80 +1753,6 @@ mod tests {
     }
 
     #[test]
-    fn the_documents_store_path_sits_beside_the_profile_database() {
-        let path = documents_store_path("F:/shared/ukma-team.sqlite").expect("derives");
-        assert_eq!(
-            path,
-            std::path::PathBuf::from("F:/shared/ukma-team-documents.sqlite"),
-            "same directory, same stem, `-documents.sqlite` suffix"
-        );
-    }
-
-    #[test]
-    fn the_sqlite_profile_gets_a_durable_document_store() {
-        let _guard = lock_env_tests();
-        let dir = std::env::temp_dir().join(format!("ukma-docpersist-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("temp dir");
-        let db = dir.join("ukma.sqlite");
-        std::env::set_var("UKMA_PROFILE", "sqlite");
-        std::env::set_var("UKMA_DB_PATH", db.to_string_lossy().as_ref());
-        let port = shared_document_persistence_from_env()
-            .expect("the sqlite profile resolves")
-            .expect("the sqlite profile gets a document store");
-        assert!(
-            dir.join("ukma-documents.sqlite").exists(),
-            "the store sits beside the database"
-        );
-        // The port is a working store: a record round-trips through it.
-        // (Trait-object methods need no trait import.)
-        use document_intelligence::service::PersistedDocument;
-        let record = PersistedDocument {
-            tenant_id: "t1".into(),
-            project_id: "p1".into(),
-            document_id: "doc-1".into(),
-            source: document_intelligence::domain::DocumentSource {
-                source_uri: "docs/spec.md".into(),
-                media_type: "text/markdown".into(),
-                content_hash: "sha256:abc".into(),
-                revision: "rev-1".into(),
-                language_hint: None,
-                artifact_ref: "docs/spec.md".into(),
-            },
-            blocks: Vec::new(),
-            requirements: Vec::new(),
-            completeness: "complete".into(),
-            parser_id: "ukma-markdown".into(),
-            parser_version: "1".into(),
-            tags: Vec::new(),
-            attrs: std::collections::BTreeMap::new(),
-            artifact: b"the system must persist".to_vec(),
-        };
-        port.put_document(&record).expect("writes");
-        let loaded = port.load_scope("t1", "p1").expect("loads");
-        assert_eq!(loaded.len(), 1);
-        assert_eq!(loaded[0].document_id, "doc-1");
-        std::env::remove_var("UKMA_PROFILE");
-        std::env::remove_var("UKMA_DB_PATH");
-    }
-
-    #[test]
-    fn the_memory_profile_and_unset_resolve_to_no_document_store() {
-        let _guard = lock_env_tests();
-        // `memory` is the honest opt-out: no store, process-scoped index.
-        std::env::set_var("UKMA_PROFILE", "memory");
-        assert!(shared_document_persistence_from_env()
-            .expect("resolves")
-            .is_none());
-        // Unset stays hermetic for library callers (the factory default is
-        // applied by binary entry points, never here).
-        std::env::set_var("UKMA_PROFILE", "");
-        std::env::remove_var("UKMA_DB_PATH");
-        assert!(shared_document_persistence_from_env()
-            .expect("resolves")
-            .is_none());
-    }
-
-    #[test]
     fn the_mysql_build_arm_fails_closed_on_an_unreachable_server() {
         // ADR-062: the reachability probe runs before any storage is handed
         // to the stack; a refused connect on a closed local port is the
@@ -1855,7 +1782,7 @@ mod tests {
         std::env::remove_var("UKMA_MYSQL_URL");
         let error = profile_from_env().expect_err("an unknown kind must be refused");
         assert!(
-            error.contains("memory|sqlite|postgres|mysql"),
+            error.contains("memory|embedded|sqlite|postgres|mysql"),
             "the refusal must list every accepted kind, got: {error}"
         );
     }
@@ -1965,7 +1892,7 @@ mod tests {
         match profile_from_env() {
             Err(message) => assert_eq!(
                 message,
-                "unknown UKMA_PROFILE `bogus-profile`; expected memory|sqlite|postgres|mysql"
+                "unknown UKMA_PROFILE `bogus-profile`; expected memory|embedded|sqlite|postgres|mysql"
             ),
             Ok(_) => panic!("a malformed profile must be refused"),
         }
