@@ -253,6 +253,11 @@ pub struct Parsed {
     /// `.ukma/documents.db` is written or read; the code snapshot is
     /// unaffected.
     pub no_documents: bool,
+    /// Seed `profile.tenant_id` from the OS user account during `ukma init`
+    /// (`--derive-tenant`, opt-in). Off by default: a tenant is an
+    /// organization/team-level id, so deriving it from the machine user would
+    /// split a team into one tenant per account.
+    pub derive_tenant: bool,
     /// Enable online OSV dependency lookups (`--online`). A network operation;
     /// the offline manifest is the fallback when the build has no `osv`
     /// feature or the network is unavailable.

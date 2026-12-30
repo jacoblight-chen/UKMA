@@ -24,6 +24,9 @@ pub const PROJECT_DIR: &str = ".ukma";
 pub const MANIFEST_FILE: &str = "project.json";
 /// The last-index summary file name inside the project directory.
 pub const INDEX_FILE: &str = "last-index.json";
+/// The project-layer config file name inside the project directory (seeded by
+/// `init` with a directory-derived `project_id`; see [`seed_project_config`]).
+pub const CONFIG_FILE: &str = "ukma.json";
 /// The manifest format tag.
 pub const FORMAT: &str = "ukma.project";
 /// The manifest schema version this build writes and understands.
@@ -79,6 +82,13 @@ pub struct InitReport {
     pub cached: bool,
     /// How many files this run read from disk.
     pub read: usize,
+    /// The `project_id` seeded into `.ukma/ukma.json` by this run, or `None`
+    /// when the file already existed (an existing config is never overwritten).
+    pub config_seeded: Option<String>,
+    /// The `tenant_id` seeded by this run under `--derive-tenant` (slug of the
+    /// OS user account), or `None` when the flag was off or the file already
+    /// existed.
+    pub tenant_seeded: Option<String>,
     /// The document stage (`.ukma/documents.db`). `None` when the run asked
     /// for no documents (`--no-documents`); `Err` carries the stage's honest
     /// failure — the code snapshot above is unaffected, and the setup command
@@ -136,17 +146,25 @@ pub fn init(
     workspaces: &[String],
     options: &ukma_mcp::index::IndexOptions,
 ) -> Result<InitReport, SetupError> {
-    init_with_documents(root, workspaces, options, true)
+    init_with_documents(root, workspaces, options, true, false)
 }
 
 /// [`init`] with the document stage under the caller's control: `false`
 /// (`--no-documents`) skips the stage entirely (`InitReport.documents` stays
 /// `None`); the code snapshot is identical either way.
+///
+/// `derive_tenant` (`--derive-tenant`, opt-in) additionally seeds
+/// `profile.tenant_id` from the OS user account (see [`os_user_name`]). It is
+/// off by default: a tenant is an organization/team-level id, and deriving it
+/// from the machine user would split a team into one tenant per account. When
+/// requested but no OS user can be determined, init refuses with a named error
+/// rather than silently seeding a wrong tenant.
 pub fn init_with_documents(
     root: &Path,
     workspaces: &[String],
     options: &ukma_mcp::index::IndexOptions,
     run_documents: bool,
+    derive_tenant: bool,
 ) -> Result<InitReport, SetupError> {
     let root = resolve_root(root)?;
     if !root.is_dir() {
@@ -222,6 +240,25 @@ pub fn init_with_documents(
     };
     write_json(&manifest_path, &manifest)?;
     write_json(&project_dir.join(INDEX_FILE), &summary)?;
+    // Seed the project-layer config so a freshly initialised workspace gets its
+    // own storage scope without manual editing. An existing file is never
+    // touched; the seed is additive and honest (reported in the output).
+    // `--derive-tenant` additionally seeds `profile.tenant_id` from the OS user;
+    // when requested but undeterminable, init refuses (never silently seeds).
+    let tenant_source = if derive_tenant {
+        Some(os_user_name().ok_or_else(|| SetupError::Config {
+            path: project_dir.join(CONFIG_FILE),
+            detail: "--derive-tenant needs the OS user account, but USERNAME, USER and LOGNAME are all unset"
+                .to_string(),
+        })?)
+    } else {
+        None
+    };
+    let (config_seeded, tenant_seeded) =
+        match seed_project_config(&project_dir, &root, tenant_source.as_deref())? {
+            Some((project_id, tenant_id)) => (Some(project_id), tenant_id),
+            None => (None, None),
+        };
 
     Ok(InitReport {
         root,
@@ -231,8 +268,81 @@ pub fn init_with_documents(
         created: previous.is_none(),
         cached,
         read,
+        config_seeded,
+        tenant_seeded,
         documents,
     })
+}
+
+/// Derive a safe identifier segment from a raw string (a directory name or an
+/// OS user account): lowercase, every character outside `[a-z0-9]` becomes `-`,
+/// runs of `-` collapse, and leading/trailing `-` are trimmed. An empty result
+/// (a string with no ASCII alphanumerics, e.g. a fully non-ASCII name) falls
+/// back to `default`. The segment travels into metadata keys and artifact-
+/// metadata file names, so it stays filesystem- and key-safe.
+fn safe_id_segment(raw: &str) -> String {
+    let mut slug = String::new();
+    let mut pending_dash = false;
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() {
+            if pending_dash && !slug.is_empty() {
+                slug.push('-');
+            }
+            pending_dash = false;
+            slug.push(ch.to_ascii_lowercase());
+        } else {
+            pending_dash = true;
+        }
+    }
+    if slug.is_empty() {
+        "default".to_string()
+    } else {
+        slug
+    }
+}
+
+/// The OS user account name from the environment: `USERNAME` (Windows) else
+/// `USER` else `LOGNAME` (Unix), first non-empty wins. `None` when none is set
+/// or all are empty — the caller decides what that means (init refuses under
+/// `--derive-tenant` rather than guessing).
+fn os_user_name() -> Option<String> {
+    ["USERNAME", "USER", "LOGNAME"]
+        .iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .map(|value| value.trim().to_string())
+        .find(|value| !value.is_empty())
+}
+
+/// Seed the project-layer config (`.ukma/ukma.json`), giving a freshly
+/// initialised workspace its own storage scope without manual editing. An
+/// existing file is never overwritten — the operator may have pinned a specific
+/// id, tenant or backend — so only a missing file is seeded.
+///
+/// `tenant` is the raw OS user account name when `--derive-tenant` is set (slug
+/// into `profile.tenant_id`), `None` otherwise. Returns the seeded
+/// `(project_id, tenant_id)`, or `None` when the file already existed.
+fn seed_project_config(
+    project_dir: &Path,
+    root: &Path,
+    tenant: Option<&str>,
+) -> Result<Option<(String, Option<String>)>, SetupError> {
+    let path = project_dir.join(CONFIG_FILE);
+    if path.exists() {
+        return Ok(None);
+    }
+    let dir_name = root
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let project_id = safe_id_segment(&dir_name);
+    let tenant_id = tenant.map(safe_id_segment);
+    let mut profile = serde_json::Map::new();
+    profile.insert("project_id".to_string(), serde_json::json!(project_id));
+    if let Some(tenant_id) = &tenant_id {
+        profile.insert("tenant_id".to_string(), serde_json::json!(tenant_id));
+    }
+    write_json(&path, &serde_json::json!({ "profile": profile }))?;
+    Ok(Some((project_id, tenant_id)))
 }
 
 /// Remove a project's `.ukma/` directory.
@@ -368,6 +478,73 @@ mod tests {
     fn an_empty_root_list_defaults_to_the_project_directory() {
         let roots = resolve_roots(Path::new("/work/project"), &[]);
         assert_eq!(roots, vec![PathBuf::from("/work/project")]);
+    }
+
+    #[test]
+    fn the_dir_name_derives_a_safe_project_id() {
+        // Lowercased, spaces/punctuation collapsed to single dashes, trimmed.
+        assert_eq!(safe_id_segment("My Project"), "my-project");
+        assert_eq!(safe_id_segment("UKMA2024"), "ukma2024");
+        assert_eq!(safe_id_segment("a--b"), "a-b");
+        assert_eq!(safe_id_segment("-abc-"), "abc");
+        assert_eq!(safe_id_segment("src_thing.v2"), "src-thing-v2");
+        // An OS user account slugs the same way.
+        assert_eq!(safe_id_segment("Test User"), "test-user");
+        assert_eq!(safe_id_segment("jacoblight"), "jacoblight");
+        // A string with no ASCII alphanumerics falls back to the safe default.
+        assert_eq!(safe_id_segment(""), "default");
+        assert_eq!(safe_id_segment("---"), "default");
+    }
+
+    #[test]
+    fn the_seed_writes_the_project_id_and_only_a_requested_tenant() {
+        let dir = std::env::temp_dir().join(format!("ukma-seed-{}", std::process::id()));
+        let project_dir = dir.join(".ukma");
+        fs::create_dir_all(&project_dir).expect("project dir");
+        let root = dir.join("proj");
+        fs::create_dir_all(&root).expect("root");
+
+        // No tenant requested: only `project_id` is seeded.
+        let seeded = seed_project_config(&project_dir, &root, None).expect("seed");
+        assert_eq!(seeded, Some(("proj".to_string(), None)));
+        let config: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(project_dir.join(CONFIG_FILE)).expect("read"))
+                .expect("json");
+        assert_eq!(config["profile"]["project_id"], "proj");
+        assert!(
+            config["profile"].get("tenant_id").is_none(),
+            "no tenant when not requested"
+        );
+
+        // A second seed never overwrites the file (returns None).
+        assert_eq!(
+            seed_project_config(&project_dir, &root, Some("acct")).unwrap(),
+            None
+        );
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_seed_slugs_a_requested_tenant() {
+        let dir = std::env::temp_dir().join(format!("ukma-seed-tenant-{}", std::process::id()));
+        let project_dir = dir.join(".ukma");
+        fs::create_dir_all(&project_dir).expect("project dir");
+        let root = dir.join("proj");
+        fs::create_dir_all(&root).expect("root");
+
+        let seeded = seed_project_config(&project_dir, &root, Some("Test User")).expect("seed");
+        assert_eq!(
+            seeded,
+            Some(("proj".to_string(), Some("test-user".to_string()))),
+            "the OS user account slugs into the tenant"
+        );
+        let config: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(project_dir.join(CONFIG_FILE)).expect("read"))
+                .expect("json");
+        assert_eq!(config["profile"]["tenant_id"], "test-user");
+
+        fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

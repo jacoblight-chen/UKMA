@@ -749,6 +749,126 @@ fn init_refuses_a_path_that_is_not_a_directory() {
 }
 
 #[test]
+fn init_seeds_the_project_config_with_a_derived_project_id() {
+    let scratch = Scratch::new("init-config-seed");
+    fs::write(scratch.project().join("main.rs"), "fn main() {}\n").expect("seed");
+
+    let report = project::init(&scratch.project(), &[], &IndexOptions::default()).expect("init");
+    // The scratch project directory is named "project", so the derived id is
+    // that slug — the mechanism is what matters, not the specific name.
+    let seeded = report
+        .config_seeded
+        .as_deref()
+        .expect("the config was seeded");
+    assert_eq!(seeded, "project", "the id is the directory-name slug");
+
+    let config_path = scratch.project().join(".ukma").join(project::CONFIG_FILE);
+    assert!(config_path.is_file(), "ukma.json is seeded");
+    let config = scratch.json(&config_path);
+    assert_eq!(config["profile"]["project_id"], json!(seeded));
+}
+
+#[test]
+fn init_does_not_overwrite_an_existing_project_config() {
+    let scratch = Scratch::new("init-config-keep");
+    fs::write(scratch.project().join("main.rs"), "fn main() {}\n").expect("seed");
+    // A pre-existing config (the operator pinned a specific id) is never
+    // touched by a later init.
+    let config_dir = scratch.project().join(".ukma");
+    fs::create_dir_all(&config_dir).expect("config dir");
+    let config_path = config_dir.join(project::CONFIG_FILE);
+    fs::write(
+        &config_path,
+        r#"{"profile": {"project_id": "pinned-by-operator", "tenant_id": "team-x"}}"#,
+    )
+    .expect("seed config");
+
+    let report = project::init(&scratch.project(), &[], &IndexOptions::default()).expect("init");
+    assert_eq!(
+        report.config_seeded, None,
+        "an existing config is not re-seeded"
+    );
+    let config = scratch.json(&config_path);
+    assert_eq!(config["profile"]["project_id"], json!("pinned-by-operator"));
+    assert_eq!(config["profile"]["tenant_id"], json!("team-x"));
+}
+
+#[test]
+fn the_derive_tenant_flag_is_parsed() {
+    let parsed =
+        ukma_cli::parse(&["init".to_string(), "--derive-tenant".to_string()]).expect("parses");
+    assert!(parsed.derive_tenant, "--derive-tenant sets the flag");
+    let parsed = ukma_cli::parse(&["init".to_string()]).expect("parses");
+    assert!(!parsed.derive_tenant, "the flag is opt-in (off by default)");
+}
+
+// A process-local lock for the two tests that touch the OS-user environment
+// variables, so they never interleave with each other. No other test in this
+// file reads USERNAME/USER/LOGNAME.
+static OS_USER_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[test]
+fn init_with_derive_tenant_seeds_the_os_user_tenant() {
+    let _guard = OS_USER_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    std::env::set_var("USERNAME", "Test User");
+    let scratch = Scratch::new("init-derive-tenant");
+    fs::write(scratch.project().join("main.rs"), "fn main() {}\n").expect("seed");
+
+    let report = project::init_with_documents(
+        &scratch.project(),
+        &[],
+        &IndexOptions::default(),
+        false,
+        true,
+    )
+    .expect("init");
+    assert_eq!(
+        report.tenant_seeded.as_deref(),
+        Some("test-user"),
+        "the OS user account slugs into the seeded tenant"
+    );
+    assert!(report.config_seeded.is_some());
+
+    let config = scratch.json(&scratch.project().join(".ukma").join(project::CONFIG_FILE));
+    assert_eq!(config["profile"]["tenant_id"], json!("test-user"));
+    std::env::remove_var("USERNAME");
+}
+
+#[test]
+fn derive_tenant_without_an_os_user_is_refused() {
+    let _guard = OS_USER_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    // Remove all three sources so the derivation cannot be honored.
+    std::env::remove_var("USERNAME");
+    std::env::remove_var("USER");
+    std::env::remove_var("LOGNAME");
+    let scratch = Scratch::new("init-derive-tenant-missing");
+    fs::write(scratch.project().join("main.rs"), "fn main() {}\n").expect("seed");
+
+    let error = project::init_with_documents(
+        &scratch.project(),
+        &[],
+        &IndexOptions::default(),
+        false,
+        true,
+    )
+    .expect_err("a requested tenant derivation with no OS user is refused");
+    assert!(
+        matches!(error, SetupError::Config { .. }),
+        "the refusal names the missing OS user: {error:?}"
+    );
+    // The config is not seeded when the tenant cannot be derived (the manifest
+    // and snapshot above are unaffected — only the config seed is refused).
+    assert!(
+        !scratch
+            .project()
+            .join(".ukma")
+            .join(project::CONFIG_FILE)
+            .exists(),
+        "no partial config seed"
+    );
+}
+
+#[test]
 fn uninit_removes_the_project_directory_once() {
     let scratch = Scratch::new("uninit");
     fs::write(scratch.project().join("main.rs"), "fn main() {}\n").expect("seed");

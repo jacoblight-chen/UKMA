@@ -30,6 +30,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, CliError> {
         watch: false,
         no_cache: false,
         no_documents: false,
+        derive_tenant: false,
         online: false,
         split_identifiers: None,
         full_body: None,
@@ -241,6 +242,9 @@ pub fn parse(args: &[String]) -> Result<Parsed, CliError> {
             }
             "--no-documents" => {
                 parsed.no_documents = true;
+            }
+            "--derive-tenant" => {
+                parsed.derive_tenant = true;
             }
             "--verify" => {
                 parsed.verify = true;

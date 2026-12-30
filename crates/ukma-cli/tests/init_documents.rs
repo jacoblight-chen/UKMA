@@ -243,6 +243,7 @@ fn the_index_wiring_runs_the_stage_and_reports_it() {
         &[],
         &IndexOptions::default(),
         false,
+        false,
     )
     .unwrap();
     assert!(skipped.documents.is_none());

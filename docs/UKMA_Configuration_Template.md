@@ -15,6 +15,21 @@ UKMA 只有**一個**設定檔表面，分兩層；每個欄位Independent解析
 | 專案層 | `<project>/.ukma/ukma.json` | `UKMA_CONFIG` |
 | 使用者層 | `~/.ukma/ukma.json`（Windows：`%USERPROFILE%\.ukma\ukma.json`） | `UKMA_USER_CONFIG` |
 
+> **`ukma init` 会播种專案層**：init 在写 manifest 的同时，若 `.ukma/ukma.json`
+> 尚不存在，会建立一个只含 `profile.project_id` 的初始档，其值由**專案目录名称**
+> 推导（小写、非 `[a-z0-9]` 字符转 `-`、连续 `-` 合并、首尾 `-` 去除；全非 ASCII
+> 名称回退 `default`）。这让每个 workspace 自动得到自己的 storage scope，无需手动
+> 编辑。**已存在的档永不被覆盖**（操作者可能钉住了特定 id／tenant／backend）；要改
+> 就手动编辑该档。`init` 的输出会回报播种结果（`config seeded profile.project_id=…`
+> 或 `already present (not overwritten)`）。
+>
+> **`ukma init --derive-tenant`（opt-in）**：额外把 `profile.tenant_id` 播种为
+> **作業系統使用者帳號**（Windows `USERNAME`／Unix `USER`・`LOGNAME`，取第一个
+> 非空值，经与 project_id 相同的 slug 规则处理）。预设关闭，因为 tenant 语义上
+> 是**组织／团队**而非个人——用 OS 账号当 tenant 会把同团队成员拆进不同 tenant。
+> 若三个环境变量都取不到，init 直接以 config 错误拒绝（不播种、不留半成品档）。
+> 需要跨机器统一 tenant 时，仍建议手动在档内钉住 `tenant_id`。
+
 每個欄位的解析順序：
 
 ```

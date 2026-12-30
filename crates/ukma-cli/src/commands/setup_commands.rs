@@ -37,6 +37,7 @@ pub(crate) fn setup_init(parsed: &Parsed) -> Result<String, CliError> {
         &parsed.workspaces,
         &parsed.index_options(),
         !parsed.no_documents,
+        parsed.derive_tenant,
     )
     .map_err(setup_error)?;
     let git = setup::git_state::capture(&report.root);
@@ -58,13 +59,25 @@ pub(crate) fn setup_init(parsed: &Parsed) -> Result<String, CliError> {
             "documents  FAILED: {error} — the code snapshot above is unaffected"
         ),
     };
+    // The config seed's honest line: what was written, or that an existing
+    // file was left untouched.
+    let config = match (&report.config_seeded, &report.tenant_seeded) {
+        (Some(pid), Some(tid)) => format!(
+            "seeded profile.project_id={pid}, profile.tenant_id={tid} (derived; edit .ukma/ukma.json to change)"
+        ),
+        (Some(pid), None) => format!(
+            "seeded profile.project_id={pid} (derived from the directory name; edit .ukma/ukma.json to change)"
+        ),
+        (None, _) => ".ukma/ukma.json already present (not overwritten)".to_string(),
+    };
     Ok(format!(
-        "project   {}\nmanifest  {}\nsnapshot  {}\nrevision  {} ({} files, {} read)\n{documents}\nstate     {}\ngit       {}\nnext: run `ukma install` to wire your agents; a bare `ukma --mcp` in the project picks the manifest up.",
+        "project   {}\nmanifest  {}\nconfig    {}\nsnapshot  {}\nrevision  {} ({} files, {} read)\n{documents}\nstate     {}\ngit       {}\nnext: run `ukma install` to wire your agents; a bare `ukma --mcp` in the project picks the manifest up.",
         report.root.display(),
         report
             .project_dir
             .join(setup::project::MANIFEST_FILE)
             .display(),
+        config,
         if report.cached {
             setup::cache::index_db_path(&report.root).display().to_string()
         } else {
