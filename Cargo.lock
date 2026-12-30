@@ -4146,6 +4146,7 @@ dependencies = [
  "postgres",
  "rusqlite",
  "serde_json",
+ "ukma-contracts",
 ]
 
 [[package]]

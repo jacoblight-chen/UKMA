@@ -19,7 +19,11 @@ const MIN_TOKEN_LEN: usize = 2;
 
 /// Plan one query against one profile.
 ///
-/// `max_rows` is the enforced ceiling; it becomes the plan's `LIMIT`.
+/// `max_rows` is the enforced ceiling: the plan's `LIMIT` is `max_rows + 1`,
+/// one probe row past the ceiling, so the driver can prove whether more rows
+/// exist and report truncation honestly (`finish_rows` trims back to
+/// `max_rows`). A plan capped at exactly `max_rows` could never show that
+/// more rows exist — the extra row is the evidence.
 pub(crate) fn plan_query(
     profile: &DatabaseProfile,
     query: &str,
@@ -126,7 +130,8 @@ fn passthrough_plan(profile: &DatabaseProfile, sql: &str, max_rows: usize) -> Re
     let bounded = if sql.to_ascii_lowercase().contains("limit") {
         sql.to_string()
     } else {
-        format!("{sql} LIMIT {max_rows}")
+        // One row past the ceiling: the probe row that proves truncation.
+        format!("{sql} LIMIT {}", max_rows + 1)
     };
     Ok(QueryPlan {
         sql: bounded,
@@ -224,9 +229,11 @@ fn profile_match_plan(
         .map(|column| format!("\"{}\"", column.replace('"', "")))
         .collect();
     let sql = format!(
-        "SELECT {} FROM \"{}\" LIMIT {max_rows}",
+        "SELECT {} FROM \"{}\" LIMIT {}",
         quoted_columns.join(", "),
-        table.name.replace('"', "")
+        table.name.replace('"', ""),
+        // One row past the ceiling: the probe row that proves truncation.
+        max_rows + 1
     );
     Ok(QueryPlan {
         sql,
@@ -338,7 +345,7 @@ mod tests {
         let plan = plan_query(&profile(), "show me the user emails", 50).expect("planned");
         assert_eq!(plan.strategy, QueryStrategy::ProfileMatch);
         assert_eq!(plan.tables, vec!["users".to_string()]);
-        assert_eq!(plan.sql, "SELECT \"email\" FROM \"users\" LIMIT 50");
+        assert_eq!(plan.sql, "SELECT \"email\" FROM \"users\" LIMIT 51");
     }
 
     #[test]
@@ -346,7 +353,7 @@ mod tests {
         let plan =
             plan_query(&profile(), "SELECT id FROM users WHERE id > 1", 100).expect("planned");
         assert_eq!(plan.strategy, QueryStrategy::Passthrough);
-        assert_eq!(plan.sql, "SELECT id FROM users WHERE id > 1 LIMIT 100");
+        assert_eq!(plan.sql, "SELECT id FROM users WHERE id > 1 LIMIT 101");
         assert_eq!(plan.tables, vec!["users".to_string()]);
     }
 

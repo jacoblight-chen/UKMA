@@ -28,6 +28,11 @@ mod mysql_driver;
 #[cfg(feature = "mysql")]
 pub use mysql_driver::MysqlClient;
 
+/// The live engine matrix (DBAPI-01..06 against real SQLite / PostgreSQL /
+/// MySQL); tests only, see the module docs for the environment gates.
+#[cfg(test)]
+mod live_matrix;
+
 // ---------------------------------------------------------------------------
 // Environment wiring (the composition attach point)
 // ---------------------------------------------------------------------------

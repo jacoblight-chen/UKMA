@@ -5,6 +5,7 @@ use database_intelligence::domain::{
     ConnectionSpec, DatabaseEngine, DatabaseError, DbClientResult, Result, SchemaTable,
 };
 use database_intelligence::service::DatabaseDriverPort;
+use mysql::consts::ColumnType;
 use mysql::prelude::*;
 use mysql::{Conn, OptsBuilder, Value as MySqlValue};
 
@@ -47,7 +48,17 @@ impl MysqlClient {
                 builder = builder.pass(Some(password));
             }
         }
-        Conn::new(builder).map_err(|error| unavailable(&spec.connection_id, error))
+        let mut connection =
+            Conn::new(builder).map_err(|error| unavailable(&spec.connection_id, error))?;
+        // The planner quotes identifiers with double quotes (the portable SQL
+        // form PostgreSQL and SQLite accept); MySQL only reads them as
+        // identifiers under ANSI_QUOTES, so every driver connection turns the
+        // mode on. A failure here would silently corrupt profile-match SQL,
+        // so it is reported, never swallowed.
+        connection
+            .query_drop("SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',ANSI_QUOTES')")
+            .map_err(|error| unavailable(&spec.connection_id, error))?;
+        Ok(connection)
     }
 }
 
@@ -128,6 +139,15 @@ impl DatabaseDriverPort for MysqlClient {
             .iter()
             .map(|column| String::from_utf8_lossy(column.name_ref()).to_string())
             .collect();
+        // The wire types tell numeric columns from text ones: the text protocol
+        // carries every cell as bytes, and the column metadata is what proves
+        // an `id` cell is a number, not the string "1".
+        let column_types: Vec<ColumnType> = result
+            .columns()
+            .as_ref()
+            .iter()
+            .map(|column| column.column_type())
+            .collect();
         let width = columns.len();
         let mut rows = Vec::new();
         if let Some(rows_iter) = result.iter() {
@@ -136,7 +156,9 @@ impl DatabaseDriverPort for MysqlClient {
                 let mut values = Vec::with_capacity(width);
                 for index in 0..width {
                     values.push(match row.take::<MySqlValue, _>(index) {
-                        Some(value) => mysql_value_to_json(&value),
+                        Some(value) => {
+                            mysql_value_to_json(&value, column_types.get(index).copied())
+                        }
                         None => serde_json::Value::Null,
                     });
                 }
@@ -150,13 +172,10 @@ impl DatabaseDriverPort for MysqlClient {
     }
 }
 
-fn mysql_value_to_json(value: &MySqlValue) -> serde_json::Value {
+fn mysql_value_to_json(value: &MySqlValue, column_type: Option<ColumnType>) -> serde_json::Value {
     match value {
         MySqlValue::NULL => serde_json::Value::Null,
-        MySqlValue::Bytes(bytes) => match std::str::from_utf8(bytes) {
-            Ok(text) => serde_json::Value::String(text.to_string()),
-            Err(_) => serde_json::Value::String(format!("0x{}", hex(bytes))),
-        },
+        MySqlValue::Bytes(bytes) => bytes_to_json(bytes, column_type),
         MySqlValue::Int(value) => serde_json::json!(value),
         MySqlValue::UInt(value) => serde_json::json!(value),
         MySqlValue::Float(value) => serde_json::json!(value),
@@ -176,6 +195,41 @@ fn mysql_value_to_json(value: &MySqlValue) -> serde_json::Value {
                 seconds
             ))
         }
+    }
+}
+
+/// Bytes as a JSON value: numeric column types become numbers, everything
+/// else stays text (or hex when it is not valid UTF-8). A numeric cell that
+/// does not parse falls back to its text form — never silently zeroed.
+fn bytes_to_json(bytes: &[u8], column_type: Option<ColumnType>) -> serde_json::Value {
+    let text = String::from_utf8_lossy(bytes);
+    let numeric = matches!(
+        column_type,
+        Some(
+            ColumnType::MYSQL_TYPE_TINY
+                | ColumnType::MYSQL_TYPE_SHORT
+                | ColumnType::MYSQL_TYPE_INT24
+                | ColumnType::MYSQL_TYPE_LONG
+                | ColumnType::MYSQL_TYPE_LONGLONG
+                | ColumnType::MYSQL_TYPE_YEAR
+                | ColumnType::MYSQL_TYPE_FLOAT
+                | ColumnType::MYSQL_TYPE_DOUBLE
+        )
+    );
+    if numeric {
+        if let Ok(number) = text.parse::<i64>() {
+            return serde_json::json!(number);
+        }
+        if let Ok(number) = text.parse::<u64>() {
+            return serde_json::json!(number);
+        }
+        if let Ok(number) = text.parse::<f64>() {
+            return serde_json::json!(number);
+        }
+    }
+    match std::str::from_utf8(bytes) {
+        Ok(text) => serde_json::Value::String(text.to_string()),
+        Err(_) => serde_json::Value::String(format!("0x{}", hex(bytes))),
     }
 }
 

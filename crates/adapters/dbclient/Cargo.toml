@@ -19,6 +19,7 @@ mysql = ["dep:mysql"]
 [dependencies]
 database-intelligence = { path = "../../database-intelligence" }
 serde_json = "1"
+ukma-contracts = { path = "../../ukma-contracts" }
 rusqlite = { version = "0.32", features = ["bundled"], optional = true }
 postgres = { version = "0.19", optional = true, default-features = false }
 mysql = { version = "25", optional = true, default-features = false, features = [

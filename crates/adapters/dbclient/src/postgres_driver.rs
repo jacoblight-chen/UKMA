@@ -2,7 +2,7 @@
 
 use super::{column_schema, finish_rows, require_select, unavailable};
 use database_intelligence::domain::{
-    ConnectionSpec, DatabaseEngine, DbClientResult, Result, SchemaTable,
+    ConnectionSpec, DatabaseEngine, DatabaseError, DbClientResult, Result, SchemaTable,
 };
 use database_intelligence::service::DatabaseDriverPort;
 use postgres::{Client, Config, NoTls};
@@ -12,9 +12,27 @@ use postgres::{Client, Config, NoTls};
 pub struct PostgresClient;
 
 impl PostgresClient {
+    /// Split the `host:port` endpoint (default port 5432).
+    fn host_port(&self, spec: &ConnectionSpec) -> Result<(String, u16)> {
+        match spec.endpoint.rsplit_once(':') {
+            Some((host, port)) => match port.parse::<u16>() {
+                Ok(port) => Ok((host.to_string(), port)),
+                Err(_) => Err(DatabaseError::InvalidArgument {
+                    field: "endpoint",
+                    reason: format!("port `{port}` is not a number"),
+                }),
+            },
+            None => Ok((spec.endpoint.clone(), 5432)),
+        }
+    }
+
     fn connect(&self, spec: &ConnectionSpec) -> Result<Client> {
+        // The endpoint is `host:port`; the client takes them separately —
+        // passing `host:port` as a hostname fails name resolution.
+        let (host, port) = self.host_port(spec)?;
         let mut config = Config::new();
-        config.host(&spec.endpoint);
+        config.host(&host);
+        config.port(port);
         if !spec.database.is_empty() {
             config.dbname(&spec.database);
         }
