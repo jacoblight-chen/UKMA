@@ -33,15 +33,22 @@ pub const FILE_SOURCE_DEFAULT_CAP: u64 = MAX_PREVIEW_BYTES;
 #[derive(Clone)]
 pub struct FileDocumentSourcePort {
     max_bytes: u64,
+    /// Optional read-root confinement (U6 path refusal): when set, a local
+    /// read is refused unless its path stays inside the root. `None` keeps the
+    /// unconfined development posture (any readable local path).
+    read_root: Option<String>,
     #[cfg(feature = "http-media")]
     agent: ureq::Agent,
 }
 
 impl std::fmt::Debug for FileDocumentSourcePort {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // No URL or credential is rendered: the log stays credential-free.
+        // No URL or credential is rendered: the log stays credential-free. The
+        // read root is a configuration directory, not a secret, so it is shown
+        // to make a confinement refusal diagnosable.
         f.debug_struct("FileDocumentSourcePort")
             .field("max_bytes", &self.max_bytes)
+            .field("read_root", &self.read_root)
             .finish()
     }
 }
@@ -57,6 +64,7 @@ impl FileDocumentSourcePort {
     pub fn new() -> Self {
         Self {
             max_bytes: FILE_SOURCE_DEFAULT_CAP,
+            read_root: None,
             #[cfg(feature = "http-media")]
             agent: ureq::AgentBuilder::new()
                 .timeout_connect(Duration::from_secs(5))
@@ -71,7 +79,38 @@ impl FileDocumentSourcePort {
         self
     }
 
+    /// Confine local reads to a root (U6 path refusal). A read whose path
+    /// escapes the root is refused; see [`crate::service::untrusted_gate`].
+    pub fn with_read_root(mut self, read_root: impl Into<String>) -> Self {
+        self.read_root = Some(read_root.into());
+        self
+    }
+
+    /// Construct from the environment: the optional `UKMA_DOC_READ_ROOT`
+    /// variable turns on read-root confinement. Unset (or blank) keeps the
+    /// unconfined development posture.
+    pub fn from_env() -> Self {
+        let this = Self::new();
+        match std::env::var(crate::service::ENV_DOC_READ_ROOT) {
+            Ok(root) if !root.trim().is_empty() => this.with_read_root(root),
+            _ => this,
+        }
+    }
+
     fn read_local(&self, path: &str, artifact_ref: &str) -> Result<Vec<u8>> {
+        // U6 path refusal: when a read root is configured, a path that escapes
+        // it is refused before any byte is read (an untrusted `file://` or plain
+        // reference must not walk out of the configured root).
+        if let Some(root) = &self.read_root {
+            if crate::service::untrusted_gate::path_refused(path, root) {
+                return Err(DocumentError::InvalidArgument {
+                    field: "artifact_ref",
+                    reason: format!(
+                        "the path is outside the configured read root ({root}); local reads are confined to it"
+                    ),
+                });
+            }
+        }
         let path = Path::new(path);
         let meta = std::fs::metadata(path).map_err(|_| DocumentError::SourceUnavailable {
             artifact_ref: artifact_ref.to_string(),

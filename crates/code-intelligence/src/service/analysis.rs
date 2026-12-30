@@ -510,6 +510,28 @@ impl CodeIntelligenceService {
         else {
             return Ok(None);
         };
+        // The hard gates run first (schema / fingerprint / scope): a
+        // mismatched payload hard-fails regardless of the current source set.
+        let index = Self::restore_index_from_payload(ctx, &payload)?;
+        let parseable_paths: BTreeSet<String> =
+            parseable.iter().map(|file| file.path.clone()).collect();
+        if payload.stale || !payload.sources.keys().eq(&parseable_paths) {
+            // A historical record (stale-not-delete): re-parse and
+            // re-persist.
+            return Ok(None);
+        }
+        Ok(Some(index))
+    }
+
+    /// The schema / fingerprint / scope restore gates shared by
+    /// [`Self::try_restore`] and the outbox replay (`outbox_replay.rs`). A
+    /// hard mismatch (schema version, fingerprint, scope) is `Err` — the
+    /// caller must not project it. The stale / parseable policy is the
+    /// caller's: this builds whatever payload it is given once the gates pass.
+    pub(crate) fn restore_index_from_payload(
+        ctx: &RequestContext,
+        payload: &PersistedCodeRevision,
+    ) -> CodeResult<RevisionIndex> {
         if payload.schema != PERSISTED_REVISION_SCHEMA {
             return Err(CodeError::GraphRestoreIncomplete {
                 reason: format!(
@@ -530,24 +552,17 @@ impl CodeIntelligenceService {
                 reason: "persisted revision belongs to a different scope".to_string(),
             });
         }
-        let parseable_paths: BTreeSet<String> =
-            parseable.iter().map(|file| file.path.clone()).collect();
-        if payload.stale || !payload.sources.keys().eq(&parseable_paths) {
-            // A historical record (stale-not-delete): re-parse and
-            // re-persist.
-            return Ok(None);
-        }
         let mut symbols: BTreeMap<String, Symbol> = BTreeMap::new();
-        for symbol in payload.symbols {
+        for symbol in payload.symbols.iter().cloned() {
             symbols.insert(symbol.id.clone(), symbol);
         }
         let sources = payload.sources.clone();
         let mut index = RevisionIndex {
             scope: ctx.scope.clone(),
-            repository_id: request.revision.repository_id.clone(),
-            commit_sha: request.revision.commit_sha.clone(),
+            repository_id: payload.repository_id.clone(),
+            commit_sha: payload.revision_id.clone(),
             generation: payload.generation.clone(),
-            etag: format!("\"etag-{}-{}\"", request.revision.commit_sha, sources.len()),
+            etag: format!("\"etag-{}-{}\"", payload.revision_id, sources.len()),
             stale: false,
             manifest: payload.manifest.clone(),
             symbols,
@@ -558,7 +573,7 @@ impl CodeIntelligenceService {
             sorted_symbol_ids: Vec::new(),
         };
         index.rebuild_adjacency();
-        Ok(Some(index))
+        Ok(index)
     }
 
     /// Persist a committed revision to the shared graph.

@@ -58,6 +58,12 @@ pub const MAX_PREVIEW_BYTES: u64 = 16 * 1024 * 1024;
 /// The only extractor profile this build ships.
 pub const EXTRACTOR_PROFILE: &str = "normative-keyword/1";
 
+/// The environment variable that turns on read-root confinement for the
+/// file-backed document source (U6 path refusal). Unset (or blank) keeps the
+/// unconfined development posture; see
+/// [`crate::file_source::FileDocumentSourcePort::from_env`].
+pub const ENV_DOC_READ_ROOT: &str = "UKMA_DOC_READ_ROOT";
+
 mod architecture_doc;
 mod consistency;
 mod import;
@@ -349,6 +355,10 @@ pub struct DocumentService {
     /// External cancel gate for long-running system operations (e.g. `system.reindex`).
     /// When set, the operation stops before the next document and records `cancelled: true`.
     cancel: Option<Arc<AtomicBool>>,
+    /// Opt-in untrusted-input scan (U6): when set, ingested text passes the
+    /// injection-needle scan and a hit is a named refusal. Off by default —
+    /// the gate only runs when a deployment opts in.
+    untrusted_scan: bool,
 }
 
 impl std::fmt::Debug for DocumentService {
@@ -372,6 +382,7 @@ impl DocumentService {
             persistence: Mutex::new(None),
             state: Mutex::new(ServiceState::default()),
             cancel: None,
+            untrusted_scan: false,
         }
     }
 
@@ -379,6 +390,14 @@ impl DocumentService {
     /// `system.reindex`) stop before the next document once the gate is set.
     pub fn with_cancel_signal(mut self, gate: Arc<AtomicBool>) -> Self {
         self.cancel = Some(gate);
+        self
+    }
+
+    /// Opt in to the untrusted-input scan (U6): ingested text passes the
+    /// injection-needle scan, and a hit is a named refusal (which needle
+    /// fired). Off by default — the default ingest posture is unchanged.
+    pub fn with_untrusted_scan(mut self, enabled: bool) -> Self {
+        self.untrusted_scan = enabled;
         self
     }
 

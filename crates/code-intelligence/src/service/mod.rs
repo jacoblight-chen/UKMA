@@ -81,6 +81,7 @@ mod impact;
 mod indexing;
 mod inmemory_sources;
 mod mining;
+mod outbox_replay;
 mod queries;
 mod revisions;
 mod symbols;
@@ -88,6 +89,7 @@ mod symbols;
 pub use advanced::{FLOW_MAX_DEPTH, FLOW_MAX_NODES, MAX_DESCENDANTS};
 pub use impact::{classify_tier, CROSS_TIER_MAX_DEPTH};
 pub use inmemory_sources::{CodeAuthorizer, InMemorySources, ScopeAuthorizer, SwappableSources};
+pub use outbox_replay::OutboxReplayReport;
 
 // ---------------------------------------------------------------------------
 // Source port

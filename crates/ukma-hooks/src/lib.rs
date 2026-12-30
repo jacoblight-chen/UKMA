@@ -21,6 +21,7 @@ pub mod capture;
 pub mod gateway_ingest;
 pub mod installer;
 pub mod protocol;
+pub mod queue;
 pub mod runner;
 
 pub use installer::{
@@ -28,6 +29,7 @@ pub use installer::{
     Workspace,
 };
 pub use protocol::{HookEvent, HookEventKind, HookOutcome};
+pub use queue::OfflineQueue;
 pub use runner::{HookConfig, HookRunner, SuppliedProposal, DEFAULT_TOP_K, MAX_INJECT_CHARS};
 
 /// The wall-clock budget a hook has before it must give up.

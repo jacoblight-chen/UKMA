@@ -1,5 +1,5 @@
-//! UKMA gateway: registry-driven MCP tool + REST dispatch for all 330
-//! registered operations (275 domain + 49 system).
+//! UKMA gateway: registry-driven MCP tool + REST dispatch for all 337
+//! registered operations (282 domain + 55 system).
 //!
 //! Normative source: `docs/UKMA_v0.2.0_Full_Spec.md` §31.
 //!
@@ -148,6 +148,36 @@ pub fn gateway_with_indexed_policy_with_services(
     options: &IndexOptions,
     policy: code_intelligence::search::SearchPolicy,
 ) -> Result<(Gateway, CwdIndex, Services), String> {
+    let (index, services) = compose_indexed_policy(roots, options, policy, None, None)?;
+    let gateway = build(&services)?;
+    Ok((gateway, index, services))
+}
+
+/// Indexes the roots and composes the code-domain wiring over the caller's
+/// durable posture **without building** — the host decides which surface the
+/// returned [`Services`] feeds (`ukma_mcp::build`, a WebDAV mount, a hot-swap
+/// handle). Use it when the gateway must serve state the indexed constructor
+/// cannot know about: the shared event outbox and the live-document
+/// persistence (ukma-server binds both at boot so `--index-cwd` serves the
+/// same durable domains as the non-indexed path).
+///
+/// The add-ons are attached **after** the document service is fully rebuilt,
+/// so the attachments land on the service the gateway will serve (the
+/// rebuild-order rule of [`Services::with_event_outbox`]). `None` for either
+/// add-on keeps the honest in-memory posture: mutations succeed, events are
+/// not recorded, documents stay process-scoped.
+pub fn compose_indexed_policy(
+    roots: &[&std::path::Path],
+    options: &IndexOptions,
+    policy: code_intelligence::search::SearchPolicy,
+    outbox: Option<(
+        std::sync::Arc<dyn storage_ports::OutboxPort>,
+        ukma_contracts::ScopeRef,
+    )>,
+    document_persistence: Option<
+        std::sync::Arc<dyn document_intelligence::service::DocumentPersistencePort>,
+    >,
+) -> Result<(CwdIndex, Services), String> {
     let mut indexed = index::index_multi(roots, options)
         .map_err(|error| format!("indexing {roots:?}: {error}"))?;
     // The `@cwd` alias stands for the scanned revision on every transport
@@ -157,17 +187,24 @@ pub fn gateway_with_indexed_policy_with_services(
         .with_alias("@cwd", &indexed.index.commit_sha);
     let sources = std::sync::Arc::new(indexed.sources);
     let revision = indexed.index.commit_sha.clone();
-    let services = Services::with_code_sources_policy(sources.clone(), policy)
+    let mut services = Services::with_code_sources_policy(sources.clone(), policy)
         .with_file_documents()
         .with_db_drivers_from_env()
         .with_db_connections_from_config()
         .with_pro_from(sources, &revision, None)
         .with_llm_from_env();
     #[cfg(feature = "init-docs")]
-    let services =
-        services.with_init_documents(roots.first().copied().unwrap_or(std::path::Path::new(".")));
-    let gateway = build(&services)?;
-    Ok((gateway, indexed.index, services))
+    {
+        services = services
+            .with_init_documents(roots.first().copied().unwrap_or(std::path::Path::new(".")));
+    }
+    if let Some((port, scope)) = outbox {
+        services = services.with_event_outbox(port, scope);
+    }
+    if let Some(port) = document_persistence {
+        services = services.with_document_persistence(port);
+    }
+    Ok((indexed.index, services))
 }
 
 /// Like [`gateway_with_indexed`], but the code domain is bound to a
@@ -196,6 +233,31 @@ pub fn gateway_with_indexed_hot_with_services(
     roots: &[&std::path::Path],
     options: &IndexOptions,
 ) -> Result<(Gateway, SwappableIndexHandle, Services), String> {
+    let (handle, services) = compose_indexed_hot(roots, options, None, None)?;
+    let gateway = build(&services)?;
+    Ok((gateway, handle, services))
+}
+
+/// Like [`compose_indexed_policy`], but the code domain is bound to a
+/// [`SwappableSources`] set so the returned handle can hot-swap a re-index
+/// into the live gateway (`--watch` / platform auto-follow).
+///
+/// The swap wiring stays deliberately **code-domain-only** (plus the Pro
+/// corpus the swap refreshes and the `init-docs` import that reads the CLI
+/// cache): the durable add-ons attached here are boot-time state the swap
+/// does not refresh, exactly as documented on
+/// [`gateway_with_indexed_hot_with_services`].
+pub fn compose_indexed_hot(
+    roots: &[&std::path::Path],
+    options: &IndexOptions,
+    outbox: Option<(
+        std::sync::Arc<dyn storage_ports::OutboxPort>,
+        ukma_contracts::ScopeRef,
+    )>,
+    document_persistence: Option<
+        std::sync::Arc<dyn document_intelligence::service::DocumentPersistencePort>,
+    >,
+) -> Result<(SwappableIndexHandle, Services), String> {
     let mut indexed = index::index_multi(roots, options)
         .map_err(|error| format!("indexing {roots:?}: {error}"))?;
     indexed.sources = indexed
@@ -222,17 +284,23 @@ pub fn gateway_with_indexed_hot_with_services(
     // with `with_file_documents` / `with_db_drivers_from_env` /
     // `with_init_documents` after the gateway is built, and accepts that
     // their state is boot-time state.
-    let services = Services::with_code_sources_policy(
+    let mut services = Services::with_code_sources_policy(
         std::sync::Arc::clone(&swappable) as _,
         code_intelligence::search::SearchPolicy::default(),
     )
     .with_pro(std::sync::Arc::clone(&pro));
     #[cfg(feature = "init-docs")]
-    let services =
-        services.with_init_documents(roots.first().copied().unwrap_or(std::path::Path::new(".")));
-    let gateway = build(&services)?;
+    {
+        services = services
+            .with_init_documents(roots.first().copied().unwrap_or(std::path::Path::new(".")));
+    }
+    if let Some((port, scope)) = outbox {
+        services = services.with_event_outbox(port, scope);
+    }
+    if let Some(port) = document_persistence {
+        services = services.with_document_persistence(port);
+    }
     Ok((
-        gateway,
         SwappableIndexHandle {
             sources: swappable,
             pro,
@@ -803,6 +871,162 @@ mod indexed_services_tests {
         let (_gateway, index) = gateway_with_indexed(&[root.as_path()], &IndexOptions::default())
             .expect("build the indexed gateway");
         assert!(index.files >= 1, "the tree was indexed");
+    }
+
+    /// A minimal document persistence port: the tests only observe the
+    /// attach slot, never the stored scope.
+    struct EmptyPersistence;
+
+    impl document_intelligence::service::DocumentPersistencePort for EmptyPersistence {
+        fn put_document(
+            &self,
+            _record: &document_intelligence::service::PersistedDocument,
+        ) -> std::result::Result<(), document_intelligence::service::DocumentPersistenceError>
+        {
+            Ok(())
+        }
+        fn load_scope(
+            &self,
+            _tenant_id: &str,
+            _project_id: &str,
+        ) -> std::result::Result<
+            Vec<document_intelligence::service::PersistedDocument>,
+            document_intelligence::service::DocumentPersistenceError,
+        > {
+            Ok(Vec::new())
+        }
+        fn put_tombstone(
+            &self,
+            _tenant_id: &str,
+            _project_id: &str,
+            _document_id: &str,
+        ) -> std::result::Result<(), document_intelligence::service::DocumentPersistenceError>
+        {
+            Ok(())
+        }
+        fn load_tombstones(
+            &self,
+            _tenant_id: &str,
+            _project_id: &str,
+        ) -> std::result::Result<
+            Vec<String>,
+            document_intelligence::service::DocumentPersistenceError,
+        > {
+            Ok(Vec::new())
+        }
+    }
+
+    /// Positive: `compose_indexed_policy` applies the durable add-ons — the
+    /// live document service carries the persistence port, and the
+    /// traceability domain records its link events into the supplied outbox
+    /// (the ukma-server `--index-cwd` boot path binds both).
+    #[test]
+    fn positive_compose_indexed_policy_applies_the_durable_addons() {
+        use traceability_engine::domain::{
+            EndpointKind, Evidence, IndexFreshness, ProposeLink, Ref, TraceKind, TraceLinkInput,
+        };
+
+        let root = temp_tree("compose-addons");
+        let roots = [root.as_path()];
+        let outbox = std::sync::Arc::new(storage_ports::testing::InMemoryOutbox::new());
+        let scope = ctx().scope;
+        let (index, services) = compose_indexed_policy(
+            &roots,
+            &IndexOptions::default(),
+            SearchPolicy::default(),
+            Some((std::sync::Arc::clone(&outbox) as _, scope.clone())),
+            Some(std::sync::Arc::new(EmptyPersistence)),
+        )
+        .expect("compose the indexed services with the durable add-ons");
+        assert!(index.files >= 1, "the tree was indexed");
+
+        // The document service carries the persistence port: a second attach
+        // is refused because the slot is taken.
+        assert!(services.document.is_persistent());
+        assert!(
+            !services
+                .document
+                .attach_persistence(std::sync::Arc::new(EmptyPersistence)),
+            "the persistence slot is taken by the composed port"
+        );
+
+        // The traceability domain records into the supplied outbox: one
+        // link proposal emits one event under the composed scope.
+        let mut ctx = ctx();
+        ctx.scopes
+            .push(traceability_engine::service::SCOPE_WRITE.to_string());
+        ctx.scopes
+            .push(traceability_engine::service::SCOPE_ADMIN.to_string());
+        services
+            .trace
+            .register_endpoint(
+                &ctx,
+                &Ref::new("src", "code", "r1"),
+                EndpointKind::Code,
+                true,
+                true,
+                IndexFreshness::Current,
+            )
+            .expect("register the source endpoint");
+        services
+            .trace
+            .register_endpoint(
+                &ctx,
+                &Ref::new("req", "requirement", "r1"),
+                EndpointKind::Requirement,
+                true,
+                true,
+                IndexFreshness::Current,
+            )
+            .expect("register the target endpoint");
+        services
+            .trace
+            .propose_link(
+                &ctx,
+                &ProposeLink {
+                    link: TraceLinkInput {
+                        source: Ref::new("src", "code", "r1"),
+                        target: Ref::new("req", "requirement", "r1"),
+                        kind: TraceKind::Implements,
+                        evidence: vec![Evidence {
+                            evidence_id: "e1".into(),
+                            source_ref: "artifact:sha256:e1".into(),
+                            confidence: 0.9,
+                        }],
+                        rationale: None,
+                    },
+                },
+            )
+            .expect("propose a link");
+        assert!(
+            !outbox.is_empty(&scope),
+            "the trace domain recorded into the composed outbox"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Positive: the hot compose path applies the same durable add-ons over
+    /// the swappable code domain (boot-time state the swap does not refresh).
+    #[test]
+    fn positive_compose_indexed_hot_applies_the_durable_addons() {
+        let root = temp_tree("compose-hot-addons");
+        let roots = [root.as_path()];
+        let outbox = std::sync::Arc::new(storage_ports::testing::InMemoryOutbox::new());
+        let (_handle, services) = compose_indexed_hot(
+            &roots,
+            &IndexOptions::default(),
+            Some((std::sync::Arc::clone(&outbox) as _, ctx().scope.clone())),
+            Some(std::sync::Arc::new(EmptyPersistence)),
+        )
+        .expect("compose the hot indexed services with the durable add-ons");
+        assert!(services.document.is_persistent());
+        assert!(
+            !services.document.attach_outbox(std::sync::Arc::new(
+                storage_ports::testing::InMemoryOutbox::new()
+            )),
+            "the document outbox slot is taken by the composed port"
+        );
+        let _ = fs::remove_dir_all(&root);
     }
 }
 

@@ -193,6 +193,163 @@ fn connect_refuses_an_unknown_engine_and_an_empty_endpoint() {
     );
 }
 
+/// The 2026-12 audit fix: replacing a connection's spec must invalidate the
+/// cached profile — `database.query` must never plan against the old schema
+/// while executing against the new target. A re-connect with the **same**
+/// spec keeps the profile.
+#[test]
+fn replacing_a_spec_invalidates_the_cached_profile() {
+    let service = service_with_driver();
+    let ctx = context(&all_scopes());
+    service
+        .connect(&ctx, &connect_request())
+        .expect("connected");
+    service
+        .profile(
+            &ctx,
+            &DatabaseProfileQuery {
+                connection_id: "main".into(),
+                refresh: false,
+            },
+        )
+        .expect("profile built");
+    let with_profiles = |service: &DatabaseService| {
+        service
+            .connections(
+                &ctx,
+                &DatabaseConnections {
+                    include_profiles: true,
+                },
+            )
+            .expect("listed")
+            .connections
+    };
+    assert!(
+        with_profiles(&service)[0].profile_built,
+        "the profile is cached after `database.profile`"
+    );
+
+    // Re-connect the same id against a different endpoint: the cached profile
+    // was built for the old target, so it is dropped.
+    let mut replaced = connect_request();
+    replaced.endpoint = "/somewhere/else.db".into();
+    service.connect(&ctx, &replaced).expect("re-connected");
+    assert!(
+        !with_profiles(&service)[0].profile_built,
+        "a replaced spec invalidates the cached profile"
+    );
+
+    // Rebuilding the profile works again, and an identical re-connect keeps it.
+    service
+        .profile(
+            &ctx,
+            &DatabaseProfileQuery {
+                connection_id: "main".into(),
+                refresh: false,
+            },
+        )
+        .expect("profile rebuilt");
+    assert!(with_profiles(&service)[0].profile_built);
+    service.connect(&ctx, &replaced).expect("re-connected");
+    assert!(
+        with_profiles(&service)[0].profile_built,
+        "an identical spec keeps the cached profile"
+    );
+}
+
+/// The 2026-12 audit fix: `database.connect` must not hold the service-wide
+/// lock across the driver probe (network I/O). A probe that blocks is held
+/// open while a concurrent `database.connections` reads the same service —
+/// with the lock held across the probe, that read could not be answered.
+#[test]
+fn the_connect_probe_does_not_hold_the_service_lock() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    /// A driver whose probe blocks until the test releases it.
+    struct BlockingDriver {
+        started: mpsc::Sender<()>,
+        release: std::sync::Mutex<Option<mpsc::Receiver<()>>>,
+    }
+    impl DatabaseDriverPort for BlockingDriver {
+        fn engine(&self) -> DatabaseEngine {
+            DatabaseEngine::Sqlite
+        }
+        fn probe(&self, _spec: &ConnectionSpec) -> database_intelligence::domain::Result<()> {
+            let _ = self.started.send(());
+            if let Some(receiver) = self.release.lock().expect("release lock").take() {
+                let _ = receiver.recv();
+            }
+            Ok(())
+        }
+        fn introspect(
+            &self,
+            _spec: &ConnectionSpec,
+        ) -> database_intelligence::domain::Result<Vec<SchemaTable>> {
+            Ok(Vec::new())
+        }
+        fn execute(
+            &self,
+            _spec: &ConnectionSpec,
+            _sql: &str,
+            _max_rows: usize,
+        ) -> database_intelligence::domain::Result<DbClientResult> {
+            Ok(DbClientResult {
+                columns: Vec::new(),
+                rows: Vec::new(),
+                truncated: false,
+            })
+        }
+    }
+
+    let (started_tx, started_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let service = DatabaseService::new().with_driver(Arc::new(BlockingDriver {
+        started: started_tx,
+        release: std::sync::Mutex::new(Some(release_rx)),
+    }));
+    let ctx = context(&all_scopes());
+
+    std::thread::scope(|scope| {
+        let connect_handle = scope.spawn(|| service.connect(&ctx, &connect_request()));
+        started_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the probe started");
+
+        // A concurrent read must be answerable while the probe is still
+        // blocked; the 2s budget makes a held lock a clean failure, not a
+        // hang. The references move into the closure; `service`/`ctx` stay
+        // borrowed for the scope's lifetime.
+        let service_ref = &service;
+        let ctx_ref = &ctx;
+        let (result_tx, result_rx) = mpsc::channel();
+        scope.spawn(move || {
+            let answered = service_ref
+                .connections(
+                    ctx_ref,
+                    &DatabaseConnections {
+                        include_profiles: false,
+                    },
+                )
+                .is_ok();
+            let _ = result_tx.send(answered);
+        });
+        let answered = result_rx.recv_timeout(Duration::from_secs(2));
+        release_tx.send(()).expect("release the probe");
+        match answered {
+            Ok(true) => {}
+            Ok(false) => panic!("the concurrent read failed"),
+            Err(_) => {
+                panic!("the probe held the service lock: the concurrent read could not be answered")
+            }
+        }
+        connect_handle
+            .join()
+            .expect("connect completes")
+            .expect("connected");
+    });
+}
+
 // ---------------------------------------------------------------------------
 // DBAPI-02: disconnect
 // ---------------------------------------------------------------------------

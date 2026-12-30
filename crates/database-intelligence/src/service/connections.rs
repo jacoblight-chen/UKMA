@@ -50,9 +50,17 @@ impl DatabaseService {
             ctx.scope.project_id.clone(),
             connection_id.clone(),
         );
-        let mut state = self.state();
-        let created = !state.connections.contains_key(&key);
-        let driver = state.drivers.get(&engine).cloned();
+        let created = {
+            let state = self.state();
+            !state.connections.contains_key(&key)
+        };
+        let driver = {
+            let state = self.state();
+            state.drivers.get(&engine).cloned()
+        };
+        // The probe is network I/O: run it **without** the service-wide lock
+        // (the `profile` path deliberately drops the lock first — holding it
+        // across a probe would stall every other database operation).
         let last_probe = match driver {
             Some(driver) => match driver.probe(&spec) {
                 Ok(()) => Some("ok".to_string()),
@@ -60,6 +68,20 @@ impl DatabaseService {
             },
             None => None,
         };
+        let mut state = self.state();
+        // A replaced spec invalidates the cached profile: the profile was
+        // built against the old endpoint/database, and `database.query` must
+        // never plan against a stale schema while executing against the new
+        // target (the 2026-12 audit finding). The credential is deliberately
+        // not part of the comparison — it does not change the schema.
+        if let Some(existing) = state.connections.get(&key) {
+            let spec_changed = existing.spec.engine != spec.engine
+                || existing.spec.endpoint != spec.endpoint
+                || existing.spec.database != spec.database;
+            if spec_changed {
+                state.profiles.remove(&key);
+            }
+        }
         state.connections.insert(
             key.clone(),
             crate::service::ConnectionRecord {

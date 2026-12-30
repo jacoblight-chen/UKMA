@@ -146,8 +146,11 @@ struct ServiceState {
     endpoints: BTreeMap<String, Endpoint>,
     snapshots: BTreeMap<String, Snapshot>,
     jobs: BTreeMap<String, RevalidationJob>,
-    policy: Option<RevalidationPolicySet>,
-    policy_version: u64,
+    /// The installed revalidation policy, keyed by `(tenant, project)`: one
+    /// tenant/admin must not overwrite or read another project's policy
+    /// (the endpoints are keyed the same way). The value carries the
+    /// per-scope policy version.
+    policies: BTreeMap<(String, String), (u64, RevalidationPolicySet)>,
     /// The recorded derivations (U8 single record), keyed by `derivation_id`.
     derivations: BTreeMap<String, DerivationProvenance>,
     sequence: u64,
@@ -160,6 +163,25 @@ impl ServiceState {
     }
 }
 
+/// One event publication failure the service recorded instead of dropping it.
+///
+/// The at-least-once contract (ADR-066) is only honest when a failed enqueue
+/// is observable: the memory domain records its event failures per INV-06,
+/// and so does this service — a dropped event would otherwise be invisible
+/// to the audit trail.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TraceEventFailure {
+    /// The event id that failed to enqueue.
+    pub event_id: String,
+    /// The event type.
+    pub event_type: String,
+    /// Why the enqueue failed.
+    pub reason: String,
+}
+
+/// How many event publication failures the service keeps (most recent last).
+pub const MAX_EVENT_FAILURES: usize = 64;
+
 /// Reference implementation of the traceability domain service.
 pub struct TraceabilityService {
     authorizer: Arc<dyn TraceAuthorizer>,
@@ -168,6 +190,9 @@ pub struct TraceabilityService {
     outbox: Option<Arc<dyn OutboxPort>>,
     scope: Option<ScopeRef>,
     event_seq: AtomicU64,
+    /// Event publication failures, recorded by `emit` (a separate lock: `emit`
+    /// runs while callers hold the state lock, so it must not take it).
+    event_failures: Mutex<Vec<TraceEventFailure>>,
 }
 
 impl std::fmt::Debug for TraceabilityService {
@@ -209,6 +234,7 @@ impl TraceabilityService {
             outbox: None,
             scope: None,
             event_seq: AtomicU64::new(0),
+            event_failures: Mutex::new(Vec::new()),
         }
     }
 
@@ -269,7 +295,31 @@ impl TraceabilityService {
             payload,
             idempotency_key: Some(format!("trace:{event_type}:{aggregate_ref}:{revision}")),
         };
-        let _ = outbox.enqueue(scope, event);
+        // A failed enqueue is recorded, never dropped silently: the event is
+        // lost for this process, but the audit trail shows it (INV-06 posture).
+        if let Err(error) = outbox.enqueue(scope, event) {
+            let mut failures = self
+                .event_failures
+                .lock()
+                .expect("traceability event failures lock poisoned");
+            if failures.len() == MAX_EVENT_FAILURES {
+                failures.remove(0);
+            }
+            failures.push(TraceEventFailure {
+                event_id: format!("trace-ev:{seq}:{event_type}:{aggregate_ref}"),
+                event_type: event_type.to_string(),
+                reason: error.to_string(),
+            });
+        }
+    }
+
+    /// The event publication failures recorded so far (most recent last,
+    /// bounded by [`MAX_EVENT_FAILURES`]).
+    pub fn event_failures(&self) -> Vec<TraceEventFailure> {
+        self.event_failures
+            .lock()
+            .expect("traceability event failures lock poisoned")
+            .clone()
     }
 
     fn check_endpoint_scope(
@@ -566,6 +616,7 @@ impl TraceabilityService {
         let mut state = self.lock();
         let mut link = self.lookup(&state, &request.link.id)?;
         Self::check_endpoint_scope(&state, ctx, &link.source)?;
+        Self::check_endpoint_scope(&state, ctx, &link.target)?;
         Self::check_etag(&request.expected_etag, &link)?;
         for id in &request.evidence_ids {
             if !link.evidence.iter().any(|item| &item.evidence_id == id) {
@@ -592,8 +643,10 @@ impl TraceabilityService {
             }
         }
         crate::link::transition(&mut link, TraceState::Validated, &instant)?;
-        let previous = state.links.get(&request.link.id).cloned();
-        let revision = previous.map(|value| value.etag.len() as u32).unwrap_or(1) + 1;
+        // The revision comes from the service sequence, like accept/revoke:
+        // the etag is a fixed-width hash, so deriving the revision from the
+        // previous etag's length would pin every validation at one revision.
+        let revision = state.next_sequence() as u32 + 1;
         link.etag = link_etag(&link.reference.id, revision);
         link.reference.revision = link.etag.clone();
         let heads = self.heads_for(&state.endpoints, &link);
@@ -622,6 +675,7 @@ impl TraceabilityService {
         let mut state = self.lock();
         let mut link = self.lookup(&state, &request.link.id)?;
         Self::check_endpoint_scope(&state, ctx, &link.source)?;
+        Self::check_endpoint_scope(&state, ctx, &link.target)?;
         Self::check_etag(&request.expected_etag, &link)?;
         if link.state != TraceState::Validated {
             return Err(TraceError::LinkStateConflict {
@@ -670,6 +724,7 @@ impl TraceabilityService {
         let mut state = self.lock();
         let mut link = self.lookup(&state, &request.link.id)?;
         Self::check_endpoint_scope(&state, ctx, &link.source)?;
+        Self::check_endpoint_scope(&state, ctx, &link.target)?;
         Self::check_etag(&request.expected_etag, &link)?;
         crate::link::transition(&mut link, TraceState::Revoked, &instant)?;
         let revision = state.next_sequence() as u32 + 1;
@@ -1201,14 +1256,21 @@ impl TraceabilityService {
         let instant = self.clock.now();
         let mut state = self.lock();
         let sequence = state.next_sequence();
+        // The job id carries tenant **and** project: a sibling project in the
+        // same tenant must not read another project's job status by guessing
+        // the sequential id (`get_revalidation_job` enforces the same prefix).
         let job_id = format!(
-            "job:trace-revalidation:{}:{}",
-            ctx.scope.tenant_id, sequence
+            "job:trace-revalidation:{}:{}:{}",
+            ctx.scope.tenant_id, ctx.scope.project_id, sequence
         );
         let mut revalidated = 0u32;
         let mut still_stale = 0u32;
         let mut diagnostics = Vec::new();
         let requested = Self::scope_of(ctx);
+        // Pass 1 — resolve and scope-check every link before mutating anything:
+        // a CrossScopeDenied on a later link must not leave earlier links
+        // half-revalidated with no job recorded.
+        let mut walkable: Vec<(String, TraceLink)> = Vec::new();
         for reference in &request.link_refs {
             let Some(link) = state.links.get(&reference.id).cloned() else {
                 still_stale += 1;
@@ -1262,6 +1324,10 @@ impl TraceabilityService {
                 still_stale += 1;
                 continue;
             }
+            walkable.push((reference.id.clone(), link));
+        }
+        // Pass 2 — mutate the links that passed every check.
+        for (link_id, link) in walkable {
             let mut updated = link;
             crate::link::transition(&mut updated, TraceState::Validated, &instant)?;
             let revision = state.next_sequence() as u32 + 1;
@@ -1270,7 +1336,7 @@ impl TraceabilityService {
             let heads = self.heads_for(&state.endpoints, &updated);
             updated.validity =
                 crate::link::assess(&updated, &heads, IndexFreshness::Current, &instant);
-            state.links.insert(reference.id.clone(), updated);
+            state.links.insert(link_id, updated);
             revalidated += 1;
         }
         let stage = if still_stale > 0 {
@@ -1312,7 +1378,12 @@ impl TraceabilityService {
         request: &GetTraceJob,
     ) -> Result<JobView> {
         self.authorizer.require_scope(ctx, SCOPE_READ)?;
-        let expected = format!("job:trace-revalidation:{}:", ctx.scope.tenant_id);
+        // The same tenant+project prefix `revalidate_stale` mints: a sibling
+        // project's job is not readable by guessing the sequential id.
+        let expected = format!(
+            "job:trace-revalidation:{}:{}:",
+            ctx.scope.tenant_id, ctx.scope.project_id
+        );
         if !request.job_id.starts_with(&expected) {
             return Err(TraceError::JobNotFound {
                 job_id: request.job_id.clone(),
@@ -1364,21 +1435,34 @@ impl TraceabilityService {
             }
         }
         let mut state = self.lock();
-        state.policy_version += 1;
-        state.policy = Some(request.clone());
+        // The policy is scoped like the endpoints: `(tenant, project)` keys
+        // the installed policy and its version counter.
+        let key = (ctx.scope.tenant_id.clone(), ctx.scope.project_id.clone());
+        let version = state
+            .policies
+            .get(&key)
+            .map(|(version, _)| version + 1)
+            .unwrap_or(1);
+        state.policies.insert(key, (version, request.clone()));
         Ok(PolicySetResult {
             policy_id: request.policy_id.clone(),
-            version: state.policy_version,
+            version,
         })
     }
 
-    /// The installed revalidation policy, if any (TAPI-14).
+    /// The installed revalidation policy, if any (TAPI-14). Scoped: a caller
+    /// reads the policy of its own `(tenant, project)`, never another's.
     pub fn revalidation_policy(
         &self,
         ctx: &RequestContext,
     ) -> Result<Option<RevalidationPolicySet>> {
         self.authorizer.require_scope(ctx, SCOPE_READ)?;
-        Ok(self.lock().policy.clone())
+        let key = (ctx.scope.tenant_id.clone(), ctx.scope.project_id.clone());
+        Ok(self
+            .lock()
+            .policies
+            .get(&key)
+            .map(|(_, policy)| policy.clone()))
     }
 
     /// Number of links currently stored (maintenance visibility).
@@ -1668,5 +1752,93 @@ mod tests {
         assert_eq!(clock.now(), "1970-01-01T00:00:00Z");
         clock.advance(3_600);
         assert_eq!(clock.now(), "1970-01-01T01:00:00Z");
+    }
+
+    /// The validated link's etag carries the service-sequence revision: the
+    /// old `previous.etag.len()` derivation read the fixed-width hash length,
+    /// pinning every validation at revision 19 (the 2026-12 audit finding).
+    #[test]
+    fn validate_link_revision_follows_the_sequence() {
+        use ukma_contracts::Consistency;
+        let service = TraceabilityService::new();
+        let ctx = RequestContext {
+            request_id: "req".into(),
+            trace_id: "trace".into(),
+            scope: ScopeRef {
+                tenant_id: "t".into(),
+                project_id: "p".into(),
+                repo_id: None,
+                workspace_id: None,
+                agent_id: None,
+                session_id: None,
+            },
+            principal_id: "principal".into(),
+            scopes: vec![
+                SCOPE_READ.to_string(),
+                SCOPE_WRITE.to_string(),
+                SCOPE_VERIFY.to_string(),
+                SCOPE_APPROVE.to_string(),
+                SCOPE_ADMIN.to_string(),
+            ],
+            deadline_at: None,
+            consistency: Consistency::ReadYourWrites,
+            required_generation: None,
+            snapshot_id: None,
+            idempotency_key: None,
+            expected_etag: None,
+            delegation_token: None,
+        };
+        service
+            .register_endpoint(
+                &ctx,
+                &Ref::new("src", "code", "r1"),
+                EndpointKind::Code,
+                true,
+                true,
+                IndexFreshness::Current,
+            )
+            .expect("register source");
+        service
+            .register_endpoint(
+                &ctx,
+                &Ref::new("tgt", "requirement", "r1"),
+                EndpointKind::Requirement,
+                true,
+                true,
+                IndexFreshness::Current,
+            )
+            .expect("register target");
+        let link = service
+            .propose_link(
+                &ctx,
+                &ProposeLink {
+                    link: TraceLinkInput {
+                        source: Ref::new("src", "code", "r1"),
+                        target: Ref::new("tgt", "requirement", "r1"),
+                        kind: TraceKind::Implements,
+                        evidence: vec![Evidence {
+                            evidence_id: "e1".into(),
+                            source_ref: "artifact:sha256:e1".into(),
+                            confidence: 0.9,
+                        }],
+                        rationale: None,
+                    },
+                },
+            )
+            .expect("propose");
+        let validated = service
+            .validate_link(
+                &ctx,
+                &ValidateLink {
+                    link: link.reference.clone(),
+                    evidence_ids: vec!["e1".into()],
+                    expected_etag: link.etag.clone(),
+                },
+            )
+            .expect("validate");
+        // propose consumed sequence 1; validate consumed sequence 2, so the
+        // revision is 3 — the etag-length bug would have pinned 19.
+        assert_eq!(validated.etag, link_etag(&link.reference.id, 3));
+        assert_ne!(validated.etag, link_etag(&link.reference.id, 19));
     }
 }

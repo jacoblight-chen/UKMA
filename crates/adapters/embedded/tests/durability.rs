@@ -106,8 +106,12 @@ fn outbox_replays_after_reload_and_keeps_ack_state() {
 }
 
 #[test]
-fn derived_projections_do_not_survive_without_outbox_replay() {
-    // Honest assertion: full-text/vector are derived (in memory) in profile A.
+fn derived_projections_survive_a_restart_via_boot_replay() {
+    // Profile A keeps full-text/vector as derived, rebuildable caches (§6.4):
+    // they are persisted beside the canonical snapshot and replayed back into
+    // the live indexes at `open`, so the serving surface survives a restart.
+    // The caches remain rebuildable — the domains may re-index from canonical
+    // data at any time.
     let path = temp_path("derived");
     let s = scope();
     {
@@ -130,12 +134,10 @@ fn derived_projections_do_not_survive_without_outbox_replay() {
         store.flush().unwrap();
     }
     let store = EmbeddedStore::open(&path).unwrap();
-    assert!(
-        store
-            .search(&s, "icu-v1", None, "graph", 10)
-            .unwrap()
-            .is_empty(),
-        "derived index must be rebuilt from canonical data + outbox replay (§6.4)"
+    assert_eq!(
+        store.search(&s, "icu-v1", None, "graph", 10).unwrap().len(),
+        1,
+        "the derived projection is replayed at open (§6.4 rebuildable cache)"
     );
     let _ = std::fs::remove_file(&path);
 }

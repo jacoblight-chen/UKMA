@@ -114,15 +114,35 @@ fn main() {
         Some(path) if watch => {
             // The auto-follow path: a hot-swappable gateway whose index the
             // watch loop keeps current. The boot wiring is the same as the
-            // non-watch indexed gateway plus the swap handle.
+            // non-watch indexed gateway plus the swap handle — and the same
+            // durable add-ons (shared event outbox, live-document
+            // persistence) the non-indexed path binds, so `--index-cwd`
+            // serves the same durable domains instead of a process-scoped
+            // copy. The swap refreshes the code domain only; the add-ons are
+            // boot-time state, as documented on `compose_indexed_hot`.
             let root = std::path::Path::new(&path);
-            match ukma_mcp::gateway_with_indexed_hot_with_services(&[root], &Default::default()) {
-                Ok((gateway, handle, services)) => {
+            let (outbox, persistence) = durable_addons();
+            match ukma_mcp::compose_indexed_hot(
+                &[root],
+                &Default::default(),
+                outbox
+                    .as_ref()
+                    .map(|o| (std::sync::Arc::clone(&o.port), o.scope.clone())),
+                persistence.as_ref().map(std::sync::Arc::clone),
+            ) {
+                Ok((handle, services)) => {
                     eprintln!("ukma-server: watching {} (hot-swap on change)", path);
+                    restore_durable_documents(&services, &persistence);
                     let handle = std::sync::Arc::new(handle);
                     let watcher = std::sync::Arc::clone(&handle);
                     ukma_mcp::spawn_watch_loop(watcher);
-                    with_dav(Server::new(gateway), services.memory)
+                    match ukma_mcp::build(&services) {
+                        Ok(gateway) => with_dav(Server::new(gateway), services.memory),
+                        Err(error) => {
+                            eprintln!("ukma-server: {error}");
+                            std::process::exit(2);
+                        }
+                    }
                 }
                 Err(error) => {
                     eprintln!("ukma-server: {error}");
@@ -130,25 +150,39 @@ fn main() {
                 }
             }
         }
-        Some(path) => match ukma_mcp::gateway_with_indexed_policy_with_services(
-            std::slice::from_ref(&std::path::Path::new(&path)),
-            &Default::default(),
-            Default::default(),
-        ) {
-            Ok((gateway, index, services)) => {
-                // Diagnostics go to stderr so they never mix into the HTTP
-                // response stream.
-                eprintln!(
-                    "ukma-server: indexed {} files at revision {}",
-                    index.files, index.commit_sha
-                );
-                with_dav(Server::new(gateway), services.memory)
+        Some(path) => {
+            let (outbox, persistence) = durable_addons();
+            match ukma_mcp::compose_indexed_policy(
+                std::slice::from_ref(&std::path::Path::new(&path)),
+                &Default::default(),
+                Default::default(),
+                outbox
+                    .as_ref()
+                    .map(|o| (std::sync::Arc::clone(&o.port), o.scope.clone())),
+                persistence.as_ref().map(std::sync::Arc::clone),
+            ) {
+                Ok((index, services)) => {
+                    // Diagnostics go to stderr so they never mix into the HTTP
+                    // response stream.
+                    eprintln!(
+                        "ukma-server: indexed {} files at revision {}",
+                        index.files, index.commit_sha
+                    );
+                    restore_durable_documents(&services, &persistence);
+                    match ukma_mcp::build(&services) {
+                        Ok(gateway) => with_dav(Server::new(gateway), services.memory),
+                        Err(error) => {
+                            eprintln!("ukma-server: {error}");
+                            std::process::exit(2);
+                        }
+                    }
+                }
+                Err(error) => {
+                    eprintln!("ukma-server: {error}");
+                    std::process::exit(2);
+                }
             }
-            Err(error) => {
-                eprintln!("ukma-server: {error}");
-                std::process::exit(2);
-            }
-        },
+        }
         None => {
             // The factory default (and any stated durable profile) binds the
             // gateway to the composition-root service: `apply_factory_storage_default`
@@ -329,6 +363,55 @@ fn with_dav(server: Server, memory: Arc<memory_domain::MemoryService>) -> Server
 #[cfg(not(feature = "webdav"))]
 fn with_dav(server: Server, _memory: Arc<memory_domain::MemoryService>) -> Server {
     server
+}
+
+/// Resolve the durable add-ons every serve path shares: the shared event
+/// outbox (ADR-066 / ADR-084) and the live-document persistence. Both are
+/// durability add-ons: a resolution failure is reported on stderr and the
+/// path continues in its honest in-memory posture (mutations succeed, events
+/// are not recorded, documents stay process-scoped) — never fatal.
+fn durable_addons() -> (
+    Option<ukma_composition::SharedEventOutbox>,
+    Option<Arc<dyn document_intelligence::service::DocumentPersistencePort>>,
+) {
+    let outbox = match ukma_composition::shared_event_outbox_from_env() {
+        Ok(resolved) => resolved,
+        Err(error) => {
+            eprintln!("ukma-server: event outbox unavailable: {error}");
+            None
+        }
+    };
+    let persistence = match ukma_composition::shared_document_persistence_from_env() {
+        Ok(resolved) => resolved,
+        Err(error) => {
+            eprintln!("ukma-server: document persistence unavailable: {error}");
+            None
+        }
+    };
+    (outbox, persistence)
+}
+
+/// Replay the default document scope at boot when the live-document
+/// persistence is attached, so an agent's ingest outlives a restart. A store
+/// that cannot be replayed leaves the boot running; the reason is logged,
+/// never fatal.
+fn restore_durable_documents(
+    services: &ukma_mcp::Services,
+    persistence: &Option<Arc<dyn document_intelligence::service::DocumentPersistencePort>>,
+) {
+    if persistence.is_none() {
+        return;
+    }
+    match services.document.restore_scope("default", "default") {
+        Ok(report) if report.restored > 0 => eprintln!(
+            "ukma-server: restored {} document(s) from the live store ({} tombstone(s) honoured)",
+            report.restored, report.tombstoned
+        ),
+        Ok(_) => {}
+        Err(error) => {
+            eprintln!("ukma-server: document restore skipped: {error}");
+        }
+    }
 }
 
 fn positive(args: &[String], index: usize, flag: &str) -> usize {

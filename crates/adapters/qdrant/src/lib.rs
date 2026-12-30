@@ -26,8 +26,7 @@ use storage_ports::capabilities::{
     unavailable_adapter, AdapterCapabilities, BackendKind, CapabilityProbe, TransactionScope,
 };
 use storage_ports::ports::{
-    validate_scope, EmbeddingProfile, FullTextDoc, FullTextHit, FullTextPort, MetadataPort, Metric,
-    VectorHit, VectorItem, VectorPort,
+    validate_scope, EmbeddingProfile, MetadataPort, Metric, VectorHit, VectorItem, VectorPort,
 };
 use storage_ports::{PortResult, StorageError};
 use ukma_contracts::ScopeRef;
@@ -107,7 +106,6 @@ pub struct QdrantStore {
     api_key: Option<String>,
     agent: ureq::Agent,
     profiles: Mutex<BTreeMap<(String, String), EmbeddingProfile>>,
-    fulltext: storage_ports::testing::InMemoryFullText,
 }
 
 impl QdrantStore {
@@ -126,7 +124,6 @@ impl QdrantStore {
             api_key,
             agent,
             profiles: Mutex::new(BTreeMap::new()),
-            fulltext: storage_ports::testing::InMemoryFullText::new(),
         };
         let root = store.get("/")?;
         if root.get("version").and_then(Value::as_str).is_none() {
@@ -405,32 +402,6 @@ impl VectorPort for QdrantStore {
             });
         }
         Ok(hits)
-    }
-}
-
-/// Qdrant serves vectors; full text stays in the canonical adapter.
-impl FullTextPort for QdrantStore {
-    fn index(&self, scope: &ScopeRef, analyzer: &str, doc: &FullTextDoc) -> PortResult<()> {
-        self.fulltext.index(scope, analyzer, doc)
-    }
-
-    fn delete(&self, scope: &ScopeRef, analyzer: &str, id: &str) -> PortResult<()> {
-        self.fulltext.delete(scope, analyzer, id)
-    }
-
-    fn search(
-        &self,
-        scope: &ScopeRef,
-        analyzer: &str,
-        field: Option<&str>,
-        query: &str,
-        limit: usize,
-    ) -> PortResult<Vec<FullTextHit>> {
-        self.fulltext.search(scope, analyzer, field, query, limit)
-    }
-
-    fn analyzers(&self) -> Vec<String> {
-        self.fulltext.analyzers()
     }
 }
 

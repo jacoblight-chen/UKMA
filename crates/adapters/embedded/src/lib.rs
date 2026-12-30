@@ -6,8 +6,10 @@
 //! production profile requires (durable canonical transaction, write
 //! idempotency, CAS, typed key equality, revisioned read, delete tombstone,
 //! durable outbox, scoped ACL enforcement) are provided for *canonical* data.
-//! Full-text/vector projections survive a restart only by replaying the outbox,
-//! which is exactly the architecture §6.4 prescribes.
+//! The derived projections survive a restart as a rebuildable cache persisted
+//! beside the canonical snapshot: `open` replays the cached documents/items
+//! back into the live indexes, and the domains remain free to re-index from
+//! canonical data at any time (a wiped cache is simply rebuilt).
 //!
 //! Known limits (stated, not hidden): single-process single-writer; durability
 //! is obtained at [`EmbeddedStore::flush`], not per mutation.
@@ -45,6 +47,28 @@ fn scope_key(scope: &ScopeRef) -> String {
     )
 }
 
+/// Reconstruct a [`ScopeRef`] from a `scope_key` bucket. The persisted
+/// projection caches are keyed by the same bucket string, so the boot replay
+/// resolves them back; an unparseable key is skipped (the projection is a
+/// rebuildable cache, never a hard failure).
+fn scope_of_key(key: &str) -> Option<ScopeRef> {
+    let mut parts = key.split('\u{1f}');
+    let tenant_id = parts.next()?.to_string();
+    let project_id = parts.next()?.to_string();
+    let repo_id = parts
+        .next()
+        .filter(|repo| !repo.is_empty())
+        .map(str::to_string);
+    Some(ScopeRef {
+        tenant_id,
+        project_id,
+        repo_id,
+        workspace_id: None,
+        agent_id: None,
+        session_id: None,
+    })
+}
+
 fn etag_of(key: &str, revision: u64, value: &serde_json::Value) -> String {
     let mut hasher = Sha256::new();
     hasher.update(key.as_bytes());
@@ -77,6 +101,18 @@ struct PersistedState {
     acked: Vec<(String, String, String)>,
     /// scope -> consumer -> dead letters
     dead: BTreeMap<String, BTreeMap<String, Vec<(String, String)>>>,
+    /// Derived full-text projection cache (scope -> analyzer -> doc id ->
+    /// doc). A rebuildable cache, not a source of truth (§6.4): it is
+    /// persisted so the development profile's restart keeps the serving
+    /// surface, and a wiped cache is simply re-indexed by the domains.
+    #[serde(default)]
+    fulltext_docs: BTreeMap<String, BTreeMap<String, BTreeMap<String, FullTextDoc>>>,
+    /// Derived vector profile cache (scope -> profile id -> profile).
+    #[serde(default)]
+    vector_profiles: BTreeMap<String, BTreeMap<String, EmbeddingProfile>>,
+    /// Derived vector item cache (scope -> profile id -> item id -> item).
+    #[serde(default)]
+    vector_items: BTreeMap<String, BTreeMap<String, BTreeMap<String, VectorItem>>>,
 }
 
 /// Embedded canonical store with a durable outbox.
@@ -112,11 +148,51 @@ impl EmbeddedStore {
                 ..Default::default()
             }
         };
+        // Boot replay of the derived projections: the persisted caches are
+        // rebuilt into the live in-memory indexes, so the development
+        // profile's serving surface survives a restart (§6.4: they remain
+        // rebuildable caches — a wiped or corrupt cache entry is skipped,
+        // and the domains re-index from canonical data).
+        let fulltext = InMemoryFullText::new();
+        for (bucket, analyzers) in &state.fulltext_docs {
+            let Some(scope) = scope_of_key(bucket) else {
+                continue;
+            };
+            for (analyzer, docs) in analyzers {
+                for doc in docs.values() {
+                    let _ = fulltext.index(&scope, analyzer, doc);
+                }
+            }
+        }
+        let vector = InMemoryVector::new();
+        for (bucket, profiles) in &state.vector_profiles {
+            let Some(scope) = scope_of_key(bucket) else {
+                continue;
+            };
+            for profile in profiles.values() {
+                let _ = vector.declare_profile(&scope, profile);
+            }
+        }
+        for (bucket, profiles) in &state.vector_items {
+            let Some(scope) = scope_of_key(bucket) else {
+                continue;
+            };
+            for (profile_id, items) in profiles {
+                if vector.profile(&scope, profile_id).ok().flatten().is_none() {
+                    continue;
+                }
+                let _ = vector.upsert(
+                    &scope,
+                    profile_id,
+                    &items.values().cloned().collect::<Vec<_>>(),
+                );
+            }
+        }
         Ok(Self {
             path,
             state: Mutex::new(state),
-            fulltext: InMemoryFullText::new(),
-            vector: InMemoryVector::new(),
+            fulltext,
+            vector,
         })
     }
 
@@ -140,6 +216,9 @@ impl EmbeddedStore {
             events: guard.events.clone(),
             acked: guard.acked.clone(),
             dead: guard.dead.clone(),
+            fulltext_docs: guard.fulltext_docs.clone(),
+            vector_profiles: guard.vector_profiles.clone(),
+            vector_items: guard.vector_items.clone(),
         };
         let encoded = serde_json::to_vec_pretty(&snapshot)
             .map_err(|e| StorageError::Internal(format!("embedded snapshot encode: {e}")))?;
@@ -407,11 +486,39 @@ impl OutboxPort for EmbeddedStore {
 
 impl FullTextPort for EmbeddedStore {
     fn index(&self, scope: &ScopeRef, analyzer: &str, doc: &FullTextDoc) -> PortResult<()> {
-        self.fulltext.index(scope, analyzer, doc)
+        self.fulltext.index(scope, analyzer, doc)?;
+        // The derived cache mirrors the live index: a restart replays it
+        // back (a rebuildable cache, never the source of truth).
+        let mut guard = self.state.lock().map_err(|_| lock_error())?;
+        guard
+            .fulltext_docs
+            .entry(scope_key(scope))
+            .or_default()
+            .entry(analyzer.to_string())
+            .or_default()
+            .insert(doc.id.clone(), doc.clone());
+        Ok(())
     }
 
     fn delete(&self, scope: &ScopeRef, analyzer: &str, id: &str) -> PortResult<()> {
-        self.fulltext.delete(scope, analyzer, id)
+        self.fulltext.delete(scope, analyzer, id)?;
+        let mut guard = self.state.lock().map_err(|_| lock_error())?;
+        let bucket_empty = match guard.fulltext_docs.get_mut(&scope_key(scope)) {
+            Some(analyzers) => {
+                if let Some(docs) = analyzers.get_mut(analyzer) {
+                    docs.remove(id);
+                    if docs.is_empty() {
+                        analyzers.remove(analyzer);
+                    }
+                }
+                analyzers.is_empty()
+            }
+            None => false,
+        };
+        if bucket_empty {
+            guard.fulltext_docs.remove(&scope_key(scope));
+        }
+        Ok(())
     }
 
     fn search(
@@ -432,7 +539,14 @@ impl FullTextPort for EmbeddedStore {
 
 impl VectorPort for EmbeddedStore {
     fn declare_profile(&self, scope: &ScopeRef, profile: &EmbeddingProfile) -> PortResult<()> {
-        self.vector.declare_profile(scope, profile)
+        self.vector.declare_profile(scope, profile)?;
+        let mut guard = self.state.lock().map_err(|_| lock_error())?;
+        guard
+            .vector_profiles
+            .entry(scope_key(scope))
+            .or_default()
+            .insert(profile.profile_id.clone(), profile.clone());
+        Ok(())
     }
 
     fn profile(&self, scope: &ScopeRef, profile_id: &str) -> PortResult<Option<EmbeddingProfile>> {
@@ -440,11 +554,31 @@ impl VectorPort for EmbeddedStore {
     }
 
     fn upsert(&self, scope: &ScopeRef, profile_id: &str, items: &[VectorItem]) -> PortResult<()> {
-        self.vector.upsert(scope, profile_id, items)
+        self.vector.upsert(scope, profile_id, items)?;
+        let mut guard = self.state.lock().map_err(|_| lock_error())?;
+        let bucket = guard
+            .vector_items
+            .entry(scope_key(scope))
+            .or_default()
+            .entry(profile_id.to_string())
+            .or_default();
+        for item in items {
+            bucket.insert(item.id.clone(), item.clone());
+        }
+        Ok(())
     }
 
     fn delete(&self, scope: &ScopeRef, profile_id: &str, id: &str) -> PortResult<()> {
-        self.vector.delete(scope, profile_id, id)
+        self.vector.delete(scope, profile_id, id)?;
+        let mut guard = self.state.lock().map_err(|_| lock_error())?;
+        if let Some(items) = guard
+            .vector_items
+            .get_mut(&scope_key(scope))
+            .and_then(|profiles| profiles.get_mut(profile_id))
+        {
+            items.remove(id);
+        }
+        Ok(())
     }
 
     fn search(

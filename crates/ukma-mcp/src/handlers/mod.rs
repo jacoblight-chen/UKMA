@@ -402,12 +402,6 @@ impl Services {
         self
     }
 
-    /// Replace the database service (e.g. one wired with concrete drivers).
-    pub fn with_database(mut self, database: Arc<DatabaseService>) -> Self {
-        self.database = database;
-        self
-    }
-
     /// Attach one external database driver (SQLite/PostgreSQL/MySQL) to the
     /// database service. The service keeps it per engine; an engine without
     /// one stays `CAPABILITY_UNAVAILABLE`.
@@ -447,7 +441,10 @@ impl Services {
         this.document = Arc::new(
             DocumentService::new(
                 Arc::new(DocumentParsers::new()),
-                Arc::new(document_intelligence::FileDocumentSourcePort::new()),
+                // `from_env` picks up the optional `UKMA_DOC_READ_ROOT`
+                // confinement (U6 path refusal); unset keeps the unconfined
+                // development posture.
+                Arc::new(document_intelligence::FileDocumentSourcePort::from_env()),
             )
             .with_cancel_signal(Arc::new(AtomicBool::new(false)))
             .with_architecture_port(Arc::new(ArchitectureFactsAdapter {

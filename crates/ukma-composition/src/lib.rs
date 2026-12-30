@@ -376,30 +376,42 @@ pub fn build(config: &AdapterProfileConfig) -> Result<Composed, String> {
                         Vec::new(),
                     )
                 } else {
-                    let user =
-                        std::env::var("UKMA_NEO4J_USER").unwrap_or_else(|_| "neo4j".to_string());
-                    let password = std::env::var("UKMA_NEO4J_PASSWORD").unwrap_or_default();
-                    let database = std::env::var("UKMA_NEO4J_DATABASE")
-                        .unwrap_or_else(|_| "neo4j".to_string());
-                    match ukma_adapter_neo4j::Neo4jStore::connect(
-                        &neo4j_url, &user, &password, &database,
-                    ) {
-                        Ok(store) => (
-                            Arc::new(store) as Arc<dyn GraphPort>,
-                            vec!["neo4j".to_string()],
-                            vec![
-                                "the graph port is served by Neo4j (add-on); the PostgreSQL \
+                    // The build-time refusal at the top of this arm guarantees
+                    // that a stated Neo4j add-on never reaches here when the
+                    // `neo4jprofile` feature is absent, so the branch below
+                    // cannot compile against an adapter that is not a
+                    // dependency of this build.
+                    #[cfg(not(feature = "neo4jprofile"))]
+                    unreachable!(
+                        "a stated UKMA_NEO4J_URL is refused above when `neo4jprofile` is absent"
+                    );
+                    #[cfg(feature = "neo4jprofile")]
+                    {
+                        let user = std::env::var("UKMA_NEO4J_USER")
+                            .unwrap_or_else(|_| "neo4j".to_string());
+                        let password = std::env::var("UKMA_NEO4J_PASSWORD").unwrap_or_default();
+                        let database = std::env::var("UKMA_NEO4J_DATABASE")
+                            .unwrap_or_else(|_| "neo4j".to_string());
+                        match ukma_adapter_neo4j::Neo4jStore::connect(
+                            &neo4j_url, &user, &password, &database,
+                        ) {
+                            Ok(store) => (
+                                Arc::new(store) as Arc<dyn GraphPort>,
+                                vec!["neo4j".to_string()],
+                                vec![
+                                    "the graph port is served by Neo4j (add-on); the PostgreSQL \
                                  graph tables stay unused, so a postgres-only backup misses \
                                  graph data"
-                                    .to_string(),
-                            ],
-                        ),
-                        Err(error) => {
-                            return Err(format!(
-                                "CAPABILITY_UNAVAILABLE: the `postgres` profile declares the \
+                                        .to_string(),
+                                ],
+                            ),
+                            Err(error) => {
+                                return Err(format!(
+                                    "CAPABILITY_UNAVAILABLE: the `postgres` profile declares the \
                                  Neo4j graph add-on but it is unreachable (Neo4j at \
                                  {neo4j_url}); the adapter probe failed: {error}"
-                            ));
+                                ));
+                            }
                         }
                     }
                 };

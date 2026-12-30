@@ -152,6 +152,34 @@ impl DocumentService {
             }
         };
 
+        // U6 untrusted-input scan (opt-in): the ingested text passes the
+        // injection-needle scan, and a hit is a named refusal (which needle
+        // fired), never a silent drop. Off by default — the default ingest
+        // posture is unchanged.
+        if self.untrusted_scan {
+            let text = parsed
+                .document
+                .blocks
+                .iter()
+                .filter_map(|block| block.text.as_deref())
+                .collect::<Vec<_>>()
+                .join("\n");
+            if let Some(needle) = untrusted_gate::scan_injection(&text) {
+                let mut state = self.lock();
+                let _ = state.jobs.fail(
+                    job_id,
+                    &format!(
+                        "untrusted content refused: the injection needle {needle:?} was found"
+                    ),
+                );
+                return Err(DocumentError::SourceParseFailed {
+                    message: format!(
+                        "ingestion refused: the source matched the injection needle {needle:?} (U6 untrusted-input scan)"
+                    ),
+                });
+            }
+        }
+
         let generation = {
             let mut state = self.lock();
             advance_to(&mut state, job_id, Stage::Staging)?;

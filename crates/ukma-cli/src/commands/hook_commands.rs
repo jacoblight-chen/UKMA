@@ -121,16 +121,55 @@ pub(crate) fn run_hook(
 ) -> ukma_hooks::HookOutcome {
     let runner = ukma_hooks::HookRunner::new(std::sync::Arc::clone(service));
     let outcome = runner.run(&hook_context(), event);
+
+    // The offline queue (M9-S13 extension): an event that could not complete
+    // its work is not lost — it is queued, and a later hook run replays the
+    // backlog once the service can take it again. The queue is best-effort: a
+    // queue that cannot be written never blocks the agent (the hook contract
+    // is "never blocks the agent").
+    let mut queue = ukma_hooks::OfflineQueue::from_env();
+    // The documented trigger: the gateway/transport was unreachable. TIMEOUT
+    // is deliberately excluded — the configuration states that timed-out work
+    // is abandoned, not retried.
+    if outcome.code.as_deref() == Some(ukma_hooks::codes::TRANSPORT) && !outcome.ok {
+        let reason = outcome
+            .reason
+            .clone()
+            .unwrap_or_else(|| "the gateway was unreachable".to_string());
+        if queue
+            .push(event, ukma_hooks::codes::TRANSPORT, &reason)
+            .is_err()
+        {
+            eprintln!("ukma: the hook queue is unavailable; the event is not queued");
+        }
+    }
+
+    // Recovery drain: this event completed, so the service can take work —
+    // replay the backlog oldest-first and drop the ones that took. The replay
+    // runs before the flush below, so a persistent profile persists it too.
+    if outcome.ok && queue.pending() > 0 {
+        let ctx = hook_context();
+        match queue.drain(|queued| runner.run(&ctx, queued).ok) {
+            Ok((replayed, kept)) if replayed > 0 => {
+                eprintln!("ukma: hook queue catch-up replayed {replayed} event(s) ({kept} kept)");
+            }
+            _ => {}
+        }
+    }
+
     if !service.is_persistent() {
         return outcome;
     }
     match service.flush() {
         Ok(_) => outcome,
-        Err(error) => ukma_hooks::HookOutcome::degraded(
-            kind,
-            error.code(),
-            format!("flush after hook: {error}"),
-        ),
+        Err(error) => {
+            // The work did not persist: queue it so the next hook run can catch
+            // up (best-effort — a queue failure must not mask the flush error).
+            let code = error.code();
+            let reason = format!("flush after hook: {error}");
+            let _ = queue.push(event, code, &reason);
+            ukma_hooks::HookOutcome::degraded(kind, code, reason)
+        }
     }
 }
 

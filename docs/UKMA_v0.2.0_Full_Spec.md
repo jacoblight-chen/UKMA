@@ -447,7 +447,7 @@ plus 投影欄位：`operation_uri`（`ukma.<op>.v1`）、`mcp_tool`、`server_m
 
 ### 6.2 VS Code 擴充功能
 
-- 樹狀視圖：知識資產瀏覽（多域）+ **唯讀查詢面板**（五域：程式碼／文件／記憶／追溯／系統；28 個唯讀 op 白名單，白名單外本地拒絕）。
+- 樹狀視圖：知識資產瀏覽（多域）+ **唯讀查詢面板**（五域：程式碼／文件／記憶／追溯／系統）。歷史唯讀白名單記錄 30 個 op（`vscode-extension/src/readonly.ts` 的 `READONLY_OPS`，由 fixture drift gate 錨定）；本地拒絕已於 2026-12-26 解除——擴充功能可發出完整操作集，gateway 的 scope 驗證與授權是實際邊界。
 - 交叉搜尋（`ukma.querySearch`）：五域並行讀搜尋，部分失敗逐域記錄。
 - 設定：`ukma.serverPath` 指向二進位；server 子進程管理。
 
@@ -471,14 +471,14 @@ plus 投影欄位：`operation_uri`（`ukma.<op>.v1`）、`mcp_tool`、`server_m
 | ------------- | ------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | MCP           | JSON-RPC 2.0 stdio  | `ukma --mcp`                                                     | 337 tools，1:1 操作投影；`--watch` 熱替換索引                                                        |
 | LSP           | JSON-RPC 2.0 stdio  | `ukma --lsp`                                                     | 語言伺服器表面                                                                                       |
-| HTTP          | REST                | `apps/ukma-server`                                               | `POST /api/v1/<domain>/<op>`（337 routes）+ `GET /api/v1/health`；features：webdav/tls/stream/studio |
+| HTTP          | REST                | `apps/ukma-server`                                               | `POST /api/v1/<domain>/<op>`（337 routes）+ `GET /api/v1/health`；features：tls/webdav/openai/pgqdrant/mysqlprofile/neo4jprofile/onnx/media/dbclients/federation-bridge |
 | SSE           | `text/event-stream` | `GET /api/v1/jobs/{id}/stream`・`/api/v1/llm/chat/stream`        | 進度／聊天串流                                                                                       |
 | WebDAV        | HTTP methods        | `/dav`（ADR-083）                                                | 6 個 WebDAV 方法映射 namespace ops                                                                   |
 | CLI           | argv                | `ukma <command>`                                                 | client + setup；`--run-tool` 單次執行                                                                |
 | N-API         | FFI                 | `ukma-napi`                                                      | 宿主內嵌（cdylib；核心邏輯為 plain fns）                                                             |
 | SDK           | 函式庫              | `sdk/go`・`sdk/python`（stdlib-only，ADR-113）・`sdk/typescript` | 與 registry 同步生成                                                                                 |
 | GitHub Action | workflow            | `github-action/action.yaml`                                      | CI 整合                                                                                              |
-| dsh 外掛      | 子進程              | `dsh-ukma`                                                       | 長命 `ukma --mcp`；41 native tools + `ukma call` 逃逸閘                                              |
+| dsh 外掛      | 子進程              | `dsh-ukma`                                                       | 長命 `ukma --mcp`；47 native tools（13 core + 17 structural + 11 traceability + 6 database）+ `ukma call` 逃逸閘                                              |
 | npm           | installer           | `npm/`                                                           | 免 Node 執行期；bin 分發                                                                             |
 
 ### 7.2 API 不變量
@@ -486,6 +486,7 @@ plus 投影欄位：`operation_uri`（`ukma.<op>.v1`）、`mcp_tool`、`server_m
 - 所有表面共用同一 gateway 驗證鏈（§5.2）；表面不實作授權。
 - MCP tool schema 由 canonical 契約生成（`contracts/mcp/tools/<tool>.input.schema.json`）；wire $defs 經 `gen_contracts.py` inline + namespace + prune。
 - 唯讀語義：唯讀 op 不携带 etag/idempotency；「看似唯讀實則寫」的操作（`namespace.classify`、`namespace.abstract.generate`、`document.reindex`）明確排除在唯讀面之外。
+- Staged 註冊誠實性（SCHEMA_CLOSED）：337 個註冊操作中，13 個先行註冊、隨 W-ID 逐一落地 handler（`PENDING_WID_OPS` ratchet test 錨定；集合單調遞縮，handler 落地即須移出）。在 handler 落地前，呼叫這些 op 誠實回報 `INTERNAL`（no handler registered），不偽造結果。
 
 ---
 
@@ -627,7 +628,7 @@ UKMA/
 | `crates/storage-ports/src/{ports,migration,snapshot,capabilities}.rs` | L2      | 11 個 port traits                                |
 | `apps/ukma-server/src/{lib,webdav,sse,stream,studio,tls}.rs`          | L5      | HTTP 表面全組件                                  |
 | `web-studio/src/render.js`                                            | L5      | 操作面板渲染（scope 能見性）                     |
-| `vscode-extension/src/{readonly,queryTree,queryPanel,crossSearch}.ts` | L5      | 唯讀查詢面（28 op 白名單）                       |
+| `vscode-extension/src/{readonly,queryTree,queryPanel,crossSearch}.ts` | L5      | 查詢面（歷史唯讀白名單記錄 30 op；本地拒絕已解除）                |
 
 ---
 
