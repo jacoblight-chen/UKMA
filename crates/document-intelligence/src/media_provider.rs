@@ -713,6 +713,32 @@ mod tests {
         port
     }
 
+    /// Describe past transient loopback transport flakes.
+    ///
+    /// Under high test parallelism on Windows the loopback exchange with the
+    /// fixture can time out (os error 10060) even though the fixture is live:
+    /// the scheduler starves the fixture's accept thread, or the connect is
+    /// dropped. These tests assert domain contracts (the end-to-end text, the
+    /// cost-ceiling refusal), not the scheduler — so a `CapabilityUnavailable`
+    /// (the transport/status branch) is retried with a small backoff. A
+    /// persistent failure still fails the test.
+    fn describe_past_transport_flakes(
+        provider: &HttpMediaProvider,
+        spec: &MediaSpec<'_>,
+        bytes: &[u8],
+    ) -> Result<MediaDerivation> {
+        let mut result = provider.describe(spec, bytes);
+        for attempt in 1..6 {
+            let retryable = matches!(&result, Err(DocumentError::CapabilityUnavailable { .. }));
+            if !retryable {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25 * attempt));
+            result = provider.describe(spec, bytes);
+        }
+        result
+    }
+
     #[cfg(feature = "http-media")]
     #[test]
     fn a_loopback_media_service_serves_transcription_end_to_end() {
@@ -734,8 +760,7 @@ mod tests {
             language_hint: Some("en"),
             max_cost_units: 10,
         };
-        let derivation = provider
-            .describe(&spec, b"fake-wav-bytes")
+        let derivation = describe_past_transport_flakes(&provider, &spec, b"fake-wav-bytes")
             .expect("the fixture serves the transcription");
         assert!(
             derivation.text.contains("gate"),
@@ -783,9 +808,15 @@ mod tests {
             language_hint: None,
             max_cost_units: 10,
         };
-        let error = provider
-            .describe(&spec, b"fake-image-bytes")
+        let error = describe_past_transport_flakes(&provider, &spec, b"fake-image-bytes")
             .expect_err("over the ceiling is refused");
-        assert_eq!(error.code(), "RESOURCE_LIMIT");
+        // The message carries the refusal's detail (which transport/status
+        // branch produced it), so a failure names the mechanism, not just the
+        // code.
+        assert_eq!(
+            error.code(),
+            "RESOURCE_LIMIT",
+            "the ceiling refusal must name the ceiling, got: {error}"
+        );
     }
 }

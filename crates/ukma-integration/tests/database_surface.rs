@@ -183,12 +183,15 @@ fn a_passthrough_statement_is_validated_against_the_profile() {
         }),
     );
     assert_eq!(execution["plan"]["strategy"], json!("passthrough"));
-    // The ceiling LIMIT is appended, never silently dropped.
+    // The ceiling LIMIT is appended, never silently dropped — and it is
+    // `max_rows + 1` by contract (the planner fetches one row beyond the
+    // ceiling so truncation is an observed fact, not a guess; see the
+    // planner's stated contract and `dbclient`'s truncation reporting).
     assert!(
         execution["plan"]["sql"]
             .as_str()
             .expect("sql")
-            .contains("LIMIT 5"),
+            .contains("LIMIT 6"),
         "{execution:?}"
     );
     // A table outside the profile is a named refusal, not a guess.

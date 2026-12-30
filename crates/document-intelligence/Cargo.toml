@@ -10,14 +10,16 @@ description = "Document Intelligence domain: parsers (MD/PDF text layer/DOCX) an
 # Emits JSON Schema for the wire types (contract closure, see ADR-058).
 schema = ["dep:schemars"]
 # Local Tesseract OCR adapter (M9-S15-T5).
-ocr-tesseract = []
+ocr-tesseract = ["dep:ukma-config"]
 # OpenAI-compatible HTTP media adapter for transcription and VLM description
 # (M9-S15-T6).
-http-media = ["dep:ureq", "dep:base64"]
+http-media = ["dep:ureq", "dep:base64", "dep:ukma-config"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-ukma-config = { path = "../ukma-config" }
+# The unified configuration, read by the media adapters' `from_env`
+# constructors (ADR-105) — optional because those are the only readers.
+ukma-config = { path = "../ukma-config", optional = true }
 serde_json = "1"
 schemars = { version = "0.8", optional = true }
 sha2 = "0.10"
