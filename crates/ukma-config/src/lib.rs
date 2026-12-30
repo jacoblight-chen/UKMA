@@ -121,6 +121,13 @@ pub struct ProfileFile {
     /// `kind` is `mysql`.
     #[serde(default)]
     pub mysql_url: Option<String>,
+    /// Neo4j HTTP endpoint (`http://host:7474`), an optional graph add-on for
+    /// `kind = "postgres"`: when set, the Graph port is served by Neo4j
+    /// instead of the PostgreSQL graph tables. Credentials stay in the
+    /// environment (`UKMA_NEO4J_USER` / `UKMA_NEO4J_PASSWORD` /
+    /// `UKMA_NEO4J_DATABASE`), never in the file.
+    #[serde(default)]
+    pub neo4j_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -325,7 +332,8 @@ settings!(
         project_id: String, "UKMA_PROJECT_ID", "default".to_string();
         postgres_url: String, "UKMA_PG_URL", String::new();
         qdrant_url: String, "UKMA_QDRANT_URL", String::new();
-        mysql_url: String, "UKMA_MYSQL_URL", String::new()
+        mysql_url: String, "UKMA_MYSQL_URL", String::new();
+        neo4j_url: String, "UKMA_NEO4J_URL", String::new()
     }
 );
 
@@ -1001,6 +1009,11 @@ fn resolve(merged: &UkmaConfigFile) -> UkmaConfig {
                 profile.and_then(|profile| profile.mysql_url.as_deref()),
                 None,
             ),
+            neo4j_url: resolve_string(
+                "UKMA_NEO4J_URL",
+                profile.and_then(|profile| profile.neo4j_url.as_deref()),
+                None,
+            ),
         },
         encryption: EncryptionSettings {
             key_env: Resolved::new(
@@ -1335,6 +1348,32 @@ mod tests {
         );
         assert_eq!(config.profile.mysql_url.source, Source::Env);
         std::env::remove_var("UKMA_MYSQL_URL");
+        std::fs::remove_file(&project).unwrap();
+    }
+
+    #[test]
+    fn the_neo4j_profile_url_resolves_from_file_and_env() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // The default is empty (no graph add-on stated).
+        std::env::remove_var("UKMA_NEO4J_URL");
+        let config = load_with(None, None);
+        assert_eq!(config.profile.neo4j_url.value, "");
+        assert_eq!(config.profile.neo4j_url.source, Source::Default);
+        // The file layer fills the add-on URL.
+        let project = temp("neo4j-profile");
+        write(
+            &project,
+            r#"{"profile": {"kind": "postgres", "neo4j_url": "http://127.0.0.1:7474"}}"#,
+        );
+        let config = load_with(Some(&project), None);
+        assert_eq!(config.profile.neo4j_url.value, "http://127.0.0.1:7474");
+        assert_eq!(config.profile.neo4j_url.source, Source::File);
+        // The environment wins over the file.
+        std::env::set_var("UKMA_NEO4J_URL", "http://127.0.0.1:17474");
+        let config = load_with(Some(&project), None);
+        assert_eq!(config.profile.neo4j_url.value, "http://127.0.0.1:17474");
+        assert_eq!(config.profile.neo4j_url.source, Source::Env);
+        std::env::remove_var("UKMA_NEO4J_URL");
         std::fs::remove_file(&project).unwrap();
     }
 

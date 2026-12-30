@@ -306,6 +306,42 @@ fn the_config_set_writes_the_file_and_the_read_agrees_with_the_write() {
 }
 
 #[test]
+fn the_config_set_round_trips_the_neo4j_graph_add_on_field() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    // The environment would win over the file at read time; the round trip
+    // must test the file path, so the variable stays unset.
+    std::env::remove_var("UKMA_NEO4J_URL");
+    let dir = temp_dir("neo4j-field");
+    point_at(&dir);
+    let gateway = grant(default_gateway(), &["system:read", "system:manage"]);
+    let data = data_of(
+        &gateway,
+        "system.config_set",
+        json!({
+            "profile": {"kind": "postgres", "neo4j_url": "http://127.0.0.1:7474"}
+        }),
+    );
+    assert_eq!(data["written"], true);
+    let read = data_of(&gateway, "system.config_get", json!({}));
+    assert_eq!(
+        read["profile"]["neo4j_url"], "http://127.0.0.1:7474",
+        "the read agrees with the write on the new profile field"
+    );
+    // The on-disk file carries the field; the other profile fields stay
+    // at their defaults.
+    let on_disk: Value = serde_json::from_str(
+        &std::fs::read_to_string(dir.join("ukma.json")).expect("file written"),
+    )
+    .expect("file is JSON");
+    assert_eq!(on_disk["profile"]["neo4j_url"], "http://127.0.0.1:7474");
+    assert!(
+        on_disk["profile"]["mysql_url"].is_null(),
+        "the untouched field serializes as null, never a value: {on_disk}"
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
 fn the_config_set_refuses_the_schema_minimums_the_typed_decode_cannot_express() {
     let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = temp_dir("set-minimums");

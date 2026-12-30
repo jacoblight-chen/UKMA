@@ -21,7 +21,8 @@
       "project_id": "p1",
       "postgres_url": null,
       "qdrant_url": null,
-      "mysql_url": null
+      "mysql_url": null,
+      "neo4j_url": null
     },
     "encryption": {
       "key_env": "UKMA_KEY",

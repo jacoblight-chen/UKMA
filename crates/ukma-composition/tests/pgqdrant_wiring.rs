@@ -58,6 +58,86 @@ fn the_postgres_build_refuses_when_only_qdrant_is_unreachable() {
     );
 }
 
+/// The Neo4j graph add-on's positive path, gated on live PostgreSQL + Qdrant +
+/// Neo4j (`UKMA_PG_URL` / `UKMA_QDRANT_URL` / `UKMA_NEO4J_URL`, see
+/// tools/profile-c) and the `pgqdrant` + `neo4jprofile` features. With the
+/// add-on stated the composed profile must name neo4j as a serving adapter,
+/// warn honestly about the graph split, and a node round-trip through the
+/// router's graph port must answer.
+#[test]
+fn the_postgres_build_wires_the_neo4j_add_on_when_configured() {
+    let stated = |name: &str| {
+        std::env::var(name)
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+    };
+    let (postgres_url, qdrant_url, neo4j_url) = (
+        stated("UKMA_PG_URL"),
+        stated("UKMA_QDRANT_URL"),
+        stated("UKMA_NEO4J_URL"),
+    );
+    if postgres_url.is_none() || qdrant_url.is_none() || neo4j_url.is_none() {
+        eprintln!(
+            "skipped: needs UKMA_PG_URL, UKMA_QDRANT_URL and UKMA_NEO4J_URL (tools/profile-c)"
+        );
+        return;
+    }
+    #[cfg(all(feature = "pgqdrant", feature = "neo4jprofile"))]
+    {
+        use graph_engine::ids::{CanonicalId, IdKind, Ulid};
+        use graph_engine::store::ScopeKey;
+        use graph_engine::types::{GraphNode, NodeType, PropertyMap};
+        let cfg = config(
+            postgres_url.as_deref().unwrap(),
+            qdrant_url.as_deref().unwrap(),
+        );
+        let composed = ukma_composition::build(&cfg).expect("a reachable trio must build");
+        assert_eq!(composed.profile, "postgres");
+        assert!(
+            composed.adapters.iter().any(|id| id == "neo4j"),
+            "the adapters list names the graph add-on: {:?}",
+            composed.adapters
+        );
+        assert!(
+            composed
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("Neo4j")),
+            "the warning states the graph split: {:?}",
+            composed.warnings
+        );
+        // A node round-trip through the router's graph port (the add-on).
+        let scope = ScopeKey::new("t1", "p1");
+        let mut bytes = [0u8; 16];
+        bytes[15] = 0x42;
+        let node = GraphNode {
+            id: CanonicalId::from_parts(IdKind::Node, Ulid(bytes)),
+            node_type: NodeType::Function,
+            properties: PropertyMap::new(),
+            revision: 1,
+            etag: "neo4j-probe".into(),
+        };
+        let graph = composed.router.graph();
+        graph
+            .put_node(&scope, &node)
+            .expect("the add-on accepts the node");
+        assert!(
+            graph
+                .node_ids(&scope)
+                .expect("the read answers")
+                .contains(&node.id),
+            "the add-on reads the node back"
+        );
+        // Clean up through the cascading delete — never leave probe data.
+        graph.delete_node(&scope, &node.id).expect("cleanup delete");
+    }
+    #[cfg(not(all(feature = "pgqdrant", feature = "neo4jprofile")))]
+    {
+        let _ = (postgres_url, qdrant_url, neo4j_url);
+        eprintln!("skipped: the add-on needs the `pgqdrant` + `neo4jprofile` features");
+    }
+}
+
 /// The positive path, gated on live services. With the `pgqdrant` feature the
 /// build must wire the real adapters: the composed profile reports `postgres`,
 /// the adapters list names every serving adapter, the canonical ports answer,

@@ -3942,10 +3942,17 @@ export async function start(doc, options = {}) {
     const profile = { kind };
     const backendField = { sqlite: 'db_path', postgres: 'postgres_url', mysql: 'mysql_url' }[kind];
     if (backendField) {
-      const value = String(data.get(backendField) ?? '').trim();
+      let value = String(data.get(backendField) ?? '').trim();
+      // The shared-mode block prefills `db_path`; if the operator typed only
+      // the shared directory, derive the same path here (belt and braces —
+      // the input handler normally fills the field already).
+      if (!value && backendField === 'db_path') {
+        const sharedDir = String(data.get('shared_dir') ?? '').trim();
+        if (sharedDir) value = `${sharedDir.replace(/[\\/]+$/, '')}/ukma-team.sqlite`;
+      }
       if (value) profile[backendField] = value;
     }
-    for (const name of ['tenant_id', 'project_id', 'qdrant_url']) {
+    for (const name of ['tenant_id', 'project_id', 'qdrant_url', 'neo4j_url']) {
       const value = String(data.get(name) ?? '').trim();
       if (value) profile[name] = value;
     }
@@ -4999,6 +5006,20 @@ export async function start(doc, options = {}) {
   const onInput = (event) => {
     const target = event.target;
     if (!target || !target.name) return;
+    if (target.name === 'shared_dir') {
+      // The shared-mode block: derive the team DB path live and prefill the
+      // `db_path` field (still editable by hand). No new wire field — the
+      // derived value travels as the ordinary `db_path`.
+      const form = target.closest('form');
+      if (!form) return;
+      const dir = target.value.trim();
+      const derived = dir ? `${dir.replace(/[\\/]+$/, '')}/ukma-team.sqlite` : '';
+      const dbPath = form.querySelector('#settings-profile-db_path');
+      const preview = form.querySelector('#settings-profile-derived-path');
+      if (dbPath && derived) dbPath.value = derived;
+      if (preview) preview.textContent = derived || '<dir>/ukma-team.sqlite';
+      return;
+    }
     if (target.name === 'summary' || target.name === 'content') {
       state = editDraft(state, { [target.name]: target.value });
       // Enable/disable Save without a full repaint, which would move the caret.

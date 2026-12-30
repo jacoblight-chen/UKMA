@@ -26,6 +26,11 @@ pgqdrant = ["dep:ukma-adapter-postgres", "dep:ukma-adapter-qdrant"]
 # parser, brute-force Vector, Graph). Off by default; opts in with
 # `--features mysqlprofile`.
 mysqlprofile = ["dep:ukma-adapter-mysql"]
+# The Neo4j graph add-on for the postgres profile (ADR-061/062): when
+# `profile.neo4j_url` (or `UKMA_NEO4J_URL`) is stated, the Graph port is
+# served by Neo4j instead of the PostgreSQL graph tables. Off by default;
+# opts in with `--features pgqdrant,neo4jprofile`.
+neo4jprofile = ["dep:ukma-adapter-neo4j"]
 
 [dependencies]
 serde_json = "1"
@@ -54,3 +59,6 @@ ukma-adapter-qdrant = { path = "../adapters/qdrant", optional = true }
 # The MySQL canonical adapter; optional, only the `mysqlprofile` feature pulls
 # it in.
 ukma-adapter-mysql = { path = "../adapters/mysql", optional = true }
+# The Neo4j graph adapter; optional, only the `neo4jprofile` feature pulls it
+# in.
+ukma-adapter-neo4j = { path = "../adapters/neo4j", optional = true }

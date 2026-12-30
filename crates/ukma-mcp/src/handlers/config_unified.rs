@@ -65,6 +65,7 @@ pub fn register_config_ops(
                     "postgres_url": config.profile.postgres_url.value.clone(),
                     "qdrant_url": config.profile.qdrant_url.value.clone(),
                     "mysql_url": config.profile.mysql_url.value.clone(),
+                    "neo4j_url": config.profile.neo4j_url.value.clone(),
                 },
                 "encryption": {
                     "key_env": config.encryption.key_env.value.clone(),
@@ -260,7 +261,7 @@ pub fn register_config_ops(
                         }
                     };
                 }
-                merge_section!(profile, kind, db_path, tenant_id, project_id, postgres_url, qdrant_url, mysql_url);
+                merge_section!(profile, kind, db_path, tenant_id, project_id, postgres_url, qdrant_url, mysql_url, neo4j_url);
                 merge_section!(encryption, key_env, key_id, required);
                 merge_section!(llm, base_url, api_key_env, model, timeout_secs, via_gateway, gateway_key_env, gateway_port);
                 merge_section!(vlm, base_url, api_key_env, model);

@@ -44,6 +44,7 @@ const CONFIG_VIEW = {
     postgres_url: null,
     qdrant_url: null,
     mysql_url: null,
+    neo4j_url: null,
   },
   encryption: { key_env: 'UKMA_ENCRYPTION_KEY', key_id: null, required: false, key_set: false },
   llm: {
@@ -253,6 +254,75 @@ test('the_resolved_view_renders_the_mysql_url_field', () => {
   const html = render(state);
   assert.match(html, /mysql_url/);
   assert.match(html, /mysql:\/\/root@127\.0\.0\.1:3306\/ukma_test/);
+});
+
+test('the_profile_editor_offers_the_neo4j_graph_add_on_field', () => {
+  const state = setView(
+    {
+      ...createState({ scopes: WHO.scopes }),
+      configFile: {
+        ...CONFIG_VIEW,
+        profile: {
+          ...CONFIG_VIEW.profile,
+          kind: 'postgres',
+          neo4j_url: 'http://127.0.0.1:7474',
+        },
+      },
+    },
+    'settings',
+  );
+  const html = render(state);
+  assert.match(html, /name="neo4j_url"/);
+  assert.match(html, /http:\/\/127\.0\.0\.1:7474/);
+  assert.match(
+    html,
+    /neo4jprofile/,
+    'the add-on field names the build feature that serves it',
+  );
+});
+
+test('the_profile_editor_offers_the_shared_mode_block_for_sqlite', () => {
+  const state = setView(
+    {
+      ...createState({ scopes: WHO.scopes }),
+      configFile: {
+        ...CONFIG_VIEW,
+        profile: { ...CONFIG_VIEW.profile, kind: 'sqlite' },
+      },
+    },
+    'settings',
+  );
+  const html = render(state);
+  // The block is visible under kind=sqlite and names the recommended shape.
+  assert.match(html, /Same-host small-team sharing/);
+  assert.match(html, /data-shared-dir/);
+  assert.match(html, /ukma-team\.sqlite/);
+  // With no resolved db_path the preview shows the derived placeholder.
+  assert.match(html, /&lt;dir&gt;\/ukma-team\.sqlite/);
+  // The honest boundaries: the factory default stays project-local, the
+  // parent directory must exist, and `.ukma/` is not a safe home.
+  assert.match(html, /&lt;cwd&gt;\/\.ukma\/ukma\.sqlite/);
+  assert.match(html, /never a silent mkdir/);
+  assert.match(html, /ukma uninit/);
+});
+
+test('the_shared_mode_block_is_hidden_for_other_kinds', () => {
+  const state = setView(
+    {
+      ...createState({ scopes: WHO.scopes }),
+      configFile: {
+        ...CONFIG_VIEW,
+        profile: { ...CONFIG_VIEW.profile, kind: 'postgres' },
+      },
+    },
+    'settings',
+  );
+  const html = render(state);
+  assert.match(
+    html,
+    /<fieldset data-kind-for="sqlite" hidden>\s*<legend>Same-host small-team sharing/,
+    'the shared block carries the sqlite kind gate and stays hidden elsewhere',
+  );
 });
 
 // ---- the typed storage-profile editor ----

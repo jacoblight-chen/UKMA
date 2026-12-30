@@ -78,9 +78,10 @@
             "project_id": { "type": "string" },
             "postgres_url": { "type": ["string", "null"] },
             "qdrant_url": { "type": ["string", "null"] },
-            "mysql_url": { "type": ["string", "null"] }
+            "mysql_url": { "type": ["string", "null"] },
+            "neo4j_url": { "type": ["string", "null"] }
           },
-          "required": ["kind", "db_path", "tenant_id", "project_id", "postgres_url", "qdrant_url", "mysql_url"]
+          "required": ["kind", "db_path", "tenant_id", "project_id", "postgres_url", "qdrant_url", "mysql_url", "neo4j_url"]
         },
         "encryption": {
           "type": "object",

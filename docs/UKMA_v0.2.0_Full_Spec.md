@@ -536,6 +536,8 @@ plus 投影欄位：`operation_uri`（`ukma.<op>.v1`）、`mcp_tool`、`server_m
 | `qdrant`     | C       | Vector                                                               |
 | `neo4j`      | C       | Graph                                                                |
 
+> **Neo4j 接線（postgres profile 的選填圖附加元件）**：`profile.neo4j_url`（或 `UKMA_NEO4J_URL`）設定時，`postgres` profile 的 Graph 埠改由 Neo4j 承擔（PostgreSQL 仍负责 Metadata/Outbox/FullText，Qdrant 负责 Vector）；需 `--features pgqdrant,neo4jprofile` 組建，未接線組建在啟動探測前即拒絕（build-time refusal）。憑證僅經環境變數（`UKMA_NEO4J_USER` / `UKMA_NEO4J_PASSWORD` / `UKMA_NEO4J_DATABASE`），永不寫入設定檔。未設定時 Graph 埠由 PostgreSQL graph 表承担，行為不變。
+
 ### 8.3 應用與表面（`apps/` 與根目錄）
 
 | 元件                                                         | 功能                                                                                       |

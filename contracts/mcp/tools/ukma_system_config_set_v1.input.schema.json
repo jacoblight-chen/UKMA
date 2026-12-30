@@ -49,6 +49,9 @@
             },
             "mysql_url": {
               "type": "string"
+            },
+            "neo4j_url": {
+              "type": "string"
             }
           },
           "required": []

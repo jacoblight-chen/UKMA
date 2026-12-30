@@ -58,7 +58,9 @@ ukma config show      # 印出解析後的有效設定（憑證遮罩）＋來�
     "project_id": "project-dev",         // 專案隔離；預設 "default"
     "postgres_url": "",                  // Postgres DSN（kind=postgres 時）
     "qdrant_url": "",                    // Qdrant 位址（向量埠，kind=postgres 時）
-    "mysql_url": "mysql://root@127.0.0.1:3306/ukma_test"  // MySQL DSN（kind=mysql 時；缺 DSN 是有名稱的拒絕）
+    "mysql_url": "mysql://root@127.0.0.1:3306/ukma_test",  // MySQL DSN（kind=mysql 時；缺 DSN 是有名稱的拒絕）
+    "neo4j_url": ""                      // Neo4j HTTP 端點（kind=postgres 的選填圖附加元件；設定後 Graph 埠由 Neo4j 承擔，
+                                         // 需 `--features pgqdrant,neo4jprofile`；憑證留在環境變數 UKMA_NEO4J_USER/PASSWORD/DATABASE）
   },
 
   // ── 靜態加密（at-rest encryption key） ───────────────────────────
@@ -164,6 +166,53 @@ ukma config show      # 印出解析後的有效設定（憑證遮罩）＋來�
 > （無 `//` 註解），且**不可**出現註解中未列出的欄位——未知欄位（包含任何
 > 明文憑證欄位）一律解析失敗。
 
+### 2.1 推薦部署：sqlite「同主機、小團隊共用」
+
+執行期工廠預設仍是專案本地的 `<cwd>/.ukma/ukma.sqlite`（init 前即可用、
+`uninit` 安全）。**小團隊在同主機共用**時，官方推薦的設定檔預設是把
+`db_path` 指向本機檔案系統上一個專用目錄，讓全團隊共用同一個資料庫檔；
+隔離靠 `ScopeRef`（tenant/project）邏輯達成，與 Profile C 同一契約。
+
+```jsonc
+{
+  "profile": {
+    "kind": "sqlite",
+    // 本機磁碟上的專用共用目錄（非 .ukma/、非網路磁碟、非雲端同步目錄）。
+    // 目錄必須已存在：自訂 db_path 的父目錄缺席是有名稱的錯誤，不靜默 mkdir。
+    "db_path": "D:\\ukma-shared\\ukma-team.sqlite",   // Windows 範例
+    // "db_path": "/var/lib/ukma/ukma-team.sqlite",   // Linux/macOS 範例
+    // 每人／每團隊設不同的 tenant/project：預設都是 "default"，
+    // 不设就会全部落进同一个 scope（等于没有隔离）。
+    "tenant_id": "team-acme",
+    "project_id": "default"
+  },
+  "encryption": {
+    // 共用檔案是團隊共有的實體資產：建議啟用 at-rest 加密。
+    "key_env": "UKMA_ENCRYPTION_KEY",
+    "key_id": "kid-1",
+    "required": true
+  }
+}
+```
+
+**位置選擇規則**（依重要性）：
+
+1. **本機檔案系統**的专用目錄——NFS/SMB 網路磁碟機上的 sqlite WAL 锁不可靠；
+   避開 OneDrive/Dropbox 等雲端同步目錄（同步工具可能在寫入中途搬動 `-wal`/`-shm`）。
+2. **不在任何專案的 `.ukma/` 內**——`ukma uninit` 會移除該目錄。
+3. 目錄**預先建好**且所有寫入者有讀寫權限（WAL 的 sidecar 檔建在 DB 檔旁邊）。
+4. 檔名 `.stem` 決定 artifact 根：`ukma-team.sqlite` → 相鄰的 `ukma-team.artifacts/`，
+   两者是同一備份邊界，放在同一母目錄下一起備份。
+
+**跨進程共用是明文支援的**：sqlite adapter 用 WAL＋`busy_timeout`（5 秒）＋
+`writer` 表 fencing token，讓多個進程同时持檔而不丢写（读者與寫者並發、
+争用写者排队而非 `SQLITE_BUSY`）。heavy 并发写或跨机器部署请改用 Profile C。
+
+web-studio 的 System → configuration 頁在 kind=`sqlite` 時提供「Same-host
+small-team sharing」區塊：輸入共用目錄即预填 `db_path` 為 `<dir>/ukma-team.sqlite`
+（仍可手改），並列出上述检查清单。此區塊**不新增 wire 欄位**——衍生值仍以
+ordinary `db_path` 经 `system.config_set` 寫入。
+
 ---
 
 ## 3. 逐欄環境變數對映表
@@ -180,6 +229,7 @@ ukma config show      # 印出解析後的有效設定（憑證遮罩）＋來�
 | profile.postgres_url | `UKMA_PG_URL` | `""` |
 | profile.qdrant_url | `UKMA_QDRANT_URL` | `""` |
 | profile.mysql_url | `UKMA_MYSQL_URL` | `""` |
+| profile.neo4j_url | `UKMA_NEO4J_URL` | `""` |
 | encryption.key_env | （檔名本身是變數名；變數預設 `UKMA_ENCRYPTION_KEY`） | `UKMA_ENCRYPTION_KEY` |
 | encryption.key_id | `UKMA_ENCRYPTION_KEY_ID` | `None` |
 | encryption.required | `UKMA_ENCRYPTION_REQUIRED` | `false` |
@@ -266,7 +316,9 @@ web-studio 的 System → Models & configuration 頁（ADR-105 統一設定檔�
 `system.capabilities` 與 `system.storage_status`）→ **Read**（解析視圖，
 13 區段＋層級載入報告，並預填下方編輯器）→ **Edit**（`profile` 專用
 編輯表單——kind 下拉＋依 kind 條件顯示 db_path / postgres_url /
-mysql_url；其余 12 區段為收合的 `<details>` 群組，欄位預填解析值，
+mysql_url，另附 postgres 適用的 qdrant_url 與 neo4j_url 圖附加元件欄位，
+以及 sqlite 適用的「Same-host small-team sharing」共用模式區塊（輸入共用
+目錄即预填 db_path，不新增 wire 欄位）；其余 12 區段為收合的 `<details>` 群組，欄位預填解析值，
 空白欄位保留現值）→ **Runtime key**（標註 runtime-only）。舊的
 llm.json / db.json 專屬表單已退役（其 wire 操作 SYS-49..52 保留，寫入
 的正是統一設定檔的 `llm` / `db` 區段）。

@@ -259,6 +259,25 @@ pub fn build(config: &AdapterProfileConfig) -> Result<Composed, String> {
             })
         }
         AdapterProfileKind::Postgres { url, qdrant_url } => {
+            // The optional Neo4j graph add-on (profile.neo4j_url /
+            // UKMA_NEO4J_URL). A stated add-on that this binary cannot serve
+            // is a build-time refusal, checked before the service probes: an
+            // operator's declared intent must not be masked by an unrelated
+            // reachability error.
+            let neo4j_url = ukma_config::load().profile.neo4j_url.value.clone();
+            if !neo4j_url.trim().is_empty() {
+                #[cfg(not(feature = "neo4jprofile"))]
+                {
+                    let _ = (url, qdrant_url);
+                    return Err(
+                        "profile `postgres` declares a Neo4j graph add-on (UKMA_NEO4J_URL or \
+                         profile.neo4j_url) but the storage build is not wired with it in this \
+                         binary; build with `--features pgqdrant,neo4jprofile` to attach the \
+                         Neo4j graph adapter; see ADR-061/ADR-062"
+                            .to_string(),
+                    );
+                }
+            }
             // Fail closed (ADR-061/ADR-062): every service of the profile must
             // answer before one of them is handed to the stack. The probe
             // refuses with `CAPABILITY_UNAVAILABLE` naming the first service
@@ -293,11 +312,51 @@ pub fn build(config: &AdapterProfileConfig) -> Result<Composed, String> {
                     FilesystemArtifacts::open(pgqdrant_artifact_root()?)
                         .map_err(|error| error.to_string())?,
                 );
+                // The graph add-on: with `profile.neo4j_url` stated, Neo4j
+                // serves the Graph port (the adapter's own probe runs inside
+                // `connect`); otherwise the PostgreSQL graph tables do.
+                let (graph, graph_adapters, graph_warnings): (
+                    Arc<dyn GraphPort>,
+                    Vec<String>,
+                    Vec<String>,
+                ) = if neo4j_url.trim().is_empty() {
+                    (
+                        Arc::clone(&postgres) as Arc<dyn GraphPort>,
+                        Vec::new(),
+                        Vec::new(),
+                    )
+                } else {
+                    let user =
+                        std::env::var("UKMA_NEO4J_USER").unwrap_or_else(|_| "neo4j".to_string());
+                    let password = std::env::var("UKMA_NEO4J_PASSWORD").unwrap_or_default();
+                    let database = std::env::var("UKMA_NEO4J_DATABASE")
+                        .unwrap_or_else(|_| "neo4j".to_string());
+                    match ukma_adapter_neo4j::Neo4jStore::connect(
+                        &neo4j_url, &user, &password, &database,
+                    ) {
+                        Ok(store) => (
+                            Arc::new(store) as Arc<dyn GraphPort>,
+                            vec!["neo4j".to_string()],
+                            vec![
+                                "the graph port is served by Neo4j (add-on); the PostgreSQL \
+                                 graph tables stay unused, so a postgres-only backup misses \
+                                 graph data"
+                                    .to_string(),
+                            ],
+                        ),
+                        Err(error) => {
+                            return Err(format!(
+                                "CAPABILITY_UNAVAILABLE: the `postgres` profile declares the \
+                                 Neo4j graph add-on but it is unreachable (Neo4j at \
+                                 {neo4j_url}); the adapter probe failed: {error}"
+                            ));
+                        }
+                    }
+                };
                 let capabilities = vec![
                     CapabilityProbe::capabilities(&*postgres),
                     CapabilityProbe::capabilities(&*qdrant),
                 ];
-                let graph: Arc<dyn GraphPort> = postgres.clone();
                 let metadata: Arc<dyn MetadataPort> = postgres.clone();
                 let fulltext: Arc<dyn FullTextPort> = postgres.clone();
                 let vector: Arc<dyn VectorPort> = qdrant.clone();
@@ -322,17 +381,17 @@ pub fn build(config: &AdapterProfileConfig) -> Result<Composed, String> {
                      postgres-only backup misses them"
                         .to_string(),
                 ];
+                warnings.extend(graph_warnings);
                 warnings.extend(note);
+                let mut adapters = vec!["postgres".to_string(), "qdrant".to_string()];
+                adapters.extend(graph_adapters);
+                adapters.push("filesystem-artifacts".to_string());
                 Ok(Composed {
                     router: Arc::new(router),
                     profile: "postgres",
                     encryption: state,
                     warnings,
-                    adapters: vec![
-                        "postgres".to_string(),
-                        "qdrant".to_string(),
-                        "filesystem-artifacts".to_string(),
-                    ],
+                    adapters,
                 })
             }
             #[cfg(not(feature = "pgqdrant"))]
@@ -1667,6 +1726,51 @@ mod tests {
             error.contains("memory|sqlite|postgres|mysql"),
             "the refusal must list every accepted kind, got: {error}"
         );
+    }
+
+    #[test]
+    fn a_declared_neo4j_add_on_is_refused_before_the_service_probes() {
+        let _guard = lock_env_tests();
+        std::env::set_var("UKMA_NEO4J_URL", "http://127.0.0.1:7474");
+        // The refusal is a build-time fact, not a reachability fact: it must
+        // fire even when every service address is dead.
+        let outcome = build(&AdapterProfileConfig {
+            kind: AdapterProfileKind::Postgres {
+                url: "postgres://127.0.0.1:1/x".into(),
+                qdrant_url: "http://127.0.0.1:1".into(),
+            },
+            tenant_id: "t1".into(),
+            project_id: "p1".into(),
+        });
+        std::env::remove_var("UKMA_NEO4J_URL");
+        #[cfg(not(feature = "neo4jprofile"))]
+        {
+            let error = match outcome {
+                Ok(_) => panic!("a declared add-on the binary cannot serve must be refused"),
+                Err(error) => error,
+            };
+            assert!(
+                error.contains("Neo4j graph add-on"),
+                "the refusal names the add-on: {error}"
+            );
+            assert!(
+                error.contains("neo4jprofile"),
+                "the refusal names the feature that wires it: {error}"
+            );
+        }
+        #[cfg(feature = "neo4jprofile")]
+        {
+            // The build is wired, so the add-on is now probed like any other
+            // service: the dead address must be named, fail closed.
+            let error = match outcome {
+                Ok(_) => panic!("an unreachable add-on must be refused"),
+                Err(error) => error,
+            };
+            assert!(
+                error.contains("CAPABILITY_UNAVAILABLE"),
+                "the wired build probes the add-on and refuses: {error}"
+            );
+        }
     }
 
     #[test]

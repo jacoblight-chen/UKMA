@@ -4961,6 +4961,12 @@ function renderSettings(state) {
     const kindOptions = PROFILE_KINDS.map(
       (v) => `<option value="${v}"${kind === v ? ' selected' : ''}>${v}</option>`,
     ).join('');
+    // The shared-mode preview: the derived DB path for the recommended
+    // same-host team deployment. The runtime factory default stays
+    // project-local (`<cwd>/.ukma/ukma.sqlite`); this block only prefills a
+    // shared location into `db_path` — no new wire field is introduced.
+    const currentDbPath = String(p.db_path ?? '').trim();
+    const derivedPathLabel = currentDbPath || '<dir>/ukma-team.sqlite';
     const kindField = (kindValue, fieldName, legend, hint) => `
 <fieldset data-kind-for="${kindValue}"${kind === kindValue ? '' : ' hidden'}>
   <legend>${legend}</legend>
@@ -4983,9 +4989,27 @@ function renderSettings(state) {
   </fieldset>
 ${kindField('sqlite', 'db_path', 'SQLite storage', 'The SQLite database file used when kind is <code>sqlite</code>.')}
 ${kindField('postgres', 'postgres_url', 'PostgreSQL', 'The PostgreSQL DSN used when kind is <code>postgres</code>.')}
+<fieldset data-kind-for="sqlite"${kind === 'sqlite' ? '' : ' hidden'}>
+  <legend>Same-host small-team sharing (recommended for teams)</legend>
+  <p class="muted">The runtime factory default stays <code>&lt;cwd&gt;/.ukma/ukma.sqlite</code> (project-local, usable before <code>ukma init</code>). For a team-shared database, point <code>db_path</code> at a dedicated directory on the <strong>local filesystem</strong>: type a shared directory below and it prefills <code>db_path</code> (above) as <code>&lt;dir&gt;/ukma-team.sqlite</code> — still editable by hand.</p>
+  <label for="settings-profile-shared_dir">Shared directory</label>
+  <input id="settings-profile-shared_dir" name="shared_dir" placeholder="D:\\ukma-shared or /var/lib/ukma" autocomplete="off" data-shared-dir />
+  <p class="muted">Derived DB path: <code id="settings-profile-derived-path">${derivedPathLabel}</code></p>
+  <ul class="muted">
+    <li>Local filesystem only — not NFS/SMB network drives, not cloud-synced folders (OneDrive/Dropbox).</li>
+    <li>The directory must already exist: a custom <code>db_path</code> with a missing parent is a named error, never a silent mkdir.</li>
+    <li>Never inside a project's <code>.ukma/</code> — <code>ukma uninit</code> removes that directory.</li>
+    <li>Set a distinct <code>tenant_id</code>/<code>project_id</code> per user or team: the defaults (<code>default</code>) share one scope.</li>
+    <li>Back up the DB file together with the adjacent <code>ukma-team.artifacts/</code> directory.</li>
+    <li>Enable at-rest encryption (<code>UKMA_ENCRYPTION_KEY</code>) for a shared file.</li>
+  </ul>
+</fieldset>
 ${kindField('mysql', 'mysql_url', 'MySQL', 'The MySQL DSN (<code>mysql://user[:pass@]host[:port]/database</code>) used when kind is <code>mysql</code>.')}
   <label for="settings-profile-qdrant_url">qdrant_url (optional; the vector backend for the postgres profile)</label>
   <input id="settings-profile-qdrant_url" name="qdrant_url" value="${attributeValue(p.qdrant_url ?? '')}" autocomplete="off" />
+  <label for="settings-profile-neo4j_url">neo4j_url (optional; the graph add-on for the postgres profile — requires the <code>neo4jprofile</code> build)</label>
+  <input id="settings-profile-neo4j_url" name="neo4j_url" value="${attributeValue(p.neo4j_url ?? '')}" autocomplete="off" />
+  <p class="muted">When <code>neo4j_url</code> is set under kind <code>postgres</code>, the Graph port is served by Neo4j instead of the PostgreSQL graph tables; credentials stay in the server environment (<code>UKMA_NEO4J_USER</code> / <code>UKMA_NEO4J_PASSWORD</code> / <code>UKMA_NEO4J_DATABASE</code>), never in the file. A build without the add-on feature refuses the configuration at boot.</p>
   <button type="submit">Write storage profile</button>
 </form>`;
   }
