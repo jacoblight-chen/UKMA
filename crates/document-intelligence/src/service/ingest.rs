@@ -242,7 +242,11 @@ impl DocumentService {
         {
             let mut state = self.lock();
             advance_to(&mut state, job_id, Stage::Committing)?;
-            state.documents.insert(index.document_id.clone(), index);
+            let document_id = index.document_id.clone();
+            state.documents.insert(document_id.clone(), index);
+            // The commit point: mark the document for the persistence flush
+            // (the gateway drains the dirty set after the operation).
+            state.dirty_docs.insert(document_id);
             state.generation.publish(&generation);
             state
                 .job_documents

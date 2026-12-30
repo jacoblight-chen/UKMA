@@ -154,6 +154,11 @@ impl DocumentService {
         let scope = index.scope.clone();
         state.documents.remove(&request.document_id);
         state.sequence += 1;
+        // The removal is a committed mutation: the tombstone must reach the
+        // persistence port so a restart does not resurrect the document.
+        state
+            .dirty_removed
+            .insert(request.document_id.clone(), scope.clone());
         state.removed.insert(
             request.document_id.clone(),
             RemovedDoc { scope, block_count },

@@ -43,6 +43,7 @@ pub mod documents;
 pub mod fts_store;
 pub mod graph_persistence;
 pub mod graph_store;
+pub mod live_documents;
 pub mod snapshot;
 pub mod vector_store;
 pub mod wal_valve;

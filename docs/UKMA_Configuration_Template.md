@@ -228,6 +228,27 @@ small-team sharing」區塊：輸入共用目錄即预填 `db_path` 為 `<dir>/u
 （仍可手改），並列出上述检查清单。此區塊**不新增 wire 欄位**——衍生值仍以
 ordinary `db_path` 经 `system.config_set` 寫入。
 
+### 2.2 文件知識持久化（live document store）
+
+文件域的 live 索引（agent 經 `document.ingest` 吃進的解析結果）預設是
+**進程內記憶體**：session 中的 ingest 重啟即失憶。sqlite profile 現在提供
+持久化 seam，讓文件知識與 memory 一样跨重啟存活：
+
+- **存放位置**：ukma-server 啟動時由 `db_path` 推導 `<dir>/<stem>-documents.sqlite`
+  （與 profile DB 同目錄、同 stem——`<stem>.artifacts/` 的同一 convention；共用
+  `ukma-team.sqlite` 的團隊部署得到相旁的共用 store，同一備份邊界）。
+- **寫入時機**：gateway 的 post-commit hook（M9-S01 durability boundary，與
+  memory flush 共用同一個 hook slot）在每個成功的 mutating 操作後 flush
+  committed 的文件變更（ingest / import / reindex / remove / tags / attrs）。
+  flush 失敗記到 stderr、**不中斷操作**（fail-open，與 memory flush 同一 stance）。
+- **啟動還原**：boot 時重放 `default/default` scope（`restore_scope`）；已刪除的
+  文件靠 tombstone 保持刪除（重啟不會复活）。其他 scope 由部署端逐 scope 呼叫
+  `restore_scope`（多 tenant 部署的未来工作）。
+- **postgres / mysql profile**：目前回傳 `None`（live 索引維持 process-scoped）——
+  各自的 document adapter 尚未落地；這是明文状态，不是 silently downgrade。
+- **與 init cache 的界線**：`.ukma/documents.db`（init 掃描的解析投影）仍是
+  **cache**；live store 是另一個檔案，两者不共用、不互相覆盖。
+
 ---
 
 ## 3. 逐欄環境變數對映表

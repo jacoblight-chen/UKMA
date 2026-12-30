@@ -259,6 +259,8 @@ impl DocumentService {
         index.requirements = self.extract_candidates(&index, EXTRACTOR_PROFILE)?;
         let mut state = self.lock();
         state.documents.insert(document_id.to_string(), index);
+        // A reindex replaces the document's content: persist the new shape.
+        state.dirty_docs.insert(document_id.to_string());
         state.generation.publish(&generation);
         Ok((content_hash, block_count, generation))
     }

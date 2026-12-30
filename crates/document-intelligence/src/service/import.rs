@@ -32,6 +32,12 @@ pub struct ImportedSource {
     /// Artifact bytes retained for `get_source_span` (empty when the record
     /// carries none — the blocks still answer, the span view stays empty).
     pub artifact: Vec<u8>,
+    /// Content metadata tags (ADR-108, S09); empty when the record carries
+    /// none.
+    pub tags: Vec<String>,
+    /// Content metadata attributes (ADR-108, S09); empty when the record
+    /// carries none.
+    pub attrs: BTreeMap<String, String>,
 }
 
 impl DocumentService {
@@ -103,14 +109,17 @@ impl DocumentService {
             generation: generation.clone(),
             artifact: imported.artifact,
             media: None,
-            tags: BTreeSet::new(),
-            attrs: BTreeMap::new(),
+            tags: imported.tags.iter().cloned().collect(),
+            attrs: imported.attrs.clone(),
             unparsed_count: 0,
             metadata_revision: 0,
         };
         index.recompute_unparsed_count();
         let document_id = index.document_id.clone();
         state.documents.insert(document_id.clone(), index);
+        // An import is a committed mutation: mark it for the persistence
+        // flush so a runtime import survives a restart like an ingest does.
+        state.dirty_docs.insert(document_id.clone());
         state.generation.publish(&generation);
         Ok(document_id)
     }
@@ -220,6 +229,8 @@ mod tests {
             parser_id: "ukma-markdown".into(),
             parser_version: "1".into(),
             completeness: "complete".into(),
+            tags: Vec::new(),
+            attrs: BTreeMap::new(),
             artifact: b"the system must log every import".to_vec(),
         }
     }

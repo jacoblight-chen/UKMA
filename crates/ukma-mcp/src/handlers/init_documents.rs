@@ -13,6 +13,7 @@
 //! is scope-less); they land in the `default`/`default` scope, the same
 //! scope the CLI's own ingest context uses and the studio's default page.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -81,6 +82,10 @@ pub fn import_init_documents(
                 // The cache keeps no artifact bytes, so a source-span read
                 // answers with the blocks alone — stated, not faked.
                 artifact: Vec::new(),
+                // The init cache is a parse projection: it carries no content
+                // metadata of its own (ADR-108 metadata is a live-layer write).
+                tags: Vec::new(),
+                attrs: BTreeMap::new(),
             })
             .map_err(|error| format!("importing {}: {error}", record.path))?;
         imported += 1;

@@ -144,6 +144,12 @@ impl DocumentService {
             };
             (etag, request.attrs.len() as u32, changed)
         };
+        if changed {
+            // A changed attribute set is a committed mutation: persist the
+            // new shape (a no-op write leaves the dirty set alone).
+            let mut state = self.lock();
+            state.dirty_docs.insert(request.document_id.clone());
+        }
         Ok(SetDocAttrsResult {
             document_id: request.document_id.clone(),
             attr_count,
@@ -199,6 +205,11 @@ impl DocumentService {
             index.etag.clone()
         };
         let stored: Vec<String> = index.tags.iter().cloned().collect();
+        if changed {
+            // A changed tag set is a committed mutation: persist the new
+            // shape (a no-op write leaves the dirty set alone).
+            state.dirty_docs.insert(document_id.to_string());
+        }
         Ok((etag, stored, changed))
     }
 

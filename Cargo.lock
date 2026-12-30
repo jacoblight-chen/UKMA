@@ -4225,6 +4225,7 @@ name = "ukma-adapter-sqlite"
 version = "0.2.1"
 dependencies = [
  "code-intelligence",
+ "document-intelligence",
  "graph-engine",
  "rusqlite",
  "serde_json",
@@ -4298,6 +4299,7 @@ dependencies = [
 name = "ukma-composition"
 version = "0.2.1"
 dependencies = [
+ "document-intelligence",
  "embedding-engine",
  "graph-engine",
  "intelligence-core",

@@ -1167,6 +1167,14 @@ pub enum DocumentError {
         /// The offending key.
         key: String,
     },
+    /// The wired durability store could not be written or read (see the
+    /// `persistence` seam). Mutating operations answer with this when their
+    /// post-commit flush fails, so a deployment never mistakes an unpersisted
+    /// document for a durable one.
+    PersistenceFailed {
+        /// Safe detail naming the failure.
+        detail: String,
+    },
 }
 
 impl DocumentError {
@@ -1199,6 +1207,7 @@ impl DocumentError {
             DocumentError::CostCeilingExceeded { .. } => "RESOURCE_LIMIT",
             DocumentError::WatchInvalidTarget { .. } => "WATCH_INVALID_TARGET",
             DocumentError::ReservedPrefix { .. } => "INVALID_SCHEMA",
+            DocumentError::PersistenceFailed { .. } => "PERSISTENCE_FAILED",
         }
     }
 }
@@ -1276,6 +1285,9 @@ impl std::fmt::Display for DocumentError {
             }
             DocumentError::ReservedPrefix { key } => {
                 write!(f, "metadata key `{key}` uses the reserved `ukma.*` prefix")
+            }
+            DocumentError::PersistenceFailed { detail } => {
+                write!(f, "persistence failed: {detail}")
             }
         }
     }

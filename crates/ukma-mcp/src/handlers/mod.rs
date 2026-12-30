@@ -559,6 +559,23 @@ impl Services {
         self
     }
 
+    /// Attach a document persistence port to the live document service (the
+    /// durability seam of `document-intelligence`). The gateway flushes
+    /// committed document mutations after every successful mutating operation
+    /// (the M9-S01 boundary, shared with the memory flush), so an agent's
+    /// ingest survives a restart; the deployment replays a scope at boot with
+    /// `document.restore_scope`. A service that already carries a port keeps
+    /// it (the refusal is reported, not silently dropped).
+    pub fn with_document_persistence(
+        self,
+        port: Arc<dyn document_intelligence::service::DocumentPersistencePort>,
+    ) -> Self {
+        if !self.document.attach_persistence(port) {
+            eprintln!("ukma: a document persistence port is already attached; keeping it");
+        }
+        self
+    }
+
     /// Bind the Pro service (e.g. populated from the indexed working tree).
     pub fn with_pro(mut self, pro: Arc<code_intelligence::pro::ProService>) -> Self {
         self.pro = pro;
@@ -897,14 +914,27 @@ pub fn build(services: &Services) -> Result<Gateway, String> {
     // policy (create classifies the four sources; update/remove refused)
     // driving the five live handlers.
     skill::register_skill(&mut gateway, &services.skills)?;
-    // M9-S01: the durability boundary. A persistent memory domain writes its
+    // M9-S01: the durability boundary. A persistent domain writes its
     // canonical state after every successful mutating operation, on every
-    // surface, without each handler remembering to call `flush()`.
-    if services.memory.is_persistent() {
+    // surface, without each handler remembering to call `flush()`. The memory
+    // and document domains share the single post-commit slot: the hook drains
+    // whichever persistent domains are wired (a dirty document set that is
+    // empty costs one lock, no store write).
+    let memory_persistent = services.memory.is_persistent();
+    let document_persistent = services.document.is_persistent();
+    if memory_persistent || document_persistent {
         let memory = Arc::clone(&services.memory);
+        let document = Arc::clone(&services.document);
         gateway = gateway.with_post_commit(Arc::new(move |_operation: &str| {
-            if let Err(error) = memory.flush() {
-                eprintln!("ukma: memory flush failed: {error}");
+            if memory_persistent {
+                if let Err(error) = memory.flush() {
+                    eprintln!("ukma: memory flush failed: {error}");
+                }
+            }
+            if document_persistent {
+                if let Err(error) = document.flush_persistence() {
+                    eprintln!("ukma: document persistence flush failed: {error}");
+                }
             }
         }));
     }
@@ -1137,6 +1167,116 @@ fn pack_cipher() -> Option<ukma_crypto::Cipher> {
 mod tests {
     use super::*;
     use crate::manifest;
+
+    #[test]
+    fn a_mutating_document_operation_flushes_the_persistence_port() {
+        use document_intelligence::service::{
+            DocumentPersistenceError, DocumentPersistencePort, PersistedDocument,
+        };
+        use std::sync::Mutex;
+
+        /// A port that records every write, so the test can assert the
+        /// durability boundary fired.
+        #[derive(Default)]
+        struct RecordingPort {
+            records: Mutex<Vec<PersistedDocument>>,
+        }
+
+        impl DocumentPersistencePort for RecordingPort {
+            fn put_document(
+                &self,
+                record: &PersistedDocument,
+            ) -> Result<(), DocumentPersistenceError> {
+                self.records.lock().expect("port").push(record.clone());
+                Ok(())
+            }
+            fn load_scope(
+                &self,
+                _tenant_id: &str,
+                _project_id: &str,
+            ) -> Result<Vec<PersistedDocument>, DocumentPersistenceError> {
+                Ok(self.records.lock().expect("port").clone())
+            }
+            fn put_tombstone(
+                &self,
+                _tenant_id: &str,
+                _project_id: &str,
+                _document_id: &str,
+            ) -> Result<(), DocumentPersistenceError> {
+                Ok(())
+            }
+            fn load_tombstones(
+                &self,
+                _tenant_id: &str,
+                _project_id: &str,
+            ) -> Result<Vec<String>, DocumentPersistenceError> {
+                Ok(Vec::new())
+            }
+        }
+
+        // A real file for the file-document source to read (the thread name
+        // is sanitized: a test thread can carry `:`, illegal in a Windows
+        // path).
+        let safe: String = std::thread::current()
+            .name()
+            .unwrap_or("test")
+            .chars()
+            .filter(|ch| ch.is_alphanumeric())
+            .collect();
+        let dir =
+            std::env::temp_dir().join(format!("ukma-gw-docflush-{}-{safe}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let file = dir.join("spec.md");
+        std::fs::write(&file, "# Spec\n\nthe system must persist every ingest.\n")
+            .expect("writes the fixture");
+
+        let port = Arc::new(RecordingPort::default());
+        let services = Services::in_memory()
+            .with_file_documents()
+            .with_document_persistence(Arc::clone(&port) as _);
+        let gateway = build(&services).expect("the gateway builds");
+
+        let request = ukma_contracts::RequestEnvelope {
+            api_version: "1.2.3".into(),
+            operation: "document.ingest".to_string(),
+            context: crate::stdio::dev_context(
+                "test",
+                "document.ingest",
+                &["document:read", "document:index"],
+            ),
+            input: serde_json::json!({
+                "source": {
+                    "source_uri": file.to_string_lossy(),
+                    "media_type": "text/markdown",
+                    "content_hash": "",
+                    "revision": "rev-1",
+                    "language_hint": null,
+                    "artifact_ref": file.to_string_lossy(),
+                },
+                "parser_profile": "markdown/1",
+                "include_images": false,
+                "asynchronous": true,
+            }),
+        };
+        let response = gateway.dispatch(request);
+        assert!(
+            response.error.is_none(),
+            "the ingest succeeds: {:?}",
+            response.error
+        );
+
+        let records = port.records.lock().expect("port");
+        assert_eq!(
+            records.len(),
+            1,
+            "the post-commit flush persisted the ingested document"
+        );
+        assert!(
+            !records[0].blocks.is_empty(),
+            "the persisted record carries the parsed blocks"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn every_registered_operation_has_a_handler() {

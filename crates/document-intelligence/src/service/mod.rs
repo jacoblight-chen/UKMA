@@ -65,6 +65,7 @@ mod ingest;
 mod inmemory_artifacts;
 mod media;
 mod metadata;
+mod persistence;
 mod queries;
 mod reindex;
 mod relations;
@@ -77,6 +78,9 @@ mod watches;
 
 pub use import::ImportedSource;
 pub use inmemory_artifacts::{DocumentAuthorizer, InMemoryDocuments, ScopeAuthorizer};
+pub use persistence::{
+    DocumentPersistenceError, DocumentPersistencePort, PersistedDocument, RestoreReport,
+};
 
 // ---------------------------------------------------------------------------
 // Ports
@@ -187,6 +191,13 @@ pub(crate) struct ServiceState {
     documents: BTreeMap<String, DocIndex>,
     /// Durable tombstones for removed document sources (DAPI-15).
     removed: BTreeMap<String, RemovedDoc>,
+    /// Documents mutated since the last persistence flush (see `persistence`).
+    /// The gateway's post-commit hook drains them; a mutation marks its
+    /// document, the flush writes the records.
+    dirty_docs: BTreeSet<String>,
+    /// Removed document ids (with their owning scope) pending a tombstone
+    /// write through the persistence port.
+    dirty_removed: BTreeMap<String, ScopeRef>,
     jobs: JobManager,
     job_documents: BTreeMap<String, String>,
     job_scopes: BTreeMap<String, ScopeRef>,
@@ -322,6 +333,11 @@ pub struct DocumentService {
     /// `clock() + schedule`, so a deployment — or a test — offers one clock to
     /// both the registration and the refresh pass.
     clock: Box<dyn Fn() -> i64 + Send + Sync>,
+    /// The durability seam for the live index (see `persistence`). `None` is
+    /// the development profile: ingest answers, nothing survives the process.
+    /// Attachable after construction — the live index is built before the
+    /// deployment knows its store.
+    persistence: Mutex<Option<Arc<dyn DocumentPersistencePort>>>,
     state: Mutex<ServiceState>,
     /// External cancel gate for long-running system operations (e.g. `system.reindex`).
     /// When set, the operation stops before the next document and records `cancelled: true`.
@@ -346,6 +362,7 @@ impl DocumentService {
             derived: None,
             outbox: None,
             clock: Box::new(now_secs),
+            persistence: Mutex::new(None),
             state: Mutex::new(ServiceState::default()),
             cancel: None,
         }

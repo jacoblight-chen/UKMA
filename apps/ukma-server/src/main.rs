@@ -160,13 +160,40 @@ fn main() {
                     // The same boot wiring `Server::in_memory()` builds, with
                     // the memory service replaced by the durable one (the
                     // gateway then flushes it after every mutating operation).
-                    let services = ukma_mcp::Services::in_memory()
+                    let mut services = ukma_mcp::Services::in_memory()
                         .with_media_from_env()
                         .with_db_drivers_from_env()
                         .with_db_connections_from_config()
                         .with_packs_from_env()
                         .with_llm_from_env()
                         .with_memory(std::sync::Arc::clone(&memory));
+                    // Live-document durability (the sqlite profile): the
+                    // gateway flushes committed document mutations through the
+                    // store, and the boot replays the default scope, so an
+                    // agent's ingest outlives a restart. Document persistence
+                    // is a durability add-on: a store that cannot be opened
+                    // leaves the boot running with the process-scoped index
+                    // (the memory binding above still stands), and the reason
+                    // is logged rather than fatal.
+                    match ukma_composition::shared_document_persistence_from_env() {
+                        Ok(Some(persistence)) => {
+                            services = services.with_document_persistence(persistence);
+                            match services.document.restore_scope("default", "default") {
+                                Ok(report) if report.restored > 0 => eprintln!(
+                                    "ukma-server: restored {} document(s) from the live store ({} tombstone(s) honoured)",
+                                    report.restored, report.tombstoned
+                                ),
+                                Ok(_) => {}
+                                Err(error) => {
+                                    eprintln!("ukma-server: document restore skipped: {error}");
+                                }
+                            }
+                        }
+                        Ok(None) => {}
+                        Err(error) => {
+                            eprintln!("ukma-server: document persistence unavailable: {error}");
+                        }
+                    }
                     match ukma_mcp::build(&services) {
                         Ok(gateway) => {
                             eprintln!("ukma-server: memory bound to the durable profile");

@@ -126,6 +126,9 @@ impl DocumentService {
             parsed.document.document_id,
             parsed.document.blocks.len()
         );
+        // The derived document is live state like any other: mark it for the
+        // persistence flush.
+        state.dirty_docs.insert(parsed.document.document_id.clone());
         state.documents.insert(
             parsed.document.document_id.clone(),
             DocIndex {
