@@ -4295,14 +4295,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ukma-code-runtime"
-version = "0.2.1"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "ukma-composition"
 version = "0.2.1"
 dependencies = [
@@ -4317,6 +4309,7 @@ dependencies = [
  "storage-router",
  "ukma-adapter-filesystem",
  "ukma-adapter-mysql",
+ "ukma-adapter-neo4j",
  "ukma-adapter-postgres",
  "ukma-adapter-qdrant",
  "ukma-adapter-sqlite",

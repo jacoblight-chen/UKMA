@@ -59,7 +59,7 @@ UKMA 為六層式架構；每一層包含多個模組（crate）或元件，依�
 | 層     | 名稱                   | 職責                                                                                                                                   | 成員                                                                                                                                                                                            |
 | ------ | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | L5     | 存取表面層             | 協定適配、使用者互動；不含業務邏輯                                                                                                     | `ukma-cli`、`apps/ukma-server`、`apps/ukma-bot`、`web-studio`、`desktop`、`vscode-extension`、`jetbrains`、`vs2022-extension`、`dsh-ukma`、`github-action`、`npm`、`sdk/{go,python,typescript}` |
-| L4     | 編排與閘道層           | 驗證鏈、服務接線、生命週期                                                                                                             | `ukma-mcp`（gateway + 337 handlers）、`ukma-composition`、`ukma-hooks`、`ukma-privacy`、`ukma-security`、`ukma-worker`、`ukma-code-runtime`、`ukma-napi`                                        |
+| L4     | 編排與閘道層           | 驗證鏈、服務接線、生命週期                                                                                                             | `ukma-mcp`（gateway + 337 handlers）、`ukma-composition`、`ukma-hooks`、`ukma-privacy`、`ukma-security`、`ukma-worker`、`ukma-napi`                                        |
 | L3     | 網域服務層             | 知識網域與記憶抽取；網域之間**不同高度**（實測：`code-intelligence` 依賴 `memory-domain`；`memory-domain` 依賴 `traceability-engine`） | `code-intelligence`、`database-intelligence`、`document-intelligence`、`memory-domain`、`memory-extraction`、`traceability-engine`                                                              |
 | L2b    | 共享服務層             | 無領域依賴、供多網域共用；只依賴 storage-ports／契約                                                                                   | `retrieval-engine`、`embedding-engine`                                                                                                                                                          |
 | L2a    | 共用核心層             | 型別、圖引擎、儲存埠與路由、CRYPTO                                                                                                     | `intelligence-core`、`graph-engine`、`ukma-types`、`storage-ports`、`storage-router`、`ukma-crypto`                                                                                             |
@@ -516,7 +516,6 @@ plus 投影欄位：`operation_uri`（`ukma.<op>.v1`）、`mcp_tool`、`server_m
 | `ukma-privacy`          | 隱私政策、PII 處理                                                                                                                                      |
 | `ukma-security`         | 安全guards                                                                                                                                              |
 | `ukma-worker`           | 背景 worker（索引/embedding 任務）                                                                                                                      |
-| `ukma-code-runtime`     | 程式碼執行環境（ADR-048）                                                                                                                               |
 | `ukma-napi`             | N-API FFI bindings（`#[napi]` 薄包装）                                                                                                                  |
 | `ukma-cli`              | 二進位入口：--mcp/--lsp/--run-tool/commands/setup/快取/watch                                                                                            |
 | `ukma-contracts`        | 生成契約工件（Rust 型別）                                                                                                                               |
@@ -588,7 +587,7 @@ UKMA/
 ├── agent-rules/                # agent 規則資產
 ├── benchmark/  bench.json      # benchmark 定義
 ├── docs/                       # 本文件（唯一文件）
-└── Cargo.toml                  # workspace（39 members + tools）
+└── Cargo.toml                  # workspace（38 members + tools）
 ```
 
 ---

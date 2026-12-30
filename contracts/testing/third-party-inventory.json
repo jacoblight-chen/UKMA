@@ -3,9 +3,9 @@
   "command": "cargo metadata --locked --all-features --format-version 1",
   "counts": {
     "blocked": 0,
-    "external": 419,
+    "external": 479,
     "unlicensed": 0,
-    "workspace": 40
+    "workspace": 43
   },
   "packages": [
     {
@@ -14,6 +14,14 @@
       "name": "adler2",
       "reason": "permissive",
       "version": "2.0.1",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "Zlib",
+      "name": "adler32",
+      "reason": "permissive",
+      "version": "1.2.0",
       "workspace_member": false
     },
     {
@@ -46,6 +54,14 @@
       "name": "aho-corasick",
       "reason": "permissive",
       "version": "1.1.5",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
+      "name": "allocator-api2",
+      "reason": "permissive",
+      "version": "0.2.22",
       "workspace_member": false
     },
     {
@@ -173,6 +189,14 @@
       "license": "MIT OR Apache-2.0",
       "name": "base64",
       "reason": "permissive",
+      "version": "0.21.7",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
+      "name": "base64",
+      "reason": "permissive",
       "version": "0.22.1",
       "workspace_member": false
     },
@@ -198,6 +222,14 @@
       "name": "bca-tree-sitter-tcl",
       "reason": "permissive",
       "version": "2.4.0",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "BSD-3-Clause",
+      "name": "bindgen",
+      "reason": "permissive",
+      "version": "0.73.2",
       "workspace_member": false
     },
     {
@@ -254,6 +286,22 @@
       "name": "block-padding",
       "reason": "permissive",
       "version": "0.3.3",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
+      "name": "btoi",
+      "reason": "permissive",
+      "version": "0.4.3",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT/Apache-2.0",
+      "name": "bufstream",
+      "reason": "permissive",
+      "version": "0.1.4",
       "workspace_member": false
     },
     {
@@ -322,6 +370,22 @@
     },
     {
       "decision": "allowed",
+      "license": "BSD-2-Clause",
+      "name": "cedarwood",
+      "reason": "permissive",
+      "version": "0.4.6",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "Apache-2.0/MIT",
+      "name": "cexpr",
+      "reason": "permissive",
+      "version": "0.6.0",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
       "license": "MIT OR Apache-2.0",
       "name": "cfg-if",
       "reason": "permissive",
@@ -378,6 +442,14 @@
     },
     {
       "decision": "allowed",
+      "license": "Apache-2.0",
+      "name": "clang-sys",
+      "reason": "permissive",
+      "version": "1.9.1",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
       "license": "MIT OR Apache-2.0",
       "name": "clap",
       "reason": "permissive",
@@ -406,6 +478,14 @@
       "name": "clap_lex",
       "reason": "permissive",
       "version": "1.1.1",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
+      "name": "cmake",
+      "reason": "permissive",
+      "version": "0.1.58",
       "workspace_member": false
     },
     {
@@ -547,6 +627,22 @@
     {
       "decision": "allowed",
       "license": "MIT OR Apache-2.0",
+      "name": "crossbeam",
+      "reason": "permissive",
+      "version": "0.8.5",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
+      "name": "crossbeam-channel",
+      "reason": "permissive",
+      "version": "0.5.17",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
       "name": "crossbeam-deque",
       "reason": "permissive",
       "version": "0.8.8",
@@ -563,9 +659,25 @@
     {
       "decision": "allowed",
       "license": "MIT OR Apache-2.0",
+      "name": "crossbeam-queue",
+      "reason": "permissive",
+      "version": "0.3.14",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
       "name": "crossbeam-utils",
       "reason": "permissive",
       "version": "0.8.23",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT",
+      "name": "crunchy",
+      "reason": "permissive",
+      "version": "0.2.4",
       "workspace_member": false
     },
     {
@@ -615,6 +727,22 @@
       "reason": "permissive",
       "version": "0.1.1",
       "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
+      "name": "dary_heap",
+      "reason": "permissive",
+      "version": "0.3.9",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "Apache-2.0",
+      "name": "database-intelligence",
+      "reason": "permissive",
+      "version": "0.2.1",
+      "workspace_member": true
     },
     {
       "decision": "allowed",
@@ -670,6 +798,14 @@
       "name": "derive_arbitrary",
       "reason": "permissive",
       "version": "1.5.0",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "Apache-2.0 OR MIT",
+      "name": "derive_utils",
+      "reason": "permissive",
+      "version": "0.16.0",
       "workspace_member": false
     },
     {
@@ -869,6 +1005,14 @@
       "license": "Zlib",
       "name": "foldhash",
       "reason": "permissive",
+      "version": "0.1.5",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "Zlib",
+      "name": "foldhash",
+      "reason": "permissive",
       "version": "0.2.0",
       "workspace_member": false
     },
@@ -938,6 +1082,14 @@
     },
     {
       "decision": "allowed",
+      "license": "Apache-2.0/MIT",
+      "name": "fxhash",
+      "reason": "permissive",
+      "version": "0.2.1",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
       "license": "MIT",
       "name": "generic-array",
       "reason": "permissive",
@@ -970,11 +1122,27 @@
     },
     {
       "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
+      "name": "glob",
+      "reason": "permissive",
+      "version": "0.3.4",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
       "license": "Apache-2.0",
       "name": "graph-engine",
       "reason": "permissive",
       "version": "0.2.1",
       "workspace_member": true
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
+      "name": "half",
+      "reason": "permissive",
+      "version": "2.7.1",
+      "workspace_member": false
     },
     {
       "decision": "allowed",
@@ -990,6 +1158,22 @@
       "name": "hashbrown",
       "reason": "permissive",
       "version": "0.14.5",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
+      "name": "hashbrown",
+      "reason": "permissive",
+      "version": "0.15.5",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
+      "name": "hashbrown",
+      "reason": "permissive",
+      "version": "0.16.1",
       "workspace_member": false
     },
     {
@@ -1195,6 +1379,30 @@
     {
       "decision": "allowed",
       "license": "Apache-2.0",
+      "name": "include-flate",
+      "reason": "permissive",
+      "version": "0.3.5",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "Apache-2.0",
+      "name": "include-flate-codegen",
+      "reason": "permissive",
+      "version": "0.3.5",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "Apache-2.0",
+      "name": "include-flate-compress",
+      "reason": "permissive",
+      "version": "0.3.5",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "Apache-2.0",
       "name": "indexing-engine",
       "reason": "permissive",
       "version": "0.2.1",
@@ -1226,6 +1434,14 @@
     },
     {
       "decision": "allowed",
+      "license": "Apache-2.0 OR MIT",
+      "name": "io-enum",
+      "reason": "permissive",
+      "version": "1.3.0",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
       "license": "MIT OR Apache-2.0",
       "name": "ipnet",
       "reason": "permissive",
@@ -1254,6 +1470,22 @@
       "name": "itoa",
       "reason": "permissive",
       "version": "1.0.18",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT",
+      "name": "jieba-macros",
+      "reason": "permissive",
+      "version": "0.7.1",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT",
+      "name": "jieba-rs",
+      "reason": "permissive",
+      "version": "0.7.4",
       "workspace_member": false
     },
     {
@@ -1338,6 +1570,22 @@
     },
     {
       "decision": "allowed",
+      "license": "MIT",
+      "name": "libflate",
+      "reason": "permissive",
+      "version": "2.3.3",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT",
+      "name": "libflate_lz77",
+      "reason": "permissive",
+      "version": "2.3.0",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
       "license": "ISC",
       "name": "libloading",
       "reason": "permissive",
@@ -1355,6 +1603,14 @@
     {
       "decision": "allowed",
       "license": "MIT",
+      "name": "libm",
+      "reason": "permissive",
+      "version": "0.2.16",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT",
       "name": "libredox",
       "reason": "permissive",
       "version": "0.1.25",
@@ -1366,6 +1622,14 @@
       "name": "libsqlite3-sys",
       "reason": "permissive",
       "version": "0.30.1",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
+      "name": "libz-sys",
+      "reason": "permissive",
+      "version": "1.1.33",
       "workspace_member": false
     },
     {
@@ -1406,6 +1670,14 @@
       "name": "lopdf",
       "reason": "permissive",
       "version": "0.36.0",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT",
+      "name": "lru",
+      "reason": "permissive",
+      "version": "0.12.5",
       "workspace_member": false
     },
     {
@@ -1490,6 +1762,14 @@
     },
     {
       "decision": "allowed",
+      "license": "MIT/Apache-2.0",
+      "name": "minimal-lexical",
+      "reason": "permissive",
+      "version": "0.2.1",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
       "license": "MIT OR Zlib OR Apache-2.0",
       "name": "miniz_oxide",
       "reason": "permissive",
@@ -1510,6 +1790,30 @@
       "name": "multiversion_no_op",
       "reason": "permissive",
       "version": "1.0.0",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT/Apache-2.0",
+      "name": "mysql",
+      "reason": "permissive",
+      "version": "25.0.1",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT/Apache-2.0",
+      "name": "mysql_common",
+      "reason": "permissive",
+      "version": "0.32.4",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
+      "name": "named_pipe",
+      "reason": "permissive",
+      "version": "0.4.1",
       "workspace_member": false
     },
     {
@@ -1550,6 +1854,22 @@
       "name": "ndarray",
       "reason": "permissive",
       "version": "0.17.2",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "Apache-2.0 OR MIT",
+      "name": "no_std_io2",
+      "reason": "permissive",
+      "version": "0.9.4",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT",
+      "name": "nom",
+      "reason": "permissive",
+      "version": "7.1.3",
       "workspace_member": false
     },
     {
@@ -1722,6 +2042,14 @@
     },
     {
       "decision": "allowed",
+      "license": "MIT",
+      "name": "pem",
+      "reason": "permissive",
+      "version": "3.0.6",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
       "license": "MIT OR Apache-2.0",
       "name": "percent-encoding",
       "reason": "permissive",
@@ -1733,7 +2061,39 @@
       "license": "MIT",
       "name": "phf",
       "reason": "permissive",
+      "version": "0.11.3",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT",
+      "name": "phf",
+      "reason": "permissive",
       "version": "0.13.1",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT",
+      "name": "phf_codegen",
+      "reason": "permissive",
+      "version": "0.11.3",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT",
+      "name": "phf_generator",
+      "reason": "permissive",
+      "version": "0.11.3",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT",
+      "name": "phf_shared",
+      "reason": "permissive",
+      "version": "0.11.3",
       "workspace_member": false
     },
     {
@@ -1843,6 +2203,22 @@
     {
       "decision": "allowed",
       "license": "MIT OR Apache-2.0",
+      "name": "proc-macro-error-attr3",
+      "reason": "permissive",
+      "version": "3.2.0",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
+      "name": "proc-macro-error3",
+      "reason": "permissive",
+      "version": "3.2.0",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
       "name": "proc-macro2",
       "reason": "permissive",
       "version": "1.0.107",
@@ -1893,7 +2269,23 @@
       "license": "MIT OR Apache-2.0",
       "name": "rand",
       "reason": "permissive",
+      "version": "0.8.8",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
+      "name": "rand",
+      "reason": "permissive",
       "version": "0.9.5",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
+      "name": "rand_chacha",
+      "reason": "permissive",
+      "version": "0.3.1",
       "workspace_member": false
     },
     {
@@ -2018,10 +2410,26 @@
     },
     {
       "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
+      "name": "rle-decode-fast",
+      "reason": "permissive",
+      "version": "1.0.3",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
       "license": "MIT",
       "name": "rusqlite",
       "reason": "permissive",
       "version": "0.32.1",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "Apache-2.0 OR MIT",
+      "name": "rustc-hash",
+      "reason": "permissive",
+      "version": "2.1.5",
       "workspace_member": false
     },
     {
@@ -2086,6 +2494,14 @@
       "name": "ryu",
       "reason": "permissive",
       "version": "1.0.23",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT",
+      "name": "saturating",
+      "reason": "permissive",
+      "version": "0.1.0",
       "workspace_member": false
     },
     {
@@ -2269,6 +2685,14 @@
       "license": "MIT OR Apache-2.0",
       "name": "socket2",
       "reason": "permissive",
+      "version": "0.5.10",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
+      "name": "socket2",
+      "reason": "permissive",
       "version": "0.6.5",
       "workspace_member": false
     },
@@ -2294,6 +2718,14 @@
       "name": "stable_deref_trait",
       "reason": "permissive",
       "version": "1.2.1",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT OR Apache-2.0",
+      "name": "static_assertions",
+      "reason": "permissive",
+      "version": "1.1.0",
       "workspace_member": false
     },
     {
@@ -2334,6 +2766,14 @@
       "name": "strsim",
       "reason": "permissive",
       "version": "0.11.1",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "Apache-2.0/MIT",
+      "name": "subprocess",
+      "reason": "permissive",
+      "version": "0.2.15",
       "workspace_member": false
     },
     {
@@ -2890,11 +3330,27 @@
     },
     {
       "decision": "allowed",
+      "license": "MIT",
+      "name": "twox-hash",
+      "reason": "permissive",
+      "version": "1.6.3",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
       "license": "MIT OR Apache-2.0",
       "name": "typenum",
       "reason": "permissive",
       "version": "1.20.1",
       "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "Apache-2.0",
+      "name": "ukma-adapter-dbclient",
+      "reason": "permissive",
+      "version": "0.2.1",
+      "workspace_member": true
     },
     {
       "decision": "allowed",
@@ -2908,6 +3364,14 @@
       "decision": "allowed",
       "license": "Apache-2.0",
       "name": "ukma-adapter-filesystem",
+      "reason": "permissive",
+      "version": "0.2.1",
+      "workspace_member": true
+    },
+    {
+      "decision": "allowed",
+      "license": "Apache-2.0",
+      "name": "ukma-adapter-mysql",
       "reason": "permissive",
       "version": "0.2.1",
       "workspace_member": true
@@ -2971,7 +3435,7 @@
     {
       "decision": "allowed",
       "license": "Apache-2.0",
-      "name": "ukma-code-runtime",
+      "name": "ukma-composition",
       "reason": "permissive",
       "version": "0.2.1",
       "workspace_member": true
@@ -2979,7 +3443,7 @@
     {
       "decision": "allowed",
       "license": "Apache-2.0",
-      "name": "ukma-composition",
+      "name": "ukma-config",
       "reason": "permissive",
       "version": "0.2.1",
       "workspace_member": true
@@ -3370,6 +3834,30 @@
     },
     {
       "decision": "allowed",
+      "license": "MIT/Apache-2.0",
+      "name": "winapi",
+      "reason": "permissive",
+      "version": "0.3.9",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT/Apache-2.0",
+      "name": "winapi-i686-pc-windows-gnu",
+      "reason": "permissive",
+      "version": "0.4.0",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "MIT/Apache-2.0",
+      "name": "winapi-x86_64-pc-windows-gnu",
+      "reason": "permissive",
+      "version": "0.4.0",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
       "license": "MIT OR Apache-2.0",
       "name": "windows-core",
       "reason": "permissive",
@@ -3667,6 +4155,14 @@
     {
       "decision": "allowed",
       "license": "BSD-3-Clause",
+      "name": "zstd",
+      "reason": "permissive",
+      "version": "0.14.6",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "BSD-3-Clause",
       "name": "zstd-safe",
       "reason": "permissive",
       "version": "7.3.0",
@@ -3675,9 +4171,17 @@
     {
       "decision": "allowed",
       "license": "BSD-3-Clause",
+      "name": "zstd-safe",
+      "reason": "permissive",
+      "version": "8.5.0",
+      "workspace_member": false
+    },
+    {
+      "decision": "allowed",
+      "license": "BSD-3-Clause AND BSD-2-Clause",
       "name": "zstd-sys",
       "reason": "permissive",
-      "version": "2.1.2+zstd.1.5.7",
+      "version": "2.2.1+zstd.1.6.0",
       "workspace_member": false
     }
   ],
