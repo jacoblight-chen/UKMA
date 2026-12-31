@@ -64,6 +64,8 @@ pub struct StorageRouter {
     artifact: Arc<dyn ArtifactPort>,
     outbox: Arc<dyn OutboxPort>,
     capabilities: Vec<AdapterCapabilities>,
+    /// Adapter ids whose declaration came from a live `CapabilityProbe`.
+    probed: std::collections::BTreeSet<String>,
     /// Declared vector shard count for query routing (FC-D1). `1` is the
     /// undeclared/single-collection default; a deployment that partitions the
     /// vector space declares its real count with
@@ -90,6 +92,7 @@ impl StorageRouter {
             artifact,
             outbox,
             capabilities: Vec::new(),
+            probed: std::collections::BTreeSet::new(),
             vector_shards: 1,
         }
     }
@@ -136,9 +139,31 @@ impl StorageRouter {
         })
     }
 
-    /// Attach probed capabilities (last write wins per `adapter_id`).
+    /// Attach a **declaration** (last write wins per `adapter_id`).
+    ///
+    /// A declaration is not a probe: it records what the deployment says, and
+    /// `assert_ready` will not accept it for a canonical port. Use
+    /// [`StorageRouter::with_probes`] for that. Kept for the non-canonical
+    /// declarations (a development-grade graph store, a test double).
     pub fn with_capabilities(mut self, capabilities: Vec<AdapterCapabilities>) -> Self {
         for capability in capabilities {
+            self.capabilities
+                .retain(|existing| existing.adapter_id != capability.adapter_id);
+            self.capabilities.push(capability);
+        }
+        self
+    }
+
+    /// Attach the capabilities the **attached adapters themselves report**
+    /// (`CapabilityProbe`), and record them as probed.
+    ///
+    /// Readiness for a canonical port is decided by these: a hand-written
+    /// declaration can describe an adapter that is not there, a probe is the
+    /// adapter answering for itself (ADR-022).
+    pub fn with_probes(mut self, probes: &[&dyn CapabilityProbe]) -> Self {
+        for probe in probes {
+            let capability = probe.capabilities();
+            self.probed.insert(capability.adapter_id.clone());
             self.capabilities
                 .retain(|existing| existing.adapter_id != capability.adapter_id);
             self.capabilities.push(capability);
@@ -149,6 +174,18 @@ impl StorageRouter {
     /// Probed capabilities of every attached adapter.
     pub fn capabilities(&self) -> &[AdapterCapabilities] {
         &self.capabilities
+    }
+
+    /// Declarations that were never probed (no `with_probes` for this adapter).
+    ///
+    /// Empty in a composition that probes every adapter; a non-empty list is
+    /// the audit trail of a declaration nobody verified.
+    pub fn unprobed_declarations(&self) -> Vec<&str> {
+        self.capabilities
+            .iter()
+            .filter(|adapter| !self.probed.contains(&adapter.adapter_id))
+            .map(|adapter| adapter.adapter_id.as_str())
+            .collect()
     }
 
     /// Fail-closed readiness check for the ports a profile requires.
@@ -194,6 +231,24 @@ impl StorageRouter {
                 if !passing {
                     return Err(StorageError::Internal(format!(
                         "no adapter for {} satisfies the minimum production profile (§40.5)",
+                        port.as_str()
+                    )));
+                }
+                // A canonical port is decided by what the adapter reported for
+                // itself, never by a declaration somebody typed: an adapter the
+                // router knows only from a declaration is no evidence that the
+                // port is there (ADR-022).
+                let probed = serving
+                    .iter()
+                    .filter(|adapter| adapter.available)
+                    .any(|adapter| {
+                        self.probed.contains(&adapter.adapter_id)
+                            && adapter.assert_minimum_profile().is_ok()
+                    });
+                if !probed {
+                    return Err(StorageError::Internal(format!(
+                        "no probed adapter for {} satisfies the minimum production profile \
+                         (the declaration was never probed: CAPABILITY_UNAVAILABLE)",
                         port.as_str()
                     )));
                 }
@@ -266,7 +321,17 @@ mod tests {
     };
     use storage_ports::TransactionScope;
 
+    /// A router whose declarations are **probed** (the adapter-answers-for-itself
+    /// path `assert_ready` requires for a canonical port).
     fn wired(capabilities: Vec<AdapterCapabilities>) -> StorageRouter {
+        let probes: Vec<storage_ports::testing::DeclaredProbe> = capabilities
+            .into_iter()
+            .map(storage_ports::testing::DeclaredProbe)
+            .collect();
+        let refs: Vec<&dyn CapabilityProbe> = probes
+            .iter()
+            .map(|probe| probe as &dyn CapabilityProbe)
+            .collect();
         StorageRouter::new(
             Arc::new(graph_engine::InMemoryGraphStore::new()),
             Arc::new(InMemoryMetadata::new()),
@@ -275,7 +340,7 @@ mod tests {
             Arc::new(InMemoryArtifact::new()),
             Arc::new(InMemoryOutbox::new()),
         )
-        .with_capabilities(capabilities)
+        .with_probes(&refs)
     }
 
     fn full_profile(adapter_id: &str) -> AdapterCapabilities {
@@ -295,7 +360,9 @@ mod tests {
             ],
             transaction_scope: TransactionScope::MultiAggregate,
             atomic_batch: true,
+            write_idempotency: true,
             compare_and_swap: true,
+            typed_key_equality: true,
             snapshot_reads: true,
             acl_filtering: true,
             stable_cursor: true,
@@ -303,6 +370,8 @@ mod tests {
             vector_filters: true,
             fulltext_analyzers: vec!["icu-v1".into()],
             durable_outbox: true,
+            durable_canonical_transaction: true,
+            delete_tombstone: true,
             backup_restore: true,
             max_batch_size: 1000,
             available: true,
@@ -403,6 +472,37 @@ mod tests {
             .is_ok());
     }
 
+    /// A canonical port is decided by a probe, never by a typed-in declaration
+    /// (ADR-022): an adapter the router only knows from a declaration is no
+    /// evidence that the port is there.
+    #[test]
+    fn a_declaration_that_was_never_probed_cannot_satisfy_a_canonical_port() {
+        let router = StorageRouter::new(
+            Arc::new(graph_engine::InMemoryGraphStore::new()),
+            Arc::new(InMemoryMetadata::new()),
+            Arc::new(InMemoryFullText::new()),
+            Arc::new(InMemoryVector::new()),
+            Arc::new(InMemoryArtifact::new()),
+            Arc::new(InMemoryOutbox::new()),
+        )
+        .with_capabilities(vec![full_profile("declared-only")]);
+        assert_eq!(
+            router.unprobed_declarations(),
+            vec!["declared-only"],
+            "the declaration is reported as unprobed"
+        );
+        let error = router
+            .assert_ready(&[Port::Metadata])
+            .expect_err("an unprobed declaration is not evidence");
+        let message = error.to_string();
+        assert!(message.contains("never probed"), "{message}");
+
+        // The same declaration, probed, is accepted.
+        let probed = wired(vec![full_profile("declared-only")]);
+        assert!(probed.unprobed_declarations().is_empty());
+        assert!(probed.assert_ready(&[Port::Metadata, Port::Outbox]).is_ok());
+    }
+
     // ---- FC-D1: vector shard declaration and query-language routing ----
 
     fn wired_with_vector(vector: Arc<dyn VectorPort>) -> StorageRouter {
@@ -450,7 +550,9 @@ mod tests {
         .expect("four real shards");
         assert_eq!(physical.shard_count(), 4);
         let ok = wired_with_vector(Arc::new(physical))
-            .with_capabilities(vec![full_profile("sharded")])
+            .with_probes(&[&storage_ports::testing::DeclaredProbe(full_profile(
+                "sharded",
+            ))])
             .with_vector_shards(4);
         assert!(ok.assert_vector_shards().is_ok());
         assert!(ok.assert_ready(&[Port::Vector]).is_ok());

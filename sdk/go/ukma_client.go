@@ -16,31 +16,74 @@ import (
 	"strings"
 )
 
+// APIVersion is the envelope `api_version` this client sends. The gateway
+// compares only its major against the operation's declared `api_major`.
+const APIVersion = "1.0.0"
+
 // Request is the wire envelope of a UKMA operation call (single protocol;
-// no second protocol, ADR-085).
+// no second protocol, ADR-085). It mirrors `RequestEnvelope<T>` in
+// crates/ukma-contracts/src/lib.rs, whose `#[serde(deny_unknown_fields)]`
+// refuses any other shape with INVALID_SCHEMA — the field names here are the
+// contract, not a stylistic choice.
 type Request struct {
-	ApiMajor    int             `json:"api_major"`
-	OperationID string          `json:"operation_id"`
-	Scope       string          `json:"scope,omitempty"`
-	Idempotency string          `json:"idempotency_key,omitempty"`
-	Consistency string          `json:"consistency,omitempty"`
-	Input       json.RawMessage `json:"input"`
+	APIVersion string          `json:"api_version"`
+	Operation  string          `json:"operation"`
+	Context    Context         `json:"context"`
+	Input      json.RawMessage `json:"input"`
 }
 
-// Response is the wire envelope of a UKMA operation result.
+// ScopeRef mirrors the wire `ScopeRef`: tenant and project are required, the
+// four optional dimensions are omitted when absent.
+type ScopeRef struct {
+	TenantID    string  `json:"tenant_id"`
+	ProjectID   string  `json:"project_id"`
+	RepoID      *string `json:"repo_id,omitempty"`
+	WorkspaceID *string `json:"workspace_id,omitempty"`
+	AgentID     *string `json:"agent_id,omitempty"`
+	SessionID   *string `json:"session_id,omitempty"`
+}
+
+// Context mirrors the wire `RequestContext`: the caller's identity, the scope
+// it is addressing and the per-call options. `consistency` is one of
+// `eventual`, `read_your_writes`, `snapshot`, `strict_generation`.
+type Context struct {
+	RequestID          string   `json:"request_id"`
+	TraceID            string   `json:"trace_id"`
+	Scope              ScopeRef `json:"scope"`
+	PrincipalID        string   `json:"principal_id"`
+	Scopes             []string `json:"scopes"`
+	DeadlineAt         *string  `json:"deadline_at,omitempty"`
+	Consistency        string   `json:"consistency"`
+	RequiredGeneration *string  `json:"required_generation,omitempty"`
+	SnapshotID         *string  `json:"snapshot_id,omitempty"`
+	IdempotencyKey     *string  `json:"idempotency_key,omitempty"`
+	ExpectedEtag       *string  `json:"expected_etag,omitempty"`
+	DelegationToken    *string  `json:"delegation_token,omitempty"`
+}
+
+// Response mirrors the wire `ResponseEnvelope<T>`.
 type Response struct {
-	OperationID string          `json:"operation_id"`
-	Revision    string          `json:"revision,omitempty"`
-	Data        json.RawMessage `json:"data"`
-	Error       *ErrorEnvelope  `json:"error,omitempty"`
+	APIVersion       string            `json:"api_version"`
+	RequestID        string            `json:"request_id"`
+	TraceID          string            `json:"trace_id"`
+	Status           string            `json:"status"`
+	Data             json.RawMessage   `json:"data,omitempty"`
+	Error            *ErrorEnvelope    `json:"error,omitempty"`
+	Warnings         []string          `json:"warnings,omitempty"`
+	PartialReasons   []json.RawMessage `json:"partial_reasons,omitempty"`
+	SnapshotID       *string           `json:"snapshot_id,omitempty"`
+	IndexGeneration  *string           `json:"index_generation,omitempty"`
+	Freshness        string            `json:"freshness,omitempty"`
+	ObservedRevision *string           `json:"observed_revision,omitempty"`
 }
 
-// ErrorEnvelope is the error on the wire; its Code is a member of the
-// closed registry set (spec §31.3).
+// ErrorEnvelope is the error on the wire (`ErrorDetail` in the contract); its
+// Code is a member of the closed registry set (spec §31.3).
 type ErrorEnvelope struct {
-	Code      string `json:"code"`
-	Retryable bool   `json:"retryable"`
-	Message   string `json:"message,omitempty"`
+	Code         string  `json:"code"`
+	SafeMessage  string  `json:"safe_message"`
+	Retryable    bool    `json:"retryable"`
+	RetryAfterMs *uint64 `json:"retry_after_ms,omitempty"`
 }
 
 // The closed error code set (spec §31.3; ADR-035). An unlisted code MUST
@@ -192,11 +235,23 @@ func NewClient(baseURL string) *Client {
 
 // Call performs one operation over the single envelope protocol. The returned
 // *Error (when non-nil) is the envelope's error mapped onto the closed set.
-func (c *Client) Call(ctx context.Context, op OperationId, input json.RawMessage) (*Response, error) {
+//
+// The URL is the registry's `server_method` path (`/api/v1/{domain}/{operation}`)
+// and the body is the `RequestEnvelope` above — the path and the body's
+// `operation` must name the same operation (a mismatch is INVALID_SCHEMA).
+func (c *Client) Call(ctx context.Context, op OperationId, requestContext Context, input json.RawMessage) (*Response, error) {
 	if input == nil {
 		input = json.RawMessage("{}")
 	}
-	req := Request{ApiMajor: 1, OperationID: string(op), Input: input}
+	if requestContext.Consistency == "" {
+		requestContext.Consistency = "eventual"
+	}
+	req := Request{
+		APIVersion: APIVersion,
+		Operation:  string(op),
+		Context:    requestContext,
+		Input:      input,
+	}
 	body, err := json.Marshal(req)
 	if err != nil {
 		return nil, err
@@ -217,7 +272,7 @@ func (c *Client) Call(ctx context.Context, op OperationId, input json.RawMessage
 		return nil, err
 	}
 	if out.Error != nil {
-		return &out, &Error{Code: NormalizeError(out.Error.Code), Message: out.Error.Message, Op: string(op)}
+		return &out, &Error{Code: NormalizeError(out.Error.Code), Message: out.Error.SafeMessage, Op: string(op)}
 	}
 	return &out, nil
 }

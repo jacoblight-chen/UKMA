@@ -25,7 +25,8 @@ use storage_ports::capabilities::{
     unavailable_adapter, AdapterCapabilities, BackendKind, CapabilityProbe, TransactionScope,
 };
 use storage_ports::testing::{
-    InMemoryArtifact, InMemoryFullText, InMemoryMetadata, InMemoryOutbox, InMemoryVector,
+    DeclaredProbe, InMemoryArtifact, InMemoryFullText, InMemoryMetadata, InMemoryOutbox,
+    InMemoryVector,
 };
 use storage_ports::{
     EmbeddingProfile, FullTextDoc, Metric, OutboxEvent, Retention, StorageError, VectorItem,
@@ -61,7 +62,9 @@ fn full_profile(adapter_id: &str) -> AdapterCapabilities {
         ],
         transaction_scope: TransactionScope::MultiAggregate,
         atomic_batch: true,
+        write_idempotency: true,
         compare_and_swap: true,
+        typed_key_equality: true,
         snapshot_reads: true,
         acl_filtering: true,
         stable_cursor: true,
@@ -69,6 +72,8 @@ fn full_profile(adapter_id: &str) -> AdapterCapabilities {
         vector_filters: true,
         fulltext_analyzers: vec!["icu-v1".into()],
         durable_outbox: true,
+        durable_canonical_transaction: true,
+        delete_tombstone: true,
         backup_restore: true,
         max_batch_size: 1000,
         available: true,
@@ -76,7 +81,12 @@ fn full_profile(adapter_id: &str) -> AdapterCapabilities {
     }
 }
 
+/// A router whose declarations are probed (the path `assert_ready` requires
+/// for a canonical port: the adapter answers for itself, ADR-022).
 fn reference_router(capabilities: Vec<AdapterCapabilities>) -> StorageRouter {
+    let probes: Vec<DeclaredProbe> = capabilities.into_iter().map(DeclaredProbe).collect();
+    let refs: Vec<&dyn CapabilityProbe> =
+        probes.iter().map(|p| p as &dyn CapabilityProbe).collect();
     StorageRouter::new(
         Arc::new(graph_engine::InMemoryGraphStore::new()),
         Arc::new(InMemoryMetadata::new()),
@@ -85,7 +95,7 @@ fn reference_router(capabilities: Vec<AdapterCapabilities>) -> StorageRouter {
         Arc::new(InMemoryArtifact::new()),
         Arc::new(InMemoryOutbox::new()),
     )
-    .with_capabilities(capabilities)
+    .with_probes(&refs)
 }
 
 fn temp_db(name: &str) -> std::path::PathBuf {
@@ -134,8 +144,14 @@ fn a_real_probe_of_the_sqlite_adapter_yields_its_capability_declaration() {
         "the probe, not a config claim, decides which ports exist"
     );
     assert!(
-        declaration.durable_outbox && declaration.compare_and_swap && declaration.backup_restore,
+        declaration.durable_outbox && declaration.compare_and_swap,
         "probed capabilities of the real backend"
+    );
+    // RM-E9: no port exposes backup/restore, so the real backend declares it
+    // false — this is what the adapter's own probe now answers.
+    assert!(
+        !declaration.backup_restore,
+        "backup_restore has no port to rest on; the declaration must be false"
     );
 }
 
@@ -219,7 +235,11 @@ fn a_deployment_requiring_a_persistent_graph_fails_closed() {
         supported_ports: vec!["GraphPort".into(), "ArtifactPort".into()],
         transaction_scope: TransactionScope::None,
         atomic_batch: false,
+        write_idempotency: false,
         compare_and_swap: false,
+        typed_key_equality: false,
+        durable_canonical_transaction: false,
+        delete_tombstone: false,
         snapshot_reads: false,
         acl_filtering: false,
         stable_cursor: false,
@@ -249,9 +269,8 @@ fn a_deployment_requiring_a_persistent_graph_fails_closed() {
 #[test]
 fn the_real_sqlite_adapter_serves_its_declared_ports_through_the_router() {
     let store = ukma_adapter_sqlite::SqliteStore::open(temp_db("router")).unwrap();
-    let probes: Vec<&dyn CapabilityProbe> = vec![&store];
-    let capabilities = probe_all(&probes);
     let sql = Arc::new(store);
+    let probes: Vec<&dyn CapabilityProbe> = vec![sql.as_ref()];
     let router = StorageRouter::new(
         Arc::new(graph_engine::InMemoryGraphStore::new()),
         sql.clone(),
@@ -260,7 +279,7 @@ fn the_real_sqlite_adapter_serves_its_declared_ports_through_the_router() {
         Arc::new(InMemoryArtifact::new()),
         sql.clone(),
     )
-    .with_capabilities(capabilities);
+    .with_probes(&probes);
 
     // Gate: the four ports the probe declares are all served and canonical
     // ones satisfy the minimum profile.
@@ -366,6 +385,8 @@ fn a_required_port_with_no_adapter_fails_the_gate() {
             .retain(|port| port != "GraphPort");
     }
     let sql = Arc::new(store);
+    let probe = DeclaredProbe(capabilities.remove(0));
+    let refs: Vec<&dyn CapabilityProbe> = vec![&probe];
     let router = StorageRouter::new(
         Arc::new(graph_engine::InMemoryGraphStore::new()),
         sql.clone(),
@@ -374,7 +395,7 @@ fn a_required_port_with_no_adapter_fails_the_gate() {
         Arc::new(InMemoryArtifact::new()),
         sql.clone(),
     )
-    .with_capabilities(capabilities);
+    .with_probes(&refs);
     // The declaration does not include GraphPort or ArtifactPort.
     match router.assert_ready(&[Port::Graph]) {
         Err(StorageError::CapabilityUnavailable { capability }) => {

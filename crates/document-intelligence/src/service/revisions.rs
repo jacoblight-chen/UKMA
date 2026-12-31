@@ -167,8 +167,26 @@ impl DocumentService {
         } else {
             Vec::new()
         };
+        let generation = index.generation.clone();
+        let document_id = request.document_id.clone();
+        drop(state);
+        // RM-E1: the receipt already named `document.revision.stale` when the
+        // state actually changed; the event now also travels on the durable
+        // outbox (closed payload, §40.6 — ids and shape only).
+        if changed {
+            self.publish(
+                &ctx.scope,
+                "document.revision.stale",
+                &document_id,
+                1,
+                serde_json::json!({
+                    "document_id": document_id,
+                    "generation": generation,
+                }),
+            );
+        }
         Ok(ChangeReceipt {
-            resource_id: request.document_id.clone(),
+            resource_id: document_id,
             etag: next_etag,
             changed,
             events,

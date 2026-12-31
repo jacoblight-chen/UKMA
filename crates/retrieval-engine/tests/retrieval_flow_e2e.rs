@@ -271,15 +271,15 @@ fn every_stage_fails_closed_on_invalid_input() {
     assert!(index.score(&tokens("hello"), 5).is_err());
 
     // The HNSW-backed store keeps the port contract, not the index's:
-    // an undeclared profile has no vectors (empty, never fabricated) and
-    // upserting into it is MODEL_PROFILE_MISMATCH; a wrong query dimension
-    // against a declared profile is refused.
+    // searching or upserting an undeclared profile is MODEL_PROFILE_MISMATCH
+    // (never an empty success); a wrong query dimension against a declared
+    // profile is refused.
     let store = HnswVectorStore::default();
     let s = scope();
-    assert!(store
-        .search(&s, "missing", &[1.0, 0.0], 3, None)
-        .unwrap()
-        .is_empty());
+    assert!(matches!(
+        store.search(&s, "missing", &[1.0, 0.0], 3, None),
+        Err(storage_ports::StorageError::ModelProfileMismatch { .. })
+    ));
     assert!(store
         .upsert(
             &s,

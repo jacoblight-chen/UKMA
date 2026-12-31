@@ -121,14 +121,22 @@ impl StoreInner {
     pub fn put_edge(&mut self, scope: &ScopeKey, edge: &GraphEdge) {
         self.edges
             .insert((scope.clone(), edge.id.clone()), edge.clone());
-        self.outgoing
+        // Re-upserting the same edge id must not append it a second time to
+        // the adjacency lists (neighbour queries would report duplicates).
+        let outgoing = self
+            .outgoing
             .entry((scope.clone(), edge.source_id.clone()))
-            .or_default()
-            .push(edge.id.clone());
-        self.incoming
+            .or_default();
+        if !outgoing.contains(&edge.id) {
+            outgoing.push(edge.id.clone());
+        }
+        let incoming = self
+            .incoming
             .entry((scope.clone(), edge.target_id.clone()))
-            .or_default()
-            .push(edge.id.clone());
+            .or_default();
+        if !incoming.contains(&edge.id) {
+            incoming.push(edge.id.clone());
+        }
     }
 
     /// Fetch an edge in scope.

@@ -424,6 +424,37 @@ impl DocumentService {
         true
     }
 
+    /// Publish one registered document event on the deployment's outbox
+    /// (RM-E1).
+    ///
+    /// A `None` outbox is an honest no-op (in-memory mode); a refused enqueue
+    /// never aborts the operation that already succeeded (INV-06) — the same
+    /// contract the watch pass follows. Payloads are closed (§40.6): ids,
+    /// kinds and counters, never document text.
+    pub(super) fn publish(
+        &self,
+        scope: &ScopeRef,
+        event_type: &str,
+        aggregate_ref: &str,
+        aggregate_revision: u64,
+        payload: serde_json::Value,
+    ) {
+        if let Some(outbox) = self.outbox.lock().ok().and_then(|slot| slot.clone()) {
+            let _ = outbox.enqueue(
+                scope,
+                OutboxEvent {
+                    event_id: format!("{event_type}:{aggregate_ref}:{aggregate_revision}"),
+                    event_type: event_type.to_string(),
+                    event_version: 1,
+                    aggregate_ref: aggregate_ref.to_string(),
+                    aggregate_revision,
+                    payload,
+                    idempotency_key: None,
+                },
+            );
+        }
+    }
+
     /// Offer the deployment's wall clock (ADR-084 seam). The same clock the
     /// `watch_refresh` runner is driven by, so a watch's due time is a fact
     /// of that clock, not of the process boot time.

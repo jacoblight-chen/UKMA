@@ -68,6 +68,9 @@ pub struct IngestSourceStore {
 struct Inner {
     /// The sources, keyed by reference.
     sources: BTreeMap<String, LogSource>,
+    /// Per-source ingest version (bumped by every successful ingest): the
+    /// optimistic-concurrency token of `hooks.ingest_source`.
+    versions: BTreeMap<String, u64>,
     /// Idempotent replay: key -> (request identity, stored result).
     idempotency: HashMap<String, (String, Value)>,
 }
@@ -91,6 +94,22 @@ impl IngestSourceStore {
                 events,
             },
         );
+    }
+
+    /// The etag of one source: its ingest version, so a caller holding the
+    /// previous etag is refused with `ETAG_MISMATCH` when the source moved on.
+    /// Returned to the caller as `observed_revision` on every successful
+    /// ingest, so the next call can send it as `expected_etag`.
+    pub fn etag(&self, source_ref: &str) -> String {
+        let inner = self.inner.lock().unwrap();
+        let version = inner.versions.get(source_ref).copied().unwrap_or(0);
+        format!("ingest:{source_ref}:{version}")
+    }
+
+    /// Record one successful ingest (bumps the source's version).
+    pub fn record_ingest(&self, source_ref: &str) {
+        let mut inner = self.inner.lock().unwrap();
+        *inner.versions.entry(source_ref.to_string()).or_insert(0) += 1;
     }
 
     /// Idempotency gate: `Ok(Some(result))` replays the stored result for a
@@ -281,8 +300,23 @@ pub(crate) fn register_hooks(
                 ));
             }
             let request_identity = serde_json::to_string(&request).unwrap_or_default();
-            let key = ctx.idempotency_key.as_deref().unwrap_or("");
-            if let Some(replay) = ingest.idempotency_check(key, &request_identity)? {
+            let key = ctx.scoped_idempotency_key();
+            // `concurrency: expected_etag` (upsert_versioned): the caller's
+            // etag must name the source's current version. A stale etag is
+            // ETAG_MISMATCH — the source was ingested by someone else since.
+            if let Some(expected) = &ctx.expected_etag {
+                let current = ingest.etag(&request.source_ref);
+                if expected != &current {
+                    return Err(GatewayError::new(
+                        "ETAG_MISMATCH",
+                        format!(
+                            "expected etag `{expected}` does not match the source's current etag `{current}`"
+                        ),
+                        false,
+                    ));
+                }
+            }
+            if let Some(replay) = ingest.idempotency_check(&key, &request_identity)? {
                 return Ok(GatewayOutcome::data(replay));
             }
             // Precondition: `source_readable` (the store refuses a source it
@@ -300,8 +334,16 @@ pub(crate) fn register_hooks(
                 new_cursor,
             };
             let data = encode(&result)?;
-            ingest.idempotency_store(key, &request_identity, data.clone());
-            Ok(GatewayOutcome::data(data))
+            ingest.idempotency_store(&key, &request_identity, data.clone());
+            if result.ingested {
+                ingest.record_ingest(&request.source_ref);
+            }
+            // The new etag travels back as `observed_revision`, so the next
+            // call can present it as `expected_etag`.
+            Ok(GatewayOutcome {
+                observed_revision: Some(ingest.etag(&request.source_ref)),
+                ..GatewayOutcome::data(data)
+            })
         }),
     )?;
     Ok(())
@@ -362,6 +404,7 @@ mod tests {
     }
 
     fn call(
+        store: &IngestSourceStore,
         gateway: &Gateway,
         granted: Vec<String>,
         idempotency_key: &str,
@@ -369,7 +412,15 @@ mod tests {
     ) -> Result<GatewayOutcome, GatewayError> {
         let mut request = ctx(granted);
         request.idempotency_key = Some(idempotency_key.into());
-        request.expected_etag = Some("etag-h01".into());
+        // The etag the caller holds: the source's current version.
+        request.expected_etag = Some(
+            store.etag(
+                input
+                    .get("source_ref")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+            ),
+        );
         let op_ctx = OpContext::from_request(&request, request.scopes.clone());
         gateway.call("hooks.ingest_source", &op_ctx, input)
     }
@@ -416,6 +467,7 @@ mod tests {
                 None,
             );
             let outcome = call(
+                &store,
                 &gateway,
                 vec!["hook:write".into()],
                 &format!("idem-{index}"),
@@ -447,6 +499,7 @@ mod tests {
         let gateway = wired(&store);
         // First read (no cursor) takes all three; new_cursor = 30.
         let first = call(
+            &store,
             &gateway,
             vec!["hook:write".into()],
             "idem-first",
@@ -462,6 +515,7 @@ mod tests {
         assert_eq!(first.data["new_cursor"], "30");
         // A resume at offset 30 reads nothing (no re-ingest).
         let resumed = call(
+            &store,
             &gateway,
             vec!["hook:write".into()],
             "idem-resumed",
@@ -478,6 +532,7 @@ mod tests {
         // A resume at offset 10 reads the events after the first (the second
         // and third), not the first again.
         let mid = call(
+            &store,
             &gateway,
             vec!["hook:write".into()],
             "idem-mid",
@@ -511,6 +566,7 @@ mod tests {
         let gateway = wired(&store);
         // First read takes all three; new_cursor = "101,1".
         let first = call(
+            &store,
             &gateway,
             vec!["hook:write".into()],
             "idem-sqlite-first",
@@ -526,6 +582,7 @@ mod tests {
         assert_eq!(first.data["new_cursor"], "101,1");
         // A resume at (100,2) reads only the event strictly after it.
         let resumed = call(
+            &store,
             &gateway,
             vec!["hook:write".into()],
             "idem-sqlite-resumed",
@@ -542,6 +599,7 @@ mod tests {
         // Read-only: the source is unchanged (a re-read from the start still
         // sees all three).
         let again = call(
+            &store,
             &gateway,
             vec!["hook:write".into()],
             "idem-sqlite-again",
@@ -563,6 +621,7 @@ mod tests {
         let store = Arc::new(IngestSourceStore::default());
         let gateway = wired(&store);
         let error = call(
+            &store,
             &gateway,
             vec!["hook:write".into()],
             "idem-unavail",
@@ -590,6 +649,7 @@ mod tests {
         );
         let gateway = wired(&store);
         let error = call(
+            &store,
             &gateway,
             vec!["hook:write".into()],
             "idem-mismatch",
@@ -617,6 +677,7 @@ mod tests {
         );
         let gateway = wired(&store);
         let error = call(
+            &store,
             &gateway,
             vec![], // no granted scope: the authorization chain refuses
             "idem-unauth",
@@ -666,5 +727,66 @@ mod tests {
             mapped[3], None,
             "the unknown event is reported, not dropped"
         );
+    }
+
+    /// `concurrency: expected_etag`: a stale etag is refused with
+    /// `ETAG_MISMATCH`, and every successful ingest reports the new etag as
+    /// `observed_revision` so the next call can present it.
+    #[test]
+    fn a_stale_etag_is_refused_and_the_new_one_is_reported() {
+        let store = Arc::new(IngestSourceStore::default());
+        store.seed(
+            "src-etag",
+            "claude_code",
+            CursorBase::JsonlLogSource,
+            vec![ev("prompt", 0, 1, 10)],
+        );
+        let gateway = wired(&store);
+        let input = ingest_request(
+            IngestHost::ClaudeCode,
+            "src-etag",
+            WireCursorBase::JsonlByteOffset,
+            None,
+        );
+
+        // A caller holding an etag the source no longer has is refused.
+        let mut stale = ctx(vec!["hook:write".into()]);
+        stale.idempotency_key = Some("idem-etag-stale".into());
+        stale.expected_etag = Some("ingest:src-etag:99".into());
+        let stale_ctx = OpContext::from_request(&stale, stale.scopes.clone());
+        let error = gateway
+            .call("hooks.ingest_source", &stale_ctx, &input)
+            .expect_err("a stale etag must be refused");
+        assert_eq!(error.code, "ETAG_MISMATCH", "{}", error.safe_message);
+
+        // The first ingest with the current etag succeeds and reports the new
+        // etag as `observed_revision`.
+        let first = call(
+            &store,
+            &gateway,
+            vec!["hook:write".into()],
+            "idem-etag-first",
+            &input,
+        )
+        .expect("the first ingest succeeds");
+        let observed = first
+            .observed_revision
+            .clone()
+            .expect("the new etag is reported");
+        assert_eq!(observed, store.etag("src-etag"));
+        assert_ne!(
+            observed, "ingest:src-etag:0",
+            "the ingest bumped the version"
+        );
+
+        // The old etag (version 0) is now stale.
+        let mut old = ctx(vec!["hook:write".into()]);
+        old.idempotency_key = Some("idem-etag-old".into());
+        old.expected_etag = Some("ingest:src-etag:0".into());
+        let old_ctx = OpContext::from_request(&old, old.scopes.clone());
+        let error = gateway
+            .call("hooks.ingest_source", &old_ctx, &input)
+            .expect_err("the previous etag is stale after an ingest");
+        assert_eq!(error.code, "ETAG_MISMATCH");
     }
 }

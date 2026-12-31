@@ -18,6 +18,9 @@ pub const NOT_FOUND: &str = "NOT_FOUND";
 pub const TIMEOUT: &str = "TIMEOUT";
 /// Unexpected internal failure; mapped to when a handler emits an undeclared code.
 pub const INTERNAL: &str = "INTERNAL";
+/// An operation the registry declares but this build carries no handler for
+/// (RM-E8): a capability answer, not an internal failure.
+pub const CAPABILITY_UNAVAILABLE: &str = "CAPABILITY_UNAVAILABLE";
 
 /// A failure that can be rendered as the §31.5 error envelope.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,6 +76,17 @@ impl GatewayError {
     /// Unexpected failure.
     pub fn internal(safe_message: impl Into<String>) -> Self {
         Self::new(INTERNAL, safe_message, true)
+    }
+
+    /// RM-E8: the operation is in the registry but this build has no handler
+    /// for it. A named capability answer — `INTERNAL` would claim a bug and
+    /// invite a retry that can never succeed.
+    pub fn capability_unavailable(operation: &str) -> Self {
+        Self::new(
+            CAPABILITY_UNAVAILABLE,
+            format!("`{operation}` is registered but has no handler in this build"),
+            false,
+        )
     }
 
     /// Attach a typed detail line.

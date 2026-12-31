@@ -2,6 +2,7 @@
 //!
 //! Regenerate with `python scripts/gen_contracts.py`.
 
+pub mod errors;
 pub mod operations;
 
 pub use operations::{

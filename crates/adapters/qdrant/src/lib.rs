@@ -26,7 +26,7 @@ use storage_ports::capabilities::{
     unavailable_adapter, AdapterCapabilities, BackendKind, CapabilityProbe, TransactionScope,
 };
 use storage_ports::ports::{
-    validate_scope, EmbeddingProfile, MetadataPort, Metric, VectorHit, VectorItem, VectorPort,
+    validate_scope, EmbeddingProfile, Metric, VectorHit, VectorItem, VectorPort,
 };
 use storage_ports::{PortResult, StorageError};
 use ukma_contracts::ScopeRef;
@@ -42,15 +42,7 @@ fn internal(message: impl Into<String>) -> StorageError {
 }
 
 fn scope_key(scope: &ScopeRef) -> String {
-    format!(
-        "{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}",
-        scope.tenant_id,
-        scope.project_id,
-        scope.repo_id.as_deref().unwrap_or(""),
-        scope.workspace_id.as_deref().unwrap_or(""),
-        scope.agent_id.as_deref().unwrap_or(""),
-        scope.session_id.as_deref().unwrap_or("")
-    )
+    storage_ports::scope_key(scope)
 }
 
 fn short_hash(text: &str) -> String {
@@ -423,7 +415,9 @@ pub fn capabilities_with(url: Option<&str>) -> AdapterCapabilities {
             supported_ports: vec!["VectorPort".to_string()],
             transaction_scope: TransactionScope::SingleKey,
             atomic_batch: false,
+            write_idempotency: false,
             compare_and_swap: false,
+            typed_key_equality: false,
             snapshot_reads: false,
             acl_filtering: true,
             stable_cursor: false,
@@ -431,7 +425,9 @@ pub fn capabilities_with(url: Option<&str>) -> AdapterCapabilities {
             vector_filters: true,
             fulltext_analyzers: Vec::new(),
             durable_outbox: false,
-            backup_restore: true,
+            durable_canonical_transaction: false,
+            delete_tombstone: false,
+            backup_restore: false,
             max_batch_size: 1000,
             available: true,
             unavailable_reason: String::new(),
@@ -455,16 +451,4 @@ pub fn is_configured() -> bool {
     std::env::var(URL_ENV)
         .map(|url| !url.trim().is_empty())
         .unwrap_or(false)
-}
-
-/// Metadata is not Qdrant's job; the canonical adapter owns it.
-pub fn metadata_unavailable() -> PortResult<()> {
-    Err(StorageError::CapabilityUnavailable {
-        capability: "MetadataPort",
-    })
-}
-
-/// Kept so the signature of a future metadata delegate is obvious.
-pub fn metadata_port() -> Option<&'static dyn MetadataPort> {
-    None
 }

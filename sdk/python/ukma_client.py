@@ -117,7 +117,7 @@ class UkmaClient(UkmaOperations):
             "input": payload,
         }
         request = urllib.request.Request(
-            f"{self.base_url}/{operation_id}",
+            f"{self.base_url}/{operation_id.replace('.', '/')}",
             data=json.dumps(body).encode("utf-8"),
             headers=self._headers(),
             method="POST",
@@ -143,11 +143,14 @@ class UkmaClient(UkmaOperations):
             raw = err.read().decode("utf-8", "replace")
             try:
                 envelope = json.loads(raw)
-                return self._map_envelope(envelope)
-            except (ValueError, UkmaError):
+            except ValueError:
+                # No envelope to map: a bare HTTP failure.
                 raise UkmaError(
                     "INTERNAL", f"transient failure (HTTP {err.code})"
                 ) from None
+            # Map the server's error envelope: the registered code is the
+            # answer, never a generic INTERNAL.
+            return self._map_envelope(envelope)
         return self._map_envelope(envelope)
 
     @staticmethod

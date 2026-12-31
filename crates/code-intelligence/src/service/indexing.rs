@@ -180,13 +180,34 @@ impl CodeIntelligenceService {
             new_id.clone(),
         );
         state.generation.publish(&generation);
-        Ok(IndexedRevision {
-            revision: new_id,
+        let result = IndexedRevision {
+            revision: new_id.clone(),
             base_revision: request.base_revision.clone(),
             indexed_files: request.files.len() as u32,
             total_files: index.sources.len() as u32,
             dirty: true,
-        })
+        };
+        let repository_id = request.repository_id.clone();
+        let skipped_total = skipped;
+        drop(state);
+        // RM-E1: `code.index_files` / `code.index_directory` declare
+        // `code.index.partial_committed` — a committed revision that skipped
+        // files is exactly the partial case the event names. Closed payload,
+        // §40.6 — ids and counts only, never a file's content.
+        self.publish(
+            &ctx.scope,
+            "code.index.partial_committed",
+            &result.revision,
+            u64::from(result.indexed_files),
+            serde_json::json!({
+                "repository_id": repository_id,
+                "base_revision": result.base_revision,
+                "revision": result.revision,
+                "indexed_files": result.indexed_files,
+                "skipped_files": skipped_total,
+            }),
+        );
+        Ok(result)
     }
 
     /// `code.index_directory` (CAPI-17): index every file of the base

@@ -32,6 +32,107 @@ pub fn validate_scope(scope: &ScopeRef) -> PortResult<()> {
     Ok(())
 }
 
+/// The canonical scope bucket key: every [`ScopeRef`] field, in fixed order,
+/// joined with the ASCII unit separator (U+001F).
+///
+/// Every adapter keys its rows/buckets by this string, so all six dimensions
+/// of the scope isolate data and every profile (A/B/C) agrees on what "same
+/// scope" means: two records that differ only in `workspace_id`, `agent_id`
+/// or `session_id` must never share a bucket.
+pub fn scope_key(scope: &ScopeRef) -> String {
+    let field = |value: &Option<String>| value.clone().unwrap_or_default();
+    format!(
+        "{}\x1f{}\x1f{}\x1f{}\x1f{}\x1f{}",
+        scope.tenant_id,
+        scope.project_id,
+        field(&scope.repo_id),
+        field(&scope.workspace_id),
+        field(&scope.agent_id),
+        field(&scope.session_id),
+    )
+}
+
+/// The inverse of [`scope_key`]: an empty component is `None`. `None` when
+/// the key does not carry exactly six components (a key in an older format),
+/// so a caller can skip a row it cannot attribute rather than guess a scope.
+pub fn scope_from_key(key: &str) -> Option<ScopeRef> {
+    let mut parts = key.split('\x1f');
+    let tenant_id = parts.next()?.to_string();
+    let project_id = parts.next()?.to_string();
+    let mut rest = Vec::with_capacity(4);
+    for _ in 0..4 {
+        rest.push(parts.next()?);
+    }
+    if parts.next().is_some() {
+        return None;
+    }
+    let opt = |value: &str| {
+        if value.is_empty() {
+            None
+        } else {
+            Some(value.to_string())
+        }
+    };
+    Some(ScopeRef {
+        tenant_id,
+        project_id,
+        repo_id: opt(rest[0]),
+        workspace_id: opt(rest[1]),
+        agent_id: opt(rest[2]),
+        session_id: opt(rest[3]),
+    })
+}
+
+/// The canonical storage key of a tenant/project-only scope.
+///
+/// The graph store's `ScopeKey` (tenant + project, no optional dimensions)
+/// keys its rows with this form — the six-component [`scope_key`] with the
+/// four optional dimensions empty — so a graph row and a canonical row of the
+/// same tenant/project share one key shape, and a scope purge that deletes by
+/// [`scope_key`] reaches the graph projections too (RM-B5 / RM-C3).
+pub fn tenant_project_scope_key(tenant_id: &str, project_id: &str) -> String {
+    scope_key(&ScopeRef {
+        tenant_id: tenant_id.to_string(),
+        project_id: project_id.to_string(),
+        repo_id: None,
+        workspace_id: None,
+        agent_id: None,
+        session_id: None,
+    })
+}
+
+/// Rewrite a legacy three-component scope key to the canonical six-component
+/// form.
+///
+/// Before the six-field `ScopeRef` the adapters keyed rows by
+/// `tenant ␟ project ␟ repo`; those rows are still on disk after an upgrade
+/// and would answer under a bucket nobody reads. `None` means the key is
+/// already canonical (or is not a scope key at all) — the caller leaves it
+/// alone rather than guessing.
+pub fn rekey_legacy_scope_key(key: &str) -> Option<String> {
+    let parts: Vec<&str> = key.split('\x1f').collect();
+    if parts.len() != 3 {
+        return None;
+    }
+    Some(format!(
+        "{}\x1f{}\x1f{}\x1f\x1f\x1f",
+        parts[0], parts[1], parts[2]
+    ))
+}
+
+/// Rewrite a legacy two-component `tenant ␟ project` key (the graph port's
+/// old key) to the canonical six-component form.
+///
+/// `None` when the key is not a two-component key, so a caller can leave an
+/// already-canonical row alone.
+pub fn rekey_legacy_tenant_project_key(key: &str) -> Option<String> {
+    let parts: Vec<&str> = key.split('\x1f').collect();
+    if parts.len() != 2 {
+        return None;
+    }
+    Some(format!("{}\x1f{}\x1f\x1f\x1f\x1f", parts[0], parts[1]))
+}
+
 // ---------------------------------------------------------------------------
 // Artifact port — immutable, content-addressed, tamper-evident (§6.2, §30)
 // ---------------------------------------------------------------------------
@@ -163,6 +264,13 @@ pub struct FullTextHit {
 }
 
 /// Full-text index.
+///
+/// An `analyzer` is a versioned **index namespace**: two analyzer ids keep two
+/// separate indexes, and a document indexed under `icu-v1` is invisible to
+/// `cjk-jieba-v1` (§24.2). Adapters that tokenise in-process also segment CJK
+/// text (a run of ideographs contributes its character bigrams), so a
+/// substring query matches inside Chinese/Japanese text rather than never
+/// matching a whole-run token.
 pub trait FullTextPort: Send + Sync {
     /// Index or replace a document under a specific analyzer version.
     fn index(&self, scope: &ScopeRef, analyzer: &str, doc: &FullTextDoc) -> PortResult<()>;
@@ -214,7 +322,9 @@ pub trait OutboxPort: Send + Sync {
 
     /// Pending events for a consumer, ordered by insertion. Events already
     /// acked by this consumer are excluded, so delivery is at-least-once with
-    /// `(event_id, consumer)` dedup.
+    /// `(event_id, consumer)` dedup. Events dead-lettered by this consumer are
+    /// excluded as well: a poison event is never offered again (the
+    /// `dead_letters` list is the record of it).
     fn pending(
         &self,
         scope: &ScopeRef,
@@ -323,6 +433,8 @@ pub trait VectorPort: Send + Sync {
     fn delete(&self, scope: &ScopeRef, profile_id: &str, id: &str) -> PortResult<()>;
 
     /// k-NN search inside a single profile, optionally metadata-filtered.
+    /// An undeclared profile is `MODEL_PROFILE_MISMATCH`, never an empty
+    /// success: "no such profile" and "no vectors" must not look alike.
     fn search(
         &self,
         scope: &ScopeRef,

@@ -641,6 +641,7 @@ pub struct GatewayNewContextResult {
 /// (a read; empty input).
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
 pub struct GatewayContextRemainingRequest {}
 
 /// `gateway.context_remaining` response.
@@ -801,6 +802,7 @@ pub struct KanbanCardSummary {
 /// `kanban.board_create` request (KANBAN-01).
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct KanbanBoardCreateRequest {
     /// The board id (the work isolation unit).
     pub board_id: String,
@@ -819,6 +821,7 @@ pub struct KanbanBoardCreateResult {
 /// `kanban.board_list` request (KANBAN-02; a read; empty input).
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
 pub struct KanbanBoardListRequest {}
 
 /// One board in the `kanban.board_list` response.
@@ -842,6 +845,7 @@ pub struct KanbanBoardListResult {
 /// `kanban.card_create` request (KANBAN-03).
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct KanbanCardCreateRequest {
     /// The board id.
     pub board_id: String,
@@ -869,6 +873,7 @@ pub struct KanbanCardCreateResult {
 /// `kanban.card_get` request (KANBAN-04).
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct KanbanCardGetRequest {
     /// The board id.
     pub board_id: String,
@@ -895,6 +900,7 @@ pub struct KanbanCardGetResult {
 /// `kanban.card_transition` request (KANBAN-05).
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct KanbanCardTransitionRequest {
     /// The board id.
     pub board_id: String,

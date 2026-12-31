@@ -44,12 +44,32 @@ fn to_internal(error: rusqlite::Error) -> StorageError {
 }
 
 fn scope_key(scope: &ScopeRef) -> String {
-    format!(
-        "{}\u{1f}{}\u{1f}{}",
-        scope.tenant_id,
-        scope.project_id,
-        scope.repo_id.as_deref().unwrap_or("")
-    )
+    storage_ports::scope_key(scope)
+}
+
+/// Rewrite legacy three-component `fts_doc` scope keys to the canonical
+/// six-component key (RM-C2; one-time, idempotent). `OR IGNORE` keeps a
+/// collision visible as an un-migrated row rather than overwriting the
+/// canonical row.
+fn rekey_legacy_fts_scopes(connection: &Connection) -> std::result::Result<usize, rusqlite::Error> {
+    let mut migrated = 0;
+    let legacy: Vec<String> = {
+        let mut statement = connection.prepare("SELECT DISTINCT scope FROM fts_doc")?;
+        let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+        rows.filter_map(std::result::Result::ok)
+            .filter(|scope| storage_ports::rekey_legacy_scope_key(scope).is_some())
+            .collect()
+    };
+    for old in legacy {
+        let Some(new) = storage_ports::rekey_legacy_scope_key(&old) else {
+            continue;
+        };
+        migrated += connection.execute(
+            "UPDATE OR IGNORE fts_doc SET scope = ?1 WHERE scope = ?2",
+            params![new, old],
+        )?;
+    }
+    Ok(migrated)
 }
 
 /// Durable full-text store: `FullTextPort` over a SQL table with an
@@ -71,6 +91,7 @@ impl SqliteFullTextStore {
         })?;
         crate::configure_connection(&connection).map_err(to_internal)?;
         connection.execute_batch(DDL).map_err(to_internal)?;
+        rekey_legacy_fts_scopes(&connection).map_err(to_internal)?;
         let store = Self {
             connection: Mutex::new(connection),
             index: Mutex::new(InMemoryFullText::new()),
@@ -100,21 +121,17 @@ impl SqliteFullTextStore {
         drop(connection);
         let index = self.index.lock().map_err(|_| lock_error())?;
         for (scope, analyzer, id, revision, fields) in rows {
-            // The table key packs the scope; unpack the same shape the
-            // in-memory index keys on.
-            let parts: Vec<&str> = scope.split('\u{1f}').collect();
-            let scope_ref = ScopeRef {
-                tenant_id: parts.first().copied().unwrap_or("").to_string(),
-                project_id: parts.get(1).copied().unwrap_or("").to_string(),
-                repo_id: if parts.get(2).is_some_and(|repo| !repo.is_empty()) {
-                    Some(parts[2].to_string())
-                } else {
-                    None
-                },
-                workspace_id: None,
-                agent_id: None,
-                session_id: None,
-            };
+            // RM-C2: unpack the SAME shape the store writes — the six-field
+            // canonical key, with the legacy three-field key rekeyed by the
+            // shared rule. Writing a row under six fields and reading it back
+            // as three dropped workspace/agent/session, so after a restart the
+            // scope match never fired again (a silent search miss).
+            let canonical = storage_ports::rekey_legacy_scope_key(&scope).unwrap_or(scope);
+            let scope_ref = storage_ports::scope_from_key(&canonical).ok_or_else(|| {
+                internal(format!(
+                    "stored full-text scope `{canonical}` is not a canonical scope key"
+                ))
+            })?;
             let fields: BTreeMap<String, String> =
                 serde_json::from_str(&fields).map_err(|error| {
                     internal(format!("stored full-text fields are not JSON: {error}"))
@@ -217,7 +234,9 @@ impl CapabilityProbe for SqliteFullTextStore {
             supported_ports: vec!["FullTextPort".to_string()],
             transaction_scope: TransactionScope::SingleKey,
             atomic_batch: false,
+            write_idempotency: false,
             compare_and_swap: false,
+            typed_key_equality: false,
             snapshot_reads: false,
             acl_filtering: true,
             stable_cursor: false,
@@ -225,7 +244,9 @@ impl CapabilityProbe for SqliteFullTextStore {
             vector_filters: false,
             fulltext_analyzers: vec!["icu-v1".to_string(), "cjk-jieba-v1".to_string()],
             durable_outbox: false,
-            backup_restore: true,
+            durable_canonical_transaction: false,
+            delete_tombstone: false,
+            backup_restore: false,
             max_batch_size: 1000,
             available: true,
             unavailable_reason: String::new(),
@@ -309,6 +330,89 @@ mod tests {
                 .len(),
             1,
             "fielded search must work after a restart"
+        );
+        cleanup(&path);
+    }
+
+    #[test]
+    fn a_six_dimension_scope_survives_a_restart() {
+        // RM-C2: writing a row under six fields and replaying it as three
+        // dropped workspace/agent/session, so the scope match never fired
+        // again after a restart (a silent search miss).
+        let path = temp_path("six-dim");
+        let scope = ScopeRef {
+            tenant_id: "tenant-a".into(),
+            project_id: "project-1".into(),
+            repo_id: Some("repo-1".into()),
+            workspace_id: Some("ws-1".into()),
+            agent_id: Some("agent-1".into()),
+            session_id: Some("session-1".into()),
+        };
+        {
+            let store = SqliteFullTextStore::open(&path).unwrap();
+            store
+                .index(
+                    &scope,
+                    "icu-v1",
+                    &doc("d1", "the graph engine stores nodes"),
+                )
+                .unwrap();
+        }
+        let store = SqliteFullTextStore::open(&path).unwrap();
+        assert_eq!(
+            store
+                .search(&scope, "icu-v1", None, "graph", 10)
+                .unwrap()
+                .len(),
+            1,
+            "the six-dimension scope must still match after a restart"
+        );
+        cleanup(&path);
+    }
+
+    #[test]
+    fn a_legacy_three_part_scope_row_is_rekeyed_on_open() {
+        // Negative path: a row written before the six-field key is rekeyed on
+        // open, still matches, and survives a second open unchanged.
+        let path = temp_path("legacy");
+        {
+            let connection = Connection::open(&path).unwrap();
+            connection.execute_batch(DDL).unwrap();
+            let legacy_scope = "tenant-a\u{1f}project-1\u{1f}";
+            let fields = serde_json::json!({ "body": "the graph engine stores nodes" }).to_string();
+            connection
+                .execute(
+                    "INSERT INTO fts_doc (scope, analyzer, id, revision, fields)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![legacy_scope, "icu-v1", "d1", "r1", fields],
+                )
+                .unwrap();
+        }
+        let scope = scope("tenant-a", "project-1");
+        let store = SqliteFullTextStore::open(&path).unwrap();
+        assert_eq!(
+            store
+                .search(&scope, "icu-v1", None, "graph", 10)
+                .unwrap()
+                .len(),
+            1,
+            "the legacy row is readable under the canonical scope"
+        );
+        let connection = Connection::open(&path).unwrap();
+        let stored: String = connection
+            .query_row("SELECT scope FROM fts_doc", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(stored, storage_ports::scope_key(&scope));
+        drop(connection);
+        drop(store);
+        // A second open is idempotent: still one row, same key.
+        let reopened = SqliteFullTextStore::open(&path).unwrap();
+        assert_eq!(
+            reopened
+                .search(&scope, "icu-v1", None, "graph", 10)
+                .unwrap()
+                .len(),
+            1
         );
         cleanup(&path);
     }

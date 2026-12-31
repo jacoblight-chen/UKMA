@@ -105,6 +105,9 @@ impl std::error::Error for CryptoError {}
 pub struct Cipher {
     active: String,
     keys: BTreeMap<String, [u8; KEY_LEN]>,
+    /// Key ids in the order they were added (oldest first). A `BTreeMap`
+    /// alone would sort by id, which is not rotation order.
+    order: Vec<String>,
 }
 
 impl std::fmt::Debug for Cipher {
@@ -130,8 +133,9 @@ impl Cipher {
         let mut keys = BTreeMap::new();
         keys.insert(key_id.clone(), key);
         Ok(Self {
-            active: key_id,
+            active: key_id.clone(),
             keys,
+            order: vec![key_id],
         })
     }
 
@@ -148,6 +152,11 @@ impl Cipher {
             ));
         }
         self.keys.insert(key_id.clone(), parse_key(key_hex)?);
+        // Re-adding an existing id keeps its original position: the id keeps
+        // its age, only its material changed.
+        if !self.order.iter().any(|existing| existing == &key_id) {
+            self.order.push(key_id.clone());
+        }
         self.active = key_id;
         Ok(())
     }
@@ -157,9 +166,9 @@ impl Cipher {
         &self.active
     }
 
-    /// Every configured key id, oldest first.
+    /// Every configured key id, oldest first (addition order, not id order).
     pub fn key_ids(&self) -> Vec<&str> {
-        self.keys.keys().map(String::as_str).collect()
+        self.order.iter().map(String::as_str).collect()
     }
 
     /// Read the configuration from the environment.
@@ -352,6 +361,23 @@ mod tests {
             cipher.open(&old, "acme").expect("old opens"),
             b"written before rotation"
         );
+    }
+
+    /// `key_ids` reports addition order (oldest first), not id order: a
+    /// rotation `k1 -> "zz" -> "aa"` lists the newest last even though its id
+    /// sorts first.
+    #[test]
+    fn key_ids_are_oldest_first_not_sorted_by_id() {
+        let mut cipher = Cipher::new("k1", &key(1)).expect("cipher");
+        cipher.rotate("zz", &key(2)).expect("rotate");
+        cipher.rotate("aa", &key(3)).expect("rotate");
+        assert_eq!(cipher.key_ids(), ["k1", "zz", "aa"]);
+        assert_eq!(cipher.active_key_id(), "aa");
+
+        // Re-adding an existing id keeps its original age.
+        cipher.rotate("k1", &key(4)).expect("rotate");
+        assert_eq!(cipher.key_ids(), ["k1", "zz", "aa"]);
+        assert_eq!(cipher.active_key_id(), "k1");
     }
 
     #[test]

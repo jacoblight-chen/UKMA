@@ -94,7 +94,9 @@ fn envelope(operation: &str, input: Value) -> RequestEnvelope<Value> {
 fn gateway(config: &AdapterProfileConfig) -> ukma_mcp::Gateway {
     let service = memory_service(config).expect("the profile C service is ready");
     let services = Services::in_memory().with_memory(Arc::new(service));
-    build(&services).expect("the gateway builds")
+    // Local-trusted profile: the test drives the gateway directly with an
+    // envelope that names the scopes it expects (the gateway default denies).
+    ukma_mcp::gateway::local_trusted(build(&services).expect("the gateway builds"))
 }
 
 /// (1) Fail-closed: with no services the bridge connects to nothing and fails

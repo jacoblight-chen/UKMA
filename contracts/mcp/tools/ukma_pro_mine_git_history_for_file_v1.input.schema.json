@@ -26,6 +26,7 @@
   },
   "$defs": {
     "wire.ProFileRequest": {
+      "additionalProperties": false,
       "description": "Key for `pro.mine_git_history_for_file`.",
       "properties": {
         "file": {

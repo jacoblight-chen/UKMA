@@ -26,6 +26,7 @@
   },
   "$defs": {
     "wire.LogsRequest": {
+      "additionalProperties": false,
       "description": "`gateway.logs` request (ADR-103): the caller-visible request log, with key-level filtering, a time range and pagination.",
       "properties": {
         "from": {

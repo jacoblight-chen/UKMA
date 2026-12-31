@@ -57,12 +57,7 @@ fn to_internal(error: rusqlite::Error) -> StorageError {
 }
 
 fn scope_key(scope: &ScopeRef) -> String {
-    format!(
-        "{}\u{1f}{}\u{1f}{}",
-        scope.tenant_id,
-        scope.project_id,
-        scope.repo_id.as_deref().unwrap_or("")
-    )
+    storage_ports::scope_key(scope)
 }
 
 fn metric_to_wire(metric: &Metric) -> &'static str {
@@ -197,7 +192,7 @@ impl SqliteVectorStore {
 }
 
 fn decode_vector(bytes: &[u8]) -> PortResult<Vec<f32>> {
-    if bytes.len() % 4 != 0 {
+    if !bytes.len().is_multiple_of(4) {
         return Err(internal(format!(
             "stored vector blob has {} bytes, not a multiple of 4",
             bytes.len()
@@ -478,7 +473,9 @@ impl CapabilityProbe for SqliteVectorStore {
             supported_ports: vec!["VectorPort".to_string()],
             transaction_scope: TransactionScope::SingleKey,
             atomic_batch: false,
+            write_idempotency: false,
             compare_and_swap: false,
+            typed_key_equality: false,
             snapshot_reads: false,
             acl_filtering: true,
             stable_cursor: false,
@@ -486,7 +483,9 @@ impl CapabilityProbe for SqliteVectorStore {
             vector_filters: true,
             fulltext_analyzers: Vec::new(),
             durable_outbox: false,
-            backup_restore: true,
+            durable_canonical_transaction: false,
+            delete_tombstone: false,
+            backup_restore: false,
             max_batch_size: 1000,
             available: true,
             unavailable_reason: String::new(),

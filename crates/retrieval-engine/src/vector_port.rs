@@ -8,21 +8,16 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
 use storage_ports::{
-    validate_scope, EmbeddingProfile, Metric, PortResult, StorageError, VectorHit, VectorItem,
-    VectorPort,
+    scope_key, validate_scope, EmbeddingProfile, Metric, PortResult, StorageError, VectorHit,
+    VectorItem, VectorPort,
 };
 use ukma_contracts::ScopeRef;
 
 use crate::hnsw::{Hnsw, HnswConfig};
 
-fn scope_key(scope: &ScopeRef) -> String {
-    format!(
-        "{}\u{1f}{}\u{1f}{}",
-        scope.tenant_id,
-        scope.project_id,
-        scope.repo_id.as_deref().unwrap_or("")
-    )
-}
+// RM-B5: the bucket key is the ONE canonical scope key every adapter uses
+// (`storage_ports::scope_key` — six dimensions). A private three-component
+// key here put two sessions of the same tenant/project in one bucket.
 
 #[derive(Default)]
 struct Bucket {
@@ -189,8 +184,13 @@ impl VectorPort for HnswVectorStore {
             });
         }
         let guard = self.buckets.lock().map_err(|_| lock_error())?;
+        // An undeclared profile is a mismatch, not an empty result: returning
+        // `Ok(vec![])` would silently report "no matches" for a profile that
+        // was never declared (the reference store rejects it the same way).
         let Some(bucket) = guard.get(&(scope_key(scope), profile_id.to_string())) else {
-            return Ok(Vec::new());
+            return Err(StorageError::ModelProfileMismatch {
+                detail: format!("profile `{profile_id}` is not declared in scope"),
+            });
         };
         let profile =
             bucket
@@ -344,6 +344,51 @@ mod tests {
             .search(&b, "p4", &[1.0, 0.0, 0.0, 0.0], 5, None)
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn sessions_of_one_tenant_do_not_share_vectors() {
+        // RM-B5: the bucket key is the canonical six-dimension scope key. The
+        // old three-component key (`tenant␟project␟repo`) put two sessions of
+        // the same tenant/project in ONE bucket, so a search in session s2
+        // reached session s1's vectors.
+        let store = HnswVectorStore::default();
+        let s1 = ScopeRef {
+            session_id: Some("s1".into()),
+            agent_id: Some("agent-main".into()),
+            ..scope()
+        };
+        let s2 = ScopeRef {
+            session_id: Some("s2".into()),
+            agent_id: Some("agent-main".into()),
+            ..scope()
+        };
+        for s in [&s1, &s2] {
+            store
+                .declare_profile(s, &profile("p4", 4, Metric::Cosine))
+                .unwrap();
+        }
+        store
+            .upsert(&s1, "p4", &[item("secret", vec![1.0, 0.0, 0.0, 0.0])])
+            .unwrap();
+
+        assert!(
+            store
+                .search(&s2, "p4", &[1.0, 0.0, 0.0, 0.0], 5, None)
+                .unwrap()
+                .is_empty(),
+            "a search in session s2 must not reach session s1's vector"
+        );
+        assert_eq!(store.len(&s1, "p4"), 1);
+        assert_eq!(store.len(&s2, "p4"), 0);
+        // The owning session still sees its own vector.
+        assert_eq!(
+            store
+                .search(&s1, "p4", &[1.0, 0.0, 0.0, 0.0], 5, None)
+                .unwrap()
+                .len(),
+            1
+        );
     }
 
     #[test]

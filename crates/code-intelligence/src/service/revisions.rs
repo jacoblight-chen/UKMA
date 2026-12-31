@@ -137,6 +137,25 @@ impl CodeIntelligenceService {
         if changed {
             events.push("code.revision.stale".to_string());
         }
+        let generation = index.generation.clone();
+        let repository_id = request.repository_id.clone();
+        drop(state);
+        // RM-E1: the receipt already named `code.revision.stale` when the state
+        // actually changed; the event now also travels on the durable outbox
+        // (closed payload, §40.6 — ids and shape only).
+        if changed {
+            self.publish(
+                &ctx.scope,
+                "code.revision.stale",
+                &label,
+                1,
+                serde_json::json!({
+                    "repository_id": repository_id,
+                    "revision": request.revision,
+                    "generation": generation,
+                }),
+            );
+        }
         Ok(ChangeReceipt {
             resource_id: label,
             etag: next_etag,

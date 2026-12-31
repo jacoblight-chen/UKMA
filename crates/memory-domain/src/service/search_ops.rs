@@ -7,6 +7,35 @@ use super::governance::ROOT_PURGE_AFTER_DAYS;
 use super::*;
 
 impl MemoryService {
+    /// The scope a `memory.remember` record lands in.
+    ///
+    /// The requested target scope (lifted from the two-field wire scope) must
+    /// be the caller's own tenant/project: anything else is
+    /// `CROSS_SCOPE_DENIED` — the same rule every other write applies. A
+    /// request without a target scope lands in the caller's scope.
+    pub(super) fn remember_target_scope(
+        ctx: &RequestContext,
+        requested: Option<&traceability_engine::domain::ScopeRef>,
+    ) -> Result<ukma_contracts::ScopeRef> {
+        let Some(local) = requested else {
+            return Ok(ctx.scope.clone());
+        };
+        if local.tenant_id != ctx.scope.tenant_id || local.project_id != ctx.scope.project_id {
+            return Err(MemoryError::CrossScopeDenied {
+                requested: format!("{}/{}", ctx.scope.tenant_id, ctx.scope.project_id),
+                actual: format!("{}/{}", local.tenant_id, local.project_id),
+            });
+        }
+        Ok(ukma_contracts::ScopeRef {
+            tenant_id: local.tenant_id.clone(),
+            project_id: local.project_id.clone(),
+            repo_id: None,
+            workspace_id: None,
+            agent_id: None,
+            session_id: None,
+        })
+    }
+
     // -- MAPI-01 -------------------------------------------------------------
 
     /// `memory.open_agent_scope` — open a sub-agent scope with attenuated rights.
@@ -55,6 +84,8 @@ impl MemoryService {
                 operation: "open_agent_scope".to_string(),
             });
         }
+        let child_agent = grant.child_agent_id.clone();
+        let depth = u64::from(grant.depth);
         state.scopes.insert(
             scope_id.clone(),
             ScopeRecord {
@@ -79,12 +110,30 @@ impl MemoryService {
                 },
             );
         }
+        let task_id = grant.task_id.clone();
+        let max_context_tokens = grant.max_context_tokens;
+        drop(state);
+        // RM-E1: `memory.open_agent_scope` declares `memory.scope.opened`.
+        // The event now travels on the durable outbox (closed payload, §40.6 —
+        // ids and numbers only).
+        self.record_event(
+            "memory.scope.opened",
+            &scope_id,
+            depth,
+            ctx.idempotency_key.clone(),
+            serde_json::json!({
+                "scope_id": scope_id,
+                "child_agent_id": child_agent,
+                "task_id": task_id,
+                "depth": depth,
+                "max_context_tokens": max_context_tokens,
+            }),
+        );
         Ok(AgentScopeView {
             scope_id,
             expires_at: format_rfc3339(expires_at),
         })
     }
-
     /// Drive the lifecycle of an open scope (runtime seam, §26.4).
     pub fn transition_scope(
         &self,
@@ -223,9 +272,29 @@ impl MemoryService {
             "{}:{}",
             record.parent.tenant_id, record.grant.parent_agent_id
         );
+        let child_agent = record.grant.child_agent_id.clone();
         if let Some(turn) = state.turns.get_mut(&key) {
             turn.running_children = turn.running_children.saturating_sub(1);
         }
+        let scope_ref = request.scope_id.clone();
+        let folded = folded_result.is_some();
+        drop(state);
+        // RM-E1: `memory.close_agent_scope` declares `memory.scope.closed`.
+        // The event now travels on the durable outbox (closed payload, §40.6 —
+        // ids and flags only, never the folded text).
+        self.record_event(
+            "memory.scope.closed",
+            &scope_ref,
+            1,
+            ctx.idempotency_key.clone(),
+            serde_json::json!({
+                "scope_id": scope_ref,
+                "child_agent_id": child_agent,
+                "status": format!("{status:?}").to_lowercase(),
+                "folded": folded,
+                "evidence_refs": evidence_refs.len(),
+            }),
+        );
         Ok(CloseScopeResult {
             closed: true,
             folded_result,
@@ -270,12 +339,12 @@ impl MemoryService {
         }
         let mut state = self.lock();
         let requested = ItemScope::from_context(ctx);
-        // The idempotency key is scoped by (tenant, project) so the same
-        // key in a different scope never replays another scope's block.
-        let idem_key = ctx
-            .idempotency_key
-            .as_ref()
-            .map(|key| format!("{}:{}:{}", requested.tenant_id, requested.project_id, key));
+        // RM-B1: the tenant/project prefix is applied once, at the gateway
+        // projection (`OpContext::to_request_context`), so the replay ledger
+        // shared by every operation holds ONE key shape. Taking the key as
+        // projected — never a second prefix of its own — keeps this site and
+        // the other 56 lookup/insert sites on the same string.
+        let idem_key = ctx.idempotency_key.clone();
         if let Some(session_id) = &requested.session_id {
             if session_id != &input.session_id {
                 return Err(MemoryError::CrossScopeDenied {
@@ -329,12 +398,26 @@ impl MemoryService {
         }
         let depth = self.depth_of(&state, ctx);
         let budget = self.budget_for(&state, depth)?;
-        let used = Self::used_tokens(&state, &input.session_id, &input.agent_id);
-        let tokens = token_count(&input.content);
+        let used = Self::used_tokens(
+            &state,
+            &requested.tenant_id,
+            &requested.project_id,
+            &input.session_id,
+            &input.agent_id,
+        );
+        // Mask PII on write when privacy is enabled (M9-S08): the stored text
+        // and the budget it consumes are both the masked content.
+        let content = self.mask_on_write(&mut state, "content", &input.content)?;
+        let tokens = token_count(&content);
         let remaining = budget.wm.saturating_sub(used);
         check_allocation(remaining, tokens)?;
 
-        let turn_key = Self::turn_key(&input.session_id, &input.agent_id);
+        let turn_key = Self::turn_key(
+            &requested.tenant_id,
+            &requested.project_id,
+            &input.session_id,
+            &input.agent_id,
+        );
         if request.automatic {
             let turn = state.turns.entry(turn_key.clone()).or_default();
             if turn.automatic_in_turn >= crate::domain::MAX_BLOCKS_PER_TURN {
@@ -362,7 +445,7 @@ impl MemoryService {
                 ..requested
             },
             kind: input.block_type,
-            content: input.content.clone(),
+            content: content.clone(),
             language: input.language.clone(),
             priority: input.priority,
             protected: input.protected,
@@ -397,17 +480,48 @@ impl MemoryService {
                 },
             );
         }
+        drop(state);
+        // ADR-066: every mutation is published on the durable outbox. The
+        // payload carries identity and shape only — never the block's content
+        // (closed payload, §40.6).
+        self.record_event(
+            "memory.working.updated",
+            &block_id,
+            sequence,
+            ctx.idempotency_key.clone(),
+            serde_json::json!({
+                "block_id": block_id,
+                "block_type": format!("{:?}", input.block_type),
+                "session_id": input.session_id,
+                "agent_id": input.agent_id,
+                "language": input.language,
+                "priority": input.priority,
+                "protected": input.protected,
+                "automatic": request.automatic,
+                "revision": 1,
+            }),
+        );
         Ok(Ref::new(block_id, MemoryKind::Working, etag))
     }
 
-    /// Start a new turn for a session/agent pair.
+    /// Start a new turn for a session/agent pair in the caller's scope.
     ///
     /// Blocks written with `expires_after_turns = n` leave working memory once
     /// `n` turns have elapsed (§21.2), and the automatic-block cap of the turn
     /// is reset.
-    pub fn begin_turn(&self, session_id: &str, agent_id: &str) -> u64 {
+    ///
+    /// RM-B2: the turn belongs to one sandbox — the scope leads the turn key
+    /// and the expiry scan, so a turn of tenant-a's session `s1` never
+    /// advances or expires tenant-b's session `s1`.
+    pub fn begin_turn(&self, ctx: &RequestContext, session_id: &str, agent_id: &str) -> u64 {
         let mut state = self.lock();
-        let key = Self::turn_key(session_id, agent_id);
+        let requested = ItemScope::from_context(ctx);
+        let key = Self::turn_key(
+            &requested.tenant_id,
+            &requested.project_id,
+            session_id,
+            agent_id,
+        );
         let turn = state.turns.entry(key).or_default();
         turn.turn += 1;
         turn.automatic_in_turn = 0;
@@ -416,6 +530,8 @@ impl MemoryService {
         for block in state.blocks.values() {
             if block.scope.session_id.as_deref() != Some(session_id)
                 || block.scope.agent_id.as_deref() != Some(agent_id)
+                || block.scope.tenant_id != requested.tenant_id
+                || block.scope.project_id != requested.project_id
                 || block.state != WorkingState::Active
             {
                 continue;
@@ -602,8 +718,21 @@ impl MemoryService {
         removed.state = WorkingState::Evicted;
         let tombstone = deletion::tombstone_revision(&request.block.id, revision);
         state.evicted.insert(request.block.id.clone(), removed);
+        drop(state);
         let outcome =
             deletion::build_receipt(reference, tombstone, &DeletionGuards::default(), None)?;
+        // ADR-066: the removal is a domain event like any other mutation.
+        self.record_event(
+            "memory.working.removed",
+            &request.block.id,
+            revision,
+            ctx.idempotency_key.clone(),
+            serde_json::json!({
+                "block_id": request.block.id,
+                "revision": revision,
+                "tombstone": true,
+            }),
+        );
         Ok(outcome.receipt)
     }
 
@@ -669,11 +798,25 @@ impl MemoryService {
         // masking policy applies to it. Masking before the idempotency
         // fingerprint means a retry of the same plaintext is still one request.
         let masked_summary = self.mask_on_write(&mut state, "summary", &input.summary)?;
+        // RM-B4: key facts are user text like the summary — they are masked
+        // on write too, and a masking failure refuses the whole write (never
+        // silently keeps the plaintext). The masked form is what the
+        // fingerprint covers and what lands in the episode, so the plaintext
+        // never reaches a stored field or a hash of one.
+        let masked_key_facts: Vec<String> = input
+            .key_facts
+            .iter()
+            .map(|fact| self.mask_on_write(&mut state, "key_fact", fact))
+            .collect::<Result<Vec<String>>>()?;
         let fingerprint = request_fingerprint(
             "memory.store_episode",
             &format!(
-                "{}|{}|{}|{:?}",
-                input.session_id, input.agent_id, masked_summary, input.episode_type
+                "{}|{}|{}|{}|{:?}",
+                input.session_id,
+                input.agent_id,
+                masked_summary,
+                masked_key_facts.join("\u{1f}"),
+                input.episode_type
             ),
         );
         if let Some(key) = &ctx.idempotency_key {
@@ -704,10 +847,10 @@ impl MemoryService {
             now,
             input.agent_id.clone(),
         );
-        if !input.key_facts.is_empty() {
+        if !masked_key_facts.is_empty() {
             revisions.append(
                 &MemoryPatch {
-                    key_facts: Some(input.key_facts.clone()),
+                    key_facts: Some(masked_key_facts.clone()),
                     ..MemoryPatch::default()
                 },
                 Vec::new(),
@@ -730,7 +873,7 @@ impl MemoryService {
             episode_type: input.episode_type,
             summary: masked_summary.clone(),
             full_text_ref: input.full_text_ref.clone(),
-            key_facts: input.key_facts.clone(),
+            key_facts: masked_key_facts.clone(),
             outcome: input.outcome,
             importance_score: input.importance_score,
             fold_level: 0,
@@ -781,6 +924,23 @@ impl MemoryService {
                 },
             );
         }
+        drop(state);
+        // ADR-066: the receipt already names `memory.episode.committed`; the
+        // event now really travels on the durable outbox. The summary never
+        // enters the payload (closed payload, §40.6).
+        self.record_event(
+            "memory.episode.committed",
+            &id,
+            sequence,
+            ctx.idempotency_key.clone(),
+            serde_json::json!({
+                "episode_id": id,
+                "session_id": input.session_id,
+                "agent_id": input.agent_id,
+                "episode_type": format!("{:?}", input.episode_type),
+                "importance_score": input.importance_score,
+            }),
+        );
         Ok(ChangeReceipt {
             resource_id: id,
             etag,
@@ -813,10 +973,45 @@ impl MemoryService {
         let query_tokens =
             search::tokenize_with(&request.query.query, self.cjk_analyzer.as_deref());
 
-        let (docs, channels) = {
+        // RM-F4: the embedder is I/O (a model call) and the shared service
+        // state is one lock — the query vector is computed BEFORE the lock is
+        // taken, so one slow embedder cannot block every other request. The
+        // rebuild has to settle first: it also embeds (ADR-071), and the
+        // "does the index carry vectors" answer that gates the out-of-lock
+        // decision must be the answer the scoring block below sees. The vector
+        // channel still runs only when the index carries vectors.
+        let rerank_off = request
+            .query
+            .rerank
+            .as_deref()
+            .is_some_and(|policy| policy.eq_ignore_ascii_case("off"));
+        let index_has_vectors = {
             let mut state = self.lock();
             if state.index_stale || state.index.is_empty() {
                 // One rebuild per mutation burst, never per query (ADR-071).
+                self.rebuild_index(&mut state);
+            }
+            state.index.has_vectors()
+        };
+        let query_embedding: Option<std::result::Result<Vec<Vec<f32>>, String>> =
+            if rerank_off || !index_has_vectors {
+                None
+            } else {
+                self.embedder.as_deref().map(|port| {
+                    port.embed(
+                        &self.embedding_profile,
+                        std::slice::from_ref(&request.query.query),
+                    )
+                    .map_err(|error| error.to_string())
+                })
+            };
+
+        let (docs, channels) = {
+            let mut state = self.lock();
+            if state.index_stale || state.index.is_empty() {
+                // A mutation landed while the query was being embedded; the
+                // index is brought forward here (the query vector still ranks
+                // against the current generation below).
                 self.rebuild_index(&mut state);
             }
             // ADR-067/ADR-071: `namespaces` narrows the partitions considered;
@@ -877,12 +1072,8 @@ impl MemoryService {
             report.executed.push("lexical");
 
             // Vector channel: embed the *query only*; the corpus was embedded at
-            // index time (ADR-071).
-            let rerank_off = request
-                .query
-                .rerank
-                .as_deref()
-                .is_some_and(|policy| policy.eq_ignore_ascii_case("off"));
+            // index time (ADR-071). The embedding itself was computed above,
+            // outside the lock (RM-F4).
             let mut vector = Vec::new();
             if rerank_off {
                 report.skipped.push((
@@ -894,11 +1085,8 @@ impl MemoryService {
                     "vector",
                     "no embedding profile configured; lexical channel is authoritative".to_string(),
                 ));
-            } else if let Some(port) = self.embedder.as_deref() {
-                match port.embed(
-                    &self.embedding_profile,
-                    std::slice::from_ref(&request.query.query),
-                ) {
+            } else if let Some(embedding) = query_embedding {
+                match embedding {
                     Ok(vectors) if vectors.len() == 1 => {
                         let scope_ids: Vec<String> = candidate_ids.clone();
                         // FC-C2: Matryoshka two-stage retrieval when the index
@@ -940,6 +1128,16 @@ impl MemoryService {
                         .skipped
                         .push(("vector", format!("MODEL_UNAVAILABLE: {error}"))),
                 }
+            } else if self.embedder.is_some() {
+                // RM-F4: the vector was computed before the lock, so an absent
+                // one here with a live embedder means the index changed while
+                // the query was being embedded (a mutation made it stale):
+                // reported as the race it is, not as a missing model.
+                report.skipped.push((
+                    "vector",
+                    "the index changed while the query was being embedded; retry the search"
+                        .to_string(),
+                ));
             } else {
                 report.skipped.push((
                     "vector",
@@ -998,11 +1196,8 @@ impl MemoryService {
         // A reranker that cannot run is a quality regression, not an error: the
         // fused order stands and the report records the skip, so a caller can
         // tell "reranked" from "fused" without guessing.
-        let rerank_off = request
-            .query
-            .rerank
-            .as_deref()
-            .is_some_and(|policy| policy.eq_ignore_ascii_case("off"));
+        // `rerank_off` was resolved before the lock (RM-F4) and applies to both
+        // the vector channel and this pass.
         if !rerank_off {
             if let Some(reranker) = self.reranker.as_deref() {
                 let head = outcome.hits.len().min(MAX_RERANK_CANDIDATES);
@@ -1119,6 +1314,36 @@ impl MemoryService {
             .map(|q| search::tokenize_with(&q.text, self.cjk_analyzer.as_deref()))
             .collect();
 
+        // RM-F4: every planned query's vector is computed BEFORE the lock is
+        // taken — the embedder is I/O, and holding the shared state across it
+        // would block every other request (the `search` path does the same).
+        let rerank_off = request
+            .query
+            .rerank
+            .as_deref()
+            .is_some_and(|policy| policy.eq_ignore_ascii_case("off"));
+        let index_has_vectors = {
+            let mut state = self.lock();
+            if state.index_stale || state.index.is_empty() {
+                self.rebuild_index(&mut state);
+            }
+            state.index.has_vectors()
+        };
+        let planned_embeddings: Vec<Option<std::result::Result<Vec<Vec<f32>>, String>>> = plan
+            .queries
+            .iter()
+            .map(|planned| {
+                if rerank_off || !index_has_vectors {
+                    None
+                } else {
+                    self.embedder.as_deref().map(|port| {
+                        port.embed(&self.embedding_profile, std::slice::from_ref(&planned.text))
+                            .map_err(|error| error.to_string())
+                    })
+                }
+            })
+            .collect();
+
         let (docs, per_query_channels) = {
             let mut state = self.lock();
             if state.index_stale || state.index.is_empty() {
@@ -1209,11 +1434,6 @@ impl MemoryService {
             }
 
             // Score each query against the shared doc set.
-            let rerank_off = request
-                .query
-                .rerank
-                .as_deref()
-                .is_some_and(|policy| policy.eq_ignore_ascii_case("off"));
             let per_channel_cap = request
                 .query
                 .max_results
@@ -1223,19 +1443,18 @@ impl MemoryService {
 
             let mut per_query_channels: Vec<search::Channels> =
                 Vec::with_capacity(all_query_tokens.len());
-            for (tokens, (candidates, _)) in
-                all_query_tokens.iter().zip(per_query_candidates.iter())
+            for (position, (tokens, (candidates, _))) in all_query_tokens
+                .iter()
+                .zip(per_query_candidates.iter())
+                .enumerate()
             {
                 let lexical = state.index.bm25_rank(tokens, candidates, per_channel_cap);
                 let mut vector = Vec::new();
                 let mut report = search::ChannelReport::default();
                 report.executed.push("lexical");
                 if !rerank_off && state.index.has_vectors() {
-                    if let Some(port) = self.embedder.as_deref() {
-                        match port.embed(
-                            &self.embedding_profile,
-                            std::slice::from_ref(&plan.queries[per_query_channels.len()].text),
-                        ) {
+                    if let Some(embedding) = planned_embeddings.get(position).cloned().flatten() {
+                        match embedding {
                             Ok(vectors) if vectors.len() == 1 => {
                                 vector = state.index.vector_rank(
                                     &vectors[0],
@@ -1456,9 +1675,25 @@ impl MemoryService {
                 episode.language = language.clone();
             }
         }
+        let revision = item.revisions.head().revision;
         state.index_stale = true;
+        let memory_id = request.memory.id.clone();
+        drop(state);
+        // RM-E1a: the receipt already named `memory.revision.committed`; the
+        // event now travels on the durable outbox (closed payload, §40.6 —
+        // identity and shape only, never the revised text).
+        self.record_event(
+            "memory.revision.committed",
+            &memory_id,
+            revision,
+            ctx.idempotency_key.clone(),
+            serde_json::json!({
+                "memory_id": memory_id,
+                "revision": revision,
+            }),
+        );
         Ok(ChangeReceipt {
-            resource_id: request.memory.id.clone(),
+            resource_id: memory_id,
             etag,
             changed: true,
             events: vec!["memory.revision.committed".to_string()],

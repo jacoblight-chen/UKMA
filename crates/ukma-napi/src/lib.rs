@@ -44,6 +44,10 @@ const AGENT: &str = "napi-agent";
 struct Client {
     base_url: String,
     revision: Mutex<Option<String>>,
+    /// API key presented as `authorization: Bearer <key>`, when the caller has
+    /// one. The HTTP surface grants nothing to an anonymous request, so every
+    /// call carries the key that authorises it.
+    token: Option<String>,
 }
 
 impl Client {
@@ -51,6 +55,16 @@ impl Client {
         Self {
             base_url,
             revision: Mutex::new(None),
+            token: None,
+        }
+    }
+
+    /// A client that authenticates every call with `token`.
+    fn with_token(base_url: String, token: impl Into<String>) -> Self {
+        Self {
+            base_url,
+            revision: Mutex::new(None),
+            token: Some(token.into()),
         }
     }
 
@@ -64,7 +78,10 @@ impl Client {
             .value
             .clone()
             .unwrap_or_else(|| "http://127.0.0.1:8080".to_string());
-        Self::new(url)
+        match std::env::var("UKMA_API_KEY") {
+            Ok(token) if !token.trim().is_empty() => Self::with_token(url, token),
+            _ => Self::new(url),
+        }
     }
 }
 
@@ -239,8 +256,13 @@ fn call_with_version(
     };
     let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(30)));
 
+    let authorization = client
+        .token
+        .as_ref()
+        .map(|token| format!("authorization: Bearer {token}\r\n"))
+        .unwrap_or_default();
     let request = format!(
-        "POST {path} HTTP/1.1\r\nhost: {host}:{port}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+        "POST {path} HTTP/1.1\r\nhost: {host}:{port}\r\n{authorization}content-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
         body.len()
     );
     if let Err(error) = stream.write_all(request.as_bytes()) {
@@ -574,11 +596,25 @@ mod tests {
     fn live_gateway(root: &std::path::Path) -> (Client, std::thread::JoinHandle<()>) {
         let (gateway, _) =
             ukma_mcp::gateway_with_indexed_cwd(root).expect("the fixture root indexes cleanly");
+        // The HTTP surface grants nothing to an anonymous request, so the
+        // bridge bootstraps a root key and presents it (the same admission
+        // path a deployment's API key takes).
+        let mut directory = ukma_security::Directory::new();
+        directory
+            .bootstrap_root(Some(TEST_API_KEY), TENANT, 1_000)
+            .expect("the root key bootstraps");
+        let gateway = gateway.with_directory(Arc::new(std::sync::Mutex::new(directory)));
         let server = Arc::new(ukma_server::Server::new(gateway));
         let (handle, addr) = ukma_server::spawn_http_thread(server, "127.0.0.1:0")
             .expect("the server binds an ephemeral port");
-        (Client::new(format!("http://{addr}")), handle)
+        (
+            Client::with_token(format!("http://{addr}"), TEST_API_KEY),
+            handle,
+        )
     }
+
+    /// The API key the test bridge presents.
+    const TEST_API_KEY: &str = "ukma_sk_napi_test";
 
     fn parse(s: &str) -> serde_json::Value {
         serde_json::from_str(s).expect("a well-formed JSON object")

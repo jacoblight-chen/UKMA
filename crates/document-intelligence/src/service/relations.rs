@@ -63,7 +63,25 @@ impl DocumentService {
         relations.sort_by(|left, right| {
             (&left.source, &left.target).cmp(&(&right.source, &right.target))
         });
-        build_page(relations, &request.page)
+        let total = relations.len();
+        let document_id = request.document_id.clone();
+        let page = build_page(relations, &request.page)?;
+        drop(state);
+        // RM-E1: `document.extract_relations` declares
+        // `document.relation.proposed`. Closed payload, §40.6 — ids and a
+        // count only, never the extracted text.
+        self.publish(
+            &ctx.scope,
+            "document.relation.proposed",
+            &document_id,
+            total as u64,
+            serde_json::json!({
+                "document_id": document_id,
+                "relations": total,
+                "extractor_profile": request.extractor_profile,
+            }),
+        );
+        Ok(page)
     }
 
     // -- DAPI-09 -------------------------------------------------------------

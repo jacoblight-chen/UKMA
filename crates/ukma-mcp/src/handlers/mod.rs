@@ -30,25 +30,14 @@ use crate::gateway::Gateway;
 // Domain failure adapters
 // ---------------------------------------------------------------------------
 
-/// Operation-agnostic retry hint for domain codes that are retryable (§15).
+/// Operation-agnostic retry hint for a domain code (§15).
+///
+/// RM-E6: the answer comes from the generated table over
+/// `contracts/api/error-registry.yaml`, never from a second hand-written list
+/// — the two drifted (the old list carried `RESOURCE_EXHAUSTED`, a code the
+/// closed registry does not declare).
 fn retryable_code(code: &str) -> bool {
-    matches!(
-        code,
-        "SOURCE_REVISION_MISMATCH"
-            | "INDEX_STALE"
-            | "INDEX_NOT_READY"
-            | "SOURCE_PARSE_FAILED"
-            | "SOURCE_UNAVAILABLE"
-            | "CONTEXT_BUDGET_EXCEEDED"
-            | "CONFLICTING_EVIDENCE"
-            | "STORAGE_COMMIT_UNKNOWN"
-            | "STORAGE_UNAVAILABLE"
-            | "INDEX_PROJECTION_FAILED"
-            | "MODEL_UNAVAILABLE"
-            | "TIMEOUT"
-            | "INTERNAL"
-            | "RESOURCE_EXHAUSTED"
-    )
+    ukma_contracts::generated::errors::is_retryable(code)
 }
 
 impl DomainFailure for code_intelligence::CodeError {
@@ -898,17 +887,34 @@ impl document_intelligence::service::ArchitectureFactsPort for ArchitectureFacts
 }
 pub fn build(services: &Services) -> Result<Gateway, String> {
     let mut gateway = Gateway::new().with_directory(Arc::clone(&services.directory));
+    // §31.5 consistency: the published index generation travels on every
+    // response (`index_generation`) and gates strict reads
+    // (`required_generation` -> INDEX_STALE when they disagree).
+    {
+        let memory = Arc::clone(&services.memory);
+        gateway = gateway.with_generation_source(Arc::new(move || memory.index_generation()));
+    }
     register_code(&mut gateway, &services.code, &services.jobs)?;
     register_document(&mut gateway, &services.document, &services.jobs)?;
     register_database(&mut gateway, &services.database, &services.jobs)?;
     register_memory(&mut gateway, &services.memory, &services.jobs)?;
+    // The `database.generate` content generator: the LLM-backed port when a
+    // provider is configured, the deterministic rule-based one otherwise. The
+    // port was designed for exactly this wiring; left unattached the operation
+    // would keep answering from the development generator on a real deployment.
+    #[cfg(feature = "db-content")]
+    if let Some(provider) = ukma_composition::llm::llm_runtime().provider() {
+        services
+            .database
+            .attach_content_generator(Arc::new(database::LlmContentGenerator::new(provider)));
+    }
     // ADR-093: the chat surface (feature-gated; without the feature the
     // operation is absent and the registry's error set covers the rest).
     #[cfg(feature = "chat")]
     register_chat(&mut gateway, &services.memory)?;
     // ADR-094: the OAuth broker (in-process; the state does not survive a
     // restart — the development profile, stated plainly).
-    register_oauth(&mut gateway, &services.oauth)?;
+    register_oauth(&mut gateway, &services.oauth, &services.memory)?;
     register_trace(&mut gateway, &services.trace, &services.jobs)?;
     register_system(
         &mut gateway,
@@ -925,9 +931,6 @@ pub fn build(services: &Services) -> Result<Gateway, String> {
         },
     )?;
     register_pro(&mut gateway, &services.pro)?;
-    // MCP-01..04 (ADR-INT-008 track C): the MCP tool surface — all four
-    // operations land (find / register / invoke / unregister).
-    register_mcp_tool(&mut gateway, &services.mcp_tools)?;
     // W-1.4 (KANBAN-01..05): the kanban surface — board/card lifecycle
     // with the state-machine invariants.
     kanban::register_kanban(&mut gateway, &services.kanban)?;
@@ -939,6 +942,12 @@ pub fn build(services: &Services) -> Result<Gateway, String> {
     // policy (create classifies the four sources; update/remove refused)
     // driving the five live handlers.
     skill::register_skill(&mut gateway, &services.skills)?;
+    // MCP-01..04 (ADR-INT-008 track C): the MCP tool surface — all four
+    // operations land (find / register / invoke / unregister). Registered
+    // last: `mcp_tool.invoke` snapshots every other handler for its
+    // dispatch, so a surface registered later would be unreachable through
+    // it (`INTERNAL: no handler for ...`).
+    register_mcp_tool(&mut gateway, &services.mcp_tools)?;
     // M9-S01: the durability boundary. A persistent domain writes its
     // canonical state after every successful mutating operation, on every
     // surface, without each handler remembering to call `flush()`. The memory
@@ -968,15 +977,19 @@ pub fn build(services: &Services) -> Result<Gateway, String> {
 
 /// Build a gateway with the default in-memory services.
 pub fn default_gateway() -> Gateway {
-    build(
-        &Services::in_memory()
-            .with_media_from_env()
-            .with_db_drivers_from_env()
-            .with_db_connections_from_config()
-            .with_packs_from_env()
-            .with_llm_from_env(),
+    // Local-trusted profile: the CLI/MCP stdio/LSP channel already
+    // authenticated the caller, so the envelope's scopes are granted.
+    crate::gateway::local_trusted(
+        build(
+            &Services::in_memory()
+                .with_media_from_env()
+                .with_db_drivers_from_env()
+                .with_db_connections_from_config()
+                .with_packs_from_env()
+                .with_llm_from_env(),
+        )
+        .expect("the default handler set registers cleanly"),
     )
-    .expect("the default handler set registers cleanly")
 }
 
 /// Connect every well-formed entry of the deployment database config under the
@@ -1193,6 +1206,23 @@ mod tests {
     use super::*;
     use crate::manifest;
 
+    /// RM-E6: the retry hint is the contract's table, code for code.
+    #[test]
+    fn the_retry_hint_equals_the_contract_table() {
+        for (code, retryable) in ukma_contracts::generated::errors::RETRYABILITY {
+            assert_eq!(
+                retryable_code(code),
+                *retryable,
+                "retryable_code({code}) must equal the registry's flag"
+            );
+        }
+        // An unlisted code is not retryable (never a default `true`).
+        assert!(!retryable_code("TOTALLY_UNLISTED_CODE"));
+        // The retired hand-written entry: the closed registry does not
+        // declare RESOURCE_EXHAUSTED, so the generated table answers false.
+        assert!(!retryable_code("RESOURCE_EXHAUSTED"));
+    }
+
     #[test]
     fn a_mutating_document_operation_flushes_the_persistence_port() {
         use document_intelligence::service::{
@@ -1259,7 +1289,9 @@ mod tests {
         let services = Services::in_memory()
             .with_file_documents()
             .with_document_persistence(Arc::clone(&port) as _);
-        let gateway = build(&services).expect("the gateway builds");
+        // Local-trusted profile: the test drives the gateway directly with the
+        // dev context, whose scopes the envelope names.
+        let gateway = crate::gateway::local_trusted(build(&services).expect("the gateway builds"));
 
         let request = ukma_contracts::RequestEnvelope {
             api_version: "1.2.3".into(),
@@ -1364,6 +1396,105 @@ mod tests {
             }
         };
         assert_eq!(BTreeSet::from_iter(gateway.unhandled()), expected);
+    }
+
+    /// RM-E8: a registered operation this build carries no handler for answers
+    /// with its own named code (`CAPABILITY_UNAVAILABLE`), not `INTERNAL`: the
+    /// code is in the operation's declared error set (so the gateway never
+    /// normalises it away), the refusal is non-retryable, and an unauthorized
+    /// caller is still refused with `FORBIDDEN` first.
+    #[test]
+    fn a_registered_operation_without_a_handler_answers_capability_unavailable() {
+        use ukma_contracts::RequestEnvelope;
+
+        const PENDING: &[&str] = &[
+            "code.branch_rescan",
+            "compile.compile",
+            "compile.memory_consolidate",
+            "memory.code_link",
+            "memory.code_unlink",
+            "traceability.revalidation_policy_set",
+            "document.design_gaps",
+            "document.verify_design",
+            "system.run_tool",
+            "gateway.recall_policy_set",
+            "gateway.replay",
+            "gateway.save",
+            "gateway.compact",
+        ];
+
+        fn envelope(operation: &str, scopes: Vec<String>) -> RequestEnvelope<serde_json::Value> {
+            RequestEnvelope {
+                api_version: "1.2.3".to_string(),
+                operation: operation.to_string(),
+                context: RequestContext {
+                    request_id: "req-e8".to_string(),
+                    trace_id: "trace-e8".to_string(),
+                    scope: ScopeRef {
+                        tenant_id: "tenant-e8".to_string(),
+                        project_id: "project-e8".to_string(),
+                        repo_id: None,
+                        workspace_id: None,
+                        agent_id: None,
+                        session_id: None,
+                    },
+                    principal_id: "principal-e8".to_string(),
+                    scopes,
+                    deadline_at: None,
+                    consistency: Consistency::Eventual,
+                    required_generation: None,
+                    snapshot_id: None,
+                    idempotency_key: Some("idem-e8".to_string()),
+                    expected_etag: Some("\"etag-e8\"".to_string()),
+                    delegation_token: None,
+                },
+                input: serde_json::json!({}),
+            }
+        }
+
+        let gateway = default_gateway();
+        for operation in PENDING {
+            let spec = ukma_contracts::generated::OPERATIONS
+                .iter()
+                .find(|spec| spec.operation_id == *operation)
+                .expect("registered operation");
+            assert!(
+                spec.error_codes.contains(&"CAPABILITY_UNAVAILABLE"),
+                "{operation} must declare CAPABILITY_UNAVAILABLE"
+            );
+
+            let granted: Vec<String> = spec
+                .required_scopes
+                .iter()
+                .map(|scope| (*scope).to_string())
+                .collect();
+            let response = gateway.dispatch(envelope(operation, granted));
+            assert_eq!(
+                response.status,
+                ukma_contracts::ResponseStatus::Error,
+                "{operation}"
+            );
+            let error = response.error.expect("an error envelope");
+            assert_eq!(
+                error.code, "CAPABILITY_UNAVAILABLE",
+                "{operation} must answer with the named capability code"
+            );
+            assert!(
+                !error.retryable,
+                "{operation}: a missing handler is not retryable"
+            );
+            assert!(
+                error.safe_message.contains(operation),
+                "{operation}: the message names the operation, got `{}`",
+                error.safe_message
+            );
+
+            // Authorization first: without the scopes the same call is FORBIDDEN,
+            // never a capability answer that would reveal the missing handler.
+            let response = gateway.dispatch(envelope(operation, Vec::new()));
+            let error = response.error.expect("an error envelope");
+            assert_eq!(error.code, "FORBIDDEN", "{operation}");
+        }
     }
 
     #[test]

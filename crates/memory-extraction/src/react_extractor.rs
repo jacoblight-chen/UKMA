@@ -52,37 +52,6 @@ impl ExtractedMemory {
     }
 }
 
-/// A single observation in the ReAct loop.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Observation {
-    /// The action that produced this observation.
-    pub action: String,
-    /// The result/observation text.
-    pub result: String,
-    /// Whether the action succeeded.
-    pub success: bool,
-}
-
-/// The state of one iteration in the ReAct loop.
-#[derive(Debug, Clone)]
-pub struct ReActStep {
-    /// The thought/reasoning text.
-    pub thought: String,
-    /// The action taken.
-    pub action: Option<ToolCallRecord>,
-    /// The observation from the action.
-    pub observation: Option<Observation>,
-}
-
-/// A recorded tool call within the ReAct loop.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ToolCallRecord {
-    /// Tool name.
-    pub name: String,
-    /// Arguments.
-    pub arguments: serde_json::Value,
-}
-
 /// The complete result of an extraction pass over a session.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExtractionResult {
@@ -97,26 +66,19 @@ pub struct ExtractionResult {
 }
 
 /// The ReAct extraction engine.
+///
+/// The engine makes **one** model call per turn with tool definitions and
+/// parses the returned tool calls; there is no multi-step scratchpad loop (an
+/// earlier `max_iterations` knob was never read — removed 2026-12-31).
 pub struct ReactExtractor {
     llm: Arc<dyn LlmProvider>,
     config: ExtractionConfig,
-    max_iterations: u32,
 }
 
 impl ReactExtractor {
     /// Create a new extractor.
     pub fn new(llm: Arc<dyn LlmProvider>, config: ExtractionConfig) -> Self {
-        Self {
-            llm,
-            config,
-            max_iterations: 3,
-        }
-    }
-
-    /// Set the maximum number of ReAct iterations per turn.
-    pub fn with_max_iterations(mut self, n: u32) -> Self {
-        self.max_iterations = n;
-        self
+        Self { llm, config }
     }
 
     /// Run the extraction loop over a set of conversation turns.

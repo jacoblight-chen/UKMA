@@ -767,19 +767,15 @@ impl MemoryService {
     pub fn merge_gate(&self, ctx: &RequestContext, request: &MergeGate) -> Result<MergeGateResult> {
         self.authorizer.require_scope(ctx, SCOPE_CONSOLIDATE)?;
         let state = self.lock();
-        let target = state
-            .facts
-            .get(&request.target_ref)
-            .ok_or_else(|| MemoryError::NotFound {
-                resource: format!("fact {}", request.target_ref),
-            })?;
+        // RM-B3: both the target and every candidate are looked up through the
+        // scope — an id belonging to another tenant/project is `NOT_FOUND`,
+        // never a claim whose subject/confidence this verdict would reveal.
+        let target = super::fact_scope::scoped_fact(&state, ctx, &request.target_ref)?;
         // Same identity: each candidate fact is read from the store (its
         // identity is its `subject`) and must match the target's.
         let mut cross_identity = false;
         for id in &request.candidate_fact_ids {
-            let candidate = state.facts.get(id).ok_or_else(|| MemoryError::NotFound {
-                resource: format!("fact {id}"),
-            })?;
+            let candidate = super::fact_scope::scoped_fact(&state, ctx, id)?;
             if candidate.subject != target.subject {
                 cross_identity = true;
             }

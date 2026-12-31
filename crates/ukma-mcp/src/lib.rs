@@ -149,7 +149,9 @@ pub fn gateway_with_indexed_policy_with_services(
     policy: code_intelligence::search::SearchPolicy,
 ) -> Result<(Gateway, CwdIndex, Services), String> {
     let (index, services) = compose_indexed_policy(roots, options, policy, None, None)?;
-    let gateway = build(&services)?;
+    // Local-trusted profile: the CLI/MCP stdio/LSP channel already
+    // authenticated the caller, so the envelope's scopes are granted.
+    let gateway = crate::gateway::local_trusted(build(&services)?);
     Ok((gateway, index, services))
 }
 
@@ -234,7 +236,9 @@ pub fn gateway_with_indexed_hot_with_services(
     options: &IndexOptions,
 ) -> Result<(Gateway, SwappableIndexHandle, Services), String> {
     let (handle, services) = compose_indexed_hot(roots, options, None, None)?;
-    let gateway = build(&services)?;
+    // Local-trusted profile: the CLI/MCP stdio/LSP channel already
+    // authenticated the caller, so the envelope's scopes are granted.
+    let gateway = crate::gateway::local_trusted(build(&services)?);
     Ok((gateway, handle, services))
 }
 
@@ -335,7 +339,9 @@ pub fn gateway_with_indexed_embedding(
             .with_file_documents()
             .with_pro_from(sources, &revision, vuln)
             .with_llm_from_env();
-    let gateway = build(&services)?;
+    // Local-trusted profile: the CLI/MCP stdio/LSP channel already
+    // authenticated the caller, so the envelope's scopes are granted.
+    let gateway = crate::gateway::local_trusted(build(&services)?);
     Ok((gateway, indexed.index))
 }
 
@@ -555,7 +561,9 @@ pub fn gateway_hot(snapshot: HotSnapshot) -> Result<(Gateway, SwappableIndexHand
     )
     .with_pro(std::sync::Arc::clone(&pro))
     .with_llm_from_env();
-    let gateway = build(&services)?;
+    // Local-trusted profile: the CLI/MCP stdio/LSP channel already
+    // authenticated the caller, so the envelope's scopes are granted.
+    let gateway = crate::gateway::local_trusted(build(&services)?);
     let handle = SwappableIndexHandle {
         sources: swappable,
         pro,
@@ -1086,8 +1094,11 @@ mod watch_tests {
         // Mutate the tree; the loop polls every 2 s.
         fs::write(root.join("main.rs"), "fn beta() {}\n").unwrap();
         // The poll is bounded: a watch loop that never swaps must fail the
-        // test with a message, not hang the suite forever.
-        let swapped = (0..40)
+        // test with a message, not hang the suite forever. The bound is
+        // generous (60 s) because the workspace suite runs hundreds of test
+        // binaries in parallel and a 2 s poll can be starved past a tight
+        // budget; the loop still answers within a second on an idle machine.
+        let swapped = (0..200)
             .find_map(|_| {
                 std::thread::sleep(Duration::from_millis(300));
                 handle
@@ -1098,7 +1109,7 @@ mod watch_tests {
                     .ok()
                     .filter(|snapshot| snapshot.files[0].content.contains("beta"))
             })
-            .expect("the watch loop hot-swaps the changed tree within 12 s");
+            .expect("the watch loop hot-swaps the changed tree within 60 s");
         assert_eq!(swapped.files[0].content, "fn beta() {}\n");
         fs::remove_dir_all(&root).unwrap();
     }

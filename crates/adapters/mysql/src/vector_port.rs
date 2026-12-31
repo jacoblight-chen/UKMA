@@ -40,8 +40,8 @@ fn bytes(value: &str) -> MySqlValue {
 
 /// The score of `item` against `query` under the profile's metric. The
 /// semantics mirror the PostgreSQL adapter exactly (cosine similarity in
-/// [-1, 1], raw dot product, negated Euclidean distance), so a hit's score is
-/// comparable in direction across backends even though the ranking engine
+/// [-1, 1], raw dot product, Euclidean **distance** for L2), so a hit's score
+/// is comparable in direction across backends even though the ranking engine
 /// differs.
 fn score_of(metric: Metric, item: &[f32], query: &[f32]) -> f64 {
     match metric {
@@ -74,7 +74,7 @@ fn score_of(metric: Metric, item: &[f32], query: &[f32]) -> f64 {
                     delta * delta
                 })
                 .sum();
-            -sum.sqrt()
+            sum.sqrt()
         }
     }
 }
@@ -272,13 +272,23 @@ impl VectorPort for MysqlStore {
                 score: score_of(profile.metric, &vector, query),
             });
         }
-        // Deterministic ordering: score desc, id asc (the port contract).
-        hits.sort_by(|a, b| {
-            b.score
-                .partial_cmp(&a.score)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| a.id.cmp(&b.id))
-        });
+        // Deterministic ordering (the port contract): L2 is a distance
+        // (lower is better, ascending), cosine/dot are similarities (descending);
+        // ties break on the id so the page is stable.
+        match profile.metric {
+            Metric::L2 => hits.sort_by(|a, b| {
+                a.score
+                    .partial_cmp(&b.score)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| a.id.cmp(&b.id))
+            }),
+            _ => hits.sort_by(|a, b| {
+                b.score
+                    .partial_cmp(&a.score)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| a.id.cmp(&b.id))
+            }),
+        }
         hits.truncate(k);
         Ok(hits)
     }

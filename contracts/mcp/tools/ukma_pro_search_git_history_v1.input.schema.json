@@ -26,6 +26,7 @@
   },
   "$defs": {
     "wire.ProQueryRequest": {
+      "additionalProperties": false,
       "description": "Key for `pro.cross_project_search` / `pro.search_git_history`.",
       "properties": {
         "query": {

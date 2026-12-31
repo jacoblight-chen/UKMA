@@ -87,33 +87,21 @@ pub fn replay_decision(upstream_changed: bool) -> ReplayDecision {
 // W-5.5 — compact trigger conditions
 // ---------------------------------------------------------------------------
 
-/// The default context window (tokens).
-pub const DEFAULT_WINDOW: u64 = 1_000_000;
 /// The compact trigger threshold (a fraction of the window).
 pub const COMPACT_THRESHOLD: f64 = 0.9;
-/// The backoff between compact attempts (seconds).
-pub const COMPACT_BACKOFF_SECONDS: u64 = 60;
-/// The media-token carve-out (tokens).
-pub const MEDIA_TOKENS: u64 = 1_600;
 
 /// Whether a compact triggers at the given `context_tokens`.
 ///
 /// Triggers when `context_tokens >= threshold * window`.
+///
+/// RM-E10 (dead-code inventory): the derivation helpers that surrounded this
+/// rule — a default window, the boundary arithmetic and a backoff predicate —
+/// had no consumer outside this crate's own tests, so they were deleted rather
+/// than left as policy nobody runs. The window is the caller's, and the
+/// backoff is not enforced by any producer today (recorded as a named gap, not
+/// a claim).
 pub fn compact_triggered(context_tokens: u64, window: u64) -> bool {
     (context_tokens as f64) >= COMPACT_THRESHOLD * (window as f64)
-}
-
-/// The compact trigger boundary (the minimum `context_tokens` that triggers
-/// at the given window).
-pub fn compact_trigger_boundary(window: u64) -> u64 {
-    let exact = COMPACT_THRESHOLD * (window as f64);
-    exact.ceil() as u64
-}
-
-/// Whether a second compact attempt is allowed at the given elapsed seconds
-/// (backoff: not before `COMPACT_BACKOFF_SECONDS`).
-pub fn compact_backoff_elapsed(elapsed_seconds: u64) -> bool {
-    elapsed_seconds >= COMPACT_BACKOFF_SECONDS
 }
 
 // ---------------------------------------------------------------------------
@@ -122,8 +110,6 @@ pub fn compact_backoff_elapsed(elapsed_seconds: u64) -> bool {
 
 /// The default recall budget (tokens).
 pub const DEFAULT_MAX_TOKENS: u64 = 1_600;
-/// The default per-query limit.
-pub const DEFAULT_LIMIT: u64 = 10;
 
 /// The per-type recall quotas (events / entities / preferences /
 /// experiences).
@@ -189,20 +175,10 @@ mod tests {
 
     #[test]
     fn the_compact_triggers_at_the_threshold_and_not_below() {
-        let window = DEFAULT_WINDOW;
-        let boundary = compact_trigger_boundary(window);
-        // At the boundary it triggers; one below it, it does not.
-        assert!(compact_triggered(boundary, window));
-        assert!(!compact_triggered(boundary - 1, window));
-        // The boundary for a 1,000,000 window at 0.9 is 900,000.
-        assert_eq!(boundary, 900_000);
-    }
-
-    #[test]
-    fn the_compact_backoff_is_sixty_seconds() {
-        assert!(!compact_backoff_elapsed(59));
-        assert!(compact_backoff_elapsed(60));
-        assert!(compact_backoff_elapsed(61));
+        // A 1,000,000-token window at 0.9 triggers from 900,000 tokens on.
+        let window = 1_000_000;
+        assert!(compact_triggered(900_000, window));
+        assert!(!compact_triggered(899_999, window));
     }
 
     #[test]

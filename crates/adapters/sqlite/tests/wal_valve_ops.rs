@@ -219,3 +219,34 @@ fn the_documented_production_thresholds_are_256mb_2x_64mb() {
     let valve = WalValve::with_defaults();
     assert_eq!(valve.state(), ValveState::Nominal);
 }
+
+#[test]
+fn the_valve_tick_runs_the_checkpoint_it_schedules() {
+    let (store, _dir) = open_store();
+    let sc = scope();
+    let mut valve = WalValve::new(small_config());
+    // Enough writes to push the WAL past the small soft threshold.
+    for index in 0..200 {
+        store
+            .put_cas(
+                &sc,
+                &format!("k{index}"),
+                serde_json::json!({ "blob": "x".repeat(2048) }),
+                None,
+            )
+            .unwrap();
+    }
+    assert!(
+        store.wal_size() > small_config().soft_threshold_bytes,
+        "the test needs a WAL above the soft threshold"
+    );
+
+    // The tick observes, sees SoftThrottle, checkpoints, and reports Nominal.
+    let decision = store.wal_valve_tick_with(&mut valve).expect("tick");
+    assert_eq!(decision.state, ValveState::Nominal, "{decision:?}");
+    assert!(decision.allow_write);
+    assert!(
+        store.wal_size() < small_config().soft_threshold_bytes,
+        "the scheduled checkpoint drained the WAL"
+    );
+}

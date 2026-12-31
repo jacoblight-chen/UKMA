@@ -16,6 +16,7 @@ from pathlib import Path
 import yaml
 
 REG = yaml.safe_load(Path("contracts/api/operation-registry.yaml").read_text(encoding="utf-8"))
+ERROR_REG = yaml.safe_load(Path("contracts/api/error-registry.yaml").read_text(encoding="utf-8"))
 SCHEMA_DIR = Path("contracts/schema/v1")
 MCP_DIR = Path("contracts/mcp")
 GEN_DIR = Path("crates/ukma-contracts/src/generated")
@@ -302,6 +303,58 @@ def generate_rust(ops):
     return "\n".join(lines)
 
 
+def generate_rust_errors(error_reg):
+    """The retryability table of the closed error set (RM-E6).
+
+    One source of `retryable`: the gateway asks `is_retryable` instead of
+    keeping a second hand-written `matches!` list next to the registry.
+    `conditional` renders as `false` — a conditional retry needs a precondition
+    the caller must re-check, and `true` would invite a blind retry loop.
+    """
+    rows = [(entry["code"], entry["retryable"] is True) for entry in error_reg["error_codes"]]
+    lines = [
+        "//! GENERATED FILE — do not edit by hand.",
+        "//!",
+        "//! Source: `contracts/api/error-registry.yaml` (§31.3 closed union + §15",
+        "//! retry semantics). Regenerate: `python scripts/gen_contracts.py`; drift is",
+        "//! enforced by `cargo run -p ukma-contract-check`.",
+        "//!",
+        "//! This is the ONE source of `retryable` (RM-E6): the gateway asks",
+        "//! [`is_retryable`] rather than keeping a second hand-written list.",
+        "",
+        "/// Every declared error code with its retry flag, in registry order.",
+        "pub const RETRYABILITY: &[(&str, bool)] = &[",
+    ]
+    for code, retryable in rows:
+        lines.append(f'    ("{code}", {"true" if retryable else "false"}),')
+    lines += [
+        "];",
+        "",
+        "/// Whether a retry of `code` may succeed (§15).",
+        "///",
+        "/// `conditional` is treated as `false` (the caller must re-check the",
+        "/// precondition), and an unknown code is `false`: the registry forbids",
+        "/// inventing codes, and the gateway maps an unlisted code to `INTERNAL`",
+        "/// (retryable) before answering.",
+        "pub fn is_retryable(code: &str) -> bool {",
+        "    matches!(",
+        "        code,",
+    ]
+    first = True
+    for code, retryable in rows:
+        if not retryable:
+            continue
+        prefix = "            " if first else "            | "
+        lines.append(f'{prefix}"{code}"')
+        first = False
+    lines += [
+        "    )",
+        "}",
+        "",
+    ]
+    return "\n".join(lines)
+
+
 def generate_go(ops):
     # The template ends `},` (the trailing comma on the final element is
     # REQUIRED for a multi-line Go composite literal, and gofmt keeps it);
@@ -571,11 +624,13 @@ def main() -> None:
 
     GEN_DIR.mkdir(parents=True, exist_ok=True)
     (GEN_DIR / "operations.rs").write_text(generate_rust(ops), encoding="utf-8")
+    (GEN_DIR / "errors.rs").write_text(generate_rust_errors(ERROR_REG), encoding="utf-8")
     (GEN_DIR / "mod.rs").write_text(
         "//! GENERATED — registry-derived contract bindings.\n"
         "//!\n"
         "//! Regenerate with `python scripts/gen_contracts.py`.\n"
         "\n"
+        "pub mod errors;\n"
         "pub mod operations;\n"
         "\n"
         "pub use operations::{Concurrency, Idempotency, OperationId, OperationSpec, "

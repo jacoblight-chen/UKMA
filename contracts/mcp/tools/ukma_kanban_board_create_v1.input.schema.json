@@ -26,6 +26,7 @@
   },
   "$defs": {
     "wire.KanbanBoardCreateRequest": {
+      "additionalProperties": false,
       "description": "`kanban.board_create` request (KANBAN-01).",
       "properties": {
         "board_id": {

@@ -834,6 +834,10 @@ pub fn commit_session(
     };
     // Fit the token budget (a char-length stand-in for tokens), trimming from the
     // oldest end.
+    // Messages dropped by the keep window, plus those trimmed off by the token
+    // budget. The budget trim is part of `deduped - retained`, so it must not
+    // be added a second time.
+    let kept_len = kept.len();
     let (retained, dropped_by_budget) = match retained_message_token_budget {
         Some(budget) => {
             let mut out: Vec<SessionMessage> = Vec::new();
@@ -852,7 +856,7 @@ pub fn commit_session(
         }
         None => (kept, 0),
     };
-    let dropped_count = deduped.len() - retained.len() + dropped_by_budget;
+    let dropped_count = (deduped.len() - kept_len) + dropped_by_budget;
     let archive_overview = build_archive_overview(&retained);
     CommittedMemory {
         retained,

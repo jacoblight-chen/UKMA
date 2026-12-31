@@ -14,7 +14,7 @@
       "maxLength": 256
     },
     "data_ref": {
-      "$ref": "../schema/v1/shared.schema.json#/$defs/Ref"
+      "$ref": "../../schema/v1/shared.schema.json#/$defs/Ref"
     },
     "index_generation": {
       "type": "string",

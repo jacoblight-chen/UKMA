@@ -632,7 +632,7 @@ fn mapi18_a_quarantined_source_freezes_promotion() {
         )
         .unwrap();
     assert!(record.active);
-    assert!(service.is_quarantined("doc-0"));
+    assert!(service.is_quarantined(&ctx, "doc-0"));
 
     // Verification is refused while the source is quarantined.
     assert_eq!(
@@ -680,7 +680,7 @@ fn mapi18_a_quarantined_source_freezes_promotion() {
     service
         .restore_source(&ctx, "doc-0", "reviewer-1", "false positive", "snapshot:1")
         .unwrap();
-    assert!(!service.is_quarantined("doc-0"));
+    assert!(!service.is_quarantined(&ctx, "doc-0"));
     let receipt = service
         .verify_fact(
             &ctx,

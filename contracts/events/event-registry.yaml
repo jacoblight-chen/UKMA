@@ -618,6 +618,7 @@ events:
     retention_policy: P2Y
     produced_by:
       - code.index_files
+      - code.index_directory
     family: code.index.*
   - event_type: memory.extraction.proposed
     event_version: "1"
@@ -814,6 +815,7 @@ events:
     retention_policy: P2Y
     produced_by:
       - namespace.write
+      - namespace.edit
     family: namespace.*
   - event_type: namespace.moved
     event_version: "1"
@@ -929,7 +931,7 @@ events:
     privacy_class: confidential
     retention_policy: P2Y
     produced_by:
-      - gateway.key_create
+      - gateway.key_issue
     family: gateway.key.*
   - event_type: gateway.capture.reset
     event_version: "1"
@@ -946,7 +948,7 @@ events:
     privacy_class: confidential
     retention_policy: P1Y
     produced_by:
-      - gateway.capture_reset
+      - gateway.key_capture_reset
     family: gateway.capture.*
   - event_type: gateway.data.purged
     event_version: "1"

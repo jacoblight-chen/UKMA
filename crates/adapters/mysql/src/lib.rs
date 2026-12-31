@@ -161,15 +161,55 @@ CREATE TABLE IF NOT EXISTS fulltext_doc (
 ";
 
 fn scope_key(scope: &ScopeRef) -> String {
-    format!(
-        "{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}",
-        scope.tenant_id,
-        scope.project_id,
-        scope.repo_id.as_deref().unwrap_or(""),
-        scope.workspace_id.as_deref().unwrap_or(""),
-        scope.agent_id.as_deref().unwrap_or(""),
-        scope.session_id.as_deref().unwrap_or("")
-    )
+    storage_ports::scope_key(scope)
+}
+
+/// Rewrite legacy two-part `tenant␟project` graph scopes to the canonical
+/// six-component key (RM-B5 / RM-C3; one-time, idempotent).
+///
+/// Each legacy row is copied under the canonical key (`INSERT IGNORE` keeps an
+/// existing canonical row) and the legacy row is then removed, so a read —
+/// and `purge_scope` — reaches the graph projection without a stale duplicate.
+fn rekey_legacy_graph_scopes(client: &mut Conn) -> PortResult<()> {
+    for table in ["graph_node", "graph_edge"] {
+        let rows = query_rows(
+            &mut *client,
+            &format!("SELECT DISTINCT scope FROM {table}"),
+            Vec::new(),
+        )?;
+        let legacy: Vec<String> = rows
+            .iter()
+            .filter_map(|row| mysql_text(&row[0]).ok())
+            .filter(|scope| storage_ports::rekey_legacy_tenant_project_key(scope).is_some())
+            .collect();
+        let columns = if table == "graph_node" {
+            "id, payload"
+        } else {
+            "id, src, dst, payload"
+        };
+        for old in legacy {
+            let Some(new) = storage_ports::rekey_legacy_tenant_project_key(&old) else {
+                continue;
+            };
+            client
+                .exec_drop(
+                    format!(
+                        "INSERT IGNORE INTO {table} (scope, {columns})
+                         SELECT ?, {columns} FROM {table} WHERE scope = ?"
+                    )
+                    .as_str(),
+                    (new.as_str(), old.as_str()),
+                )
+                .map_err(to_internal)?;
+            client
+                .exec_drop(
+                    format!("DELETE FROM {table} WHERE scope = ?").as_str(),
+                    (old.as_str(),),
+                )
+                .map_err(to_internal)?;
+        }
+    }
+    Ok(())
 }
 
 fn etag_of(key: &str, revision: u64, value: &Value) -> String {
@@ -381,6 +421,9 @@ impl MysqlStore {
                 .query_drop(statement)
                 .map_err(|error| internal(format!("cannot apply DDL: {error}")))?;
         }
+        // RM-B5 / RM-C3: rewrite legacy two-part graph scopes to the canonical
+        // six-component key so reads and `purge_scope` reach the projection.
+        rekey_legacy_graph_scopes(&mut client)?;
         client
             .exec_drop(
                 "INSERT INTO adapter_ddl (sid, version) VALUES (1, ?)
@@ -422,6 +465,8 @@ impl MysqlStore {
         let mut client = self.client.lock().map_err(|_| lock_error())?;
         let key = scope_key(scope);
         let mut removed = 0u64;
+        // Every table keyed by the scope: canonical rows, the durable outbox,
+        // and the derived projections (full-text, vector, graph).
         for table in [
             "metadata",
             "manifest",
@@ -429,6 +474,11 @@ impl MysqlStore {
             "outbox",
             "outbox_ack",
             "outbox_dead",
+            "fulltext_doc",
+            "vector_item",
+            "vector_profile",
+            "graph_node",
+            "graph_edge",
         ] {
             let sql = format!("DELETE FROM {table} WHERE scope = ?");
             client
@@ -494,6 +544,36 @@ impl MetadataPort for MysqlStore {
         let key_owned = key.to_string();
         let scope_key_value = scope_key(scope);
         self.transaction(move |client| {
+            // Create-if-absent is its own atomic step: `SELECT ... FOR UPDATE`
+            // locks a row that does not exist yet, so two concurrent creators
+            // would both compute revision 1 and one would silently overwrite
+            // the other. `INSERT IGNORE` makes exactly one creator win; the
+            // loser falls through to the locked read and bumps the real
+            // revision.
+            if expected_revision.is_none() {
+                let etag = etag_of(&key_owned, 1, &value);
+                client
+                    .exec_drop(
+                        "INSERT IGNORE INTO metadata (scope, mkey, revision, etag, value)
+                         VALUES (?, ?, 1, ?, ?)",
+                        (
+                            scope_key_value.clone(),
+                            key_owned.clone(),
+                            1u64,
+                            etag.clone(),
+                            value.to_string(),
+                        ),
+                    )
+                    .map_err(to_internal)?;
+                if client.affected_rows() == 1 {
+                    return Ok(MetadataEntry {
+                        key: key.to_string(),
+                        revision: 1,
+                        etag,
+                        value: value.clone(),
+                    });
+                }
+            }
             // `FOR UPDATE` gives the read-modify-write the same serialisation
             // PostgreSQL's row lock provides: under InnoDB a plain SELECT would
             // not lock the row (at any isolation level).
@@ -662,35 +742,47 @@ impl MetadataPort for MysqlStore {
         let aggregate_owned = aggregate.to_string();
         let token_owned = token.to_string();
         self.transaction(move |client| {
-            let rows = query_rows(
-                client,
-                "SELECT token FROM writer WHERE scope = ? AND aggregate = ? FOR UPDATE",
-                vec![
-                    MySqlValue::Bytes(scope_key(scope).into_bytes()),
-                    MySqlValue::Bytes(aggregate_owned.as_bytes().to_vec()),
-                ],
-            )?;
-            match rows.first().and_then(|row| row.first()) {
-                Some(current) if mysql_text(current)? != token => Err(StorageError::Conflict {
+            // RM-C4: one conditional step decides the lease. `SELECT … FOR
+            // UPDATE` locks no row when the lease does not exist yet, so two
+            // first-time holders both saw `None` and both were accepted.
+            // Re-taking the caller's OWN lease is idempotent (the UPDATE hits
+            // its row); a different holder makes the conditional UPDATE touch
+            // 0 rows and the INSERT IGNORE a duplicate — 0 affected rows —
+            // which is the Conflict.
+            client
+                .exec_drop(
+                    "UPDATE writer SET token = ?
+                      WHERE scope = ? AND aggregate = ? AND token = ?",
+                    (
+                        token_owned.clone(),
+                        scope_key(scope),
+                        aggregate_owned.clone(),
+                        token_owned.clone(),
+                    ),
+                )
+                .map_err(to_internal)?;
+            if client.affected_rows() == 1 {
+                return Ok(());
+            }
+            client
+                .exec_drop(
+                    "INSERT IGNORE INTO writer (scope, aggregate, token) VALUES (?, ?, ?)",
+                    (
+                        scope_key(scope),
+                        aggregate_owned.clone(),
+                        token_owned.clone(),
+                    ),
+                )
+                .map_err(to_internal)?;
+            if client.affected_rows() == 1 {
+                Ok(())
+            } else {
+                Err(StorageError::Conflict {
                     collection: "writer",
                     key: aggregate.to_string(),
                     expected_revision: 0,
                     actual_revision: 1,
-                }),
-                _ => {
-                    client
-                        .exec_drop(
-                            "INSERT INTO writer (scope, aggregate, token) VALUES (?, ?, ?)
-                             ON DUPLICATE KEY UPDATE token = VALUES(token)",
-                            (
-                                scope_key(scope),
-                                aggregate_owned.clone(),
-                                token_owned.clone(),
-                            ),
-                        )
-                        .map_err(to_internal)?;
-                    Ok(())
-                }
+                })
             }
         })
     }
@@ -701,25 +793,20 @@ impl OutboxPort for MysqlStore {
         validate_scope(scope)?;
         let scope_key_value = scope_key(scope);
         self.transaction(move |client| {
-            let rows = query_rows(
-                client,
-                "SELECT MAX(seq) FROM outbox WHERE scope = ?",
-                vec![MySqlValue::Bytes(scope_key_value.as_bytes().to_vec())],
-            )?;
-            let next: u64 = match rows.first().and_then(|row| row.first()) {
-                Some(MySqlValue::NULL) | None => 1,
-                Some(value) => unsigned(value, "outbox.seq")? + 1,
-            };
+            // RM-C5: the sequence is allocated in the same statement that
+            // inserts (a separate `MAX(seq)` read let two concurrent enqueues
+            // pick the same number). `ON DUPLICATE KEY UPDATE seq = seq` keeps
+            // the idempotent no-op for a repeated event id.
             client
                 .exec_drop(
                     "INSERT INTO outbox
                      (scope, seq, event_id, event_type, event_version, aggregate_ref,
                       aggregate_revision, payload, idempotency_key)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?, ?, ?, ?
+                     FROM outbox WHERE scope = ?
                      ON DUPLICATE KEY UPDATE seq = seq",
                     (
                         scope_key_value.clone(),
-                        next,
                         event.event_id.clone(),
                         event.event_type.clone(),
                         event.event_version,
@@ -729,6 +816,7 @@ impl OutboxPort for MysqlStore {
                         // Cloned, not moved: the transaction body may run again
                         // on a transient lock abort.
                         event.idempotency_key.clone(),
+                        scope_key_value.clone(),
                     ),
                 )
                 .map_err(to_internal)?;
@@ -906,7 +994,9 @@ pub fn capabilities_with(dsn: Option<&str>) -> AdapterCapabilities {
             ],
             transaction_scope: TransactionScope::MultiAggregate,
             atomic_batch: true,
+            write_idempotency: true,
             compare_and_swap: true,
+            typed_key_equality: true,
             snapshot_reads: true,
             acl_filtering: true,
             stable_cursor: true,
@@ -914,7 +1004,9 @@ pub fn capabilities_with(dsn: Option<&str>) -> AdapterCapabilities {
             vector_filters: true,
             fulltext_analyzers: vec!["ngram-v1".to_string()],
             durable_outbox: true,
-            backup_restore: true,
+            durable_canonical_transaction: true,
+            delete_tombstone: true,
+            backup_restore: false,
             max_batch_size: 1000,
             available: true,
             unavailable_reason: String::new(),

@@ -146,15 +146,50 @@ CREATE TABLE IF NOT EXISTS adapter_ddl (
 ";
 
 fn scope_key(scope: &ScopeRef) -> String {
-    format!(
-        "{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}",
-        scope.tenant_id,
-        scope.project_id,
-        scope.repo_id.as_deref().unwrap_or(""),
-        scope.workspace_id.as_deref().unwrap_or(""),
-        scope.agent_id.as_deref().unwrap_or(""),
-        scope.session_id.as_deref().unwrap_or("")
-    )
+    storage_ports::scope_key(scope)
+}
+
+/// Rewrite legacy two-part `tenant␟project` graph scopes to the canonical
+/// six-component key (RM-B5 / RM-C3; one-time, idempotent).
+///
+/// Each legacy row is copied under the canonical key (`ON CONFLICT DO
+/// NOTHING` keeps an existing canonical row) and the legacy row is then
+/// removed, so a read — and `purge_scope` — reaches the graph projection
+/// without a stale duplicate left behind.
+fn rekey_legacy_graph_scopes(client: &mut Client) -> PortResult<()> {
+    for table in ["graph_node", "graph_edge"] {
+        let legacy: Vec<String> = client
+            .query(&format!("SELECT DISTINCT scope FROM {table}"), &[])
+            .map_err(to_internal)?
+            .into_iter()
+            .map(|row| row.get::<_, String>(0))
+            .filter(|scope| storage_ports::rekey_legacy_tenant_project_key(scope).is_some())
+            .collect();
+        let columns = if table == "graph_node" {
+            "id, payload"
+        } else {
+            "id, src, dst, payload"
+        };
+        for old in legacy {
+            let Some(new) = storage_ports::rekey_legacy_tenant_project_key(&old) else {
+                continue;
+            };
+            client
+                .execute(
+                    &format!(
+                        "INSERT INTO {table} (scope, {columns})
+                         SELECT $1, {columns} FROM {table} WHERE scope = $2
+                         ON CONFLICT DO NOTHING"
+                    ),
+                    &[&new, &old],
+                )
+                .map_err(to_internal)?;
+            client
+                .execute(&format!("DELETE FROM {table} WHERE scope = $1"), &[&old])
+                .map_err(to_internal)?;
+        }
+    }
+    Ok(())
 }
 
 fn etag_of(key: &str, revision: u64, value: &Value) -> String {
@@ -279,6 +314,10 @@ impl PostgresStore {
         let _ = client.execute("SELECT pg_advisory_unlock($1)", &[&DDL_LOCK_KEY]);
         applied?;
         migrated?;
+        // RM-B5 / RM-C3: graph rows written before the canonical six-component
+        // key carry a two-part `tenant␟project` scope; rewrite them so reads
+        // and `purge_scope` reach the graph projection.
+        rekey_legacy_graph_scopes(&mut client)?;
         client
             .execute(
                 "INSERT INTO adapter_ddl (id, version) VALUES (1, $1)
@@ -320,6 +359,9 @@ impl PostgresStore {
         let mut client = self.client.lock().map_err(|_| lock_error())?;
         let key = scope_key(scope);
         let mut removed = 0u64;
+        // Every table keyed by the scope: canonical rows, the durable outbox,
+        // and the derived projections (full-text, vector, graph). A scope that
+        // keeps a projection behind is a scope that was only half deleted.
         for table in [
             "metadata",
             "manifest",
@@ -327,6 +369,11 @@ impl PostgresStore {
             "outbox",
             "outbox_ack",
             "outbox_dead",
+            "fulltext",
+            "vector_item",
+            "vector_profile",
+            "graph_node",
+            "graph_edge",
         ] {
             let sql = format!("DELETE FROM {table} WHERE scope = $1");
             removed += client.execute(&sql, &[&key]).map_err(to_internal)?;
@@ -347,6 +394,33 @@ impl MetadataPort for PostgresStore {
         let mut client = self.client.lock().map_err(|_| lock_error())?;
         let mut transaction = client.transaction().map_err(to_internal)?;
         let scope_key_value = scope_key(scope);
+        // Create-if-absent is its own atomic step. The `SELECT ... FOR UPDATE`
+        // below locks a row that does not exist yet, so two concurrent creators
+        // would both compute revision 1 and one would silently overwrite the
+        // other (revision never advancing). `DO NOTHING` makes exactly one
+        // creator win; the loser falls through to the locked read and bumps the
+        // real revision.
+        if expected_revision.is_none() {
+            let etag = etag_of(key, 1, &value);
+            let inserted = transaction
+                .query_opt(
+                    "INSERT INTO metadata (scope, key, revision, etag, value)
+                     VALUES ($1, $2, 1, $3, $4)
+                     ON CONFLICT (scope, key) DO NOTHING
+                     RETURNING revision",
+                    &[&scope_key_value, &key, &etag, &value.to_string()],
+                )
+                .map_err(to_internal)?;
+            if inserted.is_some() {
+                transaction.commit().map_err(to_internal)?;
+                return Ok(MetadataEntry {
+                    key: key.to_string(),
+                    revision: 1,
+                    etag,
+                    value,
+                });
+            }
+        }
         let row = transaction
             .query_opt(
                 "SELECT revision FROM metadata WHERE scope = $1 AND key = $2 FOR UPDATE",
@@ -521,31 +595,30 @@ impl MetadataPort for PostgresStore {
         validate_scope(scope)?;
         let mut client = self.client.lock().map_err(|_| lock_error())?;
         let mut transaction = client.transaction().map_err(to_internal)?;
-        let row = transaction
-            .query_opt(
-                "SELECT token FROM writer WHERE scope = $1 AND aggregate = $2 FOR UPDATE",
-                &[&scope_key(scope), &aggregate],
+        // RM-C4: one conditional upsert decides the lease. `SELECT … FOR
+        // UPDATE` locks no row when the lease does not exist yet, so two
+        // first-time holders both fell through the `None` arm and both were
+        // accepted; the `ON CONFLICT DO UPDATE … WHERE writer.token =
+        // excluded.token` only takes the lease when the holder is the caller
+        // (or the lease is absent), and `rows_affected == 1` is the verdict.
+        let changed = transaction
+            .execute(
+                "INSERT INTO writer (scope, aggregate, token) VALUES ($1, $2, $3)
+                 ON CONFLICT (scope, aggregate) DO UPDATE SET token = excluded.token
+                 WHERE writer.token = excluded.token",
+                &[&scope_key(scope), &aggregate, &token],
             )
             .map_err(to_internal)?;
-        match row.map(|row| row.get::<_, String>(0)) {
-            Some(current) if current != token => Err(StorageError::Conflict {
-                collection: "writer",
-                key: aggregate.to_string(),
-                expected_revision: 0,
-                actual_revision: 1,
-            }),
-            _ => {
-                transaction
-                    .execute(
-                        "INSERT INTO writer (scope, aggregate, token) VALUES ($1, $2, $3)
-                         ON CONFLICT (scope, aggregate) DO UPDATE SET token = excluded.token",
-                        &[&scope_key(scope), &aggregate, &token],
-                    )
-                    .map_err(to_internal)?;
-                transaction.commit().map_err(to_internal)?;
-                Ok(())
-            }
+        if changed == 1 {
+            transaction.commit().map_err(to_internal)?;
+            return Ok(());
         }
+        Err(StorageError::Conflict {
+            collection: "writer",
+            key: aggregate.to_string(),
+            expected_revision: 0,
+            actual_revision: 1,
+        })
     }
 }
 
@@ -554,6 +627,17 @@ impl OutboxPort for PostgresStore {
         validate_scope(scope)?;
         let mut client = self.client.lock().map_err(|_| lock_error())?;
         let mut transaction = client.transaction().map_err(to_internal)?;
+        // RM-C5: serialise the sequence allocation per scope. `MAX(seq)+1`
+        // read outside a lock lets two concurrent enqueues pick the same
+        // number; a transaction-scoped advisory lock makes the read and the
+        // insert one atomic step and is released at commit (cross-process —
+        // an in-process mutex would not hold).
+        let _ = transaction
+            .query(
+                "SELECT pg_advisory_xact_lock(hashtext($1)::bigint)",
+                &[&scope_key(scope)],
+            )
+            .map_err(to_internal)?;
         let row = transaction
             .query_one(
                 "SELECT COALESCE(MAX(seq), 0) + 1 FROM outbox WHERE scope = $1",
@@ -755,6 +839,14 @@ impl FullTextPort for PostgresStore {
         // Real in-database search: PostgreSQL ranks the tsvector built from the
         // document; `analyzer` is the isolation label, the tokenisation is the
         // server's `simple` configuration (stated, not hidden).
+        //
+        // RM-E11: that configuration does **not** segment CJK — a Chinese or
+        // Japanese query only matches a document whose CJK text is the same
+        // single whitespace-delimited run. The adapter therefore declares
+        // `postgres-simple`, never `cjk-jieba-v1`: claiming a CJK analyzer it
+        // cannot run would be a silent empty result, not a capability. A
+        // CJK-capable configuration needs `zhparser` / `pg_jieba` installed in
+        // the server image (an external dependency, out of the L0–L5 scope).
         let rows = match field {
             Some(field) => client
                 .query(
@@ -981,23 +1073,29 @@ impl VectorPort for PostgresStore {
         // ANN approximation, no in-process copy, and the metric comes from the
         // declared profile. The operators are the extension's native ones:
         // `<=>` cosine distance, `<#>` negative inner product, `<->` Euclidean
-        // distance; the scores are converted back to the port's semantics
-        // (similarity-like, higher is better) exactly as the v1 float4[] path
-        // computed them.
+        // distance; cosine/dot are converted to similarity-like scores (higher
+        // is better) and L2 is returned as the distance (lower is better),
+        // exactly as the reference store does.
         // The query parameter stays a float array (`real[]` serialization);
         // the double cast keeps the inference at `real[]` and hands the
         // operator a `vector` operand (see the upsert note).
         let score = match profile.metric {
             Metric::Cosine => "(1 - (i.vector <=> $4::real[]::vector))",
             Metric::Dot => "(-1 * (i.vector <#> $4::real[]::vector))",
-            Metric::L2 => "(-1 * (i.vector <-> $4::real[]::vector))",
+            // L2 is a distance: lower is better, and the port contract returns
+            // the distance itself (not a negated one) like the reference store.
+            Metric::L2 => "(i.vector <-> $4::real[]::vector)",
+        };
+        let order = match profile.metric {
+            Metric::L2 => "score ASC NULLS LAST, i.id ASC",
+            _ => "score DESC NULLS LAST, i.id ASC",
         };
         let sql = format!(
             "SELECT i.id, i.revision, {score} AS score
              FROM vector_item i
              WHERE i.scope = $1 AND i.profile_id = $2
                AND ($5::jsonb IS NULL OR i.metadata @> $5::jsonb)
-             ORDER BY score DESC NULLS LAST, i.id ASC
+             ORDER BY {order}
              LIMIT $3"
         );
         let rows = client
@@ -1056,15 +1154,19 @@ impl CapabilityProbe for PostgresStore {
             ],
             transaction_scope: TransactionScope::MultiAggregate,
             atomic_batch: true,
+            write_idempotency: true,
             compare_and_swap: true,
+            typed_key_equality: true,
             snapshot_reads: true,
             acl_filtering: true,
             stable_cursor: true,
             native_graph_traversal: false,
             vector_filters: true,
-            fulltext_analyzers: vec!["icu-v1".to_string(), "cjk-jieba-v1".to_string()],
+            fulltext_analyzers: vec!["postgres-simple".to_string()],
             durable_outbox: true,
-            backup_restore: true,
+            durable_canonical_transaction: true,
+            delete_tombstone: true,
+            backup_restore: false,
             max_batch_size: 1000,
             available: true,
             unavailable_reason: String::new(),
@@ -1091,15 +1193,19 @@ pub fn capabilities_with(dsn: Option<&str>) -> AdapterCapabilities {
                 ],
                 transaction_scope: TransactionScope::MultiAggregate,
                 atomic_batch: true,
+                write_idempotency: true,
                 compare_and_swap: true,
+                typed_key_equality: true,
                 snapshot_reads: true,
                 acl_filtering: true,
                 stable_cursor: true,
                 native_graph_traversal: false,
                 vector_filters: true,
-                fulltext_analyzers: vec!["icu-v1".to_string(), "cjk-jieba-v1".to_string()],
+                fulltext_analyzers: vec!["postgres-simple".to_string()],
                 durable_outbox: true,
-                backup_restore: true,
+                durable_canonical_transaction: true,
+                delete_tombstone: true,
+                backup_restore: false,
                 max_batch_size: 1000,
                 available: true,
                 unavailable_reason: String::new(),

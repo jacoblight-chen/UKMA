@@ -26,6 +26,7 @@
   },
   "$defs": {
     "wire.ProRevisionRequest": {
+      "additionalProperties": false,
       "description": "Key for the revision-scoped Pro operations.",
       "properties": {
         "revision": {

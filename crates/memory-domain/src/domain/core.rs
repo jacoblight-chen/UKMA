@@ -8,6 +8,14 @@ use super::*;
 pub const SKILL_FIND_MAX_RESULTS: u32 = 50;
 /// The maximum hits of `memory.rule_search` (Phase 12 S12, ADR-111).
 pub const RULE_SEARCH_MAX_RESULTS: u32 = 50;
+/// How much of a skill's body enters the `memory.skill_find` projection
+/// (RM-E12, characters).
+///
+/// The body is what a skill *is*, so a word that appears only there must be
+/// findable; but the projection is also embedded in one batch, so a long
+/// `SKILL.md` cannot be indexed whole without bounding the batch. The head of
+/// the body is the part that names the procedure.
+pub const SKILL_FIND_BODY_CHARS: usize = 4_096;
 
 /// `memory.refresh_summary` request (MAPI-37).
 ///
@@ -89,7 +97,8 @@ pub struct ListSkills {
 
 /// `memory.skill_find` request (Phase 12 S11, ADR-110).
 ///
-/// A hybrid retrieval over the registered skills' **name + description**:
+/// A hybrid retrieval over the registered skills' **name + description + the
+/// head of the body** (RM-E12; the body was what the search could not reach):
 /// semantic when an embedder is wired, lexical when offline. The chosen arm
 /// is reported honestly in the result (`mode: semantic | lexical`) — a caller
 /// can never mistake a lexical ranking for a semantic one.

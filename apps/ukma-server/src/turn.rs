@@ -157,7 +157,11 @@ impl TurnPipeline {
                 LoopStep::CaptureOpen => "capture opened".to_string(),
                 LoopStep::Compact => {
                     if compact_triggered(input.context_tokens, input.window) {
-                        "compact triggered (backoff 60s)".to_string()
+                        // RM-E10: the note used to claim a 60s backoff. No
+                        // producer enforces one — the helper that encoded it had
+                        // no consumer and was deleted — so the note states what
+                        // actually happened.
+                        "compact triggered".to_string()
                     } else {
                         "compact not triggered".to_string()
                     }
@@ -194,6 +198,7 @@ impl TurnPipeline {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use context_engine::gateway_loop::DEFAULT_MAX_TOKENS;
     use serde_json::{json, Value};
     use ukma_contracts::{Consistency, RequestContext, RequestEnvelope, ScopeRef};
 
@@ -263,7 +268,7 @@ mod tests {
             // 900,000 of a 1,000,000 window is at the 0.9 compact boundary.
             context_tokens: 900_000,
             window: 1_000_000,
-            recall_max_tokens: 1_600,
+            recall_max_tokens: DEFAULT_MAX_TOKENS,
             session_max_tokens: 10_000,
             used_tokens: 0,
         };
@@ -276,7 +281,7 @@ mod tests {
             trace.steps[1].note,
             "verbatim-reattach (prompt-cache protected)"
         );
-        assert_eq!(trace.steps[4].note, "compact triggered (backoff 60s)");
+        assert_eq!(trace.steps[4].note, "compact triggered");
         assert!(trace.steps[5].note.contains("eligible=true"));
         // Forward is the named deviation.
         assert_eq!(trace.forward, ForwardOutcome::PendingModelBackend);
@@ -292,7 +297,7 @@ mod tests {
             query: "x".into(),
             context_tokens: 0,
             window: 1_000_000,
-            recall_max_tokens: 1_600,
+            recall_max_tokens: DEFAULT_MAX_TOKENS,
             session_max_tokens: 10_000,
             used_tokens: 0,
         };

@@ -82,8 +82,11 @@ pub(crate) fn system_ops_guard(
             ));
         }
     }
-    if let Some(key) = &ctx.idempotency_key {
-        if let Some((stored_fp, result)) = inner.idempotency.get(key) {
+    // The ledger is keyed by the tenant/project-scoped key: two tenants that
+    // pick the same idempotency key never read each other's stored result.
+    let key = ctx.scoped_idempotency_key();
+    if !key.is_empty() {
+        if let Some((stored_fp, result)) = inner.idempotency.get(&key) {
             if stored_fp == fingerprint {
                 return Ok(Some(result.clone()));
             }
@@ -99,10 +102,11 @@ pub(crate) fn system_ops_remember(
     fingerprint: &str,
     result: Value,
 ) {
-    if let Some(key) = &ctx.idempotency_key {
+    let key = ctx.scoped_idempotency_key();
+    if !key.is_empty() {
         inner
             .idempotency
-            .insert(key.clone(), (fingerprint.to_string(), result));
+            .insert(key, (fingerprint.to_string(), result));
     }
 }
 

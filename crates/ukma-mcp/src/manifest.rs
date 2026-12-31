@@ -5,7 +5,8 @@
 //! registry. Manifest coverage is *not* a claim that the JSON Schemas are closed
 //! (§31.3.1): the schemas remain preliminary.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::OnceLock;
 
 use ukma_contracts::generated::{OperationSpec, OPERATIONS};
 
@@ -104,28 +105,55 @@ pub fn tools() -> Vec<Tool> {
     OPERATIONS.iter().map(tool_of).collect()
 }
 
+/// The MCP tool-name index (RM-F7): tool name → spec. A lookup is one map
+/// probe instead of a scan of the whole registry. A duplicate tool name fails
+/// the build of the index.
+fn tool_name_index() -> &'static BTreeMap<&'static str, &'static OperationSpec> {
+    static INDEX: OnceLock<BTreeMap<&'static str, &'static OperationSpec>> = OnceLock::new();
+    INDEX.get_or_init(|| {
+        let mut map = BTreeMap::new();
+        for spec in OPERATIONS {
+            assert!(
+                map.insert(spec.mcp_tool, spec).is_none(),
+                "duplicate MCP tool name `{}` in the registry",
+                spec.mcp_tool
+            );
+        }
+        map
+    })
+}
+
+/// The operation-id index (RM-F7): canonical id → spec.
+fn operation_id_index() -> &'static BTreeMap<&'static str, &'static OperationSpec> {
+    static INDEX: OnceLock<BTreeMap<&'static str, &'static OperationSpec>> = OnceLock::new();
+    INDEX.get_or_init(|| {
+        let mut map = BTreeMap::new();
+        for spec in OPERATIONS {
+            assert!(
+                map.insert(spec.operation_id, spec).is_none(),
+                "duplicate operation id `{}` in the registry",
+                spec.operation_id
+            );
+        }
+        map
+    })
+}
+
 /// Look up a tool by MCP name.
 pub fn tool_by_name(name: &str) -> Option<Tool> {
-    OPERATIONS
-        .iter()
-        .find(|spec| spec.mcp_tool == name)
-        .map(tool_of)
+    tool_name_index().get(name).map(|spec| tool_of(spec))
 }
 
 /// Look up a tool by canonical operation id.
 pub fn tool_for_operation(operation_id: &str) -> Option<Tool> {
-    OPERATIONS
-        .iter()
-        .find(|spec| spec.operation_id == operation_id)
-        .map(tool_of)
+    operation_id_index()
+        .get(operation_id)
+        .map(|spec| tool_of(spec))
 }
 
 /// Operation id for an MCP tool name.
 pub fn operation_of_tool(name: &str) -> Option<&'static str> {
-    OPERATIONS
-        .iter()
-        .find(|spec| spec.mcp_tool == name)
-        .map(|spec| spec.operation_id)
+    tool_name_index().get(name).map(|spec| spec.operation_id)
 }
 
 /// Search + symbol info + AI context (CodeGraph `core` parity).

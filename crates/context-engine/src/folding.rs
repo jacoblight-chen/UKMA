@@ -336,12 +336,10 @@ pub struct FragmentMerge {
     pub tokens: u32,
 }
 
-impl FragmentMerge {
-    /// Whether this merge actually combined more than one block.
-    pub fn is_merge(&self) -> bool {
-        self.ids.len() > 1
-    }
-}
+// RM-E10 (dead-code inventory): `FragmentMerge::is_merge` used to be a `pub fn`
+// here. Its only callers were this module's tests; the field it reads (`ids`)
+// is public, so the tests assert `ids.len() > 1` themselves and the helper is
+// gone rather than kept as a predicate nothing else consumes.
 
 /// Merge **consecutive unprotected sub-threshold** blocks (FMA §15.2).
 ///
@@ -445,8 +443,8 @@ mod tests {
                 },
             ]
         );
-        assert!(runs[0].is_merge());
-        assert!(!runs[1].is_merge());
+        assert!(runs[0].ids.len() > 1, "a merged run: {runs:?}");
+        assert_eq!(runs[1].ids.len(), 1, "left alone: {runs:?}");
     }
 
     #[test]
@@ -454,10 +452,10 @@ mod tests {
         // Exactly at the threshold is NOT a fragment.
         let runs = merge_fragments(&[fragment("x", FRAGMENT_TOKEN_THRESHOLD, false)]);
         assert_eq!(runs.len(), 1);
-        assert!(!runs[0].is_merge());
-        // One token below it is.
+        assert_eq!(runs[0].ids.len(), 1);
+        // One token below it is too (a lone fragment is never merged).
         let runs = merge_fragments(&[fragment("x", FRAGMENT_TOKEN_THRESHOLD - 1, false)]);
-        assert!(!runs[0].is_merge());
+        assert_eq!(runs[0].ids.len(), 1);
         // Empty input yields no runs (no panic, no fabrication).
         assert!(merge_fragments(&[]).is_empty());
     }

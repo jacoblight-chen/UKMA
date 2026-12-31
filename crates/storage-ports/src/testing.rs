@@ -30,15 +30,10 @@ pub fn content_hash(bytes: &[u8]) -> String {
     hex
 }
 
-/// Scope identity used as the isolation key inside the in-memory maps.
+/// Scope identity used as the isolation key inside the in-memory maps: the
+/// same canonical key every adapter uses (all six scope fields).
 fn scope_key(scope: &ScopeRef) -> String {
-    format!(
-        "{}\u{1f}{}\u{1f}{}\u{1f}{}",
-        scope.tenant_id,
-        scope.project_id,
-        scope.repo_id.as_deref().unwrap_or(""),
-        scope.session_id.as_deref().unwrap_or("")
-    )
+    crate::ports::scope_key(scope)
 }
 
 fn internal(message: impl Into<String>) -> StorageError {
@@ -275,13 +270,18 @@ impl MetadataPort for InMemoryMetadata {
                 .unwrap_or(keys.len()),
             None => 0,
         };
-        let page: Vec<MetadataEntry> = keys
+        // Fetch one extra record: a cursor is only returned when a further
+        // record really exists (a cursor that points at an empty page is a
+        // wasted round trip).
+        let mut page: Vec<MetadataEntry> = keys
             .into_iter()
             .skip(start)
-            .take(limit)
+            .take(limit.saturating_add(1))
             .filter_map(|entry_key| guard.get(&(key.clone(), entry_key.clone())).cloned())
             .collect();
-        let next = if page.len() == limit {
+        let has_more = page.len() > limit;
+        page.truncate(limit);
+        let next = if has_more {
             page.last().map(|entry| entry.key.clone())
         } else {
             None
@@ -354,10 +354,48 @@ pub const BM25_K1: f64 = 1.5;
 pub const BM25_B: f64 = 0.75;
 
 fn tokenize(text: &str) -> Vec<String> {
-    text.split(|c: char| !c.is_alphanumeric() && c != '_')
-        .filter(|token| !token.is_empty())
-        .map(|token| token.to_lowercase())
-        .collect()
+    let mut out = Vec::new();
+    for raw in text.split(|c: char| !c.is_alphanumeric() && c != '_') {
+        if raw.is_empty() {
+            continue;
+        }
+        let token = raw.to_lowercase();
+        // CJK text is not word-delimited: a Unicode word splitter keeps a whole
+        // run of ideographs as ONE token, so no fragment ever matches a query.
+        // Every CJK run therefore also contributes its character bigrams. The
+        // whole token stays, so an exact-token match still scores.
+        let mut run: Vec<char> = Vec::new();
+        for c in token.chars() {
+            if is_cjk(c) {
+                run.push(c);
+            } else {
+                push_cjk_bigrams(&run, &mut out);
+                run.clear();
+            }
+        }
+        push_cjk_bigrams(&run, &mut out);
+        out.push(token);
+    }
+    out
+}
+
+/// Whether a char belongs to a script that is not word-delimited (CJK).
+fn is_cjk(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x3040..=0x30FF        // Hiragana, Katakana
+            | 0x3400..=0x4DBF  // CJK Extension A
+            | 0x4E00..=0x9FFF  // CJK Unified Ideographs
+            | 0xAC00..=0xD7AF  // Hangul syllables
+            | 0xF900..=0xFAFF  // CJK Compatibility Ideographs
+            | 0x20000..=0x2A6DF // CJK Extension B
+    )
+}
+
+fn push_cjk_bigrams(run: &[char], out: &mut Vec<String>) {
+    for pair in run.windows(2) {
+        out.push(pair.iter().collect());
+    }
 }
 
 impl FullTextPort for InMemoryFullText {
@@ -408,7 +446,11 @@ impl FullTextPort for InMemoryFullText {
         let Some(docs) = guard.get(&(scope_key(scope), analyzer.to_string())) else {
             return Ok(Vec::new());
         };
-        let terms = tokenize(query);
+        // A term repeated in the query (the whole token and its bigram can be
+        // the same string) must not score twice.
+        let mut terms = tokenize(query);
+        terms.sort();
+        terms.dedup();
         if terms.is_empty() || docs.is_empty() {
             return Ok(Vec::new());
         }
@@ -548,11 +590,20 @@ impl OutboxPort for InMemoryOutbox {
             .acked
             .lock()
             .map_err(|_| internal("outbox lock poisoned"))?;
+        let dead = self
+            .dead
+            .lock()
+            .map_err(|_| internal("outbox lock poisoned"))?;
+        let dead_ids: HashSet<&str> = dead
+            .get(&(key.clone(), consumer.to_string()))
+            .map(|entries| entries.iter().map(|(id, _)| id.as_str()).collect())
+            .unwrap_or_default();
         let bucket = events.get(&key).cloned().unwrap_or_default();
         Ok(bucket
             .into_iter()
             .filter(|event| {
                 !acked.contains(&(key.clone(), consumer.to_string(), event.event_id.clone()))
+                    && !dead_ids.contains(event.event_id.as_str())
             })
             .take(limit)
             .collect())
@@ -580,10 +631,12 @@ impl OutboxPort for InMemoryOutbox {
             .dead
             .lock()
             .map_err(|_| internal("outbox lock poisoned"))?;
-        guard
+        let entries = guard
             .entry((scope_key(scope), consumer.to_string()))
-            .or_default()
-            .push((event_id.to_string(), reason.to_string()));
+            .or_default();
+        if !entries.iter().any(|(id, _)| id == event_id) {
+            entries.push((event_id.to_string(), reason.to_string()));
+        }
         Ok(())
     }
 
@@ -593,10 +646,12 @@ impl OutboxPort for InMemoryOutbox {
             .dead
             .lock()
             .map_err(|_| internal("outbox lock poisoned"))?;
-        Ok(guard
+        let mut ids: Vec<String> = guard
             .get(&(scope_key(scope), consumer.to_string()))
             .map(|entries| entries.iter().map(|(id, _)| id.clone()).collect())
-            .unwrap_or_default())
+            .unwrap_or_default();
+        ids.sort();
+        Ok(ids)
     }
 }
 
@@ -832,7 +887,9 @@ impl CapabilityProbe for InMemoryMetadata {
             ],
             transaction_scope: TransactionScope::MultiAggregate,
             atomic_batch: true,
+            write_idempotency: true,
             compare_and_swap: true,
+            typed_key_equality: true,
             snapshot_reads: true,
             acl_filtering: true,
             stable_cursor: true,
@@ -840,10 +897,27 @@ impl CapabilityProbe for InMemoryMetadata {
             vector_filters: true,
             fulltext_analyzers: vec!["icu-v1".to_string()],
             durable_outbox: false,
+            durable_canonical_transaction: false,
+            delete_tombstone: false,
             backup_restore: false,
             max_batch_size: 1000,
             available: true,
             unavailable_reason: String::new(),
         }
+    }
+}
+
+/// A test probe that reports a **fixed** declaration.
+///
+/// Tests that need a specific capability shape (a sharded adapter, an
+/// unavailable one, a partial one) wrap it here so the router sees it as a
+/// probe result — the same path a real adapter takes — instead of a typed-in
+/// claim it would refuse for a canonical port.
+#[derive(Debug, Clone)]
+pub struct DeclaredProbe(pub AdapterCapabilities);
+
+impl CapabilityProbe for DeclaredProbe {
+    fn capabilities(&self) -> AdapterCapabilities {
+        self.0.clone()
     }
 }

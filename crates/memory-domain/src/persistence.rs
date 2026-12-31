@@ -203,6 +203,67 @@ impl MemoryPersistence {
     fn generation_key() -> String {
         format!("{KEY_PREFIX}generation")
     }
+    // -- state that used to be dropped on restart (2026-12-31) --------------
+    fn remembered_key(id: &str) -> String {
+        format!("{KEY_PREFIX}remembered/{id}")
+    }
+    fn acl_key(id: &str) -> String {
+        format!("{KEY_PREFIX}acl/{id}")
+    }
+    fn namespace_key(id: &str) -> String {
+        format!("{KEY_PREFIX}namespace/{id}")
+    }
+    fn peer_grant_key(id: &str) -> String {
+        format!("{KEY_PREFIX}peergrant/{id}")
+    }
+    fn import_key(id: &str) -> String {
+        format!("{KEY_PREFIX}import/{id}")
+    }
+    fn abstract_job_key(id: &str) -> String {
+        format!("{KEY_PREFIX}abstractjob/{id}")
+    }
+    fn live_server_key(id: &str) -> String {
+        format!("{KEY_PREFIX}liveserver/{id}")
+    }
+    fn live_node_key(id: &str) -> String {
+        format!("{KEY_PREFIX}livenode/{id}")
+    }
+    fn live_mount_key(id: &str) -> String {
+        format!("{KEY_PREFIX}livemount/{id}")
+    }
+    fn gateway_upstream_key(id: &str) -> String {
+        format!("{KEY_PREFIX}gwupstream/{id}")
+    }
+    fn gateway_profile_key(id: &str) -> String {
+        format!("{KEY_PREFIX}gwprofile/{id}")
+    }
+    fn upstream_usage_key(id: &str) -> String {
+        format!("{KEY_PREFIX}gwusage/{id}")
+    }
+    fn snapshot_project_key(id: &str) -> String {
+        format!("{KEY_PREFIX}snapshotproject/{id}")
+    }
+    fn recall_policy_key() -> String {
+        format!("{KEY_PREFIX}recall_policy")
+    }
+    fn session_auto_commit_key() -> String {
+        format!("{KEY_PREFIX}session_auto_commit")
+    }
+    fn gateway_catalog_key() -> String {
+        format!("{KEY_PREFIX}gw_catalog")
+    }
+    fn gateway_privacy_config_key() -> String {
+        format!("{KEY_PREFIX}gw_privacy_config")
+    }
+    fn gateway_context_window_key() -> String {
+        format!("{KEY_PREFIX}gw_context_window")
+    }
+    fn gateway_context_etag_key() -> String {
+        format!("{KEY_PREFIX}gw_context_etag")
+    }
+    fn gateway_handovers_key() -> String {
+        format!("{KEY_PREFIX}gw_handovers")
+    }
 
     // -- save -----------------------------------------------------------------
 
@@ -307,6 +368,102 @@ impl MemoryPersistence {
             self.put(port, &Self::gateway_key_key(id), value)?;
             count += 1;
         }
+        // State that used to be dropped on restart (2026-12-31 inventory):
+        // every canonical map below is written and read back, so a restart
+        // no longer loses ACLs, namespaces, remembered records, live nodes,
+        // gateway registries, snapshots or the two policies.
+        for (id, value) in &state.remembered {
+            self.put(port, &Self::remembered_key(id), value)?;
+            count += 1;
+        }
+        for (id, value) in &state.acl {
+            self.put(port, &Self::acl_key(id), value)?;
+            count += 1;
+        }
+        for (id, value) in &state.namespaces {
+            self.put(port, &Self::namespace_key(id), value)?;
+            count += 1;
+        }
+        for (id, value) in &state.peer_grants {
+            self.put(port, &Self::peer_grant_key(id), value)?;
+            count += 1;
+        }
+        for (id, value) in &state.imports {
+            self.put(port, &Self::import_key(id), value)?;
+            count += 1;
+        }
+        for (id, value) in &state.abstract_jobs {
+            self.put(port, &Self::abstract_job_key(id), value)?;
+            count += 1;
+        }
+        for (id, value) in &state.live_servers {
+            self.put(port, &Self::live_server_key(id), value)?;
+            count += 1;
+        }
+        for (id, value) in &state.live_nodes {
+            self.put(port, &Self::live_node_key(id), value)?;
+            count += 1;
+        }
+        for (id, value) in &state.live_mounts {
+            self.put(port, &Self::live_mount_key(id), value)?;
+            count += 1;
+        }
+        for (id, value) in &state.gateway_upstreams {
+            self.put(port, &Self::gateway_upstream_key(id), value)?;
+            count += 1;
+        }
+        for (id, value) in &state.gateway_profiles {
+            self.put(port, &Self::gateway_profile_key(id), value)?;
+            count += 1;
+        }
+        for (id, value) in &state.upstream_usage {
+            self.put(port, &Self::upstream_usage_key(id), value)?;
+            count += 1;
+        }
+        for (id, value) in &state.snapshot_projects {
+            self.put(port, &Self::snapshot_project_key(id), value)?;
+            count += 1;
+        }
+        if let Some(value) = state.recall_policy.as_ref() {
+            self.put(port, &Self::recall_policy_key(), value)?;
+            count += 1;
+        }
+        if let Some(value) = state.session_auto_commit_policy.as_ref() {
+            self.put(port, &Self::session_auto_commit_key(), value)?;
+            count += 1;
+        }
+        if let Some(value) = state.gateway_catalog.as_ref() {
+            self.put(port, &Self::gateway_catalog_key(), value)?;
+            count += 1;
+        }
+        if let Some(value) = state.gateway_privacy_config.as_ref() {
+            self.put(port, &Self::gateway_privacy_config_key(), value)?;
+            count += 1;
+        }
+        if let Some(window) = state.gateway_context_window {
+            self.put(
+                port,
+                &Self::gateway_context_window_key(),
+                &Value::from(window),
+            )?;
+            count += 1;
+        }
+        if let Some(etag) = state.gateway_context_etag.as_ref() {
+            self.put(
+                port,
+                &Self::gateway_context_etag_key(),
+                &Value::String(etag.clone()),
+            )?;
+            count += 1;
+        }
+        if !state.gateway_handovers.is_empty() {
+            self.put(
+                port,
+                &Self::gateway_handovers_key(),
+                &Value::Array(state.gateway_handovers.clone()),
+            )?;
+            count += 1;
+        }
         self.put(
             port,
             &Self::key_sequence_key(),
@@ -366,6 +523,45 @@ impl MemoryPersistence {
             Some(entry) => Some(self.open(&entry.value)?),
             None => None,
         };
+        // The scalar state added by the 2026-12-31 inventory (see `save`).
+        let recall_policy = match port.get(&self.scope, &Self::recall_policy_key())? {
+            Some(entry) => Some(self.open(&entry.value)?),
+            None => None,
+        };
+        let session_auto_commit_policy =
+            match port.get(&self.scope, &Self::session_auto_commit_key())? {
+                Some(entry) => Some(self.open(&entry.value)?),
+                None => None,
+            };
+        let gateway_catalog = match port.get(&self.scope, &Self::gateway_catalog_key())? {
+            Some(entry) => Some(self.open(&entry.value)?),
+            None => None,
+        };
+        let gateway_privacy_config =
+            match port.get(&self.scope, &Self::gateway_privacy_config_key())? {
+                Some(entry) => Some(self.open(&entry.value)?),
+                None => None,
+            };
+        let gateway_context_window =
+            match port.get(&self.scope, &Self::gateway_context_window_key())? {
+                Some(entry) => self
+                    .open(&entry.value)?
+                    .as_u64()
+                    .and_then(|value| u32::try_from(value).ok()),
+                None => None,
+            };
+        let gateway_context_etag = match port.get(&self.scope, &Self::gateway_context_etag_key())? {
+            Some(entry) => self.open(&entry.value)?.as_str().map(str::to_string),
+            None => None,
+        };
+        let gateway_handovers = match port.get(&self.scope, &Self::gateway_handovers_key())? {
+            Some(entry) => self
+                .open(&entry.value)?
+                .as_array()
+                .cloned()
+                .unwrap_or_default(),
+            None => Vec::new(),
+        };
 
         // Check if any data exists.
         let (entries, _) = port.list(&self.scope, KEY_PREFIX, 1, None)?;
@@ -416,6 +612,19 @@ impl MemoryPersistence {
         let mut rules = BTreeMap::new();
         let mut skill_audit_log = BTreeMap::new();
         let mut gateway_keys = BTreeMap::new();
+        let mut remembered = BTreeMap::new();
+        let mut acl = BTreeMap::new();
+        let mut namespaces = BTreeMap::new();
+        let mut peer_grants = BTreeMap::new();
+        let mut imports = BTreeMap::new();
+        let mut abstract_jobs = BTreeMap::new();
+        let mut live_servers = BTreeMap::new();
+        let mut live_nodes = BTreeMap::new();
+        let mut live_mounts = BTreeMap::new();
+        let mut gateway_upstreams = BTreeMap::new();
+        let mut gateway_profiles = BTreeMap::new();
+        let mut upstream_usage = BTreeMap::new();
+        let mut snapshot_projects = BTreeMap::new();
 
         let mut cursor: Option<String> = None;
         loop {
@@ -491,6 +700,45 @@ impl MemoryPersistence {
                         Some(("gwkey", id)) => {
                             gateway_keys.insert(id.to_string(), value.clone());
                         }
+                        Some(("remembered", id)) => {
+                            remembered.insert(id.to_string(), value.clone());
+                        }
+                        Some(("acl", id)) => {
+                            acl.insert(id.to_string(), value.clone());
+                        }
+                        Some(("namespace", id)) => {
+                            namespaces.insert(id.to_string(), value.clone());
+                        }
+                        Some(("peergrant", id)) => {
+                            peer_grants.insert(id.to_string(), value.clone());
+                        }
+                        Some(("import", id)) => {
+                            imports.insert(id.to_string(), value.clone());
+                        }
+                        Some(("abstractjob", id)) => {
+                            abstract_jobs.insert(id.to_string(), value.clone());
+                        }
+                        Some(("liveserver", id)) => {
+                            live_servers.insert(id.to_string(), value.clone());
+                        }
+                        Some(("livenode", id)) => {
+                            live_nodes.insert(id.to_string(), value.clone());
+                        }
+                        Some(("livemount", id)) => {
+                            live_mounts.insert(id.to_string(), value.clone());
+                        }
+                        Some(("gwupstream", id)) => {
+                            gateway_upstreams.insert(id.to_string(), value.clone());
+                        }
+                        Some(("gwprofile", id)) => {
+                            gateway_profiles.insert(id.to_string(), value.clone());
+                        }
+                        Some(("gwusage", id)) => {
+                            upstream_usage.insert(id.to_string(), value.clone());
+                        }
+                        Some(("snapshotproject", id)) => {
+                            snapshot_projects.insert(id.to_string(), value.clone());
+                        }
                         _ => {}
                     }
                 }
@@ -530,6 +778,26 @@ impl MemoryPersistence {
             privacy,
             privacy_enabled,
             privacy_config,
+            remembered,
+            acl,
+            namespaces,
+            peer_grants,
+            imports,
+            abstract_jobs,
+            live_servers,
+            live_nodes,
+            live_mounts,
+            gateway_upstreams,
+            gateway_profiles,
+            upstream_usage,
+            snapshot_projects,
+            recall_policy,
+            session_auto_commit_policy,
+            gateway_catalog,
+            gateway_privacy_config,
+            gateway_context_window,
+            gateway_context_etag,
+            gateway_handovers,
         }))
     }
 
@@ -604,6 +872,46 @@ pub struct PersistedState {
     pub privacy_enabled: bool,
     /// Masking policy (M9-S08-T7).
     pub privacy_config: Option<Value>,
+    /// `memory.remember` records (W-2.9).
+    pub remembered: BTreeMap<String, Value>,
+    /// Per-namespace ACLs (W-2.11).
+    pub acl: BTreeMap<String, Value>,
+    /// Writable `ukma://` namespace resources (ADR-080).
+    pub namespaces: BTreeMap<String, Value>,
+    /// Peer grants (ADR-097).
+    pub peer_grants: BTreeMap<String, Value>,
+    /// Import provenance (ADR-098).
+    pub imports: BTreeMap<String, Value>,
+    /// `memory.namespace.*` abstract-generation jobs (MAPI-38).
+    pub abstract_jobs: BTreeMap<String, Value>,
+    /// Seeded external live MCP servers (ADR-081).
+    pub live_servers: BTreeMap<String, Value>,
+    /// Registered live context nodes (ADR-081).
+    pub live_nodes: BTreeMap<String, Value>,
+    /// Mounted live tools (ADR-081).
+    pub live_mounts: BTreeMap<String, Value>,
+    /// Gateway upstream registry (ADR-101).
+    pub gateway_upstreams: BTreeMap<String, Value>,
+    /// Gateway context profiles (ADR-102).
+    pub gateway_profiles: BTreeMap<String, Value>,
+    /// Per-upstream usage (ADR-102).
+    pub upstream_usage: BTreeMap<String, Value>,
+    /// Snapshot domain (ADR-105/106).
+    pub snapshot_projects: BTreeMap<String, Value>,
+    /// The recall policy (W-2.8).
+    pub recall_policy: Option<Value>,
+    /// The session auto-commit policy (W-2.10).
+    pub session_auto_commit_policy: Option<Value>,
+    /// Gateway capture privacy catalog (ADR-103).
+    pub gateway_catalog: Option<Value>,
+    /// Gateway capture privacy configuration (ADR-103).
+    pub gateway_privacy_config: Option<Value>,
+    /// The gateway context window (CAPI-60), when it was ever set.
+    pub gateway_context_window: Option<u32>,
+    /// The gateway context etag (optimistic-concurrency token).
+    pub gateway_context_etag: Option<String>,
+    /// Handover notes recorded by `gateway.new_context` (CAPI-60).
+    pub gateway_handovers: Vec<Value>,
 }
 
 /// Trait for a backend that can save/restore memory service state.

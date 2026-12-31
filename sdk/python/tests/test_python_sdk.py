@@ -37,9 +37,10 @@ def _pascal(op_id: str) -> str:
 class MockGateway:
     """A loopback stand-in for the UKMA HTTP surface (stdlib only)."""
 
-    def __init__(self, error_ops=(), flaky_ops=()):
+    def __init__(self, error_ops=(), flaky_ops=(), http_error_ops=()):
         self.error_ops = set(error_ops)
         self.flaky_ops = set(flaky_ops)
+        self.http_error_ops = set(http_error_ops)
         self.attempts = {}
         self.requests = []
         outer = self
@@ -49,11 +50,41 @@ class MockGateway:
                 pass
 
             def do_POST(self):
-                op_id = self.path.lstrip("/")
+                # The documented route is ``/api/v1/{domain}/{operation}``;
+                # the fixture's base_url carries no prefix, so the SDK sends
+                # ``{domain}/{operation}``. A dotted path is a 404 on the real
+                # server, so the mock refuses it too.
+                path = self.path.split("?", 1)[0].lstrip("/")
+                parts = path.split("/")
+                if parts[:2] == ["api", "v1"]:
+                    parts = parts[2:]
+                if len(parts) != 2 or not all(parts):
+                    self._send(404, {
+                        "status": "error",
+                        "error": {
+                            "code": "NOT_FOUND",
+                            "safe_message": "no route is registered at this path",
+                            "retryable": False,
+                        },
+                    })
+                    return
+                op_id = ".".join(parts)
                 length = int(self.headers.get("Content-Length", 0))
                 body = self.rfile.read(length).decode("utf-8")
                 envelope = json.loads(body) if body else {}
                 outer.requests.append((op_id, envelope))
+                if op_id in outer.http_error_ops:
+                    # A non-2xx response that still carries a valid error
+                    # envelope: its registered code must survive to the caller.
+                    self._send(403, {
+                        "status": "error",
+                        "error": {
+                            "code": "FORBIDDEN",
+                            "safe_message": f"{op_id} is forbidden",
+                            "retryable": False,
+                        },
+                    })
+                    return
                 if op_id in outer.error_ops:
                     self._send(200, {
                         "status": "error",
@@ -199,6 +230,20 @@ def test_error_mapping():
         except UkmaError as err:
             assert err.code == "NOT_FOUND"
             assert "system.get_operation" in err.message
+    finally:
+        gateway.stop()
+
+
+def test_http_error_keeps_the_registered_code():
+    """A non-2xx response with an error envelope must not become INTERNAL."""
+    gateway = MockGateway(http_error_ops=["memory.search"])
+    try:
+        client = _make_client(gateway)
+        try:
+            client.call("memory.search", {})
+            raise AssertionError("the forbidden op should have raised")
+        except UkmaError as err:
+            assert err.code == "FORBIDDEN", err.code
     finally:
         gateway.stop()
 

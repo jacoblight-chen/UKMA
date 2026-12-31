@@ -279,7 +279,12 @@ fn main() {
         let workspace_root = parsed.index_cwd.as_deref().unwrap_or(".");
         let http_port = ukma_mcp::port_for_workspace(workspace_root);
         let operation_count = gateway.registered().len();
-        let server = std::sync::Arc::new(ukma_server::Server::new(gateway.clone()));
+        // This listener is the CLI's own loopback channel — the same
+        // local-trusted profile the stdio session speaks — so the scopes an
+        // envelope names are the grant. It binds 127.0.0.1 only; a deployed
+        // `ukma-server` keeps the deny-by-default and authenticates API keys.
+        let server =
+            std::sync::Arc::new(ukma_server::Server::new(gateway.clone()).trust_envelope_scopes());
         // Keep the JoinHandle alive for the stdio session's lifetime; when
         // the MCP session ends (EOF on stdin) the process exits and the
         // embedded listener thread ends with it.

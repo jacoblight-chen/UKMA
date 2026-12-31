@@ -553,6 +553,7 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "sha2 0.10.9",
+ "storage-ports",
  "tiny_http",
  "tree-sitter",
  "tree-sitter-arkts",
@@ -4420,6 +4421,7 @@ dependencies = [
  "intelligence-core",
  "memory-domain",
  "memory-extraction",
+ "rand_core 0.6.4",
  "retrieval-engine",
  "serde",
  "serde_json",
@@ -4461,6 +4463,7 @@ dependencies = [
  "serde_json",
  "ukma-config",
  "ukma-mcp",
+ "ukma-security",
  "ukma-server",
 ]
 
@@ -4502,6 +4505,7 @@ dependencies = [
 name = "ukma-security"
 version = "0.2.1"
 dependencies = [
+ "rand_core 0.6.4",
  "serde",
  "serde_json",
  "sha2 0.10.9",

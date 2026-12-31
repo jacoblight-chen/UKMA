@@ -20,9 +20,7 @@ use std::sync::Arc;
 
 use graph_engine::FileGraphStore;
 use memory_domain::persistence::{PersistedState, PersistenceBackend};
-use storage_ports::capabilities::{
-    AdapterCapabilities, BackendKind, CapabilityProbe, TransactionScope,
-};
+use storage_ports::capabilities::{AdapterCapabilities, BackendKind, TransactionScope};
 use storage_ports::{ArtifactPort, FullTextPort, MetadataPort, OutboxPort, VectorPort};
 use storage_router::{Port, StorageRouter};
 use ukma_adapter_embedded::EmbeddedStore;
@@ -70,7 +68,9 @@ pub(crate) fn build(
         supported_ports: vec!["GraphPort".to_string()],
         transaction_scope: TransactionScope::MultiAggregate,
         atomic_batch: true,
+        write_idempotency: true,
         compare_and_swap: false,
+        typed_key_equality: false,
         snapshot_reads: false,
         acl_filtering: false,
         stable_cursor: false,
@@ -78,23 +78,26 @@ pub(crate) fn build(
         vector_filters: false,
         fulltext_analyzers: Vec::new(),
         durable_outbox: false,
+        durable_canonical_transaction: false,
+        delete_tombstone: false,
         backup_restore: false,
         max_batch_size: 0,
         available: true,
         unavailable_reason: String::new(),
     };
-    let capabilities = vec![
-        embedded.capabilities(),
-        graph_capabilities,
-        artifacts.capabilities(),
-    ];
     let metadata: Arc<dyn MetadataPort> = embedded.clone() as Arc<dyn MetadataPort>;
     let fulltext: Arc<dyn FullTextPort> = embedded.clone() as Arc<dyn FullTextPort>;
     let vector: Arc<dyn VectorPort> = embedded.clone() as Arc<dyn VectorPort>;
     let outbox: Arc<dyn OutboxPort> = embedded.clone() as Arc<dyn OutboxPort>;
     let artifact: Arc<dyn ArtifactPort> = artifacts.clone() as Arc<dyn ArtifactPort>;
+    // The two canonical adapters answer for themselves (probes); the file graph
+    // store has no probe yet, so its declaration stays a declaration — and is
+    // deliberately not asserted below.
+    let probes: Vec<&dyn storage_ports::capabilities::CapabilityProbe> =
+        vec![embedded.as_ref(), artifacts.as_ref()];
     let router = StorageRouter::new(graph, metadata, fulltext, vector, artifact, outbox)
-        .with_capabilities(capabilities);
+        .with_probes(&probes)
+        .with_capabilities(vec![graph_capabilities]);
     // The reduced profile asserts the four canonical ports the embedded
     // adapter serves canonically. Graph is wired (development-grade file
     // store) but deliberately not asserted: it is not canonical-grade.

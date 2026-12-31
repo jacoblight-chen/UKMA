@@ -324,7 +324,9 @@ fn a_cwd_indexed_server_serves_the_worktree_through_the_alias() {
 
     let (gateway, index) = gateway_with_indexed_cwd(&root).expect("the tree indexes");
     assert!(index.files >= 1);
-    let server = Server::new(gateway);
+    // Development profile: no identity directory here, so the envelope's
+    // scopes are the grant (a deployed server authenticates).
+    let server = Server::new(gateway).trust_envelope_scopes();
 
     let input = json!({
         "revision": {

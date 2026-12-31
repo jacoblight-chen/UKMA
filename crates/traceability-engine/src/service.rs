@@ -419,7 +419,17 @@ impl TraceabilityService {
                 updated.insert(id, link);
                 continue;
             };
+            let heads = self.heads_for(&endpoints, &link);
+            let index = endpoints
+                .get(&link.source.id)
+                .map(|endpoint| endpoint.index)
+                .unwrap_or(IndexFreshness::Unknown);
             if asserted == endpoint.revision {
+                // The head is where the link asserted it: no staleness
+                // transition — but the validity still gets recomputed, since a
+                // link that asserted a newer revision carries
+                // `RequiresRevalidation` until the head catches up.
+                link.validity = crate::link::assess(&link, &heads, index, &instant);
                 updated.insert(id, link);
                 continue;
             }
@@ -433,8 +443,7 @@ impl TraceabilityService {
                     endpoint.revision.clone(),
                 ));
             }
-            let heads = self.heads_for(&endpoints, &link);
-            link.validity = crate::link::assess(&link, &heads, IndexFreshness::Current, &instant);
+            link.validity = crate::link::assess(&link, &heads, index, &instant);
             updated.insert(id, link);
         }
         state.links = updated;
@@ -469,19 +478,72 @@ impl TraceabilityService {
             .links
             .iter()
             .filter(|(_, link)| {
-                state
-                    .endpoints
-                    .get(&link.source.id)
-                    .map(|endpoint| endpoint.scope == scope)
-                    .unwrap_or(true)
+                let source = state.endpoints.get(&link.source.id);
+                let target = state.endpoints.get(&link.target.id);
+                matches!(
+                    (source, target),
+                    (Some(source), Some(target))
+                        if source.scope == scope && target.scope == scope
+                )
             })
             .map(|(id, link)| (id.clone(), (link.etag.clone(), link.state)))
             .collect();
         let count = links.len();
-        state
-            .snapshots
-            .insert(revision_id.to_string(), Snapshot { links });
+        // The snapshot key carries the scope: two tenants recording the same
+        // revision id must not overwrite or read each other's snapshot.
+        state.snapshots.insert(
+            format!("{}/{}/{}", scope.0, scope.1, revision_id),
+            Snapshot { links },
+        );
         Ok(count)
+    }
+
+    /// Links fully inside the requested scope: both endpoints are registered
+    /// and in scope. This is the isolation boundary every report view applies —
+    /// a sibling tenant/project's links are never counted.
+    fn scoped_links(state: &ServiceState, scope: &(String, String)) -> Vec<TraceLink> {
+        state
+            .links
+            .values()
+            .filter(|link| {
+                let source = state.endpoints.get(&link.source.id);
+                let target = state.endpoints.get(&link.target.id);
+                matches!(
+                    (source, target),
+                    (Some(source), Some(target))
+                        if source.scope == *scope && target.scope == *scope
+                )
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// The requirement entries visible in `scope`, optionally narrowed to an
+    /// explicit id set.
+    fn scoped_requirements(
+        state: &ServiceState,
+        scope: &(String, String),
+        explicit: Option<&BTreeSet<&str>>,
+    ) -> Vec<RequirementEntry> {
+        state
+            .endpoints
+            .iter()
+            .filter(|(_, endpoint)| endpoint.kind == EndpointKind::Requirement)
+            .filter(|(_, endpoint)| endpoint.scope == *scope)
+            .filter(|(id, _)| match explicit {
+                Some(explicit) => explicit.is_empty() || explicit.contains(id.as_str()),
+                None => true,
+            })
+            .map(|(id, endpoint)| RequirementEntry {
+                reference: Ref::new(
+                    id.clone(),
+                    "requirement",
+                    endpoint.head_revision.clone().unwrap_or_default(),
+                ),
+                authorised: endpoint.authorised,
+                in_scope: endpoint.in_scope,
+            })
+            .collect()
     }
 
     fn heads_for(&self, endpoints: &BTreeMap<String, Endpoint>, link: &TraceLink) -> EndpointHeads {
@@ -836,22 +898,8 @@ impl TraceabilityService {
             .iter()
             .map(|reference| reference.id.as_str())
             .collect();
-        let requirements: Vec<RequirementEntry> = state
-            .endpoints
-            .iter()
-            .filter(|(_, endpoint)| endpoint.kind == EndpointKind::Requirement)
-            .filter(|(id, _)| explicit.is_empty() || explicit.contains(id.as_str()))
-            .map(|(id, endpoint)| RequirementEntry {
-                reference: Ref::new(
-                    id.clone(),
-                    "requirement",
-                    endpoint.head_revision.clone().unwrap_or_default(),
-                ),
-                authorised: endpoint.authorised,
-                in_scope: endpoint.in_scope,
-            })
-            .collect();
-        let links: Vec<TraceLink> = state.links.values().cloned().collect();
+        let requirements = Self::scoped_requirements(&state, &requested, Some(&explicit));
+        let links = Self::scoped_links(&state, &requested);
         let snapshot_id = format!("snapshot-live-{}", state.sequence);
         Ok(analysis::coverage(&CoverageInputs {
             requirements: &requirements,
@@ -910,22 +958,8 @@ impl TraceabilityService {
             .iter()
             .map(|reference| reference.id.as_str())
             .collect();
-        let requirements: Vec<RequirementEntry> = state
-            .endpoints
-            .iter()
-            .filter(|(_, endpoint)| endpoint.kind == EndpointKind::Requirement)
-            .filter(|(id, _)| explicit.is_empty() || explicit.contains(id.as_str()))
-            .map(|(id, endpoint)| RequirementEntry {
-                reference: Ref::new(
-                    id.clone(),
-                    "requirement",
-                    endpoint.head_revision.clone().unwrap_or_default(),
-                ),
-                authorised: endpoint.authorised,
-                in_scope: endpoint.in_scope,
-            })
-            .collect();
-        let links: Vec<TraceLink> = state.links.values().cloned().collect();
+        let requirements = Self::scoped_requirements(&state, &requested, Some(&explicit));
+        let links = Self::scoped_links(&state, &requested);
         Ok(analysis::gaps(&requirements, &links))
     }
 
@@ -966,21 +1000,8 @@ impl TraceabilityService {
                 }
             }
             // TAPI-07 coverage view.
-            let requirements: Vec<RequirementEntry> = state
-                .endpoints
-                .iter()
-                .filter(|(_, endpoint)| endpoint.kind == EndpointKind::Requirement)
-                .map(|(id, endpoint)| RequirementEntry {
-                    reference: Ref::new(
-                        id.clone(),
-                        "requirement",
-                        endpoint.head_revision.clone().unwrap_or_default(),
-                    ),
-                    authorised: endpoint.authorised,
-                    in_scope: endpoint.in_scope,
-                })
-                .collect();
-            let links: Vec<TraceLink> = state.links.values().cloned().collect();
+            let requirements = Self::scoped_requirements(&state, &requested, None);
+            let links = Self::scoped_links(&state, &requested);
             let coverage = analysis::coverage(&CoverageInputs {
                 requirements: &requirements,
                 links: &links,
@@ -1149,16 +1170,20 @@ impl TraceabilityService {
                 actual: format!("{}/{}", requested.0, requested.1),
             });
         }
-        let from = state.snapshots.get(&request.from_revision).ok_or_else(|| {
-            TraceError::SourceUnavailable {
+        let from_key = format!("{}/{}/{}", requested.0, requested.1, request.from_revision);
+        let to_key = format!("{}/{}/{}", requested.0, requested.1, request.to_revision);
+        let from = state
+            .snapshots
+            .get(&from_key)
+            .ok_or_else(|| TraceError::SourceUnavailable {
                 reference: format!("snapshot {}", request.from_revision),
-            }
-        })?;
-        let to = state.snapshots.get(&request.to_revision).ok_or_else(|| {
-            TraceError::SourceUnavailable {
+            })?;
+        let to = state
+            .snapshots
+            .get(&to_key)
+            .ok_or_else(|| TraceError::SourceUnavailable {
                 reference: format!("snapshot {}", request.to_revision),
-            }
-        })?;
+            })?;
         let mut added = Vec::new();
         let mut changed = Vec::new();
         let mut removed = Vec::new();
@@ -1265,6 +1290,7 @@ impl TraceabilityService {
         );
         let mut revalidated = 0u32;
         let mut still_stale = 0u32;
+        let mut skipped = 0u32;
         let mut diagnostics = Vec::new();
         let requested = Self::scope_of(ctx);
         // Pass 1 — resolve and scope-check every link before mutating anything:
@@ -1290,6 +1316,9 @@ impl TraceabilityService {
                 }
             }
             if link.state != TraceState::Stale {
+                // A requested link that is not stale was not revalidated: the
+                // job is partial, never "committed with 0 revalidated".
+                skipped += 1;
                 diagnostics.push(format!(
                     "{} is {} and was not revalidated",
                     reference.id,
@@ -1334,18 +1363,19 @@ impl TraceabilityService {
             updated.etag = link_etag(&updated.reference.id, revision);
             updated.reference.revision = updated.etag.clone();
             let heads = self.heads_for(&state.endpoints, &updated);
-            updated.validity =
-                crate::link::assess(&updated, &heads, IndexFreshness::Current, &instant);
+            let index = state
+                .endpoints
+                .get(&updated.source.id)
+                .map(|endpoint| endpoint.index)
+                .unwrap_or(IndexFreshness::Unknown);
+            updated.validity = crate::link::assess(&updated, &heads, index, &instant);
             state.links.insert(link_id, updated);
             revalidated += 1;
         }
-        let stage = if still_stale > 0 {
-            "partial"
-        } else {
-            "committed"
-        };
+        let incomplete = still_stale > 0 || skipped > 0;
+        let stage = if incomplete { "partial" } else { "committed" };
         diagnostics.push(format!(
-            "{revalidated} revalidated, {still_stale} still stale"
+            "{revalidated} revalidated, {still_stale} still stale, {skipped} skipped (not stale)"
         ));
         state.jobs.insert(
             job_id.clone(),
@@ -1353,7 +1383,7 @@ impl TraceabilityService {
                 job_id: job_id.clone(),
                 stage: stage.to_string(),
                 diagnostics,
-                committed: still_stale == 0,
+                committed: !incomplete,
             },
         );
         self.emit(

@@ -54,6 +54,27 @@ impl SseRelay {
         id
     }
 
+    /// Append an event and return the **rendered frame** (`id:` + `event:` +
+    /// `data:`), so a transport writes byte-for-byte the frame it buffered.
+    pub fn append_frame(&self, event: &str, data: &str) -> String {
+        let id = self.next_id.fetch_add(1, Ordering::SeqCst).to_string();
+        let frame = render_frame(Some(&id), event, data);
+        self.events.lock().unwrap().push(Buffered {
+            id,
+            frame: frame.clone(),
+        });
+        frame
+    }
+
+    /// The id of the most recent event, when the relay has emitted one.
+    pub fn last_id(&self) -> Option<String> {
+        self.events
+            .lock()
+            .unwrap()
+            .last()
+            .map(|event| event.id.clone())
+    }
+
     /// The number of events buffered so far.
     pub fn len(&self) -> usize {
         self.events.lock().unwrap().len()

@@ -26,6 +26,7 @@
   },
   "$defs": {
     "wire.GatewayContextRemainingRequest": {
+      "additionalProperties": false,
       "description": "`gateway.context_remaining` (CAPI-61): the remaining context budget (a read; empty input).",
       "type": "object"
     },

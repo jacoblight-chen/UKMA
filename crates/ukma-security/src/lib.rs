@@ -22,48 +22,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+mod entropy;
+mod keypolicy;
+mod roles;
+
+pub mod delegation;
+
+pub use roles::Role;
+
 /// Environment variable holding the bootstrap root API key.
 pub const ENV_ROOT_API_KEY: &str = "UKMA_ROOT_API_KEY";
 /// Prefix of every issued key, so a leaked string is recognisable.
 pub const KEY_PREFIX: &str = "ukma_sk_";
-
-/// A principal's role.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Role {
-    /// Owns the deployment; may do anything.
-    Root,
-    /// Manages accounts, users, keys and grants inside its tenant.
-    Admin,
-    /// Uses the API within its scopes and grants.
-    User,
-}
-
-impl Role {
-    /// Stable token.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Role::Root => "root",
-            Role::Admin => "admin",
-            Role::User => "user",
-        }
-    }
-
-    /// Parse a wire token.
-    pub fn parse(token: &str) -> Option<Self> {
-        match token {
-            "root" => Some(Role::Root),
-            "admin" => Some(Role::Admin),
-            "user" => Some(Role::User),
-            _ => None,
-        }
-    }
-
-    /// Whether this role may manage the directory.
-    pub fn can_manage(self) -> bool {
-        matches!(self, Role::Root | Role::Admin)
-    }
-}
 
 /// An action an ACL grant can allow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -367,6 +337,9 @@ pub enum DirectoryError {
     NotFound(String),
     /// The root account already exists and cannot be created twice.
     RootExists,
+    /// The OS random source refused to produce bytes (RM-A1). No credential is
+    /// invented to cover for it: a predictable key is worse than no key.
+    EntropyUnavailable(String),
     /// The group still has members and cannot be deleted (ADR-112).
     GroupNotEmpty {
         /// Group id.
@@ -384,6 +357,7 @@ impl DirectoryError {
             DirectoryError::Conflict(_) => "LINK_STATE_CONFLICT",
             DirectoryError::NotFound(_) => "NOT_FOUND",
             DirectoryError::RootExists => "POLICY_DENIED",
+            DirectoryError::EntropyUnavailable(_) => "INTERNAL",
             DirectoryError::GroupNotEmpty { .. } => "FORBIDDEN",
         }
     }
@@ -396,6 +370,9 @@ impl std::fmt::Display for DirectoryError {
             DirectoryError::Conflict(id) => write!(f, "{id} already exists"),
             DirectoryError::NotFound(id) => write!(f, "{id} not found"),
             DirectoryError::RootExists => write!(f, "the root account already exists"),
+            DirectoryError::EntropyUnavailable(detail) => {
+                write!(f, "the OS random source is unavailable: {detail}")
+            }
             DirectoryError::GroupNotEmpty {
                 group_id,
                 member_count,
@@ -656,12 +633,27 @@ impl Directory {
     }
 
     /// Issue an API key. Returns the stored key and the clear text, once.
+    ///
+    /// The clear text is OS entropy (RM-A1), never the sequence or the clock.
     pub fn issue_key(
         &mut self,
         user_id: &str,
         key_id: &str,
         scopes: Vec<String>,
         now: i64,
+    ) -> Result<(ApiKey, String), DirectoryError> {
+        self.issue_key_from(user_id, key_id, scopes, now, entropy::fill)
+    }
+
+    /// [`Self::issue_key`] with an explicit entropy source: the seam that makes
+    /// the refusal path provable (a refusing `fill` issues and audits nothing).
+    pub(crate) fn issue_key_from(
+        &mut self,
+        user_id: &str,
+        key_id: &str,
+        scopes: Vec<String>,
+        now: i64,
+        fill: impl FnOnce(&mut [u8]) -> Result<(), DirectoryError>,
     ) -> Result<(ApiKey, String), DirectoryError> {
         let user = self
             .users
@@ -674,8 +666,13 @@ impl Directory {
         if self.keys.contains_key(key_id) {
             return Err(DirectoryError::Conflict(key_id.to_string()));
         }
-        self.sequence += 1;
-        let clear = format!("{KEY_PREFIX}{:016x}{:x}", self.sequence, now);
+        // A key never out-ranks its user's role (see `keypolicy`).
+        crate::keypolicy::check_key_scopes(user.role, &scopes)?;
+        // Entropy is drawn before the first mutation: a refusal leaves no trace.
+        let clear = format!(
+            "{KEY_PREFIX}{}",
+            entropy::credential_from(entropy::API_KEY_ENTROPY_BYTES, fill)?
+        );
         let key = ApiKey {
             key_id: key_id.to_string(),
             account_id: user.account_id,

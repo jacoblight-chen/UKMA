@@ -47,8 +47,44 @@ fn to_internal(error: rusqlite::Error) -> GraphError {
     GraphError::Internal(format!("sqlite: {error}"))
 }
 
+/// RM-B5: the ONE canonical scope key (the six-component
+/// `storage_ports::scope_key` with the four optional dimensions empty), so a
+/// graph row and a canonical row of the same tenant/project share one key
+/// shape and a scope purge reaches the graph projections too.
 fn scope_column(scope: &ScopeKey) -> String {
-    format!("{}\u{1f}{}", scope.tenant_id, scope.project_id)
+    storage_ports::tenant_project_scope_key(&scope.tenant_id, &scope.project_id)
+}
+
+/// Rewrite the legacy two-component `tenant␟project` scope of graph rows to
+/// the canonical six-component key (one-time, idempotent).
+///
+/// A row whose canonical target already exists is left alone (`OR IGNORE`),
+/// the same discipline as the main store's legacy rekey: merging two rows
+/// would have to pick a winner, and dropping data silently is worse.
+fn rekey_legacy_graph_scopes(
+    connection: &Connection,
+) -> std::result::Result<usize, rusqlite::Error> {
+    let mut migrated = 0;
+    for table in ["graph_node", "graph_edge"] {
+        let legacy: Vec<String> = {
+            let mut statement =
+                connection.prepare(&format!("SELECT DISTINCT scope FROM {table}"))?;
+            let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+            rows.filter_map(std::result::Result::ok)
+                .filter(|scope| storage_ports::rekey_legacy_tenant_project_key(scope).is_some())
+                .collect()
+        };
+        for old in legacy {
+            let Some(new) = storage_ports::rekey_legacy_tenant_project_key(&old) else {
+                continue;
+            };
+            migrated += connection.execute(
+                &format!("UPDATE OR IGNORE {table} SET scope = ?1 WHERE scope = ?2"),
+                params![new, old],
+            )?;
+        }
+    }
+    Ok(migrated)
 }
 
 fn validate_scope(scope: &ScopeKey) -> Result<()> {
@@ -84,6 +120,7 @@ impl SqliteGraphStore {
         };
         crate::configure_connection(&connection).map_err(to_internal)?;
         connection.execute_batch(DDL).map_err(to_internal)?;
+        rekey_legacy_graph_scopes(&connection).map_err(to_internal)?;
         let store = Self {
             path,
             connection: Mutex::new(connection),
@@ -153,6 +190,15 @@ impl SqliteGraphStore {
 }
 
 fn unpack_scope(raw: &str) -> Result<ScopeKey> {
+    // RM-B5: the canonical key is six components (only tenant/project are
+    // populated for a graph scope); a legacy two-part row is still readable
+    // so a snapshot written before the migration does not become invisible.
+    if let Some(scope) = storage_ports::scope_from_key(raw) {
+        return Ok(ScopeKey {
+            tenant_id: scope.tenant_id,
+            project_id: scope.project_id,
+        });
+    }
     let parts: Vec<&str> = raw.split('\u{1f}').collect();
     if parts.len() != 2 {
         return Err(internal(format!(

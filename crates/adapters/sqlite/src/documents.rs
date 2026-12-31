@@ -238,24 +238,50 @@ impl SqliteDocumentCache {
 
     /// Delete the records whose path is not in `keep`; returns how many were
     /// removed (the tombstone side of an incremental run).
+    ///
+    /// RM-C1: the keep-set is materialised once into a TEMP table inside a
+    /// single transaction. The previous chunked `NOT IN (…, chunk, …)` ran one
+    /// DELETE per chunk, so the second chunk's DELETE removed the rows the
+    /// first chunk had just protected — any keep-set larger than one chunk
+    /// silently lost data.
     pub fn delete_except(&self, keep: &[String]) -> Result<usize, CacheError> {
-        let conn = self.connection()?;
-        let removed = if keep.is_empty() {
-            conn.execute("DELETE FROM document_records", [])
-                .map_err(|error| db_error(&self.path, &error))?
-        } else {
-            // Chunked NOT IN lists stay well under SQLite's parameter cap.
-            let mut total = 0;
-            for chunk in keep.chunks(500) {
-                let placeholders = vec!["?"; chunk.len()].join(",");
-                let sql =
-                    format!("DELETE FROM document_records WHERE path NOT IN ({placeholders})");
-                total += conn
-                    .execute(&sql, rusqlite::params_from_iter(chunk))
+        let mut conn = self.connection()?;
+        if keep.is_empty() {
+            return conn
+                .execute("DELETE FROM document_records", [])
+                .map_err(|error| db_error(&self.path, &error));
+        }
+        let transaction = conn
+            .transaction()
+            .map_err(|error| db_error(&self.path, &error))?;
+        transaction
+            .execute_batch(
+                "CREATE TEMP TABLE IF NOT EXISTS keep_paths (path TEXT PRIMARY KEY);
+                 DELETE FROM keep_paths;",
+            )
+            .map_err(|error| db_error(&self.path, &error))?;
+        {
+            let mut insert = transaction
+                .prepare("INSERT OR IGNORE INTO keep_paths (path) VALUES (?1)")
+                .map_err(|error| db_error(&self.path, &error))?;
+            for path in keep {
+                insert
+                    .execute(params![path])
                     .map_err(|error| db_error(&self.path, &error))?;
             }
-            total
-        };
+        }
+        let removed = transaction
+            .execute(
+                "DELETE FROM document_records WHERE path NOT IN (SELECT path FROM keep_paths)",
+                [],
+            )
+            .map_err(|error| db_error(&self.path, &error))?;
+        transaction
+            .execute_batch("DROP TABLE IF EXISTS keep_paths;")
+            .map_err(|error| db_error(&self.path, &error))?;
+        transaction
+            .commit()
+            .map_err(|error| db_error(&self.path, &error))?;
         Ok(removed)
     }
 
@@ -392,6 +418,31 @@ mod tests {
         assert_eq!(removed, 2);
         assert!(cache.record("docs/a.md").unwrap().is_some());
         assert!(cache.record("docs/b.md").unwrap().is_none());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_large_keep_set_keeps_every_listed_path() {
+        // RM-C1: a keep-set larger than one chunk used to lose data — the
+        // second chunk's DELETE removed the rows the first chunk protected.
+        let path = temp_path("large-delete.db");
+        let cache = SqliteDocumentCache::open(&path).unwrap();
+        let keep: Vec<String> = (0..1200)
+            .map(|index| format!("docs/keep-{index}.md"))
+            .collect();
+        for entry in &keep {
+            cache.upsert(&sample(entry)).unwrap();
+        }
+        cache.upsert(&sample("docs/drop-1.md")).unwrap();
+        cache.upsert(&sample("docs/drop-2.md")).unwrap();
+
+        let removed = cache.delete_except(&keep).unwrap();
+        assert_eq!(removed, 2, "only the two unlisted records are removed");
+        assert_eq!(cache.records().unwrap().len(), 1200);
+        for entry in &keep {
+            assert!(cache.record(entry).unwrap().is_some(), "kept {entry}");
+        }
+        assert!(cache.record("docs/drop-1.md").unwrap().is_none());
         let _ = std::fs::remove_file(&path);
     }
 

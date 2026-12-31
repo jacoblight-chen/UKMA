@@ -112,12 +112,29 @@ impl CodeIntelligenceService {
         state.job_requests.insert(job_id.clone(), request.clone());
         self.remember_idempotency(&mut state, ctx, &dedup_key, &job_id)?;
         let job = state.jobs.get(&job_id).map_err(map_job_error)?;
-        Ok(JobHandle {
+        let handle = JobHandle {
             job_id: job.job_id.clone(),
             kind: job.kind.clone(),
             stage: job.stage.as_str().to_string(),
             etag: job_etag(job),
-        })
+        };
+        drop(state);
+        // RM-E1: `code.analyze_repository` declares `code.analysis.accepted`
+        // (the job handle is the acceptance). Closed payload, §40.6 — ids and
+        // shape only, never a file's content.
+        self.publish(
+            &ctx.scope,
+            "code.analysis.accepted",
+            &handle.job_id,
+            1,
+            serde_json::json!({
+                "job_id": handle.job_id,
+                "repository_id": request.revision.repository_id,
+                "parser_profile": request.parser_profile,
+                "stage": handle.stage,
+            }),
+        );
+        Ok(handle)
     }
 
     /// Drive a queued job to completion. Idempotent: a job past `QUEUED` is
@@ -1092,7 +1109,7 @@ impl CodeIntelligenceService {
             .jobs
             .cancel(&request.job_id, &request.reason)
             .map_err(map_job_error)?;
-        Ok(JobView {
+        let view = JobView {
             job_id: job.job_id.clone(),
             kind: job.kind.clone(),
             stage: job.stage.as_str().to_string(),
@@ -1100,7 +1117,21 @@ impl CodeIntelligenceService {
             result_ref: None,
             diagnostics: job.outcome.diagnostics.clone(),
             etag: job_etag(&job),
-        })
+        };
+        drop(state);
+        // RM-E1: `code.cancel_analysis_job` declares `code.analysis.cancelled`.
+        // Closed payload, §40.6 — ids and stage only, never the reason's text.
+        self.publish(
+            &ctx.scope,
+            "code.analysis.cancelled",
+            &view.job_id,
+            1,
+            serde_json::json!({
+                "job_id": view.job_id,
+                "stage": view.stage,
+            }),
+        );
+        Ok(view)
     }
 
     // -- CAPI-04 -------------------------------------------------------------

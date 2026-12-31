@@ -7,6 +7,7 @@
 
 /// Key for the revision-scoped Pro operations.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ProRevisionRequest {
     /// The indexed revision to analyze.
@@ -15,6 +16,7 @@ pub struct ProRevisionRequest {
 
 /// Key for `pro.mine_git_history_for_file`.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ProFileRequest {
     /// The repository-relative file path.
@@ -23,6 +25,7 @@ pub struct ProFileRequest {
 
 /// Key for `pro.cross_project_search` / `pro.search_git_history`.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ProQueryRequest {
     /// The search term.
@@ -31,6 +34,7 @@ pub struct ProQueryRequest {
 
 /// Key for `pro.security_orchestrated_scan`.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ProOrchestratedScanRequest {
     /// The indexed revision to analyze.
@@ -49,6 +53,7 @@ pub struct ProOrchestratedScanRequest {
 
 /// Key for `pro.compare_symbols`.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ProCompareSymbolsRequest {
     /// The indexed revision the symbols resolve against.
@@ -90,5 +95,74 @@ mod tests {
         };
         let value = serde_json::to_value(&report).expect("report serialises");
         assert_eq!(value["report"]["findings"].as_array().unwrap().len(), 0);
+    }
+
+    /// RM-E5: the five Pro request keys refuse a field their published schema
+    /// does not declare (an unknown field used to be dropped silently), while
+    /// the declared shape still decodes.
+    #[test]
+    fn an_undeclared_field_is_refused_on_every_pro_key() {
+        let valid = [
+            serde_json::json!({ "revision": "abc" }),
+            serde_json::json!({ "file": "src/lib.rs" }),
+            serde_json::json!({ "query": "fn main" }),
+            serde_json::json!({ "revision": "abc", "engines": ["native"] }),
+            serde_json::json!({ "revision": "abc", "a": "alpha", "b": "beta" }),
+        ];
+        // Positive: the declared shape decodes for each key.
+        assert_eq!(
+            serde_json::from_value::<ProRevisionRequest>(valid[0].clone())
+                .expect("revision")
+                .revision,
+            "abc"
+        );
+        assert_eq!(
+            serde_json::from_value::<ProFileRequest>(valid[1].clone())
+                .expect("file")
+                .file,
+            "src/lib.rs"
+        );
+        assert_eq!(
+            serde_json::from_value::<ProQueryRequest>(valid[2].clone())
+                .expect("query")
+                .query,
+            "fn main"
+        );
+        assert_eq!(
+            serde_json::from_value::<ProOrchestratedScanRequest>(valid[3].clone())
+                .expect("scan")
+                .engines,
+            vec!["native".to_string()]
+        );
+        assert_eq!(
+            serde_json::from_value::<ProCompareSymbolsRequest>(valid[4].clone())
+                .expect("compare")
+                .b,
+            "beta"
+        );
+
+        // Negative: an undeclared field is refused by name.
+        let mut refused = 0;
+        for (index, payload) in valid.iter().enumerate() {
+            let mut payload = payload.clone();
+            payload
+                .as_object_mut()
+                .expect("a request object")
+                .insert("nope".to_string(), serde_json::json!(1));
+            let error = match index {
+                0 => serde_json::from_value::<ProRevisionRequest>(payload).unwrap_err(),
+                1 => serde_json::from_value::<ProFileRequest>(payload).unwrap_err(),
+                2 => serde_json::from_value::<ProQueryRequest>(payload).unwrap_err(),
+                3 => serde_json::from_value::<ProOrchestratedScanRequest>(payload).unwrap_err(),
+                _ => serde_json::from_value::<ProCompareSymbolsRequest>(payload).unwrap_err(),
+            };
+            let message = error.to_string();
+            assert!(
+                message.contains("unknown field `nope`"),
+                "key {index}: the refusal must name the field, got `{message}`"
+            );
+            refused += 1;
+        }
+        assert_eq!(refused, 5, "all five Pro request keys were exercised");
     }
 }

@@ -25,3 +25,6 @@ ukma-mcp = { path = "../ukma-mcp" }
 # bridge against it over TCP (positive / negative / authorization / version /
 # failure).
 ukma-server = { path = "../../apps/ukma-server" }
+# The test bridge bootstraps an API key: the HTTP surface grants nothing to an
+# anonymous request.
+ukma-security = { path = "../ukma-security" }

@@ -29,7 +29,9 @@ use ukma_mcp::{build, lsp::LspSession, stdio::StdioSession, Gateway};
 
 fn gateway() -> Gateway {
     let services = Services::in_memory();
-    build(&services).expect("handlers register")
+    // Local-trusted profile: the stdio/LSP transports are the CLI's own
+    // channel, so the scopes a call names are the scopes it is granted.
+    ukma_mcp::gateway::local_trusted(build(&services).expect("handlers register"))
 }
 
 /// Parse one JSON-RPC response line.

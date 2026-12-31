@@ -539,7 +539,8 @@
         "FORBIDDEN",
         "INTERNAL",
         "INDEX_STALE",
-        "RESOURCE_LIMIT"
+        "RESOURCE_LIMIT",
+        "CAPABILITY_UNAVAILABLE"
       ]
     },
     {
@@ -666,7 +667,8 @@
       "error_codes": [
         "INVALID_ARGUMENT",
         "NOT_FOUND",
-        "RESOURCE_LIMIT"
+        "RESOURCE_LIMIT",
+        "CAPABILITY_UNAVAILABLE"
       ]
     },
     {
@@ -1475,7 +1477,8 @@
         "FORBIDDEN",
         "INTERNAL",
         "IDEMPOTENCY_CONFLICT",
-        "ETAG_MISMATCH"
+        "ETAG_MISMATCH",
+        "CAPABILITY_UNAVAILABLE"
       ]
     },
     {
@@ -1502,7 +1505,8 @@
         "FORBIDDEN",
         "INTERNAL",
         "ETAG_MISMATCH",
-        "NOT_FOUND"
+        "NOT_FOUND",
+        "CAPABILITY_UNAVAILABLE"
       ]
     },
     {
@@ -2419,7 +2423,8 @@
         "UNAUTHENTICATED",
         "FORBIDDEN",
         "INTERNAL",
-        "ETAG_MISMATCH"
+        "ETAG_MISMATCH",
+        "CAPABILITY_UNAVAILABLE"
       ]
     },
     {
@@ -3119,7 +3124,8 @@
         "UNAUTHENTICATED",
         "FORBIDDEN",
         "INTERNAL",
-        "SOURCE_UNAVAILABLE"
+        "SOURCE_UNAVAILABLE",
+        "CAPABILITY_UNAVAILABLE"
       ]
     },
     {
@@ -3145,7 +3151,8 @@
         "UNAUTHENTICATED",
         "FORBIDDEN",
         "INTERNAL",
-        "SOURCE_UNAVAILABLE"
+        "SOURCE_UNAVAILABLE",
+        "CAPABILITY_UNAVAILABLE"
       ]
     },
     {
@@ -8283,7 +8290,8 @@
         "FORBIDDEN",
         "INTERNAL",
         "ETAG_MISMATCH",
-        "IDEMPOTENCY_CONFLICT"
+        "IDEMPOTENCY_CONFLICT",
+        "CAPABILITY_UNAVAILABLE"
       ]
     },
     {
@@ -8310,7 +8318,8 @@
         "UNAUTHENTICATED",
         "FORBIDDEN",
         "INTERNAL",
-        "NOT_FOUND"
+        "NOT_FOUND",
+        "CAPABILITY_UNAVAILABLE"
       ]
     },
     {
@@ -8339,7 +8348,8 @@
         "INTERNAL",
         "NOT_FOUND",
         "ETAG_MISMATCH",
-        "IDEMPOTENCY_CONFLICT"
+        "IDEMPOTENCY_CONFLICT",
+        "CAPABILITY_UNAVAILABLE"
       ]
     },
     {
@@ -8368,7 +8378,8 @@
         "INTERNAL",
         "NOT_FOUND",
         "ETAG_MISMATCH",
-        "MODEL_UNAVAILABLE"
+        "MODEL_UNAVAILABLE",
+        "CAPABILITY_UNAVAILABLE"
       ]
     },
     {

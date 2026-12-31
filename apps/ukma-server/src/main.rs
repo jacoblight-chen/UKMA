@@ -748,16 +748,25 @@ where
     );
     let mut state = ConnectionState::new(server.pool_config());
     let started = Instant::now();
+    // RM-D2: ONE reader for the whole connection. A fresh `BufReader` per
+    // request read ahead into the next request's bytes and then dropped them,
+    // so a keep-alive connection desynchronised after the first request.
+    let mut reader = BufReader::new(stream);
     while state.reusable() {
-        let Some((method, path, headers, body)) = read_request(stream)? else {
-            return Ok(());
+        let (method, path, headers, body) = match read_request(&mut reader)? {
+            ReadOutcome::Request(request) => request,
+            ReadOutcome::Closed => return Ok(()),
+            ReadOutcome::Refused(response) => {
+                write_response(reader.get_mut(), &response, "close")?;
+                return Ok(());
+            }
         };
         let wants_close = ukma_server::pool::wants_close(&headers);
         let mut request = HttpRequest::new(&method, &path, &body);
         request.headers = headers;
         request.connection_id = connection_id.clone();
         let response = server.handle(request);
-        write_response(stream, &response, state.header())?;
+        write_response(reader.get_mut(), &response, state.header())?;
         state.record_request(wants_close, false);
         if started.elapsed() > REQUEST_TIMEOUT * 64 {
             // A connection that has been open for hours is not wrong, but bounding
@@ -771,21 +780,50 @@ where
 /// A request as read off the wire: method, path, headers, body.
 type WireRequest = (String, String, BTreeMap<String, String>, String);
 
-/// Read one request, or `None` when the peer closed.
-fn read_request<R>(stream: &mut R) -> std::io::Result<Option<WireRequest>>
+/// What reading one request off the connection produced.
+enum ReadOutcome {
+    /// One parsed request.
+    Request(WireRequest),
+    /// The peer closed the connection.
+    Closed,
+    /// The request is refused before its body is read (413/400/501): the
+    /// response to write, then the connection closes.
+    Refused(HttpResponse),
+}
+
+/// The JSON error body the server answers with (the same shape `handle` uses).
+fn error_response(status: u16, code: &str, message: &str) -> HttpResponse {
+    HttpResponse {
+        status,
+        content_type: "application/json",
+        body: serde_json::json!({ "error": { "code": code, "safe_message": message } }).to_string(),
+        headers: Vec::new(),
+    }
+}
+
+/// Read one request, or report that the peer closed / the request is refused.
+///
+/// RM-D2: the reader is shared across the connection (it is never re-created
+/// here), the declared body length is checked against [`ukma_server::MAX_BODY_BYTES`]
+/// BEFORE anything is allocated, and a `Transfer-Encoding` body is refused
+/// with 501 instead of being read as chunk headers.
+fn read_request<R>(reader: &mut R) -> std::io::Result<ReadOutcome>
 where
-    R: Read,
+    R: BufRead,
 {
-    let mut reader = BufReader::new(stream);
     let mut request_line = String::new();
     if reader.read_line(&mut request_line)? == 0 {
-        return Ok(None);
+        return Ok(ReadOutcome::Closed);
     }
     let mut parts = request_line.split_whitespace();
     let method = parts.next().unwrap_or_default().to_string();
     let path = parts.next().unwrap_or_default().to_string();
     if method.is_empty() || path.is_empty() {
-        return Ok(None);
+        return Ok(ReadOutcome::Refused(error_response(
+            400,
+            "INVALID_SCHEMA",
+            "malformed request line",
+        )));
     }
 
     let mut headers = BTreeMap::new();
@@ -802,15 +840,42 @@ where
             headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_string());
         }
     }
-    let length: usize = headers
-        .get("content-length")
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(0);
+    if let Some(encoding) = headers.get("transfer-encoding") {
+        if !encoding.eq_ignore_ascii_case("identity") {
+            return Ok(ReadOutcome::Refused(error_response(
+                501,
+                "UNSUPPORTED_MEDIA_TYPE",
+                "Transfer-Encoding is not supported; send a Content-Length body",
+            )));
+        }
+    }
+    let length: usize = match headers.get("content-length") {
+        None => 0,
+        Some(value) => match value.parse::<usize>() {
+            Ok(length) => length,
+            Err(_) => {
+                return Ok(ReadOutcome::Refused(error_response(
+                    400,
+                    "INVALID_SCHEMA",
+                    "content-length is not a number",
+                )))
+            }
+        },
+    };
+    // Refuse an oversized body BEFORE allocating its buffer: a huge declared
+    // length is otherwise a straight-line allocation of attacker-chosen size.
+    if length > ukma_server::MAX_BODY_BYTES {
+        return Ok(ReadOutcome::Refused(error_response(
+            413,
+            "SOURCE_TOO_LARGE",
+            "request body is too large",
+        )));
+    }
     let mut body = vec![0u8; length];
     if length > 0 {
         reader.read_exact(&mut body)?;
     }
-    Ok(Some((
+    Ok(ReadOutcome::Request((
         method,
         path,
         headers,
@@ -856,8 +921,110 @@ fn reason(status: u16) -> &'static str {
         422 => "Unprocessable Content",
         429 => "Too Many Requests",
         500 => "Internal Server Error",
+        501 => "Not Implemented",
         503 => "Service Unavailable",
         504 => "Gateway Timeout",
         _ => "Unknown",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    /// RM-D2 positive: one reader serves the whole connection — two requests
+    /// arriving in one buffer are both read (the old per-request `BufReader`
+    /// swallowed the second one in its read-ahead).
+    #[test]
+    fn a_keep_alive_connection_reads_two_requests_from_one_buffer() {
+        let wire = concat!(
+            "POST /api/v1/memory/search HTTP/1.1\r\nhost: t\r\ncontent-length: 2\r\n\r\n{}",
+            "POST /api/v1/memory/search HTTP/1.1\r\nhost: t\r\ncontent-length: 2\r\n\r\n{}"
+        );
+        let mut reader = BufReader::new(Cursor::new(wire.as_bytes().to_vec()));
+        match read_request(&mut reader).expect("first request") {
+            ReadOutcome::Request((method, path, _, body)) => {
+                assert_eq!(method, "POST");
+                assert_eq!(path, "/api/v1/memory/search");
+                assert_eq!(body, "{}");
+            }
+            _ => panic!("the first request must be read"),
+        }
+        match read_request(&mut reader).expect("second request") {
+            ReadOutcome::Request((method, path, headers, body)) => {
+                assert_eq!(method, "POST");
+                assert_eq!(path, "/api/v1/memory/search");
+                assert_eq!(headers.get("content-length").map(String::as_str), Some("2"));
+                assert_eq!(body, "{}");
+            }
+            _ => panic!("the second request on the connection must be read, not lost"),
+        }
+    }
+
+    /// RM-D2 negative: an oversized `Content-Length` is refused with 413 and
+    /// no body buffer is allocated for it.
+    #[test]
+    fn an_oversized_content_length_is_refused_with_413() {
+        let wire = format!(
+            "POST /api/v1/memory/search HTTP/1.1\r\nhost: t\r\ncontent-length: {}\r\n\r\n",
+            ukma_server::MAX_BODY_BYTES + 1
+        );
+        let mut reader = BufReader::new(Cursor::new(wire.into_bytes()));
+        match read_request(&mut reader).expect("read") {
+            ReadOutcome::Refused(response) => assert_eq!(response.status, 413),
+            _ => panic!("an oversized body must be refused before it is read"),
+        }
+    }
+
+    /// RM-D2 failure: a chunked body is refused with a named 501 instead of
+    /// being read as if the chunk headers were the body.
+    #[test]
+    fn a_chunked_body_is_refused_with_501() {
+        let wire = concat!(
+            "POST /api/v1/memory/search HTTP/1.1\r\n",
+            "host: t\r\ntransfer-encoding: chunked\r\n\r\n",
+            "2\r\n{}\r\n0\r\n\r\n"
+        );
+        let mut reader = BufReader::new(Cursor::new(wire.as_bytes().to_vec()));
+        match read_request(&mut reader).expect("read") {
+            ReadOutcome::Refused(response) => {
+                assert_eq!(response.status, 501);
+                assert!(
+                    response.body.contains("UNSUPPORTED_MEDIA_TYPE"),
+                    "the refusal is a named code: {}",
+                    response.body
+                );
+            }
+            _ => panic!("a chunked body must be refused"),
+        }
+    }
+
+    /// RM-D2 failure: a malformed request line and a non-numeric content
+    /// length are both 400s.
+    #[test]
+    fn malformed_requests_are_400s() {
+        let mut reader = BufReader::new(Cursor::new(b"\r\n\r\n".to_vec()));
+        match read_request(&mut reader).expect("read") {
+            ReadOutcome::Refused(response) => assert_eq!(response.status, 400),
+            _ => panic!("an empty request line is malformed"),
+        }
+        let wire = "POST /api/v1/memory/search HTTP/1.1\r\ncontent-length: abc\r\n\r\n";
+        let mut reader = BufReader::new(Cursor::new(wire.as_bytes().to_vec()));
+        match read_request(&mut reader).expect("read") {
+            ReadOutcome::Refused(response) => assert_eq!(response.status, 400),
+            _ => panic!("a non-numeric content-length is malformed"),
+        }
+    }
+
+    /// RM-D2: a peer that closed before sending anything is `Closed`, not a
+    /// refusal.
+    #[test]
+    fn a_closed_connection_is_reported_as_closed() {
+        let mut reader = BufReader::new(Cursor::new(Vec::new()));
+        assert!(matches!(
+            read_request(&mut reader).expect("read"),
+            ReadOutcome::Closed
+        ));
     }
 }

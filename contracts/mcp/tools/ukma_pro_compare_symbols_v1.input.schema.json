@@ -26,6 +26,7 @@
   },
   "$defs": {
     "wire.ProCompareSymbolsRequest": {
+      "additionalProperties": false,
       "description": "Key for `pro.compare_symbols`.",
       "properties": {
         "a": {

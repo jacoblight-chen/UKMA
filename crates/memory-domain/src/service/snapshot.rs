@@ -43,7 +43,7 @@ use crate::domain::{
 };
 
 /// Snapshot domain state for one (tenant, project) (S05, ADR-105/ADR-106).
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub(crate) struct SnapshotProjectState {
     /// Entity catalog: uri -> state.
     catalog: BTreeMap<String, SnapshotEntityState>,
@@ -63,7 +63,7 @@ pub(crate) struct SnapshotProjectState {
 /// One entity's snapshot state (S05, ADR-105/ADR-106). A tombstoned entity
 /// keeps its last known revision so a later restore can re-apply it
 /// (reversible deletion).
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub(crate) struct SnapshotEntityState {
     /// The current (or, when tombstoned, last known) pinned
     /// content-addressed revision id.

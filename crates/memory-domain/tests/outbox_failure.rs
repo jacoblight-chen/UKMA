@@ -99,6 +99,118 @@ fn a_healthy_outbox_records_no_failure() {
     assert!(service.event_delivery_failures().is_empty());
 }
 
+/// The memory write operations publish their registered domain event on the
+/// durable outbox: `memory.store_episode` → `memory.episode.committed`,
+/// `memory.put_working_block` → `memory.working.updated`,
+/// `memory.remove_working_block` → `memory.working.removed`.
+#[test]
+fn memory_writes_publish_their_domain_events() {
+    use memory_domain::domain::{
+        BlockKind, EpisodeInput, EpisodeOutcome, EpisodeType, PutWorkingBlock, RemoveWorkingBlock,
+        StoreEpisode, WorkingBlockInput,
+    };
+    use ukma_contracts::{Consistency, RequestContext};
+
+    let concrete = Arc::new(storage_ports::testing::InMemoryOutbox::new());
+    let service = MemoryService::new().with_outbox(concrete.clone(), scope());
+    let ctx = RequestContext {
+        request_id: "req-obx-1".into(),
+        trace_id: "trace-obx".into(),
+        scope: scope(),
+        principal_id: "principal-dev".into(),
+        scopes: vec!["memory:write".into(), "memory:read".into()],
+        deadline_at: None,
+        consistency: Consistency::Eventual,
+        required_generation: None,
+        snapshot_id: None,
+        idempotency_key: Some("idem-obx-1".into()),
+        expected_etag: None,
+        delegation_token: None,
+    };
+    // RM-B1: the domain's replay ledger is ONE map keyed by the (already
+    // scope-qualified) idempotency key, so each operation carries its own
+    // key — reusing one key across two operations is an
+    // IDEMPOTENCY_CONFLICT by contract, not an accident of the ledger shape.
+    let mut block_ctx = ctx.clone();
+    block_ctx.idempotency_key = Some("idem-obx-2".into());
+
+    // store_episode
+    let episode = service
+        .store_episode(
+            &ctx,
+            &StoreEpisode {
+                input: EpisodeInput {
+                    session_id: "s-obx".into(),
+                    agent_id: "a-obx".into(),
+                    agent_depth: 0,
+                    episode_type: EpisodeType::ConversationTurn,
+                    summary: "the outbox carries the event, not the text".into(),
+                    full_text_ref: None,
+                    key_facts: Vec::new(),
+                    outcome: EpisodeOutcome::Success,
+                    source_refs: Vec::new(),
+                    importance_score: 0.5,
+                    language: "en".into(),
+                    evidence: Vec::new(),
+                },
+            },
+        )
+        .expect("the episode is stored");
+    assert_eq!(episode.events, vec!["memory.episode.committed".to_string()]);
+
+    // put_working_block
+    let block = service
+        .put_working_block(
+            &block_ctx,
+            &PutWorkingBlock {
+                input: WorkingBlockInput {
+                    session_id: "s-obx".into(),
+                    agent_id: "a-obx".into(),
+                    block_type: BlockKind::ActiveContext,
+                    content: "a working block".into(),
+                    language: "en".into(),
+                    priority: 0.5,
+                    protected: false,
+                    expires_after_turns: None,
+                },
+                automatic: false,
+            },
+        )
+        .expect("the block is written");
+
+    // remove_working_block
+    service
+        .remove_working_block(
+            &ctx,
+            &RemoveWorkingBlock {
+                block: block.clone(),
+                expected_etag: block.revision.clone(),
+            },
+        )
+        .expect("the block is removed");
+
+    let pending = concrete
+        .pending(&scope(), "consumer-obx", 32)
+        .expect("the pending events");
+    let types: Vec<&str> = pending
+        .iter()
+        .map(|event| event.event_type.as_str())
+        .collect();
+    assert!(types.contains(&"memory.episode.committed"), "{types:?}");
+    assert!(types.contains(&"memory.working.updated"), "{types:?}");
+    assert!(types.contains(&"memory.working.removed"), "{types:?}");
+    // Closed payload (ADR-069): the stored text never travels on the event.
+    for event in &pending {
+        let payload = event.payload.to_string();
+        assert!(!payload.contains("a working block"), "{payload}");
+        assert!(
+            !payload.contains("the outbox carries the event"),
+            "{payload}"
+        );
+    }
+    assert!(service.event_delivery_failures().is_empty());
+}
+
 /// Documented behavior: in-memory mode (no outbox) is an honest no-op,
 /// not a failure.
 #[test]

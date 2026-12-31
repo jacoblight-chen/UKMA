@@ -301,6 +301,40 @@ fn the_adapter_is_available_only_with_a_dsn_and_then_meets_the_minimum_profile()
         .supported_ports
         .contains(&"GraphPort".to_string()));
     assert!(!configured.native_graph_traversal);
+    // RM-E9: no port exposes backup/restore, so no adapter may claim it.
+    assert!(
+        !configured.backup_restore,
+        "backup_restore has no port to rest on; the declaration must be false"
+    );
+}
+
+/// RM-E9: the `delete_tombstone` claim, probed rather than asserted.
+///
+/// `MetadataPort` has no destructive delete: a record is removed by writing a
+/// tombstone (the domain's `tombstoned` flag) through `put_cas`, so the row
+/// stays observable.
+#[test]
+fn a_delete_leaves_an_observable_tombstone() {
+    let (store, scope) = needs_server!("tombstone");
+    store
+        .put_cas(&scope, "canon:gone", json!({"tombstoned": false}), None)
+        .unwrap();
+    let entry = store
+        .put_cas(&scope, "canon:gone", json!({"tombstoned": true}), Some(1))
+        .expect("a delete is a value update, not a row removal");
+    assert_eq!(entry.value, json!({"tombstoned": true}));
+    let observed = store
+        .get(&scope, "canon:gone")
+        .unwrap()
+        .expect("the tombstone is still observable");
+    assert_eq!(observed.value, json!({"tombstoned": true}));
+    let (listed, _) = store.list(&scope, "canon:gone", 10, None).unwrap();
+    assert_eq!(
+        listed.len(),
+        1,
+        "the tombstoned record stays on the list surface"
+    );
+    store.purge_scope(&scope).unwrap();
 }
 
 #[test]
@@ -507,4 +541,52 @@ fn the_graph_port_is_crud_with_cascading_and_scope_isolation() {
         store.delete_node(&scope_key, &id).unwrap();
     }
     assert!(store.node_ids(&scope_key).unwrap().is_empty());
+}
+
+/// RM-C3: `purge_scope` deletes the graph projection too — the graph rows
+/// carry the same canonical scope key the purge uses.
+#[test]
+fn purge_scope_removes_the_graph_projection_too() {
+    use graph_engine::ids::{CanonicalId, IdKind, Ulid};
+    use graph_engine::store::{GraphStore, ScopeKey};
+    use graph_engine::types::{GraphNode, NodeType, PropertyMap};
+
+    let (store, scope) = needs_server!("purge-graph");
+    let scope_key = ScopeKey::new(scope.tenant_id.clone(), scope.project_id.clone());
+    let node = GraphNode::new(
+        CanonicalId::from_parts(IdKind::Node, Ulid([5; 16])),
+        NodeType::CodeFile,
+        PropertyMap::new(),
+    );
+    store.put_node(&scope_key, &node).unwrap();
+    store
+        .put_cas(&scope, "purge:key", json!({ "v": 1 }), None)
+        .unwrap();
+
+    // Negative: another scope's graph rows are untouched by the purge.
+    let other = default_scope(&scope.tenant_id, &format!("{}-other", scope.project_id));
+    let other_key = ScopeKey::new(other.tenant_id.clone(), other.project_id.clone());
+    let foreign = GraphNode::new(
+        CanonicalId::from_parts(IdKind::Node, Ulid([6; 16])),
+        NodeType::CodeFile,
+        PropertyMap::new(),
+    );
+    store.put_node(&other_key, &foreign).unwrap();
+
+    let removed = store.purge_scope(&scope).unwrap();
+    assert!(
+        removed >= 2,
+        "the canonical row and the graph node are both removed: {removed}"
+    );
+    assert!(
+        store.node_ids(&scope_key).unwrap().is_empty(),
+        "a graph node survived purge_scope"
+    );
+    assert!(store.get(&scope, "purge:key").unwrap().is_none());
+    assert_eq!(
+        store.node_ids(&other_key).unwrap(),
+        vec![foreign.id.clone()],
+        "another scope is untouched"
+    );
+    store.purge_scope(&other).unwrap();
 }

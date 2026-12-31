@@ -332,12 +332,29 @@ impl LlmProvider for OpenAiLlm {
                 reason: format!("non-JSON: {e}"),
             })?;
 
-        let content = json["choices"][0]["message"]["content"]
+        // An error envelope or an empty choice list is a failure, never an
+        // empty completion: returning `""` with `Ok(...)` would look like a
+        // successful model call to every caller.
+        if let Some(error) = json.get("error") {
+            let mut detail = error.to_string();
+            detail.truncate(200);
+            return Err(LlmError::ParseFailure {
+                reason: format!("provider error: {detail}"),
+            });
+        }
+        let choice = json["choices"]
+            .as_array()
+            .and_then(|choices| choices.first())
+            .ok_or_else(|| LlmError::ParseFailure {
+                reason: "response carried no choices".to_string(),
+            })?;
+
+        let content = choice["message"]["content"]
             .as_str()
             .unwrap_or("")
             .to_string();
 
-        let tool_calls: Vec<ToolCall> = json["choices"][0]["message"]["tool_calls"]
+        let tool_calls: Vec<ToolCall> = choice["message"]["tool_calls"]
             .as_array()
             .map(|arr| {
                 arr.iter()
@@ -450,6 +467,13 @@ impl Iterator for SseStream {
                     let Ok(json) = serde_json::from_str::<serde_json::Value>(payload) else {
                         continue;
                     };
+                    if let Some(error) = json.get("error") {
+                        let mut detail = error.to_string();
+                        detail.truncate(200);
+                        return Some(Err(LlmError::ParseFailure {
+                            reason: format!("provider error in stream: {detail}"),
+                        }));
+                    }
                     let Some(delta) = json["choices"][0]["delta"]["content"].as_str() else {
                         continue;
                     };

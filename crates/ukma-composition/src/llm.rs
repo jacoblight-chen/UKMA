@@ -22,6 +22,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 #[cfg(feature = "openai")]
+use intelligence_core::llm_provider::ChatResponse;
+#[cfg(feature = "openai")]
 use intelligence_core::llm_provider::OpenAiLlm;
 use intelligence_core::llm_provider::{ChatMessage, LlmProvider, LlmResult, ToolDefinition};
 use memory_extraction::{
@@ -68,12 +70,12 @@ impl LlmRuntime {
             if let Some(key) = llm.resolve_gateway_key() {
                 #[cfg(feature = "openai")]
                 return Self {
-                    provider: Some(Arc::new(OpenAiLlm::with_timeout(
+                    provider: Some(metered(Arc::new(OpenAiLlm::with_timeout(
                         &base_url,
                         &key,
                         &model,
                         Duration::from_secs(Self::env_timeout_secs()),
-                    ))),
+                    )))),
                 };
                 // A build without the adapter: the config stays unused and
                 // the fail-closed paths below are intact.
@@ -90,12 +92,12 @@ impl LlmRuntime {
         #[cfg(feature = "openai")]
         {
             Self {
-                provider: Some(Arc::new(OpenAiLlm::with_timeout(
+                provider: Some(metered(Arc::new(OpenAiLlm::with_timeout(
                     &base_url,
                     &api_key,
                     &model,
                     Duration::from_secs(timeout_secs),
-                ))),
+                )))),
             }
         }
         // A build without the openai adapter cannot serve a provider: the
@@ -162,10 +164,7 @@ impl LlmRuntime {
     /// counts and latency here; a failed write is best-effort (see the
     /// recorder) and never fails a model call.
     pub fn usage_recorder(&self) -> Option<Arc<crate::usage::UsageRecorder>> {
-        static RESOLVED: OnceLock<Option<Arc<crate::usage::UsageRecorder>>> = OnceLock::new();
-        RESOLVED
-            .get_or_init(|| crate::usage::UsageRecorder::from_env().map(Arc::new))
-            .clone()
+        usage_recorder()
     }
 
     /// The effective per-call timeout in seconds (config-driven, default 120).
@@ -262,6 +261,157 @@ static LLM_RUNTIME: OnceLock<LlmRuntime> = OnceLock::new();
 /// The process-wide runtime (built once, from the environment).
 pub fn llm_runtime() -> &'static LlmRuntime {
     LLM_RUNTIME.get_or_init(LlmRuntime::from_env)
+}
+
+/// The process-wide usage recorder (resolved once from the environment).
+pub fn usage_recorder() -> Option<Arc<crate::usage::UsageRecorder>> {
+    static RESOLVED: OnceLock<Option<Arc<crate::usage::UsageRecorder>>> = OnceLock::new();
+    RESOLVED
+        .get_or_init(|| crate::usage::UsageRecorder::from_env().map(Arc::new))
+        .clone()
+}
+
+/// Wrap a provider so every model call is recorded in the usage audit.
+///
+/// The wrapper is the single choke point: every consumer (extraction,
+/// consolidation, planning, chat, compilation) goes through `LlmRuntime`,
+/// so the audit sees all of them without each caller remembering to record.
+#[cfg(feature = "openai")]
+fn metered(provider: Arc<dyn LlmProvider>) -> Arc<dyn LlmProvider> {
+    match usage_recorder() {
+        Some(recorder) => Arc::new(MeteredLlm {
+            inner: provider,
+            recorder,
+        }),
+        // Audit disabled / unavailable: the provider is used as-is.
+        None => provider,
+    }
+}
+
+/// A provider decorator that records one [`crate::usage::UsageEntry`] per call
+/// (operation, provider id, token counts when reported, wall time).
+///
+/// Log hygiene (INV-18): only the counts and the provider id are recorded —
+/// never a message, a completion, or a credential.
+#[cfg(feature = "openai")]
+struct MeteredLlm {
+    inner: Arc<dyn LlmProvider>,
+    recorder: Arc<crate::usage::UsageRecorder>,
+}
+
+#[cfg(feature = "openai")]
+impl MeteredLlm {
+    fn record(
+        &self,
+        operation: &str,
+        latency_ms: u128,
+        prompt: Option<u64>,
+        completion: Option<u64>,
+    ) {
+        let entry = crate::usage::UsageEntry::new(operation, latency_ms)
+            .with_provider(self.inner.id())
+            .with_tokens(prompt, completion);
+        let _ = self.recorder.record(&entry);
+    }
+}
+
+#[cfg(feature = "openai")]
+impl LlmProvider for MeteredLlm {
+    fn chat(
+        &self,
+        messages: &[ChatMessage],
+        tools: &[ToolDefinition],
+        max_tokens: Option<u32>,
+        temperature: Option<f32>,
+    ) -> LlmResult<ChatResponse> {
+        let started = std::time::Instant::now();
+        let result = self.inner.chat(messages, tools, max_tokens, temperature);
+        let latency = started.elapsed().as_millis();
+        match &result {
+            Ok(response) => self.record(
+                "chat",
+                latency,
+                response.prompt_tokens,
+                response.completion_tokens,
+            ),
+            Err(_) => self.record("chat", latency, None, None),
+        }
+        result
+    }
+
+    fn chat_stream(
+        &self,
+        messages: &[ChatMessage],
+        tools: &[ToolDefinition],
+        max_tokens: Option<u32>,
+        temperature: Option<f32>,
+    ) -> LlmResult<Box<dyn Iterator<Item = LlmResult<String>> + Send>> {
+        let started = std::time::Instant::now();
+        let inner = self
+            .inner
+            .chat_stream(messages, tools, max_tokens, temperature)?;
+        Ok(Box::new(MeteredStream {
+            inner,
+            started,
+            recorder: Arc::clone(&self.recorder),
+            provider: self.inner.id().to_string(),
+            recorded: false,
+        }))
+    }
+
+    fn available(&self) -> bool {
+        self.inner.available()
+    }
+
+    fn id(&self) -> &str {
+        self.inner.id()
+    }
+}
+
+/// Counts a streamed call once, when the stream ends or errors (the token
+/// counts of a stream are not reported by the provider, so only the latency
+/// is recorded).
+#[cfg(feature = "openai")]
+struct MeteredStream {
+    inner: Box<dyn Iterator<Item = LlmResult<String>> + Send>,
+    started: std::time::Instant,
+    recorder: Arc<crate::usage::UsageRecorder>,
+    provider: String,
+    recorded: bool,
+}
+
+#[cfg(feature = "openai")]
+impl Iterator for MeteredStream {
+    type Item = LlmResult<String>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self.inner.next() {
+            Some(item) => {
+                if item.is_err() && !self.recorded {
+                    self.recorded = true;
+                    let entry = crate::usage::UsageEntry::new(
+                        "chat_stream",
+                        self.started.elapsed().as_millis(),
+                    )
+                    .with_provider(self.provider.clone());
+                    let _ = self.recorder.record(&entry);
+                }
+                Some(item)
+            }
+            None => {
+                if !self.recorded {
+                    self.recorded = true;
+                    let entry = crate::usage::UsageEntry::new(
+                        "chat_stream",
+                        self.started.elapsed().as_millis(),
+                    )
+                    .with_provider(self.provider.clone());
+                    let _ = self.recorder.record(&entry);
+                }
+                None
+            }
+        }
+    }
 }
 
 /// Install a scripted runtime (tests). A second installation is a no-op:

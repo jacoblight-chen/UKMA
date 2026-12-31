@@ -73,7 +73,9 @@ fn envelope(operation: &str, input: Value) -> RequestEnvelope<Value> {
 fn gateway(path: &str) -> ukma_mcp::Gateway {
     let service = memory_service(&config(path)).expect("profile builds");
     let services = Services::in_memory().with_memory(Arc::new(service));
-    build(&services).expect("gateway builds")
+    // Local-trusted profile: this test drives the gateway directly as the CLI
+    // does, so the envelope's scopes are granted (the gateway default denies).
+    ukma_mcp::gateway::local_trusted(build(&services).expect("gateway builds"))
 }
 
 #[test]

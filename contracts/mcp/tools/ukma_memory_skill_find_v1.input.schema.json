@@ -27,7 +27,7 @@
   "$defs": {
     "wire.SkillFind": {
       "additionalProperties": false,
-      "description": "`memory.skill_find` request (Phase 12 S11, ADR-110).\n\nA hybrid retrieval over the registered skills' **name + description**: semantic when an embedder is wired, lexical when offline. The chosen arm is reported honestly in the result (`mode: semantic | lexical`) — a caller can never mistake a lexical ranking for a semantic one.",
+      "description": "`memory.skill_find` request (Phase 12 S11, ADR-110).\n\nA hybrid retrieval over the registered skills' **name + description + the head of the body** (RM-E12; the body was what the search could not reach): semantic when an embedder is wired, lexical when offline. The chosen arm is reported honestly in the result (`mode: semantic | lexical`) — a caller can never mistake a lexical ranking for a semantic one.",
       "properties": {
         "max_results": {
           "default": 10,

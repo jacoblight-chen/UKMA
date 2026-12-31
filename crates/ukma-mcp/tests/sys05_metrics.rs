@@ -111,7 +111,9 @@ fn sys05_metrics_positive_counts_dispatches() {
 #[test]
 fn sys05_metrics_counts_failures() {
     let gateway = full_authority();
-    // An unknown operation fails validation and is counted as a failure.
+    // An unknown operation fails validation and is counted as a failure — under
+    // the single bounded `unknown` label (RM-A4), never under the raw probe
+    // name: a caller-supplied string must not mint a metrics series.
     let response = dispatch(&gateway, "code.does_not_exist", json!({}));
     assert_eq!(response["status"], "error");
 
@@ -122,10 +124,16 @@ fn sys05_metrics_counts_failures() {
         .expect("per-operation list");
     let unknown = per_operation
         .iter()
-        .find(|entry| entry["operation_id"] == "code.does_not_exist")
-        .expect("the failed call is counted");
+        .find(|entry| entry["operation_id"] == "unknown")
+        .expect("the failed call is counted under the bounded label");
     assert_eq!(unknown["failure"].as_u64(), Some(1));
     assert_eq!(unknown["success"].as_u64(), Some(0));
+    assert!(
+        per_operation
+            .iter()
+            .all(|entry| entry["operation_id"] != "code.does_not_exist"),
+        "the raw probe name must not become a series: {per_operation:?}"
+    );
 }
 
 #[test]

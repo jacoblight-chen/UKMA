@@ -93,14 +93,22 @@ pub type Handler =
 /// Resolves the scopes a principal actually holds.
 ///
 /// Authentication belongs to the host: the gateway never believes the scopes an
-/// envelope carries, it asks the resolver. The default resolver trusts the
-/// envelope and is documented as a development profile.
+/// envelope carries, it asks the resolver. The default resolver is
+/// **deny-by-default** ([`StaticScopes::new`], an empty grant table): a host
+/// that never installs one refuses every scoped operation. A host that trusts
+/// its channel (the CLI, the MCP stdio loop, the LSP transport) opts in
+/// explicitly with [`EnvelopeScopes`] through [`local_trusted`].
 pub trait ScopeResolver: Send + Sync {
     /// Scopes granted to `principal_id` for this call.
     fn granted_scopes(&self, principal_id: &str, requested: &[String]) -> Vec<String>;
 }
 
-/// Development resolver: trusts the envelope's scopes.
+/// Local-trusted resolver: grants exactly the scopes the envelope names.
+///
+/// This is the profile of a *local, already-authenticated* channel (the CLI,
+/// the MCP stdio loop, the LSP transport) where the process itself is the
+/// trust boundary. It is never the gateway default — a network surface that
+/// installs this resolver is accepting every scope a client asks for.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct EnvelopeScopes;
 
@@ -108,6 +116,14 @@ impl ScopeResolver for EnvelopeScopes {
     fn granted_scopes(&self, _principal_id: &str, requested: &[String]) -> Vec<String> {
         requested.to_vec()
     }
+}
+
+/// Mark a gateway as the local-trusted profile (see [`EnvelopeScopes`]).
+///
+/// Named on purpose: an audit of the transports can grep for this call and see
+/// exactly which surfaces trust the envelope's scopes.
+pub fn local_trusted(gateway: Gateway) -> Gateway {
+    gateway.with_scope_resolver(Arc::new(EnvelopeScopes))
 }
 
 /// Resolver backed by a fixed principal -> scopes table.
@@ -223,6 +239,22 @@ pub fn operation_class(operation_id: &str) -> &str {
     match operation_id.split_once('.') {
         Some((class, _)) if !class.is_empty() => class,
         _ => "other",
+    }
+}
+
+/// The single series every id the registry does not know is accounted under.
+pub const UNKNOWN_OPERATION: &str = "unknown";
+
+/// The bounded label a dispatch is accounted and logged under (RM-A4).
+///
+/// Only ids the registry declares keep their own series. Anything else — a typo,
+/// a probe, a megabyte of attacker input — collapses into [`UNKNOWN_OPERATION`]
+/// instead of minting a counter, a histogram and a log line per string, so a
+/// caller cannot drive Prometheus cardinality or the log volume.
+pub fn operation_label(operation_id: &str) -> &str {
+    match spec_of(operation_id) {
+        Some(spec) => spec.operation_id,
+        None => UNKNOWN_OPERATION,
     }
 }
 
@@ -453,16 +485,39 @@ pub fn dispatch_log_line(
         "event": "operation",
         "operation_id": operation_id,
         "operation_class": operation_class(operation_id),
-        "trace_id": trace_id,
-        "tenant_id": tenant_id,
+        "trace_id": bounded_field(trace_id),
+        "tenant_id": bounded_field(tenant_id),
         "outcome": if success { "success" } else { "failure" },
         "duration_ms": millis,
     })
     .to_string()
 }
 
+/// Longest identifier a dispatch log line repeats (RM-A4).
+///
+/// The trace and tenant ids come off the envelope: without a bound a single
+/// request could write an arbitrarily long line.
+const MAX_LOG_FIELD_CHARS: usize = 128;
+
+/// `value`, truncated to [`MAX_LOG_FIELD_CHARS`] characters with a visible
+/// marker, so a clipped id is never mistaken for a real one.
+fn bounded_field(value: &str) -> String {
+    let mut chars = value.chars();
+    let head: String = chars.by_ref().take(MAX_LOG_FIELD_CHARS).collect();
+    if chars.next().is_none() {
+        return head;
+    }
+    format!("{head}…")
+}
+
 /// Callback invoked after a successful mutating operation (M9-S01).
 pub type PostCommitHook = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// Supplies the published index generation.
+///
+/// The envelope reports it as `index_generation`, so a `consistency=snapshot`
+/// client can name it back as `required_generation` on its next read.
+pub type GenerationSource = Arc<dyn Fn() -> String + Send + Sync>;
 
 /// The dispatch core. Every field is `Arc`-shared or `Copy`, so a `Clone`
 /// shares the exact same underlying handlers, index, and metrics — cheap to
@@ -479,6 +534,8 @@ pub struct Gateway {
     /// Identity directory, when the host owns one (ADR-068). It authenticates
     /// HTTP admission and enforces sub-tenant ACLs on `ukma://` reads.
     directory: Option<Arc<std::sync::Mutex<ukma_security::Directory>>>,
+    /// Published index generation, when the host can report one (§31.5).
+    generation: Option<GenerationSource>,
 }
 
 impl std::fmt::Debug for Gateway {
@@ -496,10 +553,33 @@ impl Default for Gateway {
     }
 }
 
+/// Build the operation index over a spec table (RM-F2). A duplicate id would
+/// silently shadow an entry, so it is a startup failure, not a last-one-wins.
+fn operation_index_from(
+    specs: &'static [OperationSpec],
+) -> std::collections::BTreeMap<&'static str, &'static OperationSpec> {
+    let mut map = std::collections::BTreeMap::new();
+    for spec in specs {
+        assert!(
+            map.insert(spec.operation_id, spec).is_none(),
+            "duplicate operation id `{}` in the registry table",
+            spec.operation_id
+        );
+    }
+    map
+}
+
+/// The operation table indexed by id (`RM-F2`) — `spec_of` is one map lookup
+/// instead of a linear scan of every registered spec on each dispatch.
+fn operation_index() -> &'static std::collections::BTreeMap<&'static str, &'static OperationSpec> {
+    static INDEX: std::sync::OnceLock<
+        std::collections::BTreeMap<&'static str, &'static OperationSpec>,
+    > = std::sync::OnceLock::new();
+    INDEX.get_or_init(|| operation_index_from(OPERATIONS))
+}
+
 pub(crate) fn spec_of(operation_id: &str) -> Option<&'static OperationSpec> {
-    OPERATIONS
-        .iter()
-        .find(|spec| spec.operation_id == operation_id)
+    operation_index().get(operation_id).copied()
 }
 
 fn major_of(api_version: &str) -> Option<u32> {
@@ -507,6 +587,27 @@ fn major_of(api_version: &str) -> Option<u32> {
         .split('.')
         .next()
         .and_then(|major| major.parse::<u32>().ok())
+}
+
+/// The registry's token for a consistency mode (`consistency_modes` in
+/// `operation-registry.yaml`).
+fn consistency_token(consistency: &Consistency) -> &'static str {
+    match consistency {
+        Consistency::Eventual => "eventual",
+        Consistency::ReadYourWrites => "read_your_writes",
+        Consistency::Snapshot => "snapshot",
+        Consistency::StrictGeneration => "strict_generation",
+    }
+}
+
+/// Whether `spec` declares that it can serve `consistency` (RM-E2).
+///
+/// A mode the operation does not declare is refused with
+/// `CONSISTENCY_UNSUPPORTED` — the registry's `consistency_modes` is enforced,
+/// not merely advertised.
+fn consistency_supported(spec: &OperationSpec, consistency: &Consistency) -> bool {
+    let mode = consistency_token(consistency);
+    spec.consistency_modes.contains(&mode)
 }
 
 /// Whether a principal may see a `ukma://` namespace node (M9-S17-T8).
@@ -543,24 +644,65 @@ fn namespace_visible(
     }
 }
 
+/// Parse an RFC 3339 instant (UTC seconds).
+///
+/// Accepts `Z` and explicit numeric offsets (`+hh:mm` / `-hh:mm`); fractional
+/// seconds are truncated. A naive instant (no zone designator) is rejected —
+/// it is not RFC 3339 and silently reading it as UTC would move a deadline by
+/// up to a day.
 fn parse_instant(text: &str) -> Option<i64> {
-    let trimmed = text.trim_end_matches('Z');
-    let mut parts = trimmed.split(['T', 't']);
+    let trimmed = text.trim();
+    // Split the zone suffix: `Z` or `±hh:mm`.
+    let (head, offset_secs) = if let Some(head) = trimmed
+        .strip_suffix('Z')
+        .or_else(|| trimmed.strip_suffix('z'))
+    {
+        (head, 0i64)
+    } else {
+        let index = trimmed.rfind(['+', '-'])?;
+        // The date itself carries `-` at positions 4 and 7; a zone offset can
+        // only appear after the time part.
+        if index < 11 {
+            return None;
+        }
+        let (head, zone) = trimmed.split_at(index);
+        let sign = match zone.chars().next()? {
+            '+' => 1i64,
+            '-' => -1i64,
+            _ => return None,
+        };
+        let mut zone_parts = zone[1..].split(':');
+        let hours = zone_parts.next()?.parse::<i64>().ok()?;
+        let minutes = zone_parts.next()?.parse::<i64>().ok()?;
+        if zone_parts.next().is_some() || !(0..=23).contains(&hours) || !(0..=59).contains(&minutes)
+        {
+            return None;
+        }
+        (head, sign * (hours * 3_600 + minutes * 60))
+    };
+    let mut parts = head.split(['T', 't']);
     let date = parts.next()?;
     let time = parts.next()?;
     let mut date_parts = date.split('-');
     let year = date_parts.next()?.parse::<i64>().ok()?;
     let month = date_parts.next()?.parse::<i64>().ok()?;
     let day = date_parts.next()?.parse::<i64>().ok()?;
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
     let mut time_parts = time.split(':');
     let hour = time_parts.next()?.parse::<i64>().ok()?;
     let minute = time_parts.next()?.parse::<i64>().ok()?;
     let second = time_parts.next()?.split('.').next()?.parse::<i64>().ok()?;
+    if !(0..=23).contains(&hour) || !(0..=59).contains(&minute) || !(0..=60).contains(&second) {
+        return None;
+    }
     Some(
         crate::instant::days_from_civil(year, month, day) * 86_400
             + hour * 3_600
             + minute * 60
-            + second,
+            + second
+            - offset_secs,
     )
 }
 
@@ -578,15 +720,20 @@ pub(crate) fn check_scopes(ctx: &OpContext, spec: &OperationSpec) -> Result<(), 
 
 impl Gateway {
     /// Gateway with no handlers registered yet.
+    ///
+    /// The scope resolver starts empty (deny-by-default): a host must install
+    /// its own decision with [`Gateway::with_scope_resolver`] — or opt into the
+    /// local-trusted profile with [`local_trusted`].
     pub fn new() -> Self {
         Self {
             handlers: BTreeMap::new(),
             clock: Arc::new(SystemClock),
-            scopes: Arc::new(EnvelopeScopes),
+            scopes: Arc::new(StaticScopes::new()),
             max_input_bytes: MAX_INPUT_BYTES,
             metrics: Arc::new(MetricsRegistry::new()),
             post_commit: None,
             directory: None,
+            generation: None,
         }
     }
 
@@ -645,15 +792,35 @@ impl Gateway {
         self
     }
 
-    fn run_post_commit(&self, operation_id: &str) {
-        let Some(hook) = &self.post_commit else {
-            return;
-        };
-        if let Some(spec) = spec_of(operation_id) {
-            if !matches!(spec.state_machine, StateMachine::ReadOnly) {
-                hook(operation_id);
-            }
+    /// Install the source of the published index generation (§31.5).
+    ///
+    /// With a source attached, every successful response names the generation
+    /// it was computed at in `index_generation`, and a request that names
+    /// `required_generation` is refused with `INDEX_STALE` when the two
+    /// disagree — never silently answered from a different generation.
+    pub fn with_generation_source(mut self, source: GenerationSource) -> Self {
+        self.generation = Some(source);
+        self
+    }
+
+    /// The published index generation, when a source is attached.
+    fn observed_generation(&self) -> Option<String> {
+        self.generation.as_ref().map(|source| source())
+    }
+
+    /// The gateway's request-level gate (directory, size limit, clock,
+    /// post-commit hook), cloned for a delegated dispatch.
+    pub fn request_gate(&self) -> RequestGate {
+        RequestGate {
+            directory: self.directory.clone(),
+            max_input_bytes: self.max_input_bytes,
+            clock: self.clock.clone(),
+            post_commit: self.post_commit.clone(),
         }
+    }
+
+    fn run_post_commit(&self, operation_id: &str) {
+        self.request_gate().run_post_commit(operation_id);
     }
 
     /// Register a handler for a registered operation.
@@ -703,7 +870,9 @@ impl Gateway {
         input: &Value,
     ) -> Result<GatewayOutcome, GatewayError> {
         let outcome = self.call_inner(operation_id, ctx, input);
-        self.metrics.record(operation_id, outcome.is_ok());
+        // RM-A4: the label is the registry's id, never the raw argument.
+        self.metrics
+            .record(operation_label(operation_id), outcome.is_ok());
         if outcome.is_ok() {
             self.run_post_commit(operation_id);
         }
@@ -719,9 +888,10 @@ impl Gateway {
         let spec = spec_of(operation_id).ok_or_else(|| {
             GatewayError::invalid_schema(format!("unknown operation `{operation_id}`"))
         })?;
-        let handler = self.handlers.get(spec.operation_id).ok_or_else(|| {
-            GatewayError::internal(format!("no handler registered for {operation_id}"))
-        })?;
+        let handler = self
+            .handlers
+            .get(spec.operation_id)
+            .ok_or_else(|| GatewayError::capability_unavailable(operation_id))?;
         self.verify(operation_id, spec, ctx, input)?;
         handler(ctx, input)
     }
@@ -738,12 +908,16 @@ impl Gateway {
             ResponseStatus::Ok | ResponseStatus::Partial
         );
         let millis = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
-        self.metrics.record(&operation, success);
-        self.metrics.record_duration(&operation, millis);
+        // RM-A4: the label comes from the registry, not from the envelope. An
+        // unknown operation collapses into one `unknown` series instead of
+        // minting a counter, a histogram bucket set and a log line per string.
+        let label = operation_label(&operation);
+        self.metrics.record(label, success);
+        self.metrics.record_duration(label, millis);
         // ADR-072: one structured line per dispatch. It carries identity and
         // outcome only — never a payload, never a principal id — so a log sink
         // cannot become a second copy of the memory store.
-        log_dispatch(&operation, &trace_id, &tenant_id, success, millis);
+        log_dispatch(label, &trace_id, &tenant_id, success, millis);
         if success {
             self.run_post_commit(&operation);
         }
@@ -754,6 +928,8 @@ impl Gateway {
         let request_id = request.context.request_id.clone();
         let trace_id = request.context.trace_id.clone();
         let operation = request.operation.clone();
+        // Echoed on the error envelope too: a failure never invents a version.
+        let api_version = request.api_version.clone();
 
         let mut warnings = Vec::new();
         let spec = match spec_of(&operation) {
@@ -762,6 +938,7 @@ impl Gateway {
                 return failure(
                     request_id,
                     trace_id,
+                    api_version,
                     GatewayError::invalid_schema(format!("unknown operation `{operation}`")),
                     warnings,
                 )
@@ -771,6 +948,7 @@ impl Gateway {
             return failure(
                 request_id,
                 trace_id,
+                api_version,
                 GatewayError::invalid_schema(format!(
                     "api_version `{}` does not match major {}",
                     request.api_version, spec.api_major
@@ -784,7 +962,34 @@ impl Gateway {
         let granted = self
             .scopes
             .granted_scopes(&request.context.principal_id, &request.context.scopes);
-        let ctx = OpContext::from_request(&request.context, granted);
+        let mut ctx = OpContext::from_request(&request.context, granted);
+        // RM-E3: a delegation token is verified (expiry, tenant, scope subset)
+        // and ATTENUATES the granted scopes to the delegated list. An expired
+        // or over-broad token is refused with its named code — it never rides
+        // through unverified.
+        if let Some(token) = ctx.delegation_token.clone() {
+            let verified =
+                ukma_security::delegation::DelegationToken::decode(&token).and_then(|delegated| {
+                    delegated.verify(
+                        self.clock.now(),
+                        &ctx.scope.tenant_id,
+                        &ctx.granted_scopes,
+                    )?;
+                    Ok(delegated)
+                });
+            match verified {
+                Ok(delegated) => ctx.granted_scopes = delegated.scopes.clone(),
+                Err(error) => {
+                    return failure(
+                        request_id,
+                        trace_id,
+                        api_version,
+                        GatewayError::new(error.code(), error.to_string(), false),
+                        warnings,
+                    )
+                }
+            }
+        }
         if let Some(mismatch) = ctx.expectation_mismatch() {
             warnings.push(mismatch);
         }
@@ -793,22 +998,55 @@ impl Gateway {
         // outcomes, so their codes are returned as-is; only a handler result is
         // normalised against the operation's declared error set.
         if let Err(error) = self.verify(&operation, spec, &ctx, &request.input) {
-            return failure(request_id, trace_id, error, warnings);
+            return failure(request_id, trace_id, api_version, error, warnings);
+        }
+        // §31.5 consistency: a strict read names the generation it needs. The
+        // gateway reports the generation it observed — in the envelope and in
+        // the error detail — and refuses the read when the two disagree, rather
+        // than silently answering from a different generation.
+        let observed_generation = self.observed_generation();
+        if let (Some(required), Some(observed)) = (&ctx.required_generation, &observed_generation) {
+            if required != observed {
+                return failure_with_generation(
+                    request_id,
+                    trace_id,
+                    api_version,
+                    GatewayError::new(
+                        "INDEX_STALE",
+                        format!("index generation is {observed}, the request required {required}"),
+                        true,
+                    ),
+                    warnings,
+                    observed_generation,
+                );
+            }
         }
         // M9-S17-T8: a namespace read is ACL-filtered before it reaches the
         // domain. A caller without a grant sees NOT_FOUND, never a hint that
         // the node exists.
+        //
+        // The ACL is keyed on `uri`, so the field is validated first: a request
+        // without one is INVALID_SCHEMA, not NOT_FOUND — an ACL refusal must
+        // never stand in for a malformed request.
         if operation.starts_with("system.namespace_") {
+            let uri = match request.input.get("uri").and_then(Value::as_str) {
+                Some(uri) if !uri.trim().is_empty() => uri,
+                _ => {
+                    return failure(
+                        request_id,
+                        trace_id,
+                        api_version,
+                        GatewayError::invalid_schema("uri is required for a namespace operation"),
+                        warnings,
+                    )
+                }
+            };
             if let Some(directory) = &self.directory {
-                let uri = request
-                    .input
-                    .get("uri")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
                 if !namespace_visible(directory, &ctx.principal_id, uri) {
                     return failure(
                         request_id,
                         trace_id,
+                        api_version,
                         GatewayError::new("NOT_FOUND", "namespace not found", false),
                         warnings,
                     );
@@ -817,15 +1055,24 @@ impl Gateway {
         }
         let result = match self.handlers.get(spec.operation_id) {
             Some(handler) => handler(&ctx, &request.input),
-            None => Err(GatewayError::internal(format!(
-                "no handler registered for {operation}"
-            ))),
+            // RM-E8: a registered-but-unimplemented operation answers with its
+            // own named code. `INTERNAL` would claim a bug and invite a retry
+            // that can never succeed.
+            None => Err(GatewayError::capability_unavailable(&operation)),
         };
         match result {
             Ok(outcome) => {
-                warnings.extend(outcome.warnings);
+                let mut outcome = outcome;
+                warnings.append(&mut outcome.warnings);
+                // Report the generation the answer was computed at, unless the
+                // handler named a more specific one.
+                if outcome.index_generation.is_none() {
+                    if let Some(generation) = &observed_generation {
+                        outcome = outcome.with_generation(generation.clone());
+                    }
+                }
                 ResponseEnvelope {
-                    api_version: request.api_version,
+                    api_version,
                     request_id,
                     trace_id,
                     status: if outcome.partial_reasons.is_empty() {
@@ -851,8 +1098,13 @@ impl Gateway {
                 failure(
                     request_id,
                     trace_id,
+                    api_version,
                     GatewayError {
                         code: normalised.code,
+                        // RM-E6: the wire `retryable` is the registry's answer
+                        // for the code actually emitted — a normalised code
+                        // must not keep the pre-normalisation retry flag.
+                        retryable: ukma_contracts::generated::errors::is_retryable(normalised.code),
                         ..error
                     },
                     warnings,
@@ -868,8 +1120,52 @@ impl Gateway {
         ctx: &OpContext,
         input: &Value,
     ) -> Result<(), GatewayError> {
+        self.request_gate().verify(operation_id, spec, ctx, input)
+    }
+}
+
+/// The request-level half of [`Gateway::verify`]: the checks that come from the
+/// gateway's own configuration (identity directory, input limit, clock,
+/// post-commit hook) rather than from the operation spec.
+///
+/// Cloned into the `mcp_tool.invoke` handler so a delegated target operation
+/// goes through the *same* gate as a direct call — frozen-user refusal,
+/// idempotency/etag preconditions, input size, deadline and snapshot
+/// generation — instead of a weaker subset.
+#[derive(Clone)]
+pub struct RequestGate {
+    directory: Option<Arc<std::sync::Mutex<ukma_security::Directory>>>,
+    max_input_bytes: usize,
+    clock: Arc<dyn Clock>,
+    post_commit: Option<PostCommitHook>,
+}
+
+impl RequestGate {
+    /// Run the full verification chain for one operation.
+    pub fn verify(
+        &self,
+        operation_id: &str,
+        spec: &OperationSpec,
+        ctx: &OpContext,
+        input: &Value,
+    ) -> Result<(), GatewayError> {
         // Deny by default: every declared scope must be held.
         check_scopes(ctx, spec)?;
+        // RM-E2: the declared consistency modes are enforced, not merely
+        // advertised. The scope check runs first, so an ACL refusal is never
+        // masked by a consistency one.
+        if !consistency_supported(spec, &ctx.consistency) {
+            return Err(GatewayError::new(
+                "CONSISTENCY_UNSUPPORTED",
+                format!(
+                    "{} does not support consistency `{}`; supported: {}",
+                    operation_id,
+                    consistency_token(&ctx.consistency),
+                    spec.consistency_modes.join(", ")
+                ),
+                false,
+            ));
+        }
         // ADR-112 (INV-20): a frozen user's write operations are rejected
         // with USER_FROZEN; reads are unaffected and the data stays intact.
         // The gate fires on the mutating ops (idempotency Required), after
@@ -898,17 +1194,31 @@ impl Gateway {
                 "this operation requires an idempotency_key",
             ));
         }
-        if matches!(spec.concurrency, Concurrency::ExpectedEtag) {
-            let inline = input
-                .get("expected_etag")
-                .and_then(Value::as_str)
-                .map(|text| !text.trim().is_empty())
-                .unwrap_or(false);
-            if ctx.expected_etag.is_none() && !inline {
-                return Err(GatewayError::invalid_schema(
-                    "this operation requires an expected_etag",
-                ));
-            }
+        let inline_etag = input
+            .get("expected_etag")
+            .and_then(Value::as_str)
+            .map(|text| !text.trim().is_empty())
+            .unwrap_or(false);
+        if matches!(spec.concurrency, Concurrency::ExpectedEtag)
+            && ctx.expected_etag.is_none()
+            && !inline_etag
+        {
+            return Err(GatewayError::invalid_schema(
+                "this operation requires an expected_etag",
+            ));
+        }
+        // RM-E2(b): the gateway-enforceable preconditions are checked against
+        // what the envelope carries. `etag_matches` means the call must name
+        // the etag it is matching; an operation that declares the precondition
+        // without the `expected_etag` concurrency would otherwise never have it
+        // enforced at all.
+        if spec.preconditions.contains(&"etag_matches")
+            && ctx.expected_etag.is_none()
+            && !inline_etag
+        {
+            return Err(GatewayError::invalid_schema(
+                "this operation requires an expected_etag (etag_matches)",
+            ));
         }
         let serialised = input.to_string();
         if serialised.len() > self.max_input_bytes {
@@ -935,18 +1245,42 @@ impl Gateway {
                 "consistency=snapshot requires required_generation",
             ));
         }
+        // RM-E4: a snapshot-pinned read (`request.context.snapshot_id`) is
+        // refused with a named code. No domain operation implements a
+        // snapshot read, so accepting the field would silently answer from the
+        // latest state — the one thing a pinned read must never do.
+        if ctx.snapshot_id.is_some() {
+            return Err(GatewayError::new(
+                "CONSISTENCY_UNSUPPORTED",
+                "snapshot-pinned reads are not supported; omit snapshot_id to read the latest state",
+                false,
+            ));
+        }
         Ok(())
+    }
+
+    /// Run the post-commit durability hook when `operation_id` is mutating.
+    pub fn run_post_commit(&self, operation_id: &str) {
+        let Some(hook) = &self.post_commit else {
+            return;
+        };
+        if let Some(spec) = spec_of(operation_id) {
+            if !matches!(spec.state_machine, StateMachine::ReadOnly) {
+                hook(operation_id);
+            }
+        }
     }
 }
 
 fn failure(
     request_id: String,
     trace_id: String,
+    api_version: String,
     error: GatewayError,
     warnings: Vec<String>,
 ) -> ResponseEnvelope<Value> {
     ResponseEnvelope {
-        api_version: "1.2.3".to_string(),
+        api_version,
         request_id,
         trace_id,
         status: ResponseStatus::Error,
@@ -966,9 +1300,27 @@ fn failure(
     }
 }
 
+/// An error envelope that still names the generation the gateway observed
+/// (`INDEX_STALE` keeps the retry hint usable).
+fn failure_with_generation(
+    request_id: String,
+    trace_id: String,
+    api_version: String,
+    error: GatewayError,
+    warnings: Vec<String>,
+    index_generation: Option<String>,
+) -> ResponseEnvelope<Value> {
+    let mut envelope = failure(request_id, trace_id, api_version, error, warnings);
+    envelope.index_generation = index_generation;
+    envelope
+}
+
 /// Decode a handler input into a typed request.
+///
+/// RM-F3: `T::deserialize(input)` borrows the input — `from_value(input.clone())`
+/// deep-copied the whole request value for every call.
 pub fn decode<T: serde::de::DeserializeOwned>(input: &Value) -> Result<T, GatewayError> {
-    serde_json::from_value(input.clone()).map_err(|error| {
+    T::deserialize(input).map_err(|error| {
         GatewayError::invalid_schema("input does not match the request schema")
             .with_detail(error.to_string())
     })
@@ -1008,261 +1360,4 @@ where
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::context::OpContext;
-    use ukma_contracts::{RequestContext, ScopeRef};
-
-    fn request_context(operation: &str, scopes: Vec<String>) -> RequestEnvelope<Value> {
-        RequestEnvelope {
-            api_version: "1.2.3".into(),
-            operation: operation.into(),
-            context: RequestContext {
-                request_id: "req-1".into(),
-                trace_id: "trace-1".into(),
-                scope: ScopeRef {
-                    tenant_id: "tenant-a".into(),
-                    project_id: "project-b".into(),
-                    repo_id: None,
-                    workspace_id: None,
-                    agent_id: None,
-                    session_id: None,
-                },
-                principal_id: "principal".into(),
-                scopes,
-                deadline_at: None,
-                consistency: Consistency::Eventual,
-                required_generation: None,
-                snapshot_id: None,
-                idempotency_key: None,
-                expected_etag: None,
-                delegation_token: None,
-            },
-            input: serde_json::json!({}),
-        }
-    }
-
-    fn gateway_with(operation: &'static str, scopes: &[&str]) -> Gateway {
-        let mut gateway = Gateway::new();
-        gateway
-            .register(
-                operation,
-                Arc::new(|_ctx: &OpContext, _input: &Value| {
-                    Ok(GatewayOutcome::data(serde_json::json!({"ok": true})))
-                }),
-            )
-            .unwrap();
-        let grants = StaticScopes::new().grant("principal", scopes);
-        gateway.with_scope_resolver(Arc::new(grants))
-    }
-
-    #[test]
-    fn registration_rejects_unknown_operations_and_duplicates() {
-        let mut gateway = Gateway::new();
-        let handler: Handler =
-            Arc::new(|_ctx, _input| Ok(GatewayOutcome::data(serde_json::json!({}))));
-        assert!(gateway.register("nope.operation", handler.clone()).is_err());
-        gateway
-            .register("code.get_symbol", handler.clone())
-            .unwrap();
-        assert!(gateway.register("code.get_symbol", handler).is_err());
-        assert!(gateway.is_registered("code.get_symbol"));
-        assert_eq!(gateway.registered(), vec!["code.get_symbol"]);
-        assert!(gateway.unhandled().contains(&"memory.search"));
-    }
-
-    #[test]
-    fn dispatch_validates_the_api_version_and_operation() {
-        let gateway = gateway_with("code.get_symbol", &["code:read"]);
-        let mut request = request_context("code.get_symbol", vec!["code:read".into()]);
-        request.api_version = "0.9.0".into();
-        let response = gateway.dispatch(request);
-        assert_eq!(response.status, ResponseStatus::Error);
-        assert_eq!(response.error.unwrap().code, "INVALID_SCHEMA");
-
-        let response = gateway.dispatch(request_context("code.nope", vec![]));
-        assert_eq!(response.error.unwrap().code, "INVALID_SCHEMA");
-    }
-
-    #[test]
-    fn dispatch_denies_a_missing_scope_and_warns_about_expectations() {
-        let denied = gateway_with("code.get_symbol", &[]);
-        let response = denied.dispatch(request_context("code.get_symbol", vec![]));
-        assert_eq!(response.error.unwrap().code, "FORBIDDEN");
-
-        let gateway = gateway_with("code.get_symbol", &["code:read"]);
-        let mut request = request_context(
-            "code.get_symbol",
-            vec!["code:read".into(), "code:write".into()],
-        );
-        request.context.request_id = "req-2".into();
-        let response = gateway.dispatch(request);
-        assert_eq!(response.status, ResponseStatus::Ok);
-        assert!(response
-            .warnings
-            .iter()
-            .any(|warning| warning.contains("code:write")));
-    }
-
-    #[test]
-    fn dispatch_requires_idempotency_and_etag_where_declared() {
-        let mut gateway = Gateway::new();
-        gateway
-            .register(
-                "memory.store_episode",
-                Arc::new(|_ctx, _input| Ok(GatewayOutcome::data(serde_json::json!({})))),
-            )
-            .unwrap();
-        let response = gateway.dispatch(request_context(
-            "memory.store_episode",
-            vec!["memory:write".into()],
-        ));
-        assert_eq!(response.error.unwrap().code, "INVALID_SCHEMA");
-
-        let mut request = request_context("memory.store_episode", vec!["memory:write".into()]);
-        request.context.idempotency_key = Some("idem-1".into());
-        assert_eq!(gateway.dispatch(request).status, ResponseStatus::Ok);
-
-        let mut gateway = Gateway::new();
-        gateway
-            .register(
-                "memory.update_revision",
-                Arc::new(|_ctx, _input| Ok(GatewayOutcome::data(serde_json::json!({})))),
-            )
-            .unwrap();
-        let response = gateway.dispatch(request_context(
-            "memory.update_revision",
-            vec!["memory:write".into()],
-        ));
-        assert_eq!(response.error.unwrap().code, "INVALID_SCHEMA");
-
-        // An inline expected_etag satisfies the concurrency requirement.
-        let mut request = request_context("memory.update_revision", vec!["memory:write".into()]);
-        request.context.idempotency_key = Some("idem-2".into());
-        request.input = serde_json::json!({"expected_etag": "\"abc\""});
-        assert_eq!(gateway.dispatch(request).status, ResponseStatus::Ok);
-    }
-
-    #[test]
-    fn dispatch_enforces_deadlines_and_input_limits() {
-        let gateway = gateway_with("code.get_symbol", &["code:read"]).with_clock(Arc::new(
-            FixedClock::new(parse_instant("2026-10-25T00:00:00Z").unwrap()),
-        ));
-        let mut request = request_context("code.get_symbol", vec!["code:read".into()]);
-        request.context.deadline_at = Some("2026-10-24T00:00:00Z".into());
-        assert_eq!(request.context.scopes.len(), 1);
-        let response = gateway.dispatch(request);
-        assert_eq!(response.error.unwrap().code, "TIMEOUT");
-
-        let mut request = request_context("code.get_symbol", vec!["code:read".into()]);
-        request.context.deadline_at = Some("not-a-time".into());
-        assert_eq!(
-            gateway.dispatch(request).error.unwrap().code,
-            "INVALID_SCHEMA"
-        );
-
-        let small = gateway_with("code.get_symbol", &["code:read"]).with_max_input_bytes(1);
-        let response = small.dispatch(request_context("code.get_symbol", vec!["code:read".into()]));
-        assert_eq!(response.error.unwrap().code, "INVALID_SCHEMA");
-    }
-
-    #[test]
-    fn snapshot_consistency_without_a_generation_is_refused() {
-        let gateway = gateway_with("code.get_symbol", &["code:read"]);
-        let mut request = request_context("code.get_symbol", vec!["code:read".into()]);
-        request.context.consistency = Consistency::Snapshot;
-        assert_eq!(
-            gateway.dispatch(request).error.unwrap().code,
-            "INVALID_SCHEMA"
-        );
-    }
-
-    #[test]
-    fn an_undeclared_error_code_is_normalised_with_a_warning() {
-        let mut gateway = Gateway::new();
-        gateway
-            .register(
-                "code.get_symbol",
-                Arc::new(|_ctx, _input| Err(GatewayError::new("MADE_UP_CODE", "boom", false))),
-            )
-            .unwrap();
-        let response =
-            gateway.dispatch(request_context("code.get_symbol", vec!["code:read".into()]));
-        assert_eq!(response.error.as_ref().unwrap().code, "INTERNAL");
-        assert!(response
-            .warnings
-            .iter()
-            .any(|warning| warning.contains("MADE_UP_CODE")));
-    }
-
-    #[test]
-    fn a_partial_outcome_sets_the_partial_status() {
-        let mut gateway = Gateway::new();
-        gateway
-            .register(
-                "code.get_symbol",
-                Arc::new(|_ctx, _input| {
-                    Ok(GatewayOutcome::partial(
-                        serde_json::json!({"ok": true}),
-                        "lexical",
-                        "MODEL_UNAVAILABLE",
-                        "no embedding model",
-                    ))
-                }),
-            )
-            .unwrap();
-        let response =
-            gateway.dispatch(request_context("code.get_symbol", vec!["code:read".into()]));
-        assert_eq!(response.status, ResponseStatus::Partial);
-        assert_eq!(response.partial_reasons.len(), 1);
-        assert_eq!(response.freshness, Freshness::Stale);
-    }
-
-    #[test]
-    fn typed_helpers_decode_and_encode() {
-        let ctx = OpContext::from_request(
-            &request_context("code.get_symbol", vec!["code:read".into()]).context,
-            vec!["code:read".into()],
-        );
-        let outcome = typed(&ctx, &serde_json::json!(3), |_rc, input: u32| Ok(input * 2)).unwrap();
-        assert_eq!(outcome.data, serde_json::json!(6));
-        assert!(typed(&ctx, &serde_json::json!("x"), |_rc, input: u32| Ok(input)).is_err());
-    }
-
-    #[test]
-    fn typed_promotes_an_inline_expected_etag_into_the_context() {
-        let ctx = OpContext::from_request(
-            &request_context("code.get_symbol", vec!["code:read".into()]).context,
-            vec!["code:read".into()],
-        );
-        // An inline etag (none in the envelope context) must reach the
-        // service: the value the caller sent is the value that is
-        // validated.
-        let outcome = typed(
-            &ctx,
-            &serde_json::json!({"expected_etag": "\"job-1-v3\""}),
-            |rc, _input: serde_json::Value| Ok(serde_json::json!(rc.expected_etag)),
-        )
-        .unwrap();
-        assert_eq!(outcome.data, serde_json::json!(Some("\"job-1-v3\"")));
-        // An envelope-context etag wins over the inline one.
-        let mut envelope = request_context("code.get_symbol", vec!["code:read".into()]);
-        envelope.context.expected_etag = Some("\"from-context\"".into());
-        let ctx2 = OpContext::from_request(&envelope.context, vec!["code:read".into()]);
-        let outcome = typed(
-            &ctx2,
-            &serde_json::json!({"expected_etag": "\"inline\""}),
-            |rc, _input: serde_json::Value| Ok(serde_json::json!(rc.expected_etag)),
-        )
-        .unwrap();
-        assert_eq!(outcome.data, serde_json::json!(Some("\"from-context\"")));
-        // A blank inline etag neither satisfies nor reaches the check.
-        let outcome = typed(
-            &ctx,
-            &serde_json::json!({"expected_etag": "   "}),
-            |rc, _input: serde_json::Value| Ok(serde_json::json!(rc.expected_etag)),
-        )
-        .unwrap();
-        assert_eq!(outcome.data, serde_json::json!(Option::<String>::None));
-    }
-}
+mod tests;

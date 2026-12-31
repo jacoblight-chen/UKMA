@@ -562,7 +562,9 @@ fn a_job_is_visible_only_inside_its_tenant_and_project() {
         cancelled: false,
         diagnostics: vec![],
     });
-    let gateway = build(&services).expect("handlers register");
+    // The gateway default denies every scope; this test is about job
+    // visibility, so the principal is granted the full read set.
+    let gateway = grant(build(&services).expect("handlers register"), &all_scopes());
 
     let visible = data_of(&gateway, "system.get_job", json!({ "job_id": "job-1" }));
     assert_eq!(visible["stage"], "ready");

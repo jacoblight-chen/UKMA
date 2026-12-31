@@ -201,3 +201,78 @@ fn neighbors_directions() {
     let a_out = e.neighbors(&s, &a.id, Direction::Outgoing).unwrap();
     assert_eq!(a_out, vec![(b.id, EdgeType::Calls)]);
 }
+
+#[test]
+fn bfs_reaches_every_node_within_the_depth_bound() {
+    // start -> a, start -> b, b -> c, c -> d, a -> d, d -> e
+    // A LIFO walk drains the b -> c -> d chain first and hits the depth bound
+    // before expanding `d`, losing `e`; breadth-first order finds `e` at 3.
+    let (e, s) = engine();
+    let start = add(&e, &s, "start");
+    let a = add(&e, &s, "a");
+    let b = add(&e, &s, "b");
+    let c = add(&e, &s, "c");
+    let d = add(&e, &s, "d");
+    let target = add(&e, &s, "e");
+    link(&e, &s, &start, &a);
+    link(&e, &s, &start, &b);
+    link(&e, &s, &b, &c);
+    link(&e, &s, &c, &d);
+    link(&e, &s, &a, &d);
+    link(&e, &s, &d, &target);
+
+    let reached = e.bfs(&s, &start.id, 3, None).unwrap();
+    assert!(
+        reached.contains(&target.id),
+        "bfs max_depth=3 must reach `e` (depth 3), got {reached:?}"
+    );
+}
+
+#[test]
+fn both_direction_walk_does_not_trip_the_edge_limit_on_a_single_edge() {
+    let store = std::sync::Arc::new(graph_engine::InMemoryGraphStore::new());
+    let e = GraphEngine::with_store_and_ids(
+        store.clone(),
+        Box::new(DeterministicIdGenerator::default()),
+    );
+    let s = ScopeKey::new("t", "p");
+    let a = add(&e, &s, "a");
+    let b = add(&e, &s, "b");
+    link(&e, &s, &a, &b);
+
+    let query = graph_engine::GraphQuery::new(store, std::sync::Arc::new(graph_engine::AllowAll));
+    let bounds = graph_engine::TraversalBounds {
+        max_depth: 2,
+        max_nodes: 10,
+        max_edges: 1,
+    };
+    let result = query
+        .traverse_bounded(&s, &a.id, Direction::Both, &[], bounds)
+        .expect("one edge, seen from both ends, is still one edge");
+    assert_eq!(result.edges.len(), 1);
+}
+
+#[test]
+fn re_upserting_an_edge_does_not_duplicate_the_adjacency_list() {
+    use graph_engine::GraphStore;
+
+    let store = std::sync::Arc::new(graph_engine::InMemoryGraphStore::new());
+    let e = GraphEngine::with_store_and_ids(
+        store.clone(),
+        Box::new(DeterministicIdGenerator::default()),
+    );
+    let s = ScopeKey::new("t", "p");
+    let a = add(&e, &s, "a");
+    let b = add(&e, &s, "b");
+    let edge = e
+        .add_edge(&s, &a.id, &b.id, EdgeType::Calls, PropertyMap::new(), None)
+        .unwrap();
+    store.put_edge(&s, &edge).unwrap();
+    store.put_edge(&s, &edge).unwrap();
+    let outgoing = store.outgoing_edge_ids(&s, &a.id).unwrap();
+    assert_eq!(
+        outgoing.len(),
+        1,
+        "re-upserting the same edge id must not append it twice"
+    );
+}

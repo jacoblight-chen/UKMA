@@ -25,7 +25,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::error::{PortResult, StorageError};
-use crate::ports::{EmbeddingProfile, VectorHit, VectorItem, VectorPort};
+use crate::ports::{EmbeddingProfile, Metric, VectorHit, VectorItem, VectorPort};
 use crate::validate_scope;
 use ukma_contracts::ScopeRef;
 
@@ -163,14 +163,27 @@ impl VectorPort for ShardedVectorStore {
         filter: Option<&BTreeMap<String, String>>,
     ) -> PortResult<Vec<VectorHit>> {
         validate_scope(scope)?;
+        // RM-C6: `score` is a similarity for cosine/dot (higher is better)
+        // and a DISTANCE for L2 (lower is better) — the convention every
+        // concrete `VectorPort` sorts by. Merging with one fixed direction
+        // put the farthest vectors first under L2 and let `truncate(k)` drop
+        // the real neighbours.
+        let metric = self
+            .profile(scope, profile_id)?
+            .map(|profile| profile.metric)
+            .ok_or_else(|| StorageError::ModelProfileMismatch {
+                detail: format!("profile `{profile_id}` is not declared in scope"),
+            })?;
         let mut merged: Vec<VectorHit> = Vec::new();
         for shard in &self.shards {
             merged.extend(shard.search(scope, profile_id, query, k, filter)?);
         }
         merged.sort_by(|left, right| {
-            right
-                .score
-                .partial_cmp(&left.score)
+            let ordering = match metric {
+                Metric::L2 => left.score.partial_cmp(&right.score),
+                _ => right.score.partial_cmp(&left.score),
+            };
+            ordering
                 .unwrap_or(std::cmp::Ordering::Equal)
                 .then_with(|| left.id.cmp(&right.id))
         });
@@ -414,6 +427,117 @@ mod tests {
         assert!(
             seen.len() >= 2,
             "the routing must not be a constant: shards seen = {seen:?}"
+        );
+    }
+
+    fn l2_profile() -> EmbeddingProfile {
+        EmbeddingProfile {
+            profile_id: "shard-l2".into(),
+            model_id: "shard-test".into(),
+            model_revision: "1".into(),
+            dimension: 4,
+            metric: Metric::L2,
+            normalization: "none".into(),
+        }
+    }
+
+    /// RM-C6: under L2 `score` is a distance — the merge keeps the nearest
+    /// vectors first and `truncate(k)` keeps the real neighbours instead of
+    /// the farthest ones.
+    #[test]
+    fn an_l2_search_keeps_the_nearest_vectors_first() {
+        let store = sharded(2);
+        let scope = scope();
+        store.declare_profile(&scope, &l2_profile()).unwrap();
+        store
+            .upsert(
+                &scope,
+                "shard-l2",
+                &[
+                    item("near-en", [0.1, 0.0, 0.0, 0.0], Some("en")),
+                    item("mid-ja", [2.0, 0.0, 0.0, 0.0], Some("ja")),
+                    item("far-zh", [9.0, 0.0, 0.0, 0.0], Some("zh-Hant")),
+                ],
+            )
+            .unwrap();
+        let hits = store
+            .search(&scope, "shard-l2", &[0.0, 0.0, 0.0, 0.0], 2, None)
+            .unwrap();
+        assert_eq!(hits.len(), 2, "k truncates the merge");
+        assert_eq!(
+            hits[0].id, "near-en",
+            "the nearest vector must be first under L2: {hits:?}"
+        );
+        assert!(
+            hits[0].score <= hits[1].score,
+            "L2 exposes a distance (lower is closer): {hits:?}"
+        );
+        assert!(
+            hits.iter().all(|hit| hit.id != "far-zh"),
+            "the farthest vector is truncated away: {hits:?}"
+        );
+
+        // The merged result equals what an unsharded store returns.
+        let plain = InMemoryVector::new();
+        plain.declare_profile(&scope, &l2_profile()).unwrap();
+        plain
+            .upsert(
+                &scope,
+                "shard-l2",
+                &[
+                    item("near-en", [0.1, 0.0, 0.0, 0.0], Some("en")),
+                    item("mid-ja", [2.0, 0.0, 0.0, 0.0], Some("ja")),
+                    item("far-zh", [9.0, 0.0, 0.0, 0.0], Some("zh-Hant")),
+                ],
+            )
+            .unwrap();
+        let unsharded = plain
+            .search(&scope, "shard-l2", &[0.0, 0.0, 0.0, 0.0], 2, None)
+            .unwrap();
+        assert_eq!(
+            hits.iter().map(|hit| hit.id.clone()).collect::<Vec<_>>(),
+            unsharded
+                .iter()
+                .map(|hit| hit.id.clone())
+                .collect::<Vec<_>>()
+        );
+    }
+
+    /// Negative: equal scores keep a deterministic order (id tie-break), so
+    /// two runs and two shard layouts return the same list.
+    #[test]
+    fn equal_scores_are_tie_broken_by_id() {
+        let store = sharded(2);
+        let scope = scope();
+        store.declare_profile(&scope, &l2_profile()).unwrap();
+        store
+            .upsert(
+                &scope,
+                "shard-l2",
+                &[
+                    item("b", [1.0, 0.0, 0.0, 0.0], Some("en")),
+                    item("a", [1.0, 0.0, 0.0, 0.0], Some("ja")),
+                ],
+            )
+            .unwrap();
+        let first = store
+            .search(&scope, "shard-l2", &[0.0, 0.0, 0.0, 0.0], 2, None)
+            .unwrap();
+        let second = store
+            .search(&scope, "shard-l2", &[0.0, 0.0, 0.0, 0.0], 2, None)
+            .unwrap();
+        assert_eq!(
+            first.iter().map(|h| h.id.clone()).collect::<Vec<_>>(),
+            second.iter().map(|h| h.id.clone()).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            first[0].score, first[1].score,
+            "the fixture must produce a tie"
+        );
+        assert_eq!(
+            first.iter().map(|h| h.id.as_str()).collect::<Vec<_>>(),
+            vec!["a", "b"],
+            "a tie is broken by id, deterministically"
         );
     }
 }

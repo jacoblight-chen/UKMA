@@ -26,6 +26,7 @@
   },
   "$defs": {
     "wire.KanbanCardGetRequest": {
+      "additionalProperties": false,
       "description": "`kanban.card_get` request (KANBAN-04).",
       "properties": {
         "board_id": {

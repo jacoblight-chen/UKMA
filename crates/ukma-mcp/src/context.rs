@@ -33,6 +33,8 @@ pub struct OpContext {
     pub consistency: Consistency,
     /// Required index generation for strict reads.
     pub required_generation: Option<String>,
+    /// Snapshot the caller asked to read (RM-E4: never silently dropped).
+    pub snapshot_id: Option<String>,
     /// Delegation token of a sub-agent call.
     pub delegation_token: Option<String>,
 }
@@ -53,12 +55,53 @@ impl OpContext {
             expected_etag: request.expected_etag.clone(),
             consistency: request.consistency.clone(),
             required_generation: request.required_generation.clone(),
+            snapshot_id: request.snapshot_id.clone(),
             delegation_token: request.delegation_token.clone(),
         }
     }
 
+    /// The idempotency key qualified by the caller's tenant and project.
+    ///
+    /// The in-process replay ledgers are keyed by this string, so two tenants
+    /// that happen to pick the same key (`"k1"`) never read or overwrite each
+    /// other's stored response. An absent key yields the empty string (the
+    /// ledgers treat the empty key as "no idempotency").
+    pub fn scoped_idempotency_key(&self) -> String {
+        match &self.idempotency_key {
+            Some(key) if !key.is_empty() => format!(
+                "{}\u{1f}{}\u{1f}{}",
+                self.scope.tenant_id, self.scope.project_id, key
+            ),
+            _ => String::new(),
+        }
+    }
+
+    /// [`Self::scoped_idempotency_key`] as the optional form the domain
+    /// `RequestContext` carries, keeping "absent" absent and an empty key
+    /// empty.
+    ///
+    /// This is the ONLY place the tenant/project prefix is applied to the key
+    /// the domain sees (RM-B1): the domain's replay ledger is one map shared
+    /// by every operation, so a raw key reaching it from one path and a
+    /// scoped key from another would be two key shapes in one ledger — two
+    /// tenants that pick the same key would then read each other's stored
+    /// receipt/etag.
+    fn scoped_idempotency_key_option(&self) -> Option<String> {
+        match &self.idempotency_key {
+            Some(key) if !key.is_empty() => Some(self.scoped_idempotency_key()),
+            other => other.clone(),
+        }
+    }
+
     /// Whether the principal holds at least one of `scopes`.
+    ///
+    /// A `*` grant covers every scope, the same rule
+    /// [`ukma_security::Principal::holds`] applies: the two must not disagree
+    /// about what a wildcard grant means.
     pub fn holds_any(&self, scopes: &[&str]) -> bool {
+        if self.granted_scopes.iter().any(|held| held == "*") {
+            return true;
+        }
         scopes
             .iter()
             .any(|scope| self.granted_scopes.iter().any(|held| held == scope))
@@ -99,6 +142,11 @@ impl OpContext {
     }
 
     /// Project into the domain-level request context.
+    ///
+    /// The idempotency key is projected in its tenant/project-scoped form, the
+    /// same string [`Self::scoped_idempotency_key`] returns (RM-B1): the
+    /// domain's replay ledger is shared by every operation, so the projection
+    /// must not hand it a raw caller-chosen key two tenants can both pick.
     pub fn to_request_context(&self) -> RequestContext {
         RequestContext {
             request_id: self.request_id.clone(),
@@ -109,8 +157,8 @@ impl OpContext {
             deadline_at: self.deadline_at.clone(),
             consistency: self.consistency.clone(),
             required_generation: self.required_generation.clone(),
-            snapshot_id: None,
-            idempotency_key: self.idempotency_key.clone(),
+            snapshot_id: self.snapshot_id.clone(),
+            idempotency_key: self.scoped_idempotency_key_option(),
             expected_etag: self.expected_etag.clone(),
             delegation_token: self.delegation_token.clone(),
         }
@@ -220,8 +268,72 @@ mod tests {
         let context = OpContext::from_request(&context(), vec!["code:read".into()]);
         let projected = context.to_request_context();
         assert_eq!(projected.scopes, vec!["code:read".to_string()]);
-        assert_eq!(projected.idempotency_key.as_deref(), Some("idem-1"));
+        assert_eq!(
+            projected.idempotency_key.as_deref(),
+            Some("tenant-a\u{1f}project-b\u{1f}idem-1")
+        );
         assert_eq!(projected.principal_id, "principal");
+    }
+
+    /// RM-E4: the requested snapshot is carried into the domain context, not
+    /// dropped (the projection used to write `snapshot_id: None`).
+    #[test]
+    fn the_snapshot_id_is_projected_not_dropped() {
+        let mut request = context();
+        request.snapshot_id = Some("snap-7".into());
+        let context = OpContext::from_request(&request, vec!["code:read".into()]);
+        assert_eq!(context.snapshot_id.as_deref(), Some("snap-7"));
+        assert_eq!(
+            context.to_request_context().snapshot_id.as_deref(),
+            Some("snap-7")
+        );
+
+        request.snapshot_id = None;
+        let absent = OpContext::from_request(&request, vec!["code:read".into()]);
+        assert_eq!(absent.to_request_context().snapshot_id, None);
+    }
+
+    #[test]
+    fn the_projection_and_the_scoped_helper_agree_on_one_key() {
+        // RM-B1 consistency: the handler-local ledger key and the key the
+        // domain ledger sees are the same string, so the shared map never
+        // carries two shapes of "the same" key.
+        let context = OpContext::from_request(&context(), vec!["code:read".into()]);
+        let projected = context.to_request_context();
+        assert_eq!(
+            projected.idempotency_key.as_deref(),
+            Some(context.scoped_idempotency_key().as_str())
+        );
+    }
+
+    #[test]
+    fn two_tenants_picking_the_same_key_project_to_different_keys() {
+        // RM-B1 negative: the raw key is the same ("idem-1"), the tenants are
+        // not — the projected keys must differ, or the second tenant replays
+        // the first tenant's receipt.
+        let first = OpContext::from_request(&context(), vec!["code:read".into()]);
+        let mut other = context();
+        other.scope.tenant_id = "tenant-z".into();
+        let second = OpContext::from_request(&other, vec!["code:read".into()]);
+        let left = first.to_request_context().idempotency_key;
+        let right = second.to_request_context().idempotency_key;
+        assert!(left.is_some());
+        assert_ne!(left, right);
+    }
+
+    #[test]
+    fn an_absent_or_empty_key_is_projected_unchanged() {
+        let mut request = context();
+        request.idempotency_key = None;
+        let absent = OpContext::from_request(&request, vec!["code:read".into()]);
+        assert_eq!(absent.to_request_context().idempotency_key, None);
+
+        request.idempotency_key = Some(String::new());
+        let empty = OpContext::from_request(&request, vec!["code:read".into()]);
+        assert_eq!(
+            empty.to_request_context().idempotency_key.as_deref(),
+            Some("")
+        );
     }
 
     #[test]

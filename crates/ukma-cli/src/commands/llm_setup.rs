@@ -178,12 +178,25 @@ fn llm_setup_unified(parsed: &crate::Parsed) -> Result<String, crate::CliError> 
             model.as_deref().unwrap_or("-"),
             timeout_secs
         );
-        let status = match (base_url, model, key) {
+        let status = match (&base_url, &model, &key) {
             (Some(_), Some(_), Some(_)) => "complete",
             (Some(_), Some(_), None) => "incomplete (API key unset; export UKMA_LLM_API_KEY)",
             _ => "incomplete (missing base_url or model)",
         };
         let _ = writeln!(&mut out, "  status: {status}");
+        // `--llm-check` without a write flag probes the current config (the
+        // show path used to swallow the flag, making the probe unreachable).
+        if parsed.llm_check {
+            let _ = writeln!(
+                &mut out,
+                "  check: {}",
+                check_endpoint(
+                    base_url.as_deref().unwrap_or("-"),
+                    key.as_deref(),
+                    model.as_deref().unwrap_or("-")
+                )
+            );
+        }
         return Ok(out);
     }
 
@@ -256,7 +269,7 @@ fn llm_setup_unified(parsed: &crate::Parsed) -> Result<String, crate::CliError> 
         );
         let _ = writeln!(
             &mut out,
-            "  (run `ukma llm-setup --check` once complete to probe the endpoint)"
+            "  (run `ukma llm-setup --llm-check` once complete to probe the endpoint)"
         );
     } else if parsed.llm_check {
         // A `--api-key` passed on this invocation probes in-memory; it is
@@ -320,6 +333,17 @@ fn llm_setup_legacy(legacy: &str, parsed: &crate::Parsed) -> Result<String, crat
             "incomplete (missing base_url, api_key or model)"
         };
         let _ = writeln!(&mut out, "  status: {status}");
+        if parsed.llm_check {
+            let _ = writeln!(
+                &mut out,
+                "  check: {}",
+                check_endpoint(
+                    effective.base_url.as_str(),
+                    Some(effective.api_key.as_str()),
+                    effective.model.as_str()
+                )
+            );
+        }
         return Ok(out);
     }
 
@@ -343,7 +367,7 @@ fn llm_setup_legacy(legacy: &str, parsed: &crate::Parsed) -> Result<String, crat
         );
         let _ = writeln!(
             &mut out,
-            "  (run `ukma llm-setup --check` once complete to probe the endpoint)"
+            "  (run `ukma llm-setup --llm-check` once complete to probe the endpoint)"
         );
     } else if parsed.llm_check {
         let _ = writeln!(
@@ -360,14 +384,17 @@ fn llm_setup_legacy(legacy: &str, parsed: &crate::Parsed) -> Result<String, crat
     Ok(out)
 }
 
-/// Whether this invocation is show-only: `--show`, or no write flag at all.
-/// A show never writes the file and never probes the endpoint.
+/// Whether this invocation is show-only: `--show`, or no write flag and no
+/// `--llm-check`.
+/// A show never writes the file; it probes the endpoint only when
+/// `--llm-check` was passed.
 fn is_show_only(parsed: &crate::Parsed) -> bool {
     parsed.llm_show
         || (parsed.llm_base_url.is_none()
             && parsed.llm_api_key.is_none()
             && parsed.llm_model.is_none()
-            && parsed.llm_timeout_secs.is_none())
+            && parsed.llm_timeout_secs.is_none()
+            && !parsed.llm_check)
 }
 
 /// `--list-presets`: a table of the known providers.

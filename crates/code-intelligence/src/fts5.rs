@@ -1,5 +1,14 @@
 //! B4 (P2) — optional FTS5 retrieval backend (clean-room design port, D6 C-a).
 //!
+//! **Status: design-only, declared.** Nothing in the live search path calls
+//! this module. The in-memory BM25 + static-embedding channel in `search.rs` is
+//! the shipped retrieval backend; this module is the parity reference for the
+//! Profile C (SQLite) FTS5 channel (D2), kept executable so the DDL, the MATCH
+//! construction and the fallback chain stay pinned by goldens. Wiring it means
+//! giving the SQLite adapter an FTS5 index and routing `code.search` through
+//! it; until then it is a specification, not a code path — and it is declared
+//! as such here so a reader (or an audit) cannot mistake it for a wired channel.
+//!
 //! Ports the behaviour of upstream Track B's `src/search/query-parser.ts`
 //! (field-scoped query parsing), `src/db/schema.sql` (FTS5 DDL), and
 //! `src/db/queries.ts` (FTS5 MATCH construction + BM25 ranking + the

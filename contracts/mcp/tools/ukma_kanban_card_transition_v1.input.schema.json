@@ -26,6 +26,7 @@
   },
   "$defs": {
     "wire.KanbanCardTransitionRequest": {
+      "additionalProperties": false,
       "description": "`kanban.card_transition` request (KANBAN-05).",
       "properties": {
         "agent_id": {

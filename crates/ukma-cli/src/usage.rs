@@ -164,7 +164,14 @@ pub(crate) fn tools(domain: Option<&str>) -> String {
     lines.join("\n")
 }
 
-/// The REST route table projected from the registry.
+/// The REST route table projected from the registry, plus the server's
+/// non-operation routes.
+///
+/// The operation routes come from the manifest (the registry is the only
+/// authority). The remaining routes are the ones the HTTP surface resolves
+/// *before* the registry (`ukma_mcp::rest`): health, metrics, the job
+/// status/stream pair and the SSE chat stream. They are listed here so
+/// `ukma routes` shows every path the server answers.
 pub(crate) fn routes() -> String {
     let mut lines: Vec<String> = manifest::tools()
         .into_iter()
@@ -175,5 +182,14 @@ pub(crate) fn routes() -> String {
         "{:<48} {}",
         "GET /api/v1/jobs/{job_id}", "system.get_job"
     ));
+    lines.push(format!(
+        "{:<48} {}",
+        "GET /api/v1/jobs/{job_id}/stream", "system.get_job (NDJSON stream)"
+    ));
+    lines.push(format!(
+        "{:<48} {}",
+        "GET /api/v1/llm/chat/stream", "chat stream (SSE)"
+    ));
+    lines.push(format!("{:<48} {}", "GET /metrics", "prometheus"));
     lines.join("\n")
 }

@@ -977,6 +977,23 @@ impl MemoryService {
         )
     }
 
+    /// Publish one registered domain event on the durable outbox.
+    ///
+    /// For the surfaces that share this service's outbox but are not memory
+    /// mutations themselves — the OAuth broker (ADR-094) and the chat turn
+    /// (ADR-093). The payload is closed (§40.6): identity and counters only,
+    /// never user text. A `None` outbox is an honest no-op and a failed enqueue
+    /// lands in [`Self::event_delivery_failures`], never aborting the caller.
+    pub fn publish_event(
+        &self,
+        event_type: &str,
+        aggregate_ref: &str,
+        revision: u64,
+        payload: serde_json::Value,
+    ) {
+        self.record_event(event_type, aggregate_ref, revision, None, payload);
+    }
+
     /// Record one registered domain event on the durable outbox without
     /// aborting the caller's mutation.
     ///
@@ -1202,6 +1219,15 @@ impl MemoryService {
         self.lock().index.len() as u64
     }
 
+    /// The published index generation (§31.5).
+    ///
+    /// Reported to the client as `index_generation` and named back by a strict
+    /// read as `required_generation`: it advances only when the whole index is
+    /// rebuilt, so a matching value means two reads saw the same index.
+    pub fn index_generation(&self) -> String {
+        self.lock().index.generation().to_string()
+    }
+
     /// Rebuild the retrieval index from canonical state.
     ///
     /// Exposed for the maintenance worker (`index_rebuild`), which is the only
@@ -1232,7 +1258,28 @@ impl MemoryService {
         let embeddings = match self.embedder.as_deref() {
             Some(port) if !docs.is_empty() => {
                 let texts: Vec<String> = docs.iter().map(|entry| entry.4.clone()).collect();
-                port.embed(&self.embedding_profile, &texts).ok()
+                match port.embed(&self.embedding_profile, &texts) {
+                    Ok(vectors) => Some(vectors),
+                    Err(error) => {
+                        // ADR-066: the lexical index still rebuilds, but the
+                        // vector channel is missing — a projection failure that
+                        // must be nameable, never a silent degradation.
+                        let generation = state.index.generation();
+                        self.record_event(
+                            "index.projection.failed",
+                            "index",
+                            generation,
+                            None,
+                            serde_json::json!({
+                                "stage": "embed",
+                                "generation": generation,
+                                "documents": docs.len(),
+                                "detail": format!("{error}"),
+                            }),
+                        );
+                        None
+                    }
+                }
             }
             _ => None,
         };
@@ -1309,8 +1356,9 @@ impl MemoryService {
     /// Rebuild the `memory.skill_find` projection from canonical state
     /// (Phase 12 S11, ADR-110).
     ///
-    /// For each live skill it stores the `name + description` text, its
-    /// tokens (the lexical arm) and — when the embedding profile is wired —
+    /// For each live skill it stores the projection text (name, description and
+    /// — RM-E12 — the head of the body; see [`Self::skill_projection_text`]),
+    /// its tokens (the lexical arm) and — when the embedding profile is wired —
     /// the text's embedding (the semantic arm). The corpus is embedded in
     /// one batch, never per query. A derived projection: rebuilt on demand,
     /// never persisted as canonical data.
@@ -1322,7 +1370,7 @@ impl MemoryService {
             .collect();
         let texts: Vec<String> = skills
             .iter()
-            .map(|skill| format!("{} {}", skill.name, skill.description))
+            .map(|skill| Self::skill_projection_text(skill))
             .collect();
         let embeddings: Option<Vec<Vec<f32>>> = match self.embedder.as_deref() {
             Some(port) if !texts.is_empty() => port.embed(&self.embedding_profile, &texts).ok(),
@@ -1332,7 +1380,7 @@ impl MemoryService {
             .iter()
             .enumerate()
             .map(|(position, skill)| {
-                let text = format!("{} {}", skill.name, skill.description);
+                let text = Self::skill_projection_text(skill);
                 // FC-C4: the skill projection and its query path must share
                 // one analyser, or their tokens are not comparable.
                 let tokens = crate::search::tokenize_with(&text, self.cjk_analyzer.as_deref());
@@ -1348,6 +1396,29 @@ impl MemoryService {
             .collect();
         state.skill_index.replace_all(entries);
         state.skill_index_stale = false;
+    }
+
+    /// The text a skill is found by (RM-E12).
+    ///
+    /// `name + description` alone left the body — the part that says what the
+    /// procedure actually does — unfindable through `memory.skill_find`. The
+    /// head of the body joins the projection, bounded by
+    /// [`crate::domain::SKILL_FIND_BODY_CHARS`] so a long `SKILL.md` cannot
+    /// blow the single embedding batch. The body was masked on write
+    /// (M9-S08-T8, `mask_on_write` in `skill_register`), so the projection
+    /// inherits that masking and never carries the plaintext of a masked value.
+    fn skill_projection_text(skill: &crate::skill::Skill) -> String {
+        let mut text = format!("{} {}", skill.name, skill.description);
+        let body: String = skill
+            .body
+            .chars()
+            .take(crate::domain::SKILL_FIND_BODY_CHARS)
+            .collect();
+        if !body.trim().is_empty() {
+            text.push(' ');
+            text.push_str(&body);
+        }
+        text
     }
 
     /// Rebuild the `memory.rule_search` projection from canonical state
@@ -1445,113 +1516,6 @@ impl MemoryService {
     pub fn apply_state(&self, persisted: &crate::persistence::PersistedState) {
         let mut state = self.lock();
         self.persisted_to_state(persisted, &mut state);
-    }
-
-    fn state_to_persisted(&self, state: &ServiceState) -> crate::persistence::PersistedState {
-        use crate::persistence::PersistedState;
-        fn map<T: Serialize>(values: &BTreeMap<String, T>) -> BTreeMap<String, serde_json::Value> {
-            values
-                .iter()
-                .filter_map(|(id, value)| serde_json::to_value(value).ok().map(|v| (id.clone(), v)))
-                .collect()
-        }
-        PersistedState {
-            items: map(&state.items),
-            facts: map(&state.facts),
-            procedures: map(&state.procedures),
-            blocks: map(&state.blocks),
-            evicted: map(&state.evicted),
-            pages: map(&state.pages),
-            scope_records: map(&state.scopes),
-            turns: map(&state.turns),
-            quarantines: map(&state.quarantines),
-            pipelines: map(&state.pipelines),
-            idempotency: map(&state.idempotency),
-            review_receipts: map(&state.review_receipts),
-            trace_links: map(&state.trace_links),
-            stale_traces: state.stale_trace_links.clone(),
-            sequence: state.sequence,
-            generation: state.generation,
-            sessions: map(&state.sessions),
-            extractions: map(&state.extractions),
-            extraction_requests: map(&state.extraction_requests),
-            summaries: map(&state.summaries),
-            skills: map(&state.skills),
-            rules: map(&state.rules),
-            skill_audit_log: map(&state.skill_audit_log),
-            gateway_keys: map(&state.gateway_keys),
-            key_sequence: state.key_sequence,
-            privacy: serde_json::to_value(&state.privacy).ok(),
-            privacy_enabled: state.privacy_enabled,
-            privacy_config: serde_json::to_value(&state.privacy_config).ok(),
-        }
-    }
-
-    fn persisted_to_state(
-        &self,
-        persisted: &crate::persistence::PersistedState,
-        state: &mut ServiceState,
-    ) {
-        fn restore<T: serde::de::DeserializeOwned>(
-            values: &BTreeMap<String, serde_json::Value>,
-            target: &mut BTreeMap<String, T>,
-        ) {
-            // Replace, never merge: a snapshot describes a whole scope, so a
-            // record the snapshot does not mention must not survive it.
-            target.clear();
-            for (id, value) in values {
-                if let Ok(decoded) = serde_json::from_value(value.clone()) {
-                    target.insert(id.clone(), decoded);
-                }
-            }
-        }
-        state.sequence = persisted.sequence;
-        state.generation = persisted.generation;
-        state.stale_trace_links = persisted.stale_traces.clone();
-        restore(&persisted.items, &mut state.items);
-        restore(&persisted.facts, &mut state.facts);
-        restore(&persisted.procedures, &mut state.procedures);
-        restore(&persisted.blocks, &mut state.blocks);
-        restore(&persisted.evicted, &mut state.evicted);
-        restore(&persisted.pages, &mut state.pages);
-        restore(&persisted.scope_records, &mut state.scopes);
-        restore(&persisted.turns, &mut state.turns);
-        restore(&persisted.quarantines, &mut state.quarantines);
-        restore(&persisted.pipelines, &mut state.pipelines);
-        restore(&persisted.idempotency, &mut state.idempotency);
-        restore(&persisted.review_receipts, &mut state.review_receipts);
-        restore(&persisted.trace_links, &mut state.trace_links);
-        restore(&persisted.sessions, &mut state.sessions);
-        restore(&persisted.extractions, &mut state.extractions);
-        restore(
-            &persisted.extraction_requests,
-            &mut state.extraction_requests,
-        );
-        restore(&persisted.summaries, &mut state.summaries);
-        restore(&persisted.skills, &mut state.skills);
-        restore(&persisted.rules, &mut state.rules);
-        restore(&persisted.skill_audit_log, &mut state.skill_audit_log);
-        restore(&persisted.gateway_keys, &mut state.gateway_keys);
-        state.key_sequence = persisted.key_sequence;
-        state.privacy = match &persisted.privacy {
-            Some(privacy) => serde_json::from_value(privacy.clone()).unwrap_or_default(),
-            None => ukma_privacy::Catalog::default(),
-        };
-        state.privacy_enabled = persisted.privacy_enabled;
-        state.privacy_config = persisted
-            .privacy_config
-            .as_ref()
-            .and_then(|config| serde_json::from_value(config.clone()).ok())
-            .unwrap_or_default();
-        // Derived projection: rebuilt from canonical data on the next search.
-        state.index = crate::index::MemoryIndex::new();
-        state.index_stale = true;
-        // Derived projection: rebuilt from canonical data on the next find.
-        state.skill_index = crate::skill::SkillFindIndex::default();
-        state.skill_index_stale = true;
-        // Derived projection: rebuilt from canonical data on the next search.
-        state.rule_index = crate::skill::RuleSearchIndex::default();
-        state.rule_index_stale = true;
     }
 
     /// Replace the authorizer.
@@ -1652,12 +1616,26 @@ impl MemoryService {
         })
     }
 
-    fn used_tokens(state: &ServiceState, session_id: &str, agent_id: &str) -> u32 {
+    /// Tokens occupied by the active working blocks of ONE sandbox.
+    ///
+    /// RM-B2: the scan is bounded by tenant and project as well as by the
+    /// session/agent pair — two tenants that both call their session
+    /// `"default"` are two different sandboxes, and another tenant's blocks
+    /// must never consume this tenant's working-memory budget.
+    fn used_tokens(
+        state: &ServiceState,
+        tenant_id: &str,
+        project_id: &str,
+        session_id: &str,
+        agent_id: &str,
+    ) -> u32 {
         state
             .blocks
             .values()
             .filter(|block| {
                 block.state == WorkingState::Active
+                    && block.scope.tenant_id == tenant_id
+                    && block.scope.project_id == project_id
                     && block.scope.session_id.as_deref() == Some(session_id)
                     && block.scope.agent_id.as_deref() == Some(agent_id)
             })
@@ -1665,8 +1643,12 @@ impl MemoryService {
             .sum()
     }
 
-    fn turn_key(session_id: &str, agent_id: &str) -> String {
-        format!("{session_id}\u{0}{agent_id}")
+    /// The turn counter key of one sandbox.
+    ///
+    /// RM-B2: tenant and project lead the key — a turn of tenant-a's session
+    /// `s1` never advances (or expires) tenant-b's session `s1`.
+    fn turn_key(tenant_id: &str, project_id: &str, session_id: &str, agent_id: &str) -> String {
+        format!("{tenant_id}\u{1f}{project_id}\u{1f}{session_id}\u{1f}{agent_id}")
     }
 
     fn item<'a>(&'a self, state: &'a ServiceState, id: &str) -> Result<&'a MemoryItem> {
@@ -2223,23 +2205,17 @@ impl MemoryService {
     pub fn remember(&self, ctx: &RequestContext, request: &Remember) -> Result<RememberResult> {
         self.authorizer.require_scope(ctx, SCOPE_WRITE)?;
         let mut state = self.lock();
-        // The stored record's scope: the target scope when provided
-        // (lifted from the two-field wire scope), else the caller's scope.
-        let scope = match request.scope.clone() {
-            Some(local) => ukma_contracts::ScopeRef {
-                tenant_id: local.tenant_id,
-                project_id: local.project_id,
-                repo_id: None,
-                workspace_id: None,
-                agent_id: None,
-                session_id: None,
-            },
-            None => ctx.scope.clone(),
-        };
+        // The stored record's scope: the target scope when provided, else the
+        // caller's — a foreign tenant/project is CROSS_SCOPE_DENIED.
+        let scope = Self::remember_target_scope(ctx, request.scope.as_ref())?;
         let scope_key = format!("{}|{}", scope.tenant_id, scope.project_id);
+        // Mask PII on write when privacy is enabled (M9-S08): the stored text
+        // is the masked content, and the fingerprint covers it so a retry of
+        // the same plaintext is still one request.
+        let content = self.mask_on_write(&mut state, "content", &request.content)?;
         let fingerprint = request_fingerprint(
             "memory.remember",
-            &format!("{}|{:?}|{}", scope_key, request.kind, request.content),
+            &format!("{}|{:?}|{}", scope_key, request.kind, content),
         );
         // Idempotency: a replay (same key + same content) returns the
         // original result; a same-key different-content is a conflict.
@@ -2271,7 +2247,7 @@ impl MemoryService {
             fingerprint.clone(),
             crate::domain::RememberedMemory {
                 memory_ref: memory_ref.clone(),
-                content: request.content.clone(),
+                content: content.clone(),
                 kind: request.kind,
                 confidence: request.confidence,
                 version: 1,
@@ -2370,6 +2346,7 @@ pub use governance::MAX_COMPILE_ITEMS;
 pub use lifecycle::FractalMemoryPort;
 
 mod bootstrap;
+mod fact_scope;
 mod gateway;
 mod governance;
 mod import_history;
@@ -2378,6 +2355,7 @@ mod lifecycle;
 mod live;
 mod namespaces;
 mod peers;
+mod persistence_bridge;
 mod search_ops;
 mod sessions;
 mod skills;
@@ -2848,3 +2826,6 @@ mod privacy_write_tests {
 
 #[cfg(test)]
 mod compile_author_tests;
+
+#[cfg(test)]
+mod privacy_key_facts_tests;

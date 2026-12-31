@@ -55,16 +55,30 @@ impl MemoryService {
         }
     }
 
-    fn promotion_frozen(state: &ServiceState, fact: &crate::facts::SemanticFact) -> bool {
-        let groups: BTreeSet<&str> = fact
-            .evidence
-            .iter()
-            .map(|item| item.source_group.as_str())
-            .collect();
-        state
-            .quarantines
-            .values()
-            .any(|record| record.active && groups.contains(record.source_group.as_str()))
+    /// The quarantine map key of one source group in the caller's scope.
+    ///
+    /// RM-B3: a quarantine belongs to the tenant/project that opened it — the
+    /// same source group quarantined in one tenant never freezes another
+    /// tenant's promotion.
+    fn quarantine_key(ctx: &RequestContext, source_group: &str) -> String {
+        format!(
+            "{}\u{1f}{}\u{1f}{}",
+            ctx.scope.tenant_id, ctx.scope.project_id, source_group
+        )
+    }
+
+    fn promotion_frozen(
+        state: &ServiceState,
+        ctx: &RequestContext,
+        fact: &crate::facts::SemanticFact,
+    ) -> bool {
+        fact.evidence.iter().any(|item| {
+            state
+                .quarantines
+                .get(&Self::quarantine_key(ctx, item.source_group.as_str()))
+                .map(|record| record.active)
+                .unwrap_or(false)
+        })
     }
 
     /// Evaluate a source observation and quarantine it when a poison signal fires.
@@ -91,9 +105,10 @@ impl MemoryService {
             now,
         )?;
         let mut state = self.lock();
-        state
-            .quarantines
-            .insert(observation.source_group.clone(), record.clone());
+        state.quarantines.insert(
+            Self::quarantine_key(ctx, &observation.source_group),
+            record.clone(),
+        );
         Ok(record)
     }
 
@@ -109,21 +124,20 @@ impl MemoryService {
         self.authorizer.require_scope(ctx, SCOPE_MANAGE)?;
         let now = self.now();
         let mut state = self.lock();
-        let record =
-            state
-                .quarantines
-                .get_mut(source_group)
-                .ok_or_else(|| MemoryError::NotFound {
-                    resource: format!("quarantine {source_group}"),
-                })?;
+        let record = state
+            .quarantines
+            .get_mut(&Self::quarantine_key(ctx, source_group))
+            .ok_or_else(|| MemoryError::NotFound {
+                resource: format!("quarantine {source_group}"),
+            })?;
         record.restore(reviewer, reason, snapshot_ref, now)
     }
 
-    /// Whether a source group is currently quarantined.
-    pub fn is_quarantined(&self, source_group: &str) -> bool {
+    /// Whether a source group is currently quarantined in the caller's scope.
+    pub fn is_quarantined(&self, ctx: &RequestContext, source_group: &str) -> bool {
         self.lock()
             .quarantines
-            .get(source_group)
+            .get(&Self::quarantine_key(ctx, source_group))
             .map(|record| record.active)
             .unwrap_or(false)
     }
@@ -164,6 +178,20 @@ impl MemoryService {
         fact.validate()?;
         let etag = fact_etag(&id, fact.version);
         state.facts.insert(id.clone(), fact);
+        drop(state);
+        // RM-E1: `memory.propose_fact` declares `memory.fact.proposed`; the
+        // event now travels on the durable outbox (closed payload, §40.6 —
+        // identity and shape only, never the claim's text).
+        self.record_event(
+            "memory.fact.proposed",
+            &id,
+            1,
+            ctx.idempotency_key.clone(),
+            serde_json::json!({
+                "fact_id": id,
+                "verification": "unverified",
+            }),
+        );
         Ok(Ref::new(id, MemoryKind::Semantic, etag))
     }
 
@@ -200,17 +228,18 @@ impl MemoryService {
                 actual: actual_etag,
             });
         }
-        if MemoryService::promotion_frozen(&state, &snapshot) {
+        if MemoryService::promotion_frozen(&state, ctx, &snapshot) {
             return Err(MemoryError::PolicyDenied {
                 reason: "the source group is quarantined; promotion is frozen (§26.3)".to_string(),
             });
         }
-        // Derive contradictions from the rest of the store before reviewing, so a
-        // conflicting claim cannot be verified by accident.
+        // Derive contradictions from the rest of the caller's store before
+        // reviewing, so a conflicting claim cannot be verified by accident.
+        // RM-B3: another tenant's facts are never candidates — a claim of
+        // theirs must not make this claim look contradicted.
         let mut contradicted: BTreeSet<String> = BTreeSet::new();
-        let others: Vec<crate::facts::SemanticFact> = state
-            .facts
-            .values()
+        let others: Vec<crate::facts::SemanticFact> = super::fact_scope::scoped_facts(&state, ctx)
+            .into_iter()
             .filter(|candidate| candidate.id != snapshot.id)
             .cloned()
             .collect();
@@ -221,6 +250,7 @@ impl MemoryService {
                 contradicted.insert(other.id.clone());
             }
         }
+        let contradicted_count = contradicted.len();
         let fact = state
             .facts
             .get_mut(&request.fact.id)
@@ -232,12 +262,35 @@ impl MemoryService {
             crate::domain::FactDecision::Verify => crate::facts::ReviewDecision::Verify,
             crate::domain::FactDecision::Reject => crate::facts::ReviewDecision::Reject,
         };
+        let decision_label = match decision {
+            crate::facts::ReviewDecision::Verify => "verify",
+            crate::facts::ReviewDecision::Reject => "reject",
+        };
         let outcome = crate::facts::verify(fact, &request.evidence_ids, decision, now)?;
         let etag = fact_etag(&fact.id, fact.version);
+        let revision = fact.version;
+        let changed = outcome.changed;
+        let fact_id = request.fact.id.clone();
+        drop(state);
+        // RM-E1a: the receipt already named `memory.fact.reviewed`; the event
+        // now really travels on the durable outbox (closed payload, §40.6 —
+        // identity and outcome only, never the claim's text).
+        self.record_event(
+            "memory.fact.reviewed",
+            &fact_id,
+            revision,
+            ctx.idempotency_key.clone(),
+            serde_json::json!({
+                "fact_id": fact_id,
+                "decision": decision_label,
+                "contradicted": contradicted_count,
+                "changed": changed,
+            }),
+        );
         Ok(ChangeReceipt {
-            resource_id: request.fact.id.clone(),
+            resource_id: fact_id,
             etag,
-            changed: outcome.changed,
+            changed,
             events: vec!["memory.fact.reviewed".to_string()],
         })
     }
@@ -264,17 +317,11 @@ impl MemoryService {
                 resource: format!("fact {}", request.fact.id),
             })?;
         self.require_fact_scope(ctx, target)?;
-        let candidates: Vec<crate::facts::SemanticFact> = state
-            .facts
-            .values()
-            .filter(|candidate| {
-                candidate.id.starts_with(&format!(
-                    "fact:{}:{}:",
-                    ctx.scope.tenant_id, ctx.scope.project_id
-                ))
-            })
-            .cloned()
-            .collect();
+        let candidates: Vec<crate::facts::SemanticFact> =
+            super::fact_scope::scoped_facts(&state, ctx)
+                .into_iter()
+                .cloned()
+                .collect();
         let conflicts =
             crate::facts::find_conflicts(target, candidates.iter(), request.max_results as usize)?;
         let views: Vec<MemoryView> = conflicts
@@ -410,7 +457,7 @@ impl MemoryService {
                     let mut frozen = false;
                     for id in &candidates {
                         if let Some(fact) = state.facts.get(id) {
-                            if MemoryService::promotion_frozen(&state, fact) {
+                            if MemoryService::promotion_frozen(&state, ctx, fact) {
                                 frozen = true;
                             }
                         }
@@ -524,7 +571,24 @@ impl MemoryService {
             kind: "memory.consolidation".to_string(),
             stage: pipeline.status().as_str().to_string(),
         };
-        state.pipelines.insert(job_id, pipeline);
+        let stage_label = handle.stage.clone();
+        state.pipelines.insert(job_id.clone(), pipeline);
+        drop(state);
+        // RM-E1: `memory.consolidate` declares `memory.consolidation.accepted`
+        // (the job handle is the acceptance). The event now travels on the
+        // durable outbox (closed payload, §40.6 — ids and counters only).
+        self.record_event(
+            "memory.consolidation.accepted",
+            &job_id,
+            1,
+            ctx.idempotency_key.clone(),
+            serde_json::json!({
+                "job_id": job_id,
+                "stage": stage_label,
+                "episodes": source_ids.len(),
+                "promoted": promoted.len(),
+            }),
+        );
         Ok(handle)
     }
 
@@ -602,7 +666,22 @@ impl MemoryService {
             permissions: procedure.tool_scope.clone(),
             evidence: procedure.evidence.clone(),
         };
-        state.procedures.insert(id, procedure);
+        state.procedures.insert(id.clone(), procedure);
+        drop(state);
+        // RM-E1: `memory.register_procedure_candidate` declares
+        // `memory.procedure.candidate`. The event now travels on the durable
+        // outbox (closed payload, §40.6 — identity and state only, never the
+        // procedure's steps).
+        self.record_event(
+            "memory.procedure.candidate",
+            &id,
+            1,
+            ctx.idempotency_key.clone(),
+            serde_json::json!({
+                "procedure_id": id,
+                "state": "candidate",
+            }),
+        );
         Ok(view)
     }
 
@@ -670,7 +749,7 @@ impl MemoryService {
             }
         }
         procedure.review(decision, now)?;
-        Ok(crate::domain::ProcedureView {
+        let view = crate::domain::ProcedureView {
             reference: Ref::new(
                 procedure.id.clone(),
                 MemoryKind::Procedural,
@@ -681,7 +760,26 @@ impl MemoryService {
             run_count: procedure.calls,
             permissions: procedure.tool_scope.clone(),
             evidence: procedure.evidence.clone(),
-        })
+        };
+        let revision = procedure.version;
+        let procedure_id = procedure.id.clone();
+        let state_label = format!("{:?}", procedure.state).to_lowercase();
+        drop(state);
+        // RM-E1: `memory.review_procedure` declares
+        // `memory.procedure.reviewed`. The event now travels on the durable
+        // outbox (closed payload, §40.6 — identity and decision only).
+        self.record_event(
+            "memory.procedure.reviewed",
+            &procedure_id,
+            revision,
+            ctx.idempotency_key.clone(),
+            serde_json::json!({
+                "procedure_id": procedure_id,
+                "state": state_label,
+                "runs": view.run_count,
+            }),
+        );
+        Ok(view)
     }
 
     // -- MAPI-22 -------------------------------------------------------------
@@ -725,8 +823,24 @@ impl MemoryService {
             procedure.state = ProcedureState::Refining;
         }
         let etag = fact_etag(&procedure.id, procedure.version);
+        let revision = procedure.version;
+        let procedure_id = request.procedure.id.clone();
+        drop(state);
+        // RM-E1a: the receipt already named `memory.procedure.outcome`; the
+        // event now travels on the durable outbox (closed payload, §40.6 —
+        // identity and outcome only, never the procedure's text).
+        self.record_event(
+            "memory.procedure.outcome",
+            &procedure_id,
+            revision,
+            ctx.idempotency_key.clone(),
+            serde_json::json!({
+                "procedure_id": procedure_id,
+                "success": request.success,
+            }),
+        );
         Ok(ChangeReceipt {
-            resource_id: request.procedure.id.clone(),
+            resource_id: procedure_id,
             etag,
             changed: true,
             events: vec!["memory.procedure.outcome".to_string()],

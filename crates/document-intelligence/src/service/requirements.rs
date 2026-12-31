@@ -43,7 +43,25 @@ impl DocumentService {
                 })
             });
         }
-        build_page(candidates, &request.page)
+        let proposed = candidates.len();
+        let document_id = request.document_id.clone();
+        let page = build_page(candidates, &request.page)?;
+        drop(state);
+        // RM-E1: `document.extract_requirements` declares
+        // `document.extraction.proposed`. Closed payload, §40.6 — ids and a
+        // count only, never a requirement's text.
+        self.publish(
+            &ctx.scope,
+            "document.extraction.proposed",
+            &document_id,
+            proposed as u64,
+            serde_json::json!({
+                "document_id": document_id,
+                "candidates": proposed,
+                "extractor_profile": request.extractor_profile,
+            }),
+        );
+        Ok(page)
     }
 
     // -- DAPI-08 -------------------------------------------------------------
@@ -117,7 +135,7 @@ impl DocumentService {
             .insert(updated.id.clone(), updated.clone());
         // an approved change needs a new revision: reading is fine, editing is not
         index.etag = format!("{}-rev", index.etag.trim_end_matches('"'));
-        Ok(RequirementReviewResult {
+        let result = RequirementReviewResult {
             requirement: updated.clone(),
             receipt: ChangeReceipt {
                 resource_id: updated.id.clone(),
@@ -125,7 +143,24 @@ impl DocumentService {
                 changed: true,
                 events: vec!["document.requirement.reviewed".to_string()],
             },
-        })
+        };
+        drop(state);
+        // RM-E1: the receipt already named `document.requirement.reviewed`; the
+        // event now travels on the durable outbox (closed payload, §40.6 — ids
+        // and the decision only, never the requirement's text).
+        self.publish(
+            &ctx.scope,
+            "document.requirement.reviewed",
+            &result.requirement.id,
+            1,
+            serde_json::json!({
+                "requirement_id": result.requirement.id,
+                "document_id": document_id,
+                "status": format!("{:?}", status).to_lowercase(),
+                "evidence_refs": request.evidence_ids.len(),
+            }),
+        );
+        Ok(result)
     }
 
     // -- DAPI-10 -------------------------------------------------------------

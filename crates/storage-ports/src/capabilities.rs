@@ -55,6 +55,16 @@ pub struct AdapterCapabilities {
     pub atomic_batch: bool,
     /// Compare-and-swap is available.
     pub compare_and_swap: bool,
+    /// Typed keys compare by canonical value, not by a rendered string
+    /// (probed: the store's key encoding is exactly reversible).
+    pub typed_key_equality: bool,
+    /// A batch write is idempotent under replay.
+    pub write_idempotency: bool,
+    /// A delete leaves a tombstone the store can still observe.
+    pub delete_tombstone: bool,
+    /// The canonical store's transaction covers every aggregate the contract
+    /// writes together (probed, never inferred from `durable_outbox`).
+    pub durable_canonical_transaction: bool,
     /// Snapshot reads are available.
     pub snapshot_reads: bool,
     /// ACL filtering happens inside the store.
@@ -70,6 +80,13 @@ pub struct AdapterCapabilities {
     /// Outbox is durable.
     pub durable_outbox: bool,
     /// Backup/restore is supported.
+    ///
+    /// Declared `false` by every adapter (audit RM-E9): no storage port exposes
+    /// a backup or restore operation, so the claim has no behaviour to rest —
+    /// a `true` here would be a declaration nobody can probe. Backing up the
+    /// files a store writes is an operator procedure, not an adapter
+    /// capability. The minimum profile (§40.5) does not require it and
+    /// `provided()` does not map it.
     pub backup_restore: bool,
     /// Maximum batch size.
     pub max_batch_size: u32,
@@ -93,25 +110,35 @@ impl AdapterCapabilities {
     ];
 
     /// Names of the capabilities this adapter actually provides.
+    ///
+    /// Every name comes from an explicit probe field on the declaration
+    /// (ADR-022: a capability is what the adapter observed, not a rule derived
+    /// from another claim).
     pub fn provided(&self) -> Vec<&'static str> {
         let mut names = Vec::new();
         if self.compare_and_swap {
             names.push("compare_and_swap");
+        }
+        if self.typed_key_equality {
             names.push("typed_key_equality");
+        }
+        if self.write_idempotency {
+            names.push("write_idempotency");
+        }
+        if self.delete_tombstone {
+            names.push("delete_tombstone");
+        }
+        if self.durable_canonical_transaction {
+            names.push("durable_canonical_transaction");
         }
         if self.snapshot_reads {
             names.push("revisioned_read");
         }
         if self.durable_outbox {
             names.push("durable_outbox");
-            names.push("durable_canonical_transaction");
-            names.push("delete_tombstone");
         }
         if self.acl_filtering {
             names.push("scoped_acl_enforcement");
-        }
-        if self.atomic_batch {
-            names.push("write_idempotency");
         }
         names
     }
@@ -163,7 +190,11 @@ pub fn unavailable_adapter(
         supported_ports: Vec::new(),
         transaction_scope: TransactionScope::None,
         atomic_batch: false,
+        write_idempotency: false,
         compare_and_swap: false,
+        typed_key_equality: false,
+        durable_canonical_transaction: false,
+        delete_tombstone: false,
         snapshot_reads: false,
         acl_filtering: false,
         stable_cursor: false,

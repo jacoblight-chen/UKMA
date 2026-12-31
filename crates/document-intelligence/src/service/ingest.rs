@@ -87,11 +87,28 @@ impl DocumentService {
         state.job_requests.insert(job_id.clone(), request.clone());
         self.remember_idempotency(&mut state, ctx, &dedup_key, &job_id)?;
         let job = state.jobs.get(&job_id).map_err(map_job_error)?;
-        Ok(JobHandle {
+        let handle = JobHandle {
             job_id: job.job_id.clone(),
             kind: job.kind.clone(),
             stage: job.stage.as_str().to_string(),
-        })
+        };
+        drop(state);
+        // RM-E1: `document.ingest` declares `document.ingest.accepted` (the job
+        // handle is the acceptance). Closed payload, §40.6 — ids and shape
+        // only, never the artifact's content.
+        self.publish(
+            &ctx.scope,
+            "document.ingest.accepted",
+            &handle.job_id,
+            1,
+            serde_json::json!({
+                "job_id": handle.job_id,
+                "media_type": request.source.media_type,
+                "parser_profile": request.parser_profile,
+                "stage": handle.stage,
+            }),
+        );
+        Ok(handle)
     }
 
     /// Drive a queued ingest job to completion. Idempotent.
@@ -369,7 +386,7 @@ impl DocumentService {
             .jobs
             .cancel(&request.job_id, &request.reason)
             .map_err(map_job_error)?;
-        Ok(JobView {
+        let view = JobView {
             job_id: job.job_id.clone(),
             kind: job.kind.clone(),
             stage: job.stage.as_str().to_string(),
@@ -377,7 +394,22 @@ impl DocumentService {
             result_ref: None,
             diagnostics: job.outcome.diagnostics.clone(),
             partial_ratio: None,
-        })
+        };
+        drop(state);
+        // RM-E1: `document.cancel_ingest_job` declares
+        // `document.ingest.cancelled`. Closed payload, §40.6 — ids and stage
+        // only, never the cancellation reason's text.
+        self.publish(
+            &ctx.scope,
+            "document.ingest.cancelled",
+            &view.job_id,
+            1,
+            serde_json::json!({
+                "job_id": view.job_id,
+                "stage": view.stage,
+            }),
+        );
+        Ok(view)
     }
 
     // -- DAPI-04 -------------------------------------------------------------

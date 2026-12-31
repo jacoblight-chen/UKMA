@@ -65,17 +65,20 @@ impl SpanExporter for NullExporter {
 }
 
 /// A span handle that records timing and produces a [`SpanEvent`] on drop.
+///
+/// The handle holds an `Arc` of the registry's state, so a handle that outlives
+/// its registry never touches freed memory (it keeps the state alive until the
+/// drop). No `unsafe` and no hand-written `Send` impl are needed: `Arc` provides
+/// both once the state is `Send + Sync`.
 pub struct SpanHandle {
     event: SpanEvent,
-    registry: *const SpanRegistry,
+    state: Arc<SpanState>,
 }
-
-unsafe impl Send for SpanHandle {}
 
 impl Drop for SpanHandle {
     fn drop(&mut self) {
         self.event.end_ms = now_ms();
-        unsafe { &*self.registry }.record(self.event.clone());
+        self.state.record(self.event.clone());
     }
 }
 
@@ -87,35 +90,61 @@ impl SpanHandle {
     }
 }
 
-/// In-process span registry with parent/child tracking.
-pub struct SpanRegistry {
+/// The span state shared by a registry and every handle it opened.
+struct SpanState {
     next_id: AtomicU64,
     spans: Mutex<Vec<SpanEvent>>,
     open_spans: Mutex<BTreeMap<String, String>>, // span_id -> trace_id
-    exporter: Option<Arc<dyn SpanExporter>>,
+    exporter: Mutex<Option<Arc<dyn SpanExporter>>>,
+}
+
+impl SpanState {
+    fn new() -> Self {
+        Self {
+            next_id: AtomicU64::new(1),
+            spans: Mutex::new(Vec::new()),
+            open_spans: Mutex::new(BTreeMap::new()),
+            exporter: Mutex::new(None),
+        }
+    }
+
+    /// Record a completed span and optionally export it.
+    fn record(&self, event: SpanEvent) {
+        self.spans.lock().unwrap().push(event.clone());
+        // The exporter is cloned out of the lock: an exporter is caller code and
+        // must never run while the span store is held.
+        let exporter = self.exporter.lock().unwrap().clone();
+        if let Some(exporter) = exporter {
+            let _ = exporter.export(std::slice::from_ref(&event));
+        }
+    }
+}
+
+/// In-process span registry with parent/child tracking.
+pub struct SpanRegistry {
+    state: Arc<SpanState>,
 }
 
 impl SpanRegistry {
     /// Create a new registry with no exporter.
     pub fn new() -> Self {
         Self {
-            next_id: AtomicU64::new(1),
-            spans: Mutex::new(Vec::new()),
-            open_spans: Mutex::new(BTreeMap::new()),
-            exporter: None,
+            state: Arc::new(SpanState::new()),
         }
     }
 
     /// Attach an exporter.
-    pub fn with_exporter(mut self, exporter: Arc<dyn SpanExporter>) -> Self {
-        self.exporter = Some(exporter);
+    pub fn with_exporter(self, exporter: Arc<dyn SpanExporter>) -> Self {
+        *self.state.exporter.lock().unwrap() = Some(exporter);
         self
     }
 
-    /// Open a root span (no parent). The caller must keep the registry alive
-    /// for as long as the returned handle is in scope.
+    /// Open a root span (no parent).
     pub fn open_root(&self, trace_id: &str, operation: &str) -> SpanHandle {
-        let span_id = format!("span-{}", self.next_id.fetch_add(1, Ordering::Relaxed));
+        let span_id = format!(
+            "span-{}",
+            self.state.next_id.fetch_add(1, Ordering::Relaxed)
+        );
         let event = SpanEvent {
             span_id: span_id.clone(),
             parent_span_id: None,
@@ -126,27 +155,31 @@ impl SpanRegistry {
             success: true,
             error_code: None,
         };
-        self.open_spans
+        self.state
+            .open_spans
             .lock()
             .unwrap()
-            .insert(span_id.clone(), trace_id.to_string());
+            .insert(span_id, trace_id.to_string());
         SpanHandle {
             event,
-            registry: self as *const Self,
+            state: Arc::clone(&self.state),
         }
     }
 
-    /// Open a child span under a parent. The caller must keep the registry
-    /// alive for as long as the returned handle is in scope.
+    /// Open a child span under a parent.
     pub fn open_child(&self, parent_span_id: &str, operation: &str) -> SpanHandle {
         let trace_id = self
+            .state
             .open_spans
             .lock()
             .unwrap()
             .get(parent_span_id)
             .cloned()
             .unwrap_or_else(|| "unknown-trace".to_string());
-        let span_id = format!("span-{}", self.next_id.fetch_add(1, Ordering::Relaxed));
+        let span_id = format!(
+            "span-{}",
+            self.state.next_id.fetch_add(1, Ordering::Relaxed)
+        );
         let event = SpanEvent {
             span_id: span_id.clone(),
             parent_span_id: Some(parent_span_id.to_string()),
@@ -157,42 +190,35 @@ impl SpanRegistry {
             success: true,
             error_code: None,
         };
-        self.open_spans
+        self.state
+            .open_spans
             .lock()
             .unwrap()
-            .insert(span_id.clone(), trace_id);
+            .insert(span_id, trace_id);
         SpanHandle {
             event,
-            registry: self as *const Self,
-        }
-    }
-
-    /// Record a completed span and optionally export.
-    fn record(&self, event: SpanEvent) {
-        self.spans.lock().unwrap().push(event.clone());
-        if let Some(exporter) = &self.exporter {
-            let _ = exporter.export(std::slice::from_ref(&event));
+            state: Arc::clone(&self.state),
         }
     }
 
     /// All completed spans so far.
     pub fn completed(&self) -> Vec<SpanEvent> {
-        self.spans.lock().unwrap().clone()
+        self.state.spans.lock().unwrap().clone()
     }
 
     /// Clear recorded spans.
     pub fn clear(&self) {
-        self.spans.lock().unwrap().clear();
+        self.state.spans.lock().unwrap().clear();
     }
 
     /// Number of completed spans.
     pub fn len(&self) -> usize {
-        self.spans.lock().unwrap().len()
+        self.state.spans.lock().unwrap().len()
     }
 
     /// Whether no spans have been recorded.
     pub fn is_empty(&self) -> bool {
-        self.spans.lock().unwrap().is_empty()
+        self.state.spans.lock().unwrap().is_empty()
     }
 }
 
@@ -266,5 +292,44 @@ mod tests {
         let registry = SpanRegistry::new().with_exporter(Arc::new(NullExporter));
         drop(registry.open_root("t", "op"));
         assert_eq!(registry.len(), 1);
+    }
+
+    /// Failure: a handle that outlives its registry drops safely.
+    ///
+    /// The old handle held `*const SpanRegistry` (plus a hand-written
+    /// `unsafe impl Send`), so this order was a use-after-free. Now the handle
+    /// owns an `Arc` of the state: the registry value goes away, the state does
+    /// not, and the drop records into live memory.
+    #[test]
+    fn a_handle_that_outlives_its_registry_still_drops_safely() {
+        let registry = SpanRegistry::new();
+        let span = registry.open_root("trace-1", "memory.search");
+        drop(registry);
+        drop(span); // would have dereferenced freed memory before RM-A3
+    }
+
+    /// Positive: a span handle is `Send` without any `unsafe` impl.
+    #[test]
+    fn a_span_handle_can_be_finished_on_another_thread() {
+        let registry = SpanRegistry::new();
+        let span = registry.open_root("trace-1", "memory.search");
+        std::thread::spawn(move || {
+            drop(span);
+        })
+        .join()
+        .expect("the worker thread finished the span");
+        let events = registry.completed();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].operation, "memory.search");
+    }
+
+    /// Boundary: a child span opened for an unknown parent falls back to a
+    /// trace id instead of panicking (unchanged behaviour, now on shared state).
+    #[test]
+    fn a_child_of_an_unknown_parent_gets_a_placeholder_trace() {
+        let registry = SpanRegistry::new();
+        let child = registry.open_child("span-missing", "memory.search");
+        drop(child);
+        assert_eq!(registry.completed()[0].trace_id, "unknown-trace");
     }
 }

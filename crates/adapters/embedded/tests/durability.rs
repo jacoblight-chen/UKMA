@@ -31,6 +31,53 @@ fn satisfies_the_minimum_production_profile() {
         "embedded adapter must provide every minimum-profile capability (§40.5)"
     );
     capabilities.assert_minimum_profile().unwrap();
+    // RM-E9: no port exposes backup/restore, so no adapter may claim it.
+    assert!(
+        !capabilities.backup_restore,
+        "backup_restore has no port to rest on; the declaration must be false"
+    );
+    let _ = std::fs::remove_file(&path);
+}
+
+/// A snapshot written before the six-field scope key is rekeyed on open, so an
+/// upgraded store keeps serving its rows.
+#[test]
+fn a_legacy_three_field_bucket_is_rekeyed_on_open() {
+    let path = temp_path("rekey");
+    // A v1 snapshot keyed by `tenant\x1fproject\x1frepo` (the pre-six-field key).
+    let legacy = serde_json::json!({
+        "format": 1,
+        "schema_version": 1,
+        "manifests": {},
+        "writers": {},
+        "events": {},
+        "acked": [],
+        "dead": {},
+        "entries": {
+            "tenant-a\u{1f}project-1\u{1f}": {
+                "graph/manifest": {
+                    "key": "graph/manifest",
+                    "value": {"gen": 7},
+                    "revision": 1,
+                    "etag": "etag-1"
+                }
+            }
+        }
+    });
+    std::fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+
+    let store = EmbeddedStore::open(&path).unwrap();
+    let entry = store
+        .get(&scope(), "graph/manifest")
+        .unwrap()
+        .expect("the legacy row is reachable under the canonical scope");
+    assert_eq!(entry.value, serde_json::json!({"gen": 7}));
+
+    // The flush writes the canonical key back, so the migration is one-time.
+    store.flush().unwrap();
+    let raw = std::fs::read(&path).unwrap();
+    let text = String::from_utf8(raw).unwrap();
+    assert!(!text.contains("tenant-a\u{1f}project-1\u{1f}\""), "{text}");
     let _ = std::fs::remove_file(&path);
 }
 
@@ -181,6 +228,48 @@ fn scope_isolation_holds_across_reload() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// RM-E9: the `delete_tombstone` claim, probed rather than asserted.
+///
+/// The metadata port has no destructive delete: a record is removed by writing
+/// a tombstone (the domain's `tombstoned` flag) through `put_cas`, so the store
+/// can still observe that the record existed. This is the behaviour the
+/// capability declaration rests on — and it survives a reload, which is what
+/// makes the tombstone durable rather than a memory artefact.
+#[test]
+fn a_delete_leaves_an_observable_tombstone() {
+    let path = temp_path("tombstone");
+    let s = scope();
+    {
+        let store = EmbeddedStore::open(&path).unwrap();
+        store
+            .put_cas(
+                &s,
+                "memory/1",
+                serde_json::json!({"tombstoned": false}),
+                None,
+            )
+            .unwrap();
+        let tombstone = serde_json::json!({"tombstoned": true});
+        let entry = store
+            .put_cas(&s, "memory/1", tombstone.clone(), Some(1))
+            .expect("a delete is a value update, not a row removal");
+        assert_eq!(entry.value, tombstone);
+        store.flush().unwrap();
+    }
+    let store = EmbeddedStore::open(&path).unwrap();
+    let observed = store
+        .get(&s, "memory/1")
+        .unwrap()
+        .expect("the tombstone is still observable after a reload");
+    assert_eq!(observed.value, serde_json::json!({"tombstoned": true}));
+    let listed = store.list(&s, "memory/", 10, None).unwrap().0;
+    assert!(
+        listed.iter().any(|entry| entry.key == "memory/1"),
+        "the tombstoned record stays on the list surface"
+    );
+    let _ = std::fs::remove_file(&path);
+}
+
 #[test]
 fn unavailable_profile_helper_reports_honestly() {
     let capabilities =
@@ -188,4 +277,29 @@ fn unavailable_profile_helper_reports_honestly() {
     assert!(!capabilities.available);
     assert_eq!(capabilities.unavailable_reason, "no server configured");
     assert!(capabilities.assert_minimum_profile().is_err());
+}
+
+#[test]
+fn outbox_dead_lettered_event_is_never_redelivered() {
+    let path = temp_path("outbox-dead");
+    let store = EmbeddedStore::open(&path).unwrap();
+    let s = scope();
+    store
+        .enqueue(&s, event("evt-1", "memory.revision.committed", 1))
+        .unwrap();
+    store
+        .dead_letter(&s, "proj-1", "evt-1", "poison payload")
+        .unwrap();
+    assert!(
+        store.pending(&s, "proj-1", 10).unwrap().is_empty(),
+        "a dead-lettered event must not be redelivered (poison loop)"
+    );
+    // Dead-lettering twice keeps a single record and a deterministic order.
+    store
+        .dead_letter(&s, "proj-1", "evt-1", "poison payload")
+        .unwrap();
+    assert_eq!(store.dead_letters(&s, "proj-1").unwrap(), vec!["evt-1"]);
+    // A different consumer is unaffected.
+    assert_eq!(store.pending(&s, "proj-2", 10).unwrap().len(), 1);
+    let _ = std::fs::remove_file(&path);
 }

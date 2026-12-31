@@ -131,6 +131,26 @@ impl GraphQuery {
         nodes: &[GraphNode],
         edges: &[GraphEdge],
     ) -> Result<usize> {
+        // A batch is a write through the same facade as every read: the scope
+        // must be a real one, and every entity must be one the caller is
+        // allowed to see — a hidden node is never silently written over.
+        crate::engine::GraphEngine::validate_scope(scope)?;
+        for node in nodes {
+            if !self.authorizer.may_read(scope, &node.id) {
+                return Err(GraphError::CrossScopeDenied {
+                    tenant_id: scope.tenant_id.clone(),
+                    project_id: scope.project_id.clone(),
+                });
+            }
+        }
+        for edge in edges {
+            if !self.authorizer.may_traverse(scope, &edge.id) {
+                return Err(GraphError::CrossScopeDenied {
+                    tenant_id: scope.tenant_id.clone(),
+                    project_id: scope.project_id.clone(),
+                });
+            }
+        }
         let mut known: Vec<CanonicalId> = self.store.node_ids(scope)?;
         for node in nodes {
             if !known.contains(&node.id) {
@@ -242,12 +262,14 @@ impl GraphQuery {
                 if !self.authorizer.may_read(scope, &next) {
                     continue;
                 }
-                if edges.len() >= bounds.max_edges as usize {
-                    return Err(GraphError::ResourceLimit {
-                        limit: u64::from(bounds.max_edges),
-                    });
-                }
+                // Deduplicate before counting: a `Direction::Both` walk sees
+                // the same edge twice and must not trip the resource limit.
                 if !edges.contains(&edge) {
+                    if edges.len() >= bounds.max_edges as usize {
+                        return Err(GraphError::ResourceLimit {
+                            limit: u64::from(bounds.max_edges),
+                        });
+                    }
                     edges.push(edge);
                 }
                 if visited.contains(&next) {
@@ -288,26 +310,24 @@ impl GraphQuery {
         if !self.authorizer.may_read(scope, start) || !self.authorizer.may_read(scope, end) {
             return Ok(Vec::new());
         }
-        let mut blocked = Vec::new();
-        for id in self.store.node_ids(scope)? {
-            if !self.authorizer.may_read(scope, &id) {
-                blocked.push(id);
-            }
-        }
-        // Delegate to the S1 implementation which already enforces bounds and
-        // deterministic ordering; hidden nodes are excluded by re-filtering.
-        let paths = crate::algorithms::find_all_paths(
+        let blocked: std::collections::HashSet<CanonicalId> = self
+            .store
+            .node_ids(scope)?
+            .into_iter()
+            .filter(|id| !self.authorizer.may_read(scope, id))
+            .collect();
+        // Prune inside the walk: a hidden node is never entered, so a hidden
+        // branch can neither consume the path budget nor trip the resource
+        // limit (which would reveal that it exists).
+        crate::algorithms::find_all_paths_where(
             self.store.as_ref(),
             scope,
             start,
             end,
             max_depth,
             Some(max_paths),
-        )?;
-        Ok(paths
-            .into_iter()
-            .filter(|path| path.iter().all(|id| !blocked.contains(id)))
-            .collect())
+            &|id| !blocked.contains(id),
+        )
     }
 
     /// Query relations matching a filter (`query_relations`).

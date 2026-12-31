@@ -97,7 +97,7 @@ impl GraphEngine {
         }
     }
 
-    fn validate_scope(scope: &ScopeKey) -> Result<()> {
+    pub(crate) fn validate_scope(scope: &ScopeKey) -> Result<()> {
         if scope.tenant_id.trim().is_empty() {
             return Err(GraphError::InvalidArgument {
                 field: "tenant_id",

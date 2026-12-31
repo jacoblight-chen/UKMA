@@ -68,7 +68,10 @@ fn seeded_database(name: &str) -> String {
 /// under the CLI's default scope — the same scope `Options::context` uses.
 fn gateway_with_connection(endpoint: &str) -> Gateway {
     let services = Services::in_memory().with_db_driver(Arc::new(SqliteClient));
-    let gateway = build(&services).expect("the dev gateway builds");
+    // Local-trusted profile: the CLI channel already authenticated the caller,
+    // so the envelope's scopes are granted (the gateway default denies).
+    let gateway =
+        ukma_mcp::gateway::local_trusted(build(&services).expect("the dev gateway builds"));
     let context = RequestContext {
         request_id: "seed-connect".into(),
         trace_id: "trace-seed".into(),

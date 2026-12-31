@@ -153,6 +153,14 @@ fn metadata_list_pages_with_stable_order() {
     );
     assert!(cursor.is_none(), "last page has no cursor");
 
+    // A page that exactly fills `limit` is still the last page: no cursor.
+    let (exact, cursor) = store.list(&s, "a", 3, None).unwrap();
+    assert_eq!(exact.len(), 3);
+    assert!(
+        cursor.is_none(),
+        "a full final page must not point at an empty page"
+    );
+
     let (all, _) = store.list(&s, "", 10, None).unwrap();
     assert_eq!(all.len(), 4, "empty prefix lists everything in scope");
 }
@@ -250,6 +258,123 @@ fn fulltext_analyzers_and_scopes_are_isolated() {
         .is_empty());
 }
 
+#[test]
+fn fulltext_matches_a_cjk_substring_inside_a_run() {
+    let store = InMemoryFullText::new();
+    let s = scope("t", "p");
+    let mut fields = BTreeMap::new();
+    fields.insert(
+        "content".to_string(),
+        "分形記憶系統支援語意檢索".to_string(),
+    );
+    store
+        .index(
+            &s,
+            "cjk-jieba-v1",
+            &FullTextDoc {
+                id: "d1".into(),
+                revision: "r1".into(),
+                fields,
+            },
+        )
+        .unwrap();
+    // A query that is only part of the ideograph run still matches.
+    let hits = store
+        .search(&s, "cjk-jieba-v1", None, "記憶系統", 5)
+        .unwrap();
+    assert_eq!(hits.len(), 1, "CJK substring must match inside the run");
+    // A different analyzer keeps its own namespace.
+    assert!(store
+        .search(&s, "icu-v1", None, "記憶系統", 5)
+        .unwrap()
+        .is_empty());
+}
+
+// ---------- Scope key ----------
+
+#[test]
+fn all_six_scope_fields_isolate_data() {
+    use storage_ports::{scope_from_key, scope_key};
+
+    let base = scope("t", "p");
+    let session_a = ScopeRef {
+        session_id: Some("s1".into()),
+        ..base.clone()
+    };
+    let session_b = ScopeRef {
+        session_id: Some("s2".into()),
+        ..base.clone()
+    };
+    let agent_a = ScopeRef {
+        agent_id: Some("a1".into()),
+        ..base.clone()
+    };
+    let workspace_a = ScopeRef {
+        workspace_id: Some("w1".into()),
+        ..base.clone()
+    };
+
+    // Every dimension of the scope changes the key: no two scopes collide.
+    assert_ne!(scope_key(&base), scope_key(&session_a));
+    assert_ne!(scope_key(&session_a), scope_key(&session_b));
+    assert_ne!(scope_key(&base), scope_key(&agent_a));
+    assert_ne!(scope_key(&base), scope_key(&workspace_a));
+
+    // The key round-trips: every field survives.
+    assert_eq!(
+        scope_from_key(&scope_key(&session_a)),
+        Some(session_a.clone())
+    );
+    assert_eq!(scope_from_key(&scope_key(&base)), Some(base.clone()));
+    // A key from an older (shorter) format is unattributable, never guessed.
+    assert_eq!(scope_from_key("t\u{1f}p\u{1f}"), None);
+
+    // Behaviour: the two sessions are different buckets, not one shared one.
+    let store = InMemoryOutbox::new();
+    store.enqueue(&session_a, event("e1")).unwrap();
+    assert!(store
+        .pending(&session_b, "consumer", 10)
+        .unwrap()
+        .is_empty());
+    assert_eq!(store.pending(&session_a, "consumer", 10).unwrap().len(), 1);
+}
+
+/// RM-B5: the graph port's tenant/project-only scope has ONE canonical key
+/// (the six-component `scope_key` with the four optional dimensions empty),
+/// and a legacy two-part row rekeys to exactly that key.
+#[test]
+fn the_graph_scope_key_is_the_canonical_tenant_project_key() {
+    use storage_ports::{rekey_legacy_tenant_project_key, scope_key, tenant_project_scope_key};
+
+    let base = scope("t", "p");
+    assert_eq!(tenant_project_scope_key("t", "p"), scope_key(&base));
+
+    // A legacy two-part graph key rewrites to the canonical form …
+    let legacy = "t\u{1f}p";
+    assert_eq!(
+        rekey_legacy_tenant_project_key(legacy).as_deref(),
+        Some(tenant_project_scope_key("t", "p").as_str())
+    );
+    // … and an already-canonical key is never rewritten again (idempotent).
+    assert_eq!(
+        rekey_legacy_tenant_project_key(&tenant_project_scope_key("t", "p")),
+        None
+    );
+    // A narrower scope is a different key: the graph rows of a tenant/project
+    // are never confused with a session-scoped row.
+    let session_scoped = ScopeRef {
+        session_id: Some("s1".into()),
+        ..base.clone()
+    };
+    assert_ne!(
+        tenant_project_scope_key("t", "p"),
+        scope_key(&session_scoped)
+    );
+    // Failure: a scope without a tenant or project is refused, never keyed.
+    assert!(storage_ports::validate_scope(&scope("", "p")).is_err());
+    assert!(storage_ports::validate_scope(&scope("t", " ")).is_err());
+}
+
 // ---------- Outbox ----------
 
 #[test]
@@ -279,6 +404,27 @@ fn outbox_dead_letter_is_recorded() {
         .unwrap();
     assert_eq!(store.dead_letters(&s, "proj-1").unwrap(), vec!["e1"]);
     assert!(store.dead_letters(&s, "proj-2").unwrap().is_empty());
+}
+
+#[test]
+fn outbox_dead_lettered_event_is_never_redelivered() {
+    let store = InMemoryOutbox::new();
+    let s = scope("t", "p");
+    store.enqueue(&s, event("e1")).unwrap();
+    store
+        .dead_letter(&s, "proj-1", "e1", "poison payload")
+        .unwrap();
+    assert!(
+        store.pending(&s, "proj-1", 10).unwrap().is_empty(),
+        "a dead-lettered event must not be offered again (no poison loop)"
+    );
+    // Dead-lettering twice records one entry, not two.
+    store
+        .dead_letter(&s, "proj-1", "e1", "poison payload")
+        .unwrap();
+    assert_eq!(store.dead_letters(&s, "proj-1").unwrap(), vec!["e1"]);
+    // Another consumer is unaffected.
+    assert_eq!(store.pending(&s, "proj-2", 10).unwrap().len(), 1);
 }
 
 // ---------- Vector ----------
@@ -463,4 +609,30 @@ fn only_an_internal_error_is_retryable() {
     }
     .retryable());
     assert!(!StorageError::MigrationChainBroken { from: 1, next: 3 }.retryable());
+}
+
+/// A legacy three-component scope key is rekeyed to the canonical
+/// six-component form; a canonical key (and anything else) is left alone.
+#[test]
+fn a_legacy_scope_key_is_rekeyed_and_a_canonical_one_is_not() {
+    let legacy = "tenant-a\u{1f}project-1\u{1f}repo-9";
+    let rekeyed = storage_ports::rekey_legacy_scope_key(legacy).expect("a legacy key");
+    assert_eq!(
+        rekeyed,
+        storage_ports::scope_key(&ukma_contracts::ScopeRef {
+            tenant_id: "tenant-a".into(),
+            project_id: "project-1".into(),
+            repo_id: Some("repo-9".into()),
+            workspace_id: None,
+            agent_id: None,
+            session_id: None,
+        })
+    );
+    // Idempotent: the canonical key is not a legacy key.
+    assert_eq!(storage_ports::rekey_legacy_scope_key(&rekeyed), None);
+    // A non-scope key (no separator) is left alone.
+    assert_eq!(
+        storage_ports::rekey_legacy_scope_key("graph/manifest"),
+        None
+    );
 }

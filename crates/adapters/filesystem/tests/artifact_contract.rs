@@ -117,5 +117,10 @@ fn capability_is_declared_but_not_canonical_metadata() {
         !capabilities.durable_outbox,
         "the artifact adapter must not claim outbox capabilities it does not provide"
     );
+    // RM-E9: no port exposes backup/restore, so no adapter may claim it.
+    assert!(
+        !capabilities.backup_restore,
+        "backup_restore has no port to rest on; the declaration must be false"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }

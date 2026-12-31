@@ -14,7 +14,7 @@
 //! Known limits (stated, not hidden): single-process single-writer; durability
 //! is obtained at [`EmbeddedStore::flush`], not per mutation.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -39,12 +39,8 @@ fn legacy_schema_version() -> u32 {
 }
 
 fn scope_key(scope: &ScopeRef) -> String {
-    format!(
-        "{}\u{1f}{}\u{1f}{}",
-        scope.tenant_id,
-        scope.project_id,
-        scope.repo_id.as_deref().unwrap_or("")
-    )
+    // One canonical key for every adapter: all six scope fields isolate data.
+    storage_ports::scope_key(scope)
 }
 
 /// Reconstruct a [`ScopeRef`] from a `scope_key` bucket. The persisted
@@ -52,21 +48,7 @@ fn scope_key(scope: &ScopeRef) -> String {
 /// resolves them back; an unparseable key is skipped (the projection is a
 /// rebuildable cache, never a hard failure).
 fn scope_of_key(key: &str) -> Option<ScopeRef> {
-    let mut parts = key.split('\u{1f}');
-    let tenant_id = parts.next()?.to_string();
-    let project_id = parts.next()?.to_string();
-    let repo_id = parts
-        .next()
-        .filter(|repo| !repo.is_empty())
-        .map(str::to_string);
-    Some(ScopeRef {
-        tenant_id,
-        project_id,
-        repo_id,
-        workspace_id: None,
-        agent_id: None,
-        session_id: None,
-    })
+    storage_ports::scope_from_key(key)
 }
 
 fn etag_of(key: &str, revision: u64, value: &serde_json::Value) -> String {
@@ -115,6 +97,48 @@ struct PersistedState {
     vector_items: BTreeMap<String, BTreeMap<String, BTreeMap<String, VectorItem>>>,
 }
 
+/// Rewrite every legacy three-component scope bucket to the canonical
+/// six-component key (one-time, idempotent).
+///
+/// A bucket whose canonical target already exists keeps its rows where they
+/// are: merging two buckets would have to pick a winner, and dropping data is
+/// worse than leaving a legacy bucket for a later migration to report.
+fn rekey_legacy_buckets(mut state: PersistedState) -> PersistedState {
+    fn rekey_map<V>(map: &mut BTreeMap<String, V>) {
+        let legacy: Vec<String> = map
+            .keys()
+            .filter(|bucket| storage_ports::rekey_legacy_scope_key(bucket).is_some())
+            .cloned()
+            .collect();
+        for old in legacy {
+            let Some(new) = storage_ports::rekey_legacy_scope_key(&old) else {
+                continue;
+            };
+            if map.contains_key(&new) {
+                continue;
+            }
+            if let Some(value) = map.remove(&old) {
+                map.insert(new, value);
+            }
+        }
+    }
+
+    rekey_map(&mut state.entries);
+    rekey_map(&mut state.manifests);
+    rekey_map(&mut state.writers);
+    rekey_map(&mut state.events);
+    rekey_map(&mut state.dead);
+    rekey_map(&mut state.fulltext_docs);
+    rekey_map(&mut state.vector_profiles);
+    rekey_map(&mut state.vector_items);
+    for acked in state.acked.iter_mut() {
+        if let Some(new) = storage_ports::rekey_legacy_scope_key(&acked.0) {
+            acked.0 = new;
+        }
+    }
+    state
+}
+
 /// Embedded canonical store with a durable outbox.
 pub struct EmbeddedStore {
     path: PathBuf,
@@ -148,6 +172,10 @@ impl EmbeddedStore {
                 ..Default::default()
             }
         };
+        // One-time rekey of buckets written before the six-field scope key: a
+        // legacy `tenant␟project␟repo` bucket becomes the canonical key, so an
+        // upgraded store keeps serving its rows instead of orphaning them.
+        let state = rekey_legacy_buckets(state);
         // Boot replay of the derived projections: the persisted caches are
         // rebuilt into the live in-memory indexes, so the development
         // profile's serving surface survives a restart (§6.4: they remain
@@ -334,8 +362,16 @@ impl MetadataPort for EmbeddedStore {
                 .unwrap_or(entries.len()),
             None => 0,
         };
-        let page: Vec<MetadataEntry> = entries.into_iter().skip(start).take(limit).collect();
-        let next = if page.len() == limit {
+        // Fetch one extra entry: a cursor is only returned when a further
+        // entry really exists, so the last page never points at an empty one.
+        let mut page: Vec<MetadataEntry> = entries
+            .into_iter()
+            .skip(start)
+            .take(limit.saturating_add(1))
+            .collect();
+        let has_more = page.len() > limit;
+        page.truncate(limit);
+        let next = if has_more {
             page.last().map(|entry| entry.key.clone())
         } else {
             None
@@ -423,6 +459,12 @@ impl OutboxPort for EmbeddedStore {
         let guard = self.state.lock().map_err(|_| lock_error())?;
         let key = scope_key(scope);
         let acked: HashSet<&(String, String, String)> = guard.acked.iter().collect();
+        let dead: HashSet<&str> = guard
+            .dead
+            .get(&key)
+            .and_then(|bucket| bucket.get(consumer))
+            .map(|entries| entries.iter().map(|(id, _)| id.as_str()).collect())
+            .unwrap_or_default();
         Ok(guard
             .events
             .get(&key)
@@ -434,7 +476,7 @@ impl OutboxPort for EmbeddedStore {
                             key.clone(),
                             consumer.to_string(),
                             event.event_id.clone(),
-                        ))
+                        )) && !dead.contains(event.event_id.as_str())
                     })
                     .take(limit)
                     .cloned()
@@ -462,25 +504,32 @@ impl OutboxPort for EmbeddedStore {
     ) -> PortResult<()> {
         validate_scope(scope)?;
         let mut guard = self.state.lock().map_err(|_| lock_error())?;
-        guard
+        let entries = guard
             .dead
             .entry(scope_key(scope))
             .or_default()
             .entry(consumer.to_string())
-            .or_default()
-            .push((event_id.to_string(), reason.to_string()));
+            .or_default();
+        // One dead-letter record per event id, mirroring the SQL adapters
+        // (primary key `(scope, consumer, event_id)`).
+        if !entries.iter().any(|(id, _)| id == event_id) {
+            entries.push((event_id.to_string(), reason.to_string()));
+        }
         Ok(())
     }
 
     fn dead_letters(&self, scope: &ScopeRef, consumer: &str) -> PortResult<Vec<String>> {
         validate_scope(scope)?;
         let guard = self.state.lock().map_err(|_| lock_error())?;
-        Ok(guard
+        let mut ids: Vec<String> = guard
             .dead
             .get(&scope_key(scope))
             .and_then(|bucket| bucket.get(consumer))
             .map(|entries| entries.iter().map(|(id, _)| id.clone()).collect())
-            .unwrap_or_default())
+            .unwrap_or_default();
+        // Deterministic order, matching `ORDER BY event_id` in the SQL adapters.
+        ids.sort();
+        Ok(ids)
     }
 }
 
@@ -636,7 +685,9 @@ impl CapabilityProbe for EmbeddedStore {
             ],
             transaction_scope: TransactionScope::MultiAggregate,
             atomic_batch: true,
+            write_idempotency: true,
             compare_and_swap: true,
+            typed_key_equality: true,
             snapshot_reads: true,
             acl_filtering: true,
             stable_cursor: true,
@@ -644,7 +695,9 @@ impl CapabilityProbe for EmbeddedStore {
             vector_filters: true,
             fulltext_analyzers: vec!["icu-v1".to_string(), "cjk-jieba-v1".to_string()],
             durable_outbox: true,
-            backup_restore: true,
+            durable_canonical_transaction: true,
+            delete_tombstone: true,
+            backup_restore: false,
             max_batch_size: 1000,
             available: true,
             unavailable_reason: String::new(),
@@ -690,7 +743,3 @@ pub fn event(event_id: &str, event_type: &str, revision: u64) -> OutboxEvent {
         idempotency_key: None,
     }
 }
-
-/// Silence unused-import warnings for `HashMap` when only tests use it.
-#[allow(dead_code)]
-type Unused = HashMap<String, String>;

@@ -28,8 +28,12 @@ fn gpostgres(error: postgres::Error) -> GraphError {
     GraphError::Internal(format!("postgres: {error}"))
 }
 
+/// RM-B5 / RM-C3: the graph rows use the ONE canonical scope key (the
+/// six-component `storage_ports::scope_key` with the four optional
+/// dimensions empty), so `purge_scope` — which deletes by that key — reaches
+/// the graph projections instead of leaving them behind.
 fn graph_scope(scope: &ScopeKey) -> String {
-    format!("{}\u{1f}{}", scope.tenant_id, scope.project_id)
+    storage_ports::tenant_project_scope_key(&scope.tenant_id, &scope.project_id)
 }
 
 fn validate_scope(scope: &ScopeKey) -> Result<()> {

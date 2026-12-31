@@ -12,7 +12,30 @@ impl MemoryService {
     /// `memory.fold` — fold sources into a `FoldedResult` without losing evidence.
     pub fn fold(&self, ctx: &RequestContext, request: &FoldMemory) -> Result<FoldedResult> {
         self.authorizer.require_scope(ctx, SCOPE_FOLD)?;
-        self.fold_internal(ctx, &request.input, request.model_score)
+        let result = self.fold_internal(ctx, &request.input, request.model_score)?;
+        // RM-E1: `memory.fold` declares `memory.folded`. The fold itself is a
+        // pure computation (the result is the caller's to store), so the event
+        // is the audit record that one was produced: closed payload, §40.6 —
+        // counts and the fold level, never the folded text.
+        let aggregate = result
+            .source_refs
+            .first()
+            .cloned()
+            .unwrap_or_else(|| format!("fold:{}", request.input.policy_id));
+        self.record_event(
+            "memory.folded",
+            &aggregate,
+            u64::from(result.fold_level),
+            ctx.idempotency_key.clone(),
+            serde_json::json!({
+                "policy_id": request.input.policy_id,
+                "sources": result.source_refs.len(),
+                "fold_level": result.fold_level,
+                "forced_preserve": result.forced_preserve,
+                "tokens": result.token_count,
+            }),
+        );
+        Ok(result)
     }
 
     fn fold_internal(
@@ -227,12 +250,32 @@ impl MemoryService {
             block.state = WorkingState::Paged;
             block.page_id = Some(page_id.clone());
         }
-        Ok(PagingReceipt {
-            block: Ref::new(block_id, MemoryKind::Working, block_etag),
-            page_ref: Some(Ref::new(page_id, MemoryKind::Working, checksum.clone())),
+        let receipt = PagingReceipt {
+            block: Ref::new(block_id.clone(), MemoryKind::Working, block_etag),
+            page_ref: Some(Ref::new(
+                page_id.clone(),
+                MemoryKind::Working,
+                checksum.clone(),
+            )),
             status: PagingStatus::PagedOut,
             integrity_hash: checksum,
-        })
+        };
+        drop(state);
+        // RM-E1: `memory.page_out` declares `memory.paged_out`. The event now
+        // travels on the durable outbox (closed payload, §40.6 — ids only,
+        // never the paged content).
+        self.record_event(
+            "memory.paged_out",
+            &block_id,
+            revision,
+            ctx.idempotency_key.clone(),
+            serde_json::json!({
+                "block_id": block_id,
+                "page_id": page_id,
+                "revision": revision,
+            }),
+        );
+        Ok(receipt)
     }
 
     // -- MAPI-15 -------------------------------------------------------------
@@ -304,6 +347,23 @@ impl MemoryService {
             status: PagingStatus::PagedIn,
             integrity_hash: page.checksum,
         };
+        let block_id = page.block_id.clone();
+        let page_id = page.page_id.clone();
+        let revision = page.memory_revision;
+        drop(state);
+        // RM-E1: `memory.page_in` declares `memory.paged_in`. The event now
+        // travels on the durable outbox (closed payload, §40.6 — ids only).
+        self.record_event(
+            "memory.paged_in",
+            &block_id,
+            revision,
+            ctx.idempotency_key.clone(),
+            serde_json::json!({
+                "block_id": block_id,
+                "page_id": page_id,
+                "revision": revision,
+            }),
+        );
         Ok(PageInResult {
             block: view,
             receipt,
@@ -367,7 +427,25 @@ impl MemoryService {
             editor,
         )?;
         let view = window.view(item.kind);
+        let window_id = view.window_id.clone();
+        let memory_id = request.fact.id.clone();
+        let revision = item.revisions.head().revision;
         item.windows.push(window);
+        drop(state);
+        // RM-E1: `memory.begin_reconsolidation` declares
+        // `memory.reconsolidation.opened`. The event now travels on the durable
+        // outbox (closed payload, §40.6 — ids only).
+        self.record_event(
+            "memory.reconsolidation.opened",
+            &memory_id,
+            revision,
+            ctx.idempotency_key.clone(),
+            serde_json::json!({
+                "memory_id": memory_id,
+                "window_id": window_id,
+                "revision": revision,
+            }),
+        );
         Ok(view)
     }
 
@@ -442,6 +520,22 @@ impl MemoryService {
                 episode.importance_score = importance;
             }
         }
+        let revision = item.revisions.head().revision;
+        drop(state);
+        // RM-E1a: the receipt already named `memory.reconsolidation.committed`;
+        // the event now travels on the durable outbox (closed payload, §40.6 —
+        // identity and shape only, never the revised text).
+        self.record_event(
+            "memory.reconsolidation.committed",
+            &item_id,
+            revision,
+            ctx.idempotency_key.clone(),
+            serde_json::json!({
+                "memory_id": item_id,
+                "window_id": request.window_id,
+                "revision": revision,
+            }),
+        );
         Ok(ChangeReceipt {
             resource_id: item_id,
             etag,
@@ -760,6 +854,24 @@ impl MemoryService {
         for link in &outcome.stale_trace_links {
             state.stale_trace_links.insert(link.clone());
         }
+        let memory_id = request.memory.id.clone();
+        let deleted_links = outcome.stale_trace_links.len();
+        drop(state);
+        // RM-E1: `memory.forget` declares `memory.deleted`. The event now
+        // travels on the durable outbox (closed payload, §40.6 — the id, the
+        // reason's length and the link count, never the reason's text or the
+        // record's content).
+        self.record_event(
+            "memory.deleted",
+            &memory_id,
+            revision,
+            ctx.idempotency_key.clone(),
+            serde_json::json!({
+                "memory_id": memory_id,
+                "revision": revision,
+                "stale_trace_links": deleted_links,
+            }),
+        );
         Ok(outcome.receipt)
     }
 
@@ -887,7 +999,13 @@ impl MemoryService {
         }
         candidates.sort_by(|left, right| left.id.cmp(&right.id));
 
-        let used = Self::used_tokens(&state, &request.session_id, &request.agent_id);
+        let used = Self::used_tokens(
+            &state,
+            &requested.tenant_id,
+            &requested.project_id,
+            &request.session_id,
+            &request.agent_id,
+        );
         let utilisation = if budget.wm == 0 {
             100u8
         } else {
@@ -966,6 +1084,30 @@ impl MemoryService {
                 }
             }
         }
+        let agent_id = request.agent_id.clone();
+        let session_id = request.session_id.clone();
+        let selected = plan.selected.len();
+        let candidates = plan.candidates.len();
+        let dry_run = request.dry_run;
+        let policy_id = request.policy_id.clone();
+        drop(state);
+        // RM-E1: `memory.evaluate_eviction` declares `memory.eviction.planned`.
+        // The event now travels on the durable outbox (closed payload, §40.6 —
+        // ids and counts only, never a block's content).
+        self.record_event(
+            "memory.eviction.planned",
+            &format!("eviction:{session_id}:{agent_id}"),
+            selected as u64,
+            ctx.idempotency_key.clone(),
+            serde_json::json!({
+                "session_id": session_id,
+                "agent_id": agent_id,
+                "policy_id": policy_id,
+                "candidates": candidates,
+                "selected": selected,
+                "planned": dry_run,
+            }),
+        );
         Ok(plan)
     }
 
@@ -990,7 +1132,13 @@ impl MemoryService {
         }
         let depth = self.depth_of(&state, ctx);
         let mut view = self.budget_for(&state, depth)?;
-        view.used = Self::used_tokens(&state, &request.session_id, &request.agent_id);
+        view.used = Self::used_tokens(
+            &state,
+            &requested.tenant_id,
+            &requested.project_id,
+            &request.session_id,
+            &request.agent_id,
+        );
         Ok(view)
     }
 

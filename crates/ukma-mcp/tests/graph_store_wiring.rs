@@ -57,6 +57,12 @@ fn envelope(operation: &str, scopes: &[&str], input: Value) -> RequestEnvelope<V
     }
 }
 
+/// Local-trusted profile: the gateway default grants nothing, and these tests
+/// drive it with an envelope that names the scopes it expects.
+fn trusted(gateway: Gateway) -> Gateway {
+    ukma_mcp::gateway::local_trusted(gateway)
+}
+
 fn dispatch(gateway: &Gateway, operation: &str, scopes: &[&str], input: Value) -> Value {
     let response = gateway.dispatch(envelope(operation, scopes, input));
     serde_json::to_value(response).expect("the response serialises")
@@ -65,20 +71,24 @@ fn dispatch(gateway: &Gateway, operation: &str, scopes: &[&str], input: Value) -
 #[test]
 fn the_source_bound_profiles_carry_the_shared_graph() {
     let gateways: Vec<Gateway> = vec![
-        build(&Services::with_code_sources(sources())).expect("wires"),
-        build(&Services::with_code_sources_policy(
-            sources(),
-            SearchPolicy::default(),
-        ))
-        .expect("wires"),
-        build(&Services::with_embedding_backend_and_parser(
-            sources(),
-            SearchPolicy::default(),
-            None,
-            BackendMode::GraphOnly,
-            None,
-        ))
-        .expect("wires"),
+        trusted(build(&Services::with_code_sources(sources())).expect("wires")),
+        trusted(
+            build(&Services::with_code_sources_policy(
+                sources(),
+                SearchPolicy::default(),
+            ))
+            .expect("wires"),
+        ),
+        trusted(
+            build(&Services::with_embedding_backend_and_parser(
+                sources(),
+                SearchPolicy::default(),
+                None,
+                BackendMode::GraphOnly,
+                None,
+            ))
+            .expect("wires"),
+        ),
     ];
 
     for (index, gateway) in gateways.iter().enumerate() {
@@ -101,11 +111,13 @@ fn the_source_bound_profiles_carry_the_shared_graph() {
 
 #[test]
 fn graph_status_without_the_read_scope_is_refused_on_the_wired_profiles() {
-    let gateway = build(&Services::with_code_sources_policy(
-        sources(),
-        SearchPolicy::default(),
-    ))
-    .expect("wires");
+    let gateway = trusted(
+        build(&Services::with_code_sources_policy(
+            sources(),
+            SearchPolicy::default(),
+        ))
+        .expect("wires"),
+    );
     let response = dispatch(&gateway, "code.graph_status", &["code:write"], json!({}));
     assert_eq!(
         response["status"], "error",
@@ -124,7 +136,7 @@ fn a_service_without_a_store_still_answers_capability_unavailable() {
         Arc::new(UnifiedParser::new()),
         sources(),
     ));
-    let gateway = build(&services).expect("wires");
+    let gateway = trusted(build(&services).expect("wires"));
     let response = dispatch(&gateway, "code.graph_status", &["code:read"], json!({}));
     assert_eq!(response["status"], "error");
     assert_eq!(response["error"]["code"], "CAPABILITY_UNAVAILABLE");

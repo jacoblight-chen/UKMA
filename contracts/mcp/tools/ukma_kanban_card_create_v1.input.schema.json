@@ -26,6 +26,7 @@
   },
   "$defs": {
     "wire.KanbanCardCreateRequest": {
+      "additionalProperties": false,
       "description": "`kanban.card_create` request (KANBAN-03).",
       "properties": {
         "board_id": {

@@ -26,6 +26,7 @@
   },
   "$defs": {
     "wire.OverviewRequest": {
+      "additionalProperties": false,
       "description": "`gateway.overview` request (ADR-102): the read-only merge of the OpenViking access / guides / overview semantics.",
       "type": "object"
     },

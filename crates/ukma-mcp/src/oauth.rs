@@ -17,12 +17,15 @@ use memory_domain::domain::{
     Authorize, AuthorizeReceipt, ClientListResult, ClientRegister, ClientRegisterReceipt,
     ClientView, TokenExchange, TokenReceipt, TokenVerifyResult,
 };
+use rand_core::{OsRng, RngCore};
 use sha2::{Digest, Sha256};
 
 /// The code time-to-live in seconds.
 pub const CODE_TTL_SECS: u64 = 60;
 /// The access token time-to-live in seconds.
 pub const TOKEN_TTL_SECS: u64 = 3600;
+/// Bytes of OS entropy in every credential (RM-A2): 256 bits.
+pub const CREDENTIAL_ENTROPY_BYTES: usize = 32;
 
 /// One registered client (the secret is stored as a digest only).
 #[derive(Debug, Clone)]
@@ -64,6 +67,9 @@ pub enum OauthFailure {
     NotFound,
     /// A bad argument (method, redirect, or verifier mismatch; generic message).
     InvalidArgument(&'static str),
+    /// The OS random source refused to produce bytes (RM-A2). Nothing is minted
+    /// to cover for it: a predictable credential is worse than no credential.
+    EntropyUnavailable(String),
 }
 
 impl std::fmt::Display for OauthFailure {
@@ -71,6 +77,9 @@ impl std::fmt::Display for OauthFailure {
         match self {
             Self::NotFound => write!(f, "not found"),
             Self::InvalidArgument(message) => write!(f, "invalid argument: {message}"),
+            Self::EntropyUnavailable(detail) => {
+                write!(f, "the OS random source is unavailable: {detail}")
+            }
         }
     }
 }
@@ -81,12 +90,27 @@ pub struct OAuthBroker {
     clients: BTreeMap<String, ClientRecord>,
     codes: BTreeMap<String, CodeRecord>,
     tokens: BTreeMap<String, TokenRecord>,
-    sequence: u64,
 }
 
-/// A one-time credential minted from the process sequence and the clock.
-fn mint(prefix: &str, sequence: u64, now: i64) -> String {
-    format!("{prefix}{sequence:016x}{now:x}")
+/// Fill `bytes` from the OS CSPRNG; a refusal is an error (RM-A2).
+fn fill_entropy(bytes: &mut [u8]) -> Result<(), OauthFailure> {
+    OsRng
+        .try_fill_bytes(bytes)
+        .map_err(|error| OauthFailure::EntropyUnavailable(error.to_string()))
+}
+
+/// A one-time credential minted from the OS CSPRNG.
+///
+/// Never from a sequence counter or the clock: either would let a holder of one
+/// credential derive (or guess) the next one.
+fn mint_from(
+    prefix: &str,
+    fill: impl Fn(&mut [u8]) -> Result<(), OauthFailure>,
+) -> Result<String, OauthFailure> {
+    let mut bytes = [0u8; CREDENTIAL_ENTROPY_BYTES];
+    fill(&mut bytes)?;
+    let body: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    Ok(format!("{prefix}{body}"))
 }
 
 /// BASE64URL without padding (RFC 7636).
@@ -134,10 +158,26 @@ impl OAuthBroker {
 
     /// `oauth.client_register`: mint a client id + secret (the secret is
     /// rendered exactly once, here).
-    pub fn register_client(&mut self, request: &ClientRegister, now: i64) -> ClientRegisterReceipt {
-        self.sequence += 1;
-        let client_id = mint("client-", self.sequence, now);
-        let secret = mint("ocs-", self.sequence, now);
+    ///
+    /// Both values are OS entropy (RM-A2); a refused entropy read registers
+    /// nothing and is reported as an error, never as a weaker credential.
+    pub fn register_client(
+        &mut self,
+        request: &ClientRegister,
+        now: i64,
+    ) -> Result<ClientRegisterReceipt, OauthFailure> {
+        self.register_client_from(request, now, fill_entropy)
+    }
+
+    /// [`Self::register_client`] with an explicit entropy source (the seam).
+    fn register_client_from(
+        &mut self,
+        request: &ClientRegister,
+        now: i64,
+        fill: impl Fn(&mut [u8]) -> Result<(), OauthFailure>,
+    ) -> Result<ClientRegisterReceipt, OauthFailure> {
+        let client_id = mint_from("client-", &fill)?;
+        let secret = mint_from("ocs-", &fill)?;
         let created_at = rfc3339(now);
         self.clients.insert(
             client_id.clone(),
@@ -148,12 +188,12 @@ impl OAuthBroker {
                 created_at: created_at.clone(),
             },
         );
-        ClientRegisterReceipt {
+        Ok(ClientRegisterReceipt {
             client_id,
             client_secret: Some(secret),
             redirect_uri: request.redirect_uri.clone(),
             created_at,
-        }
+        })
     }
 
     /// `oauth.client_list`: the registered clients (the secret never renders).
@@ -182,6 +222,22 @@ impl OAuthBroker {
         scopes: Vec<String>,
         now: i64,
     ) -> Result<AuthorizeReceipt, OauthFailure> {
+        self.authorize_from(request, principal_id, scopes, now, fill_entropy)
+    }
+
+    /// [`Self::authorize`] with an explicit entropy source (the seam).
+    #[allow(clippy::too_many_arguments)]
+    fn authorize_from(
+        &mut self,
+        request: &Authorize,
+        principal_id: &str,
+        scopes: Vec<String>,
+        now: i64,
+        fill: impl Fn(&mut [u8]) -> Result<(), OauthFailure>,
+    ) -> Result<AuthorizeReceipt, OauthFailure> {
+        // Every mutating operation drops expired/used state first, so a
+        // long-lived process does not accumulate dead codes and tokens.
+        self.purge_expired(now);
         let record = self
             .clients
             .get(&request.client_id)
@@ -197,8 +253,8 @@ impl OAuthBroker {
                 "the redirect URI does not match the registered client",
             ));
         }
-        self.sequence += 1;
-        let code = mint("ac-", self.sequence, now);
+        // Mint before inserting: a refused entropy read binds no code.
+        let code = mint_from("ac-", &fill)?;
         self.codes.insert(
             code.clone(),
             CodeRecord {
@@ -227,6 +283,20 @@ impl OAuthBroker {
         request: &TokenExchange,
         now: i64,
     ) -> Result<TokenReceipt, OauthFailure> {
+        self.exchange_token_from(request, now, fill_entropy)
+    }
+
+    /// [`Self::exchange_token`] with an explicit entropy source (the seam).
+    fn exchange_token_from(
+        &mut self,
+        request: &TokenExchange,
+        now: i64,
+        fill: impl Fn(&mut [u8]) -> Result<(), OauthFailure>,
+    ) -> Result<TokenReceipt, OauthFailure> {
+        // Purge before looking the code up: an expired code is then
+        // indistinguishable from an unknown one (both `NOT_FOUND`), which is
+        // the documented probe resistance.
+        self.purge_expired(now);
         let code_record = self
             .codes
             .get(&request.code)
@@ -254,12 +324,13 @@ impl OAuthBroker {
                 "the code verifier does not match the registered challenge",
             ));
         }
+        // Mint before burning the code: a refused entropy read must not
+        // destroy a code the caller can still exchange.
+        let token = mint_from("oct-", &fill)?;
         // The code is single-use: burn it on the successful exchange.
         if let Some(slot) = self.codes.get_mut(&request.code) {
             slot.used = true;
         }
-        self.sequence += 1;
-        let token = mint("oct-", self.sequence, now);
         let principal_id = code_record.principal_id.clone();
         let scopes = code_record.scopes.clone();
         self.tokens.insert(
@@ -351,7 +422,43 @@ mod tests {
             },
             T0,
         )
+        .expect("register")
         .client_id
+    }
+
+    /// A client registration request for the shared redirect URI.
+    fn client() -> ClientRegister {
+        ClientRegister {
+            name: "studio".to_string(),
+            redirect_uri: "https://studio.local/cb".to_string(),
+        }
+    }
+
+    /// An authorization request against `client_id` with the RFC 7636 challenge.
+    fn authorization(client_id: &str) -> Authorize {
+        Authorize {
+            client_id: client_id.to_string(),
+            code_challenge: challenge(),
+            code_challenge_method: "S256".to_string(),
+            redirect_uri: "https://studio.local/cb".to_string(),
+        }
+    }
+
+    /// A token exchange with the matching RFC 7636 verifier.
+    fn exchange(client_id: &str, code: &str) -> TokenExchange {
+        TokenExchange {
+            client_id: client_id.to_string(),
+            code: code.to_string(),
+            code_verifier: VERIFIER.to_string(),
+            redirect_uri: "https://studio.local/cb".to_string(),
+        }
+    }
+
+    /// An entropy source that refuses, byte-writing garbage on the way out so a
+    /// caller cannot mistake the buffer for a credential.
+    fn refused(bytes: &mut [u8]) -> Result<(), OauthFailure> {
+        bytes.fill(0);
+        Err(OauthFailure::EntropyUnavailable("no entropy".to_string()))
     }
 
     /// RFC 7636 S256 verifier and challenge.
@@ -378,13 +485,15 @@ mod tests {
     #[test]
     fn the_secret_is_rendered_exactly_once() {
         let mut b = broker();
-        let receipt = b.register_client(
-            &ClientRegister {
-                name: "studio".to_string(),
-                redirect_uri: "https://studio.local/cb".to_string(),
-            },
-            T0,
-        );
+        let receipt = b
+            .register_client(
+                &ClientRegister {
+                    name: "studio".to_string(),
+                    redirect_uri: "https://studio.local/cb".to_string(),
+                },
+                T0,
+            )
+            .expect("register");
         let secret = receipt.client_secret.clone().unwrap();
         assert!(!secret.is_empty());
         // The view never carries the secret.
@@ -609,5 +718,178 @@ mod tests {
             .expect("token");
         let after = b.verify_token(&token.access_token, T0 + TOKEN_TTL_SECS as i64);
         assert!(matches!(after, Err(OauthFailure::NotFound)));
+    }
+
+    #[test]
+    fn mutating_operations_purge_expired_state() {
+        let mut b = broker();
+        let client_id = register(&mut b);
+        // Issue a code and a token, then let both expire.
+        let receipt = b
+            .authorize(
+                &Authorize {
+                    client_id: client_id.clone(),
+                    code_challenge: challenge(),
+                    code_challenge_method: "S256".to_string(),
+                    redirect_uri: "https://studio.local/cb".to_string(),
+                },
+                "principal-a",
+                Vec::new(),
+                T0,
+            )
+            .expect("authorize");
+        let exchange = TokenExchange {
+            client_id: client_id.clone(),
+            code: receipt.code,
+            code_verifier: VERIFIER.to_string(),
+            redirect_uri: "https://studio.local/cb".to_string(),
+        };
+        b.exchange_token(&exchange, T0).expect("token");
+        assert!(!b.codes.is_empty() && !b.tokens.is_empty());
+
+        // Another authorize, long after both TTLs: the dead entries are gone.
+        let later = T0 + TOKEN_TTL_SECS as i64 + 1;
+        b.authorize(
+            &Authorize {
+                client_id,
+                code_challenge: challenge(),
+                code_challenge_method: "S256".to_string(),
+                redirect_uri: "https://studio.local/cb".to_string(),
+            },
+            "principal-a",
+            Vec::new(),
+            later,
+        )
+        .expect("authorize");
+        assert!(b.tokens.is_empty(), "expired tokens are purged");
+        assert_eq!(b.codes.len(), 1, "only the fresh code remains");
+    }
+
+    /// Positive: every credential carries 256 bits of OS entropy.
+    #[test]
+    fn credentials_are_os_entropy_not_a_counter() {
+        let mut b = broker();
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..100 {
+            let receipt = b.register_client(&client(), T0).expect("register");
+            let secret = receipt.client_secret.clone().expect("secret");
+            assert!(
+                receipt.client_id.starts_with("client-"),
+                "{}",
+                receipt.client_id
+            );
+            assert!(secret.starts_with("ocs-"), "{secret}");
+            assert_eq!(secret.len(), "ocs-".len() + 2 * CREDENTIAL_ENTROPY_BYTES);
+            assert_eq!(
+                receipt.client_id.len(),
+                "client-".len() + 2 * CREDENTIAL_ENTROPY_BYTES
+            );
+            assert!(secret["ocs-".len()..]
+                .chars()
+                .all(|c| c.is_ascii_hexdigit()));
+            assert!(seen.insert(receipt.client_id), "client id collided");
+            assert!(seen.insert(secret), "client secret collided");
+        }
+        // The same clock instant produced every one of those, so uniqueness
+        // cannot have come from `now`.
+        assert_eq!(seen.len(), 200);
+    }
+
+    /// Negative: the old (sequence, clock) formula is not what is minted, and
+    /// the secret is no longer a function of the client id.
+    #[test]
+    fn no_credential_matches_the_sequence_and_clock_formula() {
+        let mut b = broker();
+        let receipt = b.register_client(&client(), T0).expect("register");
+        let secret = receipt.client_secret.clone().expect("secret");
+        for sequence in 1..=100u64 {
+            assert_ne!(secret, format!("ocs-{sequence:016x}{T0:x}"));
+            assert_ne!(receipt.client_id, format!("client-{sequence:016x}{T0:x}"));
+        }
+        // The old implementation made the secret readable off the client id:
+        // both were `mint(prefix, sequence, now)`. That is now impossible.
+        let derived = receipt.client_id.replacen("client-", "ocs-", 1);
+        assert_ne!(
+            secret, derived,
+            "the secret is still a function of the client id"
+        );
+
+        let code = b
+            .authorize(
+                &authorization(&receipt.client_id),
+                "principal-a",
+                Vec::new(),
+                T0,
+            )
+            .expect("authorize")
+            .code;
+        assert!(code.starts_with("ac-"), "{code}");
+        assert_eq!(code.len(), "ac-".len() + 2 * CREDENTIAL_ENTROPY_BYTES);
+        let token = b
+            .exchange_token(&exchange(&receipt.client_id, &code), T0)
+            .expect("token")
+            .access_token;
+        assert!(token.starts_with("oct-"), "{token}");
+        assert_eq!(token.len(), "oct-".len() + 2 * CREDENTIAL_ENTROPY_BYTES);
+    }
+
+    /// Failure: a refused entropy read writes no client, no code and no token,
+    /// and does not burn a code that was already minted.
+    #[test]
+    fn a_refused_entropy_read_writes_nothing() {
+        let mut b = broker();
+        assert!(matches!(
+            b.register_client_from(&client(), T0, refused),
+            Err(OauthFailure::EntropyUnavailable(_))
+        ));
+        assert!(b.clients.is_empty(), "a refused mint registered a client");
+
+        let client_id = register(&mut b);
+        assert!(matches!(
+            b.authorize_from(
+                &authorization(&client_id),
+                "principal-a",
+                Vec::new(),
+                T0,
+                refused
+            ),
+            Err(OauthFailure::EntropyUnavailable(_))
+        ));
+        assert!(b.codes.is_empty(), "a refused mint bound a code");
+
+        let code = b
+            .authorize(&authorization(&client_id), "principal-a", Vec::new(), T0)
+            .expect("authorize")
+            .code;
+        assert!(matches!(
+            b.exchange_token_from(&exchange(&client_id, &code), T0, refused),
+            Err(OauthFailure::EntropyUnavailable(_))
+        ));
+        assert!(b.tokens.is_empty(), "a refused mint issued a token");
+        // The code survived the refusal: it is still exchangeable, once.
+        assert!(b.exchange_token(&exchange(&client_id, &code), T0).is_ok());
+        assert!(matches!(
+            b.exchange_token(&exchange(&client_id, &code), T0),
+            Err(OauthFailure::NotFound)
+        ));
+    }
+
+    /// Authorization: the "S256 only" and redirect-URI rules still run before
+    /// entropy is drawn, so a refusal reports the rule and not the RNG.
+    #[test]
+    fn the_authorization_rules_run_before_entropy_is_drawn() {
+        let mut b = broker();
+        let client_id = register(&mut b);
+        let plain = Authorize {
+            client_id: client_id.clone(),
+            code_challenge: "x".to_string(),
+            code_challenge_method: "plain".to_string(),
+            redirect_uri: "https://studio.local/cb".to_string(),
+        };
+        let refused_error = b
+            .authorize_from(&plain, "principal-a", Vec::new(), T0, refused)
+            .expect_err("plain is rejected");
+        assert!(matches!(refused_error, OauthFailure::InvalidArgument(_)));
+        assert!(b.codes.is_empty());
     }
 }

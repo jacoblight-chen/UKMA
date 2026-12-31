@@ -90,6 +90,7 @@ ukma-worker = { path = "../../crates/ukma-worker" }
 ukma-mcp = { path = "../../crates/ukma-mcp", features = [
     "profiles",
     "chat",
+    "db-content",
     "init-docs",
 ] }
 # The W-5.3..5.6 turn-pipeline runner drives the pure policy (gateway_loop)

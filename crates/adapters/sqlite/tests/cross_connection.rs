@@ -40,10 +40,10 @@ fn scope(tenant: &str, project: &str) -> ScopeRef {
     }
 }
 
-/// The scope key the metadata table is partitioned by
-/// (`tenant\u{1f}project\u{1f}repo`, repo empty here).
+/// The scope key the metadata table is partitioned by: the adapter's
+/// canonical six-field key (empty optional fields here).
 fn scope_key(tenant: &str, project: &str) -> String {
-    format!("{tenant}\u{1f}{project}\u{1f}")
+    storage_ports::scope_key(&scope(tenant, project))
 }
 
 /// A raw connection that opens a write transaction and holds it.

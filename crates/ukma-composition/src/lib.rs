@@ -27,7 +27,6 @@ use std::sync::Arc;
 use graph_engine::InMemoryGraphStore;
 use memory_domain::persistence::{MetadataBackend, PersistenceBackend};
 use memory_domain::service::MemoryService;
-use storage_ports::capabilities::CapabilityProbe;
 use storage_ports::testing::{
     InMemoryArtifact, InMemoryFullText, InMemoryMetadata, InMemoryOutbox, InMemoryVector,
 };
@@ -264,7 +263,6 @@ pub fn build(config: &AdapterProfileConfig) -> Result<Composed, String> {
             let artifacts = Arc::new(
                 FilesystemArtifacts::open(&artifact_root).map_err(|error| error.to_string())?,
             );
-            let capabilities = vec![sqlite.capabilities(), artifacts.capabilities()];
             let metadata: Arc<dyn MetadataPort> = sqlite.clone() as Arc<dyn MetadataPort>;
             // Full-text, vector and the graph are dedicated durable stores in
             // the same file (own tables, own connections). The router gets
@@ -275,8 +273,10 @@ pub fn build(config: &AdapterProfileConfig) -> Result<Composed, String> {
             let graph: Arc<dyn GraphPort> = sqlite.graph_store().clone();
             let outbox: Arc<dyn OutboxPort> = sqlite.clone() as Arc<dyn OutboxPort>;
             let artifact: Arc<dyn ArtifactPort> = artifacts.clone() as Arc<dyn ArtifactPort>;
+            let probes: Vec<&dyn storage_ports::capabilities::CapabilityProbe> =
+                vec![sqlite.as_ref(), artifacts.as_ref()];
             let router = StorageRouter::new(graph, metadata, fulltext, vector, artifact, outbox)
-                .with_capabilities(capabilities);
+                .with_probes(&probes);
             // S01 requires the ports the memory domain actually uses. The
             // artifact port is wired but not asserted here: the filesystem
             // adapter does not claim the canonical minimum profile (§40.5) and
@@ -415,18 +415,16 @@ pub fn build(config: &AdapterProfileConfig) -> Result<Composed, String> {
                         }
                     }
                 };
-                let capabilities = vec![
-                    CapabilityProbe::capabilities(&*postgres),
-                    CapabilityProbe::capabilities(&*qdrant),
-                ];
                 let metadata: Arc<dyn MetadataPort> = postgres.clone();
                 let fulltext: Arc<dyn FullTextPort> = postgres.clone();
                 let vector: Arc<dyn VectorPort> = qdrant.clone();
                 let outbox: Arc<dyn OutboxPort> = postgres.clone();
                 let artifact: Arc<dyn ArtifactPort> = artifacts.clone() as Arc<dyn ArtifactPort>;
+                let probes: Vec<&dyn storage_ports::capabilities::CapabilityProbe> =
+                    vec![postgres.as_ref(), qdrant.as_ref()];
                 let router =
                     StorageRouter::new(graph, metadata, fulltext, vector, artifact, outbox)
-                        .with_capabilities(capabilities);
+                        .with_probes(&probes);
                 // The same canonical minimum the sqlite arm asserts (§40.5):
                 // Metadata, Outbox, FullText, Vector and Graph must answer.
                 router
@@ -490,16 +488,18 @@ pub fn build(config: &AdapterProfileConfig) -> Result<Composed, String> {
                     FilesystemArtifacts::open(mysql_artifact_root()?)
                         .map_err(|error| error.to_string())?,
                 );
-                let capabilities = vec![CapabilityProbe::capabilities(&*mysql)];
+
                 let graph: Arc<dyn GraphPort> = mysql.clone();
                 let metadata: Arc<dyn MetadataPort> = mysql.clone();
                 let fulltext: Arc<dyn FullTextPort> = mysql.clone();
                 let vector: Arc<dyn VectorPort> = mysql.clone();
                 let outbox: Arc<dyn OutboxPort> = mysql.clone();
                 let artifact: Arc<dyn ArtifactPort> = artifacts.clone() as Arc<dyn ArtifactPort>;
+                let probes: Vec<&dyn storage_ports::capabilities::CapabilityProbe> =
+                    vec![mysql.as_ref(), artifacts.as_ref()];
                 let router =
                     StorageRouter::new(graph, metadata, fulltext, vector, artifact, outbox)
-                        .with_capabilities(capabilities);
+                        .with_probes(&probes);
                 router
                     .assert_ready(&[
                         Port::Metadata,
@@ -1157,6 +1157,11 @@ mod tests {
     /// M9-S01 acceptance: state survives a new service instance over the same file.
     #[test]
     fn sqlite_profile_restores_memory_across_instances() {
+        // The embedder opt-in tests set `UKMA_EMBED_MODEL` in this process; a
+        // service built while one of them runs would see a stated model it
+        // never asked for (it then fails on a missing `onnx` feature). The
+        // crate-wide env lock keeps the reading order deterministic.
+        let _guard = lock_env_tests();
         let path = temp_db("restore");
         let _ = std::fs::remove_file(&path);
         let ctx = context();
@@ -1186,6 +1191,8 @@ mod tests {
     fn namespace_write_syncs_the_profile_vector_store() {
         use memory_domain::domain::{NamespaceRef, NamespaceWrite};
 
+        // See `sqlite_profile_restores_memory_across_instances`.
+        let _guard = lock_env_tests();
         let path = temp_db("ns-vector");
         let _ = std::fs::remove_file(&path);
         let config = config(&path);
@@ -1876,6 +1883,18 @@ mod tests {
         match previous {
             Some(value) => std::env::set_var("UKMA_USER_CONFIG", value),
             None => std::env::remove_var("UKMA_USER_CONFIG"),
+        }
+        // The sandbox cleared these at the start; clearing them again at the
+        // end is what keeps the *next* test (which builds a service without
+        // the lock) from seeing a stated embedding model.
+        for name in [
+            "UKMA_EMBED_MODEL",
+            "UKMA_EMBED_BASE_URL",
+            "UKMA_EMBED_DIMENSION",
+            "UKMA_ONNX_MODEL_PATH",
+            "UKMA_ONNX_TOKENIZER_PATH",
+        ] {
+            std::env::remove_var(name);
         }
     }
 

@@ -97,10 +97,12 @@ pub fn bfs(
     let bound = max_nodes.unwrap_or(DEFAULT_MAX_NODES);
     let mut visited: HashSet<CanonicalId> = HashSet::new();
     let mut results: Vec<CanonicalId> = Vec::new();
-    let mut frontier: Vec<(CanonicalId, usize)> = vec![(start.clone(), 0)];
+    // FIFO: breadth-first order is what makes the depth bound a distance bound.
+    let mut frontier: std::collections::VecDeque<(CanonicalId, usize)> =
+        std::collections::VecDeque::from(vec![(start.clone(), 0)]);
     visited.insert(start.clone());
 
-    while let Some((current, depth)) = frontier.pop() {
+    while let Some((current, depth)) = frontier.pop_front() {
         if depth >= max_depth {
             continue;
         }
@@ -115,7 +117,7 @@ pub fn bfs(
                 });
             }
             results.push(target.clone());
-            frontier.push((target, depth + 1));
+            frontier.push_back((target, depth + 1));
         }
     }
 
@@ -273,6 +275,20 @@ pub fn find_all_paths(
     max_depth: usize,
     max_paths: Option<usize>,
 ) -> Result<Vec<Vec<CanonicalId>>> {
+    find_all_paths_where(store, scope, start, end, max_depth, max_paths, &|_| true)
+}
+
+/// The same walk, pruned by `allowed`: a rejected node is never entered, so a
+/// hidden branch cannot consume the path budget or trip the resource limit.
+pub fn find_all_paths_where(
+    store: &dyn GraphStore,
+    scope: &ScopeKey,
+    start: &CanonicalId,
+    end: &CanonicalId,
+    max_depth: usize,
+    max_paths: Option<usize>,
+    allowed: &dyn Fn(&CanonicalId) -> bool,
+) -> Result<Vec<Vec<CanonicalId>>> {
     let bound = max_paths.unwrap_or(DEFAULT_MAX_PATHS);
     let mut out: Vec<Vec<CanonicalId>> = Vec::new();
 
@@ -298,7 +314,7 @@ pub fn find_all_paths(
         }
         let targets = outgoing_targets(store, scope, &node)?;
         for target in targets.into_iter().rev() {
-            if visited.contains(&target) {
+            if visited.contains(&target) || !allowed(&target) {
                 continue;
             }
             let mut v = visited.clone();

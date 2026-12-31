@@ -680,7 +680,7 @@ fn mapi03_automatic_blocks_are_capped_per_turn_and_expire_by_turn() {
             },
         )
         .unwrap();
-    service.begin_turn("s1", "agent-main");
+    service.begin_turn(&ctx, "s1", "agent-main");
     let listed = service
         .list_working_blocks(
             &ctx,
@@ -784,8 +784,13 @@ fn mapi03_put_working_block_rejects_a_conflicting_idempotency_reuse() {
 #[test]
 fn mapi03_put_working_block_idempotency_keys_are_scope_scoped() {
     let (service, _) = service();
+    // RM-B1: the tenant/project prefix is applied once, by the gateway
+    // projection (`OpContext::to_request_context` → `scoped_idempotency_key`),
+    // so the key the domain's ledger receives is `tenant ␟ project ␟ key`.
+    // Two tenants that both pick "idem-scope" therefore hold two entries and
+    // the second never replays the first tenant's block.
     let mut ctx = full();
-    ctx.idempotency_key = Some("idem-scope".into());
+    ctx.idempotency_key = Some("tenant-a\u{1f}project-b\u{1f}idem-scope".into());
     let first = service
         .put_working_block(
             &ctx,
@@ -796,7 +801,7 @@ fn mapi03_put_working_block_idempotency_keys_are_scope_scoped() {
         )
         .unwrap();
     let mut other = context("tenant-b", &ALL_SCOPES);
-    other.idempotency_key = Some("idem-scope".into());
+    other.idempotency_key = Some("tenant-b\u{1f}project-b\u{1f}idem-scope".into());
     let second = service
         .put_working_block(
             &other,

@@ -180,6 +180,12 @@ pub fn impact(
         let mut next: Vec<(Ref, Vec<Ref>)> = Vec::new();
         for (node, path) in frontier {
             for link in links {
+                // A terminal link (Rejected/Revoked) has no applicability: it
+                // must never be reported as "unknown due to stale" nor counted
+                // in the used links, nor traversed.
+                if link.state.is_terminal() {
+                    continue;
+                }
                 if !kinds.is_empty() && !kinds.contains(&link.kind) {
                     continue;
                 }

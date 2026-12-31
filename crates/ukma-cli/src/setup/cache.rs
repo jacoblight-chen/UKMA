@@ -212,7 +212,9 @@ pub fn gateway(
     )
     .with_pro_from(sources, revision, vuln);
     Ok(CachedGateway {
-        gateway: ukma_mcp::build(&services)?,
+        // Local-trusted profile: the daemon serves the CLI's own channel, so
+        // the envelope's scopes are granted (the gateway default denies).
+        gateway: ukma_mcp::gateway::local_trusted(ukma_mcp::build(&services)?),
         parser,
     })
 }

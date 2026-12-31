@@ -42,8 +42,10 @@ fn internal(message: impl Into<String>) -> GraphError {
     GraphError::Internal(message.into())
 }
 
+/// RM-B5: the ONE canonical scope key (the six-component
+/// `storage_ports::scope_key` with the four optional dimensions empty).
 fn scope_of(scope: &ScopeKey) -> String {
-    format!("{}\u{1f}{}", scope.tenant_id, scope.project_id)
+    storage_ports::tenant_project_scope_key(&scope.tenant_id, &scope.project_id)
 }
 
 /// Graph store backed by a Neo4j server.
@@ -101,39 +103,56 @@ impl Neo4jStore {
     /// # Errors
     /// Returns the underlying Neo4j error.
     pub fn purge_scope(&self, scope: &ScopeKey) -> Result<u64> {
-        let rows = self.run(
-            "MATCH (e:UkmaEdge {scope: $scope}) WITH e, count(e) AS edges
-             DELETE e
-             RETURN edges",
-            json!({"scope": scope_of(scope)}),
-        )?;
-        let edges = rows
-            .first()
-            .and_then(|row| row.get(0))
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
-        let nodes = self.run(
-            "MATCH (n:UkmaNode {scope: $scope}) WITH n, count(n) AS nodes
-             DELETE n
-             RETURN nodes",
-            json!({"scope": scope_of(scope)}),
-        )?;
-        let node_count = nodes
-            .first()
-            .and_then(|row| row.get(0))
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
-        Ok(edges + node_count)
+        // One transaction: edges before nodes, all or nothing.
+        let results = self.run_batch(vec![
+            (
+                "MATCH (e:UkmaEdge {scope: $scope}) WITH e, count(e) AS edges
+                 DELETE e
+                 RETURN edges"
+                    .to_string(),
+                json!({"scope": scope_of(scope)}),
+            ),
+            (
+                "MATCH (n:UkmaNode {scope: $scope}) WITH n, count(n) AS nodes
+                 DELETE n
+                 RETURN nodes"
+                    .to_string(),
+                json!({"scope": scope_of(scope)}),
+            ),
+        ])?;
+        let count_of = |index: usize| -> u64 {
+            results
+                .get(index)
+                .and_then(|rows| rows.first())
+                .and_then(|row| row.get(0))
+                .and_then(Value::as_u64)
+                .unwrap_or(0)
+        };
+        Ok(count_of(0) + count_of(1))
     }
 
     fn run(&self, statement: &str, parameters: Value) -> Result<Vec<Value>> {
+        let mut results = self.run_batch(vec![(statement.to_string(), parameters)])?;
+        Ok(results.pop().unwrap_or_default())
+    }
+
+    /// Run several statements in ONE `/tx/commit` request: Neo4j executes them
+    /// as a single transaction, so a multi-statement mutation (cascade delete,
+    /// scope purge) is all-or-nothing.
+    fn run_batch(&self, statements: Vec<(String, Value)>) -> Result<Vec<Vec<Value>>> {
         let _guard = self
             .lock
             .lock()
             .map_err(|_| internal("neo4j lock poisoned"))?;
         let url = format!("{}/db/{}/tx/commit", self.base, self.database);
         let body = json!({
-            "statements": [{"statement": statement, "parameters": parameters}],
+            "statements": statements
+                .iter()
+                .map(|(statement, parameters)| json!({
+                    "statement": statement,
+                    "parameters": parameters,
+                }))
+                .collect::<Vec<_>>(),
         });
         let response = self
             .agent
@@ -165,14 +184,18 @@ impl Neo4jStore {
                 )));
             }
         }
-        let rows = payload
-            .pointer("/results/0/data")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        Ok(rows
-            .into_iter()
-            .map(|row| row.get("row").cloned().unwrap_or(Value::Null))
+        Ok((0..statements.len())
+            .map(|index| {
+                payload
+                    .pointer(&format!("/results/{index}/data"))
+                    .and_then(Value::as_array)
+                    .map(|rows| {
+                        rows.iter()
+                            .map(|row| row.get("row").cloned().unwrap_or(Value::Null))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            })
             .collect())
     }
 }
@@ -253,15 +276,20 @@ impl GraphStore for Neo4jStore {
     }
 
     fn delete_node(&self, scope: &ScopeKey, id: &CanonicalId) -> Result<()> {
-        // Cascading delete: a dangling edge would be a corrupted graph.
-        self.run(
-            "MATCH (n:UkmaNode {scope: $scope, id: $id}) DELETE n",
-            json!({"scope": scope_of(scope), "id": id.to_string()}),
-        )?;
-        self.run(
-            "MATCH (e:UkmaEdge {scope: $scope}) WHERE e.source = $id OR e.target = $id DELETE e",
-            json!({"scope": scope_of(scope), "id": id.to_string()}),
-        )?;
+        // Cascading delete: a dangling edge would be a corrupted graph. Both
+        // statements go in ONE `/tx/commit` request, which Neo4j runs as one
+        // transaction — two requests would leave half a delete on failure.
+        self.run_batch(vec![
+            (
+                "MATCH (n:UkmaNode {scope: $scope, id: $id}) DELETE n".to_string(),
+                json!({"scope": scope_of(scope), "id": id.to_string()}),
+            ),
+            (
+                "MATCH (e:UkmaEdge {scope: $scope}) WHERE e.source = $id OR e.target = $id DELETE e"
+                    .to_string(),
+                json!({"scope": scope_of(scope), "id": id.to_string()}),
+            ),
+        ])?;
         Ok(())
     }
 
@@ -359,7 +387,9 @@ pub fn capabilities_with(url: Option<&str>) -> AdapterCapabilities {
             supported_ports: vec!["GraphPort".to_string()],
             transaction_scope: TransactionScope::MultiAggregate,
             atomic_batch: true,
+            write_idempotency: true,
             compare_and_swap: false,
+            typed_key_equality: false,
             snapshot_reads: false,
             acl_filtering: true,
             stable_cursor: true,
@@ -367,7 +397,9 @@ pub fn capabilities_with(url: Option<&str>) -> AdapterCapabilities {
             vector_filters: false,
             fulltext_analyzers: Vec::new(),
             durable_outbox: false,
-            backup_restore: true,
+            durable_canonical_transaction: false,
+            delete_tombstone: false,
+            backup_restore: false,
             max_batch_size: 1000,
             available: true,
             unavailable_reason: String::new(),

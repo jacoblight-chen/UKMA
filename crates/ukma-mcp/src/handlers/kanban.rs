@@ -142,6 +142,12 @@ pub struct BoardListResult {
     pub boards: Vec<BoardEntry>,
 }
 
+/// `kanban.board_list` takes an empty input: the type exists so an undeclared
+/// field is refused rather than ignored (RM-E5).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BoardListRequest {}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CardCreate {
@@ -634,13 +640,13 @@ pub(crate) fn register_kanban(
             ctx.require(&["kanban:write"])?;
             let request: BoardCreate = decode(input)?;
             let request_identity = serde_json::to_string(&request).unwrap_or_default();
-            let key = ctx.idempotency_key.as_deref().unwrap_or("");
-            if let Some(replay) = create_board.idempotency_check(key, &request_identity)? {
+            let key = ctx.scoped_idempotency_key();
+            if let Some(replay) = create_board.idempotency_check(&key, &request_identity)? {
                 return Ok(GatewayOutcome::data(replay));
             }
             let result = create_board.board_create(&request)?;
             let data = encode(&result)?;
-            create_board.idempotency_store(key, &request_identity, data.clone());
+            create_board.idempotency_store(&key, &request_identity, data.clone());
             Ok(GatewayOutcome::data(data))
         }),
     )?;
@@ -649,8 +655,13 @@ pub(crate) fn register_kanban(
     let list_boards = Arc::clone(store);
     gateway.register(
         "kanban.board_list",
-        Arc::new(move |ctx: &OpContext, _input: &Value| {
+        Arc::new(move |ctx: &OpContext, input: &Value| {
             ctx.require(&["kanban:read"])?;
+            // RM-E5: the published request schema declares the empty object
+            // with `additionalProperties: false`, so an undeclared field is
+            // refused here instead of being ignored — the same rule the
+            // sibling kanban ops already applied.
+            let _: BoardListRequest = decode(input)?;
             let result = list_boards.board_list();
             Ok(GatewayOutcome::data(encode(&result)?))
         }),
@@ -664,13 +675,13 @@ pub(crate) fn register_kanban(
             ctx.require(&["kanban:write"])?;
             let request: CardCreate = decode(input)?;
             let request_identity = serde_json::to_string(&request).unwrap_or_default();
-            let key = ctx.idempotency_key.as_deref().unwrap_or("");
-            if let Some(replay) = create_card.idempotency_check(key, &request_identity)? {
+            let key = ctx.scoped_idempotency_key();
+            if let Some(replay) = create_card.idempotency_check(&key, &request_identity)? {
                 return Ok(GatewayOutcome::data(replay));
             }
             let result = create_card.card_create(&request)?;
             let data = encode(&result)?;
-            create_card.idempotency_store(key, &request_identity, data.clone());
+            create_card.idempotency_store(&key, &request_identity, data.clone());
             Ok(GatewayOutcome::data(data))
         }),
     )?;
@@ -696,14 +707,14 @@ pub(crate) fn register_kanban(
             ctx.require(&["kanban:write"])?;
             let request: CardTransitionRequest = decode(input)?;
             let request_identity = serde_json::to_string(&request).unwrap_or_default();
-            let key = ctx.idempotency_key.as_deref().unwrap_or("");
-            if let Some(replay) = transition.idempotency_check(key, &request_identity)? {
+            let key = ctx.scoped_idempotency_key();
+            if let Some(replay) = transition.idempotency_check(&key, &request_identity)? {
                 return Ok(GatewayOutcome::data(replay));
             }
             let expected_etag = effective_etag(ctx, input);
             let result = transition.card_transition(&request, expected_etag.as_deref())?;
             let data = encode(&result)?;
-            transition.idempotency_store(key, &request_identity, data.clone());
+            transition.idempotency_store(&key, &request_identity, data.clone());
             Ok(GatewayOutcome::data(data))
         }),
     )?;
@@ -1222,5 +1233,46 @@ mod tests {
             )
             .expect_err("a missing card is not found");
         assert_eq!(error.code, "NOT_FOUND");
+    }
+
+    #[test]
+    fn an_idempotency_key_never_replays_across_tenants() {
+        let gateway = build_gateway(&[READ, WRITE]);
+        let for_tenant = |tenant: &str, key: &str| {
+            let granted = vec![WRITE.to_string()];
+            let mut request = ctx(granted.clone(), keyed(key));
+            request.scope.tenant_id = tenant.into();
+            OpContext::from_request(&request, granted)
+        };
+        let input = serde_json::json!({ "board_id": "demo" });
+
+        // Tenant A creates the board under key `shared`.
+        gateway
+            .call(
+                "kanban.board_create",
+                &for_tenant("tenant-a", "shared"),
+                &input,
+            )
+            .expect("tenant A creates the board");
+
+        // Tenant B with the *same* key and payload must not see A's stored
+        // response: it executes, and the board already exists for the store.
+        let refused = gateway
+            .call(
+                "kanban.board_create",
+                &for_tenant("tenant-b", "shared"),
+                &input,
+            )
+            .expect_err("tenant B must not replay tenant A's idempotent result");
+        assert_eq!(refused.code, "IDEMPOTENCY_CONFLICT");
+
+        // Tenant A's own replay still returns its stored result.
+        gateway
+            .call(
+                "kanban.board_create",
+                &for_tenant("tenant-a", "shared"),
+                &input,
+            )
+            .expect("tenant A replays its own idempotent result");
     }
 }

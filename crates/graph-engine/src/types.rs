@@ -83,6 +83,10 @@ impl From<Vec<i64>> for PropertyValue {
 }
 
 /// Value discriminator used for deterministic ETag computation.
+///
+/// List fingerprints are order- and length-sensitive: an XOR fold would make
+/// `["a", "b"]` and `["b", "a"]` (and `["a", "a"]` and `[]`) collide, which
+/// would let an optimistic-concurrency write through on a changed value.
 fn value_fingerprint(v: &PropertyValue) -> u64 {
     match v {
         PropertyValue::String(s) => hash_of(s.as_str()),
@@ -90,18 +94,24 @@ fn value_fingerprint(v: &PropertyValue) -> u64 {
         PropertyValue::Float(f) => hash_of(&f.to_bits().to_string()),
         PropertyValue::Bool(b) => hash_of(if *b { "1" } else { "0" }),
         PropertyValue::StringList(l) => {
-            let mut h = hash_of("stringlist");
+            let mut buf = String::from("stringlist:");
+            buf.push_str(&l.len().to_string());
             for s in l {
-                h ^= hash_of(s);
+                buf.push('\u{1f}');
+                buf.push_str(&s.len().to_string());
+                buf.push(':');
+                buf.push_str(s);
             }
-            h
+            hash_of(&buf)
         }
         PropertyValue::IntList(l) => {
-            let mut h = hash_of("intlist");
+            let mut buf = String::from("intlist:");
+            buf.push_str(&l.len().to_string());
             for i in l {
-                h ^= hash_of(&i.to_string());
+                buf.push('\u{1f}');
+                buf.push_str(&i.to_string());
             }
-            h
+            hash_of(&buf)
         }
         PropertyValue::Null => hash_of("null"),
     }

@@ -30,7 +30,7 @@
 | 註冊操作            | **337**（282 domain + 55 system；17 個網域）     |
 | Scope               | **50**（deny-by-default）                        |
 | 封閉錯誤碼          | **53**                                           |
-| 註冊事件            | **70**（closed registry，outbox 投遞）           |
+| 註冊事件            | **71**（closed registry，outbox 投遞）           |
 | JSON Schema         | 676 檔（337×2 request/response + shared + wire） |
 | MCP tools           | 337（每操作 1:1 投影）                           |
 | Rust crate          | 32 個 + 7 個儲存/客戶端 adapter                  |
@@ -167,7 +167,7 @@ flowchart TD
     PORTS --> STORE[("儲存層")]
 
     STORE --> OUTBOX{"操作註冊了 events？"}
-    OUTBOX -->|是| EMIT["Outbox 投遞註冊事件（at-least-once・70 事件封閉集）"]
+    OUTBOX -->|是| EMIT["Outbox 投遞註冊事件（at-least-once・71 事件封閉集）"]
     OUTBOX -->|否| RESP
     EMIT --> RESP["組裝 response envelope（data・etag・revision）"]
     RESP --> END(["回傳呼叫者"])
@@ -426,7 +426,7 @@ plus 投影欄位：`operation_uri`（`ukma.<op>.v1`）、`mcp_tool`、`server_m
 
 ### 5.5 事件契約
 
-- **70 個註冊事件**（closed）；未註冊事件型別不得發布。
+- **71 個註冊事件**（closed）；未註冊事件型別不得發布。
 - 投遞：at-least-once；消费者以 `(event_id, consumer_id)` 去重；經 OutboxPort 投遞（fail-closed：無 outbox 時純記憶體 no-op）。
 - 每事件有封閉 payload schema（`contracts/events/<event_type>/`）與 required_scopes。
 
@@ -563,7 +563,7 @@ plus 投影欄位：`operation_uri`（`ukma.<op>.v1`）、`mcp_tool`、`server_m
 UKMA/
 ├── contracts/                  # L0 契約層（唯一事實來源）
 │   ├── api/                    #   operation / error / scope registry（YAML）
-│   ├── events/                 #   event registry + 70 事件 payload schemas
+│   ├── events/                 #   event registry + 71 事件 payload schemas
 │   ├── schema/v1/              #   650 JSON Schemas + wire.schema.json
 │   ├── fixtures/v1/            #   每操作 valid/invalid fixtures（權威 op id 目錄）
 │   ├── mcp/                    #   tool-manifest.json + tools/*.input.schema.json
@@ -603,7 +603,7 @@ UKMA/
 | `contracts/api/operation-registry.yaml`                               | L0 契約 | 337 操作・15 欄位・counts（权威）                |
 | `contracts/api/error-registry.yaml`                                   | L0 契約 | 53 封閉錯誤碼                                    |
 | `contracts/api/scope-registry.yaml`                                   | L0 契約 | 47 scopes（deny-by-default）                     |
-| `contracts/events/event-registry.yaml`                                | L0 契約 | 70 註冊事件                                      |
+| `contracts/events/event-registry.yaml`                                | L0 契約 | 71 註冊事件                                      |
 | `contracts/schema/v1/wire.schema.json`                                | L0 契約 | wire $defs（domain 型別鏡像）                    |
 | `contracts/fixtures/v1/<op>/`                                         | L0 契約 | op id 權威目錄名（dot-form）                     |
 | `contracts/mcp/tool-manifest.json`                                    | L0 契約 | 337 MCP tools 投影                               |
@@ -665,6 +665,6 @@ UKMA/
 
 ## 附錄：權威與過時声明
 
-- 本文件數字為 2026-12-26 實測（registry `counts.total: 337`、scope 50、error 53、event 70）。契約成長時以 `contracts/` 為準並同步更新本文件。
+- 本文件數字為 2026-12-26 實測（registry `counts.total: 337`、scope 50、error 53、event 71）。契約成長時以 `contracts/` 為準並同步更新本文件。
 - `README.md` 中引用的舊版 spec 節號（§1/§6/§14 等）指向 git 歷史中的 v0.2.0 Full Spec；registry 後設資料的 `source:` 欄位同屬歷史指涉。機器闸門（`ukma-contract-check`）不讀本文件。
 - 旧版 43 節全文可由 `git log --follow docs/UKMA_v0.2.0_Full_Spec.md` 追溯。

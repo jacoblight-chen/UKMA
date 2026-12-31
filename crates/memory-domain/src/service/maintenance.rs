@@ -115,6 +115,18 @@ impl MemoryService {
             JobKind::IndexRebuild => {
                 let generation = self.rebuild_index_now();
                 let documents = self.index_documents();
+                // ADR-066: a rebuilt projection is published as a domain event,
+                // so a follower knows which generation is now servable.
+                self.record_event(
+                    "index.projection.ready",
+                    "index",
+                    generation,
+                    None,
+                    serde_json::json!({
+                        "generation": generation.to_string(),
+                        "documents": documents,
+                    }),
+                );
                 Ok(MaintenanceReport {
                     summary: format!(
                         "rebuilt retrieval index to generation {generation} ({documents} records)"

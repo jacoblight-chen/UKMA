@@ -8,6 +8,8 @@
 //! Deletions are tombstones: a deleted point stops appearing in results but keeps
 //! its graph edges, so deletion never destroys reachability for other points.
 
+use std::collections::HashMap;
+
 use storage_ports::Metric;
 
 /// HNSW build/search parameters.
@@ -126,6 +128,10 @@ pub struct Hnsw {
     metric: Metric,
     dimensions: usize,
     nodes: Vec<Node>,
+    /// id → slot in `nodes` (RM-F5): an insert/delete/lookup is O(1) instead
+    /// of a linear scan. `nodes` never shrinks (slots are tombstoned, never
+    /// removed), so a slot index stays valid for the life of the index.
+    id_index: HashMap<String, usize>,
     entry_point: Option<usize>,
     max_level: usize,
     rng_state: u64,
@@ -144,6 +150,7 @@ impl Hnsw {
             metric,
             dimensions,
             nodes: Vec::new(),
+            id_index: HashMap::new(),
             entry_point: None,
             max_level: 0,
             rng_state,
@@ -162,10 +169,7 @@ impl Hnsw {
 
     /// Highest layer a given id participates in, if indexed.
     pub fn level_of(&self, id: &str) -> Option<usize> {
-        self.nodes
-            .iter()
-            .find(|node| node.id == id)
-            .map(|node| node.level)
+        self.id_index.get(id).map(|slot| self.nodes[*slot].level)
     }
 
     /// The live vector stored for `id`, if the point is indexed.
@@ -175,9 +179,10 @@ impl Hnsw {
     /// the fine stage re-scores exactly those ids at full dimension, which
     /// needs read access to the stored vector without a graph search.
     pub fn vector(&self, id: &str) -> Option<&[f32]> {
-        self.nodes
-            .iter()
-            .find(|node| node.id == id && !node.deleted)
+        self.id_index
+            .get(id)
+            .map(|slot| &self.nodes[*slot])
+            .filter(|node| !node.deleted)
             .map(|node| node.vector.as_slice())
     }
 
@@ -371,6 +376,12 @@ impl Hnsw {
     }
 
     /// Insert or replace a point (replacing keeps the id unique).
+    ///
+    /// RM-C8: replacing a point re-links it. The old code overwrote the vector
+    /// and returned, so the node kept every edge of its old cluster — its
+    /// neighbours still pointed at it and it still pointed at them, leaving
+    /// the neighbour lists and the vectors contradicting each other (recall
+    /// degrades, and a soft-deleted point resurrected into the wrong cluster).
     pub fn insert(
         &mut self,
         id: &str,
@@ -384,10 +395,15 @@ impl Hnsw {
                 self.dimensions
             ));
         }
-        if let Some(existing) = self.nodes.iter().position(|node| node.id == id) {
+        if let Some(existing) = self.id_index.get(id).copied() {
+            self.detach(existing);
+            let level = self.sample_level();
             self.nodes[existing].vector = vector.to_vec();
             self.nodes[existing].metadata = metadata;
             self.nodes[existing].deleted = false;
+            self.nodes[existing].level = level;
+            self.nodes[existing].neighbours = vec![Vec::new(); level + 1];
+            self.link(existing, level, vector);
             return Ok(());
         }
 
@@ -401,22 +417,45 @@ impl Hnsw {
             deleted: false,
             metadata,
         });
+        self.id_index.insert(id.to_string(), index);
+        self.link(index, level, vector);
+        Ok(())
+    }
 
-        let Some(mut entry) = self.entry_point else {
+    /// Wire `index` into the graph at `level` (the insertion half of
+    /// [`Self::insert`], shared with the re-link path).
+    fn link(&mut self, index: usize, level: usize, vector: &[f32]) {
+        // Start the descent from a point that is NOT the one being linked:
+        // using itself as the entry would only ever find itself, and for a
+        // re-linked entry point that is a guaranteed empty neighbour list.
+        let entry = match self.entry_point {
+            Some(entry) if entry != index => Some(entry),
+            _ => self
+                .nodes
+                .iter()
+                .enumerate()
+                .find(|(slot, node)| *slot != index && !node.deleted)
+                .map(|(slot, _)| slot),
+        };
+        let Some(entry) = entry else {
+            // The only live point: it is its own entry point.
             self.entry_point = Some(index);
             self.max_level = level;
-            return Ok(());
+            return;
         };
 
         let mut current = entry;
-        // Descend from the top to just above the new node's level.
-        let mut layer = self.max_level;
+        // Descend from the top to just above the new node's level. The start
+        // layer is bounded by the entry node's own layers: a re-linked entry
+        // point may have a different level than `max_level` records.
+        let entry_top = self.nodes[entry].neighbours.len().saturating_sub(1);
+        let mut layer = self.max_level.min(entry_top);
         while layer > level {
             current = self.greedy(vector, current, layer);
             layer -= 1;
         }
-        // Build connections from min(level, max_level) down to 0.
-        let top = level.min(self.max_level);
+        // Build connections from min(level, entry_top) down to 0.
+        let top = level.min(entry_top);
         for layer in (0..=top).rev() {
             let candidates =
                 self.search_layer(vector, &[current], layer, self.config.ef_construction);
@@ -429,23 +468,33 @@ impl Hnsw {
                 current = *best;
             }
         }
-        if level > self.max_level {
-            self.max_level = level;
-            entry = self.entry_point.unwrap_or(index);
-            let _ = entry;
-        }
-        if self.max_level < level || self.entry_point.is_none() {
+        // A node that reaches above the current maximum becomes the new entry
+        // point: the graph's top layers are only reachable from it.
+        if level > self.max_level || self.entry_point == Some(index) {
             self.entry_point = Some(index);
-            self.max_level = level;
+            self.max_level = self.max_level.max(level);
         }
-        Ok(())
+    }
+
+    /// Remove every edge touching `index` (both directions) so the point can
+    /// be re-linked from scratch without leaving a stale neighbour reference.
+    fn detach(&mut self, index: usize) {
+        let layers = self.nodes[index].neighbours.len();
+        for layer in 0..layers {
+            let neighbours = std::mem::take(&mut self.nodes[index].neighbours[layer]);
+            for neighbour in neighbours {
+                if let Some(list) = self.nodes[neighbour].neighbours.get_mut(layer) {
+                    list.retain(|candidate| *candidate != index);
+                }
+            }
+        }
     }
 
     /// Tombstone a point; it stops appearing in results but keeps its edges.
     pub fn delete(&mut self, id: &str) -> bool {
-        match self.nodes.iter_mut().find(|node| node.id == id) {
-            Some(node) => {
-                node.deleted = true;
+        match self.id_index.get(id).copied() {
+            Some(slot) => {
+                self.nodes[slot].deleted = true;
                 true
             }
             None => false,
@@ -612,18 +661,26 @@ impl Hnsw {
     }
 
     /// Deserialize an index from bytes produced by [`Hnsw::save`].
+    ///
+    /// Every read is bounds-checked and every decoded index is validated
+    /// against the decoded node count: a truncated or corrupt buffer is an
+    /// `Err`, never a panic or an out-of-range reference.
     pub fn load(data: &[u8]) -> Result<Self, String> {
-        if data.len() < 57 {
-            return Err("data too short for HNSW header".into());
+        fn need(data: &[u8], pos: usize, len: usize) -> Result<(), String> {
+            match pos.checked_add(len) {
+                Some(end) if end <= data.len() => Ok(()),
+                _ => Err("truncated HNSW data".into()),
+            }
         }
-        let mut pos = 0usize;
-        fn read_u32(data: &[u8], pos: &mut usize) -> u32 {
+        fn read_u32(data: &[u8], pos: &mut usize) -> Result<u32, String> {
+            need(data, *pos, 4)?;
             let value =
                 u32::from_le_bytes([data[*pos], data[*pos + 1], data[*pos + 2], data[*pos + 3]]);
             *pos += 4;
-            value
+            Ok(value)
         }
-        fn read_u64(data: &[u8], pos: &mut usize) -> u64 {
+        fn read_u64(data: &[u8], pos: &mut usize) -> Result<u64, String> {
+            need(data, *pos, 8)?;
             let value = u64::from_le_bytes([
                 data[*pos],
                 data[*pos + 1],
@@ -635,20 +692,23 @@ impl Hnsw {
                 data[*pos + 7],
             ]);
             *pos += 8;
-            value
+            Ok(value)
         }
-        fn read_string(data: &[u8], pos: &mut usize) -> String {
-            let len = read_u32(data, pos) as usize;
+        fn read_string(data: &[u8], pos: &mut usize) -> Result<String, String> {
+            let len = read_u32(data, pos)? as usize;
+            need(data, *pos, len)?;
             let s = String::from_utf8_lossy(&data[*pos..*pos + len]).into_owned();
             *pos += len;
-            s
+            Ok(s)
         }
 
-        let m = read_u32(data, &mut pos) as usize;
-        let m0 = read_u32(data, &mut pos) as usize;
-        let ef_construction = read_u32(data, &mut pos) as usize;
-        let ef_search = read_u32(data, &mut pos) as usize;
-        let seed = read_u64(data, &mut pos);
+        let mut pos = 0usize;
+        let m = read_u32(data, &mut pos)? as usize;
+        let m0 = read_u32(data, &mut pos)? as usize;
+        let ef_construction = read_u32(data, &mut pos)? as usize;
+        let ef_search = read_u32(data, &mut pos)? as usize;
+        let seed = read_u64(data, &mut pos)?;
+        need(data, pos, 1)?;
         let metric_byte = data[pos];
         pos += 1;
         let metric = match metric_byte {
@@ -657,16 +717,16 @@ impl Hnsw {
             2 => Metric::L2,
             _ => return Err(format!("unknown metric byte {metric_byte}")),
         };
-        let dimensions = read_u32(data, &mut pos) as usize;
-        let entry_point_raw = read_u64(data, &mut pos);
+        let dimensions = read_u32(data, &mut pos)? as usize;
+        let entry_point_raw = read_u64(data, &mut pos)?;
         let entry_point = if entry_point_raw == u64::MAX {
             None
         } else {
             Some(entry_point_raw as usize)
         };
-        let max_level = read_u32(data, &mut pos) as usize;
-        let rng_state = read_u64(data, &mut pos);
-        let node_count = read_u32(data, &mut pos) as usize;
+        let max_level = read_u32(data, &mut pos)? as usize;
+        let rng_state = read_u64(data, &mut pos)?;
+        let node_count = read_u32(data, &mut pos)? as usize;
 
         let config = HnswConfig {
             m,
@@ -676,14 +736,29 @@ impl Hnsw {
             seed,
         };
         config.validate()?;
+        if dimensions == 0 {
+            return Err("decoded index has zero dimensions".into());
+        }
+        // A node is at least 13 bytes on the wire: a count larger than the
+        // buffer cannot be honest, and pre-allocating it would be a DoS.
+        if node_count > data.len() {
+            return Err("declared node count exceeds the buffer".into());
+        }
 
-        let mut nodes = Vec::with_capacity(node_count);
+        let mut nodes: Vec<Node> = Vec::with_capacity(node_count);
         for _ in 0..node_count {
-            let id = read_string(data, &mut pos);
-            let level = read_u32(data, &mut pos) as usize;
+            let id = read_string(data, &mut pos)?;
+            let level = read_u32(data, &mut pos)? as usize;
+            need(data, pos, 1)?;
             let deleted = data[pos] == 1;
             pos += 1;
-            let vec_len = read_u32(data, &mut pos) as usize;
+            let vec_len = read_u32(data, &mut pos)? as usize;
+            if vec_len != dimensions {
+                return Err(format!(
+                    "node {id}: vector dimension {vec_len} != index dimension {dimensions}"
+                ));
+            }
+            need(data, pos, vec_len.saturating_mul(4))?;
             let mut vector = Vec::with_capacity(vec_len);
             for _ in 0..vec_len {
                 let value =
@@ -691,22 +766,33 @@ impl Hnsw {
                 pos += 4;
                 vector.push(value);
             }
-            let layer_count = read_u32(data, &mut pos) as usize;
+            let layer_count = read_u32(data, &mut pos)? as usize;
+            if layer_count == 0 || layer_count > max_level.saturating_add(1) {
+                return Err(format!(
+                    "node {id}: {layer_count} neighbour layers is out of range"
+                ));
+            }
             let mut neighbours = Vec::with_capacity(layer_count);
             for _ in 0..layer_count {
-                let list_len = read_u32(data, &mut pos) as usize;
+                let list_len = read_u32(data, &mut pos)? as usize;
+                need(data, pos, list_len.saturating_mul(4))?;
                 let mut list = Vec::with_capacity(list_len);
                 for _ in 0..list_len {
-                    let index = read_u32(data, &mut pos) as usize;
+                    let index = read_u32(data, &mut pos)? as usize;
+                    if index >= node_count {
+                        return Err(format!(
+                            "node {id}: neighbour index {index} is out of range"
+                        ));
+                    }
                     list.push(index);
                 }
                 neighbours.push(list);
             }
-            let meta_count = read_u32(data, &mut pos) as usize;
+            let meta_count = read_u32(data, &mut pos)? as usize;
             let mut metadata = Vec::with_capacity(meta_count);
             for _ in 0..meta_count {
-                let key = read_string(data, &mut pos);
-                let value = read_string(data, &mut pos);
+                let key = read_string(data, &mut pos)?;
+                let value = read_string(data, &mut pos)?;
                 metadata.push((key, value));
             }
             nodes.push(Node {
@@ -718,12 +804,28 @@ impl Hnsw {
                 metadata,
             });
         }
+        if let Some(entry) = entry_point {
+            if entry >= node_count {
+                return Err(format!(
+                    "entry point index {entry} is out of range (node count {node_count})"
+                ));
+            }
+        }
+        // RM-F5: the id → slot map is derived state — rebuild it on load, and
+        // refuse a payload that carries one id twice.
+        let mut id_index: HashMap<String, usize> = HashMap::with_capacity(nodes.len());
+        for (slot, node) in nodes.iter().enumerate() {
+            if id_index.insert(node.id.clone(), slot).is_some() {
+                return Err(format!("duplicate id `{}` in the index", node.id));
+            }
+        }
 
         Ok(Self {
             config,
             metric,
             dimensions,
             nodes,
+            id_index,
             entry_point,
             max_level,
             rng_state,
@@ -978,5 +1080,201 @@ mod tests {
 
         // The deleted point must still be absent.
         assert!(!loaded_hits.iter().any(|h| h.id == "v7"));
+    }
+
+    #[test]
+    fn a_node_above_the_max_level_becomes_the_entry_point() {
+        let mut index = Hnsw::new(HnswConfig::default(), Metric::Cosine, 4).unwrap();
+        let mut promoted = false;
+        for i in 0..600 {
+            let before = index.max_level();
+            index
+                .insert(&format!("n{i}"), &deterministic_vector(i, 4), Vec::new())
+                .unwrap();
+            if index.max_level() > before {
+                promoted = true;
+                let entry = index.entry_point.expect("entry point");
+                assert_eq!(
+                    index.nodes[entry].level,
+                    index.max_level(),
+                    "the entry point must be a node at the maximum level"
+                );
+            }
+        }
+        assert!(promoted, "some insertion must raise the maximum level");
+        let entry = index.entry_point.expect("entry point");
+        assert_eq!(index.nodes[entry].level, index.max_level());
+    }
+
+    #[test]
+    fn load_rejects_a_truncated_buffer_without_panicking() {
+        let mut index = Hnsw::new(HnswConfig::default(), Metric::Cosine, 4).unwrap();
+        for i in 0..10 {
+            index
+                .insert(&format!("v{i}"), &deterministic_vector(i, 4), Vec::new())
+                .unwrap();
+        }
+        let bytes = index.save();
+        assert!(Hnsw::load(&bytes).is_ok());
+        for cut in [0usize, 1, 20, 56, 57, bytes.len() / 2, bytes.len() - 1] {
+            assert!(
+                Hnsw::load(&bytes[..cut]).is_err(),
+                "a buffer cut at {cut} of {} must be refused",
+                bytes.len()
+            );
+        }
+    }
+
+    // ---- RM-C8 / RM-F5: the update path and the id → slot map ----
+
+    /// Positive: a point moved from one cluster to another is re-linked into
+    /// the new cluster and found by a query there.
+    #[test]
+    fn moving_a_point_to_another_cluster_relinks_it() {
+        let mut index = Hnsw::new(HnswConfig::default(), Metric::Cosine, 2).unwrap();
+        for n in 0..8 {
+            // Offset from the axis so no cluster member is an exact copy of
+            // the query (a tie would let the id tie-break win).
+            let step = 0.1 + 0.01 * n as f32;
+            index
+                .insert(&format!("a-{n}"), &[1.0, step], Vec::new())
+                .unwrap();
+            index
+                .insert(&format!("b-{n}"), &[step, 1.0], Vec::new())
+                .unwrap();
+        }
+        // The point starts in cluster A …
+        index.insert("mover", &[1.0, 0.0], Vec::new()).unwrap();
+        assert_eq!(
+            index.search(&[1.0, 0.0], 1, None).unwrap()[0].id,
+            "mover",
+            "the point is the nearest to cluster A before the move"
+        );
+
+        // … and moves to cluster B.
+        index.insert("mover", &[0.0, 1.0], Vec::new()).unwrap();
+        assert_eq!(
+            index.len(),
+            17,
+            "the id stays unique — the update is not a second slot"
+        );
+        assert_eq!(
+            index.vector("mover"),
+            Some([0.0f32, 1.0].as_slice()),
+            "the stored vector is the new one"
+        );
+        let hits = index.search(&[0.0, 1.0], 3, None).unwrap();
+        assert!(
+            hits.iter().any(|hit| hit.id == "mover"),
+            "a query in the new cluster finds the moved point: {hits:?}"
+        );
+        // The old cluster's best match is no longer the moved point.
+        let near_a = index.search(&[1.0, 0.0], 1, None).unwrap();
+        assert_ne!(
+            near_a[0].id, "mover",
+            "the point no longer belongs to the old cluster"
+        );
+    }
+
+    /// Negative: re-inserting the same vector for the same id is idempotent —
+    /// the node count and the result set do not change.
+    #[test]
+    fn reinserting_the_same_point_is_idempotent() {
+        let mut index = Hnsw::new(HnswConfig::default(), Metric::Cosine, 4).unwrap();
+        let vector = deterministic_vector(7, 4);
+        index.insert("same", &vector, Vec::new()).unwrap();
+        let before = index.total_points();
+        let hits_before = index.search(&vector, 5, None).unwrap();
+
+        index.insert("same", &vector, Vec::new()).unwrap();
+        assert_eq!(index.total_points(), before, "no second slot");
+        assert_eq!(index.len(), 1, "one live point");
+        let hits_after = index.search(&vector, 5, None).unwrap();
+        assert_eq!(
+            hits_before.len(),
+            hits_after.len(),
+            "the result set is unchanged"
+        );
+        assert_eq!(hits_after[0].id, "same");
+    }
+
+    /// Failure: a dimension mismatch is still refused — and the existing point
+    /// is left as it was.
+    #[test]
+    fn a_dimension_mismatch_on_update_is_refused() {
+        let mut index = Hnsw::new(HnswConfig::default(), Metric::Cosine, 4).unwrap();
+        let vector = deterministic_vector(3, 4);
+        index.insert("v", &vector, Vec::new()).unwrap();
+        assert!(index.insert("v", &[1.0, 2.0], Vec::new()).is_err());
+        assert_eq!(
+            index.vector("v"),
+            Some(vector.as_slice()),
+            "a refused update leaves the stored vector intact"
+        );
+    }
+
+    /// RM-F5: the id → slot map answers every lookup the linear scan did, and
+    /// a tombstoned id has no live vector.
+    #[test]
+    fn the_id_index_answers_like_a_linear_scan() {
+        let mut index = Hnsw::new(HnswConfig::default(), Metric::Cosine, 4).unwrap();
+        let ids: Vec<String> = (0..25).map(|n| format!("id-{n}")).collect();
+        for (n, id) in ids.iter().enumerate() {
+            index
+                .insert(id, &deterministic_vector(n as u64, 4), Vec::new())
+                .unwrap();
+        }
+        for id in ids.iter() {
+            let linear = index.nodes.iter().find(|node| node.id == *id);
+            assert_eq!(
+                index.level_of(id),
+                linear.map(|node| node.level),
+                "level_of({id})"
+            );
+            assert_eq!(
+                index.vector(id),
+                linear
+                    .filter(|node| !node.deleted)
+                    .map(|node| node.vector.as_slice()),
+                "vector({id})"
+            );
+        }
+        assert_eq!(index.level_of("absent"), None);
+        assert_eq!(index.vector("absent"), None);
+
+        // A deleted point keeps its slot (tombstone) but is no longer live.
+        assert!(index.delete(&ids[3]));
+        assert_eq!(index.vector(&ids[3]), None);
+        assert_eq!(index.len(), 24, "the tombstone is not counted as live");
+        assert!(!index.delete("absent"), "an unknown id is not deleted");
+        // And it comes back through the update path when re-inserted.
+        index
+            .insert(&ids[3], &deterministic_vector(99, 4), Vec::new())
+            .unwrap();
+        assert!(index.vector(&ids[3]).is_some());
+        assert_eq!(index.len(), 25);
+    }
+
+    /// RM-F5: the id map survives a save/load round trip, and a payload that
+    /// carries one id twice is refused.
+    #[test]
+    fn the_id_index_is_rebuilt_on_load() {
+        let mut index = Hnsw::new(HnswConfig::default(), Metric::Cosine, 4).unwrap();
+        for n in 0..6 {
+            index
+                .insert(
+                    &format!("r-{n}"),
+                    &deterministic_vector(n as u64, 4),
+                    Vec::new(),
+                )
+                .unwrap();
+        }
+        let bytes = index.save();
+        let loaded = Hnsw::load(&bytes).expect("load");
+        for n in 0..6 {
+            let id = format!("r-{n}");
+            assert!(loaded.vector(&id).is_some(), "{id} is findable after load");
+            assert!(loaded.level_of(&id).is_some());
+        }
     }
 }

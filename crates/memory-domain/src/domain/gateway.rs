@@ -259,6 +259,7 @@ pub struct ProfileDeleteReceipt {
 /// OpenViking access / guides / overview semantics.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 #[serde(default)]
 pub struct OverviewRequest {}
 
@@ -496,6 +497,7 @@ pub struct GatewayLogView {
 /// with key-level filtering, a time range and pagination.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 #[serde(default)]
 pub struct LogsRequest {
     /// Restrict to one key (None: every key the caller can see).

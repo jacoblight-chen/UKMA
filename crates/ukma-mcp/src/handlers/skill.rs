@@ -92,15 +92,7 @@ impl SkillStore {
     /// skill; every other path is a named `FORBIDDEN` refusal.
     pub fn gate_check(&self, operation: &str) -> Result<(), GatewayError> {
         if !can_modify_skill(gate_token(operation)) {
-            return Err(GatewayError::new(
-                "FORBIDDEN",
-                format!(
-                    "{operation} is refused by the sole-mutation-entry policy \
-                     (W-4.5): only skill.create may add a skill; a skill is \
-                     immutable once added — replace it by adding a new version"
-                ),
-                false,
-            ));
+            return Err(sole_mutation_entry_refusal(operation));
         }
         Ok(())
     }
@@ -173,6 +165,22 @@ fn gate_token(operation: &str) -> &str {
     }
 }
 
+/// The named refusal for a path the sole-mutation-entry policy forbids.
+///
+/// One wording for every refusal so `gate_check` and the `skill.update` /
+/// `skill.remove` handlers can never drift.
+fn sole_mutation_entry_refusal(operation: &str) -> GatewayError {
+    GatewayError::new(
+        "FORBIDDEN",
+        format!(
+            "{operation} is refused by the sole-mutation-entry policy \
+             (W-4.5): only skill.create may add a skill; a skill is \
+             immutable once added — replace it by adding a new version"
+        ),
+        false,
+    )
+}
+
 /// The `skill.create` (SKILL-01) request.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct SkillCreateRequest {
@@ -202,13 +210,13 @@ pub(crate) fn register_skill(gateway: &mut Gateway, store: &Arc<SkillStore>) -> 
             create.gate_check("skill.create")?;
             let request: SkillCreateRequest = decode(input)?;
             let request_identity = serde_json::to_string(&request).unwrap_or_default();
-            let key = ctx.idempotency_key.as_deref().unwrap_or("");
-            if let Some(replay) = create.idempotency_check(key, &request_identity)? {
+            let key = ctx.scoped_idempotency_key();
+            if let Some(replay) = create.idempotency_check(&key, &request_identity)? {
                 return Ok(GatewayOutcome::data(replay));
             }
             let result = create.skill_create(&request)?;
             let data = encode(&result)?;
-            create.idempotency_store(key, &request_identity, data.clone());
+            create.idempotency_store(&key, &request_identity, data.clone());
             Ok(GatewayOutcome::data(data))
         }),
     )?;
@@ -222,8 +230,11 @@ pub(crate) fn register_skill(gateway: &mut Gateway, store: &Arc<SkillStore>) -> 
             // The gate refuses `skill.update` (an "other path"); the
             // `FORBIDDEN` refusal is the handler's outcome.
             update.gate_check("skill.update")?;
-            // Unreachable: the gate always refuses `skill.update`.
-            unreachable!("skill.update passed the sole-mutation-entry gate")
+            // The gate refuses every path but `skill.create`. If that policy
+            // ever changes this returns the same named refusal instead of
+            // panicking the process (`unreachable!` in a request handler is a
+            // remote-triggerable abort).
+            Err(sole_mutation_entry_refusal("skill.update"))
         }),
     )?;
 
@@ -236,8 +247,7 @@ pub(crate) fn register_skill(gateway: &mut Gateway, store: &Arc<SkillStore>) -> 
             // The gate refuses `skill.remove` (an "other path"); the
             // `FORBIDDEN` refusal is the handler's outcome.
             remove.gate_check("skill.remove")?;
-            // Unreachable: the gate always refuses `skill.remove`.
-            unreachable!("skill.remove passed the sole-mutation-entry gate")
+            Err(sole_mutation_entry_refusal("skill.remove"))
         }),
     )?;
 

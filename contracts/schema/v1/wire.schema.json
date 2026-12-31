@@ -7115,6 +7115,7 @@
       "type": "object"
     },
     "GatewayContextRemainingRequest": {
+      "additionalProperties": false,
       "description": "`gateway.context_remaining` (CAPI-61): the remaining context budget (a read; empty input).",
       "type": "object"
     },
@@ -8904,6 +8905,7 @@
       "type": "object"
     },
     "KanbanBoardCreateRequest": {
+      "additionalProperties": false,
       "description": "`kanban.board_create` request (KANBAN-01).",
       "properties": {
         "board_id": {
@@ -8958,6 +8960,7 @@
       "type": "object"
     },
     "KanbanBoardListRequest": {
+      "additionalProperties": false,
       "description": "`kanban.board_list` request (KANBAN-02; a read; empty input).",
       "type": "object"
     },
@@ -8978,6 +8981,7 @@
       "type": "object"
     },
     "KanbanCardCreateRequest": {
+      "additionalProperties": false,
       "description": "`kanban.card_create` request (KANBAN-03).",
       "properties": {
         "board_id": {
@@ -9082,6 +9086,7 @@
       "type": "object"
     },
     "KanbanCardGetRequest": {
+      "additionalProperties": false,
       "description": "`kanban.card_get` request (KANBAN-04).",
       "properties": {
         "board_id": {
@@ -9229,6 +9234,7 @@
       "type": "object"
     },
     "KanbanCardTransitionRequest": {
+      "additionalProperties": false,
       "description": "`kanban.card_transition` request (KANBAN-05).",
       "properties": {
         "agent_id": {
@@ -10426,6 +10432,7 @@
       "type": "object"
     },
     "LogsRequest": {
+      "additionalProperties": false,
       "description": "`gateway.logs` request (ADR-103): the caller-visible request log, with key-level filtering, a time range and pagination.",
       "properties": {
         "from": {
@@ -12885,6 +12892,7 @@
       "type": "object"
     },
     "OverviewRequest": {
+      "additionalProperties": false,
       "description": "`gateway.overview` request (ADR-102): the read-only merge of the OpenViking access / guides / overview semantics.",
       "type": "object"
     },
@@ -14854,6 +14862,7 @@
       "type": "object"
     },
     "ProCompareSymbolsRequest": {
+      "additionalProperties": false,
       "description": "Key for `pro.compare_symbols`.",
       "properties": {
         "a": {
@@ -14877,6 +14886,7 @@
       "type": "object"
     },
     "ProFileRequest": {
+      "additionalProperties": false,
       "description": "Key for `pro.mine_git_history_for_file`.",
       "properties": {
         "file": {
@@ -14890,6 +14900,7 @@
       "type": "object"
     },
     "ProOrchestratedScanRequest": {
+      "additionalProperties": false,
       "description": "Key for `pro.security_orchestrated_scan`.",
       "properties": {
         "engines": {
@@ -14925,6 +14936,7 @@
       "type": "object"
     },
     "ProQueryRequest": {
+      "additionalProperties": false,
       "description": "Key for `pro.cross_project_search` / `pro.search_git_history`.",
       "properties": {
         "query": {
@@ -14950,6 +14962,7 @@
       "type": "object"
     },
     "ProRevisionRequest": {
+      "additionalProperties": false,
       "description": "Key for the revision-scoped Pro operations.",
       "properties": {
         "revision": {
@@ -18209,7 +18222,7 @@
     },
     "SkillFind": {
       "additionalProperties": false,
-      "description": "`memory.skill_find` request (Phase 12 S11, ADR-110).\n\nA hybrid retrieval over the registered skills' **name + description**: semantic when an embedder is wired, lexical when offline. The chosen arm is reported honestly in the result (`mode: semantic | lexical`) — a caller can never mistake a lexical ranking for a semantic one.",
+      "description": "`memory.skill_find` request (Phase 12 S11, ADR-110).\n\nA hybrid retrieval over the registered skills' **name + description + the head of the body** (RM-E12; the body was what the search could not reach): semantic when an embedder is wired, lexical when offline. The chosen arm is reported honestly in the result (`mode: semantic | lexical`) — a caller can never mistake a lexical ranking for a semantic one.",
       "properties": {
         "max_results": {
           "default": 10,

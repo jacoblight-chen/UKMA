@@ -67,14 +67,31 @@ impl DocumentService {
             metadata,
         )?;
         let changed = old_content_hash != content_hash;
-        Ok(ReindexResult {
+        let result = ReindexResult {
             document_id: request.document_id.clone(),
             generation,
             mode: Self::mode_name(request.mode),
             block_count,
             changed,
             content_hash,
-        })
+        };
+        // RM-E1: `document.reindex` declares `document.index.rebuilt`. Closed
+        // payload, §40.6 — ids, counts and the content hash, never the text.
+        self.publish(
+            &ctx.scope,
+            "document.index.rebuilt",
+            &result.document_id,
+            1,
+            serde_json::json!({
+                "document_id": result.document_id,
+                "generation": result.generation,
+                "mode": result.mode,
+                "block_count": result.block_count,
+                "changed": result.changed,
+                "content_hash": result.content_hash,
+            }),
+        );
+        Ok(result)
     }
 
     /// `system.reindex` (SYS-REINDEX-01): re-derive every in-scope document.

@@ -22,7 +22,12 @@
 //!
 //! Honest boundary: no checkpoint / WAL op is registered in the frozen 291-op
 //! registry (SCHEMA_CLOSED), so the valve lives at the storage-adapter layer
-//! and is not implemented as an operation.
+//! and is not implemented as an operation. It is a policy + state machine that
+//! the host drives through [`crate::SqliteStore::wal_valve_tick`]: the tick
+//! observes the sizes, runs the checkpoint the valve schedules and reports
+//! whether writes may continue. The write path itself does not consult the
+//! valve, so a host that never ticks gets no backpressure — a documented
+//! contract, not a silent claim of automatic enforcement.
 
 /// The documented production thresholds (the golden 256MB / 2× / 64MB).
 pub const DEFAULT_SOFT_THRESHOLD_BYTES: u64 = 256 * 1024 * 1024;

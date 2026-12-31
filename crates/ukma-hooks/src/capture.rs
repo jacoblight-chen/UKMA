@@ -237,11 +237,6 @@ impl McpFallbackCapture {
         &self.config
     }
 
-    /// Whether the session is pinned.
-    pub fn is_pinned(&self) -> bool {
-        self.pinned.is_some()
-    }
-
     /// The pinned session id, when pinned.
     pub fn pinned_session(&self) -> Option<&str> {
         self.pinned.as_deref()

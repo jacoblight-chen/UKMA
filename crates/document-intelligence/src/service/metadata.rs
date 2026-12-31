@@ -44,6 +44,21 @@ impl DocumentService {
         Self::validate_tags(&request.tags)?;
         let (etag, tags, changed) =
             Self::apply_tags(self.lock(), ctx, &request.document_id, &request.tags)?;
+        if changed {
+            // RM-E1: `document.set_tags` declares `document.tags.updated`.
+            // Closed payload, §40.6 — ids and a count only, never the tags'
+            // text. A no-op re-set publishes nothing: nothing was updated.
+            self.publish(
+                &ctx.scope,
+                "document.tags.updated",
+                &request.document_id,
+                1,
+                serde_json::json!({
+                    "document_id": request.document_id,
+                    "tags": tags.len(),
+                }),
+            );
+        }
         Ok(SetDocTagsResult {
             document_id: request.document_id.clone(),
             tags,
@@ -80,8 +95,23 @@ impl DocumentService {
         let mut results = Vec::with_capacity(request.entries.len());
         for entry in &request.entries {
             match Self::apply_tags(self.lock(), ctx, &entry.document_id, &entry.tags) {
-                Ok((etag, tags, _changed)) => {
+                Ok((etag, tags, changed)) => {
                     succeeded += 1;
+                    if changed {
+                        // RM-E1: one `document.tags.updated` per document whose
+                        // tags actually changed (closed payload, §40.6).
+                        self.publish(
+                            &ctx.scope,
+                            "document.tags.updated",
+                            &entry.document_id,
+                            1,
+                            serde_json::json!({
+                                "document_id": entry.document_id,
+                                "tags": tags.len(),
+                                "batch": true,
+                            }),
+                        );
+                    }
                     results.push(BatchSetDocTagsDocResult {
                         document_id: entry.document_id.clone(),
                         status: "ok".to_string(),
@@ -149,6 +179,19 @@ impl DocumentService {
             // new shape (a no-op write leaves the dirty set alone).
             let mut state = self.lock();
             state.dirty_docs.insert(request.document_id.clone());
+            drop(state);
+            // RM-E1: `document.set_attrs` declares `document.attrs.updated`.
+            // Closed payload, §40.6 — ids and a count only, never a value.
+            self.publish(
+                &ctx.scope,
+                "document.attrs.updated",
+                &request.document_id,
+                1,
+                serde_json::json!({
+                    "document_id": request.document_id,
+                    "attrs": attr_count,
+                }),
+            );
         }
         Ok(SetDocAttrsResult {
             document_id: request.document_id.clone(),

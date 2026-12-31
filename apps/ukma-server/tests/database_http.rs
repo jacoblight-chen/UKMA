@@ -40,9 +40,12 @@ fn seeded_database(name: &str) -> String {
 
 /// The server behind a gateway with the sqlite driver attached — the L4
 /// surface with the one engine the test targets compiled in.
+///
+/// Development profile: the in-memory gateway has no identity directory, so
+/// the envelope's scopes are the grant (see `Server::trust_envelope_scopes`).
 fn server() -> Server {
     let services = ukma_mcp::Services::in_memory().with_db_driver(Arc::new(SqliteClient));
-    Server::new(build(&services).expect("the dev gateway builds"))
+    Server::new(build(&services).expect("the dev gateway builds")).trust_envelope_scopes()
 }
 
 /// One wire envelope for a database operation. Mutating ops (connect /

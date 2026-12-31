@@ -3,7 +3,10 @@
 //! Every domain operation is `POST /api/v1/{domain}/{operation}` — reads are POST
 //! too. `GET` exists only for health and job status, as the registry declares.
 
-use ukma_contracts::generated::OPERATIONS;
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
+
+use ukma_contracts::generated::{OperationSpec, OPERATIONS};
 
 /// Path prefix of the public API.
 pub const API_PREFIX: &str = "/api/v1";
@@ -71,6 +74,25 @@ pub fn route_of(server_method: &str) -> Option<(&str, &str)> {
     Some((method, path))
 }
 
+/// The REST route index (RM-F7): path → registered spec. `resolve` and
+/// `operation_of_path` are one map lookup per request instead of a linear
+/// scan of the registry. A duplicate route fails the build of the index.
+fn route_index() -> &'static BTreeMap<&'static str, &'static OperationSpec> {
+    static INDEX: OnceLock<BTreeMap<&'static str, &'static OperationSpec>> = OnceLock::new();
+    INDEX.get_or_init(|| {
+        let mut map = BTreeMap::new();
+        for spec in OPERATIONS {
+            if let Some((_, route)) = route_of(spec.server_method) {
+                assert!(
+                    map.insert(route, spec).is_none(),
+                    "duplicate REST route `{route}` in the registry"
+                );
+            }
+        }
+        map
+    })
+}
+
 /// Resolve an HTTP request to a route.
 pub fn resolve(method: &str, path: &str) -> Route {
     let method = method.to_ascii_uppercase();
@@ -121,9 +143,7 @@ pub fn resolve(method: &str, path: &str) -> Route {
         }
     }
 
-    let registered = OPERATIONS.iter().find(|spec| {
-        route_of(spec.server_method).map(|(_, route)| route) == Some(path_only.as_str())
-    });
+    let registered = route_index().get(path_only.as_str()).copied();
     match registered {
         Some(spec) => match route_of(spec.server_method) {
             Some((_declared, route)) if route == path_only => {
@@ -149,10 +169,7 @@ pub fn resolve(method: &str, path: &str) -> Route {
 
 /// Operation id of a REST path, when registered.
 pub fn operation_of_path(path: &str) -> Option<&'static str> {
-    OPERATIONS
-        .iter()
-        .find(|spec| route_of(spec.server_method).map(|(_, route)| route) == Some(path))
-        .map(|spec| spec.operation_id)
+    route_index().get(path).map(|spec| spec.operation_id)
 }
 
 /// Health payload.

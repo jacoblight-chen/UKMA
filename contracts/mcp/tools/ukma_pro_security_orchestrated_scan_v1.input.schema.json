@@ -26,6 +26,7 @@
   },
   "$defs": {
     "wire.ProOrchestratedScanRequest": {
+      "additionalProperties": false,
       "description": "Key for `pro.security_orchestrated_scan`.",
       "properties": {
         "engines": {

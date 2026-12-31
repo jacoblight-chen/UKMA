@@ -307,6 +307,11 @@ pub struct CodeIntelligenceService {
     /// catch-up gate (a lagging index refuses new questions), and the one-shot
     /// index-version warning. Answers carry `index_generation` + `staleness`.
     freshness: Mutex<IndexFreshness>,
+    /// RM-E1: the durable domain-event sink (the same seam
+    /// `document-intelligence` and `memory-domain` expose). `None` is the
+    /// in-memory shape: no event leaves the process, and the operation still
+    /// succeeds.
+    outbox: Mutex<Option<Arc<dyn storage_ports::OutboxPort>>>,
 }
 
 impl std::fmt::Debug for CodeIntelligenceService {
@@ -330,6 +335,59 @@ impl CodeIntelligenceService {
             synthesis_budget_ms: DEFAULT_SYNTHESIS_BUDGET_MS,
             parse_budget: Mutex::new(ParseBudget::with_defaults()),
             freshness: Mutex::new(IndexFreshness::new()),
+            outbox: Mutex::new(None),
+        }
+    }
+
+    /// RM-E1: wire the durable event sink.
+    ///
+    /// Without one the registered events (`code.analysis.accepted`,
+    /// `code.analysis.cancelled`, `code.revision.stale`,
+    /// `code.index.partial_committed`) are not published — the in-memory shape
+    /// stays unchanged.
+    pub fn with_outbox(mut self, outbox: Arc<dyn storage_ports::OutboxPort>) -> Self {
+        self.outbox = Mutex::new(Some(outbox));
+        self
+    }
+
+    /// RM-E1: attach the durable event sink after construction (the seam the
+    /// production wiring uses). A second attach is refused — two sinks would
+    /// split the event truth.
+    pub fn attach_outbox(&self, outbox: Arc<dyn storage_ports::OutboxPort>) -> bool {
+        let mut slot = self.outbox.lock().expect("code outbox slot poisoned");
+        if slot.is_some() {
+            return false;
+        }
+        *slot = Some(outbox);
+        true
+    }
+
+    /// RM-E1: publish one registered code event.
+    ///
+    /// A `None` outbox is an honest no-op; a refused enqueue never aborts the
+    /// operation that already succeeded (INV-06). Payloads are closed (§40.6):
+    /// ids, counts and stages, never a file's content.
+    pub(super) fn publish(
+        &self,
+        scope: &ScopeRef,
+        event_type: &str,
+        aggregate_ref: &str,
+        aggregate_revision: u64,
+        payload: serde_json::Value,
+    ) {
+        if let Some(outbox) = self.outbox.lock().ok().and_then(|slot| slot.clone()) {
+            let _ = outbox.enqueue(
+                scope,
+                storage_ports::OutboxEvent {
+                    event_id: format!("{event_type}:{aggregate_ref}:{aggregate_revision}"),
+                    event_type: event_type.to_string(),
+                    event_version: 1,
+                    aggregate_ref: aggregate_ref.to_string(),
+                    aggregate_revision,
+                    payload,
+                    idempotency_key: None,
+                },
+            );
         }
     }
 

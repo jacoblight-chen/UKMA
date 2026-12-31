@@ -26,6 +26,7 @@
   },
   "$defs": {
     "wire.KanbanBoardListRequest": {
+      "additionalProperties": false,
       "description": "`kanban.board_list` request (KANBAN-02; a read; empty input).",
       "type": "object"
     },

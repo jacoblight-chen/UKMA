@@ -2,16 +2,22 @@
 //!
 //! Enforces the machine-checkable gates the specification requires:
 //! - **DOC-01** per-domain operation counts match the registry counts block
-//!   (currently 330 = 281 domain + 49 system), ids unique (§43)
-//! - **DOC-02** every error code / scope / event is a member of a closed set
+//!   (currently 337 = 282 domain + 55 system), ids unique (§43); the block's
+//!   own `counts:` must agree with the operations listed (RM-E7)
+//! - **DOC-02** every error code / scope / event is a member of a closed set,
+//!   *and* the closed `ErrorCode` enum is exactly the registry's code set
 //! - **DOC-03** a single registry declares each operation once, with the 15
 //!   fields §41.1 requires (§31.1, ADR-034)
 //! - **DOC-04** job responses expose orthogonal execution/commit/projection
 //!   phases (ADR-037, §40.4)
-//! - **SCHEMA-01** all 660 request+response schemas exist (330 operations × 2),
-//!   are closed, and their `$ref`s resolve (§41.2)
+//! - **SCHEMA-01** all 674 request+response schemas exist (337 operations × 2),
+//!   are closed, and their `$ref`s resolve (§41.2); every schema file on disk
+//!   belongs to a registered operation (RM-E7, reverse direction)
 //! - **SCHEMA-02** every event carries the 11 registry fields and a closed
-//!   payload schema (§40.6)
+//!   payload schema (§40.6); the event registry and the envelope's
+//!   `event_type` enum name the same set
+//! - **SCHEMA-03** the generated wire payload table names no unregistered
+//!   operation (RM-E7, reverse direction)
 //! - positive/negative fixtures behave as declared (§41.3)
 //! - registry ↔ generated Rust bindings ↔ MCP manifest drift == 0 (PROP-10)
 //!
@@ -312,15 +318,7 @@ fn collect_refs(value: &Value, out: &mut Vec<String>) {
     }
 }
 
-fn validate(
-    schema: &Value,
-    shared_defs: &Value,
-    wire_defs: &Value,
-    instance: &Value,
-) -> Result<(), String> {
-    let composed = compose(schema, shared_defs, wire_defs);
-    let compiled =
-        jsonschema::JSONSchema::compile(&composed).map_err(|e| format!("schema: {e}"))?;
+fn validate_compiled(compiled: &jsonschema::JSONSchema, instance: &Value) -> Result<(), String> {
     let outcome = compiled.validate(instance);
     match outcome {
         Ok(()) => Ok(()),
@@ -331,6 +329,44 @@ fn validate(
             }
             Err(messages.join("; "))
         }
+    }
+}
+
+/// RM-F1: the compiled schemas, cached by schema id.
+///
+/// The check runs tens of thousands of validations against a few hundred
+/// schemas, so the compose + compile is repeated work once per *schema*, not
+/// once per fixture. Each entry keeps the composed document its compile was
+/// built from: a key that is handed a *different* schema is a hard failure of
+/// the check, never a silent validation against the wrong schema.
+#[derive(Default)]
+struct SchemaCache {
+    entries: std::collections::HashMap<String, (Value, jsonschema::JSONSchema)>,
+}
+
+impl SchemaCache {
+    fn validate(
+        &mut self,
+        key: &str,
+        schema: &Value,
+        shared_defs: &Value,
+        wire_defs: &Value,
+        instance: &Value,
+    ) -> Result<(), String> {
+        let composed = compose(schema, shared_defs, wire_defs);
+        if let Some((cached_document, compiled)) = self.entries.get(key) {
+            if *cached_document != composed {
+                return Err(format!(
+                    "schema cache key collision: `{key}` was already compiled from a different schema"
+                ));
+            }
+            return validate_compiled(compiled, instance);
+        }
+        let compiled = jsonschema::JSONSchema::compile(&composed)
+            .map_err(|error| format!("schema: {error}"))?;
+        let outcome = validate_compiled(&compiled, instance);
+        self.entries.insert(key.to_string(), (composed, compiled));
+        outcome
     }
 }
 fn section_of(registry: &Yaml) -> Vec<String> {
@@ -433,6 +469,47 @@ fn main() -> ExitCode {
         let actual = counts.get(domain).copied().unwrap_or(0);
         report.check("DOC-01", actual == expected, || {
             format!("{domain}: expected {expected} operations, found {actual}")
+        });
+    }
+    // RM-E7 (b): the registry's own `counts:` block must agree with the
+    // operations it lists. `expected_counts()` above is the plan's target, so
+    // the block a reader finds in the YAML could drift from both without any
+    // check noticing; this closes that direction with an explicit diff.
+    let declared_counts: BTreeMap<String, usize> = registry
+        .get("counts")
+        .and_then(|counts| counts.as_mapping())
+        .map(|mapping| {
+            mapping
+                .iter()
+                .filter_map(|(key, value)| {
+                    let domain = key.as_str()?.to_string();
+                    let count = value.as_u64()? as usize;
+                    Some((domain, count))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    report.check("DOC-01", !declared_counts.is_empty(), || {
+        "operation-registry.yaml: the `counts:` block is missing or empty".to_string()
+    });
+    let mut declared_domains: BTreeSet<String> = declared_counts.keys().cloned().collect();
+    declared_domains.extend(counts.keys().cloned());
+    // `total` is the block's own sum, not a domain.
+    declared_domains.remove("total");
+    let declared_total = declared_counts.get("total").copied();
+    report.check("DOC-01", declared_total == Some(operations.len()), || {
+        format!(
+            "registry `counts.total` says {declared_total:?}, the operation list has {}",
+            operations.len()
+        )
+    });
+    for domain in declared_domains {
+        let declared = declared_counts.get(&domain).copied();
+        let actual = counts.get(&domain).copied().unwrap_or(0);
+        report.check("DOC-01", declared == Some(actual), || {
+            format!(
+                "{domain}: registry `counts:` says {declared:?}, the operation list has {actual}"
+            )
         });
     }
     let ids = section_of(&registry);
@@ -572,6 +649,116 @@ fn main() -> ExitCode {
         .cloned()
         .unwrap_or_default();
 
+    // ---------- DOC-02 (reverse): the closed `ErrorCode` enum must cover the
+    // registry. Without this, an error registered later (and declared by an
+    // operation) can never be expressed by a response that validates.
+    let schema_codes: BTreeSet<String> = shared_defs
+        .get("ErrorCode")
+        .and_then(|def| def.get("enum"))
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    report.check("DOC-02", !schema_codes.is_empty(), || {
+        "shared.schema.json: $defs.ErrorCode enum is missing".to_string()
+    });
+    for code in &closed_codes {
+        report.check("DOC-02", schema_codes.contains(code), || {
+            format!(
+                "error code `{code}` is registered but absent from shared.schema.json#/$defs/ErrorCode"
+            )
+        });
+    }
+    for code in &schema_codes {
+        report.check("DOC-02", closed_codes.contains(code), || {
+            format!("shared.schema.json#/$defs/ErrorCode advertises unregistered code `{code}`")
+        });
+    }
+
+    // ---------- SCHEMA-02: envelope coverage + payload identity + $ref resolution ----------
+    let envelope_path = get(&event_registry, "envelope_schema")
+        .and_then(as_str)
+        .unwrap_or("contracts/events/event-envelope.schema.json")
+        .to_string();
+    match load_json(Path::new(&envelope_path)) {
+        Ok(envelope) => {
+            let envelope_types: BTreeSet<String> = envelope
+                .pointer("/properties/event_type/enum")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| item.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            report.check("SCHEMA-02", !envelope_types.is_empty(), || {
+                format!("{envelope_path}: event_type enum is missing")
+            });
+            for event_type in &known_events {
+                report.check("SCHEMA-02", envelope_types.contains(event_type), || {
+                    format!(
+                        "{event_type}: registered but absent from the {envelope_path} event_type enum"
+                    )
+                });
+            }
+            for extra in &envelope_types {
+                report.check("SCHEMA-02", known_events.contains(extra), || {
+                    format!("{extra}: envelope advertises an event type that is not registered")
+                });
+            }
+        }
+        Err(error) => report.fail("SCHEMA-02", error),
+    }
+    for entry in &event_entries {
+        let event_type = get(entry, "event_type")
+            .and_then(as_str)
+            .unwrap_or("<missing>");
+        let schema_id = get(entry, "payload_schema_id")
+            .and_then(as_str)
+            .unwrap_or("");
+        let path = get(entry, "payload_schema_path")
+            .and_then(as_str)
+            .unwrap_or("");
+        if path.is_empty() {
+            continue;
+        }
+        let Ok(schema) = load_json(Path::new(path)) else {
+            continue;
+        };
+        report.check(
+            "SCHEMA-02",
+            schema.get("$id").and_then(Value::as_str) == Some(schema_id),
+            || {
+                format!(
+                    "{event_type}: payload $id does not match the registry payload_schema_id `{schema_id}`"
+                )
+            },
+        );
+        let mut refs = Vec::new();
+        collect_refs(&schema, &mut refs);
+        for reference in refs {
+            if reference.starts_with('#') {
+                continue;
+            }
+            let file = reference.split('#').next().unwrap_or("");
+            let target = Path::new(path)
+                .parent()
+                .map(|dir| dir.join(file))
+                .unwrap_or_default();
+            report.check("SCHEMA-02", target.exists(), || {
+                format!(
+                    "{event_type}: payload $ref `{reference}` resolves to a missing file ({})",
+                    target.display()
+                )
+            });
+        }
+    }
+
     for operation in &operations {
         let id = get(operation, "operation_id")
             .and_then(as_str)
@@ -697,7 +884,66 @@ fn main() -> ExitCode {
         }
     }
 
+    // ---------- SCHEMA-01 (reverse): every schema file belongs to a registered
+    // operation. The forward direction (operation → its two schema files) cannot
+    // see an orphan file: a schema left behind by a renamed or removed operation
+    // still ships, is still generated into the client SDKs, and is checked by
+    // nothing.
+    let registry_ids: BTreeSet<String> = ids.iter().cloned().collect();
+    let mut schema_files = 0usize;
+    let mut orphan_schemas: Vec<String> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(SCHEMA_DIR) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+                continue;
+            }
+            let name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("?")
+                .to_string();
+            if name == "shared.schema.json" || name == "wire.schema.json" {
+                continue;
+            }
+            schema_files += 1;
+            let stem = name
+                .strip_suffix(".request.schema.json")
+                .or_else(|| name.strip_suffix(".response.schema.json"));
+            match stem {
+                Some(operation) if registry_ids.contains(operation) => {}
+                Some(operation) => orphan_schemas.push(format!(
+                    "{name}: operation `{operation}` is not in the registry"
+                )),
+                None => orphan_schemas.push(format!(
+                    "{name}: not named `<operation>.<request|response>.schema.json`"
+                )),
+            }
+        }
+    }
+    report.check("SCHEMA-01", schema_files > 0, || {
+        format!("no operation schemas found under `{SCHEMA_DIR}`")
+    });
+    report.check("SCHEMA-01", orphan_schemas.is_empty(), || {
+        format!("schema files with no registered operation: {orphan_schemas:?}")
+    });
+
+    // ---------- SCHEMA-03 (reverse): the generated wire payload table cannot
+    // name an operation the registry does not have.
+    let mut wire_only: Vec<String> = wire_operations
+        .keys()
+        .filter(|id| !registry_ids.contains(id.as_str()))
+        .cloned()
+        .collect();
+    wire_only.sort();
+    report.check("SCHEMA-03", wire_only.is_empty(), || {
+        format!("wire.schema.json `x-operations` names unregistered operations: {wire_only:?}")
+    });
+
     // ---------- §41.3: fixtures behave as declared ----------
+    // RM-F1: one compiled schema per schema id, reused by every fixture of that
+    // operation.
+    let mut schemas = SchemaCache::default();
     for operation in &operations {
         let id = get(operation, "operation_id")
             .and_then(as_str)
@@ -712,7 +958,13 @@ fn main() -> ExitCode {
         let valid_response = base.join("valid").join(format!("{id}.response.json"));
         match (request_schema.as_ref(), load_json(&valid_request)) {
             (Some(schema), Ok(instance)) => {
-                let outcome = validate(schema, &shared_defs, &wire_defs, &instance);
+                let outcome = schemas.validate(
+                    &format!("{id}.request"),
+                    schema,
+                    &shared_defs,
+                    &wire_defs,
+                    &instance,
+                );
                 report.check("FIXTURES", outcome.is_ok(), || {
                     format!(
                         "{id}: valid request fixture rejected: {}",
@@ -724,7 +976,13 @@ fn main() -> ExitCode {
         }
         match (response_schema.as_ref(), load_json(&valid_response)) {
             (Some(schema), Ok(instance)) => {
-                let outcome = validate(schema, &shared_defs, &wire_defs, &instance);
+                let outcome = schemas.validate(
+                    &format!("{id}.response"),
+                    schema,
+                    &shared_defs,
+                    &wire_defs,
+                    &instance,
+                );
                 report.check("FIXTURES", outcome.is_ok(), || {
                     format!(
                         "{id}: valid response fixture rejected: {}",
@@ -763,7 +1021,13 @@ fn main() -> ExitCode {
                 let Some(schema) = schema else { continue };
                 match load_json(&path) {
                     Ok(instance) => {
-                        let outcome = validate(schema, &shared_defs, &wire_defs, &instance);
+                        let key = if is_request {
+                            format!("{id}.request")
+                        } else {
+                            format!("{id}.response")
+                        };
+                        let outcome =
+                            schemas.validate(&key, schema, &shared_defs, &wire_defs, &instance);
                         report.check("FIXTURES", outcome.is_ok(), || {
                             format!("{name}: valid fixture rejected: {}", outcome.unwrap_err())
                         });
@@ -795,9 +1059,16 @@ fn main() -> ExitCode {
                 let Some(schema) = schema else { continue };
                 match load_json(&path) {
                     Ok(instance) => {
+                        let key = if name.contains(".response.") {
+                            format!("{id}.response")
+                        } else {
+                            format!("{id}.request")
+                        };
                         report.check(
                             "FIXTURES",
-                            validate(schema, &shared_defs, &wire_defs, &instance).is_err(),
+                            schemas
+                                .validate(&key, schema, &shared_defs, &wire_defs, &instance)
+                                .is_err(),
                             || format!("{id}: invalid fixture `{name}` was accepted by the schema"),
                         );
                     }
@@ -1018,4 +1289,127 @@ fn main() -> ExitCode {
     }
     println!("\nAll contract-closure checks passed.");
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn schemas() -> (Value, Value) {
+        let shared = json!({
+            "Ok": {"type": "string"}
+        });
+        // `Count` lives in the wire set so the intra-set ref is namespaced the
+        // same way the real `wire.schema.json` refs are.
+        let wire = json!({
+            "Count": {"type": "integer"},
+            "Payload": {"type": "object", "properties": {"n": {"$ref": "#/$defs/Count"}}, "required": ["n"]},
+            "Other": {"type": "object", "properties": {"m": {"type": "string"}}, "required": ["m"]}
+        });
+        (shared, wire)
+    }
+
+    /// A document schema whose `payload` property references one definition of
+    /// the wire set, written the way the real per-operation schemas write it:
+    /// `compose` rewrites `wire.schema.json#/$defs/<name>` into the namespaced
+    /// pointer `#/$defs/wire.<name>`.
+    fn object_schema(name: &str) -> Value {
+        json!({
+            "type": "object",
+            "properties": {"payload": {"$ref": format!("wire.schema.json#/$defs/{name}")}},
+            "required": ["payload"]
+        })
+    }
+
+    /// Positive: a second validation under the same key reuses the compiled
+    /// schema and answers the same question — a valid instance passes, an
+    /// invalid one is rejected with the compile's messages.
+    #[test]
+    fn a_cached_schema_answers_like_a_fresh_compile() {
+        let (shared, wire) = schemas();
+        let schema = object_schema("Payload");
+        let mut cache = SchemaCache::default();
+        let good = json!({"payload": {"n": 3}});
+        let bad = json!({"payload": {"n": "three"}});
+
+        assert!(cache
+            .validate("t.request", &schema, &shared, &wire, &good)
+            .is_ok());
+        // Second call: cache hit.
+        assert!(cache
+            .validate("t.request", &schema, &shared, &wire, &good)
+            .is_ok());
+        let error = cache
+            .validate("t.request", &schema, &shared, &wire, &bad)
+            .expect_err("the cached schema must still reject a bad instance");
+        assert!(
+            !error.is_empty(),
+            "the cached compile must report its validation messages"
+        );
+        assert_eq!(cache.entries.len(), 1, "one schema id, one compiled schema");
+    }
+
+    /// Negative: the cache is keyed by schema id, so a *different* schema under
+    /// the same key is refused by name instead of validating against the first
+    /// schema's compile.
+    #[test]
+    fn a_reused_key_with_another_schema_is_refused() {
+        let (shared, wire) = schemas();
+        let mut cache = SchemaCache::default();
+        // `{"payload": {"m": "x"}}` validates against `Other`, and fails against `Payload`.
+        let instance = json!({"payload": {"m": "x"}});
+        assert!(cache
+            .validate(
+                "t.request",
+                &object_schema("Other"),
+                &shared,
+                &wire,
+                &instance
+            )
+            .is_ok());
+
+        let error = cache
+            .validate(
+                "t.request",
+                &object_schema("Payload"),
+                &shared,
+                &wire,
+                &instance,
+            )
+            .expect_err("a colliding cache key must fail the check");
+        assert!(
+            error.contains("schema cache key collision"),
+            "expected a named collision, got: {error}"
+        );
+        assert_eq!(
+            cache.entries.len(),
+            1,
+            "the refused schema must not be cached under the taken key"
+        );
+    }
+
+    /// Failure path: a schema that cannot compile is an error, and nothing is
+    /// cached for it (a later, valid schema under the same key is accepted).
+    #[test]
+    fn an_uncompilable_schema_is_not_cached() {
+        let (shared, wire) = schemas();
+        let mut cache = SchemaCache::default();
+        let broken = json!({"type": "object", "properties": {"a": {"type": 7}}});
+        let error = cache
+            .validate("t.request", &broken, &shared, &wire, &json!({}))
+            .expect_err("a schema with an invalid `type` must not compile");
+        assert!(error.starts_with("schema: "), "got: {error}");
+        assert!(cache.entries.is_empty(), "a failed compile is not cached");
+
+        let good = object_schema("Other");
+        assert!(cache
+            .validate(
+                "t.request",
+                &good,
+                &shared,
+                &wire,
+                &json!({"payload": {"m": "x"}})
+            )
+            .is_ok());
+    }
 }

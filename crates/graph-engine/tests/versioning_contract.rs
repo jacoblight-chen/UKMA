@@ -272,3 +272,49 @@ fn display_and_error_detail_safe_message() {
     let s = format!("{err}");
     assert!(!s.is_empty());
 }
+
+#[test]
+fn list_property_etag_is_order_and_multiplicity_sensitive() {
+    let (e, s) = engine();
+    let ab = e
+        .add_node(
+            &s,
+            NodeType::Function,
+            PropertyMap::new().with("tags", vec!["a".to_string(), "b".to_string()]),
+            None,
+        )
+        .unwrap();
+    let ba = e
+        .add_node(
+            &s,
+            NodeType::Function,
+            PropertyMap::new().with("tags", vec!["b".to_string(), "a".to_string()]),
+            None,
+        )
+        .unwrap();
+    assert_ne!(
+        ab.etag, ba.etag,
+        "list order must change the etag (an XOR fold collided)"
+    );
+
+    let dup = e
+        .add_node(
+            &s,
+            NodeType::Function,
+            PropertyMap::new().with("tags", vec!["a".to_string(), "a".to_string()]),
+            None,
+        )
+        .unwrap();
+    let empty = e
+        .add_node(
+            &s,
+            NodeType::Function,
+            PropertyMap::new().with("tags", Vec::<String>::new()),
+            None,
+        )
+        .unwrap();
+    assert_ne!(
+        dup.etag, empty.etag,
+        "list multiplicity must change the etag"
+    );
+}

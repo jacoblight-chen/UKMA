@@ -116,7 +116,15 @@ impl ArtifactPort for FilesystemArtifacts {
 
     fn verify(&self, scope: &ScopeRef, hash: &str) -> PortResult<bool> {
         let bytes = self.get(scope, hash)?;
-        Ok(hash_bytes(&bytes) == hash)
+        // Objects are keyed by the bare hex, so a caller may present either
+        // form. Normalise before comparing: a bare hex must not report a false
+        // tamper just because the canonical form carries the `sha256:` prefix.
+        let expected = if hash.starts_with("sha256:") {
+            hash.to_ascii_lowercase()
+        } else {
+            format!("sha256:{}", hash.to_ascii_lowercase())
+        };
+        Ok(hash_bytes(&bytes) == expected)
     }
 
     fn exists(&self, scope: &ScopeRef, hash: &str) -> PortResult<bool> {
@@ -136,7 +144,9 @@ impl CapabilityProbe for FilesystemArtifacts {
             supported_ports: vec!["ArtifactPort".to_string()],
             transaction_scope: TransactionScope::SingleKey,
             atomic_batch: false,
+            write_idempotency: false,
             compare_and_swap: false,
+            typed_key_equality: false,
             snapshot_reads: true,
             acl_filtering: false,
             stable_cursor: false,
@@ -144,7 +154,9 @@ impl CapabilityProbe for FilesystemArtifacts {
             vector_filters: false,
             fulltext_analyzers: Vec::new(),
             durable_outbox: false,
-            backup_restore: true,
+            durable_canonical_transaction: false,
+            delete_tombstone: false,
+            backup_restore: false,
             max_batch_size: 1,
             available: true,
             unavailable_reason: String::new(),

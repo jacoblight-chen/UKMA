@@ -793,6 +793,20 @@ pub(crate) fn register_chat(
                     vlm,
                 );
                 let result = agent.turn(&request.message, &images)?;
+                // ADR-066/ADR-093: a completed turn is a domain event. The
+                // payload carries counters only — never the prompt or the reply.
+                let revision = service.index_documents();
+                service.publish_event(
+                    "memory.chat.turn",
+                    request.session_id.as_deref().unwrap_or("chat"),
+                    revision,
+                    serde_json::json!({
+                        "session_id": request.session_id,
+                        "tool_calls": result.tool_calls,
+                        "injected_memories": result.injected_memories,
+                        "warnings": result.warnings,
+                    }),
+                );
                 Ok(ChatTurnView {
                     response: result.response,
                     tool_calls: result.tool_calls,

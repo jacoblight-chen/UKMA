@@ -125,12 +125,51 @@ CREATE TABLE IF NOT EXISTS outbox_dead (
 ";
 
 fn scope_key(scope: &ScopeRef) -> String {
-    format!(
-        "{}\u{1f}{}\u{1f}{}",
-        scope.tenant_id,
-        scope.project_id,
-        scope.repo_id.as_deref().unwrap_or("")
-    )
+    // One canonical key for every adapter: all six scope fields isolate data.
+    storage_ports::scope_key(scope)
+}
+
+/// Tables whose rows are keyed by a scope bucket.
+const SCOPED_TABLES: [&str; 6] = [
+    "metadata",
+    "manifest",
+    "writer",
+    "outbox",
+    "outbox_ack",
+    "outbox_dead",
+];
+
+/// Rewrite every legacy three-component `scope` bucket to the canonical
+/// six-component key (one-time, idempotent).
+///
+/// A row whose canonical target already exists is left where it is: merging
+/// two rows would have to pick a winner, and silently dropping data is worse
+/// than leaving an old row that a later migration can report. The count of
+/// rewritten rows is returned so the caller can log it.
+fn rekey_legacy_scopes(connection: &Connection) -> Result<usize, rusqlite::Error> {
+    let mut migrated = 0;
+    for table in SCOPED_TABLES {
+        let legacy: Vec<String> = {
+            let mut statement =
+                connection.prepare(&format!("SELECT DISTINCT scope FROM {table}"))?;
+            let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+            rows.filter_map(Result::ok)
+                .filter(|scope| storage_ports::rekey_legacy_scope_key(scope).is_some())
+                .collect()
+        };
+        for old in legacy {
+            let Some(new) = storage_ports::rekey_legacy_scope_key(&old) else {
+                continue;
+            };
+            // `OR IGNORE` keeps a collision visible as an un-migrated row
+            // instead of failing the open or overwriting the canonical one.
+            migrated += connection.execute(
+                &format!("UPDATE OR IGNORE {table} SET scope = ?1 WHERE scope = ?2"),
+                params![new, old],
+            )?;
+        }
+    }
+    Ok(migrated)
 }
 
 /// Smallest string greater than every string starting with `prefix`.
@@ -215,6 +254,10 @@ impl SqliteStore {
         connection
             .pragma_update(None, "user_version", SCHEMA_VERSION)
             .map_err(to_internal)?;
+        // One-time rekey of rows written before the six-field scope key: a
+        // legacy `tenant␟project␟repo` bucket is rewritten to the canonical
+        // six-component key so an upgrade does not orphan existing data.
+        rekey_legacy_scopes(&connection).map_err(to_internal)?;
         // The dedicated stores open their own connections on the same file;
         // a failure here is a typed error, never a silent in-memory fallback.
         let fulltext = Arc::new(SqliteFullTextStore::open(&path)?);
@@ -337,6 +380,40 @@ impl SqliteStore {
             trimmed,
         })
     }
+
+    /// W-3.10 (U7): drive the WAL valve one step with the documented production
+    /// thresholds (a fresh valve per call — use [`Self::wal_valve_tick_with`]
+    /// to keep a valve's FailClosed memory across ticks).
+    ///
+    /// This is the enforcement point the valve needs: it observes the sizes,
+    /// runs the checkpoint the valve schedules, and returns the post-checkpoint
+    /// decision (`allow_write == false` means the host must stop writing until
+    /// the WAL drains). No checkpoint operation is registered in the frozen
+    /// registry, so a host calls this from its own maintenance loop.
+    pub fn wal_valve_tick(&self) -> PortResult<ValveDecision> {
+        let mut valve = WalValve::with_defaults();
+        self.wal_valve_tick_with(&mut valve)
+    }
+
+    /// The same tick over a caller-owned valve, so a `FailClosed` decision
+    /// survives until the WAL is observed clean again.
+    pub fn wal_valve_tick_with(&self, valve: &mut WalValve) -> PortResult<ValveDecision> {
+        let decision = valve.observe(self.wal_size(), self.at_rest_size());
+        if !decision.should_checkpoint {
+            return Ok(decision);
+        }
+        let target = valve.config().at_rest_target_bytes;
+        match self.checkpoint_and_trim(Some(target)) {
+            Ok(report) => {
+                valve.record_checkpoint_outcome(true, report.wal_after);
+                Ok(valve.observe(self.wal_size(), self.at_rest_size()))
+            }
+            Err(error) => {
+                valve.record_checkpoint_error();
+                Err(error)
+            }
+        }
+    }
 }
 
 const SCHEMA_META_DDL: &str = "
@@ -409,7 +486,9 @@ impl CapabilityProbe for SqliteStore {
             ],
             transaction_scope: TransactionScope::MultiAggregate,
             atomic_batch: true,
+            write_idempotency: true,
             compare_and_swap: true,
+            typed_key_equality: true,
             snapshot_reads: true,
             acl_filtering: true,
             stable_cursor: true,
@@ -417,7 +496,9 @@ impl CapabilityProbe for SqliteStore {
             vector_filters: true,
             fulltext_analyzers: vec!["icu-v1".to_string(), "cjk-jieba-v1".to_string()],
             durable_outbox: true,
-            backup_restore: true,
+            durable_canonical_transaction: true,
+            delete_tombstone: true,
+            backup_restore: false,
             max_batch_size: 1000,
             available: true,
             unavailable_reason: String::new(),
@@ -603,56 +684,59 @@ impl MetadataPort for SqliteStore {
 
     fn acquire_writer(&self, scope: &ScopeRef, aggregate: &str, token: &str) -> PortResult<()> {
         validate_scope(scope)?;
-        let connection = self.connection.lock().map_err(|_| lock_error())?;
-        let existing: Option<String> = connection
-            .query_row(
-                "SELECT token FROM writer WHERE scope = ?1 AND aggregate = ?2",
-                params![scope_key(scope), aggregate],
-                |row| row.get(0),
-            )
-            .optional()
+        let mut connection = self.connection.lock().map_err(|_| lock_error())?;
+        // RM-C4: the check and the take-over are ONE atomic step inside an
+        // IMMEDIATE transaction, and the upsert only takes the lease when the
+        // holder is the caller or no lease exists — the previous SELECT-then-
+        // INSERT had no transaction, so two first-time writers both saw `None`
+        // and both were accepted (the writer fence did not exclude).
+        let transaction = connection
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(to_internal)?;
-        match existing {
-            Some(current) if current != token => Err(StorageError::Conflict {
-                collection: "writer",
-                key: aggregate.to_string(),
-                expected_revision: 0,
-                actual_revision: 1,
-            }),
-            _ => {
-                connection
-                    .execute(
-                        "INSERT INTO writer (scope, aggregate, token) VALUES (?1, ?2, ?3)
-                         ON CONFLICT(scope, aggregate) DO UPDATE SET token = excluded.token",
-                        params![scope_key(scope), aggregate, token],
-                    )
-                    .map_err(to_internal)?;
-                Ok(())
-            }
+        let changed = transaction
+            .execute(
+                "INSERT INTO writer (scope, aggregate, token) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(scope, aggregate) DO UPDATE SET token = excluded.token
+                 WHERE writer.token = excluded.token",
+                params![scope_key(scope), aggregate, token],
+            )
+            .map_err(to_internal)?;
+        if changed == 1 {
+            transaction.commit().map_err(to_internal)?;
+            return Ok(());
         }
+        Err(StorageError::Conflict {
+            collection: "writer",
+            key: aggregate.to_string(),
+            expected_revision: 0,
+            actual_revision: 1,
+        })
     }
 }
 
 impl OutboxPort for SqliteStore {
     fn enqueue(&self, scope: &ScopeRef, event: OutboxEvent) -> PortResult<()> {
         validate_scope(scope)?;
-        let connection = self.connection.lock().map_err(|_| lock_error())?;
-        let next: i64 = connection
-            .query_row(
-                "SELECT COALESCE(MAX(seq), 0) + 1 FROM outbox WHERE scope = ?1",
-                params![scope_key(scope)],
-                |row| row.get(0),
-            )
+        let mut connection = self.connection.lock().map_err(|_| lock_error())?;
+        // RM-C5: the sequence is allocated in ONE statement inside an IMMEDIATE
+        // transaction (the `MAX(seq)+1` read used to be a separate query, so two
+        // concurrent enqueues picked the same number), and the write is a plain
+        // INSERT — `INSERT OR IGNORE` silently DROPPED the second event on a
+        // duplicate key (no error, no event). `ON CONFLICT (scope, event_id) DO
+        // NOTHING` keeps the idempotent replay of the SAME event id.
+        let transaction = connection
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(to_internal)?;
-        connection
+        transaction
             .execute(
-                "INSERT OR IGNORE INTO outbox
+                "INSERT INTO outbox
                  (scope, seq, event_id, event_type, event_version, aggregate_ref,
                   aggregate_revision, payload, idempotency_key)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                 SELECT ?1, COALESCE(MAX(seq), 0) + 1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
+                 FROM outbox WHERE scope = ?1
+                 ON CONFLICT(scope, event_id) DO NOTHING",
                 params![
                     scope_key(scope),
-                    next,
                     event.event_id,
                     event.event_type,
                     event.event_version,
@@ -663,6 +747,7 @@ impl OutboxPort for SqliteStore {
                 ],
             )
             .map_err(to_internal)?;
+        transaction.commit().map_err(to_internal)?;
         Ok(())
     }
 
@@ -861,6 +946,38 @@ mod tests {
         let _ = std::fs::remove_file(format!("{}-shm", path.display()));
     }
 
+    /// A row written before the six-field scope key is rekeyed on open, so an
+    /// upgrade keeps the data reachable under the canonical bucket.
+    #[test]
+    fn a_legacy_three_field_scope_bucket_is_rekeyed_on_open() {
+        let path = temp_path("rekey");
+        // Write a row the old way: `tenant\x1fproject\x1frepo`.
+        {
+            let connection = Connection::open(&path).unwrap();
+            connection.execute_batch(DDL).unwrap();
+            connection
+                .execute(
+                    "INSERT INTO metadata (scope, key, revision, etag, value) \
+                     VALUES (?1, 'k', 1, 'e', '{}')",
+                    params!["tenant-a\x1fproject-1\x1f"],
+                )
+                .unwrap();
+        }
+        // Opening the store migrates it to the canonical six-component key.
+        let store = SqliteStore::open(&path).unwrap();
+        let scope = default_scope("tenant-a", "project-1");
+        let entry = store.get(&scope, "k").unwrap();
+        assert!(
+            entry.is_some(),
+            "the legacy row is reachable under the canonical scope"
+        );
+        // The migration is idempotent: a second open changes nothing.
+        drop(store);
+        let store = SqliteStore::open(&path).unwrap();
+        assert!(store.get(&scope, "k").unwrap().is_some());
+        cleanup(&path);
+    }
+
     #[test]
     fn satisfies_the_minimum_production_profile() {
         let path = temp_path("caps");
@@ -870,6 +987,11 @@ mod tests {
         assert_eq!(capabilities.backend_kind, BackendKind::Sql);
         assert_eq!(capabilities.missing_required(), Vec::<&str>::new());
         capabilities.assert_minimum_profile().unwrap();
+        // RM-E9: no port exposes backup/restore, so no adapter may claim it.
+        assert!(
+            !capabilities.backup_restore,
+            "backup_restore has no port to rest on; the declaration must be false"
+        );
         cleanup(&path);
     }
 
@@ -942,6 +1064,50 @@ mod tests {
         let (page2, _) = store.list(&a, "k/", 10, Some(&cursor)).unwrap();
         assert_eq!(page2.len(), 3, "cursor must not repeat the last key");
         assert_eq!(page2[0].key, "k/2", "the page continues after the cursor");
+        cleanup(&path);
+    }
+
+    /// RM-E9: the `delete_tombstone` claim, probed rather than asserted.
+    ///
+    /// `MetadataPort` has no destructive delete: a record is removed by writing
+    /// a tombstone (the domain's `tombstoned` flag) through `put_cas`, so the
+    /// store can still observe that the record existed — here across a reopen,
+    /// which is what makes it durable rather than a session artefact.
+    #[test]
+    fn a_delete_leaves_an_observable_tombstone() {
+        let path = temp_path("tombstone");
+        let scope = default_scope("tenant-a", "project-1");
+        {
+            let store = SqliteStore::open(&path).unwrap();
+            store
+                .put_cas(
+                    &scope,
+                    "memory/1",
+                    serde_json::json!({"tombstoned": false}),
+                    None,
+                )
+                .unwrap();
+            let entry = store
+                .put_cas(
+                    &scope,
+                    "memory/1",
+                    serde_json::json!({"tombstoned": true}),
+                    Some(1),
+                )
+                .expect("a delete is a value update, not a row removal");
+            assert_eq!(entry.value, serde_json::json!({"tombstoned": true}));
+        }
+        let store = SqliteStore::open(&path).unwrap();
+        let observed = store
+            .get(&scope, "memory/1")
+            .unwrap()
+            .expect("the tombstone is still observable after a reopen");
+        assert_eq!(observed.value, serde_json::json!({"tombstoned": true}));
+        let listed = store.list(&scope, "memory/", 10, None).unwrap().0;
+        assert!(
+            listed.iter().any(|entry| entry.key == "memory/1"),
+            "the tombstoned record stays on the list surface"
+        );
         cleanup(&path);
     }
 

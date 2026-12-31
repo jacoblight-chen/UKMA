@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::context::OpContext;
 use crate::error::GatewayError;
-use crate::gateway::{check_scopes, decode, encode, spec_of, Gateway, GatewayOutcome, Handler};
+use crate::gateway::{decode, encode, spec_of, Gateway, GatewayOutcome, Handler};
 use memory_domain::domain::{
     McpToolAck, McpToolFind, McpToolFindResult, McpToolInvoke, McpToolInvokeResult,
     McpToolRegister, McpToolUnregister,
@@ -281,8 +281,8 @@ pub(crate) fn register_mcp_tool(
             ctx.require(&["mcp_tool:write"])?;
             let request: McpToolRegister = decode(input)?;
             let request_identity = serde_json::to_string(&request).unwrap_or_default();
-            let key = ctx.idempotency_key.as_deref().unwrap_or("");
-            if let Some(replay) = register_registry.idempotency_check(key, &request_identity)? {
+            let key = ctx.scoped_idempotency_key();
+            if let Some(replay) = register_registry.idempotency_check(&key, &request_identity)? {
                 return Ok(GatewayOutcome::data(replay));
             }
             // The etag gate: an existing tool's etag must match; a new
@@ -304,7 +304,7 @@ pub(crate) fn register_mcp_tool(
                 registered: true,
             };
             let data = encode(&ack)?;
-            register_registry.idempotency_store(key, &request_identity, data.clone());
+            register_registry.idempotency_store(&key, &request_identity, data.clone());
             Ok(GatewayOutcome::data(data))
         }),
     )?;
@@ -317,8 +317,8 @@ pub(crate) fn register_mcp_tool(
             ctx.require(&["mcp_tool:write"])?;
             let request: McpToolUnregister = decode(input)?;
             let request_identity = serde_json::to_string(&request).unwrap_or_default();
-            let key = ctx.idempotency_key.as_deref().unwrap_or("");
-            if let Some(replay) = unregister_registry.idempotency_check(key, &request_identity)? {
+            let key = ctx.scoped_idempotency_key();
+            if let Some(replay) = unregister_registry.idempotency_check(&key, &request_identity)? {
                 return Ok(GatewayOutcome::data(replay));
             }
             let existing = unregister_registry
@@ -346,19 +346,24 @@ pub(crate) fn register_mcp_tool(
                 registered: false,
             };
             let data = encode(&ack)?;
-            unregister_registry.idempotency_store(key, &request_identity, data.clone());
+            unregister_registry.idempotency_store(&key, &request_identity, data.clone());
             Ok(GatewayOutcome::data(data))
         }),
     )?;
 
-    // Snapshot the handlers for the `mcp_tool.invoke` dispatch (the
-    // target handlers are registered before this surface; the snapshot is
-    // stable for the gateway's lifetime).
+    // Snapshot the handlers for the `mcp_tool.invoke` dispatch. The target
+    // handlers must already be registered: `handlers::register_all` calls this
+    // surface last, after every domain (including kanban/hooks/skill), so the
+    // snapshot is complete for the gateway's lifetime.
     let dispatch: BTreeMap<String, Handler> = gateway
         .registered()
         .iter()
         .filter_map(|id| gateway.handler(id).map(|handler| (id.to_string(), handler)))
         .collect();
+    // The target operation must go through the *same* request-level gate as a
+    // direct call: frozen-user refusal, idempotency/etag preconditions, input
+    // size, deadline and snapshot generation.
+    let gate = gateway.request_gate();
 
     // `mcp_tool.invoke` (MCP-03): dispatch a registered tool through the
     // gateway authorization chain.
@@ -383,12 +388,12 @@ pub(crate) fn register_mcp_tool(
                     false,
                 ));
             };
-            // The gateway authorization chain: the target op's scopes must
-            // be held before its handler runs.
+            // The gateway authorization chain: the target op's scopes, its
+            // idempotency/etag preconditions and the request-level limits.
             let spec = spec_of(operation_id).ok_or_else(|| {
                 GatewayError::invalid_schema(format!("unknown operation `{operation_id}`"))
             })?;
-            check_scopes(ctx, spec)?;
+            gate.verify(operation_id, spec, ctx, &args)?;
             let handler = dispatch.get(operation_id).cloned().ok_or_else(|| {
                 GatewayError::internal(format!("no handler for `{operation_id}`"))
             })?;
@@ -398,6 +403,11 @@ pub(crate) fn register_mcp_tool(
                 Ok(target) => (true, target.data),
                 Err(error) => (false, serde_json::json!({ "error": error.safe_message })),
             };
+            if ok {
+                // The durability boundary follows the operation that actually
+                // ran: `mcp_tool.invoke` is read-only, its target may be not.
+                gate.run_post_commit(operation_id);
+            }
             let data = encode(&McpToolInvokeResult {
                 tool_ref,
                 result,

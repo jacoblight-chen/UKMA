@@ -19,6 +19,10 @@ retrieval-engine = { path = "../retrieval-engine" }
 # implementation (D6, "a wrong edge is worse than a missing one").
 memory-domain = { path = "../memory-domain" }
 indexing-engine = { path = "../indexing-engine" }
+# RM-E1: the domain-event outbox port (`OutboxPort` / `OutboxEvent`). The same
+# port `document-intelligence` and `memory-domain` publish through, so a
+# deployment wires ONE sink for every domain's registered events.
+storage-ports = { path = "../storage-ports" }
 embedding-engine = { path = "../embedding-engine" }
 graph-engine = { path = "../graph-engine" }
 ukma-types = { path = "../ukma-types" }

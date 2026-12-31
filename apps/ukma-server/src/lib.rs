@@ -6,7 +6,6 @@
 //! come from the registry, so this file cannot drift from the contract.
 
 use std::collections::BTreeMap;
-#[cfg(feature = "webdav")]
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -67,6 +66,8 @@ pub const SCOPES_HEADER: &str = "x-ukma-scopes";
 pub const TRACE_HEADER: &str = "x-ukma-trace-id";
 /// Header carrying a presented API key (M9-S17-T7).
 pub const AUTHORIZATION_HEADER: &str = "authorization";
+/// Header a reconnecting SSE client presents with the last event id it saw.
+pub const LAST_EVENT_ID_HEADER: &str = "last-event-id";
 
 /// The scopes a request asked for via headers.
 fn header_scopes(request: &HttpRequest) -> Vec<String> {
@@ -92,6 +93,43 @@ pub(crate) fn apply_principal(context: &mut RequestContext, principal: &ukma_sec
     // is not a data-plane credential (ADR-068).
     if !principal.scopes.iter().any(|scope| scope == "*") {
         context.scopes = principal.scopes.clone();
+    }
+}
+
+/// Grants exactly the scopes of the principal admitted on this request.
+///
+/// The HTTP surface is a network boundary, so the gateway's deny-by-default is
+/// kept: the scopes an envelope names are **expectations**, and the only grant
+/// is the API key's own scope set (M9-S17-T7). An anonymous request carries no
+/// principal and therefore holds no scopes.
+struct PrincipalScopes {
+    principal_id: String,
+    scopes: Vec<String>,
+    /// Whether the role is unconstrained (root). Same rule as
+    /// `ukma_security::Principal::holds`: root holds every scope.
+    root: bool,
+}
+
+impl ukma_mcp::gateway::ScopeResolver for PrincipalScopes {
+    fn granted_scopes(&self, principal_id: &str, requested: &[String]) -> Vec<String> {
+        if principal_id != self.principal_id {
+            return Vec::new();
+        }
+        if self.root || self.scopes.iter().any(|scope| scope == "*") {
+            // A root key holds `*` but must still name the scopes it wants
+            // (ADR-068): the scopes the request names are the grant.
+            return requested.to_vec();
+        }
+        self.scopes.clone()
+    }
+}
+
+/// Deny-by-default resolver for an anonymous request.
+struct NoScopes;
+
+impl ukma_mcp::gateway::ScopeResolver for NoScopes {
+    fn granted_scopes(&self, _principal_id: &str, _requested: &[String]) -> Vec<String> {
+        Vec::new()
     }
 }
 
@@ -334,6 +372,13 @@ pub struct Server {
     /// never a 501 (the same posture as WebDAV).
     #[cfg(feature = "federation-bridge")]
     federation_bridge: Option<federation::FederationBridgeConfig>,
+    /// W-5.7: the SSE relay behind the chat stream (monotonic event ids and
+    /// `Last-Event-ID` resumption) and the per-principal resume index.
+    sse: Arc<sse::SseRelay>,
+    sse_index: Arc<sse::SseResumeIndex>,
+    /// Development profile: grant the scopes an anonymous request's envelope
+    /// names (see [`Server::trust_envelope_scopes`]). Off by default.
+    trust_envelope_scopes: bool,
 }
 
 impl Server {
@@ -356,6 +401,9 @@ impl Server {
             webdav: None,
             #[cfg(feature = "federation-bridge")]
             federation_bridge: None,
+            sse: Arc::new(sse::SseRelay::new()),
+            sse_index: Arc::new(sse::SseResumeIndex::new()),
+            trust_envelope_scopes: false,
         }
     }
 
@@ -411,15 +459,57 @@ impl Server {
     /// would break the isolation this constructor promises. The deployed
     /// server does not use this path: `main.rs` binds the durable service
     /// from the profile explicitly.
+    ///
+    /// This is the development profile, so it also trusts the scopes an
+    /// anonymous request's envelope names ([`Server::trust_envelope_scopes`]):
+    /// an in-memory server has no identity directory, so there is no key to
+    /// authenticate with. A deployed server authenticates.
     pub fn in_memory() -> Self {
         let services = ukma_mcp::Services::in_memory()
             .with_memory(std::sync::Arc::new(memory_domain::MemoryService::new()));
         Self::new(ukma_mcp::build(&services).expect("the default handler set registers cleanly"))
+            .trust_envelope_scopes()
     }
 
     /// The gateway behind the server.
     pub fn gateway(&self) -> &Gateway {
         self.gateway.as_ref()
+    }
+
+    /// The gateway bound to this request's identity.
+    ///
+    /// Authorization is deny-by-default: the admitted API key's scopes are the
+    /// only grant, and a request without an identity holds none. `Gateway` is
+    /// cheap to clone (all state is `Arc`-shared), so binding a resolver per
+    /// request costs one allocation and never leaks between requests.
+    fn gateway_for(&self, identity: Option<&ukma_security::Principal>) -> Gateway {
+        // The development profile (opt-in, see `trust_envelope_scopes`): with
+        // no identity directory there is nothing to authenticate against, so
+        // the envelope's scopes are the grant.
+        if identity.is_none() && self.trust_envelope_scopes {
+            return ukma_mcp::gateway::local_trusted(Gateway::clone(&self.gateway));
+        }
+        let resolver: Arc<dyn ukma_mcp::gateway::ScopeResolver> = match identity {
+            Some(principal) => Arc::new(PrincipalScopes {
+                principal_id: principal.principal_id.clone(),
+                scopes: principal.scopes.clone(),
+                root: principal.role == ukma_security::Role::Root,
+            }),
+            None => Arc::new(NoScopes),
+        };
+        Gateway::clone(&self.gateway).with_scope_resolver(resolver)
+    }
+
+    /// Development profile: grant the scopes each request's envelope names.
+    ///
+    /// This is the loopback development server — the same profile the CLI and
+    /// the MCP stdio loop use. A request that presents no API key is granted
+    /// the scopes it asks for, so it must never be bound to a public
+    /// interface: a deployment authenticates (`authorization: Bearer <key>`)
+    /// and leaves this off, which is the default.
+    pub fn trust_envelope_scopes(mut self) -> Self {
+        self.trust_envelope_scopes = true;
+        self
     }
 
     /// Dispatch one HTTP request.
@@ -548,7 +638,7 @@ impl Server {
             {
                 return match &self.webdav {
                     Some(surface) => surface.handle(
-                        self.gateway.as_ref(),
+                        &self.gateway_for(identity.as_ref()),
                         &request,
                         path_only,
                         identity.as_ref(),
@@ -577,7 +667,7 @@ impl Server {
             {
                 return match &self.federation_bridge {
                     Some(_config) => federation::handle_bridge(
-                        self.gateway.as_ref(),
+                        &self.gateway_for(identity.as_ref()),
                         &request,
                         identity.as_ref(),
                     ),
@@ -659,7 +749,7 @@ impl Server {
         if let Some(principal) = identity {
             apply_principal(&mut envelope.context, principal);
         }
-        let response = self.gateway.dispatch(envelope);
+        let response = self.gateway_for(identity).dispatch(envelope);
         Self::render(response)
     }
 
@@ -707,7 +797,7 @@ impl Server {
                 "job status needs an API key or the x-ukma-tenant-id and x-ukma-project-id headers",
             );
         };
-        let response = self.gateway.dispatch(RequestEnvelope {
+        let response = self.gateway_for(identity).dispatch(RequestEnvelope {
             api_version: API_VERSION.to_string(),
             operation: "system.get_job".to_string(),
             context,
@@ -737,7 +827,7 @@ impl Server {
         };
         let mut snapshots: Vec<(String, Value)> = Vec::new();
         for _ in 0..stream::MAX_STREAM_LINES {
-            let response = self.gateway.dispatch(RequestEnvelope {
+            let response = self.gateway_for(identity).dispatch(RequestEnvelope {
                 api_version: API_VERSION.to_string(),
                 operation: "system.get_job".to_string(),
                 context: context.clone(),
@@ -775,7 +865,7 @@ impl Server {
     fn chat_stream(
         &self,
         request: &HttpRequest,
-        _identity: Option<&ukma_security::Principal>,
+        identity: Option<&ukma_security::Principal>,
     ) -> HttpResponse {
         let prompt = self.query_param(request, "prompt");
         let Some(prompt) = prompt.filter(|value| !value.trim().is_empty()) else {
@@ -784,6 +874,15 @@ impl Server {
                 "the prompt query parameter is required",
             ));
         };
+        // The stream spends model tokens, so it is never an anonymous surface:
+        // the caller must have authenticated at admission (an API key resolves
+        // to a principal). Reported in-band like every other chat-stream error.
+        if identity.is_none() {
+            return HttpResponse::sse(sse_error(
+                "UNAUTHENTICATED",
+                "the chat stream requires an API key (Authorization: Bearer <key>)",
+            ));
+        }
         let runtime = LlmRuntime::from_env();
         let Some(frames) = runtime.chat_stream(&prompt) else {
             return HttpResponse::sse(sse_error(
@@ -791,30 +890,43 @@ impl Server {
                 "no LLM provider is configured",
             ));
         };
+        // W-5.7: every frame is emitted through the SSE relay, so each one
+        // carries a monotonic `id:` a client can present back as
+        // `Last-Event-ID`. A re-attach replays what came after that id before
+        // the new completion starts (the resume index remembers the last id
+        // when the client does not send the header).
+        let principal = identity
+            .map(|principal| principal.principal_id.clone())
+            .unwrap_or_default();
+        let resume_from = request
+            .header(LAST_EVENT_ID_HEADER)
+            .map(str::to_string)
+            .or_else(|| self.sse_index.last_seen(&principal));
         let mut out = String::new();
+        if let Some(last_event_id) = resume_from {
+            for frame in self.sse.resume(&last_event_id) {
+                out.push_str(&frame);
+            }
+        }
         for chunk in frames {
             match chunk {
                 Ok(text) => {
-                    out.push_str("data: ");
-                    out.push_str(&serde_json::json!({ "delta": text }).to_string());
-                    out.push('\n');
-                    out.push('\n');
+                    let data = serde_json::json!({ "delta": text }).to_string();
+                    out.push_str(&self.sse.append_frame("delta", &data));
                 }
                 Err(error) => {
-                    out.push_str("event: error\n");
-                    out.push_str("data: ");
-                    out.push_str(
-                        &serde_json::json!({
-                            "code": "LLM_TRANSPORT",
-                            "message": error.to_string(),
-                        })
-                        .to_string(),
-                    );
-                    out.push('\n');
-                    out.push('\n');
+                    let data = serde_json::json!({
+                        "code": "LLM_TRANSPORT",
+                        "message": error.to_string(),
+                    })
+                    .to_string();
+                    out.push_str(&self.sse.append_frame("error", &data));
                     break;
                 }
             }
+        }
+        if let Some(id) = self.sse.last_id() {
+            self.sse_index.record(&principal, &id);
         }
         out.push_str("data: [DONE]\n\n");
         HttpResponse::sse(out)
@@ -979,17 +1091,36 @@ pub fn exposed_operations() -> Vec<&'static str> {
 /// Binding happens on the calling thread, so a busy or invalid port surfaces
 /// as `Err` before the thread starts and the caller can degrade gracefully
 /// (the stdio MCP surface is never affected by an HTTP bind failure).
+/// Maximum number of connections the embedded listener serves at the same time.
+///
+/// RM-D3: a connection that is stuck must not block the others, so each one is
+/// served on its own thread — and the concurrency is bounded: a connection
+/// beyond the limit is answered 503 at once rather than queueing behind a
+/// slow peer.
+pub const MAX_CONCURRENT_CONNECTIONS: usize = 64;
+
 pub fn spawn_http_thread(
     server: std::sync::Arc<Server>,
     addr: &str,
 ) -> Result<(std::thread::JoinHandle<()>, std::net::SocketAddr), std::io::Error> {
+    spawn_http_thread_with_limit(server, addr, MAX_CONCURRENT_CONNECTIONS)
+}
+
+/// Spawn the listener with an explicit connection limit (tests use a small
+/// limit; production uses [`MAX_CONCURRENT_CONNECTIONS`]).
+fn spawn_http_thread_with_limit(
+    server: std::sync::Arc<Server>,
+    addr: &str,
+    limit: usize,
+) -> Result<(std::thread::JoinHandle<()>, std::net::SocketAddr), std::io::Error> {
     let listener = std::net::TcpListener::bind(addr)?;
     let local = listener.local_addr()?;
-    let handle = std::thread::spawn(move || accept_loop(&server, listener));
+    let handle = std::thread::spawn(move || accept_loop(&server, listener, limit));
     Ok((handle, local))
 }
 
-fn accept_loop(server: &std::sync::Arc<Server>, listener: std::net::TcpListener) {
+fn accept_loop(server: &std::sync::Arc<Server>, listener: std::net::TcpListener, limit: usize) {
+    let active = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     for stream in listener.incoming() {
         let mut stream = match stream {
             Ok(stream) => stream,
@@ -998,12 +1129,29 @@ fn accept_loop(server: &std::sync::Arc<Server>, listener: std::net::TcpListener)
                 continue;
             }
         };
+        let in_flight = active.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1;
+        if in_flight > limit {
+            active.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+            let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(5)));
+            let overloaded = HttpResponse::error(
+                503,
+                "RESOURCE_LIMIT",
+                "the server is serving its connection limit",
+            );
+            let _ = write_response(&mut stream, &overloaded, "close");
+            continue;
+        }
         let timeout = std::time::Duration::from_secs(30);
         let _ = stream.set_read_timeout(Some(timeout));
         let _ = stream.set_write_timeout(Some(timeout));
-        if let Err(error) = serve_connection(server, &mut stream) {
-            eprintln!("ukma-server: connection error: {error}");
-        }
+        let server = std::sync::Arc::clone(server);
+        let active = std::sync::Arc::clone(&active);
+        std::thread::spawn(move || {
+            if let Err(error) = serve_connection(&server, &mut stream) {
+                eprintln!("ukma-server: connection error: {error}");
+            }
+            active.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+        });
     }
 }
 
@@ -1193,6 +1341,62 @@ mod tests {
         // so the thread is intentionally left to process-exit teardown.
     }
 
+    /// RM-D3 positive: a connection that sends nothing does not block the
+    /// others — each connection is served on its own thread.
+    #[test]
+    fn a_stuck_connection_does_not_block_another_one() {
+        use std::io::{Read, Write};
+        use std::time::Instant;
+
+        let server = std::sync::Arc::new(Server::in_memory());
+        let (_handle, local) = spawn_http_thread(server, "127.0.0.1:0").expect("bind");
+        // A connection that never sends a request: with the single-threaded
+        // accept loop it held the listener for the whole 30-second read
+        // timeout, and every other client queued behind it.
+        let stuck = std::net::TcpStream::connect(local).expect("connect stuck");
+        let started = Instant::now();
+        let mut live = std::net::TcpStream::connect(local).expect("connect live");
+        live.write_all(b"GET /api/v1/health HTTP/1.1\r\nhost: t\r\nconnection: close\r\n\r\n")
+            .expect("write health");
+        let mut out = String::new();
+        live.read_to_string(&mut out).expect("read health");
+        assert!(out.starts_with("HTTP/1.1 200"), "got: {out}");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "the second connection waited {:?} behind the stuck one",
+            started.elapsed()
+        );
+        drop(stuck);
+    }
+
+    /// RM-D3 negative: a connection over the limit is answered 503 at once.
+    #[test]
+    fn a_connection_over_the_limit_is_answered_503() {
+        use std::io::{Read, Write};
+
+        let server = std::sync::Arc::new(Server::in_memory());
+        let (_handle, local) =
+            spawn_http_thread_with_limit(server, "127.0.0.1:0", 1).expect("bind");
+        // The first connection holds the only slot (it parks on its read).
+        let held = std::net::TcpStream::connect(local).expect("connect held");
+        let mut refused = false;
+        for _ in 0..100 {
+            let mut probe = std::net::TcpStream::connect(local).expect("connect probe");
+            probe
+                .write_all(b"GET /api/v1/health HTTP/1.1\r\nhost: t\r\nconnection: close\r\n\r\n")
+                .expect("write probe");
+            let mut out = String::new();
+            let _ = probe.read_to_string(&mut out);
+            if out.starts_with("HTTP/1.1 503") {
+                refused = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(refused, "a connection over the limit must be answered 503");
+        drop(held);
+    }
+
     /// Failure: binding an already-taken port fails before the thread starts,
     /// so a caller can degrade to stdio-only without a half-open server.
     #[test]
@@ -1346,9 +1550,12 @@ mod tests {
         // committed by an earlier run of this same test).
         let services = ukma_mcp::Services::in_memory()
             .with_memory(std::sync::Arc::new(memory_domain::MemoryService::new()));
-        let shared = std::sync::Arc::new(
+        // Local-trusted profile: this test drives the shared gateway directly
+        // (the daemon side), so the envelope's scopes are the grant — the HTTP
+        // surface binds its own resolver per request on top of it.
+        let shared = std::sync::Arc::new(ukma_mcp::gateway::local_trusted(
             ukma_mcp::build(&services).expect("the default handler set registers cleanly"),
-        );
+        ));
         let daemon_side = std::sync::Arc::clone(&shared);
         let server = Server::from_arc(std::sync::Arc::clone(&shared));
 

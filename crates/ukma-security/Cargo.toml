@@ -9,6 +9,9 @@ description = "AuthZ context, scope checks, delegation tokens, redaction rules."
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"
+# RM-A1: issued credentials are OS entropy (same source `ukma-crypto` uses for
+# AEAD nonces); the crate only needs the generator, not the cipher.
+rand_core = { version = "0.6", features = ["getrandom"] }
 
 [dev-dependencies]
 serde_json = "1"
