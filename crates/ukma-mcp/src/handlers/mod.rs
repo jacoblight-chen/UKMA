@@ -1511,8 +1511,20 @@ mod tests {
         let error = response
             .error
             .expect("the call to the absent surface fails");
-        assert_eq!(error.code, "INTERNAL");
+        // RM-E8: a registered operation this build carries no handler for answers
+        // with its own named code (`CAPABILITY_UNAVAILABLE`), never `INTERNAL` —
+        // the same contract the sibling test above pins for every pending W-ID
+        // operation. This test asserted `INTERNAL` until OP-C3's check command
+        // (`cargo test -p ukma-mcp --all-targets`) compiled the non-`chat`
+        // configuration for the first time in a while: the workspace build gets
+        // `chat` through `apps/ukma-server`, so the `#[cfg(not(feature = "chat"))]`
+        // branch is only built standalone.
+        assert_eq!(error.code, "CAPABILITY_UNAVAILABLE");
         assert!(error.safe_message.contains("memory.chat"));
+        assert!(
+            !error.retryable,
+            "a capability this build does not carry is not retryable"
+        );
     }
 
     #[test]

@@ -46,7 +46,7 @@ pub use openai_provider::OpenAiProvider;
 #[cfg(feature = "vector-space")]
 mod vector_space;
 #[cfg(feature = "vector-space")]
-pub use vector_space::{Kind, ReembedJob, VectorSpaceManager};
+pub use vector_space::{Kind, VectorSpaceManager};
 
 mod profile;
 pub use profile::{EmbeddingModelProfile, EmbeddingProfileFlags, EmbeddingProfileName};

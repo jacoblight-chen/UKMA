@@ -19,7 +19,7 @@
 > **測試紀律**（`.github/copilot-instructions.md`）：每個新行為都要有 Rust 測試覆蓋**正向、負向、授權、版本、失敗**五條路徑；
 > 「已通過」一律以實際執行輸出為準——未執行不得寫 `done`。
 
-> **目前進度（2026-12-31 開立）**：16 張中 **9 張 `done`（`OP-00`、`OP-A1`、`OP-A2`、`OP-A3`、`OP-B1`、`OP-B2`、`OP-B3`、`OP-C1`、`OP-C2`）；7 張 `todo`；0 張 `blocked`**。建議起手順序：`OP-A1 → OP-A2 → OP-A3`（韌性、無互相牽連），再 `OP-B1 → OP-B2 → OP-B3`，再 `OP-C*`，最後 `OP-D*`。
+> **目前進度（2026-12-31 開立）**：16 張中 **10 張 `done`（`OP-00`、`OP-A1`、`OP-A2`、`OP-A3`、`OP-B1`、`OP-B2`、`OP-B3`、`OP-C1`、`OP-C2`、`OP-C3`）、1 張 `closed`（`OP-C4`：缺陷不成立，修的是稽核腳本）；5 張 `todo`；0 張 `blocked`**。建議起手順序：`OP-A1 → OP-A2 → OP-A3`（韌性、無互相牽連），再 `OP-B1 → OP-B2 → OP-B3`，再 `OP-C*`，最後 `OP-D*`。
 
 ---
 
@@ -257,7 +257,7 @@ flowchart LR
 
 | 狀態   | 證據   | 層級                                                 | 估時 | 依賴  |
 | ------ | ------ | ---------------------------------------------------- | ---- | ----- |
-| `todo` | `已核` | 測試（`crates/memory-domain/tests/architecture.rs`） | 0.5d | OP-00 |
+| `done`（2026-12-31） | `已核` | 測試（`crates/memory-domain/tests/architecture.rs`） | 0.5d | OP-00 |
 
 **缺陷**：`crates/memory-domain/tests/architecture.rs:349 mc_debt_03_no_crate_depends_on_a_layer_above_it` 只擋兩件事（`intelligence-core` 不得依賴 4 個 domain；14 個「純網域」不得依賴 `../adapters/` 或 `../storage-router`）。§1.1 的 **5 條真違反**（4 × L1→L3 ＋ 1 × L3→L4）全部逃得過——分層在文件裡是規則，在程式裡沒有守門。
 
@@ -282,7 +282,7 @@ flowchart LR
 
 | 狀態   | 證據   | 層級                                                         | 估時 | 依賴  |
 | ------ | ------ | ------------------------------------------------------------ | ---- | ----- |
-| `todo` | `已核` | L0 文件（`docs/UKMA_v0.2.0_Full_Spec.md` §2.1／§2.2）＋ 測試 | 0.5d | OP-B1 |
+| `done`（2026-12-31） | `已核` | L0 文件（`docs/UKMA_v0.2.0_Full_Spec.md` §2.1／§2.2）＋ 測試 | 0.5d | OP-B1 |
 
 **缺陷**：§1.1 —— (a) `memory-domain`（L3）依賴 `ukma-privacy`（L4）：`crates/memory-domain/src/service/governance.rs:18,31,106,124,170` 用 `ukma_privacy::{Category, key_of, detect, CustomRule}`、`service/mod.rs:520,522,559` 用 `ukma_privacy::{Catalog, Config}`，而 `crates/ukma-privacy/Cargo.toml` 只依賴 `serde`／`sha2`／`regex`（純庫、760 行）→ 它其實是共用核心，被錯放在 L4；(b) `ukma-pack` 不在 §2.1 表，卻被 L4 三個 crate 依賴；(c) `ukma-config` 也不在表，被 L2／L3 使用。
 
@@ -300,7 +300,7 @@ flowchart LR
 
 | 狀態   | 證據   | 層級        | 估時 | 依賴  |
 | ------ | ------ | ----------- | ---- | ----- |
-| `todo` | `已核` | L1／L2a／L3 | 2d   | OP-B1 |
+| `done`（2026-12-31） | `已核` | L1／L2a／L3 | 2d   | OP-B1 |
 
 **缺陷**：§1.4 的 4 個 port 定義在 L3 網域 crate 裡，L1 adapter 必須往上看 L3 才能實作：
 `code-intelligence/src/persistence.rs:117 CodeGraphStore`（＋`PersistedCodeRevision`／`WriterLease`／`etag_of`／`PERSISTED_REVISION_SCHEMA`）、`code-intelligence/src/connector_delegation.rs:142 DelegationBackend`（＋`DelegationTask`／`TaskState`）、`document-intelligence/src/service/persistence.rs:82 DocumentPersistencePort`（＋`PersistedDocument`／`DocumentPersistenceError`）、`database-intelligence/src/service/mod.rs:54 DatabaseDriverPort`。
@@ -332,7 +332,7 @@ flowchart LR
 
 | 狀態   | 證據   | 層級                  | 估時 | 依賴  |
 | ------ | ------ | --------------------- | ---- | ----- |
-| `todo` | `已核` | L3（`memory-domain`） | 0.5d | OP-A2 |
+| `done`（2026-12-31） | `已核` | L3（`memory-domain`） | 0.5d | OP-A2 |
 
 **缺陷**：`crates/memory-domain/src/service/mod.rs:84` 宣告 `TranslationCachePort`，`maintenance.rs:75` 以它判斷 `JobKind::TranslationCacheWarm` 是否可跑、`:90` 給出「no TranslationCachePort is wired in this build」；但全 repo **0 個實作**（`scripts/audit/port_impl_crates.py`），`:938 with_translation_cache` 也零呼叫 → 這個 job kind 在任何 build 都不可用。
 
@@ -349,7 +349,7 @@ flowchart LR
 
 | 狀態   | 證據   | 層級                                                | 估時 | 依賴  |
 | ------ | ------ | --------------------------------------------------- | ---- | ----- |
-| `todo` | `已核` | L3（`memory-extraction`）＋L4（`ukma-composition`） | 1d   | OP-A3 |
+| `done`（2026-12-31） | `已核` | L3（`memory-extraction`）＋L4（`ukma-composition`） | 1d   | OP-A3 |
 
 **缺陷**：`extraction_service.rs`（`ExtractionService`）、`proposal_queue.rs`（`ProposalQueue`）、`session_hook.rs`（`SessionCommitHook`／`on_session_close`）、`batch_merger.rs`（`BatchMerger`）**只在自家測試被建構**；`crates/ukma-composition/src/llm.rs:222 LlmRuntime::extraction_service()` 零呼叫。而 `crates/memory-extraction/src/agent_hook.rs:20` 的模組註解仍寫「Turn→memory extraction is the `ReactExtractor` / `SessionCommitHook` path」——文件的承諾與產品實際路徑不一致（正式路徑是呼叫端提交 `memory.extract`，見 `handlers/memory.rs:405`）。
 
@@ -365,7 +365,7 @@ flowchart LR
 
 | 狀態   | 證據   | 層級                      | 估時 | 依賴  |
 | ------ | ------ | ------------------------- | ---- | ----- |
-| `todo` | `已核` | L2b（`embedding-engine`） | 0.5d | OP-00 |
+| `done`（2026-12-31） | `已核` | L2b（`embedding-engine`） | 0.5d | OP-00 |
 
 **缺陷**：`embedding-engine/src/vector_space.rs:123` 在 profile 切換時 push `ReembedJob`，`:254 pending_reembeds()` 與 `:259 complete_reembed()`、`:273 has_kind()` 沒有任何 crate 外呼叫者；唯一使用者 `ukma-mcp/src/index.rs:153,187` 只建 `VectorSpaceManager`。→ 佇列**只進不出**（每次切 profile 累積一筆），而「完整重嵌入」的能力沒有入口。
 
@@ -382,7 +382,7 @@ flowchart LR
 
 | 狀態   | 證據   | 層級                     | 估時 | 依賴  |
 | ------ | ------ | ------------------------ | ---- | ----- |
-| `todo` | `已核` | L4（`ukma-composition`） | 0.5d | OP-00 |
+| `closed`（2026-12-31） | `已核` | L4（`ukma-composition`） | 0.5d | OP-00 |
 
 **缺陷**：`storage-router/src/lib.rs:192 assert_ready`（fail-closed 的 readiness 檢查）只有 **embedded** 這一條路徑呼叫（`ukma-composition/src/embedded.rs:105`）；`crates/ukma-composition/src/document_persistence.rs:31-38` 的 `profile_from_env()` → `AdapterProfileKind::Sqlite` 等分支沒有任何等價檢查 → 模組文件宣稱的「最低生產 profile，否則啟動失敗」只對 embedded 成立。
 
@@ -498,8 +498,8 @@ flowchart LR
 | OP-B3 | `done` | 2026-12-31 | **[ARCH] 決策：選 (b)** — 新增 L3 crate `ukma-domain-stores`（實體在 `crates/adapters/domain-stores`：ARC-001 的 SDK 位置守衛要求 `rusqlite`／`postgres`／`mysql` 只能出現在路徑含 `adapters` 的 crate，而 `mc_debt_05` 讀 crate 名稱，故分層為 L3）。搬入 4 個網域 port 的實作：`sqlite_graph.rs`／`postgres_graph.rs`（`CodeGraphStore`）、`sqlite_delegation.rs`（`DelegationBackend`）、`sqlite_documents.rs`（`DocumentPersistencePort`），以及 dbclient 的三個驅動（`DatabaseDriverPort`；`ukma-adapter-dbclient` crate 移除、由 `ukma-domain-stores` 取代）。`ukma-adapter-sqlite`／`postgres` 的 manifest 移除 `code-intelligence`／`document-intelligence`；`ukma-adapter-postgres::dsn_hint` 改 `pub`。`KNOWN_UPWARD` 清空（`&[]`）、`LAYERS` 加 `ukma-domain-stores = 4`。實測：`python scripts/audit/layer_graph.py` → `upward 13／dev-only 1／port-inversion 12／VIOLATIONS 0`（**8 → 0**）；`cargo tree -p ukma-adapter-sqlite --edges normal` 與 `-p ukma-adapter-postgres` **均無任何 `*-intelligence`**；`cargo test -p ukma-domain-stores -p ukma-adapter-sqlite -p ukma-adapter-postgres --all-targets` 全綠；`cargo test --workspace --all-targets --no-fail-fast` → **281 組／3935 passed／0 failed**；`cargo run -q -p ukma-contract-check` → **24970 checks／0 failed**（不變，確認契約 DRIFT 不受 crate 邊界移動影響）；`cargo fmt --all -- --check` exit 0、`cargo clippy --workspace --all-targets -- -D warnings` 0 |
 | OP-C1 | `done` | 2026-12-31 | **選項 A 採行（無 wire 變更）**：`maintenance_gap(JobKind::TranslationCacheWarm)` 的訊息由「no TranslationCachePort is wired in this build」改為「no TranslationCachePort implementation exists: the port is a seam with no implementer in this workspace (OP-C1 records the kind as deliberately unwired)」——因為全 repo 沒有任何實作，「wired」的措辭會把它說成接線錯誤。`mod.rs` 的 trait／`with_translation_cache` 都加了「刻意未接、別為了讓 `dead_public` 變短而刪」的註記；`scripts/audit/port_impl_crates.py` 現在分開列「產品實作」與「test-only 實作」，並把刻意未接寫在檔頭。新增釘樁測試 `translation_cache_warm_is_unavailable_for_want_of_an_implementation`（負向：訊息含 `no TranslationCachePort implementation exists`；失敗路徑：`run_maintenance` 回 `MemoryError::CapabilityUnavailable`；正向：測試內自訂 port 接上後 kind 可跑、`touched == 2`）。實測：`cargo test -p memory-domain --test maintenance` → **8 passed**；`--test mapi_matrix` → **47 passed**；`cargo test -p ukma-worker` → 全綠（既有的 `last_error` 含 `TranslationCachePort` 斷言仍成立）；`cargo test -p memory-domain --test architecture` → 8 passed（`mod.rs` 2,847 行，在 `KNOWN_LARGE` 2,850 之內）；`python scripts\audit\port_impl_crates.py` → 70 traits、**3 個無產品實作**（`TranslationCachePort`（test-only 實作）／`BootstrapSource`（同）／`Visitor`（測試夾具）） |
 | OP-C2 | `done` | 2026-12-31 | **選項 A 採行（低風險）**：承認「呼叫端提交 `memory.extract`（`crates/ukma-mcp/src/handlers/memory.rs:403-409` 綁 `store_extraction`）」是唯一正式路徑。`agent_hook.rs` 的檔頭不再承諾 `ReactExtractor`／`SessionCommitHook` 路徑，改寫明「in-process 管線未接線、要接需在 L4 開明確接縫」；`extraction_service.rs`／`proposal_queue.rs`／`session_hook.rs`／`batch_merger.rs` 四個模組加 `UNWIRED (2026-12-31, OP-C2)` 標頭；`lib.rs` 的模組清單逐項標 `// UNWIRED (OP-C2): test-only` 並加一段說明。**不刪碼**。新增釘樁測試 `on_session_end_commits_the_session_and_extracts_nothing`（正向：commit 後 `archived_through.is_some()` 且 `archives` 非空；負向：`memory_stats.total` 不變——沒有任何記錄被「發明」出來；冪等：第二次 `on_session_end` 不產生錯誤也不改綁定；順帶釘住「commit 後 session `state` 仍是 `active`」——第一次寫成 `archived` 被測試當場否證，改以封存欄位斷言）。實測：`cargo test -p memory-extraction --all-targets` → **96 passed／0 failed**；`cargo clippy -p memory-extraction -p ukma-worker --all-targets -- -D warnings` → 0。`python scripts\audit\dead_public.py` → 1629 個 `pub fn`、**24 個零引用**，`memory-extraction` 4 個（`with_system_prompt`／`with_max_tool_rounds`／`with_fallback`／`on_session_close`）——腳本掃的是 `pub fn`，卡上點名的三個**型別**（`ExtractionService`／`ProposalQueue`／`SessionCommitHook`）不在它的輸出裡，故以模組標頭＋§11 第 16 條記錄 |
-| OP-C3 | `todo` | 2026-12-31 | —                                                                                                                                                                                                                                                                                  | 決策：A（`ukma-mcp/src/index.rs` 消費）／B（新 op，`[WIRE]`）／C（移除佇列）                   |
-| OP-C4 | `todo` | 2026-12-31 | —                                                                                                                                                                                                                                                                                  | 目標：`assert_ready` 呼叫點 ≥ 4                                                                |
+| OP-C3 | `done` | 2026-12-31 | **決策：選項 C（改成計數、移除佇列）**。先決查證推翻卡上的錨點：`ukma-mcp/src/index.rs` 是 **cwd 掃描器**（`CwdIndex`），不是向量索引；`VectorSpaceManager` 的實際使用者是 `memory-domain/src/index.rs:153,187`。產品的「換 profile」答案是**重建＋全部重嵌**——`memory-domain/src/service/mod.rs:1294-1298` 在 dimension 改變時直接換一顆新的 `MemoryIndex::with_vectors`，而 embeddings 早已在上方用新 profile 算好；因此 `pending_reembeds` 永遠不會被填，`switch_profile` 只會出現在產品不用的「原地切換」用法（`register` 第二次不相容註冊）。修法：移除 `ReembedJob` 型別與 `pending_reembeds()`／`complete_reembed()`／`has_kind()`（lib.rs 的 re-export 同步），`switch_profile` 改成 `switched_profiles += 1`（私有計數，模組內測試直接讀，**不新增任何零引用 pub API**），`register` 的 doc 改寫成「呼叫端負責重建」。實測：`cargo test -p embedding-engine --lib` → **45 passed**（含新增負向 `a_comparable_switch_counts_nothing`：同向量空間不計數、向量不丟）。**偏離（既有缺陷，非本卡引入）**：`cargo test -p ukma-mcp --all-targets` 以非 workspace（`chat` feature 關）首次編到 `a_call_to_the_absent_chat_surface_uses_the_registry_error_set`，它仍斷言 `INTERNAL`，但 RM-E8 之後的正確碼是 `CAPABILITY_UNAVAILABLE`（workspace 建置因 `apps/ukma-server` 拉進 `ukma-mcp/chat` 而沒編到這條）。已改成斷言 `CAPABILITY_UNAVAILABLE` ＋ `!retryable`，並在測試註解寫明來歷 |
+| OP-C4 | `closed` | 2026-12-31 | **缺陷不成立**（依 §1「缺陷已不成立 → `closed` 並寫 §11」）：`python scripts/audit/find_callers.py assert_ready` 只印出 `embedded.rs:105`，但那是**腳本**的缺陷——`find_callers.py` 把生產碼切在**第一個** `#[cfg(test)]`，而 `crates/ukma-composition/src/lib.rs:84` 有一個 test-only 的 `TEST_ENV_LOCK` static，於是 286／431／504 三行全被切掉。實際重讀：sqlite（286）、postgres（431）、mysql（504）三條 profile 建構**早就在 `StorageRouter` 建好後呼叫 `assert_ready(&[Metadata, Outbox, FullText, Vector, Graph])` 並 `map_err(|e| e.to_string())?` 回 named error**。修的是工具：`find_callers.py` 改成切在檔尾的 `#[cfg(test)] mod`（並在檔頭記下這個陷阱），重跑後四個呼叫點全部出現。無 runtime 變更，故未新增測試 |
 | OP-C5 | `todo` | 2026-12-31 | —                                                                                                                                                                                                                                                                                  | 目標：`live_matrix.rs` 非測試區段 `panic!` = 0                                                 |
 | OP-D1 | `todo` | 2026-12-31 | —                                                                                                                                                                                                                                                                                  | 先量基準秒數                                                                                   |
 | OP-D2 | `todo` | 2026-12-31 | —                                                                                                                                                                                                                                                                                  | 新增 `DOC-05` ＋ `contracts/api/test-index.json`                                               |
@@ -565,6 +565,7 @@ flowchart LR
 14. **不為 `TranslationCachePort` 造一個實作來讓 port 盤點表變短**（OP-C1 選項 A）：全 repo 沒有模型可接，`translation_cache_warm` 在任何 build 都不可用是**決定**；訊息已改成「no … implementation exists」，`port_impl_crates.py` 檔頭也寫明。要接需另立新功能卡（選項 C）。
 15. **`BootstrapSource` 的「無產品實作」留待另案**（OP-C1 的副產品）：`port_impl_crates.py` 分開列 test-only 實作後，它與 `TranslationCachePort` 並列；`crates/memory-domain/tests/w215_bootstrap_inject.rs` 有一個 `FakeSource`，`with_bootstrap_source` 零產品呼叫端。本計畫**不**改變它的行為，只在這裡記錄，避免下一輪被當成新發現重開。
 16. **不刪 `memory-extraction` 的 in-process 抽取管線**（OP-C2 選項 A）：`ExtractionService`／`ProposalQueue`／`SessionCommitHook`／`BatchMerger` 沒有產品呼叫端，但它們是被測過的設計；刪掉等於把「要不要在 L4 開自動抽取接縫」的決定一併丟掉。要接線需先寫設計小節（會改產品行為：多花 LLM 呼叫、需 `MemoryService` 的寫入 scope）。
+17. **不要第三次重開「非 embedded profile 沒走 `assert_ready`」（OP-C4）**：sqlite／postgres／mysql 三條路徑在 `ukma-composition/src/lib.rs:286,431,504` 都已呼叫；上一輪會以為只有 embedded 有，是因為 `find_callers.py` 切在第一個 `#[cfg(test)]` 而漏看整段生產碼（已修）。要驗證請用修正後的腳本。
 
 ---
 

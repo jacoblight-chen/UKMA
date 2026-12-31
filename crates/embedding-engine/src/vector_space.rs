@@ -40,25 +40,24 @@ impl Kind {
     }
 }
 
-/// A pending re-embed job after a profile switch.
-#[derive(Debug, Clone)]
-pub struct ReembedJob {
-    /// The kind whose profile changed.
-    pub kind: Kind,
-    /// Old profile id.
-    pub old_profile: String,
-    /// New profile id.
-    pub new_profile: String,
-    /// Number of items to re-embed.
-    pub item_count: usize,
-}
-
 /// Manages one HNSW collection per memory kind.
+///
+/// **OP-C3 (2026-12-31, `docs/UKMA_L0-L5_Optimization_Plan.md`)**: this type used
+/// to keep a `pending_reembeds` queue. It never filled — the product answers a
+/// profile change by *re-creating* the index and re-embedding every document
+/// (`MemoryIndex::with_vectors` in `memory-domain/service/mod.rs`), never by
+/// switching a live space in place — so the queue had no consumer and
+/// `pending_reembeds()` / `complete_reembed()` / `has_kind()` were zero-reference
+/// API. The queue is gone; `switched_profiles` counts the in-place switches that
+/// this type can still be asked to perform (a caller that does so loses the old
+/// vectors and must rebuild).
 pub struct VectorSpaceManager {
     indexes: BTreeMap<Kind, Hnsw>,
     profiles: BTreeMap<Kind, ModelProfile>,
     embedder: Option<Box<dyn EmbeddingPort>>,
-    pending_reembeds: Vec<ReembedJob>,
+    /// In-place profile switches that discarded vectors (OP-C3). Recorded so the
+    /// reset is observable rather than silent; no queue rides on it.
+    switched_profiles: u64,
 }
 
 impl VectorSpaceManager {
@@ -68,7 +67,7 @@ impl VectorSpaceManager {
             indexes: BTreeMap::new(),
             profiles: BTreeMap::new(),
             embedder: None,
-            pending_reembeds: Vec::new(),
+            switched_profiles: 0,
         }
     }
 
@@ -81,9 +80,10 @@ impl VectorSpaceManager {
     /// Register a profile and create the HNSW index for a kind.
     ///
     /// Re-registering a kind with an **incompatible** profile is not a silent
-    /// reset: it goes through [`Self::switch_profile`], so the vectors living
-    /// in the old space are reported as a re-embed job instead of vanishing
-    /// without a trace.
+    /// reset: it goes through [`Self::switch_profile`], which counts the switch
+    /// so the discarded vectors stay observable (OP-C3). The caller owns the
+    /// re-embed — it rebuilds the index from canonical records, which is what
+    /// the product does when the embedder's dimension changes.
     pub fn register(&mut self, kind: Kind, profile: ModelProfile) -> EmbeddingResult<()> {
         profile.validate()?;
         if let Some(existing) = self.profiles.get(&kind) {
@@ -108,7 +108,14 @@ impl VectorSpaceManager {
         Ok(())
     }
 
-    /// Switch the profile for a kind, queuing a re-embed job.
+    /// Switch the profile for a kind, resetting its index.
+    ///
+    /// The vectors that lived in the old space cannot be reused (a different
+    /// vector space means nothing comparable), so the index is replaced with a
+    /// fresh one and `switched_profiles` advances. **No re-embed queue is kept**
+    /// (OP-C3): the product re-creates the index and re-embeds every document
+    /// instead (`MemoryIndex::with_vectors`), so a queue here had no consumer.
+    /// A caller of this method owns the rebuild.
     pub fn switch_profile(&mut self, kind: Kind, new_profile: ModelProfile) -> EmbeddingResult<()> {
         new_profile.validate()?;
         let old_profile = self.profiles.get(&kind).cloned().ok_or_else(|| {
@@ -119,13 +126,7 @@ impl VectorSpaceManager {
         if old_profile.comparable_with(&new_profile) {
             return Ok(()); // same vector space — no re-embed needed
         }
-        let item_count = self.indexes.get(&kind).map(|idx| idx.len()).unwrap_or(0);
-        self.pending_reembeds.push(ReembedJob {
-            kind,
-            old_profile: old_profile.profile_id.clone(),
-            new_profile: new_profile.profile_id.clone(),
-            item_count,
-        });
+        self.switched_profiles += 1;
         // Replace the index with a fresh one for the new profile.
         let config = HnswConfig::default();
         let index = Hnsw::new(config, new_profile.metric, new_profile.dimension).map_err(|e| {
@@ -250,28 +251,13 @@ impl VectorSpaceManager {
         self.insert(kind, id, &vector, metadata)
     }
 
-    /// Pending re-embed jobs (for background processing).
-    pub fn pending_reembeds(&self) -> &[ReembedJob] {
-        &self.pending_reembeds
-    }
-
-    /// Mark a re-embed job as completed (removes it from the queue).
-    pub fn complete_reembed(&mut self, job_index: usize) -> Option<ReembedJob> {
-        if job_index < self.pending_reembeds.len() {
-            Some(self.pending_reembeds.remove(job_index))
-        } else {
-            None
-        }
-    }
-
     /// Number of indexed points in a kind.
+    ///
+    /// (OP-C3 removed `pending_reembeds` / `complete_reembed` / `has_kind`: the
+    /// re-embed queue never filled because the product re-creates the index on
+    /// a profile change — see the type's doc.)
     pub fn count(&self, kind: Kind) -> usize {
         self.indexes.get(&kind).map(|idx| idx.len()).unwrap_or(0)
-    }
-
-    /// Whether a kind has a registered profile.
-    pub fn has_kind(&self, kind: Kind) -> bool {
-        self.indexes.contains_key(&kind)
     }
 }
 
@@ -336,7 +322,7 @@ mod tests {
     }
 
     #[test]
-    fn profile_switch_queues_reembed_job() {
+    fn profile_switch_counts_the_switch_and_resets_the_index() {
         let mut manager = VectorSpaceManager::new();
         manager
             .register(Kind::Episodic, test_profile(Kind::Episodic, 64))
@@ -345,12 +331,29 @@ mod tests {
             .insert(Kind::Episodic, "ep-1", &[0.1; 64], vec![])
             .unwrap();
 
-        // Switch to a different dimension → triggers re-embed.
+        // Switch to a different dimension → the vectors cannot be reused.
         let new_profile = test_profile(Kind::Episodic, 128);
         manager.switch_profile(Kind::Episodic, new_profile).unwrap();
-        assert_eq!(manager.pending_reembeds().len(), 1);
-        assert_eq!(manager.pending_reembeds()[0].item_count, 1);
+        assert_eq!(
+            manager.switched_profiles, 1,
+            "the switch is counted (OP-C3: no queue, the reset stays observable)"
+        );
         assert_eq!(manager.count(Kind::Episodic), 0, "index was reset");
+    }
+
+    #[test]
+    fn a_comparable_switch_counts_nothing() {
+        // Negative path: the same vector space needs no reset and no count, so a
+        // caller cannot mistake a no-op re-registration for a lost index.
+        let mut manager = VectorSpaceManager::new();
+        let profile = test_profile(Kind::Episodic, 64);
+        manager.register(Kind::Episodic, profile.clone()).unwrap();
+        manager
+            .insert(Kind::Episodic, "ep-1", &[0.1; 64], vec![])
+            .unwrap();
+        manager.switch_profile(Kind::Episodic, profile).unwrap();
+        assert_eq!(manager.switched_profiles, 0);
+        assert_eq!(manager.count(Kind::Episodic), 1, "the vectors survive");
     }
 
     #[test]
@@ -396,7 +399,7 @@ mod tests {
             "a comparable re-registration must not drop the indexed vectors"
         );
         assert!(
-            manager.pending_reembeds().is_empty(),
+            manager.switched_profiles == 0,
             "the same vector space needs no re-embed"
         );
         let hits = manager.search(Kind::Semantic, &vector, 1, None).unwrap();
@@ -421,11 +424,14 @@ mod tests {
             1,
             "a refused register leaves the index untouched"
         );
-        assert!(manager.pending_reembeds().is_empty());
+        assert!(
+            manager.switched_profiles == 0,
+            "a refused register is no switch"
+        );
     }
 
     #[test]
-    fn re_registering_with_an_incompatible_profile_queues_a_reembed() {
+    fn re_registering_with_an_incompatible_profile_counts_a_switch() {
         let mut manager = VectorSpaceManager::new();
         manager
             .register(Kind::Semantic, test_profile(Kind::Semantic, 8))
@@ -436,13 +442,14 @@ mod tests {
         assert_eq!(manager.count(Kind::Semantic), 1);
 
         // A different dimension is a different vector space: the vectors that
-        // lived in the old one become a re-embed job instead of vanishing.
+        // lived in the old one are reset, and the switch is counted (OP-C3).
         manager
             .register(Kind::Semantic, test_profile(Kind::Semantic, 16))
             .unwrap();
-        let jobs = manager.pending_reembeds();
-        assert_eq!(jobs.len(), 1, "an incompatible register queues a re-embed");
-        assert_eq!(jobs[0].item_count, 1);
+        assert_eq!(
+            manager.switched_profiles, 1,
+            "an incompatible register counts a switch"
+        );
         assert_eq!(manager.count(Kind::Semantic), 0);
     }
 }
