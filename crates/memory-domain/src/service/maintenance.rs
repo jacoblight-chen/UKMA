@@ -87,9 +87,14 @@ impl MemoryService {
             JobKind::Consolidation if self.consolidation.is_none() => Some(
                 "consolidation needs a ConsolidationPort; the domain never calls a model (ADR-065)",
             ),
-            JobKind::TranslationCacheWarm if self.translation_cache.is_none() => {
-                Some("no TranslationCachePort is wired in this build")
-            }
+            // OP-C1 (docs/UKMA_L0-L5_Optimization_Plan.md): no implementation of
+            // the port exists anywhere in this workspace, so no build can enable
+            // the kind. The message names the missing capability rather than a
+            // wiring mistake, because there is nothing to wire yet.
+            JobKind::TranslationCacheWarm if self.translation_cache.is_none() => Some(
+                "no TranslationCachePort implementation exists: the port is a seam with no \
+                 implementer in this workspace (OP-C1 records the kind as deliberately unwired)",
+            ),
             JobKind::WatchRefresh => Some(
                 "watch refresh runs in the document service (ADR-084); the domain never runs it silently",
             ),

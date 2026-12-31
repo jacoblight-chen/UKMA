@@ -101,8 +101,61 @@ fn availability_and_gaps_agree() {
     );
     assert_eq!(
         service.maintenance_gap(JobKind::TranslationCacheWarm),
-        Some("no TranslationCachePort is wired in this build")
+        Some(
+            "no TranslationCachePort implementation exists: the port is a seam with no \
+             implementer in this workspace (OP-C1 records the kind as deliberately unwired)"
+        )
     );
+}
+
+/// OP-C1: the translation-cache port is a seam with no implementer anywhere in
+/// the workspace, so the kind is unavailable in every build. This pins the three
+/// halves of that statement: the gap names the missing *implementation* (not a
+/// wiring mistake), the run refuses loudly with `CapabilityUnavailable` rather
+/// than succeeding as a no-op, and the seam itself still works the moment a host
+/// attaches a port (so the refusal is about the absence, not about the kind).
+#[test]
+fn translation_cache_warm_is_unavailable_for_want_of_an_implementation() {
+    let service = MemoryService::new();
+    assert!(!service.maintenance_available(JobKind::TranslationCacheWarm));
+    let gap = service
+        .maintenance_gap(JobKind::TranslationCacheWarm)
+        .expect("the kind must explain itself");
+    assert!(
+        gap.contains("no TranslationCachePort implementation exists"),
+        "{gap}"
+    );
+    let refusal = service
+        .run_maintenance(JobKind::TranslationCacheWarm, 1_700_000_100)
+        .expect_err("an unwired port must refuse, never no-op");
+    assert!(
+        matches!(
+            refusal,
+            memory_domain::MemoryError::CapabilityUnavailable { .. }
+        ),
+        "{refusal:?}"
+    );
+    assert!(
+        refusal.to_string().contains("TranslationCachePort"),
+        "{refusal}"
+    );
+
+    // Positive: a host that does attach a port gets the job it asks for.
+    struct CountingCache;
+    impl memory_domain::service::TranslationCachePort for CountingCache {
+        fn warm(&self, language: &str, _now: i64) -> memory_domain::domain::Result<u64> {
+            Ok(language.len() as u64)
+        }
+    }
+    let wired = MemoryService::new().with_translation_cache(Arc::new(CountingCache));
+    assert!(wired.maintenance_available(JobKind::TranslationCacheWarm));
+    assert!(wired
+        .maintenance_gap(JobKind::TranslationCacheWarm)
+        .is_none());
+    let report = wired
+        .run_maintenance(JobKind::TranslationCacheWarm, 1_700_000_100)
+        .expect("a wired port makes the kind runnable");
+    assert_eq!(report.touched, 2, "{report:?}");
 }
 
 #[test]

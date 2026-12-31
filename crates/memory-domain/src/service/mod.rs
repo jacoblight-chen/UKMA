@@ -81,6 +81,9 @@ pub trait CompileAuthorPort: Send + Sync {
 /// maintenance report states the cache as unavailable when none is attached
 /// (honest, never a silent skip). Kept as the seam a future translation
 /// model would attach through; do not read its absence as a wiring defect.
+/// **OP-C1 (docs/UKMA_L0-L5_Optimization_Plan.md): deliberately unwired** —
+/// no crate implements it (`scripts/audit/port_impl_crates.py`), so the
+/// `translation_cache_warm` kind is unavailable in every build by design.
 pub trait TranslationCachePort: Send + Sync {
     fn warm(&self, language: &str, now: i64) -> Result<u64>;
 }
@@ -935,6 +938,11 @@ impl MemoryService {
     /// Attach a translation cache (ADR-065 port). Enables the
     /// `translation_cache_warm` maintenance job; without it the job stays
     /// `CAPABILITY_UNAVAILABLE` (INV-06).
+    ///
+    /// **Kept as an interface with no implementation (OP-C1)**: nothing in this
+    /// workspace implements `TranslationCachePort`, so this setter has no
+    /// production caller. Do not delete it to make a `dead_public` list empty —
+    /// the seam is the point, and the port's absence is recorded, not a bug.
     pub fn with_translation_cache(mut self, port: Arc<dyn TranslationCachePort>) -> Self {
         self.translation_cache = Some(port);
         self
