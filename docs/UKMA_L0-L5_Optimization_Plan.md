@@ -519,6 +519,24 @@ flowchart LR
 
 > **2026-12-31 OP-A 與 OP-B 完成後重測**：cargo fmt --all -- --check exit 0；cargo clippy --workspace --all-targets -- -D warnings 0；python scripts\\audit\\lock_poison.py → 0 站／0 檔；python scripts\\audit\\layer_graph.py → VIOLATIONS: 0（45 crate／203 邊，upward 13 ＝ dev-only 1 ＋ port-inversion 12）。逐卡的測試與契約數字見 §9 的證據欄。
 
+### 9.2 中斷記錄（2026-12-31，使用者要求停止）
+
+**停止點**：`OP-D4`（拆分 `code-intelligence/src/synthesis/tb3.rs`，12,457 行）**尚未動工**，工作樹乾淨（HEAD `1690f647`，已推送 `origin/v0.2.1`），無未提交變更、無殘留 `cargo`／`rustc` 行程。
+
+**被中斷的命令**：`cargo test --workspace --all-targets --no-fail-fast`（最後一次全量驗證；日誌 `target\audit\ws-test-final.log` 停在 `Compiling ukma-napi`，未進入測試階段）。原因是中途刪了 `target\debug\incremental` 釋放磁碟（7.7 GB），整個 workspace 要先重建。**所以本輪最後一份「全量」測試數字仍是 OP-B3 那次的 281 組／3935 passed／0 failed**；OP-C1 到 OP-D3 各自有針對性的測試輸出（見 §9 各列），但沒有一份涵蓋全部改動的全量執行。續接時**第一件事**就是重跑全量 `cargo test --workspace --all-targets --no-fail-fast`（先確認 `Get-PSDrive E` 有 ≥ 5 GB 可用，不足就先刪 `target\debug\incremental`；別與其他 cargo 並行）。
+
+**中斷前已實際驗證（皆為當次輸出，非推論）**：
+
+- `cargo fmt --all -- --check` → exit 0
+- `cargo clippy --workspace --all-targets -- -D warnings` → 0
+- `cargo run -q -p ukma-contract-check` → **24975 checks／0 failed**（DOC-05 加入後由 24970 上升）
+- `cargo test -p memory-domain --test architecture` → 8 passed（行數棘輪在 2,850 內）
+- `cargo test -p ukma-contract-check` → 6 passed；`cargo test -p embedding-engine --lib` → 45 passed；`cargo test -p memory-extraction --all-targets` → 96 passed；`cargo test -p ukma-mcp --all-targets` → 全綠
+- `python scripts\audit\layer_graph.py` → `VIOLATIONS: 0`；`python scripts\audit\lock_poison.py` → 0 站／0 檔
+- `python scripts\audit\dead_public.py` → 22 個零引用 `pub fn`（與 §9 OP-D3 的清單一致）
+
+**續接順序（§0 第 4 步）**：先重跑全量測試確認綠 → 再做 `OP-D4`（拆檔 ＋ 更新 `crates/memory-domain/tests/architecture.rs` 的 `KNOWN_LARGE` 條目）。
+
 ---
 
 ## 10. 追蹤矩陣（任務 ↔ 依據 ↔ 錨點 ↔ 測試）
