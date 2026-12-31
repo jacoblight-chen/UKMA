@@ -415,7 +415,7 @@ impl CodeGraphStore for InMemoryCodeGraphStore {
 
 impl InMemoryCodeGraphStore {
     fn lock_inner(&self) -> std::sync::MutexGuard<'_, InMemoryGraphInner> {
-        self.inner.lock().expect("graph store lock poisoned")
+        ukma_types::lock::lock_recover(&self.inner)
     }
 }
 

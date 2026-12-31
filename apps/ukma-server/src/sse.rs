@@ -47,7 +47,7 @@ impl SseRelay {
     pub fn append(&self, event: &str, data: &str) -> String {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst).to_string();
         let frame = render_frame(Some(&id), event, data);
-        self.events.lock().unwrap().push(Buffered {
+        ukma_types::lock::lock_recover(&self.events).push(Buffered {
             id: id.clone(),
             frame,
         });
@@ -59,7 +59,7 @@ impl SseRelay {
     pub fn append_frame(&self, event: &str, data: &str) -> String {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst).to_string();
         let frame = render_frame(Some(&id), event, data);
-        self.events.lock().unwrap().push(Buffered {
+        ukma_types::lock::lock_recover(&self.events).push(Buffered {
             id,
             frame: frame.clone(),
         });
@@ -68,16 +68,14 @@ impl SseRelay {
 
     /// The id of the most recent event, when the relay has emitted one.
     pub fn last_id(&self) -> Option<String> {
-        self.events
-            .lock()
-            .unwrap()
+        ukma_types::lock::lock_recover(&self.events)
             .last()
             .map(|event| event.id.clone())
     }
 
     /// The number of events buffered so far.
     pub fn len(&self) -> usize {
-        self.events.lock().unwrap().len()
+        ukma_types::lock::lock_recover(&self.events).len()
     }
 
     /// Whether no event has been buffered yet.
@@ -87,9 +85,7 @@ impl SseRelay {
 
     /// The full replay (every buffered frame, in order).
     pub fn replay_all(&self) -> Vec<String> {
-        self.events
-            .lock()
-            .unwrap()
+        ukma_types::lock::lock_recover(&self.events)
             .iter()
             .map(|e| e.frame.clone())
             .collect()
@@ -103,7 +99,7 @@ impl SseRelay {
             // No last id: a fresh attach replays everything.
             return self.replay_all();
         };
-        let events = self.events.lock().unwrap();
+        let events = ukma_types::lock::lock_recover(&self.events);
         events
             .iter()
             .filter(|e| after(&e.id, &from))
@@ -171,15 +167,15 @@ impl SseResumeIndex {
     /// Record that `principal` last saw `last_event_id` (idempotent per
     /// principal — the latest wins).
     pub fn record(&self, principal: &str, last_event_id: &str) {
-        self.inner
-            .lock()
-            .unwrap()
+        ukma_types::lock::lock_recover(&self.inner)
             .insert(principal.to_string(), last_event_id.to_string());
     }
 
     /// The last event id a principal reported (resumption point).
     pub fn last_seen(&self, principal: &str) -> Option<String> {
-        self.inner.lock().unwrap().get(principal).cloned()
+        ukma_types::lock::lock_recover(&self.inner)
+            .get(principal)
+            .cloned()
     }
 }
 

@@ -1,14 +1,14 @@
 # UKMA L0–L5 優化與修正計畫（2026-12-31 重新盤點）
 
-| 項目 | 內容 |
-| --- | --- |
-| 目的 | 依 `docs/UKMA_v0.2.0_Full_Spec.md` §2.2 的六層結構，把 2026-12-31 重新盤點出的**缺失**與**可優化項**全部修完 |
-| 依據 | 本次重新盤點（L0→L5 順序，見 §1 的實測表）；前一輪 `docs/UKMA_L0-L5_Remediation_Plan.md` 的 39 張卡已全數結案，本計畫**只處理新發現**，不重做已修項目 |
-| 範圍 | 韌性（毒鎖）、分層（依賴方向與 port 位置）、缺口（未接線能力）、衛生與效能（契約檢查、死碼、超長檔） |
+| 項目     | 內容                                                                                                                                                                                                                                                                                                  |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 目的     | 依 `docs/UKMA_v0.2.0_Full_Spec.md` §2.2 的六層結構，把 2026-12-31 重新盤點出的**缺失**與**可優化項**全部修完                                                                                                                                                                                          |
+| 依據     | 本次重新盤點（L0→L5 順序，見 §1 的實測表）；前一輪 `docs/UKMA_L0-L5_Remediation_Plan.md` 的 39 張卡已全數結案，本計畫**只處理新發現**，不重做已修項目                                                                                                                                                 |
+| 範圍     | 韌性（毒鎖）、分層（依賴方向與 port 位置）、缺口（未接線能力）、衛生與效能（契約檢查、死碼、超長檔）                                                                                                                                                                                                  |
 | 起點基線 | 2026-12-31 實測（commit `f399c5b3`）：`cargo test --workspace --all-targets --no-fail-fast` → **281 組／3922 passed／0 failed**；`cargo clippy --workspace --all-targets -- -D warnings` → 0；`cargo fmt --all -- --check` → 乾淨；`cargo run -q -p ukma-contract-check` → **24970 checks／0 failed** |
-| 驗收指令 | 同上一輪：`cargo fmt --all -- --check`・`cargo clippy --workspace --all-targets -- -D warnings`・`cargo test --workspace --all-targets --no-fail-fast`・`cargo run -q -p ukma-contract-check` |
-| 任務總數 | **16 張**（前置 1 ＋ A 3 ＋ B 3 ＋ C 5 ＋ D 4） |
-| 量測腳本 | `scripts/audit/*.py`（OP-00 會在第一步把它們從 `target\audit\` 固化進版控） |
+| 驗收指令 | 同上一輪：`cargo fmt --all -- --check`・`cargo clippy --workspace --all-targets -- -D warnings`・`cargo test --workspace --all-targets --no-fail-fast`・`cargo run -q -p ukma-contract-check`                                                                                                         |
+| 任務總數 | **16 張**（前置 1 ＋ A 3 ＋ B 3 ＋ C 5 ＋ D 4）                                                                                                                                                                                                                                                       |
+| 量測腳本 | `scripts/audit/*.py`（OP-00 會在第一步把它們從 `target\audit\` 固化進版控）                                                                                                                                                                                                                           |
 
 > **治理聲明**：本計畫**不改任何 wire-level 語義**。凡真正需要改契約語義的選項（例如 OP-C1 的「移除一個 `JobKind`」、OP-C3 的「新增操作」）都標 `[WIRE]`，
 > 依 `.github/copilot-instructions.md`（**Ask for explicit architecture approval before changing wire-level public API semantics**）
@@ -19,7 +19,7 @@
 > **測試紀律**（`.github/copilot-instructions.md`）：每個新行為都要有 Rust 測試覆蓋**正向、負向、授權、版本、失敗**五條路徑；
 > 「已通過」一律以實際執行輸出為準——未執行不得寫 `done`。
 
-> **目前進度（2026-12-31 開立）**：16 張中 **1 張 `done`（`OP-00`）；15 張 `todo`；0 張 `blocked`**。建議起手順序：`OP-A1 → OP-A2 → OP-A3`（韌性、無互相牽連），再 `OP-B1 → OP-B2 → OP-B3`，再 `OP-C*`，最後 `OP-D*`。
+> **目前進度（2026-12-31 開立）**：16 張中 **4 張 `done`（`OP-00`、`OP-A1`、`OP-A2`、`OP-A3`）；12 張 `todo`；0 張 `blocked`**。建議起手順序：`OP-A1 → OP-A2 → OP-A3`（韌性、無互相牽連），再 `OP-B1 → OP-B2 → OP-B3`，再 `OP-C*`，最後 `OP-D*`。
 
 ---
 
@@ -37,13 +37,13 @@
 
 狀態語義：
 
-| 狀態 | 含義 |
-| --- | --- |
-| `todo` | 未開始 |
-| `in-progress` | 進行中（同時最多一個） |
-| `blocked` | 被外部閘門擋住（`[WIRE]` 未核准／外部 DB／模型資產），原因寫入備註 |
-| `done` | 檢核命令全綠且產出已落盤 |
-| `closed` | 評估後明確不做（理由寫入 §11，防止被再次「發現」） |
+| 狀態          | 含義                                                               |
+| ------------- | ------------------------------------------------------------------ |
+| `todo`        | 未開始                                                             |
+| `in-progress` | 進行中（同時最多一個）                                             |
+| `blocked`     | 被外部閘門擋住（`[WIRE]` 未核准／外部 DB／模型資產），原因寫入備註 |
+| `done`        | 檢核命令全綠且產出已落盤                                           |
+| `closed`      | 評估後明確不做（理由寫入 §11，防止被再次「發現」）                 |
 
 中斷在任務中間時：把該任務保持 `in-progress`，並在備註寫「已改哪些檔／下一步是哪一行」。
 
@@ -51,10 +51,10 @@
 
 ## 1. 證據等級與 2026-12-31 重新盤點實測
 
-| 等級 | 含義 | 必要動作 |
-| --- | --- | --- |
-| `已核` | 本輪以 `read_file`／`grep` 逐行重讀過錨點 | 可直接動手 |
-| `待核` | 來自腳本掃描，錨點或語義未逐行重讀 | 動手前必須執行卡片上的「先決動作」；若缺陷已不成立 → `closed` 並寫 §11 |
+| 等級   | 含義                                      | 必要動作                                                               |
+| ------ | ----------------------------------------- | ---------------------------------------------------------------------- |
+| `已核` | 本輪以 `read_file`／`grep` 逐行重讀過錨點 | 可直接動手                                                             |
+| `待核` | 來自腳本掃描，錨點或語義未逐行重讀        | 動手前必須執行卡片上的「先決動作」；若缺陷已不成立 → `closed` 並寫 §11 |
 
 標記：`[WIRE]` 需**顯式**架構核准（未核准前不得採行該選項）；`[ARCH]` 需在備註記錄結構決定；`[ND]` 不新增外部依賴。
 
@@ -62,13 +62,13 @@
 
 依 §2.1 的層級排名（L0=0…L5=6），實測逆行邊如下：
 
-| 類別 | 邊 | 數量 | 判定 |
-| --- | --- | --- | --- |
-| L1 → L2a | `adapters/*` → `storage-ports`／`graph-engine` | 11 | **預期**（port/adapter 反轉：adapter 實作 L2a 的 port）；§2.2 箭頭方向需註明 |
-| L1 → L3 | `dbclient→database-intelligence`、`postgres→code-intelligence`、`sqlite→code-intelligence`、`sqlite→document-intelligence` | **4** | **真違反**：4 個 persistence port 放在 L3 網域 crate 裡 → OP-B3 |
-| L3 → L4 | `memory-domain → ukma-privacy` | **1** | **真違反**：`ukma-privacy` 只依賴 serde/sha2/regex（純庫）→ 應歸 L2a → OP-B2 |
-| L4 → L5 | `ukma-mcp`／`ukma-composition`／`ukma-worker` → `ukma-pack` | **3** | 分類缺失：`ukma-pack` 依賴 `memory-domain`，本質 L3 級，但 §2.1 表未列 → OP-B2 |
-| dev-only | `ukma-napi → ukma-server` | 1 | **不是違反**（`[dev-dependencies]`）；分層規則必須排除 dev 邊 |
+| 類別     | 邊                                                                                                                         | 數量  | 判定                                                                           |
+| -------- | -------------------------------------------------------------------------------------------------------------------------- | ----- | ------------------------------------------------------------------------------ |
+| L1 → L2a | `adapters/*` → `storage-ports`／`graph-engine`                                                                             | 11    | **預期**（port/adapter 反轉：adapter 實作 L2a 的 port）；§2.2 箭頭方向需註明   |
+| L1 → L3  | `dbclient→database-intelligence`、`postgres→code-intelligence`、`sqlite→code-intelligence`、`sqlite→document-intelligence` | **4** | **真違反**：4 個 persistence port 放在 L3 網域 crate 裡 → OP-B3                |
+| L3 → L4  | `memory-domain → ukma-privacy`                                                                                             | **1** | **真違反**：`ukma-privacy` 只依賴 serde/sha2/regex（純庫）→ 應歸 L2a → OP-B2   |
+| L4 → L5  | `ukma-mcp`／`ukma-composition`／`ukma-worker` → `ukma-pack`                                                                | **3** | 分類缺失：`ukma-pack` 依賴 `memory-domain`，本質 L3 級，但 §2.1 表未列 → OP-B2 |
+| dev-only | `ukma-napi → ukma-server`                                                                                                  | 1     | **不是違反**（`[dev-dependencies]`）；分層規則必須排除 dev 邊                  |
 
 `layer_graph.py` 的分類輸出（實測）：`upward edges: 20` ＝ `port-inversion L1→L2a (expected): 11` ＋ `dev-only (excluded): 1` ＋ `VIOLATIONS: 8`（＝上表 4＋1＋3）。
 
@@ -79,41 +79,43 @@
 
 ### 1.2 規模與風險標記（`scripts/audit/risk_scan.py`）
 
-| 指標 | 數值 |
-| --- | --- |
-| 正式碼行數（扣 `#[cfg(test)]`） | 167,559 |
-| `todo!` ／ `unimplemented!` | **0** |
-| `TODO`／`FIXME`／`HACK` 註解 | 1（`code-intelligence/src/fts5.rs`） |
-| `unsafe` | 7（4 × tree-sitter raw language fn、Win32 `GlobalMemoryStatusEx`、`ReadDirectoryChangesW`/`CreateFileW`/`CloseHandle`；皆有 SAFETY 註解） |
-| `#[allow(dead_code)]` | 8 |
-| **`.lock().unwrap()/.expect()`（正式碼）** | **135 站／33 檔**（見 1.3） |
+| 指標                                       | 數值                                                                                                                                      |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| 正式碼行數（扣 `#[cfg(test)]`）            | 167,559                                                                                                                                   |
+| `todo!` ／ `unimplemented!`                | **0**                                                                                                                                     |
+| `TODO`／`FIXME`／`HACK` 註解               | 1（`code-intelligence/src/fts5.rs`）                                                                                                      |
+| `unsafe`                                   | 7（4 × tree-sitter raw language fn、Win32 `GlobalMemoryStatusEx`、`ReadDirectoryChangesW`/`CreateFileW`/`CloseHandle`；皆有 SAFETY 註解） |
+| `#[allow(dead_code)]`                      | 8                                                                                                                                         |
+| **`.lock().unwrap()/.expect()`（正式碼）** | **135 站／33 檔**（見 1.3）                                                                                                               |
 
 ### 1.3 毒鎖站點分佈（`scripts/audit/lock_poison.py`）
 
-| crate | 站數 | 主要檔案（行號） |
+**量測修正（2026-12-31，OP-A2 期間）**：第一版掃描只找單行形式（`.lock().unwrap()` 同在一行），漏掉鏈式換行的寫法（`.lock()` 與 `.unwrap()` 分屬兩行）。改成正則允許跨行後，數字由 **135 → 207 站／39 檔**。下表是修正後的口徑：
+
+| crate | 站數 | 主要檔案（站數） |
 | --- | --- | --- |
-| `ukma-mcp` | 60 | `handlers/system.rs` 18（47,400,415,447,472,527,585,609,644,678,718,784…）、`gateway.rs` 9（193,269,284,301,318,329,357,373,374）、`spans.rs` 7（113,116,138,206,211,216,221）、`handlers/kanban.rs` 6、`handlers/hooks.rs` 6、`handlers/skill.rs` 5、`handlers/mcp_tool.rs` 5、`handlers/mod.rs` 4 |
-| `memory-extraction` | 16 | `agent_hook.rs`、`consolidation_port.rs`、`proposal_queue.rs`、`session_hook.rs` |
-| `code-intelligence` | 12 | `connector_delegation.rs`、`persistence.rs`、`service.rs`、`analysis.rs`、`indexing.rs` |
-| `ukma-worker` | 12 | `lib.rs` 9（251,261,271,283,296,328,339,345,354）、`backup.rs` 3 |
-| `apps/ukma-server` | 11 | `pool.rs`、`ratelimit.rs`、`sse.rs` |
-| `intelligence-core` | 5 | `structured_log.rs` |
-| `graph-engine` | 4 | `engine.rs`、`file_store.rs` |
-| `memory-domain` | 4 | `service/mod.rs` 295,301,308（`clock poisoned`）＋**1577**（`lock()`：`self.state.lock().expect("memory service state poisoned")`） |
-| 其他 | 6 | `ukma-napi` 3、`adapters/sqlite` 2、`document-intelligence` 2、`traceability-engine` 2、`database-intelligence` 1、`ukma-pack` 1 |
+| `ukma-mcp` | 75 | `handlers/system.rs` 19、`gateway.rs` 10、`spans.rs` 10、`handlers/mcp_tool.rs` 8、`handlers/kanban.rs` 7 |
+| `graph-engine` | 31 | `file_store.rs` 13、`memory_store.rs` 12、`engine.rs` 6 |
+| `code-intelligence` | 20 | `connector_delegation.rs` 9 等 |
+| `memory-extraction` | 16 | `agent_hook.rs`／`consolidation_port.rs`／`proposal_queue.rs`／`session_hook.rs` |
+| `apps/ukma-server` | 14 | `sse.rs` 8、`ratelimit.rs`、`pool.rs` |
+| `ukma-worker` | 13 | `lib.rs` 9、`backup.rs` |
+| `document-intelligence` | 7 | `media.rs`／`mod.rs`／`persistence.rs` |
+| `memory-domain` | 6 | `service/mod.rs`（含 `lock()` 本身與 2 處鏈式呼叫） |
+| 其他 | 25 | `adapters/sqlite` 5、`intelligence-core` 5、`traceability-engine` 5、`ukma-pack` 5、`ukma-napi` 3、`database-intelligence` 2 |
 
 **為什麼這是 P0**：`MemoryService::lock()` 是整層的唯一入口，任何一次 panic 持有它 → 之後每個 `memory.*` 呼叫都只會 panic（本專案 2026 年發生過一次，症狀是 health 200 但整個網域瞬間連線重置）。
 
 ### 1.4 未接線（文件上存在、產品裡不可達）
 
-| 符號／能力 | 位置 | 實測 |
-| --- | --- | --- |
-| `TranslationCachePort` | `memory-domain/src/service/mod.rs:84` | 全 repo **0 個實作**；`translation_cache_warm` job kind 因此永遠不可用（`maintenance.rs:75,90` 有誠實回報）；`with_translation_cache`（`:938`）零呼叫 |
-| `ExtractionService` ／ `ProposalQueue` ／ `SessionCommitHook`（含 `on_session_close`） | `memory-extraction/src/{extraction_service,proposal_queue,session_hook}.rs` | 只在自家測試建構；`ukma-composition/src/llm.rs:222 extraction_service()` 零呼叫 |
-| `VectorSpaceManager` 的 re-embed 佇列 | `embedding-engine/src/vector_space.rs:123`（push）、`:254`（`pending_reembeds`）、`:259`（`complete_reembed`）、`:273`（`has_kind`） | switch 會排入 job，但**沒有任何 crate 外消費者**讀取或完成它 |
-| `privacy_document`／`privacy_active` | `memory-domain/src/service/mod.rs:1108,1213` | 零呼叫 |
-| `rules_matching_batch` | `memory-domain/src/service/skills.rs:891` | 零呼叫 |
-| 4 個 persistence port | `code-intelligence/src/persistence.rs:117`（`CodeGraphStore`）、`code-intelligence/src/connector_delegation.rs:142`（`DelegationBackend`）、`document-intelligence/src/service/persistence.rs:82`（`DocumentPersistencePort`）、`database-intelligence/src/service/mod.rs:54`（`DatabaseDriverPort`） | 實作在 L1 adapter → 造成 4 條 L1→L3 逆行邊 |
+| 符號／能力                                                                             | 位置                                                                                                                                                                                                                                                                                                  | 實測                                                                                                                                                  |
+| -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TranslationCachePort`                                                                 | `memory-domain/src/service/mod.rs:84`                                                                                                                                                                                                                                                                 | 全 repo **0 個實作**；`translation_cache_warm` job kind 因此永遠不可用（`maintenance.rs:75,90` 有誠實回報）；`with_translation_cache`（`:938`）零呼叫 |
+| `ExtractionService` ／ `ProposalQueue` ／ `SessionCommitHook`（含 `on_session_close`） | `memory-extraction/src/{extraction_service,proposal_queue,session_hook}.rs`                                                                                                                                                                                                                           | 只在自家測試建構；`ukma-composition/src/llm.rs:222 extraction_service()` 零呼叫                                                                       |
+| `VectorSpaceManager` 的 re-embed 佇列                                                  | `embedding-engine/src/vector_space.rs:123`（push）、`:254`（`pending_reembeds`）、`:259`（`complete_reembed`）、`:273`（`has_kind`）                                                                                                                                                                  | switch 會排入 job，但**沒有任何 crate 外消費者**讀取或完成它                                                                                          |
+| `privacy_document`／`privacy_active`                                                   | `memory-domain/src/service/mod.rs:1108,1213`                                                                                                                                                                                                                                                          | 零呼叫                                                                                                                                                |
+| `rules_matching_batch`                                                                 | `memory-domain/src/service/skills.rs:891`                                                                                                                                                                                                                                                             | 零呼叫                                                                                                                                                |
+| 4 個 persistence port                                                                  | `code-intelligence/src/persistence.rs:117`（`CodeGraphStore`）、`code-intelligence/src/connector_delegation.rs:142`（`DelegationBackend`）、`document-intelligence/src/service/persistence.rs:82`（`DocumentPersistencePort`）、`database-intelligence/src/service/mod.rs:54`（`DatabaseDriverPort`） | 實作在 L1 adapter → 造成 4 條 L1→L3 逆行邊                                                                                                            |
 
 ### 1.5 其他缺口
 
@@ -153,26 +155,26 @@ flowchart LR
 
 ### OP-00 把盤點腳本從 `target\audit\` 固化到 `scripts/audit\`
 
-| 狀態 | 證據 | 層級 | 估時 | 依賴 |
-| --- | --- | --- | --- | --- |
-| `done`（2026-12-31） | `已核` | 工具（不進 runtime） | 0.25d | — |
+| 狀態                 | 證據   | 層級                 | 估時  | 依賴 |
+| -------------------- | ------ | -------------------- | ----- | ---- |
+| `done`（2026-12-31） | `已核` | 工具（不進 runtime） | 0.25d | —    |
 
 **缺口**：§1 的所有數字來自 `target\audit\*.py`，而 `target/` 是 gitignored——下一個 session 或 CI 無法重跑，§10 的錨點會隨時間陳舊。
 
 - **先決動作**：確認 `.gitignore` 不含 `scripts/`（實測：它只忽略 `target/`、`node_modules/`、`__pycache__/`、`.pytest_cache/`），因此搬過去即受版控。
 - **修法**：把下列 9 支腳本複製到 `scripts/audit/`（**內容不改**，只把 `ROOT = r"e:\UKMA"` 換成由 `__file__` 推導的路徑——讓它們在任何 clone 上都能跑，並加一行來源註解），並新增 `scripts/audit/README.md` 說明每支的產出、方法與**已知限制**：
 
-  | 腳本 | 產出 | 對應卡 |
-  | --- | --- | --- |
-  | `layer_graph.py` | 分層依賴矩陣、逆行邊清單 | OP-B1、OP-B2、OP-B3 |
-  | `risk_scan.py` | 每 crate 行數與風險標記（`unwrap`/`expect`/`unsafe`/`todo!`） | §1.2、OP-D3 |
-  | `lock_poison.py` | 正式碼 `.lock().unwrap()/expect()` 站點 | OP-A2、OP-A3 |
-  | `l1_ports2.py` | adapter × port 實作矩陣 | OP-B3 |
-  | `port_impl_crates.py` | 零實作／只有測試替身的 port trait | OP-C1 |
-  | `dead_public.py` | L2／L3 零引用的 `pub fn` | OP-C2、OP-C3、OP-D3 |
-  | `l0_checks.py` | fixture／錯誤碼／`tests:` id 覆蓋 | OP-D2 |
-  | `op_coverage.py` | registry 與 handler 的 op 覆蓋 | §1.5 |
-  | `find_callers.py <符號>` | 指定符號在正式碼的呼叫點 | 各卡的先決動作 |
+  | 腳本                     | 產出                                                          | 對應卡              |
+  | ------------------------ | ------------------------------------------------------------- | ------------------- |
+  | `layer_graph.py`         | 分層依賴矩陣、逆行邊清單                                      | OP-B1、OP-B2、OP-B3 |
+  | `risk_scan.py`           | 每 crate 行數與風險標記（`unwrap`/`expect`/`unsafe`/`todo!`） | §1.2、OP-D3         |
+  | `lock_poison.py`         | 正式碼 `.lock().unwrap()/expect()` 站點                       | OP-A2、OP-A3        |
+  | `l1_ports2.py`           | adapter × port 實作矩陣                                       | OP-B3               |
+  | `port_impl_crates.py`    | 零實作／只有測試替身的 port trait                             | OP-C1               |
+  | `dead_public.py`         | L2／L3 零引用的 `pub fn`                                      | OP-C2、OP-C3、OP-D3 |
+  | `l0_checks.py`           | fixture／錯誤碼／`tests:` id 覆蓋                             | OP-D2               |
+  | `op_coverage.py`         | registry 與 handler 的 op 覆蓋                                | §1.5                |
+  | `find_callers.py <符號>` | 指定符號在正式碼的呼叫點                                      | 各卡的先決動作      |
 
 - **測試**：腳本是工具、不進 runtime（`.github/copilot-instructions.md`：Python 不得成為被呼叫的元件）→ **無 Rust 測試**；改以「可重跑」當檢核：每支在乾淨 clone 上跑一次且輸出與 §1 表格一致。
   授權／版本／失敗路徑不適用（卡片已註明，不是漏測）。
@@ -185,9 +187,9 @@ flowchart LR
 
 ### OP-A1 共用 `lock_recover` helper（`ukma-types::lock`）
 
-| 狀態 | 證據 | 層級 | 估時 | 依賴 |
-| --- | --- | --- | --- | --- |
-| `todo` | `已核` | L2a（`ukma-types`） | 0.25d | — |
+| 狀態   | 證據   | 層級                | 估時  | 依賴 |
+| ------ | ------ | ------------------- | ----- | ---- |
+| `done`（2026-12-31） | `已核` | L2a（`ukma-types`） | 0.25d | —    |
 
 **缺陷**：§1.3 —— 全 workspace 有 135 處 `.lock().unwrap()/expect()`；一旦某次 panic 持鎖，`Mutex` 進入 poisoned 狀態，之後**每一次**取鎖都 panic，整個網域永久不可用（不是慢，是每個請求都失敗）。取鎖失敗的語義要有一個唯一決定，而不是 135 個就地 `expect`。
 
@@ -210,9 +212,9 @@ flowchart LR
 
 ### OP-A2 毒鎖套用：`memory-domain` ＋ `ukma-mcp`
 
-| 狀態 | 證據 | 層級 | 估時 | 依賴 |
-| --- | --- | --- | --- | --- |
-| `todo` | `已核` | L3（`memory-domain`）＋L4（`ukma-mcp`） | 0.75d | OP-A1 |
+| 狀態   | 證據   | 層級                                    | 估時  | 依賴  |
+| ------ | ------ | --------------------------------------- | ----- | ----- |
+| `done`（2026-12-31） | `已核` | L3（`memory-domain`）＋L4（`ukma-mcp`） | 0.75d | OP-A1 |
 
 **缺陷**：`crates/memory-domain/src/service/mod.rs:1577`（`lock()` → `self.state.lock().expect("memory service state poisoned")`）、`:295/:301/:308`（`self.now.lock().expect("clock poisoned")`）、`:1048/:1076`（`.lock().unwrap()`）；`crates/ukma-mcp/src/{gateway.rs:193,269,284,301,318,329,357,373,374 ; spans.rs:113,116,138,206,211,216,221 ; handlers/system.rs 18 站 ; handlers/kanban.rs:270,292,311,337,391,413 ; handlers/hooks.rs:88,104,111,126,148,169 ; handlers/skill.rs:85,102,108,129,151 ; handlers/mcp_tool.rs:133,186,209,225,244 ; handlers/mod.rs:178,188,204,238}`。
 
@@ -233,9 +235,9 @@ flowchart LR
 
 ### OP-A3 毒鎖套用：其餘 11 個 crate
 
-| 狀態 | 證據 | 層級 | 估時 | 依賴 |
-| --- | --- | --- | --- | --- |
-| `todo` | `已核` | L1／L2a／L3／L4／L5 | 1d | OP-A1 |
+| 狀態   | 證據   | 層級                | 估時 | 依賴  |
+| ------ | ------ | ------------------- | ---- | ----- |
+| `done`（2026-12-31） | `已核` | L1／L2a／L3／L4／L5 | 1d   | OP-A1 |
 
 **缺陷**：§1.3 剩下的 71 站 —— `memory-extraction` 16、`code-intelligence` 12、`ukma-worker` 12（`lib.rs` 9＋`backup.rs` 3）、`apps/ukma-server` 11（`pool.rs`／`ratelimit.rs`／`sse.rs`）、`intelligence-core` 5（`structured_log.rs`）、`graph-engine` 4、`ukma-napi` 3、`adapters/sqlite` 2、`document-intelligence` 2、`traceability-engine` 2、`database-intelligence` 1、`ukma-pack` 1。
 
@@ -251,8 +253,8 @@ flowchart LR
 
 ### OP-B1 分層守門測試：由 §2.1 的表驅動（`mc_debt_05`）
 
-| 狀態 | 證據 | 層級 | 估時 | 依賴 |
-| --- | --- | --- | --- | --- |
+| 狀態   | 證據   | 層級                                                 | 估時 | 依賴  |
+| ------ | ------ | ---------------------------------------------------- | ---- | ----- |
 | `todo` | `已核` | 測試（`crates/memory-domain/tests/architecture.rs`） | 0.5d | OP-00 |
 
 **缺陷**：`crates/memory-domain/tests/architecture.rs:349 mc_debt_03_no_crate_depends_on_a_layer_above_it` 只擋兩件事（`intelligence-core` 不得依賴 4 個 domain；14 個「純網域」不得依賴 `../adapters/` 或 `../storage-router`）。§1.1 的 **5 條真違反**（4 × L1→L3 ＋ 1 × L3→L4）全部逃得過——分層在文件裡是規則，在程式裡沒有守門。
@@ -262,7 +264,7 @@ flowchart LR
 - **修法**：新增 `mc_debt_05_no_crate_depends_on_a_layer_above_it`：
   1. 解析每個 `crates/*/Cargo.toml`（與 `apps/*`），只讀 `[dependencies]` 區段（**排除** `[dev-dependencies]`——§1.1 有 2 條 dev 邊，實測不是違反）；
   2. `rank(dep) > rank(self)` → 列為 offender；
-   3. **白名單**（寫在測試裡、只減不增，與 `KNOWN_LARGE` 同一個模式）：L1 → `storage-ports`/`graph-engine`（port/adapter 反轉，11 條，永久允許）＋ `KNOWN_UPWARD` 有界債清單（**初始 8 條**：4×L1→L3、1×L3→L4、3×L4→`ukma-pack`）；
+  3. **白名單**（寫在測試裡、只減不增，與 `KNOWN_LARGE` 同一個模式）：L1 → `storage-ports`/`graph-engine`（port/adapter 反轉，11 條，永久允許）＋ `KNOWN_UPWARD` 有界債清單（**初始 8 條**：4×L1→L3、1×L3→L4、3×L4→`ukma-pack`）；
   4. 白名單項若**消失**（被 B2／B3 修掉）→ 測試要求把它從清單刪掉（比照 `PENDING_WID_OPS` 的自我強制）；
   5. 出錯訊息要帶「crate → dep（rank 幾 → 幾）」讓下一個人不用查表。
 - **測試**：
@@ -276,8 +278,8 @@ flowchart LR
 
 ### OP-B2 層級歸位：`ukma-privacy` → L2a、`ukma-pack` → L3、`ukma-config` → L2a（`[ARCH]`）
 
-| 狀態 | 證據 | 層級 | 估時 | 依賴 |
-| --- | --- | --- | --- | --- |
+| 狀態   | 證據   | 層級                                                         | 估時 | 依賴  |
+| ------ | ------ | ------------------------------------------------------------ | ---- | ----- |
 | `todo` | `已核` | L0 文件（`docs/UKMA_v0.2.0_Full_Spec.md` §2.1／§2.2）＋ 測試 | 0.5d | OP-B1 |
 
 **缺陷**：§1.1 —— (a) `memory-domain`（L3）依賴 `ukma-privacy`（L4）：`crates/memory-domain/src/service/governance.rs:18,31,106,124,170` 用 `ukma_privacy::{Category, key_of, detect, CustomRule}`、`service/mod.rs:520,522,559` 用 `ukma_privacy::{Catalog, Config}`，而 `crates/ukma-privacy/Cargo.toml` 只依賴 `serde`／`sha2`／`regex`（純庫、760 行）→ 它其實是共用核心，被錯放在 L4；(b) `ukma-pack` 不在 §2.1 表，卻被 L4 三個 crate 依賴；(c) `ukma-config` 也不在表，被 L2／L3 使用。
@@ -294,9 +296,9 @@ flowchart LR
 
 ### OP-B3 domain persistence port 集中：消掉 4 條 L1→L3 邊（`[ARCH]`）
 
-| 狀態 | 證據 | 層級 | 估時 | 依賴 |
-| --- | --- | --- | --- | --- |
-| `todo` | `已核` | L1／L2a／L3 | 2d | OP-B1 |
+| 狀態   | 證據   | 層級        | 估時 | 依賴  |
+| ------ | ------ | ----------- | ---- | ----- |
+| `todo` | `已核` | L1／L2a／L3 | 2d   | OP-B1 |
 
 **缺陷**：§1.4 的 4 個 port 定義在 L3 網域 crate 裡，L1 adapter 必須往上看 L3 才能實作：
 `code-intelligence/src/persistence.rs:117 CodeGraphStore`（＋`PersistedCodeRevision`／`WriterLease`／`etag_of`／`PERSISTED_REVISION_SCHEMA`）、`code-intelligence/src/connector_delegation.rs:142 DelegationBackend`（＋`DelegationTask`／`TaskState`）、`document-intelligence/src/service/persistence.rs:82 DocumentPersistencePort`（＋`PersistedDocument`／`DocumentPersistenceError`）、`database-intelligence/src/service/mod.rs:54 DatabaseDriverPort`。
@@ -326,8 +328,8 @@ flowchart LR
 
 ### OP-C1 `TranslationCachePort`：接一個實作，或把 `translation_cache_warm` 移除
 
-| 狀態 | 證據 | 層級 | 估時 | 依賴 |
-| --- | --- | --- | --- | --- |
+| 狀態   | 證據   | 層級                  | 估時 | 依賴  |
+| ------ | ------ | --------------------- | ---- | ----- |
 | `todo` | `已核` | L3（`memory-domain`） | 0.5d | OP-A2 |
 
 **缺陷**：`crates/memory-domain/src/service/mod.rs:84` 宣告 `TranslationCachePort`，`maintenance.rs:75` 以它判斷 `JobKind::TranslationCacheWarm` 是否可跑、`:90` 給出「no TranslationCachePort is wired in this build」；但全 repo **0 個實作**（`scripts/audit/port_impl_crates.py`），`:938 with_translation_cache` 也零呼叫 → 這個 job kind 在任何 build 都不可用。
@@ -343,9 +345,9 @@ flowchart LR
 
 ### OP-C2 `memory-extraction` 的 in-process 抽取管線：接線，或標明 dev-only
 
-| 狀態 | 證據 | 層級 | 估時 | 依賴 |
-| --- | --- | --- | --- | --- |
-| `todo` | `已核` | L3（`memory-extraction`）＋L4（`ukma-composition`） | 1d | OP-A3 |
+| 狀態   | 證據   | 層級                                                | 估時 | 依賴  |
+| ------ | ------ | --------------------------------------------------- | ---- | ----- |
+| `todo` | `已核` | L3（`memory-extraction`）＋L4（`ukma-composition`） | 1d   | OP-A3 |
 
 **缺陷**：`extraction_service.rs`（`ExtractionService`）、`proposal_queue.rs`（`ProposalQueue`）、`session_hook.rs`（`SessionCommitHook`／`on_session_close`）、`batch_merger.rs`（`BatchMerger`）**只在自家測試被建構**；`crates/ukma-composition/src/llm.rs:222 LlmRuntime::extraction_service()` 零呼叫。而 `crates/memory-extraction/src/agent_hook.rs:20` 的模組註解仍寫「Turn→memory extraction is the `ReactExtractor` / `SessionCommitHook` path」——文件的承諾與產品實際路徑不一致（正式路徑是呼叫端提交 `memory.extract`，見 `handlers/memory.rs:405`）。
 
@@ -359,8 +361,8 @@ flowchart LR
 
 ### OP-C3 `VectorSpaceManager` 的 re-embed 佇列：補消費者，或改成不排隊
 
-| 狀態 | 證據 | 層級 | 估時 | 依賴 |
-| --- | --- | --- | --- | --- |
+| 狀態   | 證據   | 層級                      | 估時 | 依賴  |
+| ------ | ------ | ------------------------- | ---- | ----- |
 | `todo` | `已核` | L2b（`embedding-engine`） | 0.5d | OP-00 |
 
 **缺陷**：`embedding-engine/src/vector_space.rs:123` 在 profile 切換時 push `ReembedJob`，`:254 pending_reembeds()` 與 `:259 complete_reembed()`、`:273 has_kind()` 沒有任何 crate 外呼叫者；唯一使用者 `ukma-mcp/src/index.rs:153,187` 只建 `VectorSpaceManager`。→ 佇列**只進不出**（每次切 profile 累積一筆），而「完整重嵌入」的能力沒有入口。
@@ -376,8 +378,8 @@ flowchart LR
 
 ### OP-C4 非 embedded profile 也要走 `StorageRouter::assert_ready`
 
-| 狀態 | 證據 | 層級 | 估時 | 依賴 |
-| --- | --- | --- | --- | --- |
+| 狀態   | 證據   | 層級                     | 估時 | 依賴  |
+| ------ | ------ | ------------------------ | ---- | ----- |
 | `todo` | `已核` | L4（`ukma-composition`） | 0.5d | OP-00 |
 
 **缺陷**：`storage-router/src/lib.rs:192 assert_ready`（fail-closed 的 readiness 檢查）只有 **embedded** 這一條路徑呼叫（`ukma-composition/src/embedded.rs:105`）；`crates/ukma-composition/src/document_persistence.rs:31-38` 的 `profile_from_env()` → `AdapterProfileKind::Sqlite` 等分支沒有任何等價檢查 → 模組文件宣稱的「最低生產 profile，否則啟動失敗」只對 embedded 成立。
@@ -390,8 +392,8 @@ flowchart LR
 
 ### OP-C5 `dbclient::live_matrix.rs:178` 的 `panic!` 改 named error
 
-| 狀態 | 證據 | 層級 | 估時 | 依賴 |
-| --- | --- | --- | --- | --- |
+| 狀態   | 證據   | 層級                      | 估時  | 依賴  |
+| ------ | ------ | ------------------------- | ----- | ----- |
 | `todo` | `已核` | L1（`adapters/dbclient`） | 0.25d | OP-00 |
 
 **缺陷**：`crates/adapters/dbclient/src/live_matrix.rs:178` 用 `.unwrap_or_else(|| panic!("the profile is missing `{table}`"))` 處理 profile 表缺項——這是**正式路徑**：環境變數指定了一個沒有對應表的 profile 時，整個行程會 panic，而不是回 `DatabaseError`（其他 adapter 都回 named error）。
@@ -408,8 +410,8 @@ flowchart LR
 
 ### OP-D1 `contract-check` 的效能：平行或增量
 
-| 狀態 | 證據 | 層級 | 估時 | 依賴 |
-| --- | --- | --- | --- | --- |
+| 狀態   | 證據   | 層級                               | 估時 | 依賴  |
+| ------ | ------ | ---------------------------------- | ---- | ----- |
 | `todo` | `已核` | L0（`crates/ukma-contract-check`） | 0.5d | OP-00 |
 
 **缺陷**：`cargo run -q -p ukma-contract-check` 約 18 s（24970 checks；上一輪加 `SchemaCache` 後 20.2 s → 18.2 s）。CI 每次要等 18 s，且沒有「只驗變更」的路徑。
@@ -424,9 +426,9 @@ flowchart LR
 
 ### OP-D2 `tests:` id ↔ 測試的結構化綁定
 
-| 狀態 | 證據 | 層級 | 估時 | 依賴 |
-| --- | --- | --- | --- | --- |
-| `todo` | `已核` | L0（`ukma-contract-check` ＋ registry） | 1d | OP-00 |
+| 狀態   | 證據   | 層級                                    | 估時 | 依賴  |
+| ------ | ------ | --------------------------------------- | ---- | ----- |
+| `todo` | `已核` | L0（`ukma-contract-check` ＋ registry） | 1d   | OP-00 |
 
 **缺陷**：`contracts/api/operation-registry.yaml` 的 `tests:` 欄位共 301 個 id（`scripts/audit/l0_checks.py`：301/301 在 Rust 原始碼被「字串提到」），但沒有結構化綁定——“提到”不等於“有一條測試在測它”。
 
@@ -441,19 +443,19 @@ flowchart LR
 
 ### OP-D3 死碼清理（25 個零引用的 `pub fn`，逐一 triage）
 
-| 狀態 | 證據 | 層級 | 估時 | 依賴 |
-| --- | --- | --- | --- | --- |
-| `todo` | `待核`（腳本列舉；每一項動手前要讀一次） | L2a／L2b／L3 | 1d | OP-C1、OP-C3 |
+| 狀態   | 證據                                     | 層級         | 估時 | 依賴         |
+| ------ | ---------------------------------------- | ------------ | ---- | ------------ |
+| `todo` | `待核`（腳本列舉；每一項動手前要讀一次） | L2a／L2b／L3 | 1d   | OP-C1、OP-C3 |
 
 **缺陷**：`scripts/audit/dead_public.py`（L2／L3 的 1,625 個 `pub fn` 中 25 個在全 repo 只出現一次，即定義本身）：
 
-| crate | 符號 |
-| --- | --- |
-| `code-intelligence` | `supported_args`、`fuzzy_score`、`ledger_file`、`is_ported`、`ported_languages`、`with_endpoint` |
-| `memory-domain` | `mutation_event`、`with_translation_cache`（OP-C1 決定）、`privacy_document`、`privacy_active`、`rules_matching_batch` |
-| `memory-extraction` | `with_system_prompt`、`with_max_tool_rounds`、`with_fallback`、`on_session_close`（OP-C2 決定） |
-| `embedding-engine` | `complete_reembed`、`has_kind`（OP-C3 決定） |
-| 其他 | `intelligence-core::to_json_lines`、`ukma-crypto::key_fingerprint`、`retrieval-engine::is_planned`、`database-intelligence::with_content_generator`、`document-intelligence::blocks_of` |
+| crate               | 符號                                                                                                                                                                                    |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `code-intelligence` | `supported_args`、`fuzzy_score`、`ledger_file`、`is_ported`、`ported_languages`、`with_endpoint`                                                                                        |
+| `memory-domain`     | `mutation_event`、`with_translation_cache`（OP-C1 決定）、`privacy_document`、`privacy_active`、`rules_matching_batch`                                                                  |
+| `memory-extraction` | `with_system_prompt`、`with_max_tool_rounds`、`with_fallback`、`on_session_close`（OP-C2 決定）                                                                                         |
+| `embedding-engine`  | `complete_reembed`、`has_kind`（OP-C3 決定）                                                                                                                                            |
+| 其他                | `intelligence-core::to_json_lines`、`ukma-crypto::key_fingerprint`、`retrieval-engine::is_planned`、`database-intelligence::with_content_generator`、`document-intelligence::blocks_of` |
 
 - **先決動作**：對每一項決定三種處置之一（寫進 §9 備註的表格，逐符號）：
   (i) **刪**（含它的測試與 `#[allow]`）；
@@ -467,9 +469,9 @@ flowchart LR
 
 ### OP-D4 拆分 `synthesis/tb3.rs`（12,457 行，有界債）
 
-| 狀態 | 證據 | 層級 | 估時 | 依賴 |
-| --- | --- | --- | --- | --- |
-| `todo` | `已核` | L3（`code-intelligence`） | 2d | OP-D3 |
+| 狀態   | 證據   | 層級                      | 估時 | 依賴  |
+| ------ | ------ | ------------------------- | ---- | ----- |
+| `todo` | `已核` | L3（`code-intelligence`） | 2d   | OP-D3 |
 
 **缺陷**：`crates/code-intelligence/src/synthesis/tb3.rs` 是全 repo 最大的原始碼檔（12,457 行）；`crates/memory-domain/tests/architecture.rs` 的 `KNOWN_LARGE` 以「係數 12,970」把它列為有界債——檔案只要不長大就永遠不會被迫處理。
 
@@ -483,58 +485,58 @@ flowchart LR
 
 ## 9. 檢查點日誌（續接的唯一狀態源）
 
-| 任務    | 狀態   | 日期       | 證據（命令 ＋ 結果摘要） | 備註 |
-| ------- | ------ | ---------- | ------------------------ | ---- |
-| OP-00  | `done` | 2026-12-31 | 9 支腳本已進 `scripts/audit/`（＋`README.md`）；`ROOT` 改由 `__file__` 推導。重跑實測：`python scripts\audit\lock_poison.py` → `135 in 33 files`；`python scripts\audit\layer_graph.py` → `45 crates / 183 edges / upward 20`（`dev-only 1`、`port-inversion 11`、`VIOLATIONS 8`） | 後續每張卡的「檢核」都跑這批腳本 |
-| OP-A1  | `todo` | 2026-12-31 | — | 先決：確認 `ukma-types` 的零依賴與要補邊的 crate 清單 |
-| OP-A2  | `todo` | 2026-12-31 | — | 目標站數：`memory-domain` 4 → 0、`ukma-mcp` 60 → 0 |
-| OP-A3  | `todo` | 2026-12-31 | — | 目標站數：71 → 0（或列入 §11） |
-| OP-B1  | `todo` | 2026-12-31 | — | 白名單：L1→L2a 11 條（預期，永久）＋ `KNOWN_UPWARD` 8 條（4×L1→L3＋1×L3→L4＋3×L4→`ukma-pack`） |
-| OP-B2  | `todo` | 2026-12-31 | — | `[ARCH]` 決定待寫 |
-| OP-B3  | `todo` | 2026-12-31 | — | `[ARCH]` 二選一決定待寫（(a) port 上移 L2a／(b) 網域 store 上移 L3） |
-| OP-C1  | `todo` | 2026-12-31 | — | 決策：A（降級訊息，無 wire）／B（移除 kind，`[WIRE]`）／C（新功能，出界） |
-| OP-C2  | `todo` | 2026-12-31 | — | 決策：A（標 dev-only，建議）／B（真接線） |
-| OP-C3  | `todo` | 2026-12-31 | — | 決策：A（`ukma-mcp/src/index.rs` 消費）／B（新 op，`[WIRE]`）／C（移除佇列） |
-| OP-C4  | `todo` | 2026-12-31 | — | 目標：`assert_ready` 呼叫點 ≥ 4 |
-| OP-C5  | `todo` | 2026-12-31 | — | 目標：`live_matrix.rs` 非測試區段 `panic!` = 0 |
-| OP-D1  | `todo` | 2026-12-31 | — | 先量基準秒數 |
-| OP-D2  | `todo` | 2026-12-31 | — | 新增 `DOC-05` ＋ `contracts/api/test-index.json` |
-| OP-D3  | `todo` | 2026-12-31 | — | 25 項逐一處置（刪／cfg／標註） |
-| OP-D4  | `todo` | 2026-12-31 | — | 目標：`tb3.rs` ≤ 2,000 行且 `KNOWN_LARGE` 移除 |
+| 任務  | 狀態   | 日期       | 證據（命令 ＋ 結果摘要）                                                                                                                                                                                                                                                           | 備註                                                                                           |
+| ----- | ------ | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| OP-00 | `done` | 2026-12-31 | 9 支腳本已進 `scripts/audit/`（＋`README.md`）；`ROOT` 改由 `__file__` 推導。重跑實測：`python scripts\audit\lock_poison.py` → `135 in 33 files`；`python scripts\audit\layer_graph.py` → `45 crates / 183 edges / upward 20`（`dev-only 1`、`port-inversion 11`、`VIOLATIONS 8`） | 後續每張卡的「檢核」都跑這批腳本                                                               |
+| OP-A1   | `done`   | 2026-12-31 | `cargo test -p ukma-types` → 4 passed（新 `lock::tests`：健康鎖不計數／毒鎖復原＋計數一次＋清除／`try_lock_recover` 分得出「被佔用」與「中毒」／8 執行緒×100 次不觸發復原）；`cargo clippy --workspace --all-targets -- -D warnings` → 0。實作：`crates/ukma-types/src/lock.rs`（`lock_recover`／`try_lock_recover`／`poison_recovered_count`／`POISON_RECOVERED`）＋`lib.rs` 加 `pub mod lock` 並改文件 STATUS 段 | 宿主＝`ukma-types`（零外部依賴，`[ND]`）；到 A3 為止共 10 個 crate 補上 `ukma-types` 依賴邊（全部向下） |
+| OP-A2   | `done`   | 2026-12-31 | 207 站全數轉為 `ukma_types::lock::lock_recover`（`target/audit/lock_transform.log` 逐站可查）；`python scripts/audit/lock_poison.py` → **0 站／0 檔**；`cargo test -p memory-domain --lib poison_recovery` → 2 passed；`cargo test -p ukma-mcp --lib a_recovered_lock` → 1 passed；`cargo test --workspace --all-targets --no-fail-fast` → 281 組／3931 passed／0 failed；`cargo run -q -p ukma-contract-check` → 24970 checks／0 failed；`cargo fmt --all -- --check` 乾淨 | `MemoryService::recovered_lock_count()`（`service/mod.rs`）；gateway `dispatch` 在結束前比對 `poison_recovered_count()`，有復原則把 `POISON_RECOVERED` 推進回應的 `warnings`（不新增 wire 欄位） |
+| OP-A3   | `done`   | 2026-12-31 | 同批轉換其餘 12 個 crate；另補 3 條呼叫端復原測試：`cargo test -p graph-engine --lib poison_recovery` → 1 passed、`cargo test -p ukma-server --lib a_poisoned_bucket` → 1 passed、`memory-domain` 2 條；全工作區四道閘門見 §9.1 | **順帶修掉一個真實缺陷**：`graph_engine::IdGenerator` 缺 `Send` 界限 → `GraphEngine` 不是 `Send + Sync`（與它自己的文件相反），已加 `: Send` 並用跨執行緒測試釘住。**偏離**：不是每個改動 crate 都寫了呼叫端毒鎖測試（3 個高風險點有測試，其餘靠 `lock_poison.py == 0` ＋ helper 的 4 條測試）——記入 §11 第 13 條。**環境事故**：E: 因 `target\debug\incremental` 長到 89 GB 而爆盤，已刪該目錄釋出 85 GB 並在附錄 A.6 記下 |
+| OP-B1 | `todo` | 2026-12-31 | —                                                                                                                                                                                                                                                                                  | 白名單：L1→L2a 11 條（預期，永久）＋ `KNOWN_UPWARD` 8 條（4×L1→L3＋1×L3→L4＋3×L4→`ukma-pack`） |
+| OP-B2 | `todo` | 2026-12-31 | —                                                                                                                                                                                                                                                                                  | `[ARCH]` 決定待寫                                                                              |
+| OP-B3 | `todo` | 2026-12-31 | —                                                                                                                                                                                                                                                                                  | `[ARCH]` 二選一決定待寫（(a) port 上移 L2a／(b) 網域 store 上移 L3）                           |
+| OP-C1 | `todo` | 2026-12-31 | —                                                                                                                                                                                                                                                                                  | 決策：A（降級訊息，無 wire）／B（移除 kind，`[WIRE]`）／C（新功能，出界）                      |
+| OP-C2 | `todo` | 2026-12-31 | —                                                                                                                                                                                                                                                                                  | 決策：A（標 dev-only，建議）／B（真接線）                                                      |
+| OP-C3 | `todo` | 2026-12-31 | —                                                                                                                                                                                                                                                                                  | 決策：A（`ukma-mcp/src/index.rs` 消費）／B（新 op，`[WIRE]`）／C（移除佇列）                   |
+| OP-C4 | `todo` | 2026-12-31 | —                                                                                                                                                                                                                                                                                  | 目標：`assert_ready` 呼叫點 ≥ 4                                                                |
+| OP-C5 | `todo` | 2026-12-31 | —                                                                                                                                                                                                                                                                                  | 目標：`live_matrix.rs` 非測試區段 `panic!` = 0                                                 |
+| OP-D1 | `todo` | 2026-12-31 | —                                                                                                                                                                                                                                                                                  | 先量基準秒數                                                                                   |
+| OP-D2 | `todo` | 2026-12-31 | —                                                                                                                                                                                                                                                                                  | 新增 `DOC-05` ＋ `contracts/api/test-index.json`                                               |
+| OP-D3 | `todo` | 2026-12-31 | —                                                                                                                                                                                                                                                                                  | 25 項逐一處置（刪／cfg／標註）                                                                 |
+| OP-D4 | `todo` | 2026-12-31 | —                                                                                                                                                                                                                                                                                  | 目標：`tb3.rs` ≤ 2,000 行且 `KNOWN_LARGE` 移除                                                 |
 
 ### 9.1 驗收閘門（2026-12-31 開立基線，全工作區）
 
-| 閘門 | 命令 | 基線（`f399c5b3`） | 結案目標 |
-| ---- | ---- | ------------------ | -------- |
-| 格式 | `cargo fmt --all -- --check` | exit 0 | exit 0 |
-| Lint | `cargo clippy --workspace --all-targets -- -D warnings` | 0 warnings | 0 warnings |
-| 測試 | `cargo test --workspace --all-targets --no-fail-fast` | 281 組／3922 passed／0 failed | ≥ 281 組、0 failed |
-| 契約 | `cargo run -q -p ukma-contract-check` | 24970 checks／0 failed | ≥ 24970、0 failed（`DOC-05` 會讓數字上升） |
-| 分層 | `python scripts/audit/layer_graph.py` | `VIOLATIONS: 8`（5 條真違反＋3 條 `ukma-pack` 分類缺失） | `VIOLATIONS: 0` |
-| 毒鎖 | `python scripts/audit/lock_poison.py` | 135 站 | 0 站（或 §11 記錄） |
+| 閘門 | 命令                                                    | 基線（`f399c5b3`）                                       | 結案目標                                   |
+| ---- | ------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------ |
+| 格式 | `cargo fmt --all -- --check`                            | exit 0                                                   | exit 0                                     |
+| Lint | `cargo clippy --workspace --all-targets -- -D warnings` | 0 warnings                                               | 0 warnings                                 |
+| 測試 | `cargo test --workspace --all-targets --no-fail-fast`   | 281 組／3922 passed／0 failed                            | ≥ 281 組、0 failed                         |
+| 契約 | `cargo run -q -p ukma-contract-check`                   | 24970 checks／0 failed                                   | ≥ 24970、0 failed（`DOC-05` 會讓數字上升） |
+| 分層 | `python scripts/audit/layer_graph.py`                   | `VIOLATIONS: 8`（5 條真違反＋3 條 `ukma-pack` 分類缺失） | `VIOLATIONS: 0`                            |
+| 毒鎖 | `python scripts/audit/lock_poison.py`                   | 135 站                                                   | 0 站（或 §11 記錄）                        |
 
 ---
 
 ## 10. 追蹤矩陣（任務 ↔ 依據 ↔ 錨點 ↔ 測試）
 
-| 任務 | 依據 | 錨點（2026-12-31 實測） | 測試錨點 |
-| ---- | ---- | ------------------------ | -------- |
-| OP-00 | 本計畫 §13 附錄 B | `target\audit\*.py`（9 支）→ `scripts/audit/` | 可重跑（無 Rust 測試） |
-| OP-A1 | `memory-domain/src/service/mod.rs:1577` 的 `expect` 為代表；INV-06（不靜默） | `crates/ukma-types/src/lock.rs`（新）；`crates/ukma-types/Cargo.toml`（零依賴） | `ukma-types` 模組測試（4 條） |
-| OP-A2 | §1.3：`memory-domain` 4 ＋ `ukma-mcp` 60 | `memory-domain/src/service/mod.rs:295,301,308,1577`；`ukma-mcp/src/gateway.rs:193,269,284,301,318,329,357,373,374`；`spans.rs:113,116,138,206,211,216,221`；`handlers/system.rs`（18 站） | `lock_poison.py` = 0；panic-then-call 測試 |
-| OP-A3 | §1.3：其餘 71 站 | `memory-extraction` 16／`code-intelligence` 12／`ukma-worker` 12（`lib.rs` 9＋`backup.rs` 3）／`apps/ukma-server` 11（`pool.rs`／`ratelimit.rs`／`sse.rs`）／`intelligence-core` 5／`graph-engine` 4／`ukma-napi` 3／`adapters/sqlite` 2／`document-intelligence` 2／`traceability-engine` 2／`database-intelligence` 1／`ukma-pack` 1 | `lock_poison.py` = 0；各 crate 的 poison 測試 |
-| OP-B1 | §2.1 的層級表；`KNOWN_LARGE` 的有界債模式 | `crates/memory-domain/tests/architecture.rs:349`（`mc_debt_03`）、`:29`（`KNOWN_LARGE`）、`:374`（`PURE_DOMAINS`） | `cargo test -p memory-domain --test architecture` |
-| OP-B2 | §1.1；`crates/ukma-privacy/Cargo.toml`（只 serde／sha2／regex） | `docs/UKMA_v0.2.0_Full_Spec.md` §2.1（分層表）、§2.2（mermaid）；`memory-domain/src/service/governance.rs:18,31,106,124,170`、`service/mod.rs:520,522,559` | `layer_graph.py`（L3→L4 = 0）；`mc_debt_05` |
-| OP-B3 | §1.1；§1.4 | `code-intelligence/src/persistence.rs:117`、`connector_delegation.rs:142`、`document-intelligence/src/service/persistence.rs:82`、`database-intelligence/src/service/mod.rs:54`；實作端 `adapters/sqlite/src/graph_persistence.rs:15`、`adapters/postgres/src/graph_persistence.rs:18`、`adapters/sqlite/src/delegation.rs:20`、`adapters/sqlite/src/live_documents.rs`、`adapters/dbclient/src/lib.rs:14` | `layer_graph.py`（L1→L3 = 0）；`cargo tree -p ukma-adapter-sqlite --edges normal` |
-| OP-C1 | §1.4 | `memory-domain/src/service/mod.rs:84`（trait）、`:938`（setter）、`service/maintenance.rs:75,90` | `cargo test -p memory-domain --lib maintenance` |
-| OP-C2 | §1.4；ADR-065 | `memory-extraction/src/{extraction_service,proposal_queue,session_hook,batch_merger}.rs`；`ukma-composition/src/llm.rs:222`；`memory-extraction/src/agent_hook.rs:20,94,149,171`；`ukma-mcp/src/handlers/memory.rs:405`（正式路徑） | `cargo test -p memory-extraction --all-targets` |
-| OP-C3 | §1.4 | `embedding-engine/src/vector_space.rs:123,254,259,273`；`ukma-mcp/src/index.rs:153,187` | `cargo test -p embedding-engine --lib vector_space` |
-| OP-C4 | §1.5；`storage-router/src/lib.rs:192` 的 fail-closed 宣稱 | `ukma-composition/src/embedded.rs:105`（唯一呼叫者）；`ukma-composition/src/document_persistence.rs:31-38`（profile 分支） | `cargo test -p ukma-composition --all-targets` |
-| OP-C5 | §1.5 | `adapters/dbclient/src/live_matrix.rs:178` | `cargo test -p ukma-adapter-dbclient --all-targets` |
-| OP-D1 | §1.5（18 s） | `crates/ukma-contract-check/src/main.rs:335`（`SchemaCache`） | `cargo run -q -p ukma-contract-check`（checks 不減） |
-| OP-D2 | §1.5（301 個 test id） | `contracts/api/operation-registry.yaml` 的 `tests:`；`crates/ukma-contract-check/src/main.rs:474`（`counts:` 比對） | `cargo run -q -p ukma-contract-check`（`DOC-05`） |
-| OP-D3 | §1.4；`dead_public.py` | 25 個零引用 `pub fn`（見 §7 OP-D3 的表） | `python scripts/audit/dead_public.py` |
-| OP-D4 | `architecture.rs` 的 `KNOWN_LARGE` | `crates/code-intelligence/src/synthesis/tb3.rs`（12,457 行）；`architecture.rs:29-118` | `cargo test -p memory-domain --test architecture`；`cargo test -p code-intelligence` |
+| 任務  | 依據                                                                         | 錨點（2026-12-31 實測）                                                                                                                                                                                                                                                                                                                                                                                    | 測試錨點                                                                             |
+| ----- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| OP-00 | 本計畫 §13 附錄 B                                                            | `target\audit\*.py`（9 支）→ `scripts/audit/`                                                                                                                                                                                                                                                                                                                                                              | 可重跑（無 Rust 測試）                                                               |
+| OP-A1 | `memory-domain/src/service/mod.rs:1577` 的 `expect` 為代表；INV-06（不靜默） | `crates/ukma-types/src/lock.rs`（新）；`crates/ukma-types/Cargo.toml`（零依賴）                                                                                                                                                                                                                                                                                                                            | `ukma-types` 模組測試（4 條）                                                        |
+| OP-A2 | §1.3：`memory-domain` 4 ＋ `ukma-mcp` 60                                     | `memory-domain/src/service/mod.rs:295,301,308,1577`；`ukma-mcp/src/gateway.rs:193,269,284,301,318,329,357,373,374`；`spans.rs:113,116,138,206,211,216,221`；`handlers/system.rs`（18 站）                                                                                                                                                                                                                  | `lock_poison.py` = 0；panic-then-call 測試                                           |
+| OP-A3 | §1.3：其餘 71 站                                                             | `memory-extraction` 16／`code-intelligence` 12／`ukma-worker` 12（`lib.rs` 9＋`backup.rs` 3）／`apps/ukma-server` 11（`pool.rs`／`ratelimit.rs`／`sse.rs`）／`intelligence-core` 5／`graph-engine` 4／`ukma-napi` 3／`adapters/sqlite` 2／`document-intelligence` 2／`traceability-engine` 2／`database-intelligence` 1／`ukma-pack` 1                                                                     | `lock_poison.py` = 0；各 crate 的 poison 測試                                        |
+| OP-B1 | §2.1 的層級表；`KNOWN_LARGE` 的有界債模式                                    | `crates/memory-domain/tests/architecture.rs:349`（`mc_debt_03`）、`:29`（`KNOWN_LARGE`）、`:374`（`PURE_DOMAINS`）                                                                                                                                                                                                                                                                                         | `cargo test -p memory-domain --test architecture`                                    |
+| OP-B2 | §1.1；`crates/ukma-privacy/Cargo.toml`（只 serde／sha2／regex）              | `docs/UKMA_v0.2.0_Full_Spec.md` §2.1（分層表）、§2.2（mermaid）；`memory-domain/src/service/governance.rs:18,31,106,124,170`、`service/mod.rs:520,522,559`                                                                                                                                                                                                                                                 | `layer_graph.py`（L3→L4 = 0）；`mc_debt_05`                                          |
+| OP-B3 | §1.1；§1.4                                                                   | `code-intelligence/src/persistence.rs:117`、`connector_delegation.rs:142`、`document-intelligence/src/service/persistence.rs:82`、`database-intelligence/src/service/mod.rs:54`；實作端 `adapters/sqlite/src/graph_persistence.rs:15`、`adapters/postgres/src/graph_persistence.rs:18`、`adapters/sqlite/src/delegation.rs:20`、`adapters/sqlite/src/live_documents.rs`、`adapters/dbclient/src/lib.rs:14` | `layer_graph.py`（L1→L3 = 0）；`cargo tree -p ukma-adapter-sqlite --edges normal`    |
+| OP-C1 | §1.4                                                                         | `memory-domain/src/service/mod.rs:84`（trait）、`:938`（setter）、`service/maintenance.rs:75,90`                                                                                                                                                                                                                                                                                                           | `cargo test -p memory-domain --lib maintenance`                                      |
+| OP-C2 | §1.4；ADR-065                                                                | `memory-extraction/src/{extraction_service,proposal_queue,session_hook,batch_merger}.rs`；`ukma-composition/src/llm.rs:222`；`memory-extraction/src/agent_hook.rs:20,94,149,171`；`ukma-mcp/src/handlers/memory.rs:405`（正式路徑）                                                                                                                                                                        | `cargo test -p memory-extraction --all-targets`                                      |
+| OP-C3 | §1.4                                                                         | `embedding-engine/src/vector_space.rs:123,254,259,273`；`ukma-mcp/src/index.rs:153,187`                                                                                                                                                                                                                                                                                                                    | `cargo test -p embedding-engine --lib vector_space`                                  |
+| OP-C4 | §1.5；`storage-router/src/lib.rs:192` 的 fail-closed 宣稱                    | `ukma-composition/src/embedded.rs:105`（唯一呼叫者）；`ukma-composition/src/document_persistence.rs:31-38`（profile 分支）                                                                                                                                                                                                                                                                                 | `cargo test -p ukma-composition --all-targets`                                       |
+| OP-C5 | §1.5                                                                         | `adapters/dbclient/src/live_matrix.rs:178`                                                                                                                                                                                                                                                                                                                                                                 | `cargo test -p ukma-adapter-dbclient --all-targets`                                  |
+| OP-D1 | §1.5（18 s）                                                                 | `crates/ukma-contract-check/src/main.rs:335`（`SchemaCache`）                                                                                                                                                                                                                                                                                                                                              | `cargo run -q -p ukma-contract-check`（checks 不減）                                 |
+| OP-D2 | §1.5（301 個 test id）                                                       | `contracts/api/operation-registry.yaml` 的 `tests:`；`crates/ukma-contract-check/src/main.rs:474`（`counts:` 比對）                                                                                                                                                                                                                                                                                        | `cargo run -q -p ukma-contract-check`（`DOC-05`）                                    |
+| OP-D3 | §1.4；`dead_public.py`                                                       | 25 個零引用 `pub fn`（見 §7 OP-D3 的表）                                                                                                                                                                                                                                                                                                                                                                   | `python scripts/audit/dead_public.py`                                                |
+| OP-D4 | `architecture.rs` 的 `KNOWN_LARGE`                                           | `crates/code-intelligence/src/synthesis/tb3.rs`（12,457 行）；`architecture.rs:29-118`                                                                                                                                                                                                                                                                                                                     | `cargo test -p memory-domain --test architecture`；`cargo test -p code-intelligence` |
 
 ---
 
@@ -542,7 +544,7 @@ flowchart LR
 
 1. **不實作 13 個 `PENDING_WID_OPS`**（`code.branch_rescan`、`compile.compile`、`compile.memory_consolidate`、`memory.code_link`／`code_unlink`、`traceability.revalidation_policy_set`、`document.design_gaps`／`verify_design`、`system.run_tool`、`gateway.recall_policy_set`／`replay`／`save`／`compact`）：它們是**新功能**，不屬本計畫；上一輪已把回應改成 `CAPABILITY_UNAVAILABLE`（named、非可重試），清單仍由 `handlers/mod.rs` 的自我強制測試守著。
 2. **不改 wire 語義**（除經 `[WIRE]` 核准的選項）：`api_version`、欄位集合、`error_codes` 集合都不動。OP-C1 選項 B／OP-C3 選項 B 在無核准前不得採行。
-3. **不全面重寫 `unwrap()`**：本計畫只處理**取鎖**（135 站）。其餘 100+ 個 `.unwrap()/.expect()` 逐一 triage 屬另案（`risk_scan.py` 的數字是起點，不是欠帳清單）。
+3. **不全面重寫 `unwrap()`**：本計畫只處理**取鎖**（跨行口徑 **207 站／39 檔**，單行口徑 135）。其餘 100+ 個 `.unwrap()/.expect()` 逐一 triage 屬另案（`risk_scan.py` 的數字是起點，不是欠帳清單）。
 4. **不在 L2a 放網域型別**：OP-B3 若選 (a) 必須先確認 `CodeGraphStore` 等 trait 的簽名不再引用 `CodeError`／`CodeResult` 這類網域型別，否則改選 (b)。`ukma-types` 也不當垃圾桶——只放 `lock` 一個模組。
 5. **不為未接線能力新增 op**（OP-C3 選 B 需要 `[WIRE]`；OP-C2 選 B 需要設計小節）。
 6. **不重構 `ukma-mcp` handlers 的檔案分佈**（`handlers/system.rs` 1,980 行在 2,000 上限內；除非 OP-D4 之外另立卡）。
@@ -552,6 +554,10 @@ flowchart LR
 10. **不處理需外部資源的量測**：活 postgres／mysql／neo4j DSN、ONNX 模型資產、Go 工具鏈——這些測試在本機 skip，維持「未執行」標示，不宣稱通過。
 11. **不保留 `storage-router → ukma-adapter-sqlite` 這條「違反」**：實測它是 `[dev-dependencies]`（`crates/storage-router/Cargo.toml` 的 `[dev-dependencies]` 區段），而且 L2a→L1 在層級表裡本來就是**向下**（與 §2.2 的箭頭一致）——既不是逆行邊，也不是 runtime 邊，不需要改動；同理 `ukma-napi → ukma-server`（dev-only，`layer_graph.py` 會歸到 `dev-only (excluded from the rule)`）。
 12. **不新增外部依賴**（`[ND]`）：OP-A1 的 helper 用標準庫；其餘各卡的修法都在既有依賴內。
+13. **不為每個取鎖站點補一條呼叫端測試**（OP-A3 的刻意偏離）：207 站是一次機械式替換，行為保證來自共用 helper 的 4 條測試
+    （正／負／並發／競爭）＋ `lock_poison.py == 0` 的機械檢查；呼叫端只寫 3 條高風險點的復原測試
+    （`graph-engine` 的 id／idempotency 鎖、`ukma-server` 的 rate limiter、`memory-domain`＋`ukma-mcp` 的 domain/gateway）。
+    要再加是安全邊際而不是缺口，不阻擋結案。
 
 ---
 
@@ -586,21 +592,31 @@ $env:PATH="E:\UKMA\mingw64\bin;$env:PATH"
 
 多行 `python - <<EOF` 會卡住；把腳本寫成 `.py` 再 `python file.py`。
 
+### A.6 `E:` 會因為 `target\debug\incremental` 長到 ~90 GB 而爆掉（2026-12-31 實測）
+
+症狀不是「磁碟滿」的明顯訊息，而是：(a) 全工作區測試的 `rustc` 子程序 CPU 停在低位不再前進（16 個 rustc 各 ~1 s CPU），
+(b) 殺掉重跑後 linker 才吐出 `ld.exe: final link failed: No space left on device`。
+實測該工作區的 `target\debug` 898 GB、其中 `incremental` 89 GB；`Remove-Item -Recurse -Force target\debug\incremental`
+一次釋出 **85 GB**（0.19 GB → 85.5 GB 可用），不需要 `cargo clean`（`deps\` 保留下次不用全重編）。
+
+規則：**跑全工作區測試前先看 `Get-PSDrive E` 的 `Free`**，低於 5 GB 就先删 `target\debug\incremental`；
+不要在背景 workspace 測試進行的同時跑別的 `cargo`（會互等 target 目錄鎖，看起來像卡死）。
+
 ---
 
 ## 13. 附錄 B — 證據生成器（`scripts/audit/`，OP-00 之後常設）
 
-| 腳本 | 產出 | 方法（限制） |
-| ---- | ---- | ------------ |
-| `layer_graph.py` | 層級矩陣、逆行邊 | 讀每個 `Cargo.toml` 的 `name` 與各 `*dependencies` 區段；**必須排除 `[dev-dependencies]`**（§1.1 有 2 條 dev 邊） |
-| `risk_scan.py` | 每 crate 行數與標記 | 切掉檔案內第一個 `#[cfg(test)]` 之後的內容再計數 |
-| `lock_poison.py` | 取鎖站點（檔＋行號） | 正則 `\.lock\(\)\s*\.\s*(unwrap|expect)\(`；限制：只找單行形式，`match m.lock() {}` 不會被找到 |
-| `l1_ports2.py` | adapter × port 矩陣 | `impl … <Trait> for` 正則；限制：trait 名要出現在候選清單（storage-ports／graph-engine／4 個網域／traceability） |
-| `port_impl_crates.py` | 零實作 port | 收集所有 `pub trait` 與所有 `impl … for`；限制：同名的別名實作可能被算進去 |
-| `dead_public.py` | 零引用 `pub fn` | 全 repo 詞頻 ≤ 1；限制：以同名字串出現在註解也會被算「有引用」 |
-| `l0_checks.py` | fixture／錯誤碼／test id 覆蓋 | 掃 `contracts/` 與 Rust 原始碼字串 |
-| `op_coverage.py` | registry 與 handler 的字串覆蓋 | 只找「字串有出現」，**不等於**「handler 有註冊」（真正的覆蓋由 `handlers/mod.rs` 的自我強制測試給） |
-| `find_callers.py <符號>` | 指定符號在正式碼的呼叫點 | 切掉 `#[cfg(test)]`；限制：只搜 Rust |
+| 腳本                     | 產出                           | 方法（限制）                                                                                                      |
+| ------------------------ | ------------------------------ | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `layer_graph.py`         | 層級矩陣、逆行邊               | 讀每個 `Cargo.toml` 的 `name` 與各 `*dependencies` 區段；**必須排除 `[dev-dependencies]`**（§1.1 有 2 條 dev 邊） |
+| `risk_scan.py`           | 每 crate 行數與標記            | 切掉檔案內第一個 `#[cfg(test)]` 之後的內容再計數                                                                  |
+| `lock_poison.py`         | 取鎖站點（檔＋行號）           | 正則 `\.lock\(\)\s*\.\s*(unwrap                                                                                   | expect)\(`；限制：只找單行形式，`match m.lock() {}` 不會被找到 |
+| `l1_ports2.py`           | adapter × port 矩陣            | `impl … <Trait> for` 正則；限制：trait 名要出現在候選清單（storage-ports／graph-engine／4 個網域／traceability）  |
+| `port_impl_crates.py`    | 零實作 port                    | 收集所有 `pub trait` 與所有 `impl … for`；限制：同名的別名實作可能被算進去                                        |
+| `dead_public.py`         | 零引用 `pub fn`                | 全 repo 詞頻 ≤ 1；限制：以同名字串出現在註解也會被算「有引用」                                                    |
+| `l0_checks.py`           | fixture／錯誤碼／test id 覆蓋  | 掃 `contracts/` 與 Rust 原始碼字串                                                                                |
+| `op_coverage.py`         | registry 與 handler 的字串覆蓋 | 只找「字串有出現」，**不等於**「handler 有註冊」（真正的覆蓋由 `handlers/mod.rs` 的自我強制測試給）               |
+| `find_callers.py <符號>` | 指定符號在正式碼的呼叫點       | 切掉 `#[cfg(test)]`；限制：只搜 Rust                                                                              |
 
 重跑範例：
 

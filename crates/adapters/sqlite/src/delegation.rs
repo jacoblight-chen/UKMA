@@ -62,7 +62,7 @@ impl SqliteDelegationBackend {
 
 impl DelegationBackend for SqliteDelegationBackend {
     fn load(&self) -> Vec<DelegationTask> {
-        let conn = self.conn.lock().expect("delegation lock");
+        let conn = ukma_types::lock::lock_recover(&self.conn);
         let mut stmt = match conn.prepare(&format!(
             "SELECT id, add_type, payload, state, created_at_ms, updated_at_ms, \
              credentials_pending, attempts FROM {TABLE} ORDER BY id"
@@ -114,7 +114,7 @@ impl DelegationBackend for SqliteDelegationBackend {
     }
 
     fn save(&self, task: &DelegationTask) {
-        let conn = self.conn.lock().expect("delegation lock");
+        let conn = ukma_types::lock::lock_recover(&self.conn);
         let state = serde_json::to_string(&task.state).unwrap_or_else(|_| "\"Queued\"".to_string());
         let payload = serde_json::to_string(&task.payload).unwrap_or_else(|_| "{}".to_string());
         // The upsert writes whole records; the schema carries no credential

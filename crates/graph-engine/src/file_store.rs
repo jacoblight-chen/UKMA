@@ -61,18 +61,12 @@ impl FileGraphStore {
 
     /// Number of nodes in scope (test helper).
     pub fn node_count(&self, scope: &ScopeKey) -> usize {
-        self.inner
-            .lock()
-            .expect("store lock poisoned")
-            .node_count(scope)
+        ukma_types::lock::lock_recover(&self.inner).node_count(scope)
     }
 
     /// Number of edges in scope (test helper).
     pub fn edge_count(&self, scope: &ScopeKey) -> usize {
-        self.inner
-            .lock()
-            .expect("store lock poisoned")
-            .edge_count(scope)
+        ukma_types::lock::lock_recover(&self.inner).edge_count(scope)
     }
 }
 
@@ -89,89 +83,53 @@ impl GraphStore for FileGraphStore {
     }
 
     fn put_node(&self, scope: &ScopeKey, node: &GraphNode) -> Result<()> {
-        self.inner
-            .lock()
-            .expect("store lock poisoned")
-            .put_node(scope, node);
+        ukma_types::lock::lock_recover(&self.inner).put_node(scope, node);
         Ok(())
     }
 
     fn get_node(&self, scope: &ScopeKey, id: &CanonicalId) -> Result<Option<GraphNode>> {
-        Ok(self
-            .inner
-            .lock()
-            .expect("store lock poisoned")
-            .get_node(scope, id))
+        Ok(ukma_types::lock::lock_recover(&self.inner).get_node(scope, id))
     }
 
     fn delete_node(&self, scope: &ScopeKey, id: &CanonicalId) -> Result<()> {
-        self.inner
-            .lock()
-            .expect("store lock poisoned")
-            .delete_node(scope, id);
+        ukma_types::lock::lock_recover(&self.inner).delete_node(scope, id);
         Ok(())
     }
 
     fn node_ids(&self, scope: &ScopeKey) -> Result<Vec<CanonicalId>> {
-        Ok(self
-            .inner
-            .lock()
-            .expect("store lock poisoned")
-            .node_ids(scope))
+        Ok(ukma_types::lock::lock_recover(&self.inner).node_ids(scope))
     }
 
     fn put_edge(&self, scope: &ScopeKey, edge: &GraphEdge) -> Result<()> {
-        self.inner
-            .lock()
-            .expect("store lock poisoned")
-            .put_edge(scope, edge);
+        ukma_types::lock::lock_recover(&self.inner).put_edge(scope, edge);
         Ok(())
     }
 
     fn get_edge(&self, scope: &ScopeKey, id: &CanonicalId) -> Result<Option<GraphEdge>> {
-        Ok(self
-            .inner
-            .lock()
-            .expect("store lock poisoned")
-            .get_edge(scope, id))
+        Ok(ukma_types::lock::lock_recover(&self.inner).get_edge(scope, id))
     }
 
     fn delete_edge(&self, scope: &ScopeKey, id: &CanonicalId) -> Result<()> {
-        self.inner
-            .lock()
-            .expect("store lock poisoned")
-            .delete_edge(scope, id);
+        ukma_types::lock::lock_recover(&self.inner).delete_edge(scope, id);
         Ok(())
     }
 
     fn edge_ids(&self, scope: &ScopeKey) -> Result<Vec<CanonicalId>> {
-        Ok(self
-            .inner
-            .lock()
-            .expect("store lock poisoned")
-            .edge_ids(scope))
+        Ok(ukma_types::lock::lock_recover(&self.inner).edge_ids(scope))
     }
 
     fn outgoing_edge_ids(&self, scope: &ScopeKey, node: &CanonicalId) -> Result<Vec<CanonicalId>> {
-        Ok(self
-            .inner
-            .lock()
-            .expect("store lock poisoned")
-            .outgoing_edge_ids(scope, node))
+        Ok(ukma_types::lock::lock_recover(&self.inner).outgoing_edge_ids(scope, node))
     }
 
     fn incoming_edge_ids(&self, scope: &ScopeKey, node: &CanonicalId) -> Result<Vec<CanonicalId>> {
-        Ok(self
-            .inner
-            .lock()
-            .expect("store lock poisoned")
-            .incoming_edge_ids(scope, node))
+        Ok(ukma_types::lock::lock_recover(&self.inner).incoming_edge_ids(scope, node))
     }
 
     /// Atomic durable flush: serialize to `<path>.tmp`, then rename over
     /// the target (the rename is atomic on both NTFS and POSIX).
     fn flush(&self) -> Result<()> {
-        let snap = self.inner.lock().expect("store lock poisoned").snapshot();
+        let snap = ukma_types::lock::lock_recover(&self.inner).snapshot();
         let bytes = serde_json::to_vec_pretty(&snap)
             .map_err(|e| GraphError::Internal(format!("snapshot serialization failed: {e}")))?;
         let tmp = self.path.with_file_name(format!(

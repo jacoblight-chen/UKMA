@@ -171,19 +171,13 @@ impl PackStore {
                     PackError::InvalidArgument(format!("cannot persist pack: {error}"))
                 })?;
         }
-        self.memory
-            .lock()
-            .expect("pack store lock")
-            .insert(id, pack.clone());
+        ukma_types::lock::lock_recover(&self.memory).insert(id, pack.clone());
         Ok(())
     }
 
     /// Read one pack back.
     pub fn get(&self, pack_id: &str) -> Result<Option<PackDocument>> {
-        if let Some(found) = self
-            .memory
-            .lock()
-            .expect("pack store lock")
+        if let Some(found) = ukma_types::lock::lock_recover(&self.memory)
             .get(pack_id)
             .cloned()
         {
@@ -201,10 +195,7 @@ impl PackStore {
         let pack: PackDocument = serde_json::from_value(entry.value).map_err(|error| {
             PackError::IntegrityFailed(format!("stored pack is unreadable: {error}"))
         })?;
-        self.memory
-            .lock()
-            .expect("pack store lock")
-            .insert(pack_id.to_string(), pack.clone());
+        ukma_types::lock::lock_recover(&self.memory).insert(pack_id.to_string(), pack.clone());
         Ok(Some(pack))
     }
 
@@ -230,7 +221,7 @@ impl PackStore {
                 }
             }
         }
-        for pack in self.memory.lock().expect("pack store lock").values() {
+        for pack in ukma_types::lock::lock_recover(&self.memory).values() {
             if !packs
                 .iter()
                 .any(|known| known.pack_id == pack.manifest.pack_id)
@@ -249,10 +240,7 @@ impl PackStore {
 
     /// Drop one pack.
     pub fn remove(&self, pack_id: &str) -> Result<bool> {
-        let removed = self
-            .memory
-            .lock()
-            .expect("pack store lock")
+        let removed = ukma_types::lock::lock_recover(&self.memory)
             .remove(pack_id)
             .is_some();
         if let Some((scope, port)) = &self.durable {

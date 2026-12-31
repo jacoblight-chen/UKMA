@@ -14,3 +14,4 @@ ukma-crypto = { path = "../ukma-crypto" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+ukma-types = { path = "../ukma-types" }

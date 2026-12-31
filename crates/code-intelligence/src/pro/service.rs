@@ -85,7 +85,7 @@ impl ProService {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, ProState> {
-        self.state.lock().expect("pro state poisoned")
+        ukma_types::lock::lock_recover(&self.state)
     }
 
     /// Require `code:read` and resolve a revision's corpus.

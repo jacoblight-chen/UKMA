@@ -80,7 +80,7 @@ impl RateLimiter {
 
     /// Spend one token for `principal` at `now` (seconds since the epoch).
     pub fn check(&self, principal: &str, now: i64) -> RateDecision {
-        let mut buckets = self.buckets.lock().expect("rate limiter poisoned");
+        let mut buckets = ukma_types::lock::lock_recover(&self.buckets);
         if !buckets.contains_key(principal) && buckets.len() >= MAX_TRACKED_PRINCIPALS {
             if let Some(oldest) = buckets
                 .iter()
@@ -113,13 +113,14 @@ impl RateLimiter {
 
     /// How many principals are tracked. Exposed so a test can prove the cap.
     pub fn tracked(&self) -> usize {
-        self.buckets.lock().expect("rate limiter poisoned").len()
+        ukma_types::lock::lock_recover(&self.buckets).len()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
 
     #[test]
     fn a_burst_is_allowed_then_refused() {
@@ -160,6 +161,30 @@ mod tests {
             limiter.tracked(),
             MAX_TRACKED_PRINCIPALS,
             "the map must stay bounded"
+        );
+    }
+
+    /// OP-A3: a panic while the bucket lock is held must not turn the limiter
+    /// into a 500-generator — the next request is still rate-limited normally.
+    #[test]
+    fn a_poisoned_bucket_lock_does_not_break_the_limiter() {
+        let limiter = Arc::new(RateLimiter::new(1, 0.0));
+        let held = Arc::clone(&limiter);
+        let panicked = std::thread::spawn(move || {
+            let _guard = held.buckets.lock().expect("first lock");
+            panic!("the holder panics on purpose");
+        })
+        .join();
+        assert!(panicked.is_err(), "the holder must have panicked");
+
+        // The limiter still decides (the lock is recovered, not refused).
+        assert!(
+            limiter.check("p", 1_000).allowed,
+            "the budget is fresh after the recovery"
+        );
+        assert!(
+            !limiter.check("p", 1_000).allowed,
+            "and the limiter still counts: the second call is over budget"
         );
     }
 }

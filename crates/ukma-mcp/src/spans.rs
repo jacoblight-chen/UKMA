@@ -110,10 +110,10 @@ impl SpanState {
 
     /// Record a completed span and optionally export it.
     fn record(&self, event: SpanEvent) {
-        self.spans.lock().unwrap().push(event.clone());
+        ukma_types::lock::lock_recover(&self.spans).push(event.clone());
         // The exporter is cloned out of the lock: an exporter is caller code and
         // must never run while the span store is held.
-        let exporter = self.exporter.lock().unwrap().clone();
+        let exporter = ukma_types::lock::lock_recover(&self.exporter).clone();
         if let Some(exporter) = exporter {
             let _ = exporter.export(std::slice::from_ref(&event));
         }
@@ -135,7 +135,7 @@ impl SpanRegistry {
 
     /// Attach an exporter.
     pub fn with_exporter(self, exporter: Arc<dyn SpanExporter>) -> Self {
-        *self.state.exporter.lock().unwrap() = Some(exporter);
+        *ukma_types::lock::lock_recover(&self.state.exporter) = Some(exporter);
         self
     }
 
@@ -155,10 +155,7 @@ impl SpanRegistry {
             success: true,
             error_code: None,
         };
-        self.state
-            .open_spans
-            .lock()
-            .unwrap()
+        ukma_types::lock::lock_recover(&self.state.open_spans)
             .insert(span_id, trace_id.to_string());
         SpanHandle {
             event,
@@ -168,11 +165,7 @@ impl SpanRegistry {
 
     /// Open a child span under a parent.
     pub fn open_child(&self, parent_span_id: &str, operation: &str) -> SpanHandle {
-        let trace_id = self
-            .state
-            .open_spans
-            .lock()
-            .unwrap()
+        let trace_id = ukma_types::lock::lock_recover(&self.state.open_spans)
             .get(parent_span_id)
             .cloned()
             .unwrap_or_else(|| "unknown-trace".to_string());
@@ -190,11 +183,7 @@ impl SpanRegistry {
             success: true,
             error_code: None,
         };
-        self.state
-            .open_spans
-            .lock()
-            .unwrap()
-            .insert(span_id, trace_id);
+        ukma_types::lock::lock_recover(&self.state.open_spans).insert(span_id, trace_id);
         SpanHandle {
             event,
             state: Arc::clone(&self.state),
@@ -203,22 +192,22 @@ impl SpanRegistry {
 
     /// All completed spans so far.
     pub fn completed(&self) -> Vec<SpanEvent> {
-        self.state.spans.lock().unwrap().clone()
+        ukma_types::lock::lock_recover(&self.state.spans).clone()
     }
 
     /// Clear recorded spans.
     pub fn clear(&self) {
-        self.state.spans.lock().unwrap().clear();
+        ukma_types::lock::lock_recover(&self.state.spans).clear();
     }
 
     /// Number of completed spans.
     pub fn len(&self) -> usize {
-        self.state.spans.lock().unwrap().len()
+        ukma_types::lock::lock_recover(&self.state.spans).len()
     }
 
     /// Whether no spans have been recorded.
     pub fn is_empty(&self) -> bool {
-        self.state.spans.lock().unwrap().is_empty()
+        ukma_types::lock::lock_recover(&self.state.spans).is_empty()
     }
 }
 

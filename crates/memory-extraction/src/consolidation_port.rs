@@ -62,7 +62,7 @@ impl LlmConsolidationPort {
     /// The recorded decisions, oldest first (capped at `MAX_RECORDS`).
     #[must_use]
     pub fn decisions(&self) -> Vec<ConsolidationDecision> {
-        let guard = self.decisions.lock().expect("decision log poisoned");
+        let guard = ukma_types::lock::lock_recover(&self.decisions);
         guard.clone()
     }
 
@@ -185,7 +185,7 @@ impl ConsolidationPort for LlmConsolidationPort {
         let groups = Self::parse_groups(&response, candidates)?;
         let touched: u64 = groups.iter().map(|group| group.len() as u64 - 1).sum();
         if !groups.is_empty() {
-            let mut guard = self.decisions.lock().expect("decision log poisoned");
+            let mut guard = ukma_types::lock::lock_recover(&self.decisions);
             guard.push(ConsolidationDecision { at: now, groups });
             while guard.len() > MAX_RECORDS {
                 guard.remove(0);

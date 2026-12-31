@@ -111,6 +111,7 @@ rustls = { version = "0.23", optional = true, default-features = false, features
     "ring",
 ] }
 rustls-pemfile = { version = "2", optional = true }
+ukma-types = { path = "../../crates/ukma-types" }
 
 [dev-dependencies]
 # The WebDAV integration test builds a full service set (Phase 10 S10-S04 / G-104).

@@ -44,7 +44,7 @@ pub(crate) struct SystemOpsInner {
 impl SystemOpsState {
     /// The inner state (the closure owns the guard for the whole operation).
     pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, SystemOpsInner> {
-        self.inner.lock().expect("system ops poisoned")
+        ukma_types::lock::lock_recover(&self.inner)
     }
 }
 
@@ -397,7 +397,7 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
                 let account_id = field("account_id")?;
                 let tenant_id = field("tenant_id")?;
                 let name = field("name")?;
-                let mut directory = accounts.lock().expect("directory lock");
+                let mut directory = ukma_types::lock::lock_recover(&accounts);
                 let account = directory
                     .create_account(account_id, tenant_id, name, now_seconds())
                     .map_err(directory_error)?;
@@ -412,7 +412,7 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
         gateway.register(
             "system.account_list",
             Arc::new(move |ctx: &OpContext, _input: &Value| {
-                let directory = listing.lock().expect("directory lock");
+                let directory = ukma_types::lock::lock_recover(&listing);
                 let rows: Vec<Value> = directory
                     .accounts(&ctx.scope.tenant_id)
                     .into_iter()
@@ -444,7 +444,7 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
                 let role_token = field("role")?;
                 let role = ukma_security::Role::parse(role_token)
                     .ok_or_else(|| GatewayError::new("INVALID_ARGUMENT", "unknown role", false))?;
-                let mut directory = creators.lock().expect("directory lock");
+                let mut directory = ukma_types::lock::lock_recover(&creators);
                 let user = directory
                     .create_user(
                         field("account_id")?,
@@ -469,7 +469,7 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
                     .get("account_id")
                     .and_then(Value::as_str)
                     .ok_or_else(|| GatewayError::invalid_schema("account_id is required"))?;
-                let directory = users.lock().expect("directory lock");
+                let directory = ukma_types::lock::lock_recover(&users);
                 // An account outside the caller's tenant is invisible, not
                 // merely empty: listing users must not widen the tenant.
                 let visible = directory
@@ -524,7 +524,7 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
                     .get("group")
                     .and_then(Value::as_str)
                     .filter(|group| !group.trim().is_empty());
-                let mut directory = granting.lock().expect("directory lock");
+                let mut directory = ukma_types::lock::lock_recover(&granting);
                 let grant = match group_token {
                     Some(group) => {
                         let group_row = directory.group(group).cloned().ok_or_else(|| {
@@ -582,7 +582,7 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
                     .get("grant_id")
                     .and_then(Value::as_str)
                     .ok_or_else(|| GatewayError::invalid_schema("grant_id is required"))?;
-                let mut directory = revoking.lock().expect("directory lock");
+                let mut directory = ukma_types::lock::lock_recover(&revoking);
                 directory.revoke_grant(grant_id).map_err(directory_error)?;
                 Ok(GatewayOutcome::data(
                     serde_json::json!({ "grant_id": grant_id, "revoked": true }),
@@ -606,7 +606,7 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
                 };
                 let account_id = text("account_id")?;
                 let tenant = ctx.scope.tenant_id.clone();
-                let mut directory = group_creating.lock().expect("directory lock");
+                let mut directory = ukma_types::lock::lock_recover(&group_creating);
                 let account = directory.account(account_id).cloned().ok_or_else(|| {
                     GatewayError::new(
                         "NOT_FOUND",
@@ -641,7 +641,7 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
                     .get("account_id")
                     .and_then(Value::as_str)
                     .ok_or_else(|| GatewayError::invalid_schema("account_id is required"))?;
-                let directory = group_listing.lock().expect("directory lock");
+                let directory = ukma_types::lock::lock_recover(&group_listing);
                 // An account outside the caller's tenant is invisible, not
                 // merely empty (as for the user list).
                 let visible = directory
@@ -675,7 +675,7 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
                     .and_then(Value::as_str)
                     .ok_or_else(|| GatewayError::invalid_schema("group_id is required"))?;
                 let tenant = ctx.scope.tenant_id.clone();
-                let mut directory = group_deleting.lock().expect("directory lock");
+                let mut directory = ukma_types::lock::lock_recover(&group_deleting);
                 let group = directory.group(group_id).cloned().ok_or_else(|| {
                     GatewayError::new("NOT_FOUND", format!("group {group_id} not found"), false)
                 })?;
@@ -715,7 +715,7 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
                 let group_id = text("group_id")?;
                 let action = text("action")?;
                 let tenant = ctx.scope.tenant_id.clone();
-                let mut directory = group_membership.lock().expect("directory lock");
+                let mut directory = ukma_types::lock::lock_recover(&group_membership);
                 let group = directory.group(group_id).cloned().ok_or_else(|| {
                     GatewayError::new("NOT_FOUND", format!("group {group_id} not found"), false)
                 })?;
@@ -781,7 +781,7 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
                     .get("account_id")
                     .and_then(Value::as_str)
                     .ok_or_else(|| GatewayError::invalid_schema("account_id is required"))?;
-                let directory = template_listing.lock().expect("directory lock");
+                let directory = ukma_types::lock::lock_recover(&template_listing);
                 // An account outside the caller's tenant is invisible, not
                 // merely empty (as for the group list).
                 let visible = directory
@@ -823,7 +823,7 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
                 };
                 let account_id = text("account_id")?;
                 let kind = text("kind")?;
-                let directory = template_getting.lock().expect("directory lock");
+                let directory = ukma_types::lock::lock_recover(&template_getting);
                 // An account outside the caller's tenant is invisible.
                 let visible = directory
                     .account(account_id)
@@ -870,7 +870,7 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
                     serde_json::from_value(template_value.clone())
                         .map_err(|_| GatewayError::invalid_schema("template is malformed"))?;
                 let tenant = ctx.scope.tenant_id.clone();
-                let mut directory = template_publishing.lock().expect("directory lock");
+                let mut directory = ukma_types::lock::lock_recover(&template_publishing);
                 let account = directory.account(account_id).cloned().ok_or_else(|| {
                     GatewayError::new(
                         "NOT_FOUND",
@@ -909,7 +909,7 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
                 let account_id = text("account_id")?;
                 let kind = text("kind")?;
                 let tenant = ctx.scope.tenant_id.clone();
-                let mut directory = template_deleting.lock().expect("directory lock");
+                let mut directory = ukma_types::lock::lock_recover(&template_deleting);
                 let account = directory.account(account_id).cloned().ok_or_else(|| {
                     GatewayError::new(
                         "NOT_FOUND",
@@ -949,7 +949,7 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
                 let user_id = text("user_id")?;
                 let action = text("action")?;
                 let tenant = ctx.scope.tenant_id.clone();
-                let mut directory = user_freezing.lock().expect("directory lock");
+                let mut directory = ukma_types::lock::lock_recover(&user_freezing);
                 let account = directory.account(account_id).cloned().ok_or_else(|| {
                     GatewayError::new(
                         "NOT_FOUND",
@@ -1013,7 +1013,7 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
                             .collect()
                     })
                     .unwrap_or_default();
-                let mut directory = issuing.lock().expect("directory lock");
+                let mut directory = ukma_types::lock::lock_recover(&issuing);
                 let (key, clear) = directory
                     .issue_key(text("user_id")?, text("key_id")?, scopes, now_seconds())
                     .map_err(directory_error)?;
@@ -1035,7 +1035,7 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
                     .get("key_id")
                     .and_then(Value::as_str)
                     .ok_or_else(|| GatewayError::invalid_schema("key_id is required"))?;
-                let mut directory = revoking_keys.lock().expect("directory lock");
+                let mut directory = ukma_types::lock::lock_recover(&revoking_keys);
                 let key = directory
                     .revoke_key(key_id, now_seconds())
                     .map_err(directory_error)?;
@@ -1510,9 +1510,7 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
             "system.health",
             Arc::new(move |_ctx: &OpContext, _input: &Value| {
                 let memory_health = health.health_report();
-                let directory_ok = directory
-                    .lock()
-                    .expect("directory poisoned")
+                let directory_ok = ukma_types::lock::lock_recover(&directory)
                     .root_account()
                     .is_some();
                 let daemon_running = ops.lock().daemon_running;

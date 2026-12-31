@@ -182,9 +182,7 @@ impl InMemoryDerivedArtifacts {
 
     /// Read a stored derivation and confirm its hash.
     pub fn get(&self, artifact_ref: &str) -> Option<String> {
-        self.artifacts
-            .lock()
-            .expect("derived artifact store poisoned")
+        ukma_types::lock::lock_recover(&self.artifacts)
             .get(artifact_ref)
             .cloned()
     }
@@ -193,9 +191,7 @@ impl InMemoryDerivedArtifacts {
 impl DerivedArtifactPort for InMemoryDerivedArtifacts {
     fn put_text(&self, artifact_ref: &str, text: &str) -> Result<String> {
         let hash = format!("sha256:{}", sha256_hex(text.as_bytes()));
-        self.artifacts
-            .lock()
-            .expect("derived artifact store poisoned")
+        ukma_types::lock::lock_recover(&self.artifacts)
             .insert(artifact_ref.to_string(), text.to_string());
         Ok(hash)
     }

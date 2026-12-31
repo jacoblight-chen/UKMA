@@ -82,7 +82,7 @@ impl SkillStore {
             source_kind: kind.as_str().to_string(),
             content: request.content.clone(),
         };
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = ukma_types::lock::lock_recover(&self.inner);
         inner.skills.insert(record.skill_id.clone(), record.clone());
         Ok(record)
     }
@@ -99,13 +99,13 @@ impl SkillStore {
 
     /// List the skills.
     pub fn skill_list(&self) -> Vec<SkillRecord> {
-        let inner = self.inner.lock().unwrap();
+        let inner = ukma_types::lock::lock_recover(&self.inner);
         inner.skills.values().cloned().collect()
     }
 
     /// Read one skill (`NOT_FOUND` when absent).
     pub fn skill_read(&self, skill_id: &str) -> Result<SkillRecord, GatewayError> {
-        let inner = self.inner.lock().unwrap();
+        let inner = ukma_types::lock::lock_recover(&self.inner);
         inner.skills.get(skill_id).cloned().ok_or_else(|| {
             GatewayError::new(
                 "NOT_FOUND",
@@ -126,7 +126,7 @@ impl SkillStore {
         if key.is_empty() {
             return Ok(None);
         }
-        let inner = self.inner.lock().unwrap();
+        let inner = ukma_types::lock::lock_recover(&self.inner);
         match inner.idempotency.get(key) {
             Some((stored_identity, stored_result)) => {
                 if stored_identity == request_identity {
@@ -148,7 +148,7 @@ impl SkillStore {
         if key.is_empty() {
             return;
         }
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = ukma_types::lock::lock_recover(&self.inner);
         inner
             .idempotency
             .insert(key.to_string(), (request_identity.to_string(), result));

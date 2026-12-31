@@ -248,7 +248,7 @@ impl Worker {
 
     /// Load the durable queue. Call once before the first pass.
     pub fn recover(&self) -> Result<usize> {
-        let mut scheduler = self.scheduler.lock().expect("queue lock");
+        let mut scheduler = ukma_types::lock::lock_recover(&self.scheduler);
         let loaded = self.store.load_into(&mut scheduler)?;
         Ok(loaded)
     }
@@ -258,7 +258,7 @@ impl Worker {
 
     /// Submit a job and persist it.
     pub fn submit(&self, tenant_id: &str, kind: JobKind, key: &str) -> Result<String> {
-        let mut scheduler = self.scheduler.lock().expect("queue lock");
+        let mut scheduler = ukma_types::lock::lock_recover(&self.scheduler);
         let id = scheduler.submit(tenant_id, kind, key)?.id.clone();
         let job = scheduler.job(&id).expect("just submitted").clone();
         drop(scheduler);
@@ -268,7 +268,7 @@ impl Worker {
 
     /// Jobs of one tenant, oldest first.
     pub fn jobs_of(&self, tenant_id: &str) -> Vec<Job> {
-        let scheduler = self.scheduler.lock().expect("queue lock");
+        let scheduler = ukma_types::lock::lock_recover(&self.scheduler);
         let mut jobs: Vec<Job> = scheduler
             .tenant_jobs(tenant_id)
             .into_iter()
@@ -280,7 +280,7 @@ impl Worker {
 
     /// One job by id.
     pub fn job(&self, id: &str) -> Option<Job> {
-        let scheduler = self.scheduler.lock().expect("queue lock");
+        let scheduler = ukma_types::lock::lock_recover(&self.scheduler);
         scheduler.job(id).cloned()
     }
 
@@ -293,7 +293,7 @@ impl Worker {
         self.recover()?;
         let now = (self.now)();
         let candidates: Vec<String> = {
-            let scheduler = self.scheduler.lock().expect("queue lock");
+            let scheduler = ukma_types::lock::lock_recover(&self.scheduler);
             let mut jobs: Vec<&Job> = scheduler
                 .jobs()
                 .filter(|job| Self::runnable(job, now))
@@ -325,7 +325,7 @@ impl Worker {
     /// leaves its lease behind, and it lapses on schedule.
     pub fn claim(&self, job_id: &str, now: i64) -> Result<Lease> {
         let (lease, job) = {
-            let mut scheduler = self.scheduler.lock().expect("queue lock");
+            let mut scheduler = ukma_types::lock::lock_recover(&self.scheduler);
             let lease = scheduler.lease(job_id, &self.owner, now)?;
             let job = scheduler.job(job_id).expect("leased job exists").clone();
             (lease, job)
@@ -336,13 +336,13 @@ impl Worker {
 
     fn execute(&self, id: &str, lease: &Lease, now: i64, report: &mut PassReport) -> Result<()> {
         let (kind, checkpoint) = {
-            let scheduler = self.scheduler.lock().expect("queue lock");
+            let scheduler = ukma_types::lock::lock_recover(&self.scheduler);
             let job = scheduler.job(id).expect("leased job exists");
             (job.kind, job.checkpoint.clone())
         };
         match self.maintenance.run(kind, checkpoint.as_deref()) {
             Ok(outcome) => {
-                let mut scheduler = self.scheduler.lock().expect("queue lock");
+                let mut scheduler = ukma_types::lock::lock_recover(&self.scheduler);
                 scheduler.complete(id, lease, outcome.checkpoint)?;
                 let job = scheduler.job(id).expect("completed job").clone();
                 drop(scheduler);
@@ -351,7 +351,7 @@ impl Worker {
                 Ok(())
             }
             Err(error) => {
-                let mut scheduler = self.scheduler.lock().expect("queue lock");
+                let mut scheduler = ukma_types::lock::lock_recover(&self.scheduler);
                 let status = scheduler.fail(id, lease, &error.to_string(), now)?;
                 let job = scheduler.job(id).expect("failed job").clone();
                 drop(scheduler);

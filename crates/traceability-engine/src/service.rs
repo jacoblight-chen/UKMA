@@ -89,14 +89,14 @@ impl FixedClock {
 
     /// Advance the clock.
     pub fn advance(&self, seconds: i64) {
-        let mut guard = self.now.lock().expect("clock poisoned");
+        let mut guard = ukma_types::lock::lock_recover(&self.now);
         *guard += seconds;
     }
 }
 
 impl TraceClock for FixedClock {
     fn now(&self) -> String {
-        let seconds = *self.now.lock().expect("clock poisoned");
+        let seconds = *ukma_types::lock::lock_recover(&self.now);
         crate::time::format_rfc3339(seconds)
     }
 }
@@ -261,9 +261,7 @@ impl TraceabilityService {
     }
 
     fn lock(&self) -> MutexGuard<'_, ServiceState> {
-        self.state
-            .lock()
-            .expect("traceability service state poisoned")
+        ukma_types::lock::lock_recover(&self.state)
     }
 
     fn scope_of(ctx: &RequestContext) -> (String, String) {
@@ -298,10 +296,7 @@ impl TraceabilityService {
         // A failed enqueue is recorded, never dropped silently: the event is
         // lost for this process, but the audit trail shows it (INV-06 posture).
         if let Err(error) = outbox.enqueue(scope, event) {
-            let mut failures = self
-                .event_failures
-                .lock()
-                .expect("traceability event failures lock poisoned");
+            let mut failures = ukma_types::lock::lock_recover(&self.event_failures);
             if failures.len() == MAX_EVENT_FAILURES {
                 failures.remove(0);
             }
@@ -316,10 +311,7 @@ impl TraceabilityService {
     /// The event publication failures recorded so far (most recent last,
     /// bounded by [`MAX_EVENT_FAILURES`]).
     pub fn event_failures(&self) -> Vec<TraceEventFailure> {
-        self.event_failures
-            .lock()
-            .expect("traceability event failures lock poisoned")
-            .clone()
+        ukma_types::lock::lock_recover(&self.event_failures).clone()
     }
 
     fn check_endpoint_scope(

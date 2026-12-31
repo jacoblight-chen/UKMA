@@ -175,7 +175,7 @@ impl JobIndex {
             let sequence = self.counter.fetch_add(1, Ordering::SeqCst) + 1;
             record.job_id = format!("gateway-job-{sequence}");
         }
-        let mut jobs = self.jobs.lock().expect("job index poisoned");
+        let mut jobs = ukma_types::lock::lock_recover(&self.jobs);
         if let Some(existing) = jobs.iter_mut().find(|job| job.job_id == record.job_id) {
             *existing = record;
         } else {
@@ -185,7 +185,7 @@ impl JobIndex {
 
     /// Number of tracked jobs.
     pub fn len(&self) -> usize {
-        self.jobs.lock().expect("job index poisoned").len()
+        ukma_types::lock::lock_recover(&self.jobs).len()
     }
 
     /// Whether the index is empty.
@@ -201,7 +201,7 @@ impl JobIndex {
         kind: Option<&str>,
         limit: usize,
     ) -> Vec<JobRecord> {
-        let jobs = self.jobs.lock().expect("job index poisoned");
+        let jobs = ukma_types::lock::lock_recover(&self.jobs);
         let mut matched: Vec<JobRecord> = jobs
             .iter()
             .filter(|job| {
@@ -218,9 +218,7 @@ impl JobIndex {
 
     /// Look up a job inside a scope.
     pub fn get(&self, tenant_id: &str, project_id: &str, job_id: &str) -> Option<JobRecord> {
-        self.jobs
-            .lock()
-            .expect("job index poisoned")
+        ukma_types::lock::lock_recover(&self.jobs)
             .iter()
             .find(|job| {
                 job.job_id == job_id && job.tenant_id == tenant_id && job.project_id == project_id
@@ -235,7 +233,7 @@ impl JobIndex {
         project_id: &str,
         job_id: &str,
     ) -> Result<JobRecord, GatewayError> {
-        let mut jobs = self.jobs.lock().expect("job index poisoned");
+        let mut jobs = ukma_types::lock::lock_recover(&self.jobs);
         let job = jobs
             .iter_mut()
             .find(|job| {

@@ -179,7 +179,7 @@ impl Default for ConnectorTaskStore {
 impl std::fmt::Debug for ConnectorTaskStore {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ConnectorTaskStore")
-            .field("tasks", &self.inner.lock().expect("store lock").len())
+            .field("tasks", &ukma_types::lock::lock_recover(&self.inner).len())
             .field("durable", &self.backend.is_some())
             .finish()
     }
@@ -215,11 +215,7 @@ impl ConnectorTaskStore {
             {
                 store.counter.fetch_max(suffix + 1, Ordering::SeqCst);
             }
-            store
-                .inner
-                .lock()
-                .expect("store lock")
-                .insert(task.id.clone(), task);
+            ukma_types::lock::lock_recover(&store.inner).insert(task.id.clone(), task);
         }
         store
     }
@@ -257,10 +253,7 @@ impl ConnectorTaskStore {
             credentials_pending,
             attempts: 0,
         };
-        self.inner
-            .lock()
-            .expect("store lock")
-            .insert(id.clone(), task.clone());
+        ukma_types::lock::lock_recover(&self.inner).insert(id.clone(), task.clone());
         self.persist(&task);
         id
     }
@@ -269,7 +262,7 @@ impl ConnectorTaskStore {
     /// Returns the task, or `None` when the id is unknown or the task is not
     /// in a submittable state (a terminal task never re-submits).
     pub fn mark_submitted(&self, id: &str, now_ms: u64) -> Option<DelegationTask> {
-        let mut inner = self.inner.lock().expect("store lock");
+        let mut inner = ukma_types::lock::lock_recover(&self.inner);
         let task = inner.get_mut(id)?;
         if !matches!(task.state, TaskState::Queued) {
             return None;
@@ -295,7 +288,7 @@ impl ConnectorTaskStore {
     }
 
     fn transition(&self, id: &str, state: TaskState, now_ms: u64) -> Option<DelegationTask> {
-        let mut inner = self.inner.lock().expect("store lock");
+        let mut inner = ukma_types::lock::lock_recover(&self.inner);
         let task = inner.get_mut(id)?;
         if !task.is_active() {
             return None;
@@ -311,15 +304,13 @@ impl ConnectorTaskStore {
     /// Read one task (the stored view — credentials are absent by
     /// construction).
     pub fn get(&self, id: &str) -> Option<DelegationTask> {
-        self.inner.lock().expect("store lock").get(id).cloned()
+        ukma_types::lock::lock_recover(&self.inner).get(id).cloned()
     }
 
     /// Every active (Queued/Submitted) task, in id order — the monitoring
     /// poll set.
     pub fn active_tasks(&self) -> Vec<DelegationTask> {
-        self.inner
-            .lock()
-            .expect("store lock")
+        ukma_types::lock::lock_recover(&self.inner)
             .values()
             .filter(|t| t.is_active())
             .cloned()
@@ -328,9 +319,7 @@ impl ConnectorTaskStore {
 
     /// Every task, in id order.
     pub fn all_tasks(&self) -> Vec<DelegationTask> {
-        self.inner
-            .lock()
-            .expect("store lock")
+        ukma_types::lock::lock_recover(&self.inner)
             .values()
             .cloned()
             .collect()
@@ -342,7 +331,7 @@ impl ConnectorTaskStore {
     /// hang.
     pub fn expire_stale(&self, now_ms: u64, window_ms: u64) -> Vec<String> {
         let cutoff = now_ms.saturating_sub(window_ms);
-        let mut inner = self.inner.lock().expect("store lock");
+        let mut inner = ukma_types::lock::lock_recover(&self.inner);
         let mut expired = Vec::new();
         let mut expired_tasks = Vec::new();
         for task in inner.values_mut() {

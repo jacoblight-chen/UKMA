@@ -131,23 +131,23 @@ impl LogBuffer {
         if event.level as u8 > self.min_level as u8 {
             return;
         }
-        let mut buf = self.events.lock().expect("log buffer poisoned");
+        let mut buf = ukma_types::lock::lock_recover(&self.events);
         buf.push(event);
     }
 
     /// Get all recorded events.
     pub fn events(&self) -> Vec<LogEvent> {
-        self.events.lock().expect("log buffer poisoned").clone()
+        ukma_types::lock::lock_recover(&self.events).clone()
     }
 
     /// Clear all events.
     pub fn clear(&self) {
-        self.events.lock().expect("log buffer poisoned").clear();
+        ukma_types::lock::lock_recover(&self.events).clear();
     }
 
     /// Number of recorded events.
     pub fn len(&self) -> usize {
-        self.events.lock().expect("log buffer poisoned").len()
+        ukma_types::lock::lock_recover(&self.events).len()
     }
 
     /// Whether the buffer is empty.
@@ -185,7 +185,7 @@ impl<W: Write + Send> WriteLogger<W> {
         if event.level as u8 > self.min_level as u8 {
             return;
         }
-        let mut w = self.writer.lock().expect("write logger poisoned");
+        let mut w = ukma_types::lock::lock_recover(&self.writer);
         let _ = writeln!(w, "{}", event.to_json_line());
         let _ = w.flush();
     }

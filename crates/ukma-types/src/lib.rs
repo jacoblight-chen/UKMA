@@ -1,9 +1,12 @@
-//! ukma-types — Shared domain-neutral value types (Ref, Span, Evidence, Hash, Page, Job, ValidityVector).
+//! ukma-types — Shared domain-neutral value types (Ref, Span, Evidence, Hash, Page, Job, ValidityVector)
+//! plus the one lock-recovery policy the workspace shares ([`lock`]).
 //!
-//! **STATUS: skeleton (deliberate).** No behaviour is implemented yet, and this
-//! is now a *documented decision* rather than an open gap: the crate hosts
-//! exactly one domain-neutral type (`Page<T>`), and the same-named types stay
-//! in their owning domain crates for the reasons below.
+//! **STATUS: deliberately small.** No domain behaviour is implemented here, and
+//! this is a *documented decision* rather than an open gap: the crate hosts
+//! exactly one domain-neutral value type (`Page<T>`) and one behaviour — the
+//! poisoned-lock policy (OP-A1, `crates/ukma-types/src/lock.rs`) — and the
+//! same-named value types stay in their owning domain crates for the reasons
+//! below.
 //!
 //! **Why the same-named value types are not unified here (deliberate, 2025):**
 //! an audit of the `Ref` / `Evidence` / `Page<T>` / `Span` / `ValidityVector`
@@ -41,6 +44,8 @@
 //! - Capability gaps MUST be reported, never silently degraded (ADR-022, ADR-038).
 
 use serde::{Deserialize, Serialize};
+
+pub mod lock;
 
 // Canonical shared definition: the four domain crates (code-intelligence,
 // document-intelligence, memory-domain, traceability-engine) re-export this

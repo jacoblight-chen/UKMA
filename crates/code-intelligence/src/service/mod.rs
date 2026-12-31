@@ -354,7 +354,7 @@ impl CodeIntelligenceService {
     /// production wiring uses). A second attach is refused — two sinks would
     /// split the event truth.
     pub fn attach_outbox(&self, outbox: Arc<dyn storage_ports::OutboxPort>) -> bool {
-        let mut slot = self.outbox.lock().expect("code outbox slot poisoned");
+        let mut slot = ukma_types::lock::lock_recover(&self.outbox);
         if slot.is_some() {
             return false;
         }
@@ -407,18 +407,12 @@ impl CodeIntelligenceService {
     /// W-3.11: the worker generation — the number of worker recycles performed
     /// (the observable recycling cycle).
     pub fn parse_worker_generation(&self) -> u64 {
-        self.parse_budget
-            .lock()
-            .expect("parse budget poisoned")
-            .worker_generation()
+        ukma_types::lock::lock_recover(&self.parse_budget).worker_generation()
     }
 
     /// W-3.11: files parsed since the last worker recycle.
     pub fn parse_files_since_recycle(&self) -> u64 {
-        self.parse_budget
-            .lock()
-            .expect("parse budget poisoned")
-            .files_since_recycle()
+        ukma_types::lock::lock_recover(&self.parse_budget).files_since_recycle()
     }
 
     /// W-3.13: replace the index freshness policy (test deployments).
@@ -442,7 +436,7 @@ impl CodeIntelligenceService {
     ) -> CodeResult<FreshnessReport> {
         let state = self.lock();
         let index = lookup_index(ctx, &state, repository_id, revision)?;
-        let report = self.freshness.lock().expect("freshness poisoned").evaluate(
+        let report = ukma_types::lock::lock_recover(&self.freshness).evaluate(
             &index.generation,
             ctx.required_generation.as_deref(),
             index.stale,
@@ -508,7 +502,7 @@ impl CodeIntelligenceService {
     }
 
     fn lock(&self) -> MutexGuard<'_, ServiceState> {
-        self.state.lock().expect("code service state poisoned")
+        ukma_types::lock::lock_recover(&self.state)
     }
 
     /// The revision to process: a source-registered alias (for example

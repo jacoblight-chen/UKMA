@@ -78,11 +78,11 @@ impl SessionCommitHook {
         user_message: impl Into<String>,
         assistant_message: impl Into<String>,
     ) -> Option<crate::react_extractor::ExtractionResult> {
-        let mut count = self.turn_count.lock().unwrap();
+        let mut count = ukma_types::lock::lock_recover(&self.turn_count);
         *count += 1;
         let turn_num = *count;
 
-        let mut buffer = self.buffer.lock().unwrap();
+        let mut buffer = ukma_types::lock::lock_recover(&self.buffer);
         buffer.push(BufferedTurn {
             index: turn_num,
             user_message: user_message.into(),
@@ -125,7 +125,7 @@ impl SessionCommitHook {
         if !self.config.extract_on_close {
             return None;
         }
-        let buffer = self.buffer.lock().unwrap();
+        let buffer = ukma_types::lock::lock_recover(&self.buffer);
         if buffer.is_empty() {
             return None;
         }
@@ -143,7 +143,7 @@ impl SessionCommitHook {
 
     /// Explicitly flush: extract all buffered turns.
     pub fn flush(&self) -> Option<crate::react_extractor::ExtractionResult> {
-        let buffer = self.buffer.lock().unwrap();
+        let buffer = ukma_types::lock::lock_recover(&self.buffer);
         if buffer.is_empty() {
             return None;
         }
@@ -161,12 +161,12 @@ impl SessionCommitHook {
 
     /// Get the number of buffered turns.
     pub fn buffered_turns(&self) -> usize {
-        self.buffer.lock().unwrap().len()
+        ukma_types::lock::lock_recover(&self.buffer).len()
     }
 
     /// Clear the buffer without extracting.
     pub fn clear_buffer(&self) {
-        self.buffer.lock().unwrap().clear();
+        ukma_types::lock::lock_recover(&self.buffer).clear();
     }
 }
 

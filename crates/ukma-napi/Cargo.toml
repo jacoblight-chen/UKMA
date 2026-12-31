@@ -19,6 +19,7 @@ serde_json = "1"
 # plain HTTP against the gateway; there is no in-process engine.
 ukma-config = { path = "../ukma-config" }
 ukma-mcp = { path = "../ukma-mcp" }
+ukma-types = { path = "../ukma-types" }
 
 [dev-dependencies]
 # Tests bring up a real `ukma-server` on an ephemeral port and drive the

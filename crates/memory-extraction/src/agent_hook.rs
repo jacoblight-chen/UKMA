@@ -65,13 +65,13 @@ impl UkmaAgentHook {
 
     /// Pre-bind a session id so capture works even before `on_session_start`.
     pub fn with_session(self, session_id: String) -> Self {
-        *self.session_id.lock().unwrap() = Some(session_id);
+        *ukma_types::lock::lock_recover(&self.session_id) = Some(session_id);
         self
     }
 
     /// The currently bound session id (if any).
     pub fn session_id(&self) -> Option<String> {
-        self.session_id.lock().unwrap().clone()
+        ukma_types::lock::lock_recover(&self.session_id).clone()
     }
 
     fn bound(&self) -> Option<(RequestContext, String)> {
@@ -177,7 +177,7 @@ impl AgentHook for UkmaAgentHook {
 
     fn on_session_start(&self, session_id: &str) {
         if !session_id.is_empty() {
-            *self.session_id.lock().unwrap() = Some(session_id.to_string());
+            *ukma_types::lock::lock_recover(&self.session_id) = Some(session_id.to_string());
         }
     }
 

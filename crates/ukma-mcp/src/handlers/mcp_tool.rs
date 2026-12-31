@@ -94,29 +94,23 @@ impl McpToolRegistry {
     /// bound operation, so `mcp_tool.invoke` reports it as
     /// `CAPABILITY_UNAVAILABLE`.
     pub fn register(&self, name: &str, description: Option<String>, capabilities: Vec<String>) {
-        self.inner
-            .lock()
-            .expect("mcp tool registry poisoned")
-            .tools
-            .insert(
-                name.to_string(),
-                McpToolEntry {
-                    tool_ref: name.to_string(),
-                    description,
-                    capabilities,
-                    operation_id: None,
-                    deleted: false,
-                    etag: "v0".to_string(),
-                },
-            );
+        ukma_types::lock::lock_recover(&self.inner).tools.insert(
+            name.to_string(),
+            McpToolEntry {
+                tool_ref: name.to_string(),
+                description,
+                capabilities,
+                operation_id: None,
+                deleted: false,
+                etag: "v0".to_string(),
+            },
+        );
     }
 
     /// The registered (non-deleted) tool references, in registry order
     /// (deterministic).
     pub fn tool_refs(&self) -> Vec<String> {
-        self.inner
-            .lock()
-            .expect("mcp tool registry poisoned")
+        ukma_types::lock::lock_recover(&self.inner)
             .tools
             .values()
             .filter(|entry| !entry.deleted)
@@ -130,7 +124,7 @@ impl McpToolRegistry {
     /// An absent (or empty) term matches everything. Deleted tools are
     /// never returned.
     pub fn find(&self, query: Option<&str>, filter: Option<&str>) -> Vec<String> {
-        let inner = self.inner.lock().expect("mcp tool registry poisoned");
+        let inner = ukma_types::lock::lock_recover(&self.inner);
         let query = query
             .map(str::to_ascii_lowercase)
             .filter(|text| !text.is_empty());
@@ -165,9 +159,7 @@ impl McpToolRegistry {
 
     /// The entry for `tool_ref`, live or tombstoned.
     pub fn entry(&self, tool_ref: &str) -> Option<McpToolEntry> {
-        self.inner
-            .lock()
-            .expect("mcp tool registry poisoned")
+        ukma_types::lock::lock_recover(&self.inner)
             .tools
             .get(tool_ref)
             .cloned()
@@ -183,7 +175,7 @@ impl McpToolRegistry {
         description: Option<String>,
         capabilities: Vec<String>,
     ) -> String {
-        let mut inner = self.inner.lock().expect("mcp tool registry poisoned");
+        let mut inner = ukma_types::lock::lock_recover(&self.inner);
         inner.etag_counter += 1;
         let etag = format!("v{}", inner.etag_counter);
         let operation_id = inner
@@ -206,7 +198,7 @@ impl McpToolRegistry {
 
     /// Tombstone a tool (the `mcp_tool.unregister` write).
     pub fn tombstone(&self, tool_ref: &str) {
-        let mut inner = self.inner.lock().expect("mcp tool registry poisoned");
+        let mut inner = ukma_types::lock::lock_recover(&self.inner);
         if let Some(entry) = inner.tools.get_mut(tool_ref) {
             entry.deleted = true;
         }
@@ -222,7 +214,7 @@ impl McpToolRegistry {
         key: &str,
         request: &str,
     ) -> Result<Option<Value>, GatewayError> {
-        let inner = self.inner.lock().expect("mcp tool registry poisoned");
+        let inner = ukma_types::lock::lock_recover(&self.inner);
         match inner.idempotency.get(key) {
             Some((stored, stored_result)) => {
                 if stored == request {
@@ -241,7 +233,7 @@ impl McpToolRegistry {
 
     /// Record a first-time idempotency key's result.
     pub fn idempotency_store(&self, key: &str, request: &str, result: Value) {
-        let mut inner = self.inner.lock().expect("mcp tool registry poisoned");
+        let mut inner = ukma_types::lock::lock_recover(&self.inner);
         inner
             .idempotency
             .insert(key.to_string(), (request.to_string(), result));

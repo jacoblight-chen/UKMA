@@ -346,7 +346,7 @@ impl CodeIntelligenceService {
             // W-3.11: worker recycling — if the budget says a recycle is due,
             // recycle the worker before parsing this file.
             {
-                let mut budget = self.parse_budget.lock().expect("parse budget poisoned");
+                let mut budget = ukma_types::lock::lock_recover(&self.parse_budget);
                 if budget.should_recycle() {
                     budget.record_recycle();
                 }
@@ -361,11 +361,8 @@ impl CodeIntelligenceService {
                 Ok(parsed) => parsed.symbols.len() as u64,
                 Err(_) => 0,
             };
-            let decision = self
-                .parse_budget
-                .lock()
-                .expect("parse budget poisoned")
-                .observe_parse(elapsed_ms, cost);
+            let decision =
+                ukma_types::lock::lock_recover(&self.parse_budget).observe_parse(elapsed_ms, cost);
             // W-3.11: per-file transparent fallback — a parse failure, or a file
             // that trips the timeout / cost budget, is skipped for *that file
             // only*: the batch continues (it is not a whole-batch failure). A

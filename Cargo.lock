@@ -860,6 +860,7 @@ dependencies = [
  "sha2 0.10.9",
  "ukma-config",
  "ukma-contracts",
+ "ukma-types",
 ]
 
 [[package]]
@@ -1324,6 +1325,7 @@ dependencies = [
  "serde",
  "serde_json",
  "ukma-contracts",
+ "ukma-types",
 ]
 
 [[package]]
@@ -1719,6 +1721,7 @@ dependencies = [
  "serde",
  "serde_json",
  "ukma-config",
+ "ukma-types",
  "ureq",
 ]
 
@@ -2134,6 +2137,7 @@ dependencies = [
  "serde_json",
  "ukma-config",
  "ukma-contracts",
+ "ukma-types",
 ]
 
 [[package]]
@@ -4234,6 +4238,7 @@ dependencies = [
  "storage-ports",
  "tempfile",
  "ukma-contracts",
+ "ukma-types",
 ]
 
 [[package]]
@@ -4437,6 +4442,7 @@ dependencies = [
  "ukma-hooks",
  "ukma-pack",
  "ukma-security",
+ "ukma-types",
  "ukma-worker",
 ]
 
@@ -4465,6 +4471,7 @@ dependencies = [
  "ukma-mcp",
  "ukma-security",
  "ukma-server",
+ "ukma-types",
 ]
 
 [[package]]
@@ -4478,6 +4485,7 @@ dependencies = [
  "storage-ports",
  "ukma-contracts",
  "ukma-crypto",
+ "ukma-types",
 ]
 
 [[package]]
@@ -4531,6 +4539,7 @@ dependencies = [
  "ukma-mcp",
  "ukma-pack",
  "ukma-security",
+ "ukma-types",
  "ukma-worker",
 ]
 
@@ -4568,6 +4577,7 @@ dependencies = [
  "ukma-contracts",
  "ukma-crypto",
  "ukma-pack",
+ "ukma-types",
 ]
 
 [[package]]

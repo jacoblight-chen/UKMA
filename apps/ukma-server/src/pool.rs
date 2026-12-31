@@ -129,7 +129,7 @@ impl<T> Queue<T> {
     /// an HTTP accept loop answers a refused connection with a 503, which it cannot
     /// do if the socket was consumed by the attempt.
     pub fn enqueue(&self, item: T, capacity: usize) -> Result<(), (T, EnqueueError)> {
-        let mut state = self.inner.lock().expect("queue poisoned");
+        let mut state = ukma_types::lock::lock_recover(&self.inner);
         if state.closed {
             return Err((item, EnqueueError::Closed));
         }
@@ -144,7 +144,7 @@ impl<T> Queue<T> {
 
     /// Wait for an item, or `None` once the queue is closed and drained.
     pub fn dequeue(&self) -> Option<T> {
-        let mut state = self.inner.lock().expect("queue poisoned");
+        let mut state = ukma_types::lock::lock_recover(&self.inner);
         loop {
             if let Some(item) = state.pending.pop_front() {
                 self.served.fetch_add(1, Ordering::SeqCst);
@@ -159,14 +159,14 @@ impl<T> Queue<T> {
 
     /// Close the queue. Items already queued are still served.
     pub fn close(&self) {
-        let mut state = self.inner.lock().expect("queue poisoned");
+        let mut state = ukma_types::lock::lock_recover(&self.inner);
         state.closed = true;
         self.ready.notify_all();
     }
 
     /// Items waiting.
     pub fn len(&self) -> usize {
-        self.inner.lock().expect("queue poisoned").pending.len()
+        ukma_types::lock::lock_recover(&self.inner).pending.len()
     }
 
     /// Whether anything is waiting.

@@ -190,7 +190,7 @@ impl FixedClock {
 
 impl Clock for FixedClock {
     fn now(&self) -> i64 {
-        *self.now.lock().expect("clock poisoned")
+        *ukma_types::lock::lock_recover(&self.now)
     }
 }
 
@@ -266,7 +266,7 @@ impl MetricsRegistry {
 
     /// Record one call outcome.
     pub fn record(&self, operation_id: &str, success: bool) {
-        let mut counters = self.counters.lock().expect("metrics poisoned");
+        let mut counters = ukma_types::lock::lock_recover(&self.counters);
         let entry = counters.entry(operation_id.to_string()).or_insert((0, 0));
         if success {
             entry.0 += 1;
@@ -281,7 +281,7 @@ impl MetricsRegistry {
     /// last bucket is `+Inf`, so every sample has a home. The sum and count
     /// still give the mean; the buckets give real percentiles (M9-S11-T6).
     pub fn record_duration(&self, operation_id: &str, millis: u64) {
-        let mut durations = self.durations.lock().expect("metrics poisoned");
+        let mut durations = ukma_types::lock::lock_recover(&self.durations);
         let entry = durations.entry(operation_id.to_string()).or_insert((
             0,
             0,
@@ -298,7 +298,7 @@ impl MetricsRegistry {
 
     /// Per-class call totals, sorted by class.
     pub fn class_snapshot(&self) -> Vec<(String, u64, u64)> {
-        let counters = self.counters.lock().expect("metrics poisoned");
+        let counters = ukma_types::lock::lock_recover(&self.counters);
         let mut classes: BTreeMap<String, (u64, u64)> = BTreeMap::new();
         for (operation_id, (success, failure)) in counters.iter() {
             let entry = classes
@@ -315,7 +315,7 @@ impl MetricsRegistry {
 
     /// Per-operation duration totals: `(operation_id, count, total_millis)`.
     pub fn duration_snapshot(&self) -> Vec<(String, u64, u64)> {
-        let durations = self.durations.lock().expect("metrics poisoned");
+        let durations = ukma_types::lock::lock_recover(&self.durations);
         durations
             .iter()
             .map(|(operation_id, (count, millis, _))| (operation_id.clone(), *count, *millis))
@@ -326,7 +326,7 @@ impl MetricsRegistry {
     /// `bucket_counts[i]` is the number of samples in bucket `i` (the last
     /// bucket is `+Inf`).
     pub fn duration_histogram(&self) -> Vec<(String, Vec<u64>)> {
-        let durations = self.durations.lock().expect("metrics poisoned");
+        let durations = ukma_types::lock::lock_recover(&self.durations);
         durations
             .iter()
             .map(|(operation_id, (_, _, buckets))| (operation_id.clone(), buckets.clone()))
@@ -354,7 +354,7 @@ impl MetricsRegistry {
 
     /// Snapshot, sorted by operation id.
     pub fn snapshot(&self) -> Vec<OpMetrics> {
-        let counters = self.counters.lock().expect("metrics poisoned");
+        let counters = ukma_types::lock::lock_recover(&self.counters);
         counters
             .iter()
             .map(|(operation_id, (success, failure))| OpMetrics {
@@ -370,8 +370,8 @@ impl MetricsRegistry {
     /// Every family carries `# HELP` and `# TYPE`, and label values are escaped,
     /// so the output parses as `text/plain; version=0.0.4` (MC-OBS-01).
     pub fn prometheus_text(&self) -> String {
-        let counters = self.counters.lock().expect("metrics poisoned");
-        let durations = self.durations.lock().expect("metrics poisoned");
+        let counters = ukma_types::lock::lock_recover(&self.counters);
+        let durations = ukma_types::lock::lock_recover(&self.durations);
         let mut out = String::new();
         out.push_str("# HELP ukma_operation_calls_total Total operation dispatches by outcome.\n");
         out.push_str("# TYPE ukma_operation_calls_total counter\n");
@@ -902,7 +902,8 @@ impl Gateway {
         let trace_id = request.context.trace_id.clone();
         let tenant_id = request.context.scope.tenant_id.clone();
         let started = std::time::Instant::now();
-        let response = self.dispatch_inner(request);
+        let poison_before = ukma_types::lock::poison_recovered_count();
+        let mut response = self.dispatch_inner(request);
         let success = matches!(
             response.status,
             ResponseStatus::Ok | ResponseStatus::Partial
@@ -920,6 +921,17 @@ impl Gateway {
         log_dispatch(label, &trace_id, &tenant_id, success, millis);
         if success {
             self.run_post_commit(&operation);
+        }
+        // OP-A2: a lock recovered during this dispatch is *reported*, never
+        // hidden (INV-06). The envelope already carries `warnings`, so no wire
+        // field is added; the caller learns that an earlier panic may have
+        // dropped a write that this answer was computed from. Checked last so
+        // it covers every lock the dispatch itself takes (metrics, spans,
+        // post-commit).
+        if ukma_types::lock::poison_recovered_count() > poison_before {
+            response
+                .warnings
+                .push(ukma_types::lock::POISON_RECOVERED.to_string());
         }
         response
     }
@@ -1173,10 +1185,7 @@ impl RequestGate {
         if spec.idempotency == Idempotency::Required {
             if let Some(directory) = &self.directory {
                 if let Some(user_id) = ctx.principal_id.strip_prefix("user:") {
-                    let frozen = directory
-                        .lock()
-                        .expect("directory lock")
-                        .is_user_frozen(user_id);
+                    let frozen = ukma_types::lock::lock_recover(directory).is_user_frozen(user_id);
                     if frozen {
                         return Err(GatewayError::new(
                             "USER_FROZEN",

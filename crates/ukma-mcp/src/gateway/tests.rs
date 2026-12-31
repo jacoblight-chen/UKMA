@@ -720,3 +720,52 @@ fn rfc3339_offsets_are_honoured_and_naive_instants_rejected() {
     assert!(parse_instant("2026-13-01T00:00:00Z").is_none());
     assert!(parse_instant("2026-01-01T24:00:00Z").is_none());
 }
+
+/// OP-A2: a lock poisoned by a panicking holder does not take the gateway down
+/// — the next dispatch still answers, and the recovery is reported in the
+/// envelope's `warnings` (never hidden, never a new wire field).
+#[test]
+fn a_recovered_lock_is_reported_in_the_warnings_not_a_panic() {
+    let gateway = Arc::new(gateway_with("code.get_symbol", &["code:read"]));
+
+    // A holder panics while holding the metrics counter lock.
+    let held = Arc::clone(&gateway);
+    let panicked = std::thread::spawn(move || {
+        let _guard = held.metrics.counters.lock().expect("first lock");
+        panic!("the holder panics on purpose");
+    })
+    .join();
+    assert!(panicked.is_err(), "the holder must have panicked");
+
+    // The dispatch still works (the lock is recovered, not refused) ...
+    let response = gateway.dispatch(request_context("code.get_symbol", vec!["code:read".into()]));
+    assert_eq!(
+        response.status,
+        ResponseStatus::Ok,
+        "a poisoned lock must not fail the dispatch: {:?}",
+        response.error
+    );
+    // ... and the recovery is surfaced to the caller.
+    assert!(
+        response
+            .warnings
+            .iter()
+            .any(|warning| warning == ukma_types::lock::POISON_RECOVERED),
+        "the recovery must be reported in the warnings: {:?}",
+        response.warnings
+    );
+    // The incident is counted once, so the following dispatch is clean again.
+    let before = ukma_types::lock::poison_recovered_count();
+    let next = gateway.dispatch(request_context("code.get_symbol", vec!["code:read".into()]));
+    assert_eq!(next.status, ResponseStatus::Ok);
+    assert!(
+        next.warnings.is_empty(),
+        "the poison was cleared, so the next dispatch has nothing to report: {:?}",
+        next.warnings
+    );
+    assert_eq!(
+        ukma_types::lock::poison_recovered_count(),
+        before,
+        "no further recovery happened"
+    );
+}

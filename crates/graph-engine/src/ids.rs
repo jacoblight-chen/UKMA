@@ -148,7 +148,13 @@ impl<'de> Deserialize<'de> for CanonicalId {
 }
 
 /// Generates canonical ids (injectable for deterministic tests).
-pub trait IdGenerator {
+///
+/// `Send` is required so [`crate::GraphEngine`] really is the shared
+/// `Send + Sync` engine its own documentation claims: the generator lives in a
+/// `Mutex<Box<dyn IdGenerator>>`, and a `Mutex` is only `Sync` when its contents
+/// are `Send` (OP-A3 — the bound was missing, so the type could not be shared
+/// across threads at all).
+pub trait IdGenerator: Send {
     /// Next canonical id of the given kind.
     fn next(&mut self, kind: IdKind) -> CanonicalId;
 }

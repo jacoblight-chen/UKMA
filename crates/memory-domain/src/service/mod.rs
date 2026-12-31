@@ -292,20 +292,20 @@ impl FixedClock {
 
     /// Move the clock forward.
     pub fn advance(&self, seconds: i64) {
-        let mut guard = self.now.lock().expect("clock poisoned");
+        let mut guard = ukma_types::lock::lock_recover(&self.now);
         *guard += seconds;
     }
 
     /// Set the clock.
     pub fn set(&self, seconds: i64) {
-        let mut guard = self.now.lock().expect("clock poisoned");
+        let mut guard = ukma_types::lock::lock_recover(&self.now);
         *guard = seconds;
     }
 }
 
 impl MemoryClock for FixedClock {
     fn now(&self) -> i64 {
-        *self.now.lock().expect("clock poisoned")
+        *ukma_types::lock::lock_recover(&self.now)
     }
 }
 
@@ -1044,15 +1044,12 @@ impl MemoryService {
                 idempotency_key,
             };
             if let Err(error) = outbox.enqueue(scope, event) {
-                self.event_failures
-                    .lock()
-                    .unwrap()
-                    .push(EventDeliveryFailure {
-                        event_type: event_type.to_string(),
-                        aggregate_ref: aggregate_ref.to_string(),
-                        revision,
-                        detail: format!("{error}"),
-                    });
+                ukma_types::lock::lock_recover(&self.event_failures).push(EventDeliveryFailure {
+                    event_type: event_type.to_string(),
+                    aggregate_ref: aggregate_ref.to_string(),
+                    revision,
+                    detail: format!("{error}"),
+                });
                 return Err(MemoryError::CapabilityUnavailable {
                     capability: "outbox".into(),
                 });
@@ -1072,9 +1069,7 @@ impl MemoryService {
     /// purpose is the event (e.g. `emit_pack_completed`) also receive the
     /// error and surface it (log).
     pub fn event_delivery_failures(&self) -> Vec<EventDeliveryFailure> {
-        self.event_failures
-            .lock()
-            .unwrap()
+        ukma_types::lock::lock_recover(&self.event_failures)
             .iter()
             .cloned()
             .collect()
@@ -1574,7 +1569,17 @@ impl MemoryService {
     }
 
     fn lock(&self) -> MutexGuard<'_, ServiceState> {
-        self.state.lock().expect("memory service state poisoned")
+        ukma_types::lock::lock_recover(&self.state)
+    }
+
+    /// How many poisoned locks this process has recovered (OP-A2).
+    ///
+    /// The count is process-wide (`ukma_types::lock::poison_recovered_count`);
+    /// the domain exposes it so a host can report "a lock was recovered after a
+    /// panic; that write may not have landed" instead of hiding the incident
+    /// (INV-06). It is a read of a counter, not a wire field.
+    pub fn recovered_lock_count(&self) -> u64 {
+        ukma_types::lock::poison_recovered_count()
     }
 
     fn now(&self) -> i64 {
@@ -2826,6 +2831,9 @@ mod privacy_write_tests {
 
 #[cfg(test)]
 mod compile_author_tests;
+
+#[cfg(test)]
+mod poison_recovery_tests;
 
 #[cfg(test)]
 mod privacy_key_facts_tests;

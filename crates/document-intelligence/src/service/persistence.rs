@@ -124,10 +124,7 @@ impl DocumentService {
     /// Returns `true` when the port was attached, `false` when one is already
     /// attached.
     pub fn attach_persistence(&self, port: Arc<dyn DocumentPersistencePort>) -> bool {
-        let mut slot = self
-            .persistence
-            .lock()
-            .expect("document persistence slot poisoned");
+        let mut slot = ukma_types::lock::lock_recover(&self.persistence);
         if slot.is_some() {
             return false;
         }
@@ -138,18 +135,12 @@ impl DocumentService {
     /// Whether a persistence port is attached (the gateway registers its
     /// post-commit flush on this).
     pub fn is_persistent(&self) -> bool {
-        self.persistence
-            .lock()
-            .expect("document persistence slot poisoned")
-            .is_some()
+        ukma_types::lock::lock_recover(&self.persistence).is_some()
     }
 
     /// The attached port, if any.
     fn persistence_port(&self) -> Option<Arc<dyn DocumentPersistencePort>> {
-        self.persistence
-            .lock()
-            .expect("document persistence slot poisoned")
-            .clone()
+        ukma_types::lock::lock_recover(&self.persistence).clone()
     }
 
     /// Write every document mutated since the last flush through the port,

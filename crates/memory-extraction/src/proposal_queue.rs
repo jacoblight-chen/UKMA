@@ -99,7 +99,7 @@ impl ProposalQueue {
 
     /// Enqueue a new extraction request. Returns `false` if the queue is full.
     pub fn enqueue(&self, request: PendingExtraction) -> bool {
-        let mut queue = self.queue.lock().unwrap();
+        let mut queue = ukma_types::lock::lock_recover(&self.queue);
         if queue.len() >= self.config.max_pending {
             return false;
         }
@@ -109,7 +109,7 @@ impl ProposalQueue {
 
     /// Number of pending extractions.
     pub fn pending_count(&self) -> usize {
-        self.queue.lock().unwrap().len()
+        ukma_types::lock::lock_recover(&self.queue).len()
     }
 
     /// Drain exactly one proposal (the oldest). If `auto_drain_per_turn` is
@@ -118,7 +118,7 @@ impl ProposalQueue {
         if !self.config.auto_drain_per_turn {
             return DrainOutcome::Empty;
         }
-        let request = match self.queue.lock().unwrap().pop_front() {
+        let request = match ukma_types::lock::lock_recover(&self.queue).pop_front() {
             Some(req) => req,
             None => return DrainOutcome::Empty,
         };
@@ -149,7 +149,7 @@ impl ProposalQueue {
 
     /// Internal: drain one regardless of auto_drain_per_turn.
     fn drain_one_forced(&self) -> DrainOutcome {
-        let request = match self.queue.lock().unwrap().pop_front() {
+        let request = match ukma_types::lock::lock_recover(&self.queue).pop_front() {
             Some(req) => req,
             None => return DrainOutcome::Empty,
         };
@@ -167,7 +167,7 @@ impl ProposalQueue {
 
     /// Clear the queue without processing.
     pub fn clear(&self) {
-        self.queue.lock().unwrap().clear();
+        ukma_types::lock::lock_recover(&self.queue).clear();
     }
 }
 

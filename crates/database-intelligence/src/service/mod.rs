@@ -189,15 +189,13 @@ impl DatabaseService {
 
     /// Whether a driver is attached for `engine`.
     pub fn has_driver(&self, engine: DatabaseEngine) -> bool {
-        self.inner
-            .lock()
-            .expect("database service state poisoned")
+        ukma_types::lock::lock_recover(&self.inner)
             .drivers
             .contains_key(&engine)
     }
 
     pub(crate) fn state(&self) -> std::sync::MutexGuard<'_, ServiceState> {
-        self.inner.lock().expect("database service state poisoned")
+        ukma_types::lock::lock_recover(&self.inner)
     }
 
     pub(crate) fn require_scope(&self, ctx: &RequestContext, scope: &str) -> Result<()> {

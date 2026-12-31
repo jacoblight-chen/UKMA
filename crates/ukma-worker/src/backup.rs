@@ -115,7 +115,7 @@ impl BackupScheduler {
 
     /// When the schedule last produced a backup.
     pub fn last_run(&self) -> Option<i64> {
-        *self.last_run.lock().expect("backup schedule lock")
+        *ukma_types::lock::lock_recover(&self.last_run)
     }
 
     /// When the schedule becomes due again.
@@ -155,7 +155,7 @@ impl BackupScheduler {
             .store
             .prune(PackKind::Backup, self.schedule.retention)
             .map_err(pack_error)?;
-        *self.last_run.lock().expect("backup schedule lock") = Some(now);
+        *ukma_types::lock::lock_recover(&self.last_run) = Some(now);
         Ok(BackupOutcome {
             ran: true,
             pack_id: Some(pack_id),
@@ -271,10 +271,7 @@ impl Cutover {
             after_pack_id: target_pack_id.to_string(),
             applied_at: now,
         };
-        self.records
-            .lock()
-            .expect("cutover records lock")
-            .push(record.clone());
+        ukma_types::lock::lock_recover(&self.records).push(record.clone());
         Ok(record)
     }
 
@@ -305,7 +302,7 @@ impl Cutover {
 
     /// Every cutover this process performed, oldest first.
     pub fn records(&self) -> Vec<CutoverRecord> {
-        self.records.lock().expect("cutover records lock").clone()
+        ukma_types::lock::lock_recover(&self.records).clone()
     }
 
     /// The generation a pack would install, without applying it.

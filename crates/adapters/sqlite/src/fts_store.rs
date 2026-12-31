@@ -216,10 +216,7 @@ impl FullTextPort for SqliteFullTextStore {
         // The trait signature cannot return an error; a poisoned lock is
         // unrecoverable and panics (the same contract as the engine's
         // count helpers).
-        self.index
-            .lock()
-            .expect("full-text store lock poisoned")
-            .analyzers()
+        ukma_types::lock::lock_recover(&self.index).analyzers()
     }
 }
 

@@ -127,7 +127,7 @@ impl GraphEngine {
     ) -> Result<GraphNode> {
         Self::validate_scope(scope)?;
         if let Some(key) = &idempotency_key {
-            let guard = self.idempotency.lock().expect("idem lock poisoned");
+            let guard = ukma_types::lock::lock_recover(&self.idempotency);
             if let Some((fp, id)) = guard.get(&(scope.clone(), key.clone())) {
                 if *fp == fingerprint_node(&node_type, &properties) {
                     return self
@@ -141,15 +141,11 @@ impl GraphEngine {
                 return Err(GraphError::IdempotencyConflict { id: id.to_string() });
             }
         }
-        let id = self
-            .id_gen
-            .lock()
-            .expect("id gen lock poisoned")
-            .next(IdKind::Node);
+        let id = ukma_types::lock::lock_recover(&self.id_gen).next(IdKind::Node);
         let node = GraphNode::new(id.clone(), node_type, properties.clone());
         self.store.put_node(scope, &node)?;
         if let Some(key) = idempotency_key {
-            self.idempotency.lock().expect("idem lock poisoned").insert(
+            ukma_types::lock::lock_recover(&self.idempotency).insert(
                 (scope.clone(), key),
                 (fingerprint_node(&node_type, &properties), id.clone()),
             );
@@ -261,7 +257,7 @@ impl GraphEngine {
         }
         if let Some(key) = &idempotency_key {
             let fp = fingerprint_edge(&edge_type, source_id, target_id, &properties);
-            let guard = self.idempotency.lock().expect("idem lock poisoned");
+            let guard = ukma_types::lock::lock_recover(&self.idempotency);
             if let Some((saved_fp, id)) = guard.get(&(scope.clone(), key.clone())) {
                 if *saved_fp == fp {
                     return self
@@ -275,11 +271,7 @@ impl GraphEngine {
                 return Err(GraphError::IdempotencyConflict { id: id.to_string() });
             }
         }
-        let id = self
-            .id_gen
-            .lock()
-            .expect("id gen lock poisoned")
-            .next(IdKind::Edge);
+        let id = ukma_types::lock::lock_recover(&self.id_gen).next(IdKind::Edge);
         let edge = GraphEdge::new(
             id.clone(),
             source_id.clone(),
@@ -290,9 +282,7 @@ impl GraphEngine {
         self.store.put_edge(scope, &edge)?;
         if let Some(key) = idempotency_key {
             let fp = fingerprint_edge(&edge_type, source_id, target_id, &properties);
-            self.idempotency
-                .lock()
-                .expect("idem lock poisoned")
+            ukma_types::lock::lock_recover(&self.idempotency)
                 .insert((scope.clone(), key), (fp, id));
         }
         Ok(edge)
@@ -408,5 +398,50 @@ impl GraphEngine {
 impl Default for GraphEngine {
     fn default() -> Self {
         Self::new_memory()
+    }
+}
+
+#[cfg(test)]
+mod poison_recovery_tests {
+    use super::*;
+
+    /// OP-A3: a panic while the id-generator lock is held must not stop the
+    /// engine — the id lock (and the idempotency lock) are recovered, so the next
+    /// `add_node` still gets a canonical id.
+    #[test]
+    fn a_poisoned_locks_do_not_stop_the_engine() {
+        let engine = Arc::new(GraphEngine::new_memory());
+        let held = Arc::clone(&engine);
+        let panicked = std::thread::spawn(move || {
+            let _guard = held.id_gen.lock().expect("first lock");
+            panic!("the holder panics on purpose");
+        })
+        .join();
+        assert!(panicked.is_err(), "the holder must have panicked");
+
+        let scope = ScopeKey::new("t", "p");
+        let node = engine
+            .add_node(
+                &scope,
+                NodeType::Function,
+                PropertyMap::new().with("name", "after the panic".to_string()),
+                Some("idem-after-panic".to_string()),
+            )
+            .expect("add_node recovers the poisoned locks instead of panicking");
+        assert!(
+            !node.id.to_string().is_empty(),
+            "the engine still assigns a canonical id"
+        );
+        // The idempotency lock is recovered too: a repeat of the same key
+        // answers the same node instead of panicking or duplicating.
+        let again = engine
+            .add_node(
+                &scope,
+                NodeType::Function,
+                PropertyMap::new().with("name", "after the panic".to_string()),
+                Some("idem-after-panic".to_string()),
+            )
+            .expect("the idempotent replay still works");
+        assert_eq!(again.id, node.id, "the replay returns the original node");
     }
 }

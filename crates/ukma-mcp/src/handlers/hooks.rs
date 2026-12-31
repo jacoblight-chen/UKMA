@@ -85,7 +85,7 @@ impl IngestSourceStore {
         cursor_base: CursorBase,
         events: Vec<LogEvent>,
     ) {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = ukma_types::lock::lock_recover(&self.inner);
         inner.sources.insert(
             source_ref.to_string(),
             LogSource {
@@ -101,14 +101,14 @@ impl IngestSourceStore {
     /// Returned to the caller as `observed_revision` on every successful
     /// ingest, so the next call can send it as `expected_etag`.
     pub fn etag(&self, source_ref: &str) -> String {
-        let inner = self.inner.lock().unwrap();
+        let inner = ukma_types::lock::lock_recover(&self.inner);
         let version = inner.versions.get(source_ref).copied().unwrap_or(0);
         format!("ingest:{source_ref}:{version}")
     }
 
     /// Record one successful ingest (bumps the source's version).
     pub fn record_ingest(&self, source_ref: &str) {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = ukma_types::lock::lock_recover(&self.inner);
         *inner.versions.entry(source_ref.to_string()).or_insert(0) += 1;
     }
 
@@ -123,7 +123,7 @@ impl IngestSourceStore {
         if key.is_empty() {
             return Ok(None);
         }
-        let inner = self.inner.lock().unwrap();
+        let inner = ukma_types::lock::lock_recover(&self.inner);
         match inner.idempotency.get(key) {
             Some((stored_identity, stored_result)) => {
                 if stored_identity == request_identity {
@@ -145,7 +145,7 @@ impl IngestSourceStore {
         if key.is_empty() {
             return;
         }
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = ukma_types::lock::lock_recover(&self.inner);
         inner
             .idempotency
             .insert(key.to_string(), (request_identity.to_string(), result));
@@ -166,7 +166,7 @@ impl IngestSourceStore {
         cursor: Option<&str>,
         read_limit: Option<u64>,
     ) -> Result<ReadBatch, GatewayError> {
-        let inner = self.inner.lock().unwrap();
+        let inner = ukma_types::lock::lock_recover(&self.inner);
         let source = inner.sources.get(source_ref).ok_or_else(|| {
             GatewayError::new(
                 "SOURCE_UNAVAILABLE",

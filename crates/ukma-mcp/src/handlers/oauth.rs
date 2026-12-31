@@ -46,9 +46,7 @@ pub(crate) fn register_oauth(
             "oauth.client_register",
             Arc::new(move |ctx: &OpContext, input: &Value| {
                 typed(ctx, input, |_request_context, request: ClientRegister| {
-                    let receipt = broker
-                        .lock()
-                        .expect("the oauth broker lock is poisoned")
+                    let receipt = ukma_types::lock::lock_recover(&broker)
                         .register_client(&request, OAuthBroker::now())
                         .map_err(from_oauth)?;
                     // ADR-066/ADR-094: a registered client is a domain event.
@@ -80,10 +78,8 @@ pub(crate) fn register_oauth(
             "oauth.client_list",
             Arc::new(move |ctx: &OpContext, input: &Value| {
                 typed(ctx, input, |_request_context, _request: ClientList| {
-                    let result: ClientListResult = broker
-                        .lock()
-                        .expect("the oauth broker lock is poisoned")
-                        .list_clients();
+                    let result: ClientListResult =
+                        ukma_types::lock::lock_recover(&broker).list_clients();
                     serde_json::to_value(result).map_err(|error| {
                         GatewayError::new(
                             "INTERNAL",
@@ -105,9 +101,7 @@ pub(crate) fn register_oauth(
                     let principal_id = request_context.principal_id.clone();
                     let scopes = request_context.scopes.clone();
                     let scope_count = scopes.len();
-                    let receipt: AuthorizeReceipt = broker
-                        .lock()
-                        .expect("the oauth broker lock is poisoned")
+                    let receipt: AuthorizeReceipt = ukma_types::lock::lock_recover(&broker)
                         .authorize(&request, &principal_id, scopes, OAuthBroker::now())
                         .map_err(from_oauth)?;
                     // ADR-066/ADR-094: an issued code is a domain event. The code
@@ -141,9 +135,7 @@ pub(crate) fn register_oauth(
             "oauth.token",
             Arc::new(move |ctx: &OpContext, input: &Value| {
                 typed(ctx, input, |_request_context, request: TokenExchange| {
-                    let receipt: TokenReceipt = broker
-                        .lock()
-                        .expect("the oauth broker lock is poisoned")
+                    let receipt: TokenReceipt = ukma_types::lock::lock_recover(&broker)
                         .exchange_token(&request, OAuthBroker::now())
                         .map_err(from_oauth)?;
                     // ADR-066/ADR-094: an issued token is a domain event. The
@@ -176,9 +168,7 @@ pub(crate) fn register_oauth(
             "oauth.verify",
             Arc::new(move |ctx: &OpContext, input: &Value| {
                 typed(ctx, input, |_request_context, request: TokenVerify| {
-                    let result: TokenVerifyResult = broker
-                        .lock()
-                        .expect("the oauth broker lock is poisoned")
+                    let result: TokenVerifyResult = ukma_types::lock::lock_recover(&broker)
                         .verify_token(&request.token, OAuthBroker::now())
                         .map_err(from_oauth)?;
                     serde_json::to_value(result).map_err(|error| {

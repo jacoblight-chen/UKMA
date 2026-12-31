@@ -373,7 +373,7 @@ fn index_repository_impl(client: &Client, root: &str) -> String {
     ctx["idempotency_key"] = json!(idempotency_key());
     match call(client, "code.analyze_repository", &ctx, &input) {
         Ok(data) => {
-            *client.revision.lock().unwrap() = Some(sha.clone());
+            *ukma_types::lock::lock_recover(&client.revision) = Some(sha.clone());
             json!({
                 "root": root,
                 "status": "ok",
@@ -389,7 +389,7 @@ fn index_repository_impl(client: &Client, root: &str) -> String {
 
 /// Symbol search (`code.find_symbols`) over the indexed revision.
 fn search_symbols_impl(client: &Client, query: &str, limit: i32) -> String {
-    let Some(revision) = client.revision.lock().unwrap().clone() else {
+    let Some(revision) = ukma_types::lock::lock_recover(&client.revision).clone() else {
         return not_ready_json();
     };
     let limit = limit.clamp(1, 200) as u32;
@@ -418,7 +418,7 @@ fn search_symbols_impl(client: &Client, query: &str, limit: i32) -> String {
 /// The service resolves the revision by finding the index that contains the
 /// symbol, so only the symbol id is needed on the wire.
 fn query_traversal_impl(client: &Client, symbol_id: &str, callers: bool) -> String {
-    let Some(_revision) = client.revision.lock().unwrap().clone() else {
+    let Some(_revision) = ukma_types::lock::lock_recover(&client.revision).clone() else {
         return not_ready_json();
     };
     let input = json!({

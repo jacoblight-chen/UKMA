@@ -416,7 +416,7 @@ impl DocumentService {
     /// Returns `true` when the sink was attached, `false` when one is already
     /// attached.
     pub fn attach_outbox(&self, outbox: Arc<dyn OutboxPort>) -> bool {
-        let mut slot = self.outbox.lock().expect("document outbox slot poisoned");
+        let mut slot = ukma_types::lock::lock_recover(&self.outbox);
         if slot.is_some() {
             return false;
         }
@@ -502,7 +502,7 @@ impl DocumentService {
     }
 
     pub(crate) fn lock(&self) -> MutexGuard<'_, ServiceState> {
-        self.state.lock().expect("document service state poisoned")
+        ukma_types::lock::lock_recover(&self.state)
     }
 
     // -- ADR-084, S11: remote-resource watches -------------------------------

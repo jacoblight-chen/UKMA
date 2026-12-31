@@ -174,18 +174,12 @@ impl SqliteGraphStore {
 
     /// Number of nodes in scope (test helper).
     pub fn node_count(&self, scope: &ScopeKey) -> usize {
-        self.inner
-            .lock()
-            .expect("store lock poisoned")
-            .node_count(scope)
+        ukma_types::lock::lock_recover(&self.inner).node_count(scope)
     }
 
     /// Number of edges in scope (test helper).
     pub fn edge_count(&self, scope: &ScopeKey) -> usize {
-        self.inner
-            .lock()
-            .expect("store lock poisoned")
-            .edge_count(scope)
+        ukma_types::lock::lock_recover(&self.inner).edge_count(scope)
     }
 }
 

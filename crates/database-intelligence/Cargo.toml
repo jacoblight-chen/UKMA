@@ -17,3 +17,4 @@ sha2 = "0.10"
 schemars = { version = "0.8", optional = true }
 ukma-contracts = { path = "../ukma-contracts" }
 ukma-config = { path = "../ukma-config" }
+ukma-types = { path = "../ukma-types" }

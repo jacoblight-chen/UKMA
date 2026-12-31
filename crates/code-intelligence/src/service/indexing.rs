@@ -64,7 +64,7 @@ impl CodeIntelligenceService {
             // W-3.11: worker recycling — recycle the worker if the budget says
             // it is due, before parsing this file.
             {
-                let mut budget = self.parse_budget.lock().expect("parse budget poisoned");
+                let mut budget = ukma_types::lock::lock_recover(&self.parse_budget);
                 if budget.should_recycle() {
                     budget.record_recycle();
                 }
@@ -77,11 +77,8 @@ impl CodeIntelligenceService {
                 Ok(parsed) => parsed.symbols.len() as u64,
                 Err(_) => 0,
             };
-            let decision = self
-                .parse_budget
-                .lock()
-                .expect("parse budget poisoned")
-                .observe_parse(elapsed_ms, cost);
+            let decision =
+                ukma_types::lock::lock_recover(&self.parse_budget).observe_parse(elapsed_ms, cost);
             if parse_result.is_err() || decision.fallback {
                 let code = if parse_result.is_err() {
                     "PARSE_FAILED"

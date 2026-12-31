@@ -267,7 +267,7 @@ impl KanbanStore {
         if key.is_empty() {
             return Ok(None);
         }
-        let inner = self.inner.lock().expect("kanban store poisoned");
+        let inner = ukma_types::lock::lock_recover(&self.inner);
         Ok(inner
             .idempotency
             .get(key)
@@ -279,9 +279,7 @@ impl KanbanStore {
         if key.is_empty() {
             return;
         }
-        self.inner
-            .lock()
-            .expect("kanban store poisoned")
+        ukma_types::lock::lock_recover(&self.inner)
             .idempotency
             .insert(key.to_string(), (request.to_string(), result));
     }
@@ -289,7 +287,7 @@ impl KanbanStore {
     /// `kanban.board_create`: an idempotent create; `IDEMPOTENCY_CONFLICT`
     /// when the board already exists.
     pub fn board_create(&self, request: &BoardCreate) -> Result<BoardCreateResult, GatewayError> {
-        let mut inner = self.inner.lock().expect("kanban store poisoned");
+        let mut inner = ukma_types::lock::lock_recover(&self.inner);
         if inner.boards.contains_key(&request.board_id) {
             return Err(GatewayError::new(
                 "IDEMPOTENCY_CONFLICT",
@@ -308,7 +306,7 @@ impl KanbanStore {
 
     /// `kanban.board_list`: the boards with their card projections.
     pub fn board_list(&self) -> BoardListResult {
-        let inner = self.inner.lock().expect("kanban store poisoned");
+        let inner = ukma_types::lock::lock_recover(&self.inner);
         let boards = inner
             .boards
             .iter()
@@ -334,7 +332,7 @@ impl KanbanStore {
     /// `kanban.card_create`: `NOT_FOUND` when the board is missing,
     /// `IDEMPOTENCY_CONFLICT` when the card exists, the card starts `open`.
     pub fn card_create(&self, request: &CardCreate) -> Result<CardCreateResult, GatewayError> {
-        let mut inner = self.inner.lock().expect("kanban store poisoned");
+        let mut inner = ukma_types::lock::lock_recover(&self.inner);
         let board = inner
             .boards
             .get_mut(&request.board_id)
@@ -388,7 +386,7 @@ impl KanbanStore {
 
     /// `kanban.card_get`: the full card view.
     pub fn card_get(&self, request: &CardGet) -> Result<CardGetResult, GatewayError> {
-        let inner = self.inner.lock().expect("kanban store poisoned");
+        let inner = ukma_types::lock::lock_recover(&self.inner);
         let board = inner
             .boards
             .get(&request.board_id)
@@ -410,7 +408,7 @@ impl KanbanStore {
         request: &CardTransitionRequest,
         expected_etag: Option<&str>,
     ) -> Result<CardTransitionResult, GatewayError> {
-        let mut inner = self.inner.lock().expect("kanban store poisoned");
+        let mut inner = ukma_types::lock::lock_recover(&self.inner);
         let board = inner
             .boards
             .get_mut(&request.board_id)

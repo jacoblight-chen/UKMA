@@ -6,7 +6,14 @@ import re
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SKIP = {"target", ".git", "node_modules", "build", "dist"}
 
-lock_re = re.compile(r"\.lock\(\)\s*\.\s*(unwrap|expect)\(")
+# `\s*` spans newlines on purpose: the chained form
+#     self.event_failures
+#         .lock()
+#         .unwrap()
+#         .push(..)
+# is just as much a poison site as the one-line form (the first version of this
+# script missed 4 of them in memory-domain alone).
+lock_re = re.compile(r"\.lock\(\)\s*\.\s*(unwrap|expect)\(\s*(?:\"[^\"]*\")?\s*\)")
 hits = {}
 for base in ("crates", "apps"):
     for dp, dn, fn in os.walk(os.path.join(ROOT, base)):
@@ -21,9 +28,10 @@ for base in ("crates", "apps"):
             text = io.open(path, encoding="utf-8", errors="replace").read()
             match = re.search(r"^#\[cfg\(test\)\]", text, re.M)
             prod = text[: match.start()] if match else text
-            for i, line in enumerate(prod.split("\n"), 1):
-                if lock_re.search(line):
-                    hits.setdefault(rel, []).append((i, line.strip()[:90]))
+            for found in lock_re.finditer(prod):
+                line_no = prod.count("\n", 0, found.start()) + 1
+                snippet = " ".join(found.group(0).split())[:90]
+                hits.setdefault(rel, []).append((line_no, snippet))
 
 total = sum(len(v) for v in hits.values())
 print("production `.lock().unwrap()/expect()` sites:", total, "in", len(hits), "files")
