@@ -47,6 +47,9 @@ impl LlmPlanner {
         }
     }
 
+    /// OP-D3 (2026-12-31): no caller in this workspace (`scripts/audit/dead_public.py`).
+    /// Kept as public surface — a test-shaped planner constructor (its own doc says "tests"); removing it is an API-change
+    /// decision, recorded in `docs/UKMA_L0-L5_Optimization_Plan.md`.
     /// Build around a provider with an explicit fallback (tests).
     pub fn with_fallback(llm: Arc<dyn LlmProvider>, fallback: HeuristicPlanner) -> Self {
         Self { llm, fallback }

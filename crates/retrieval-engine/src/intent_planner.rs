@@ -146,6 +146,9 @@ pub enum PlannerOutcome {
 }
 
 impl PlannerOutcome {
+    /// OP-D3 (2026-12-31): no caller in this workspace (`scripts/audit/dead_public.py`).
+    /// Kept as public surface — the validated-plan predicate alongside `is_heuristic`; removing it is an API-change
+    /// decision, recorded in `docs/UKMA_L0-L5_Optimization_Plan.md`.
     /// Whether this is a validated plan.
     pub fn is_planned(&self) -> bool {
         matches!(self, Self::Planned(_))

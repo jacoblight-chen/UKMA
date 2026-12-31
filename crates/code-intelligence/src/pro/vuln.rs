@@ -63,6 +63,9 @@ pub struct OsVulnerabilitySource {
 
 #[cfg(feature = "osv")]
 impl OsVulnerabilitySource {
+    /// OP-D3 (2026-12-31): no caller in this workspace (`scripts/audit/dead_public.py`).
+    /// Kept as public surface — a test-shaped builder (custom endpoint + timeout) for the vulnerability client; removing it is an API-change
+    /// decision, recorded in `docs/UKMA_L0-L5_Optimization_Plan.md`.
     /// Build with a custom endpoint (for tests) and a per-query timeout.
     pub fn with_endpoint(endpoint: String, timeout: std::time::Duration) -> Self {
         Self { endpoint, timeout }

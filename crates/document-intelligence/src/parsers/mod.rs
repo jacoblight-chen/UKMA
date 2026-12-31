@@ -61,6 +61,9 @@ impl ParseOutput {
             .map(|candidate| candidate.block_id.as_str())
     }
 
+    /// OP-D3 (2026-12-31): no caller in this workspace (`scripts/audit/dead_public.py`).
+    /// Kept as public surface — a kind-filtered view over `blocks`; removing it is an API-change
+    /// decision, recorded in `docs/UKMA_L0-L5_Optimization_Plan.md`.
     /// Blocks whose kind is one of `kinds`.
     pub fn blocks_of(&self, kinds: &[BlockKind]) -> Vec<&DocumentBlock> {
         self.document

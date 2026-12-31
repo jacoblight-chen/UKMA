@@ -228,6 +228,9 @@ pub fn like_score(name: &str, qualified_name: &str, query: &str) -> f64 {
     }
 }
 
+/// OP-D3 (2026-12-31): no caller in this workspace (`scripts/audit/dead_public.py`).
+/// Kept as public surface — the fuzzy-channel score curve; the search path inlines its own scoring; removing it is an API-change
+/// decision, recorded in `docs/UKMA_L0-L5_Optimization_Plan.md`.
 /// Fuzzy fallback channel score: `1 / (1 + dist)`.
 pub fn fuzzy_score(dist: usize) -> f64 {
     1.0 / (1.0 + dist as f64)

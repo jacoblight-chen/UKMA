@@ -62,6 +62,9 @@ pub struct PortSlice {
 }
 
 impl PortSlice {
+    /// OP-D3 (2026-12-31): no caller in this workspace (`scripts/audit/dead_public.py`).
+    /// Kept as public surface — a migration-ledger accessor (the ledger was retired 2026-12: see NOTICE); removing it is an API-change
+    /// decision, recorded in `docs/UKMA_L0-L5_Optimization_Plan.md`.
     /// The ledger file name (lower case), e.g. `tb2-javascript.yaml`.
     pub fn ledger_file(&self) -> String {
         format!("{}.yaml", self.slice_id.to_ascii_lowercase())
@@ -352,6 +355,9 @@ impl PortRegistry {
         self.get(slice_id).map(|entry| self.level_of(entry))
     }
 
+    /// OP-D3 (2026-12-31): no caller in this workspace (`scripts/audit/dead_public.py`).
+    /// Kept as public surface — a migration-ledger predicate (the ledger was retired 2026-12: see NOTICE); removing it is an API-change
+    /// decision, recorded in `docs/UKMA_L0-L5_Optimization_Plan.md`.
     /// Whether the slice is claimed as ported (and must therefore have
     /// ledger + golden evidence, enforced by the gate).
     pub fn is_ported(&self, slice_id: &str) -> bool {

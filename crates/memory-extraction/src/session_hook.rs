@@ -124,6 +124,9 @@ impl SessionCommitHook {
         self.extractor.extract(&turns).ok()
     }
 
+    /// OP-D3 (2026-12-31): no caller in this workspace (`scripts/audit/dead_public.py`).
+    /// Kept as public surface — the unwired extraction pipeline (OP-C2); removing it is an API-change
+    /// decision, recorded in `docs/UKMA_L0-L5_Optimization_Plan.md`.
     /// Trigger extraction on session close.
     pub fn on_session_close(&self) -> Option<crate::react_extractor::ExtractionResult> {
         if !self.config.extract_on_close {

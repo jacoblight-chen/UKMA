@@ -391,6 +391,9 @@ impl CodeIntelligenceService {
         }
     }
 
+    /// OP-D3 (2026-12-31): no caller in this workspace (`scripts/audit/dead_public.py`).
+    /// Kept as public surface — a service builder setter for the synthesis budget; removing it is an API-change
+    /// decision, recorded in `docs/UKMA_L0-L5_Optimization_Plan.md`.
     /// Override the wall-clock budget for one synthesis pass (milliseconds).
     pub fn with_synthesis_budget(mut self, budget_ms: u64) -> Self {
         self.synthesis_budget_ms = budget_ms;
@@ -410,11 +413,17 @@ impl CodeIntelligenceService {
         ukma_types::lock::lock_recover(&self.parse_budget).worker_generation()
     }
 
+    /// OP-D3 (2026-12-31): no caller in this workspace (`scripts/audit/dead_public.py`).
+    /// Kept as public surface — a whole-tree parse loop the incremental paths replaced; removing it is an API-change
+    /// decision, recorded in `docs/UKMA_L0-L5_Optimization_Plan.md`.
     /// W-3.11: files parsed since the last worker recycle.
     pub fn parse_files_since_recycle(&self) -> u64 {
         ukma_types::lock::lock_recover(&self.parse_budget).files_since_recycle()
     }
 
+    /// OP-D3 (2026-12-31): no caller in this workspace (`scripts/audit/dead_public.py`).
+    /// Kept as public surface — a service builder setter for freshness scoring; removing it is an API-change
+    /// decision, recorded in `docs/UKMA_L0-L5_Optimization_Plan.md`.
     /// W-3.13: replace the index freshness policy (test deployments).
     pub fn with_freshness(mut self, freshness: IndexFreshness) -> Self {
         self.freshness = Mutex::new(freshness);

@@ -1107,6 +1107,7 @@ impl MemoryService {
         Ok(waiting)
     }
 
+    /// OP-D3 (2026-12-31): no caller in this workspace (dead_public.py); kept as surface.
     /// The privacy catalog as a JSON document.
     pub fn privacy_document(&self) -> Option<serde_json::Value> {
         serde_json::to_value(&self.lock().privacy).ok()
@@ -1212,6 +1213,7 @@ impl MemoryService {
         }
     }
 
+    /// OP-D3 (2026-12-31): no caller in this workspace (dead_public.py); kept as surface.
     /// Whether masking is on for this service.
     pub fn privacy_active(&self) -> bool {
         self.lock().privacy_enabled

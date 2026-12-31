@@ -803,6 +803,9 @@ impl MemoryPersistence {
 
     // -- outbox event helper --------------------------------------------------
 
+    /// OP-D3 (2026-12-31): no caller in this workspace (`scripts/audit/dead_public.py`).
+    /// Kept as public surface — the outbox-event constructor for memory mutations; removing it is an API-change
+    /// decision, recorded in `docs/UKMA_L0-L5_Optimization_Plan.md`.
     /// Build an outbox event for a memory mutation.
     pub fn mutation_event(
         operation: &str,

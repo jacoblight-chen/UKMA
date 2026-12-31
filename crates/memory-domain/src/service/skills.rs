@@ -883,6 +883,9 @@ impl MemoryService {
 
     // -- M9-S14-T8: batch rule evaluation over a result set -------------------
 
+    /// OP-D3 (2026-12-31): no caller in this workspace (`scripts/audit/dead_public.py`).
+    /// Kept as public surface — the batch form of rule matching (the single-record form is the one in use); removing it is an API-change
+    /// decision, recorded in `docs/UKMA_L0-L5_Optimization_Plan.md`.
     /// Evaluate all compiled rules against a set of records in one pass.
     ///
     /// Returns `(memory_id, matches)` pairs in the same order as the input, so

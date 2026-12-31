@@ -237,6 +237,9 @@ pub fn detect_add_type(
     None
 }
 
+/// OP-D3 (2026-12-31): no caller in this workspace (`scripts/audit/dead_public.py`).
+/// Kept as public surface — the `add_resource` argument allow-list; a host asked for it and no caller in this workspace reads it; removing it is an API-change
+/// decision, recorded in `docs/UKMA_L0-L5_Optimization_Plan.md`.
 /// The `add_resource` args each Connector type forwards to its plugin via
 /// `param_config`.
 pub fn supported_args(add_type: &str) -> &'static [&'static str] {

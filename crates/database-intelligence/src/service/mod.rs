@@ -170,6 +170,9 @@ impl DatabaseService {
         self
     }
 
+    /// OP-D3 (2026-12-31): no caller in this workspace (`scripts/audit/dead_public.py`).
+    /// Kept as public surface — the content-generator wiring point (DBAPI-06; the LLM-backed generator lands here); removing it is an API-change
+    /// decision, recorded in `docs/UKMA_L0-L5_Optimization_Plan.md`.
     /// Replace the content generator (LLM-backed wiring lands here).
     pub fn with_content_generator(self, generator: Arc<dyn ContentGenerationPort>) -> Self {
         self.attach_content_generator(generator);
