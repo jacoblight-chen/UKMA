@@ -1,5 +1,8 @@
 """P0-WP4 codegen. Single source: operation registry.
 
+OP-D2: also emits contracts/api/test-index.json — the structured binding of
+the registry's `tests:` ids to the `#[test]` functions that sit under them.
+
 Emits:
   crates/ukma-contracts/src/generated/operations.rs   Rust OperationId + spec table
   crates/ukma-contracts/src/generated/mod.rs
@@ -615,6 +618,75 @@ def generate_python(ops) -> str:
     )
 
 
+
+# ---------------------------------------------------------------------------
+# OP-D2: `tests:` id -> `#[test]` binding index
+# ---------------------------------------------------------------------------
+
+TEST_INDEX = Path("contracts/api/test-index.json")
+SOURCE_ROOTS = ("crates", "apps")
+SKIP_DIRS = {"target", ".git", "node_modules"}
+# The card's window: an id binds to a test when it appears in the 10 lines above
+# a `#[test]` attribute or in the first 3 lines after it (the fn name/doc).
+WINDOW_BEFORE = 10
+WINDOW_AFTER = 3
+
+
+def _rust_sources():
+    for root in SOURCE_ROOTS:
+        base = Path(root)
+        if not base.is_dir():
+            continue
+        # sorted by the posix path so the Rust checker (DOC-05) walks the same order
+        for path in sorted(base.rglob("*.rs"), key=lambda p: p.as_posix()):
+            if any(part in SKIP_DIRS for part in path.parts):
+                continue
+            yield path.as_posix(), path.read_text(encoding="utf-8", errors="replace").split("\n")
+
+
+def test_windows():
+    """[(file, #[test] line, fn name, window text)] over every Rust source."""
+    windows = []
+    for rel, lines in _rust_sources():
+        for i, line in enumerate(lines):
+            if line.strip() != "#[test]":
+                continue
+            low = max(0, i - WINDOW_BEFORE)
+            high = min(len(lines), i + 1 + WINDOW_AFTER)
+            name = ""
+            for probe in range(i + 1, min(len(lines), i + 5)):
+                stripped = lines[probe].strip()
+                if stripped.startswith("fn "):
+                    name = stripped[3:].split("(")[0].split("<")[0].strip()
+                    break
+            windows.append((rel, i + 1, name, "\n".join(lines[low:high])))
+    return windows
+
+
+def generate_test_index(ops):
+    """The index document: id -> file:line of the `#[test]` that covers it."""
+    ids = sorted({tid for op in ops for tid in (op.get("tests") or [])})
+    windows = test_windows()
+    entries = []
+    unbound = []
+    for tid in ids:
+        hit = next((w for w in windows if tid in w[3]), None)
+        if hit is None:
+            unbound.append(tid)
+        else:
+            entries.append(
+                {"id": tid, "file": hit[0], "line": hit[1], "test": hit[2]}
+            )
+    return {
+        "schema": "ukma.test-index/1",
+        "source": "scripts/gen_contracts.py",
+        "test_ids": len(ids),
+        "bound": len(entries),
+        "entries": entries,
+        "unbound": unbound,
+    }
+
+
 def main() -> None:
     ops = REG["operations"]
     # ADR-075: the registry's own count is the single source of truth; the
@@ -709,6 +781,12 @@ def main() -> None:
     # ---- Python (ADR-113) ----
     PY_DIR.mkdir(parents=True, exist_ok=True)
     (PY_DIR / "ukma_operations.py").write_text(generate_python(ops), encoding="utf-8")
+    # OP-D2: the structured `tests:` id -> `#[test]` bindings (ukma-contract-check
+    # DOC-05 reads this file and re-scans the sources to detect drift).
+    TEST_INDEX.write_text(
+        json.dumps(generate_test_index(ops), indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
 
     print(f"rust operations: {len(ops)}")
     print(f"mcp tools: {len(manifest['tools'])} (+{len(manifest['tools'])} input schemas)")

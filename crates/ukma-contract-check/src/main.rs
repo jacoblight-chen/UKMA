@@ -38,6 +38,17 @@ const EVENT_REGISTRY: &str = "contracts/events/event-registry.yaml";
 const SCHEMA_DIR: &str = "contracts/schema/v1";
 const FIXTURE_DIR: &str = "contracts/fixtures/v1";
 const MCP_MANIFEST: &str = "contracts/mcp/tool-manifest.json";
+/// OP-D2: the generated `tests:` id -> `#[test]` binding index.
+const TEST_INDEX: &str = "contracts/api/test-index.json";
+/// OP-D2 ratchet: how many registry test ids bind to a `#[test]` window today.
+/// The check fails if the binding count drops below it; raise it when bindings
+/// are added, never lower it.
+const TEST_BINDING_FLOOR: usize = 112;
+/// The registry's `tests:` ids that currently have no `#[test]` window are
+/// listed by DOC-05 on every run — the floor above is the assertion, this is
+/// the visibility.
+const TEST_WINDOW_BEFORE: usize = 10;
+const TEST_WINDOW_AFTER: usize = 3;
 
 /// The 15 fields §41.1 requires on every operation.
 const REQUIRED_OPERATION_FIELDS: [&str; 15] = [
@@ -485,6 +496,112 @@ impl SchemaCache {
         outcome
     }
 }
+/// One `#[test]` in the Rust sources with the window DOC-05 looks at.
+struct TestWindow {
+    file: String,
+    /// 1-based line of the `#[test]` attribute.
+    line: usize,
+    /// The function name, when the attribute is followed by `fn …`.
+    name: String,
+    /// The 10 lines above the attribute plus the 3 below it.
+    window: String,
+}
+
+/// Every `.rs` under `crates/` and `apps/`, in the same order the generator
+/// uses (root order, then the posix path) so the two walks cannot disagree.
+fn rust_sources(root: &Path) -> Vec<(String, Vec<String>)> {
+    fn walk(dir: &Path, out: &mut Vec<(String, Vec<String>)>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+        paths.sort();
+        for path in paths {
+            let name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().to_string())
+                .unwrap_or_default();
+            if path.is_dir() {
+                if matches!(name.as_str(), "target" | ".git" | "node_modules") {
+                    continue;
+                }
+                walk(&path, out);
+            } else if name.ends_with(".rs") {
+                let Ok(text) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                // The walk may start at "." (the checker runs from the repo
+                // root): drop the "./" so the paths match the ones the
+                // generator writes into `contracts/api/test-index.json`.
+                let rel = path.to_string_lossy().replace('\\', "/");
+                let rel = rel.strip_prefix("./").unwrap_or(&rel).to_string();
+                out.push((rel, text.split('\n').map(str::to_string).collect()));
+            }
+        }
+    }
+
+    let mut files = Vec::new();
+    for source in ["crates", "apps"] {
+        let mut found = Vec::new();
+        walk(&root.join(source), &mut found);
+        found.sort_by(|left, right| left.0.cmp(&right.0));
+        files.extend(found);
+    }
+    files
+}
+
+/// Every `#[test]` window in the workspace (OP-D2).
+fn test_windows(root: &Path) -> Vec<TestWindow> {
+    let mut windows = Vec::new();
+    for (file, lines) in rust_sources(root) {
+        for (index, line) in lines.iter().enumerate() {
+            if line.trim() != "#[test]" {
+                continue;
+            }
+            let low = index.saturating_sub(TEST_WINDOW_BEFORE);
+            let high = (index + 1 + TEST_WINDOW_AFTER).min(lines.len());
+            let mut name = String::new();
+            for line in lines
+                .iter()
+                .skip(index + 1)
+                .take(4.min(lines.len().saturating_sub(index + 1)))
+            {
+                let stripped = line.trim();
+                if let Some(rest) = stripped.strip_prefix("fn ") {
+                    name = rest
+                        .split('(')
+                        .next()
+                        .unwrap_or_default()
+                        .split('<')
+                        .next()
+                        .unwrap_or_default()
+                        .trim()
+                        .to_string();
+                    break;
+                }
+            }
+            windows.push(TestWindow {
+                file: file.clone(),
+                line: index + 1,
+                name,
+                window: lines[low..high].join("\n"),
+            });
+        }
+    }
+    windows
+}
+
+/// The registry's `tests:` ids, deduplicated and sorted (OP-D2).
+fn registry_test_ids(operations: &[&Yaml]) -> BTreeSet<String> {
+    let mut ids = BTreeSet::new();
+    for operation in operations {
+        for id in get(operation, "tests").map(as_seq).unwrap_or_default() {
+            ids.insert(id);
+        }
+    }
+    ids
+}
+
 fn section_of(registry: &Yaml) -> Vec<String> {
     registry
         .get("operations")
@@ -1409,6 +1526,160 @@ fn main() -> ExitCode {
     });
 
     lap("output ----------");
+    // ---------- DOC-05: `tests:` ids bind to `#[test]` functions (OP-D2) ----------
+    // The registry names the test ids that cover each operation. "Mentioned
+    // somewhere in the sources" is not a binding, so this section measures the
+    // ids that sit in the 10-line window above a `#[test]` (or its name/doc),
+    // compares that measurement with the committed `contracts/api/test-index.json`
+    // and names every id that is still unbound. The count may only grow
+    // (`TEST_BINDING_FLOOR`); the unbound list is printed, never silently passed.
+    {
+        let test_ids = registry_test_ids(&operations);
+        let windows = test_windows(Path::new("."));
+        let mut bound: BTreeMap<String, (String, usize, String)> = BTreeMap::new();
+        let mut unbound: Vec<String> = Vec::new();
+        for id in &test_ids {
+            match windows
+                .iter()
+                .find(|window| window.window.contains(id.as_str()))
+            {
+                Some(hit) => {
+                    bound.insert(id.clone(), (hit.file.clone(), hit.line, hit.name.clone()));
+                }
+                None => unbound.push(id.clone()),
+            }
+        }
+        report.check("DOC-05", !test_ids.is_empty(), || {
+            "the registry declares no `tests:` ids".to_string()
+        });
+        report.check("DOC-05", bound.len() >= TEST_BINDING_FLOOR, || {
+            format!(
+                "only {} of {} registry test ids bind to a #[test] window (floor {}); unbound: {}",
+                bound.len(),
+                test_ids.len(),
+                TEST_BINDING_FLOOR,
+                unbound.join(", ")
+            )
+        });
+        let unbound_note = if unbound.is_empty() {
+            String::new()
+        } else if unbound.len() <= 12 {
+            format!(" ({})", unbound.join(", "))
+        } else {
+            format!(
+                " ({} … and {} more; the full list is in {TEST_INDEX})",
+                unbound[..12].join(", "),
+                unbound.len() - 12
+            )
+        };
+        println!(
+            "DOC-05 test ids: {} total, {} bound to a #[test] window, {} unbound{}",
+            test_ids.len(),
+            bound.len(),
+            unbound.len(),
+            unbound_note
+        );
+        match std::fs::read_to_string(TEST_INDEX)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+        {
+            None => report.fail(
+                "DOC-05",
+                format!(
+                    "{TEST_INDEX} is missing or unreadable; run `python scripts/gen_contracts.py`"
+                ),
+            ),
+            Some(index) => {
+                let mut documented: BTreeMap<String, (String, u64, String)> = BTreeMap::new();
+                for entry in index
+                    .get("entries")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                {
+                    documented.insert(
+                        entry
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string(),
+                        (
+                            entry
+                                .get("file")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default()
+                                .to_string(),
+                            entry
+                                .get("line")
+                                .and_then(Value::as_u64)
+                                .unwrap_or_default(),
+                            entry
+                                .get("test")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default()
+                                .to_string(),
+                        ),
+                    );
+                }
+                let mut drift = Vec::new();
+                for (id, (file, line, name)) in &bound {
+                    match documented.get(id) {
+                        Some((cached_file, cached_line, cached_name))
+                            if cached_file == file
+                                && *cached_line == *line as u64
+                                && cached_name == name => {}
+                        Some(other) => drift.push(format!(
+                            "{id}: live {file}:{line} ({name}) vs indexed {}:{} ({})",
+                            other.0, other.1, other.2
+                        )),
+                        None => drift.push(format!(
+                            "{id}: bound at {file}:{line} but absent from the index"
+                        )),
+                    }
+                }
+                for id in documented.keys() {
+                    if !bound.contains_key(id) {
+                        drift.push(format!("{id}: in the index but no longer bound"));
+                    }
+                }
+                report.check("DOC-05", drift.is_empty(), || {
+                    format!(
+                        "{TEST_INDEX} is stale — run `python scripts/gen_contracts.py`; {} difference(s): {}",
+                        drift.len(),
+                        drift.iter().take(5).cloned().collect::<Vec<_>>().join("; ")
+                    )
+                });
+                let documented_ids = index.get("test_ids").and_then(Value::as_u64);
+                report.check(
+                    "DOC-05",
+                    documented_ids == Some(test_ids.len() as u64),
+                    || {
+                        format!(
+                            "the index declares {} test ids, the registry has {}",
+                            documented_ids.unwrap_or_default(),
+                            test_ids.len()
+                        )
+                    },
+                );
+                let documented_unbound: BTreeSet<String> = index
+                    .get("unbound")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|value| value.as_str().map(str::to_string))
+                    .collect();
+                let live_unbound: BTreeSet<String> = unbound.iter().cloned().collect();
+                report.check("DOC-05", documented_unbound == live_unbound, || {
+                    format!(
+                        "the index's unbound list differs from the live scan ({} vs {})",
+                        documented_unbound.len(),
+                        live_unbound.len()
+                    )
+                });
+            }
+        }
+    }
+
     if timings {
         SCHEMA_CACHE_STATS.print();
     }
@@ -1573,6 +1844,87 @@ mod tests {
             .validate("k", &schema, &shared, &wire, &instance)
             .expect_err("a different schema under the same key is still refused");
         assert!(error.contains("schema cache key collision"), "got: {error}");
+    }
+
+    /// The repository root, derived from this crate's manifest — the DOC-05
+    /// scan reads the real sources, and `cargo test` runs with the *crate*
+    /// directory as its working directory.
+    fn repo_root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .to_path_buf()
+    }
+
+    /// OP-D2 positive: the scan finds the `#[test]` windows and binds at least
+    /// `TEST_BINDING_FLOOR` of the registry's ids — a known one (`CAPI-01`)
+    /// binds to a named test.
+    #[test]
+    fn doc05_binds_the_registry_test_ids_to_test_windows() {
+        let root = repo_root();
+        let registry = load_yaml(&root.join(REGISTRY).to_string_lossy()).expect("registry");
+        let operations: Vec<&Yaml> = registry
+            .get("operations")
+            .and_then(Yaml::as_sequence)
+            .map(|seq| seq.iter().collect())
+            .unwrap_or_default();
+        let ids = registry_test_ids(&operations);
+        assert!(
+            ids.len() > TEST_BINDING_FLOOR,
+            "the registry names {} test ids, the floor is {TEST_BINDING_FLOOR}",
+            ids.len()
+        );
+        let windows = test_windows(&root);
+        let bound: Vec<&String> = ids
+            .iter()
+            .filter(|id| {
+                windows
+                    .iter()
+                    .any(|window| window.window.contains(id.as_str()))
+            })
+            .collect();
+        assert!(
+            bound.len() >= TEST_BINDING_FLOOR,
+            "only {} of {} ids bind to a #[test] window (floor {TEST_BINDING_FLOOR})",
+            bound.len(),
+            ids.len()
+        );
+        let capi01 = windows
+            .iter()
+            .find(|window| window.window.contains("CAPI-01"))
+            .expect("CAPI-01 binds to a #[test] window");
+        assert!(
+            !capi01.name.is_empty(),
+            "the binding names the test it points at"
+        );
+        assert!(capi01.line > 0, "the binding carries the attribute's line");
+    }
+
+    /// OP-D2 negative: an id that no `#[test]` window mentions is *unbound* —
+    /// the check reports it by name rather than counting it as covered.
+    #[test]
+    fn doc05_names_an_id_that_no_test_window_covers() {
+        let root = repo_root();
+        let windows = test_windows(&root);
+        let fake = "ZZ-NO-SUCH-TEST-ID-99";
+        assert!(
+            !windows.iter().any(|window| window.window.contains(fake)),
+            "the fixture id must not exist in the sources"
+        );
+        // The rule the check implements: a window that does not contain the id
+        // cannot bind it, so the id lands on the unbound list (and the floor
+        // assertion is what would fail if the list grew).
+        let mut synthetic = BTreeSet::new();
+        synthetic.insert(fake.to_string());
+        let unbound: Vec<&String> = synthetic
+            .iter()
+            .filter(|id| {
+                !windows
+                    .iter()
+                    .any(|window| window.window.contains(id.as_str()))
+            })
+            .collect();
+        assert_eq!(unbound.len(), 1, "the uncovered id is named, not dropped");
     }
 
     /// Failure path: a schema that cannot compile is an error, and nothing is

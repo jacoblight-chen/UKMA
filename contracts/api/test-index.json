@@ -1,0 +1,867 @@
+{
+  "bound": 112,
+  "entries": [
+    {
+      "file": "crates/code-intelligence/tests/capi_matrix.rs",
+      "id": "CAPI-01",
+      "line": 173,
+      "test": "capi01_valid_analysis_publishes_a_complete_manifest"
+    },
+    {
+      "file": "crates/code-intelligence/tests/capi_matrix.rs",
+      "id": "CAPI-02",
+      "line": 325,
+      "test": "capi02_unknown_job_and_missing_scope"
+    },
+    {
+      "file": "crates/code-intelligence/tests/capi_matrix.rs",
+      "id": "CAPI-03",
+      "line": 325,
+      "test": "capi02_unknown_job_and_missing_scope"
+    },
+    {
+      "file": "crates/code-intelligence/tests/capi_matrix.rs",
+      "id": "CAPI-04",
+      "line": 543,
+      "test": "capi04_get_symbol_paths"
+    },
+    {
+      "file": "crates/code-intelligence/tests/capi_matrix.rs",
+      "id": "CAPI-05",
+      "line": 543,
+      "test": "capi04_get_symbol_paths"
+    },
+    {
+      "file": "crates/code-intelligence/tests/capi_matrix.rs",
+      "id": "CAPI-06",
+      "line": 543,
+      "test": "capi04_get_symbol_paths"
+    },
+    {
+      "file": "crates/code-intelligence/tests/capi_matrix.rs",
+      "id": "CAPI-10",
+      "line": 878,
+      "test": "capi10_impact_reports_paths_tests_and_honest_completeness"
+    },
+    {
+      "file": "crates/code-intelligence/tests/capi_matrix.rs",
+      "id": "CAPI-11",
+      "line": 982,
+      "test": "capi11_edit_context_respects_the_token_budget"
+    },
+    {
+      "file": "crates/code-intelligence/tests/capi_matrix.rs",
+      "id": "CAPI-12",
+      "line": 1109,
+      "test": "capi12_revision_diff_classifies_added_removed_and_modified"
+    },
+    {
+      "file": "crates/code-intelligence/tests/capi_matrix.rs",
+      "id": "CAPI-13",
+      "line": 1176,
+      "test": "capi13_invalidate_is_stale_not_delete_and_needs_the_etag"
+    },
+    {
+      "file": "crates/code-intelligence/tests/parity_matrix.rs",
+      "id": "CAPI-14",
+      "line": 171,
+      "test": "ai_context_valid_returns_sections"
+    },
+    {
+      "file": "crates/code-intelligence/tests/parity_matrix.rs",
+      "id": "CAPI-15",
+      "line": 276,
+      "test": "curated_context_valid_ranks_matches"
+    },
+    {
+      "file": "crates/code-intelligence/tests/parity_matrix.rs",
+      "id": "CAPI-16",
+      "line": 374,
+      "test": "complexity_valid_reports_functions"
+    },
+    {
+      "file": "crates/code-intelligence/tests/parity_matrix.rs",
+      "id": "CAPI-17",
+      "line": 478,
+      "test": "circular_deps_valid_returns_a_page"
+    },
+    {
+      "file": "crates/code-intelligence/tests/parity_matrix.rs",
+      "id": "CAPI-18",
+      "line": 561,
+      "test": "hot_paths_valid_ranks_by_callers"
+    },
+    {
+      "file": "crates/code-intelligence/tests/parity_matrix.rs",
+      "id": "CAPI-19",
+      "line": 657,
+      "test": "dead_imports_valid_returns_a_page"
+    },
+    {
+      "file": "crates/code-intelligence/tests/parity_matrix.rs",
+      "id": "CAPI-20",
+      "line": 739,
+      "test": "module_summary_valid_groups_by_directory"
+    },
+    {
+      "file": "crates/code-intelligence/tests/parity_matrix.rs",
+      "id": "CAPI-21",
+      "line": 843,
+      "test": "pattern_search_valid_finds_hits"
+    },
+    {
+      "file": "crates/code-intelligence/tests/parity_matrix.rs",
+      "id": "CAPI-22",
+      "line": 949,
+      "test": "error_search_valid_returns_a_page"
+    },
+    {
+      "file": "crates/code-intelligence/tests/parity_matrix.rs",
+      "id": "CAPI-23",
+      "line": 1033,
+      "test": "signature_search_valid_returns_symbols"
+    },
+    {
+      "file": "crates/code-intelligence/tests/parity_matrix.rs",
+      "id": "CAPI-24",
+      "line": 1145,
+      "test": "entry_points_valid_finds_main"
+    },
+    {
+      "file": "crates/code-intelligence/tests/parity_matrix.rs",
+      "id": "CAPI-25",
+      "line": 1226,
+      "test": "related_tests_valid_returns_a_page"
+    },
+    {
+      "file": "crates/code-intelligence/tests/parity_matrix.rs",
+      "id": "CAPI-26",
+      "line": 1326,
+      "test": "index_files_valid_extends_the_base_revision"
+    },
+    {
+      "file": "crates/code-intelligence/tests/parity_matrix.rs",
+      "id": "CAPI-27",
+      "line": 1451,
+      "test": "pr_context_valid_reports_the_change"
+    },
+    {
+      "file": "crates/code-intelligence/tests/gap_closure.rs",
+      "id": "CAPI-29",
+      "line": 362,
+      "test": "capi15_traverse_positive_collects_bounded_edges"
+    },
+    {
+      "file": "crates/code-intelligence/tests/gap_closure.rs",
+      "id": "CAPI-30",
+      "line": 515,
+      "test": "capi16_detailed_symbol_carries_complexity_and_calls"
+    },
+    {
+      "file": "crates/code-intelligence/tests/gap_closure.rs",
+      "id": "CAPI-31",
+      "line": 637,
+      "test": "capi17_index_directory_indexes_only_the_prefixed_files"
+    },
+    {
+      "file": "crates/code-intelligence/tests/routes_golden.rs",
+      "id": "CAPI-34",
+      "line": 857,
+      "test": "capi34_list_routes_positive"
+    },
+    {
+      "file": "crates/code-intelligence/src/service/context.rs",
+      "id": "CAPI-40",
+      "line": 884,
+      "test": "whole_file_context_is_numbered_verbatim_and_bounded"
+    },
+    {
+      "file": "crates/code-intelligence/tests/cross_tier.rs",
+      "id": "CAPI-41",
+      "line": 313,
+      "test": "capi41_cross_tier_hit_reports_every_other_tier_in_range"
+    },
+    {
+      "file": "crates/code-intelligence/tests/advanced_ops.rs",
+      "id": "CAPI-42",
+      "line": 760,
+      "test": "capi42_find_by_imports_limit_caps_the_page"
+    },
+    {
+      "file": "crates/code-intelligence/tests/advanced_ops.rs",
+      "id": "CAPI-44",
+      "line": 653,
+      "test": "capi44_parameter_flow_rejects_an_empty_parameter"
+    },
+    {
+      "file": "crates/code-intelligence/tests/mining_ops.rs",
+      "id": "CAPI-46",
+      "line": 82,
+      "test": "capi46_mining_history_mines_the_whole_revision_by_line_count"
+    },
+    {
+      "file": "crates/code-intelligence/tests/mining_ops.rs",
+      "id": "CAPI-47",
+      "line": 201,
+      "test": "capi47_mining_history_file_walks_a_file_across_revisions"
+    },
+    {
+      "file": "crates/code-intelligence/tests/mining_ops.rs",
+      "id": "CAPI-48",
+      "line": 300,
+      "test": "capi48_search_git_history_matches_line_text_across_revisions"
+    },
+    {
+      "file": "crates/code-intelligence/src/service/analysis.rs",
+      "id": "CAPI-57",
+      "line": 1797,
+      "test": "list_file_tree_reports_files_languages_and_counts"
+    },
+    {
+      "file": "crates/code-intelligence/src/service/analysis.rs",
+      "id": "CAPI-58",
+      "line": 1868,
+      "test": "control_flow_reports_blocks_and_cyclomatic"
+    },
+    {
+      "file": "crates/memory-domain/src/service/gateway.rs",
+      "id": "CAPI-60",
+      "line": 3259,
+      "test": "new_context_resets_the_window_and_records_a_handover"
+    },
+    {
+      "file": "crates/memory-domain/src/service/gateway.rs",
+      "id": "CAPI-61",
+      "line": 3259,
+      "test": "new_context_resets_the_window_and_records_a_handover"
+    },
+    {
+      "file": "crates/code-intelligence/src/service/analysis.rs",
+      "id": "CAPI-62",
+      "line": 1916,
+      "test": "prompt_inject_matches_prompt_tokens_to_symbols"
+    },
+    {
+      "file": "crates/document-intelligence/tests/dapi_matrix.rs",
+      "id": "DAPI-01",
+      "line": 182,
+      "test": "dapi01_ingest_commits_a_parsed_document"
+    },
+    {
+      "file": "crates/document-intelligence/tests/dapi_matrix.rs",
+      "id": "DAPI-02",
+      "line": 291,
+      "test": "dapi02_unknown_job_and_missing_scope"
+    },
+    {
+      "file": "crates/document-intelligence/tests/dapi_matrix.rs",
+      "id": "DAPI-03",
+      "line": 291,
+      "test": "dapi02_unknown_job_and_missing_scope"
+    },
+    {
+      "file": "crates/document-intelligence/tests/dapi_matrix.rs",
+      "id": "DAPI-04",
+      "line": 362,
+      "test": "dapi04_get_document_pages_blocks_and_hides_them_on_request"
+    },
+    {
+      "file": "crates/document-intelligence/tests/dapi_matrix.rs",
+      "id": "DAPI-05",
+      "line": 428,
+      "test": "dapi05_parse_preview_persists_nothing"
+    },
+    {
+      "file": "crates/document-intelligence/tests/dapi_matrix.rs",
+      "id": "DAPI-06",
+      "line": 477,
+      "test": "dapi06_search_matches_terms_and_respects_scope_and_kinds"
+    },
+    {
+      "file": "crates/document-intelligence/tests/dapi_matrix.rs",
+      "id": "DAPI-07",
+      "line": 550,
+      "test": "dapi07_requirements_are_candidates_with_a_strength_and_id"
+    },
+    {
+      "file": "crates/document-intelligence/tests/dapi_matrix.rs",
+      "id": "DAPI-08",
+      "line": 550,
+      "test": "dapi07_requirements_are_candidates_with_a_strength_and_id"
+    },
+    {
+      "file": "crates/document-intelligence/tests/dapi_matrix.rs",
+      "id": "DAPI-11",
+      "line": 790,
+      "test": "dapi11_consistency_reports_dangling_anchors_unverified_and_ambiguity"
+    },
+    {
+      "file": "crates/document-intelligence/tests/dapi_matrix.rs",
+      "id": "DAPI-12",
+      "line": 858,
+      "test": "dapi12_compare_revisions_classifies_changes"
+    },
+    {
+      "file": "crates/document-intelligence/tests/dapi_matrix.rs",
+      "id": "DAPI-13",
+      "line": 903,
+      "test": "dapi13_invalidate_is_stale_not_delete"
+    },
+    {
+      "file": "crates/document-intelligence/tests/parity_matrix.rs",
+      "id": "DAPI-15",
+      "line": 162,
+      "test": "list_doc_sources_valid_lists_ingested_documents"
+    },
+    {
+      "file": "crates/document-intelligence/tests/parity_matrix.rs",
+      "id": "DAPI-16",
+      "line": 250,
+      "test": "generate_architecture_doc_valid_renders_markdown"
+    },
+    {
+      "file": "crates/document-intelligence/tests/dapi_matrix.rs",
+      "id": "DAPI-17",
+      "line": 1173,
+      "test": "dapi17_remove_source_positive_and_tombstone"
+    },
+    {
+      "file": "crates/database-intelligence/tests/service_matrix.rs",
+      "id": "DBAPI-01",
+      "line": 144,
+      "test": "connect_registers_a_probe_and_the_view_is_credential_free"
+    },
+    {
+      "file": "crates/database-intelligence/tests/service_matrix.rs",
+      "id": "DBAPI-02",
+      "line": 357,
+      "test": "disconnect_removes_the_connection_and_reports_the_dropped_profile"
+    },
+    {
+      "file": "crates/database-intelligence/tests/service_matrix.rs",
+      "id": "DBAPI-03",
+      "line": 406,
+      "test": "connections_are_invisible_across_tenants_and_projects"
+    },
+    {
+      "file": "crates/database-intelligence/tests/service_matrix.rs",
+      "id": "DBAPI-04",
+      "line": 441,
+      "test": "profile_introspects_once_and_serves_the_cache_until_refreshed"
+    },
+    {
+      "file": "crates/database-intelligence/tests/service_matrix.rs",
+      "id": "DBAPI-05",
+      "line": 495,
+      "test": "query_plans_against_the_profile_and_returns_grounded_rows"
+    },
+    {
+      "file": "crates/database-intelligence/tests/service_matrix.rs",
+      "id": "DBAPI-06",
+      "line": 580,
+      "test": "generate_renders_the_rows_it_was_given"
+    },
+    {
+      "file": "crates/ukma-integration/tests/history_import.rs",
+      "id": "G-110",
+      "line": 157,
+      "test": "an_import_succeeds_and_the_content_is_searchable"
+    },
+    {
+      "file": "crates/ukma-hooks/tests/lifecycle.rs",
+      "id": "HOOK-01",
+      "line": 100,
+      "test": "mc_hook_01_a_start_injects_at_most_top_k"
+    },
+    {
+      "file": "crates/memory-domain/tests/mapi_matrix.rs",
+      "id": "MAPI-01",
+      "line": 218,
+      "test": "mapi01_open_agent_scope_requires_the_delegate_scope"
+    },
+    {
+      "file": "crates/memory-domain/tests/mapi_matrix.rs",
+      "id": "MAPI-02",
+      "line": 390,
+      "test": "mapi02_close_agent_scope_seals_and_reports_status"
+    },
+    {
+      "file": "crates/memory-domain/tests/mapi_matrix.rs",
+      "id": "MAPI-03",
+      "line": 542,
+      "test": "mapi03_put_working_block_writes_inside_the_budget"
+    },
+    {
+      "file": "crates/memory-domain/tests/mapi_matrix.rs",
+      "id": "MAPI-04",
+      "line": 888,
+      "test": "mapi04_list_working_blocks_pages_within_the_sandbox"
+    },
+    {
+      "file": "crates/memory-domain/tests/mapi_matrix.rs",
+      "id": "MAPI-05",
+      "line": 962,
+      "test": "mapi05_remove_working_block_deletes_and_returns_a_receipt"
+    },
+    {
+      "file": "crates/memory-domain/tests/mapi_matrix.rs",
+      "id": "MAPI-06",
+      "line": 1065,
+      "test": "mapi06_store_episode_is_idempotent_and_reports_conflicts"
+    },
+    {
+      "file": "crates/memory-domain/tests/mapi_matrix.rs",
+      "id": "MAPI-07",
+      "line": 1162,
+      "test": "mapi07_search_ranks_live_records_and_hides_other_tenants"
+    },
+    {
+      "file": "crates/memory-domain/tests/mapi_matrix.rs",
+      "id": "MAPI-08",
+      "line": 1242,
+      "test": "mapi08_retrieve_honours_detail_and_the_token_ceiling"
+    },
+    {
+      "file": "crates/memory-domain/tests/mapi_matrix.rs",
+      "id": "MAPI-09",
+      "line": 1330,
+      "test": "mapi09_update_revision_appends_and_checks_the_etag"
+    },
+    {
+      "file": "crates/memory-domain/tests/p6_matrix.rs",
+      "id": "MAPI-10",
+      "line": 118,
+      "test": "mapi10_propose_fact_requires_evidence_and_a_write_scope"
+    },
+    {
+      "file": "crates/memory-domain/tests/p6_matrix.rs",
+      "id": "MAPI-11",
+      "line": 173,
+      "test": "mapi11_verify_fact_checks_etag_scope_and_state"
+    },
+    {
+      "file": "crates/memory-domain/tests/p6_matrix.rs",
+      "id": "MAPI-12",
+      "line": 334,
+      "test": "mapi12_find_conflicts_is_scoped_and_bounded"
+    },
+    {
+      "file": "crates/memory-domain/tests/mapi_matrix.rs",
+      "id": "MAPI-13",
+      "line": 1374,
+      "test": "mapi13_fold_produces_a_bounded_result_with_evidence"
+    },
+    {
+      "file": "crates/memory-domain/tests/mapi_matrix.rs",
+      "id": "MAPI-14",
+      "line": 1515,
+      "test": "mapi14_and_15_page_out_and_back_in_with_integrity"
+    },
+    {
+      "file": "crates/memory-domain/tests/mapi_matrix.rs",
+      "id": "MAPI-15",
+      "line": 1515,
+      "test": "mapi14_and_15_page_out_and_back_in_with_integrity"
+    },
+    {
+      "file": "crates/memory-domain/tests/mapi_matrix.rs",
+      "id": "MAPI-16",
+      "line": 1682,
+      "test": "mapi16_and_17_commit_inside_the_window"
+    },
+    {
+      "file": "crates/memory-domain/tests/mapi_matrix.rs",
+      "id": "MAPI-17",
+      "line": 1682,
+      "test": "mapi16_and_17_commit_inside_the_window"
+    },
+    {
+      "file": "crates/memory-domain/tests/p6_matrix.rs",
+      "id": "MAPI-18",
+      "line": 409,
+      "test": "mapi18_consolidate_promotes_only_claims_that_pass_the_gate"
+    },
+    {
+      "file": "crates/memory-domain/tests/p6_matrix.rs",
+      "id": "MAPI-19",
+      "line": 409,
+      "test": "mapi18_consolidate_promotes_only_claims_that_pass_the_gate"
+    },
+    {
+      "file": "crates/memory-domain/tests/p6_matrix.rs",
+      "id": "MAPI-21",
+      "line": 765,
+      "test": "mapi21_to_mapi22_the_procedure_lifecycle_runs_end_to_end"
+    },
+    {
+      "file": "crates/memory-domain/tests/p6_matrix.rs",
+      "id": "MAPI-22",
+      "line": 765,
+      "test": "mapi21_to_mapi22_the_procedure_lifecycle_runs_end_to_end"
+    },
+    {
+      "file": "crates/memory-domain/tests/mapi_matrix.rs",
+      "id": "MAPI-23",
+      "line": 1844,
+      "test": "mapi23_forget_tombstones_and_keeps_authorities"
+    },
+    {
+      "file": "crates/memory-domain/tests/mapi_matrix.rs",
+      "id": "MAPI-24",
+      "line": 1959,
+      "test": "mapi24_evaluate_eviction_protects_task_state_and_honours_dry_run"
+    },
+    {
+      "file": "crates/memory-domain/tests/mapi_matrix.rs",
+      "id": "MAPI-25",
+      "line": 2123,
+      "test": "mapi25_get_budget_reports_the_registered_split"
+    },
+    {
+      "file": "crates/memory-domain/tests/gap_closure.rs",
+      "id": "MAPI-26",
+      "line": 147,
+      "test": "mapi26_context_positive_matches_path_and_symbol"
+    },
+    {
+      "file": "crates/memory-domain/tests/gap_closure.rs",
+      "id": "MAPI-27",
+      "line": 334,
+      "test": "mapi27_list_positive_pages_and_filters_kinds"
+    },
+    {
+      "file": "crates/memory-domain/tests/gap_closure.rs",
+      "id": "MAPI-28",
+      "line": 507,
+      "test": "mapi28_stats_positive_counts_kinds_and_blocks"
+    },
+    {
+      "file": "crates/ukma-mcp/src/handlers/mcp_tool.rs",
+      "id": "MCP-01",
+      "line": 602,
+      "test": "register_requires_write_scope"
+    },
+    {
+      "file": "crates/ukma-mcp/src/handlers/mcp_tool.rs",
+      "id": "MCP-03",
+      "line": 731,
+      "test": "invoke_requires_invoke_scope"
+    },
+    {
+      "file": "crates/ukma-mcp/src/handlers/mcp_tool.rs",
+      "id": "MCP-04",
+      "line": 684,
+      "test": "unregister_tombstones_and_reports_absence"
+    },
+    {
+      "file": "crates/ukma-mcp/tests/gateway_matrix.rs",
+      "id": "SYS-01",
+      "line": 454,
+      "test": "the_system_operations_describe_the_registry"
+    },
+    {
+      "file": "crates/ukma-mcp/tests/config_files.rs",
+      "id": "SYS-49",
+      "line": 126,
+      "test": "an_unconfigured_llm_file_reads_as_not_configured"
+    },
+    {
+      "file": "crates/ukma-mcp/tests/config_files.rs",
+      "id": "SYS-50",
+      "line": 126,
+      "test": "an_unconfigured_llm_file_reads_as_not_configured"
+    },
+    {
+      "file": "crates/ukma-mcp/tests/config_files.rs",
+      "id": "SYS-51",
+      "line": 292,
+      "test": "an_unconfigured_db_file_reads_as_not_configured"
+    },
+    {
+      "file": "crates/ukma-mcp/tests/config_files.rs",
+      "id": "SYS-52",
+      "line": 292,
+      "test": "an_unconfigured_db_file_reads_as_not_configured"
+    },
+    {
+      "file": "crates/ukma-mcp/tests/config_ops.rs",
+      "id": "SYS-53",
+      "line": 181,
+      "test": "the_config_get_returns_every_section_and_the_load_report"
+    },
+    {
+      "file": "crates/ukma-mcp/tests/config_ops.rs",
+      "id": "SYS-54",
+      "line": 266,
+      "test": "the_config_set_writes_the_file_and_the_read_agrees_with_the_write"
+    },
+    {
+      "file": "crates/traceability-engine/tests/tapi_matrix.rs",
+      "id": "TAPI-01",
+      "line": 153,
+      "test": "tapi01_propose_link_records_a_candidate"
+    },
+    {
+      "file": "crates/traceability-engine/tests/tapi_matrix.rs",
+      "id": "TAPI-02",
+      "line": 220,
+      "test": "tapi02_validate_link_needs_evidence_and_a_fresh_etag"
+    },
+    {
+      "file": "crates/traceability-engine/tests/tapi_matrix.rs",
+      "id": "TAPI-03",
+      "line": 345,
+      "test": "tapi03_accept_requires_validation_and_rejection_is_terminal"
+    },
+    {
+      "file": "crates/traceability-engine/tests/tapi_matrix.rs",
+      "id": "TAPI-04",
+      "line": 345,
+      "test": "tapi03_accept_requires_validation_and_rejection_is_terminal"
+    },
+    {
+      "file": "crates/traceability-engine/tests/tapi_matrix.rs",
+      "id": "TAPI-05",
+      "line": 468,
+      "test": "tapi05_get_link_is_scoped_and_authorised"
+    },
+    {
+      "file": "crates/traceability-engine/tests/tapi_matrix.rs",
+      "id": "TAPI-06",
+      "line": 468,
+      "test": "tapi05_get_link_is_scoped_and_authorised"
+    },
+    {
+      "file": "crates/traceability-engine/tests/tapi17_design_verify.rs",
+      "id": "TAPI-07",
+      "line": 304,
+      "test": "tapi17_an_unauthorised_requirement_makes_coverage_incomplete"
+    },
+    {
+      "file": "crates/traceability-engine/tests/tapi_matrix.rs",
+      "id": "TAPI-08",
+      "line": 711,
+      "test": "tapi08_impact_traversal_is_bounded_and_reports_stale_frontiers"
+    },
+    {
+      "file": "crates/traceability-engine/tests/tapi_matrix.rs",
+      "id": "TAPI-09",
+      "line": 797,
+      "test": "tapi09_gaps_report_missing_implementation_and_tests"
+    },
+    {
+      "file": "crates/traceability-engine/tests/tapi_matrix.rs",
+      "id": "TAPI-10",
+      "line": 824,
+      "test": "tapi10_compare_revisions_reports_added_changed_removed"
+    },
+    {
+      "file": "crates/traceability-engine/tests/tapi_matrix.rs",
+      "id": "TAPI-11",
+      "line": 887,
+      "test": "tapi11_explain_with_evidence_concludes_and_respects_access"
+    },
+    {
+      "file": "crates/traceability-engine/tests/tapi_matrix.rs",
+      "id": "TAPI-12",
+      "line": 948,
+      "test": "tapi12_revalidation_revalidates_a_reverted_source_and_keeps_true_staleness"
+    },
+    {
+      "file": "crates/traceability-engine/tests/tapi_matrix.rs",
+      "id": "TAPI-13",
+      "line": 948,
+      "test": "tapi12_revalidation_revalidates_a_reverted_source_and_keeps_true_staleness"
+    }
+  ],
+  "schema": "ukma.test-index/1",
+  "source": "scripts/gen_contracts.py",
+  "test_ids": 297,
+  "unbound": [
+    "CAPI-07",
+    "CAPI-08",
+    "CAPI-09",
+    "CAPI-28",
+    "CAPI-32",
+    "CAPI-33",
+    "CAPI-35",
+    "CAPI-36",
+    "CAPI-37",
+    "CAPI-38",
+    "CAPI-39",
+    "CAPI-43",
+    "CAPI-45",
+    "CAPI-49",
+    "CAPI-50",
+    "CAPI-51",
+    "CAPI-52",
+    "CAPI-53",
+    "CAPI-54",
+    "CAPI-55",
+    "CAPI-56",
+    "CAPI-59",
+    "COMPILE-01",
+    "COMPILE-02",
+    "DAPI-09",
+    "DAPI-10",
+    "DAPI-14",
+    "DAPI-18",
+    "DAPI-19",
+    "DAPI-ATTRS-01",
+    "DAPI-BATCH-META-01",
+    "DAPI-META-01",
+    "DAPI-REINDEX-01",
+    "G-104",
+    "G-105",
+    "G-106",
+    "G-107",
+    "G-201",
+    "G-202",
+    "G-203",
+    "G-210",
+    "GW-20",
+    "GW-21",
+    "GW-22",
+    "GW-23",
+    "KANBAN-01",
+    "KANBAN-02",
+    "KANBAN-03",
+    "KANBAN-04",
+    "KANBAN-05",
+    "MAPI-20",
+    "MAPI-29",
+    "MAPI-30",
+    "MAPI-31",
+    "MAPI-32",
+    "MAPI-33",
+    "MAPI-34",
+    "MAPI-35",
+    "MAPI-36",
+    "MAPI-37",
+    "MAPI-38",
+    "MAPI-39",
+    "MAPI-40",
+    "MAPI-41",
+    "MAPI-42",
+    "MAPI-43",
+    "MAPI-44",
+    "MAPI-45",
+    "MAPI-46",
+    "MAPI-47",
+    "MAPI-48",
+    "MAPI-49",
+    "MAPI-50",
+    "MAPI-53",
+    "MAPI-54",
+    "MCP-02",
+    "MEM-40",
+    "MEM-41",
+    "MEM-42",
+    "MEM-43",
+    "MEM-44",
+    "MEM-45",
+    "MEM-46",
+    "OAUTH-01",
+    "OAUTH-02",
+    "OAUTH-03",
+    "OAUTH-04",
+    "OAUTH-05",
+    "PRO-01",
+    "PRO-02",
+    "PRO-03",
+    "PRO-04",
+    "PRO-05",
+    "PRO-06",
+    "PRO-07",
+    "PRO-08",
+    "PRO-09",
+    "PRO-10",
+    "PRO-11",
+    "PRO-12",
+    "PRO-13",
+    "PRO-14",
+    "PRO-15",
+    "PRO-16",
+    "PRO-17",
+    "PRO-18",
+    "PRO-19",
+    "PRO-20",
+    "PRO-21",
+    "PRO-22",
+    "PRO-23",
+    "PRO-24",
+    "PRO-25",
+    "PRO-26",
+    "PRO-27",
+    "PRO-28",
+    "PRO-29",
+    "PRO-30",
+    "PRO-31",
+    "PRO-32",
+    "PRO-33",
+    "PRO-34",
+    "PRO-35",
+    "PRO-36",
+    "PRO-37",
+    "PRO-38",
+    "PRO-39",
+    "PRO-40",
+    "SKILL-01",
+    "SKILL-02",
+    "SKILL-03",
+    "SKILL-04",
+    "SKILL-05",
+    "SYS-02",
+    "SYS-03",
+    "SYS-04",
+    "SYS-05",
+    "SYS-06",
+    "SYS-07",
+    "SYS-08",
+    "SYS-09",
+    "SYS-10",
+    "SYS-11",
+    "SYS-12",
+    "SYS-13",
+    "SYS-14",
+    "SYS-15",
+    "SYS-16",
+    "SYS-17",
+    "SYS-18",
+    "SYS-19",
+    "SYS-20",
+    "SYS-21",
+    "SYS-22",
+    "SYS-23",
+    "SYS-24",
+    "SYS-25",
+    "SYS-26",
+    "SYS-27",
+    "SYS-28",
+    "SYS-29",
+    "SYS-30",
+    "SYS-31",
+    "SYS-32",
+    "SYS-33",
+    "SYS-34",
+    "SYS-35",
+    "SYS-36",
+    "SYS-37",
+    "SYS-38",
+    "SYS-39",
+    "SYS-40",
+    "SYS-41",
+    "SYS-42",
+    "SYS-43",
+    "SYS-44",
+    "SYS-45",
+    "SYS-46",
+    "SYS-47",
+    "SYS-48",
+    "SYS-REINDEX-01",
+    "TAPI-14",
+    "TAPI-15",
+    "TAPI-16",
+    "TAPI-17"
+  ]
+}
