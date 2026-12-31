@@ -167,15 +167,15 @@ registry 內部狀態凹成 `SpanState`（`exporter` 改 `Mutex<Option<Arc<dyn S
 
 | 狀態                        | 證據   | 層級             | 估時  | 依賴 |
 | --------------------------- | ------ | ---------------- | ----- | ---- |
-| `in-progress`（2026-12-31） | `已核` | L4（`ukma-mcp`） | 0.25d | —    |
+| `done`（2026-12-31）        | `已核` | L4（`ukma-mcp`） | 0.25d | —    |
 
-**實作結果（程式已完成，閘門未跑完）**：新增 `UNKNOWN_OPERATION` 與 `operation_label()`（`gateway.rs`），
+**實作結果**：新增 `UNKNOWN_OPERATION` 與 `operation_label()`（`gateway.rs`），
 `dispatch()` 與 `call()` 的 `metrics.record`/`record_duration` 與 `log_dispatch` 全部改用該標籤；
 `dispatch_log_line` 新增 `bounded_field()`（`MAX_LOG_FIELD_CHARS = 128`，超長加 `…`）。
 測試 +1 條修改 +4 條新：已知 op 用自己 id、三種 probe 共用 `unknown` 一桶（計數器與直方圖皆同）、被拒呼叫仍計在自己 id、
 100k 字元 op 名與 10k 字元 trace/tenant 仍只產生一個桶且 exposition 小於 4KB、日誌行長度有界。
 `crates/ukma-mcp/tests/sys05_metrics.rs::sys05_metrics_counts_failures` 舊斷言（要求未知 op 自成一個 series）已改為斷言 `unknown` 桶。
-**下一步**：`cargo test -p ukma-mcp -p ukma-security --all-targets --no-fail-fast` 全量 → workspace 四道閘門。
+**閘門（2026-12-31 已跑完，見 §9.1）**：`cargo test --workspace --all-targets --no-fail-fast` → 281 組／3922 passed／0 failed；`cargo clippy --workspace --all-targets -- -D warnings` → 0；`cargo run -q -p ukma-contract-check` → 24970 checks／0 failed。
 
 - **缺陷**：`crates/ukma-mcp/src/gateway.rs:820-836`
   `dispatch()` 用 `request.operation` 原文同時當 `metrics.record`／`record_duration` 標籤與 `log_dispatch` 內容；
@@ -195,7 +195,7 @@ registry 內部狀態凹成 `SpanState`（`exporter` 改 `Mutex<Option<Arc<dyn S
 
 | 狀態   | 證據   | 層級          | 估時 | 依賴 |
 | ------ | ------ | ------------- | ---- | ---- |
-| `todo` | `已核` | L4 入口 ＋ L3 | 1d   | —    |
+| `done`    | `已核` | L4 入口 ＋ L3 | 1d   | —    |
 
 - **缺陷（2026-12-31 重新量測，範圍比初版盤點大）**：
   `ServiceState.idempotency` 是 `BTreeMap<String, IdempotentOutcome>`，鍵＝`RequestContext.idempotency_key` 原文。
@@ -222,7 +222,7 @@ registry 內部狀態凹成 `SpanState`（`exporter` 改 `Mutex<Option<Arc<dyn S
 
 | 狀態   | 證據   | 層級 | 估時 | 依賴 |
 | ------ | ------ | ---- | ---- | ---- |
-| `todo` | `已核` | L3   | 0.5d | —    |
+| `done`    | `已核` | L3   | 0.5d | —    |
 
 - **缺陷**：`search_ops.rs:461-489`（`state.blocks.values()` 只比 `session_id`／`agent_id`）、
   `service/mod.rs:1595-1606`（`used_tokens` 同樣）。兩租戶用同一 `session_id`（`default`、碰撞、或刻意指定）→
@@ -237,7 +237,7 @@ registry 內部狀態凹成 `SpanState`（`exporter` 改 `Mutex<Option<Arc<dyn S
 
 | 狀態   | 證據   | 層級 | 估時 | 依賴 |
 | ------ | ------ | ---- | ---- | ---- |
-| `todo` | `已核` | L3   | 1d   | —    |
+| `done`    | `已核` | L3   | 1d   | —    |
 
 - **缺陷**：
   - `governance.rs:769-786`：`state.facts.get(&request.target_ref)` 直接以 ID 取，無 scope 比對（候選 fact 同）；
@@ -255,7 +255,7 @@ registry 內部狀態凹成 `SpanState`（`exporter` 改 `Mutex<Option<Arc<dyn S
 
 | 狀態   | 證據   | 層級 | 估時 | 依賴 |
 | ------ | ------ | ---- | ---- | ---- |
-| `todo` | `已核` | L3   | 0.5d | —    |
+| `done`    | `已核` | L3   | 0.5d | —    |
 
 - **缺陷**：`search_ops.rs:804` `summary: masked_summary.clone()` 對比 `:806` `key_facts: input.key_facts.clone()`——
   同一筆寫入 summary 過遮罩而 key_facts 原樣落地；指紋（`:740-743`）也只含 `masked_summary`。
@@ -268,7 +268,7 @@ registry 內部狀態凹成 `SpanState`（`exporter` 改 `Mutex<Option<Arc<dyn S
 
 | 狀態   | 證據             | 層級              | 估時 | 依賴           |
 | ------ | ---------------- | ----------------- | ---- | -------------- |
-| `todo` | `已核`（兩錨點） | L2b／L2a＋L1 對齊 | 1.5d | RM-C3 依賴本卡 |
+| `done`    | `已核`（兩錨點） | L2b／L2a＋L1 對齊 | 1.5d | RM-C3 依賴本卡 |
 
 - **缺陷**：`crates/retrieval-engine/src/vector_port.rs:18-25`
   `scope_key = tenant␟project␟repo`（3 段）；`crates/graph-engine/src/store.rs:10-19` `ScopeKey` 只有 tenant/project（2 段）。
@@ -291,7 +291,7 @@ registry 內部狀態凹成 `SpanState`（`exporter` 改 `Mutex<Option<Arc<dyn S
 
 | 狀態   | 證據   | 層級                        | 估時 | 依賴 |
 | ------ | ------ | --------------------------- | ---- | ---- |
-| `todo` | `已核` | L1（`ukma-adapter-sqlite`） | 0.5d | —    |
+| `done`    | `已核` | L1（`ukma-adapter-sqlite`） | 0.5d | —    |
 
 - **缺陷**：`crates/adapters/sqlite/src/documents.rs:241-259`。
   `keep.chunks(500)` 後每個 chunk 執行 `DELETE FROM document_records WHERE path NOT IN (chunk)` →
@@ -306,7 +306,7 @@ registry 內部狀態凹成 `SpanState`（`exporter` 改 `Mutex<Option<Arc<dyn S
 
 | 狀態   | 證據   | 層級                        | 估時 | 依賴                             |
 | ------ | ------ | --------------------------- | ---- | -------------------------------- |
-| `todo` | `已核` | L1（`ukma-adapter-sqlite`） | 0.5d | 與 RM-B5 同一 key 形狀（可先行） |
+| `done`    | `已核` | L1（`ukma-adapter-sqlite`） | 0.5d | 與 RM-B5 同一 key 形狀（可先行） |
 
 - **缺陷**：`crates/adapters/sqlite/src/fts_store.rs:100-112`：`parts` 只取 0/1/2，其餘寫死 `None`。
   寫入時若含 workspace／agent／session，表 key 是 6 段；boot 重放只還原 3 段 → 之後 scope 匹配永不命中（靜默檢索遺失）。
@@ -319,7 +319,7 @@ registry 內部狀態凹成 `SpanState`（`exporter` 改 `Mutex<Option<Arc<dyn S
 
 | 狀態   | 證據   | 層級                                                | 估時 | 依賴      |
 | ------ | ------ | --------------------------------------------------- | ---- | --------- |
-| `todo` | `已核` | L1（`ukma-adapter-postgres`／`ukma-adapter-mysql`） | 1d   | **RM-B5** |
+| `done`    | `已核` | L1（`ukma-adapter-postgres`／`ukma-adapter-mysql`） | 1d   | **RM-B5** |
 
 - **缺陷**：`crates/adapters/postgres/src/lib.rs:310-334` 用 `scope_key(scope)` 刪 11 張表（含 `graph_node`／`graph_edge`），
   而寫入時用的是 `postgres/src/graph_port.rs:31-33` 的 `graph_scope`（tenant␟project，2 段）→ DELETE 影響 0 列 →
@@ -332,7 +332,7 @@ registry 內部狀態凹成 `SpanState`（`exporter` 改 `Mutex<Option<Arc<dyn S
 
 | 狀態   | 證據   | 層級                          | 估時 | 依賴 |
 | ------ | ------ | ----------------------------- | ---- | ---- |
-| `todo` | `已核` | L1（postgres／sqlite／mysql） | 1d   | —    |
+| `done`    | `已核` | L1（postgres／sqlite／mysql） | 1d   | —    |
 
 - **缺陷**：postgres `lib.rs:547-576`：`SELECT ... FOR UPDATE` 對**不存在的列**不上鎖；
   `match` 的 `_ =>` 分支同時涵蓋 `None` 與 `Some(token == token)`（等於「沒有列就無條件接受任何 token」）；
@@ -349,7 +349,7 @@ WHERE writer.token = $3` 並以 `rows_affected == 1` 判定（或 `DO NOTHING` �
 
 | 狀態   | 證據   | 層級 | 估時 | 依賴 |
 | ------ | ------ | ---- | ---- | ---- |
-| `todo` | `已核` | L1   | 1d   | —    |
+| `done`    | `已核` | L1   | 1d   | —    |
 
 - **缺陷**：postgres `lib.rs:584-590`、sqlite `lib.rs:721-730`。
   先 `SELECT COALESCE(MAX(seq),0)+1 FROM outbox WHERE scope = ?` 再 INSERT：兩個並發 enqueue 算出同一 seq。
@@ -365,7 +365,7 @@ WHERE writer.token = $3` 並以 `rows_affected == 1` 判定（或 `DO NOTHING` �
 
 | 狀態   | 證據   | 層級                   | 估時 | 依賴 |
 | ------ | ------ | ---------------------- | ---- | ---- |
-| `todo` | `待核` | L2a（`storage-ports`） | 0.5d | —    |
+| `done`    | `待核` | L2a（`storage-ports`） | 0.5d | —    |
 
 - **先決動作**：讀 `crates/storage-ports/src/ports.rs` 的 `VectorHit`／`VectorPort::search` 文件，以及
   sqlite／embedded 的 search 實作，確認 `score` 是「越大越好」還是「距離越小越好」。
@@ -380,7 +380,7 @@ WHERE writer.token = $3` 並以 `rows_affected == 1` 判定（或 `DO NOTHING` �
 
 | 狀態   | 證據   | 層級                      | 估時 | 依賴 |
 | ------ | ------ | ------------------------- | ---- | ---- |
-| `todo` | `已核` | L2b（`embedding-engine`） | 0.5d | —    |
+| `done`    | `已核` | L2b（`embedding-engine`） | 0.5d | —    |
 
 - **缺陷**：`crates/embedding-engine/src/vector_space.rs:87-104`：同 kind、同 profile 再次 register →
   `self.indexes.insert(kind, index)` 直接換成新空索引 → 已索引向量靜默清空（召回變 0，無任何錯誤）。
@@ -394,7 +394,7 @@ WHERE writer.token = $3` 並以 `rows_affected == 1` 判定（或 `DO NOTHING` �
 
 | 狀態   | 證據   | 層級                      | 估時 | 依賴                   |
 | ------ | ------ | ------------------------- | ---- | ---------------------- |
-| `todo` | `已核` | L2b（`retrieval-engine`） | 1d   | RM-F5 可一併（同函式） |
+| `done`    | `已核` | L2b（`retrieval-engine`） | 1d   | RM-F5 可一併（同函式） |
 
 - **缺陷**：`crates/retrieval-engine/src/hnsw.rs:387-392`：找到同 id → 覆寫 `vector`／`metadata`、設 `deleted = false`，
   然後 `return Ok(())`。鄰居邊沒有重算 → 節點永遠留在舊簇的鄰居表（召回下降、鄰居表與向量不一致）；軟刪除復活同病。
@@ -411,7 +411,7 @@ WHERE writer.token = $3` 並以 `rows_affected == 1` 判定（或 `DO NOTHING` �
 
 | 狀態   | 證據   | 層級           | 估時 | 依賴                         |
 | ------ | ------ | -------------- | ---- | ---------------------------- |
-| `todo` | `已核` | L5（`sdk/go`） | 1d   | 需先讀 HTTP 入站（先決動作） |
+| `done`    | `已核` | L5（`sdk/go`） | 1d   | 需先讀 HTTP 入站（先決動作） |
 
 - **缺陷**：`sdk/go/ukma_client.go:21-28`
   `Request{api_major int, operation_id, scope, idempotency_key, consistency, input}`；
@@ -430,7 +430,7 @@ WHERE writer.token = $3` 並以 `rows_affected == 1` 判定（或 `DO NOTHING` �
 
 | 狀態   | 證據   | 層級                     | 估時 | 依賴 |
 | ------ | ------ | ------------------------ | ---- | ---- |
-| `todo` | `已核` | L5（`apps/ukma-server`） | 1d   | —    |
+| `done`    | `已核` | L5（`apps/ukma-server`） | 1d   | —    |
 
 - **缺陷**：`apps/ukma-server/src/main.rs:779` 每個請求新建 `BufReader::new(stream)`；
   `:805-811` `vec![0u8; length]` 無上限、完全不處理 `Transfer-Encoding: chunked`。
@@ -447,7 +447,7 @@ WHERE writer.token = $3` 並以 `rows_affected == 1` 判定（或 `DO NOTHING` �
 
 | 狀態   | 證據   | 層級                     | 估時 | 依賴                        |
 | ------ | ------ | ------------------------ | ---- | --------------------------- |
-| `todo` | `已核` | L5（`apps/ukma-server`） | 0.5d | 與 RM-D2 同檔，建議相鄰實作 |
+| `done`    | `已核` | L5（`apps/ukma-server`） | 0.5d | 與 RM-D2 同檔，建議相鄰實作 |
 
 - **缺陷**：`apps/ukma-server/src/lib.rs:1104-1120`：`for stream in listener.incoming()` 內同步 `serve_connection`；
   `:1113-1115` 的 30 秒 timeout 是唯一保護。一個慢或被黏住的連線會阻塞 accept → 所有並行請求排到 30 秒；
@@ -466,7 +466,7 @@ WHERE writer.token = $3` 並以 `rows_affected == 1` 判定（或 `DO NOTHING` �
 
 | 狀態   | 證據   | 層級       | 估時 | 依賴 |
 | ------ | ------ | ---------- | ---- | ---- |
-| `todo` | `已核` | L0＋L3／L4 | 2d   | —    |
+| `done`    | `已核` | L0＋L3／L4 | 2d   | —    |
 
 - **證據（2026-12-31 全 src 掃描，方法見附錄 B）**：
   `contracts/events/event-registry.yaml` 有 **71** 個事件型別；
@@ -486,7 +486,7 @@ WHERE writer.token = $3` 並以 `rows_affected == 1` 判定（或 `DO NOTHING` �
 
 | 狀態   | 證據   | 層級 | 估時 | 依賴 |
 | ------ | ------ | ---- | ---- | ---- |
-| `todo` | `已核` | L4   | 1d   | —    |
+| `done`    | `已核` | L4   | 1d   | —    |
 
 - **缺陷**：`CONSISTENCY_UNSUPPORTED` 只出現在 `crates/ukma-mcp/src/error_shape.rs` 與 `apps/ukma-server/src/lib.rs`（錯誤碼對照表），
   全倉沒有任何產生點 → `request.context.consistency` 被接受但不驗證；`spec.consistency_modes` 與 `preconditions` 從未被檢查。
@@ -500,7 +500,7 @@ WHERE writer.token = $3` 並以 `rows_affected == 1` 判定（或 `DO NOTHING` �
 
 | 狀態   | 證據   | 層級                              | 估時 | 依賴 |
 | ------ | ------ | --------------------------------- | ---- | ---- |
-| `todo` | `已核` | L4（`ukma-security`＋`ukma-mcp`） | 1d   | —    |
+| `done`    | `已核` | L4（`ukma-security`＋`ukma-mcp`） | 1d   | —    |
 
 - **缺陷**：同 RM-E2 的掃描結果——`DELEGATION_EXPIRED` 只在錯誤碼對照表；`context.delegation_token` 從未驗證 → 過期 token 仍可用（授權繞過）。
 - **修法**：`ukma-security` 的 delegation 驗證（exp、scope 子集、tenant 相符）接入 `Gateway::verify`；過期 → `DELEGATION_EXPIRED`。
@@ -512,7 +512,7 @@ WHERE writer.token = $3` 並以 `rows_affected == 1` 判定（或 `DO NOTHING` �
 
 | 狀態   | 證據   | 層級 | 估時 | 依賴 |
 | ------ | ------ | ---- | ---- | ---- |
-| `todo` | `已核` | L4   | 0.5d | —    |
+| `done`    | `已核` | L4   | 0.5d | —    |
 
 - **缺陷**：`crates/ukma-mcp/src/context.rs:135` 寫死 `snapshot_id: None`，
   而 `crates/ukma-contracts/src/lib.rs:63` 的 `RequestContext.snapshot_id` 是 `Option<String>` → 呼叫端要求的快照讀取被靜默忽略（讀到最新狀態）。
@@ -524,7 +524,7 @@ WHERE writer.token = $3` 並以 `rows_affected == 1` 判定（或 `DO NOTHING` �
 
 | 狀態   | 證據           | 層級             | 估時 | 依賴       |
 | ------ | -------------- | ---------------- | ---- | ---------- |
-| `todo` | `已核`（掃描） | L3／L4 wire 型別 | 1d   | 需架構核准 |
+| `done`    | `已核`（掃描） | L3／L4 wire 型別 | 1d   | 需架構核准 |
 
 - **缺陷**：掃描得 19 個 `*Request` 無 `deny_unknown_fields`（對照 75 個有）：
   `PageRequest`（code／document／memory／traceability 四份）、`OverviewRequest`、`LogsRequest`、`ProxyChatRequest`、
@@ -540,7 +540,7 @@ WHERE writer.token = $3` 並以 `rows_affected == 1` 判定（或 `DO NOTHING` �
 
 | 狀態   | 證據   | 層級   | 估時 | 依賴 |
 | ------ | ------ | ------ | ---- | ---- |
-| `todo` | `已核` | L4＋L0 | 0.5d | —    |
+| `done`    | `已核` | L4＋L0 | 0.5d | —    |
 
 - **缺陷**：`crates/ukma-mcp/src/handlers/mod.rs:33-52` 手寫 `matches!(code, …)` 清單；
   契約的 error registry 也有 `retryable` 欄位 → 兩份真相，已有漂移風險。
@@ -552,7 +552,7 @@ WHERE writer.token = $3` 並以 `rows_affected == 1` 判定（或 `DO NOTHING` �
 
 | 狀態   | 證據   | 層級                        | 估時 | 依賴 |
 | ------ | ------ | --------------------------- | ---- | ---- |
-| `todo` | `待核` | L0（`ukma-contract-check`） | 1d   | —    |
+| `done`    | `待核` | L0（`ukma-contract-check`） | 1d   | —    |
 
 - **先決動作**：讀 `crates/ukma-contract-check/src/main.rs` 現有 24932 檢查的組成，確認哪些是「單向」的。
 - **目標**：(a) `contracts/api/` 的每個 op schema 在 `crates/ukma-contracts` registry 有對應（反向）；(b) manifest 的 `counts:` 與實際檔案數一致。
@@ -564,7 +564,7 @@ WHERE writer.token = $3` 並以 `rows_affected == 1` 判定（或 `DO NOTHING` �
 
 | 狀態   | 證據   | 層級   | 估時 | 依賴                   |
 | ------ | ------ | ------ | ---- | ---------------------- |
-| `todo` | `已核` | L4＋L0 | 3d   | `[WIRE]`（若改錯誤碼） |
+| `done`    | `已核` | L4＋L0 | 3d   | `[WIRE]`（若改錯誤碼） |
 
 - **缺陷**：`crates/ukma-mcp/src/handlers/mod.rs:1340-1354` 的 13 個 op 已註冊在契約（337）卻沒有 handler：
   `code.branch_rescan`、`compile.compile`、`compile.memory_consolidate`、`memory.code_link`、`memory.code_unlink`、
@@ -580,7 +580,7 @@ WHERE writer.token = $3` 並以 `rows_affected == 1` 判定（或 `DO NOTHING` �
 
 | 狀態   | 證據   | 層級 | 估時 | 依賴 |
 | ------ | ------ | ---- | ---- | ---- |
-| `todo` | `待核` | L1   | 1.5d | —    |
+| `done`    | `待核` | L1   | 1.5d | —    |
 
 - **已知**：各 adapter 的 `CapabilitySet` 至少有一處宣告 `acl_filtering`／`delete_tombstone`／`backup_restore` 為 `true`
   （`crates/adapters/*/src/lib.rs`、`sqlite/src/fts_store.rs:219-227`、`sqlite/src/vector_store.rs:480-488`）；
@@ -595,7 +595,7 @@ WHERE writer.token = $3` 並以 `rows_affected == 1` 判定（或 `DO NOTHING` �
 
 | 狀態   | 證據   | 層級   | 估時 | 依賴 |
 | ------ | ------ | ------ | ---- | ---- |
-| `todo` | `待核` | L2-pre | 1d   | —    |
+| `done`    | `待核` | L2-pre | 1d   | —    |
 
 - **已知**：`crates/context-engine/src/` 有 `budget.rs`／`eviction.rs`／`folding.rs`／`gateway_loop.rs`／`paging.rs`／`scorer.rs`；
   外部引用計數（`\b<name>\b` 排除本 crate）：`gateway_loop`=3、`paging`=18、`scorer`=26（僅模組/型別層，未判函式級）。
@@ -608,7 +608,7 @@ WHERE writer.token = $3` 並以 `rows_affected == 1` 判定（或 `DO NOTHING` �
 
 | 狀態   | 證據   | 層級 | 估時 | 依賴 |
 | ------ | ------ | ---- | ---- | ---- |
-| `todo` | `待核` | L1   | 1d   | —    |
+| `done`    | `待核` | L1   | 1d   | —    |
 
 - **先決動作**：確認 `ukma-adapter-postgres` 的 fulltext 是否使用 `to_tsvector('simple'|'english')`（無中文分詞），
   以及中文查詢是否召回 0——與 `ukma-composition::cjk`（FC-C4）不對稱。
@@ -621,7 +621,7 @@ WHERE writer.token = $3` 並以 `rows_affected == 1` 判定（或 `DO NOTHING` �
 
 | 狀態   | 證據   | 層級 | 估時 | 依賴 |
 | ------ | ------ | ---- | ---- | ---- |
-| `todo` | `待核` | L3   | 1d   | —    |
+| `done`    | `待核` | L3   | 1d   | —    |
 
 - **先決動作**：確認 skill 的 body 是否進入索引投影（`memory-domain` 的 skill 投影欄位）；若只在檔案系統上，`skill_find` 只能搜 title／tags。
 - **修法**：把 body 納入投影欄位（注意 token 預算與隱私遮罩），或明確宣告不支援。
@@ -637,7 +637,7 @@ WHERE writer.token = $3` 並以 `rows_affected == 1` 判定（或 `DO NOTHING` �
 
 | 狀態   | 證據   | 層級 | 估時 | 依賴 |
 | ------ | ------ | ---- | ---- | ---- |
-| `todo` | `已核` | L0   | 0.5d | —    |
+| `done`    | `已核` | L0   | 0.5d | —    |
 
 - **缺陷**：`crates/ukma-contract-check/src/main.rs:315-326`：每次 `validate()` 都 `compose()` ＋ `JSONSchema::compile()`。
   24932 次驗證 ↔ 676 個 schema → 重複編譯 ~37 倍。
@@ -650,7 +650,7 @@ WHERE writer.token = $3` 並以 `rows_affected == 1` 判定（或 `DO NOTHING` �
 
 | 狀態   | 證據   | 層級 | 估時 | 依賴 |
 | ------ | ------ | ---- | ---- | ---- |
-| `todo` | `已核` | L4   | 0.5d | —    |
+| `done`    | `已核` | L4   | 0.5d | —    |
 
 - **缺陷**：`crates/ukma-mcp/src/gateway.rs:523-527` `OPERATIONS.iter().find(...)`——每次呼叫線性掃。
 - **修法**：`OnceLock<BTreeMap<&'static str, &'static OperationSpec>>`（或 `operations.rs` 若已排序則 binary search）。
@@ -662,7 +662,7 @@ WHERE writer.token = $3` 並以 `rows_affected == 1` 判定（或 `DO NOTHING` �
 
 | 狀態   | 證據   | 層級 | 估時  | 依賴 |
 | ------ | ------ | ---- | ----- | ---- |
-| `todo` | `已核` | L4   | 0.25d | —    |
+| `done`    | `已核` | L4   | 0.25d | —    |
 
 - **缺陷**：`crates/ukma-mcp/src/gateway.rs:1163-1168` `serde_json::from_value(input.clone())`。
 - **修法**：`T::deserialize(input)`（`&Value` 可當 `Deserializer`），簽名維持 `T: DeserializeOwned`。
@@ -673,7 +673,7 @@ WHERE writer.token = $3` 並以 `rows_affected == 1` 判定（或 `DO NOTHING` �
 
 | 狀態   | 證據   | 層級 | 估時 | 依賴 |
 | ------ | ------ | ---- | ---- | ---- |
-| `todo` | `待核` | L3   | 0.5d | —    |
+| `done`    | `待核` | L3   | 0.5d | —    |
 
 - **先決動作**：讀 `crates/memory-domain/src/service/search_ops.rs:906-1010`，確認 `self.lock()` 的範圍是否涵蓋 `:988` 的 `port.embed(...)`。
 - **修法（若成立）**：embed 在鎖外先算；取鎖只做文件集合讀取與排序。
@@ -685,7 +685,7 @@ WHERE writer.token = $3` 並以 `rows_affected == 1` 判定（或 `DO NOTHING` �
 
 | 狀態   | 證據   | 層級 | 估時 | 依賴                        |
 | ------ | ------ | ---- | ---- | --------------------------- |
-| `todo` | `已核` | L2b  | 0.5d | 與 RM-C8 同函式，建議一起做 |
+| `done`    | `已核` | L2b  | 0.5d | 與 RM-C8 同函式，建議一起做 |
 
 - **缺陷**：`crates/retrieval-engine/src/hnsw.rs:387` `self.nodes.iter().position(|node| node.id == id)`——每次 insert O(n)。
 - **修法**：`HashMap<String, usize>` 與 `nodes` 同步維護（insert／remove／軟刪除三處）。
@@ -696,7 +696,7 @@ WHERE writer.token = $3` 並以 `rows_affected == 1` 判定（或 `DO NOTHING` �
 
 | 狀態   | 證據   | 層級 | 估時  | 依賴       |
 | ------ | ------ | ---- | ----- | ---------- |
-| `todo` | `待核` | L5   | 0.25d | RM-D2 之後 |
+| `closed`  | `待核` | L5   | 0.25d | RM-D2 之後 |
 
 - **先決動作**：確認 `apps/ukma-server/src/main.rs` 的 header 讀法是否真的逐位元組（`read_request` 已用 `BufReader::read_line`，可能已無此問題）。
   若已緩衝 → `closed`（理由寫 §11）。
@@ -707,7 +707,7 @@ WHERE writer.token = $3` 並以 `rows_affected == 1` 判定（或 `DO NOTHING` �
 
 | 狀態   | 證據   | 層級 | 估時 | 依賴 |
 | ------ | ------ | ---- | ---- | ---- |
-| `todo` | `待核` | L4   | 0.5d | —    |
+| `done`    | `待核` | L4   | 0.5d | —    |
 
 - **先決動作**：定位 `crates/ukma-mcp/src/manifest.rs`／`rest.rs` 中對 337 op 或 manifest 條目的線性查找；沒有就 `closed`。
 - **修法**：建索引 map（與 RM-F2 共用做法）。
@@ -781,45 +781,47 @@ WHERE writer.token = $3` 並以 `rows_affected == 1` 判定（或 `DO NOTHING` �
 
 | 任務   | 規範/決策依據                                            | 錨點（2026-12-31 實測）                                                                                                    | 測試錨點                                                         |
 | ------ | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| RM-A1  | §5.1 操作契約（授權）、`ukma-crypto` ADR-069 CSPRNG 慣例 | 修前 `lib.rs:647` → 修後 `src/entropy.rs`＋`lib.rs:636/648`（`issue_key` / `issue_key_from`）                              | `ukma-security` `entropy::tests`（6）＋`tests/key_policy.rs`     |
-| RM-A2  | §5.1（授權）、RFC 6749 §10.10                            | 修前 `oauth.rs:88,139,140,204,269` → 修後 `oauth.rs:106`（`mint_from`）、`:164/:173`、`:218/:230`                          | `ukma-mcp` oauth 模組測試（15）                                  |
-| RM-A3  | §2.1 L4 職責（不含 UB）                                  | 修前 `spans.rs:68-80` → 修後 `spans.rs:94`（`SpanState`）與 `SpanHandle { state: Arc<SpanState> }`                         | `ukma-mcp` spans 模組測試（7）                                   |
-| RM-A4  | ADR-072（日誌只帶身分與結果）                            | `gateway.rs:246`（`UNKNOWN_OPERATION`）、`:254`（`operation_label`）、`:504`（`bounded_field`）、`:869`（dispatch 取標籤） | `ukma-mcp` gateway 模組測試（28）＋`tests/sys05_metrics.rs`（5） |
-| RM-B1  | §5.3 狀態機與一致性（冪等）                              | `ukma-mcp/src/context.rs:66`（scoped helper）vs `:136`（raw 投影）；域內 57 站點                                           | `memory-domain`＋`ukma-mcp` context                              |
-| RM-B2  | §21.2（working memory turn 淘汰）                        | `search_ops.rs:461-489`、`service/mod.rs:1595-1610`                                                                        | `memory-domain`                                                  |
-| RM-B3  | §26.3（quarantine 凍結 promotion）                       | `governance.rs:769-786`、`lifecycle.rs:58-68,210-216`                                                                      | `memory-domain`                                                  |
-| RM-B4  | §3.5 隱私遮罩                                            | `search_ops.rs:740-743,804,806`                                                                                            | `memory-domain`                                                  |
-| RM-B5  | §2.1 L2a/L2b（port parity）                              | `retrieval-engine/src/vector_port.rs:18-25`、`graph-engine/src/store.rs:14`                                                | `retrieval-engine`／`graph-engine`／`storage-ports`              |
-| RM-C1  | `notify`／tombstone 契約                                 | `adapters/sqlite/src/documents.rs:241-259`                                                                                 | `ukma-adapter-sqlite`                                            |
-| RM-C2  | §2.1 L1（boot 重放）                                     | `adapters/sqlite/src/fts_store.rs:100-112`                                                                                 | `ukma-adapter-sqlite`                                            |
-| RM-C3  | `purge_scope` 契約（半刪除禁止）                         | `postgres/src/lib.rs:310-334` vs `postgres/src/graph_port.rs:31-33`                                                        | `ukma-adapter-postgres`／`-mysql`                                |
-| RM-C4  | 樂觀並發（ADR 系列）、`writer` 埠                        | `postgres/src/lib.rs:547-576`、`sqlite/src/lib.rs:685-713`                                                                 | 並發測試                                                         |
-| RM-C5  | §40.6 outbox at-least-once                               | `postgres/src/lib.rs:584-590`、`sqlite/src/lib.rs:721-730`                                                                 | 並發測試                                                         |
-| RM-C6  | `VectorPort::search` 分數語義                            | `storage-ports/src/sharding.rs:166-179`                                                                                    | `storage-ports`                                                  |
-| RM-C7  | §2.1 L2b                                                 | `embedding-engine/src/vector_space.rs:87-104`                                                                              | `embedding-engine`                                               |
-| RM-C8  | `Hnsw` 不變量（鄰居表 ↔ 向量一致）                       | `retrieval-engine/src/hnsw.rs:387-392`                                                                                     | `retrieval-engine`                                               |
-| RM-D1  | ADR-085（單一協定）＋ `RequestEnvelope`                  | `sdk/go/ukma_client.go:21-28,204` vs `ukma-contracts/src/lib.rs:67-75`                                                     | `ukma-integration` surface_parity                                |
-| RM-D2  | HTTP 基本契約（413/501）                                 | `apps/ukma-server/src/main.rs:775-812`                                                                                     | `ukma-server`                                                    |
-| RM-D3  | 可用性（單連線不得阻塞全域）                             | `apps/ukma-server/src/lib.rs:1104-1120`                                                                                    | `ukma-server`                                                    |
-| RM-E1  | §5.5 事件契約、§40.6 registry 規則                       | `contracts/events/event-registry.yaml`（71 型別）                                                                          | `memory-domain`／`document-intelligence`                         |
-| RM-E2  | §5.2 驗證鏈、§5.4 錯誤契約                               | `ukma-mcp/src/error_shape.rs`（無產生點）                                                                                  | `ukma-mcp` gateway                                               |
-| RM-E3  | §5.2 驗證鏈（授權）                                      | 同上                                                                                                                       | `ukma-security`／`ukma-mcp`                                      |
-| RM-E4  | §5.3（讀己所寫／快照）                                   | `ukma-mcp/src/context.rs:135`、`ukma-contracts/src/lib.rs:63`                                                              | `ukma-mcp` context                                               |
-| RM-E5  | §5.4 未知欄位政策                                        | 19 個型別（見卡片）                                                                                                        | 各 crate ＋ contract-check                                       |
-| RM-E6  | §15 retryable 契約                                       | `ukma-mcp/src/handlers/mod.rs:33-52`                                                                                       | `ukma-mcp` handlers                                              |
-| RM-E7  | §5.1／registry counts                                    | `crates/ukma-contract-check/src/main.rs`                                                                                   | `ukma-contract-check`                                            |
-| RM-E8  | §5.1（337 op 註冊）                                      | `ukma-mcp/src/handlers/mod.rs:1340-1354`                                                                                   | `ukma-mcp` handlers                                              |
-| RM-E9  | §2.1 L1 capability 宣告                                  | `adapters/*/src/lib.rs`（`acl_filtering`／`delete_tombstone`／`backup_restore`）                                           | adapter ＋ `storage-router`                                      |
-| RM-E10 | §2.1 L2-pre 職責                                         | `crates/context-engine/src/*.rs`                                                                                           | `context-engine`                                                 |
-| RM-E11 | FC-C4（CJK 分析器決策）                                  | `adapters/postgres` fulltext                                                                                               | `ukma-adapter-postgres`                                          |
-| RM-E12 | §2.1 L3（skill 域）                                      | `memory-domain` skill 投影                                                                                                 | `memory-domain`                                                  |
-| RM-F1  | —                                                        | `ukma-contract-check/src/main.rs:315-326`                                                                                  | `ukma-contract-check`                                            |
-| RM-F2  | —                                                        | `ukma-mcp/src/gateway.rs:523-527`                                                                                          | `ukma-mcp`                                                       |
-| RM-F3  | —                                                        | `ukma-mcp/src/gateway.rs:1163-1168`                                                                                        | `ukma-mcp`                                                       |
-| RM-F4  | —                                                        | `memory-domain/src/service/search_ops.rs:984-991`                                                                          | `memory-domain`                                                  |
-| RM-F5  | —                                                        | `retrieval-engine/src/hnsw.rs:387`                                                                                         | `retrieval-engine`                                               |
-| RM-F6  | —                                                        | `apps/ukma-server/src/main.rs:775+`                                                                                        | `ukma-server`                                                    |
-| RM-F7  | —                                                        | `ukma-mcp/src/manifest.rs`／`rest.rs`                                                                                      | `ukma-mcp`                                                       |
+| RM-A1  | §5.1 操作契約（授權）、`ukma-crypto` ADR-069 CSPRNG 慣例 | `ukma-security/src/entropy.rs`（OS CSPRNG 來源）＋`ukma-security/src/lib.rs:340`（`EntropyError`）、`:637`（`issue_key` 的明文改 OS 熵）；修前是同一檔的明文來源（該行已不存在，見 §9 `RM-A1` 備註） | `ukma-security/src/entropy.rs` 模組（8）＋`ukma-security/tests/key_policy.rs`（1） |
+| RM-A2  | §5.1（授權）、RFC 6749 §10.10 | `ukma-mcp/src/oauth.rs:27`（256-bit 熵）、`:95`（`fill_entropy`，拒回即錯）、`:106`（`mint_from`）、`:162`（兩個值都取 OS 熵）；`ukma-mcp/src/handlers/oauth.rs:28`（熵失敗不外洩細節） | `ukma-mcp/src/oauth.rs` 模組（14，含 `the_full_pkce_flow_issues_a_verifiable_token`） |
+| RM-A3  | §2.1 L4 職責（不含 UB） | `ukma-mcp/src/spans.rs:73`（`SpanHandle`）、`:94`（`SpanState`）——`Arc<SpanState>` 取代裸指標，全檔已無 `unsafe impl Send`（`unsafe` 只出現在註解） | `ukma-mcp/src/spans.rs` 模組（7，含 `a_span_handle_can_be_finished_on_another_thread`） |
+| RM-A4  | ADR-072（日誌只帶身分與結果） | `ukma-mcp/src/gateway.rs:248`（`operation_label`）、`:496`（`bounded_field`）、`:873`（`call` 取 registry 標籤）、`:911`（`dispatch` 取 registry 標籤） | `ukma-mcp/src/gateway/tests.rs:194`、`:206`＋`ukma-mcp/tests/sys05_metrics.rs`（5） |
+| RM-B1  | §5.3 狀態機與一致性（冪等） | `ukma-mcp/src/context.rs:69`（`scoped_idempotency_key`，租戶／專案前綴）vs `:148`（`to_request_context` 必須投影成同一個 scoped 形狀）；域內呼叫點見 `memory-domain/src/service/search_ops.rs:342` | `memory-domain/tests/idempotency_isolation.rs`（5）＋`ukma-mcp/tests/idempotency_isolation.rs`（4） |
+| RM-B2  | §21.2（working memory turn 淘汰） | `memory-domain/src/service/search_ops.rs:513`（turn key 以 scope 前導）＋`memory-domain/src/service/mod.rs:1621`（掃描同時受 tenant／project 界）與 `:1648`（token 記帳同鍵） | `memory-domain/tests/turn_scope_isolation.rs`（5） |
+| RM-B3  | §26.3（quarantine 凍結 promotion） | `memory-domain/src/service/governance.rs:770`、`memory-domain/src/service/lifecycle.rs:60`／`:238`、`memory-domain/src/service/fact_scope.rs`（scope-bounded fact 存取） | `memory-domain/tests/fact_scope_isolation.rs`（5） |
+| RM-B4  | §3.5 隱私遮罩 | `memory-domain/src/service/search_ops.rs:801`（`key_facts` 走與 summary 相同的遮罩） | `memory-domain/src/service/privacy_key_facts_tests.rs`（2） |
+| RM-B5  | §2.1 L2a/L2b（port parity） | `retrieval-engine/src/vector_port.rs:18`（canonical scope key）、`graph-engine/src/store.rs:14`（`ScopeKey`）；adapter 端見 RM-C3 | `adapters/sqlite/tests/graph_scope_key.rs`（2）＋`storage-ports/tests/port_contract.rs:342` |
+| RM-C1  | `notify`／tombstone 契約 | `adapters/sqlite/src/documents.rs:242`（keep 集合先落 TEMP 表）、`:247`（`delete_except`）、`:426`（大 keep 集合不再掉資料） | `adapters/sqlite/src/documents.rs:406`（`delete_except_keeps_the_listed_paths_and_removes_the_rest`）、`:425`（`a_large_keep_set_keeps_every_listed_path`）、`:450`（空 keep 清空） |
+| RM-C2  | §2.1 L1（boot 重放） | `adapters/sqlite/src/fts_store.rs:51`（舊 3 段 scope 一次性重寫）、`:124`（boot 重放解與寫入相同的 6 欄形狀）、`:339` | `adapters/sqlite/src/fts_store.rs:338`（`a_six_dimension_scope_survives_a_restart`）、`:374`（`a_legacy_three_part_scope_row_is_rekeyed_on_open`） |
+| RM-C3  | `purge_scope` 契約（半刪除禁止） | `adapters/postgres/src/graph_port.rs:31`＋`adapters/mysql/src/graph_port.rs:32`（圖鍵改 6 段 canonical）；一次性遷移 `adapters/postgres/src/lib.rs:153`／`adapters/mysql/src/lib.rs:168` | `adapters/postgres/tests/canonical_contract.rs:552`、`adapters/mysql/tests/canonical_contract.rs:546` |
+| RM-C4  | 樂觀並發（ADR 系列）、`writer` 埠 | `adapters/sqlite/src/lib.rs:688`（`acquire_writer` 首建競態）、`adapters/postgres/src/lib.rs:598`、`adapters/mysql/src/lib.rs:745` | `adapters/sqlite/tests/writer_outbox_race.rs`（6） |
+| RM-C5  | §40.6 outbox at-least-once | `adapters/sqlite/src/lib.rs:721`（seq 在一條 IMMEDIATE 交易內配置）、`adapters/postgres/src/lib.rs:630`、`adapters/mysql/src/lib.rs:796` | `adapters/sqlite/tests/writer_outbox_race.rs`（6） |
+| RM-C6  | `VectorPort::search` 分數語義 | `storage-ports/src/sharding.rs:166`（L2 升序、其餘降序，tie-break 依 id） | `storage-ports/src/sharding.rs` 模組（10，含 `an_l2_search_keeps_the_nearest_vectors_first`、`equal_scores_are_tie_broken_by_id`） |
+| RM-C7  | §2.1 L2b | `embedding-engine/src/vector_space.rs:91`（同 space 再註冊為 no-op；不可比才 `switch_profile`） | `embedding-engine/src/vector_space.rs` 模組（6；`--features vector-space`） |
+| RM-C8  | `Hnsw` 不變量（鄰居表 ↔ 向量一致） | `retrieval-engine/src/hnsw.rs:380`（更新路徑 detach→relink；`link`／`detach` 與新插入共用） | `retrieval-engine/src/hnsw.rs` 模組（19，含 `moving_a_point_to_another_cluster_relinks_it`、`reinserting_the_same_point_is_idempotent`） |
+| RM-D1  | ADR-085（單一協定）＋ `RequestEnvelope` | `sdk/go/ukma_client.go`（`Request`／`Context`／`Response`／`ErrorEnvelope` 對齊 `RequestEnvelope`／`ResponseEnvelope`／`ErrorDetail`） | `ukma-integration/tests/surface_parity_p12.rs`（5）＋`sdk/go/ukma_operations_test.go`（**未執行**：本機無 Go 工具鏈） |
+| RM-D2  | HTTP 基本契約（413/501） | `apps/ukma-server/src/main.rs:751`（整個連線一個 `BufReader`，`:754` 建；`read_request` 收 `&mut impl BufRead`；413／501／400 分流） | `apps/ukma-server/src/main.rs:940`（`a_keep_alive_connection_reads_two_requests_from_one_buffer` 等 5 條）＋`apps/ukma-server/tests/http.rs` |
+| RM-D3  | 可用性（單連線不得阻塞全域） | `apps/ukma-server/src/lib.rs:1100`（`MAX_CONCURRENT_CONNECTIONS = 64`）、`:1106`／`:1111`（per-connection 執行緒＋上限，超限 503），`:1096` 為 RM-D3 註記 | `apps/ukma-server/src/lib.rs`（`cargo test -p ukma-server --lib` 37 條） |
+| RM-E1  | §5.5 事件契約、§40.6 registry 規則 | `contracts/events/event-registry.yaml`（71 型別）；發佈點 71／71（例：`document-intelligence/src/service/reindex.rs:82`、`document-intelligence/src/service/metadata.rs:53`／`:105`／`:187`、`code-intelligence/src/service/analysis.rs:127`、`code-intelligence/src/service/indexing.rs:193`、`code-intelligence/src/service/mod.rs:310`） | `memory-domain/tests/event_publish_points.rs`（14）、`document-intelligence/tests/event_publish_points.rs`（3）、`code-intelligence/tests/event_publish_points.rs`（2） |
+| RM-E2  | §5.2 驗證鏈、§5.4 錯誤契約 | `ukma-mcp/src/gateway.rs:603`（`consistency_supported`）、`:1154`（一致性模式強制）、`:1210`（`etag_matches` 前置條件）；修前沒有任何查詢者 | `ukma-mcp/src/gateway/tests.rs:462`（`verify` 的正／負向） |
+| RM-E3  | §5.2 驗證鏈（授權） | `ukma-security/src/delegation.rs`（`DelegationToken` 編解碼＋`verify`）＋`ukma-mcp/src/gateway.rs:966`（驗證並削減 granted scopes） | `ukma-security/src/delegation.rs` 模組（5）＋`ukma-mcp/src/gateway/tests.rs:99` |
+| RM-E4  | §5.3（讀己所寫／快照） | `ukma-mcp/src/context.rs:36`（`snapshot_id` 進 `OpContext`）、`:278`（投影進 domain ctx）＋`ukma-mcp/src/gateway.rs:1248`（帶 snapshot 一律 `CONSISTENCY_UNSUPPORTED`） | `ukma-mcp/src/gateway/tests.rs:358`＋`ukma-mcp/src/context.rs:281`（`the_snapshot_id_is_projected_not_dropped`） |
+| RM-E5  | §5.4 未知欄位政策 | 13 個 wire-facing request 型別加 `#[serde(deny_unknown_fields)]`（`memory-domain/src/domain/gateway.rs`、`domain/ops.rs`、`code-intelligence/src/pro/wire.rs`）；`ukma-mcp/src/handlers/kanban.rs:146`／`:660`（`board_list` 的空 request 也 decode）；`contracts/schema/v1/wire.schema.json` 13 個 def 帶 `additionalProperties: false` | `memory-domain/tests/unknown_fields.rs`（2）、`code-intelligence` `pro::wire`（2）、`ukma-mcp/tests/unknown_fields_ops.rs`（2） |
+| RM-E6  | §15 retryable 契約 | `ukma-contracts/src/generated/errors.rs:7`（唯一的 `retryable` 表）＋`ukma-mcp/src/handlers/mod.rs:35`（`retryable_code` 改查生成表）＋`ukma-mcp/src/gateway.rs:1104`（輸出碼取自生成表） | `ukma-mcp/src/handlers/mod.rs`（`the_retry_hint_equals_the_contract_table`）＋`ukma-mcp/src/gateway/tests.rs:530` |
+| RM-E7  | §5.1／registry counts | `ukma-contract-check/src/main.rs:6`／`:15`／`:20`（反向檢查：registry `counts:`、孤兒 schema 檔、`wire.x-operations`）、`:474` | `ukma-contract-check/src/main.rs`（3）＋`cargo run -q -p ukma-contract-check` → 24970 checks／0 failed |
+| RM-E8  | §5.1（337 op 註冊） | `ukma-mcp/src/error.rs:22`（`CAPABILITY_UNAVAILABLE` 常數）、`:81`（`capability_unavailable`）＋`ukma-mcp/src/gateway.rs:1058`（未實作 op 回命名碼）；`contracts/api/operation-registry.yaml` 11 個 op 補該碼；`ukma-mcp/src/handlers/mod.rs:1346`（`PENDING_WID_OPS` 清單未動，`:1339` 是自我強制測試） | `ukma-mcp/src/handlers/mod.rs:1407`（13 個 op 逐一） |
+| RM-E9  | §2.1 L1 capability 宣告 | `storage-ports/src/capabilities.rs:84`（`backup_restore` 欄位文件：沒有 port 可證就不得宣告）＋7 個 adapter 的 `backup_restore: false`（`adapters/sqlite/src/lib.rs:501` 等） | `adapters/embedded/tests/durability.rs:34`、`filesystem/tests/artifact_contract.rs:120`、`adapters/postgres/tests/canonical_contract.rs:275`／`adapters/mysql/tests/canonical_contract.rs:304`、`storage-router/tests/capability_negotiation_e2e.rs:150` |
+| RM-E10 | §2.1 L2-pre 職責 | `context-engine/src/folding.rs:339`、`context-engine/src/gateway_loop.rs:97`（刪掉的 5 個零引用項）＋`apps/ukma-server/src/turn.rs:160`（註記不再宣稱 60s backoff） | 無新增測試（刪死碼）：`cargo test -p context-engine` 47＋6 passed（既有契約測試不變） |
+| RM-E11 | FC-C4（CJK 分析器決策） | `adapters/postgres/src/lib.rs:843`（capability 只宣告 `postgres-simple`，註解寫明 CJK 不切分） | `adapters/postgres/tests/canonical_contract.rs:280`（不得宣告 cjk／jieba 分析器） |
+| RM-E12 | §2.1 L3（skill 域） | `memory-domain/src/domain/core.rs:12`（`SKILL_FIND_BODY_CHARS`）＋`memory-domain/src/service/mod.rs:1360`／`:1401`（`skill_projection_text`） | `memory-domain/tests/skill_body_find.rs`（3） |
+| RM-F1  | — | `ukma-contract-check/src/main.rs:335`（`SchemaCache`）、`:944`（4 個 validate 呼叫點走快取） | `ukma-contract-check/src/main.rs`（3 條快取測試，`:1328` 起） |
+| RM-F2  | — | `ukma-mcp/src/gateway.rs:556`（`operation_index_from`）、`:572`（`operation_index`；`spec_of` 單次查表） | `ukma-mcp/src/gateway/tests.rs:574`（`the_operation_index_matches_the_registry_table`） |
+| RM-F3  | — | `ukma-mcp/src/gateway.rs:1320`（`decode` 改 `T::deserialize(input)`，不再 clone） | `ukma-mcp/src/gateway/tests.rs:597`（`decode_reads_nested_input_without_cloning`） |
+| RM-F4  | — | `memory-domain/src/service/search_ops.rs:976`（embedder 移到鎖外）、`:1076`、`:1132`、`:1199` | `memory-domain/tests/search_lock_scope.rs`（2） |
+| RM-F5  | — | `retrieval-engine/src/hnsw.rs:131`（`id → slot` 對映）、`:814`（load 時重建）、`:1128`（更新路徑） | `retrieval-engine/src/hnsw.rs:1219`（`the_id_index_answers_like_a_linear_scan`）、`:1261`（`the_id_index_is_rebuilt_on_load`） |
+| RM-F6  | — | 無程式變更（關閉）：`apps/ukma-server/src/main.rs:751` 起的 `serve_on` 早已用 `BufReader`，`read_request` 收 `&mut impl BufRead` | `apps/ukma-server/src/main.rs:940`（keep-alive 兩請求同緩衝等測試） |
+| RM-F7  | — | `ukma-mcp/src/manifest.rs:108`（tool 名→spec）、`:126`（op id→spec）、`ukma-mcp/src/rest.rs:77`（route→spec） | `ukma-mcp/src/rest.rs:191`（`every_registered_route_parses_and_resolves`）＋`ukma-mcp/src/manifest.rs:439`（`the_manifest_json_lists_every_tool`） |
+
+本表 39 列在 `RM-E1`／`RM-E5`／`RM-E8` 落地後**重新量測**：89 個 `file:line` 錨點都能唯一解析到檔案、且行號在檔案行範圍內（例 `ukma-mcp/src/gateway.rs:1058`；`:` 開頭的行號是同一格前一個檔案的續行）。`修前` 標記者是缺陷座標，修正後該行已不存在（保留以記錄缺陷位置）。測試錨點＝檔案 ＋ 該檔 `#[test]` 的實測條數；`RM-D1` 的 Go 測試與 `RM-E11` 的活 DB 量測已在備註標明**未執行**。
 
 ---
 
@@ -838,7 +840,7 @@ WHERE writer.token = $3` 並以 `rows_affected == 1` 判定（或 `DO NOTHING` �
 8. **`RM-F6`（請求讀取緩衝化）不存在**：`apps/ukma-server/src/main.rs` 的 `serve_on` 已在連線層建 `BufReader`，`read_request` 收 `&mut impl BufRead` 並用 `read_line`／`read_exact`，沒有逐位元組讀取（這是 `RM-D2` 的順帶結果）。附帶觀察（本卡範圍外、未修）：`read_line` 讀 header 沒有行長上限，超長 header 行會讓緩衝區成長——若要收緊，這是新的 `[WIRE]` 級任務，不在 L0–L5 計畫內。
 9. **`context-engine` 的「只有 crate 內引用」不是死碼，也不是已接線**（RM-E10）：`folding` 的合併規則、`scorer` 的品質域報告（`measure_quality`／`promotion_decision`）、`eviction` 的 `ShadowRecord`／`RankedEvictions` 沒有任何產品消費者，但它們被各自的契約測試釘住、且 FMA §22／§15.2 指名要求。已刪的是真正零引用的 5 項（`is_merge`、`DEFAULT_WINDOW`、`compact_trigger_boundary`、`compact_backoff_elapsed`＋`COMPACT_BACKOFF_SECONDS`、`DEFAULT_LIMIT`）。**W-5.5 的 compact backoff 沒有任何 producer 執行**，`turn.rs` 的註記已改為不再宣稱它；要接線需另外設計（不在本計畫）。
 10. **PostgreSQL 全文檢索不做 CJK 分詞（RM-E11）**：`to_tsvector('simple', …)` 的 `simple` 配置不會切分中文，所以中文查詢對較長中文內文召回為 0。capability 已改為只宣告 `postgres-simple`（不再謊稱 `cjk-jieba-v1`）。要 CJK 召回得在 server 映像安裝 `zhparser`／`pg_jieba`；在那之前，任何依賴 postgres 做中文全文檢索的部署都是「查不到」而不是「有結果」。
-11. **3 個事件沒有任何操作宣告（`[WIRE]` 待核准）**：`document.index.rebuilt`、`document.tags.updated`、`document.attrs.updated` 在 `contracts/events/event-registry.yaml` 有 `produced_by`（`document.reindex`／`document.set_tags`／`document.batch_set_tags`／`document.set_attrs`），但這 4 個操作在 `contracts/api/operation-registry.yaml` 的 `events:` 是**空的**——契約自己不一致。兩條路都要改契約：（a）讓這些 op 發佈並把它們加入 op 的 `events:`；（b）從 event registry 移除這 3 個事件。兩者都改變已發佈契約，依 `.github/copilot-instructions.md` 需顯式架構核准。同樣待核的契約不一致（純 metadata 更正，未改）：`produced_by` 有兩個不存在的 op 名（`gateway.capture_reset`→`gateway.key_capture_reset`、`gateway.key_create`→`gateway.key_issue`）、`document.watch` 的 `events:` 空但實際已發佈 `document.watch.refreshed`／`stale`、`memory.skill_register` 宣告 `memory.procedure.candidate` 但不產生它。 **—— 2026-12-31 已解決（路線 a）**：3 個事件都已由實際操作發佈（`document.reindex` → `document.index.rebuilt`；`document.set_tags` 與 `document.batch_set_tags` → `document.tags.updated`（僅在實際變更時，每文件一次）；`document.set_attrs` → `document.attrs.updated`），並加回各操作的 `events:`；同批修正 6 處契約 metadata 不一致（本條上文列的 4 項 → `gateway.capture.reset` 的 `produced_by` 改 `gateway.key_capture_reset`、`gateway.key.issued` 改 `gateway.key_issue`、`document.watch` 補 `refreshed`／`stale`、`memory.skill_register` 移除它不產生的 `memory.procedure.candidate`；另加 `code.index.partial_committed` 的 `produced_by` 補 `code.index_directory`、`namespace.written` 加 `namespace.edit`）。結果：`scan_event_points.py` 71／71；`event_op_consistency.py` A 類 0／B 類 0；contract-check 全綠。
+11. **3 個事件沒有任何操作宣告（`[WIRE]` 已核准並解決，2026-12-31）**：`document.index.rebuilt`、`document.tags.updated`、`document.attrs.updated` 在 `contracts/events/event-registry.yaml` 有 `produced_by`（`document.reindex`／`document.set_tags`／`document.batch_set_tags`／`document.set_attrs`），但這 4 個操作在 `contracts/api/operation-registry.yaml` 的 `events:` 是**空的**——契約自己不一致。兩條路都要改契約：（a）讓這些 op 發佈並把它們加入 op 的 `events:`；（b）從 event registry 移除這 3 個事件。兩者都改變已發佈契約，依 `.github/copilot-instructions.md` 需顯式架構核准。同樣待核的契約不一致（純 metadata 更正，未改）：`produced_by` 有兩個不存在的 op 名（`gateway.capture_reset`→`gateway.key_capture_reset`、`gateway.key_create`→`gateway.key_issue`）、`document.watch` 的 `events:` 空但實際已發佈 `document.watch.refreshed`／`stale`、`memory.skill_register` 宣告 `memory.procedure.candidate` 但不產生它。 **—— 2026-12-31 已解決（路線 a）**：3 個事件都已由實際操作發佈（`document.reindex` → `document.index.rebuilt`；`document.set_tags` 與 `document.batch_set_tags` → `document.tags.updated`（僅在實際變更時，每文件一次）；`document.set_attrs` → `document.attrs.updated`），並加回各操作的 `events:`；同批修正 6 處契約 metadata 不一致（本條上文列的 4 項 → `gateway.capture.reset` 的 `produced_by` 改 `gateway.key_capture_reset`、`gateway.key.issued` 改 `gateway.key_issue`、`document.watch` 補 `refreshed`／`stale`、`memory.skill_register` 移除它不產生的 `memory.procedure.candidate`；另加 `code.index.partial_committed` 的 `produced_by` 補 `code.index_directory`、`namespace.written` 加 `namespace.edit`）。結果：`scan_event_points.py` 71／71；`event_op_consistency.py` A 類 0／B 類 0；contract-check 全綠。
 12. **環境變數測試會互相污染（`ukma-composition` 的 lib 測試）**：`stated_onnx_model_is_refused_without_the_feature` 等 5 個embedder opt-in 測試會 `set_var("UKMA_EMBED_MODEL", …)`，而它們的還原函式只還原 `UKMA_USER_CONFIG`；在 `--workspace` 一次的同一進程裡，`sqlite_profile_restores_memory_across_instances` 與 `namespace_write_syncs_the_profile_vector_store` 可能讀到鄰居測試留下的 stated model 而失敗（訊息：`bge-small requires the ONNX runtime … without the onnx feature`）。這是**既有的測試污染**，不是產品缺陷：已讓還原函式一併清掉 5 個 `UKMA_EMBED_*`／`UKMA_ONNX_*` 變數，並讓那兩條測試共用同一把 `TEST_ENV_LOCK`。同類的環境洩漏請記住：`UKMA_PROFILE`／`UKMA_DB_PATH` 也曾在別的 session 造成假失敗。
 13. **`RM-E5` 與 `RM-E8` 的 `[WIRE]` 決定（已核准並落地，2026-12-31）**：(a) `RM-E5`：13 個 wire-facing request 型別加 `deny_unknown_fields`，宣告的契約本來就寫 `additionalProperties: false`（實測：337 個 MCP request schema 全部已是 `false`），所以這是「實作趕上已宣告的契約」而非改語義；**風險**：曾經多帶未宣告欄位的客戶端會從「靜默被忽略」變成 `INVALID_SCHEMA`——那正是它本來該得到的答案。未改：`api_version`、任何欄位的型別與必要性。(b) `RM-E8`：13 個已註冊未實作的 op 改回 `CAPABILITY_UNAVAILABLE`（已在閉合 `error-registry.yaml` 內，`retryable: false`），並得加進 11 個 op 的 `error_codes`；它們仍沒有 handler（`PENDING_WID_OPS` 自我強制測試保留、清單未動）——只是「沒實作」從誤導性的 `INTERNAL`（可重試）變成命名的能力答案。
 
