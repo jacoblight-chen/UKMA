@@ -22,8 +22,8 @@ use code_intelligence::persistence::{
 use code_intelligence::service::{CodeIntelligenceService, InMemorySources};
 use code_intelligence::{CodeAnalysisManifest, CodeResult, ParsedSource, ParserPort, SupportLevel};
 use serde_json::json;
-use ukma_adapter_sqlite::graph_persistence::SqliteCodeGraphStore;
 use ukma_contracts::ScopeRef;
+use ukma_domain_stores::sqlite_graph::SqliteCodeGraphStore;
 use ukma_integration::{ctx, env, env_with_code_service, PROJECT, TENANT};
 
 const COMMIT: &str = "c0ffee1234567890abcdef1234567890abcdef12";

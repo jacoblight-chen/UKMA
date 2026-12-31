@@ -92,14 +92,14 @@ pub struct PostgresCodeGraphStore {
 impl std::fmt::Debug for PostgresCodeGraphStore {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PostgresCodeGraphStore")
-            .field("dsn", &crate::dsn_hint(&self.dsn))
+            .field("dsn", &ukma_adapter_postgres::dsn_hint(&self.dsn))
             .finish()
     }
 }
 
 impl PostgresCodeGraphStore {
     /// Connect and apply the graph DDL. One connection, owned by the store,
-    /// exactly like [`crate::PostgresStore`].
+    /// exactly like [`ukma_adapter_postgres::PostgresStore`].
     ///
     /// # Errors
     /// Returns [`CodeError::StorageUnavailable`] when the server is

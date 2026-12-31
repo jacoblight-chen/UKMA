@@ -15,7 +15,6 @@ LAYERS = {
         "ukma-adapter-qdrant",
         "ukma-adapter-neo4j",
         "ukma-adapter-mysql",
-        "ukma-adapter-dbclient",
     ],
     "L2a": [
         "intelligence-core",
@@ -24,6 +23,9 @@ LAYERS = {
         "storage-ports",
         "storage-router",
         "ukma-crypto",
+        # OP-B2: 純庫裡的共用核心（隱私目錄與設定）歸 L2a
+        "ukma-privacy",
+        "ukma-config",
     ],
     "L2b": ["retrieval-engine", "embedding-engine"],
     "L2pre": ["context-engine", "indexing-engine"],
@@ -34,17 +36,20 @@ LAYERS = {
         "memory-domain",
         "memory-extraction",
         "traceability-engine",
+        # OP-B2: 依賴 memory-domain 的網域級能力
+        "ukma-pack",
+        # OP-B3: 網域 port 的 adapter 實作（需同時看見網域型別與 vendor SDK）
+        "ukma-domain-stores",
     ],
     "L4": [
         "ukma-mcp",
         "ukma-composition",
         "ukma-hooks",
-        "ukma-privacy",
         "ukma-security",
         "ukma-worker",
         "ukma-napi",
     ],
-    "L5": ["ukma-cli", "ukma-server", "ukma-bot", "ukma-integration", "ukma-bench", "ukma-pack"],
+    "L5": ["ukma-cli", "ukma-server", "ukma-bot", "ukma-integration", "ukma-bench"],
 }
 
 RANK = {"L1": 1, "L2a": 2, "L2pre": 2, "L2b": 3, "L3": 4, "L4": 5, "L5": 6, "L0": 0}
@@ -98,14 +103,18 @@ print("internal edges:", len(edges))
 #
 #  - dev-only       : declared under [dev-dependencies]; excluded from the rule
 #                     (storage-router -> ukma-adapter-sqlite, ukma-napi -> ukma-server)
-#  - port-inversion : L1 adapter implements an L2a port (storage-ports / graph-engine).
-#                     Expected by the port/adapter inversion; NOT a violation.
-#  - violation      : everything else -- these are what OP-B2 / OP-B3 must remove.
-PORT_HOSTS = {"storage-ports", "graph-engine"}
+#  - port-inversion : an L1 adapter depending on the shared core (L2a) -- it
+#                     implements the ports declared there (storage-ports,
+#                     graph-engine) and may use the shared core itself
+#                     (ukma-types' lock helper). Expected by the port/adapter
+#                     inversion; NOT a violation.
+#  - violation      : everything else -- these are what OP-B3 must remove.
+#                     (kept identical to `is_upward_offence` in
+#                      crates/memory-domain/tests/architecture.rs `mc_debt_05`)
 upward = [e for e in edges if RANK[e[3]] > RANK[e[1]]]
 dev_only = [e for e in upward if "dev-dependencies" in e[4]]
 port_inversion = [
-    e for e in upward if e not in dev_only and e[1] == "L1" and e[2] in PORT_HOSTS
+    e for e in upward if e not in dev_only and e[1] == "L1" and RANK[e[3]] == 2
 ]
 violations = [e for e in upward if e not in dev_only and e not in port_inversion]
 

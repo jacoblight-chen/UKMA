@@ -14,7 +14,8 @@ serde_json = "1"
 sha2 = "0.10"
 # The only backend SDK in this crate: SQL clients are allowed under
 # `crates/adapters/` and nowhere else (ADR-021, ADR-061). Same pure-Rust
-# client family as `ukma-adapter-dbclient`, without its `minimal` restriction.
+# client family as `ukma-domain-stores`' mysql driver, without its `minimal`
+# restriction.
 mysql = { version = "25", default-features = false, features = ["minimal"] }
 
 [dev-dependencies]

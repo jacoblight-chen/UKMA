@@ -48,8 +48,8 @@ neo4jprofile = ["ukma-composition/neo4jprofile"]
 media = ["ukma-mcp/media"]
 # `ukma db-setup --check` probes beyond sqlite with the real postgres/mysql
 # drivers (off by default; the sqlite driver always compiles).
-db-postgres = ["ukma-adapter-dbclient/postgres"]
-db-mysql = ["ukma-adapter-dbclient/mysql"]
+db-postgres = ["ukma-domain-stores/postgres"]
+db-mysql = ["ukma-domain-stores/mysql"]
 
 [dependencies]
 code-intelligence = { path = "../code-intelligence" }
@@ -63,8 +63,8 @@ sha2 = "0.10"
 storage-ports = { path = "../storage-ports" }
 ukma-adapter-sqlite = { path = "../adapters/sqlite" }
 # `ukma db-setup --check`: probe the deployment's database config file with
-# the real L1 drivers (sqlite by default; postgres/mysql are opt-in features).
-ukma-adapter-dbclient = { path = "../adapters/dbclient" }
+# the real driver stores (sqlite + postgres by default; mysql is opt-in).
+ukma-domain-stores = { path = "../adapters/domain-stores" }
 # The Database Intelligence config shape (`~/.ukma/db.json`) the wizard reads
 # and writes; the same module the gateway's boot auto-connect reads.
 database-intelligence = { path = "../database-intelligence" }

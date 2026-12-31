@@ -56,16 +56,16 @@ UKMA 為六層式架構；每一層包含多個模組（crate）或元件，依�
 
 ### 2.1 分層說明
 
-| 層     | 名稱                   | 職責                                                                                                                                   | 成員                                                                                                                                                                                            |
-| ------ | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| L5     | 存取表面層             | 協定適配、使用者互動；不含業務邏輯                                                                                                     | `ukma-cli`、`apps/ukma-server`、`apps/ukma-bot`、`web-studio`、`desktop`、`vscode-extension`、`jetbrains`、`vs2022-extension`、`dsh-ukma`、`github-action`、`npm`、`sdk/{go,python,typescript}` |
-| L4     | 編排與閘道層           | 驗證鏈、服務接線、生命週期                                                                                                             | `ukma-mcp`（gateway + 337 handlers）、`ukma-composition`、`ukma-hooks`、`ukma-privacy`、`ukma-security`、`ukma-worker`、`ukma-napi`                                        |
-| L3     | 網域服務層             | 知識網域與記憶抽取；網域之間**不同高度**（實測：`code-intelligence` 依賴 `memory-domain`；`memory-domain` 依賴 `traceability-engine`） | `code-intelligence`、`database-intelligence`、`document-intelligence`、`memory-domain`、`memory-extraction`、`traceability-engine`                                                              |
-| L2b    | 共享服務層             | 無領域依賴、供多網域共用；只依賴 storage-ports／契約                                                                                   | `retrieval-engine`、`embedding-engine`                                                                                                                                                          |
-| L2a    | 共用核心層             | 型別、圖引擎、儲存埠與路由、CRYPTO                                                                                                     | `intelligence-core`、`graph-engine`、`ukma-types`、`storage-ports`、`storage-router`、`ukma-crypto`                                                                                             |
-| L2-pre | 純演算法核心（最低）   | 僅依賴 serde／sha2，連 storage-ports 都不依賴                                                                                          | `context-engine`（budget・折疊・淘汰・gateway loop）、`indexing-engine`（ingest 狀態機・generation）                                                                                            |
-| L1     | 儲存 adapter 層        | vendor SDK 隔離；Profiles A/B/C                                                                                                        | `adapters/{embedded,filesystem,sqlite,postgres,qdrant,neo4j}`                                                                                                                                   |
-| L0     | 契約層（唯一事實來源） | registries、schemas、fixtures、codegen、闸門                                                                                           | `contracts/`、`crates/ukma-contracts`（生成物）、`tools/wire-schema`、`scripts/gen_contracts.py`、`crates/ukma-contract-check`                                                                  |
+| 層     | 名稱                   | 職責                                                                                                                                   | 成員                                                                                                                                                                                             |
+| ------ | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| L5     | 存取表面層             | 協定適配、使用者互動；不含業務邏輯                                                                                                     | `ukma-cli`、`apps/ukma-server`、`apps/ukma-bot`、`web-studio`、`desktop`、`vscode-extension`、`jetbrains`、`vs2022-extension`、`dsh-ukma`、`github-action`、`npm`、`sdk/{go,python,typescript}`  |
+| L4     | 編排與閘道層           | 驗證鏈、服務接線、生命週期                                                                                                             | `ukma-mcp`（gateway + 337 handlers）、`ukma-composition`、`ukma-hooks`、`ukma-security`、`ukma-worker`、`ukma-napi`                                                                              |
+| L3     | 網域服務層             | 知識網域與記憶抽取；網域之間**不同高度**（實測：`code-intelligence` 依賴 `memory-domain`；`memory-domain` 依賴 `traceability-engine`） | `code-intelligence`、`database-intelligence`、`document-intelligence`、`memory-domain`、`memory-extraction`、`traceability-engine`、`ukma-pack`（portable pack container，依賴 `memory-domain`） |
+| L2b    | 共享服務層             | 無領域依賴、供多網域共用；只依賴 storage-ports／契約                                                                                   | `retrieval-engine`、`embedding-engine`                                                                                                                                                           |
+| L2a    | 共用核心層             | 型別、圖引擎、儲存埠與路由、CRYPTO、隱私目錄、設定                                                                                     | `intelligence-core`、`graph-engine`、`ukma-types`、`storage-ports`、`storage-router`、`ukma-crypto`、`ukma-privacy`、`ukma-config`                                                               |
+| L2-pre | 純演算法核心（最低）   | 僅依賴 serde／sha2，連 storage-ports 都不依賴                                                                                          | `context-engine`（budget・折疊・淘汰・gateway loop）、`indexing-engine`（ingest 狀態機・generation）                                                                                             |
+| L1     | 儲存 adapter 層        | vendor SDK 隔離；Profiles A/B/C                                                                                                        | `adapters/{embedded,filesystem,sqlite,postgres,qdrant,neo4j}`                                                                                                                                    |
+| L0     | 契約層（唯一事實來源） | registries、schemas、fixtures、codegen、闸門                                                                                           | `contracts/`、`crates/ukma-contracts`（生成物）、`tools/wire-schema`、`scripts/gen_contracts.py`、`crates/ukma-contract-check`                                                                   |
 
 ### 2.2 架構結構圖
 
@@ -79,12 +79,12 @@ flowchart TB
 
     subgraph L4["L4 編排與閘道層"]
         direction LR
-        GATEWAY["ukma-mcp<br/>gateway・handlers"] ~~~ COMP["composition"] ~~~ HOOKS["hooks"] ~~~ PRIVSEC["privacy・security"] ~~~ WORKER["worker・runtime"] ~~~ NAPI["ukma-napi"]
+        GATEWAY["ukma-mcp<br/>gateway・handlers"] ~~~ COMP["composition"] ~~~ HOOKS["hooks"] ~~~ SEC["security"] ~~~ WORKER["worker・runtime"] ~~~ NAPI["ukma-napi"]
     end
 
     subgraph L3["L3 網域服務層（網域間不同高度）"]
         direction LR
-        CODE["code-intelligence"] ~~~ DBINT["database-intelligence"] ~~~ DOC["document-intelligence"] ~~~ MEM["memory-domain"] ~~~ EXTRACT["memory-extraction"] ~~~ TRACE["traceability-engine"]
+        CODE["code-intelligence"] ~~~ DBINT["database-intelligence"] ~~~ DOC["document-intelligence"] ~~~ MEM["memory-domain"] ~~~ EXTRACT["memory-extraction"] ~~~ TRACE["traceability-engine"] ~~~ PACK["ukma-pack"]
     end
 
     subgraph L2B["L2b 共享服務層（無領域依賴）"]
@@ -99,7 +99,7 @@ flowchart TB
 
     subgraph L2A["L2a 共用核心層"]
         direction LR
-        CORE["intelligence-core"] ~~~ GRAPH["graph-engine"] ~~~ TYPES["ukma-types"] ~~~ PORTS["storage-ports"] ~~~ ROUTER["storage-router"] ~~~ CRYPTO["ukma-crypto"]
+        CORE["intelligence-core"] ~~~ GRAPH["graph-engine"] ~~~ TYPES["ukma-types"] ~~~ PORTS["storage-ports"] ~~~ ROUTER["storage-router"] ~~~ CRYPTO["ukma-crypto"] ~~~ PRIV["ukma-privacy"] ~~~ CFG["ukma-config"]
     end
 
     subgraph L1["L1 儲存 adapter 層"]
@@ -120,7 +120,7 @@ flowchart TB
     L3 --> L2P
     L2B --> L2A
     L3 --> L2A
-    L2A --> L1
+    L1 -->|實作 L2a 的 port| L2A
     L1 --> STORE
     L0 -.->|生成型別與 handlers| L4
     L0 -.->|schema 驗證與闸門| L3
@@ -128,6 +128,8 @@ flowchart TB
 ```
 
 > **版面說明**：每個 layer 是一個子圖（`direction LR`），內部模組以隱形鏈（`~~~`）單列排列、不再分列；每層只有一個外框，無列層次的框線（實測整圖 2164×673px）。分形記憶網域 = `memory-domain` + `memory-extraction`（一個網域、兩個 crate：domain 零 LLM，extraction 持有 LLM 能力，見 §8.1）。
+
+> **箭頭方向慣例**：`A --> B` 讀作「**A 依賴 B**」。唯一逆著層級編號的邊是 `L1 -->|實作 L2a 的 port| L2A`（port/adapter 反轉：adapter 必須實作 `storage-ports` 的 trait，也會用共用核心如 `ukma-types` 的鎖 helper）；越過 L2a 去依賴網域（`L1 → L3`）才是違反。這條規則由 `crates/memory-domain/tests/architecture.rs` 的 `mc_debt_05` 守門（它排除 `[dev-dependencies]`；`storage-router → ukma-adapter-sqlite` 與 `ukma-napi → ukma-server` 是 dev-only）。
 
 > **實測橫向依賴**（`Cargo.toml` 層級，2026-12-25）：`code-intelligence` 依賴 `memory-domain`、`retrieval-engine`、`indexing-engine`、`embedding-engine`、`graph-engine`（四大網域中最高）；`memory-domain` 依賴 `context-engine`、`embedding-engine`、`retrieval-engine`、`traceability-engine`；`document-intelligence` 只依賴 `indexing-engine`；`traceability-engine` 只依賴 `storage-ports`／`ukma-types`／契約（不依賴圖引擎）；`retrieval-engine` 只依賴 `storage-ports`／契約。因此 L3 內部的正確依賴方向為 code → memory → traceability。
 
@@ -467,19 +469,19 @@ plus 投影欄位：`operation_uri`（`ukma.<op>.v1`）、`mcp_tool`、`server_m
 
 ### 7.1 表面矩陣
 
-| 表面          | 協定                | 進入點                                                           | 說明                                                                                                 |
-| ------------- | ------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| MCP           | JSON-RPC 2.0 stdio  | `ukma --mcp`                                                     | 337 tools，1:1 操作投影；`--watch` 熱替換索引                                                        |
-| LSP           | JSON-RPC 2.0 stdio  | `ukma --lsp`                                                     | 語言伺服器表面                                                                                       |
+| 表面          | 協定                | 進入點                                                           | 說明                                                                                                                                                                    |
+| ------------- | ------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| MCP           | JSON-RPC 2.0 stdio  | `ukma --mcp`                                                     | 337 tools，1:1 操作投影；`--watch` 熱替換索引                                                                                                                           |
+| LSP           | JSON-RPC 2.0 stdio  | `ukma --lsp`                                                     | 語言伺服器表面                                                                                                                                                          |
 | HTTP          | REST                | `apps/ukma-server`                                               | `POST /api/v1/<domain>/<op>`（337 routes）+ `GET /api/v1/health`；features：tls/webdav/openai/pgqdrant/mysqlprofile/neo4jprofile/onnx/media/dbclients/federation-bridge |
-| SSE           | `text/event-stream` | `GET /api/v1/jobs/{id}/stream`・`/api/v1/llm/chat/stream`        | 進度／聊天串流                                                                                       |
-| WebDAV        | HTTP methods        | `/dav`（ADR-083）                                                | 6 個 WebDAV 方法映射 namespace ops                                                                   |
-| CLI           | argv                | `ukma <command>`                                                 | client + setup；`--run-tool` 單次執行                                                                |
-| N-API         | FFI                 | `ukma-napi`                                                      | 宿主內嵌（cdylib；核心邏輯為 plain fns）                                                             |
-| SDK           | 函式庫              | `sdk/go`・`sdk/python`（stdlib-only，ADR-113）・`sdk/typescript` | 與 registry 同步生成                                                                                 |
-| GitHub Action | workflow            | `github-action/action.yaml`                                      | CI 整合                                                                                              |
-| dsh 外掛      | 子進程              | `dsh-ukma`                                                       | 長命 `ukma --mcp`；47 native tools（13 core + 17 structural + 11 traceability + 6 database）+ `ukma call` 逃逸閘                                              |
-| npm           | installer           | `npm/`                                                           | 免 Node 執行期；bin 分發                                                                             |
+| SSE           | `text/event-stream` | `GET /api/v1/jobs/{id}/stream`・`/api/v1/llm/chat/stream`        | 進度／聊天串流                                                                                                                                                          |
+| WebDAV        | HTTP methods        | `/dav`（ADR-083）                                                | 6 個 WebDAV 方法映射 namespace ops                                                                                                                                      |
+| CLI           | argv                | `ukma <command>`                                                 | client + setup；`--run-tool` 單次執行                                                                                                                                   |
+| N-API         | FFI                 | `ukma-napi`                                                      | 宿主內嵌（cdylib；核心邏輯為 plain fns）                                                                                                                                |
+| SDK           | 函式庫              | `sdk/go`・`sdk/python`（stdlib-only，ADR-113）・`sdk/typescript` | 與 registry 同步生成                                                                                                                                                    |
+| GitHub Action | workflow            | `github-action/action.yaml`                                      | CI 整合                                                                                                                                                                 |
+| dsh 外掛      | 子進程              | `dsh-ukma`                                                       | 長命 `ukma --mcp`；47 native tools（13 core + 17 structural + 11 traceability + 6 database）+ `ukma call` 逃逸閘                                                        |
+| npm           | installer           | `npm/`                                                           | 免 Node 執行期；bin 分發                                                                                                                                                |
 
 ### 7.2 API 不變量
 
@@ -527,15 +529,15 @@ plus 投影欄位：`operation_uri`（`ukma.<op>.v1`）、`mcp_tool`、`server_m
 
 ### 8.2 儲存 adapters（`crates/adapters/`）
 
-| Adapter      | Profile | 實作埠                                                               |
-| ------------ | ------- | -------------------------------------------------------------------- |
-| `embedded`   | A       | 全埠（單檔）                                                         |
-| `filesystem` | A       | Artifact/Metadata                                                    |
-| `sqlite`     | B       | Metadata/FullText/Outbox 等                                          |
-| `postgres`   | C       | Metadata                                                             |
-| `mysql`      | C       | Metadata/Outbox（SQL 替代；FullText/Vector 由 postgres/qdrant 承担） |
-| `qdrant`     | C       | Vector                                                               |
-| `neo4j`      | C       | Graph                                                                |
+| Adapter      | Profile | 實作埠                                                                                                                  |
+| ------------ | ------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `embedded`   | A       | 全埠（單檔）                                                                                                            |
+| `filesystem` | A       | Artifact/Metadata                                                                                                       |
+| `sqlite`     | B       | Metadata/FullText/Outbox 等                                                                                             |
+| `postgres`   | C       | Metadata                                                                                                                |
+| `mysql`      | C       | Metadata/Outbox（SQL 替代；FullText/Vector 由 postgres/qdrant 承担）                                                    |
+| `qdrant`     | C       | Vector                                                                                                                  |
+| `neo4j`      | C       | Graph                                                                                                                   |
 | `dbclient`   | —       | 外部資料庫驱动（sqlite/postgres/mysql；`UKMA_DB_*_ENDPOINT` 逐引擎接線，供 `database.connect` 使用，非儲存 profile 埠） |
 
 > **Neo4j 接線（postgres profile 的選填圖附加元件）**：`profile.neo4j_url`（或 `UKMA_NEO4J_URL`）設定時，`postgres` profile 的 Graph 埠改由 Neo4j 承擔（PostgreSQL 仍负责 Metadata/Outbox/FullText，Qdrant 负责 Vector）；需 `--features pgqdrant,neo4jprofile` 組建，未接線組建在啟動探測前即拒絕（build-time refusal）。憑證僅經環境變數（`UKMA_NEO4J_USER` / `UKMA_NEO4J_PASSWORD` / `UKMA_NEO4J_DATABASE`），永不寫入設定檔。未設定時 Graph 埠由 PostgreSQL graph 表承担，行為不變。
@@ -598,37 +600,37 @@ UKMA/
 
 ## 10. 檔案與元件對照表
 
-| 檔案／路徑                                                            | 元件    | 說明                                             |
-| --------------------------------------------------------------------- | ------- | ------------------------------------------------ |
-| `contracts/api/operation-registry.yaml`                               | L0 契約 | 337 操作・15 欄位・counts（权威）                |
-| `contracts/api/error-registry.yaml`                                   | L0 契約 | 53 封閉錯誤碼                                    |
-| `contracts/api/scope-registry.yaml`                                   | L0 契約 | 47 scopes（deny-by-default）                     |
-| `contracts/events/event-registry.yaml`                                | L0 契約 | 71 註冊事件                                      |
-| `contracts/schema/v1/wire.schema.json`                                | L0 契約 | wire $defs（domain 型別鏡像）                    |
-| `contracts/fixtures/v1/<op>/`                                         | L0 契約 | op id 權威目錄名（dot-form）                     |
-| `contracts/mcp/tool-manifest.json`                                    | L0 契約 | 337 MCP tools 投影                               |
-| `scripts/gen_contracts.py`                                            | codegen | rust/mcp/ts/go/python 生成                       |
-| `tools/wire-schema/src/main.rs`                                       | codegen | `wire_table!` 型別映射                           |
-| `crates/ukma-contract-check/src/main.rs`                              | 闸門    | DOC-01 計數 ratchet + 9 組检查                   |
-| `crates/ukma-contracts/src/generated/`                                | 生成物  | Rust 契約型別（不可手改）                        |
-| `crates/ukma-mcp/src/gateway.rs`・`handlers/`                         | L4      | 驗證鏈與 330 handler bind                        |
-| `crates/ukma-mcp/src/manifest.rs`                                     | L4      | 域計數 ratchet 常量                              |
-| `crates/ukma-mcp/src/handlers/{kanban,mcp_tool,skill,hooks}.rs`       | L4      | 延伸網域 handlers                                |
-| `crates/ukma-cli/src/main.rs`・`parse.rs`・`setup/`                   | L5      | 二進位入口・參數解析・專案初始化                 |
-| `crates/memory-domain/src/domain/types.rs`                            | L3      | MemoryKind・WorkingState・生命周期枚举           |
-| `crates/memory-domain/src/fsrs.rs`・`consolidation.rs`・`validity.rs` | L3      | FSRS・九階段鞏固・bi-temporal                    |
-| `crates/memory-domain/src/service/namespaces.rs`                      | L3      | `ukma://` namespace 服務                         |
-| `crates/memory-domain/src/domain/sessions.rs`                         | L3      | Session/Turn wire 型                             |
-| `crates/code-intelligence/src/tristream.rs`・`synthesis/`             | L3      | B2/C2 移植闸門與合成 passes                      |
-| `crates/traceability-engine/src/domain.rs`・`service.rs`              | L3      | TraceLink・ValidityVector・生命週期              |
-| `crates/document-intelligence/src/domain.rs`・`parsers/`              | L3      | 文件模型與 4 種 parsers                          |
-| `crates/database-intelligence/src/{domain,config,service}.rs`         | L3      | 連線 registry・設定檔・profile・查詢規劃         |
-| `crates/adapters/dbclient/src/`                                       | L1      | 外部資料庫驅動（sqlite/postgres/mysql features） |
-| `crates/context-engine/src/gateway_loop.rs`                           | L3      | 11-step gateway 編排                             |
-| `crates/storage-ports/src/{ports,migration,snapshot,capabilities}.rs` | L2      | 11 個 port traits                                |
-| `apps/ukma-server/src/{lib,webdav,sse,stream,studio,tls}.rs`          | L5      | HTTP 表面全組件                                  |
-| `web-studio/src/render.js`                                            | L5      | 操作面板渲染（scope 能見性）                     |
-| `vscode-extension/src/{readonly,queryTree,queryPanel,crossSearch}.ts` | L5      | 查詢面（歷史唯讀白名單記錄 30 op；本地拒絕已解除）                |
+| 檔案／路徑                                                            | 元件    | 說明                                               |
+| --------------------------------------------------------------------- | ------- | -------------------------------------------------- |
+| `contracts/api/operation-registry.yaml`                               | L0 契約 | 337 操作・15 欄位・counts（权威）                  |
+| `contracts/api/error-registry.yaml`                                   | L0 契約 | 53 封閉錯誤碼                                      |
+| `contracts/api/scope-registry.yaml`                                   | L0 契約 | 47 scopes（deny-by-default）                       |
+| `contracts/events/event-registry.yaml`                                | L0 契約 | 71 註冊事件                                        |
+| `contracts/schema/v1/wire.schema.json`                                | L0 契約 | wire $defs（domain 型別鏡像）                      |
+| `contracts/fixtures/v1/<op>/`                                         | L0 契約 | op id 權威目錄名（dot-form）                       |
+| `contracts/mcp/tool-manifest.json`                                    | L0 契約 | 337 MCP tools 投影                                 |
+| `scripts/gen_contracts.py`                                            | codegen | rust/mcp/ts/go/python 生成                         |
+| `tools/wire-schema/src/main.rs`                                       | codegen | `wire_table!` 型別映射                             |
+| `crates/ukma-contract-check/src/main.rs`                              | 闸門    | DOC-01 計數 ratchet + 9 組检查                     |
+| `crates/ukma-contracts/src/generated/`                                | 生成物  | Rust 契約型別（不可手改）                          |
+| `crates/ukma-mcp/src/gateway.rs`・`handlers/`                         | L4      | 驗證鏈與 330 handler bind                          |
+| `crates/ukma-mcp/src/manifest.rs`                                     | L4      | 域計數 ratchet 常量                                |
+| `crates/ukma-mcp/src/handlers/{kanban,mcp_tool,skill,hooks}.rs`       | L4      | 延伸網域 handlers                                  |
+| `crates/ukma-cli/src/main.rs`・`parse.rs`・`setup/`                   | L5      | 二進位入口・參數解析・專案初始化                   |
+| `crates/memory-domain/src/domain/types.rs`                            | L3      | MemoryKind・WorkingState・生命周期枚举             |
+| `crates/memory-domain/src/fsrs.rs`・`consolidation.rs`・`validity.rs` | L3      | FSRS・九階段鞏固・bi-temporal                      |
+| `crates/memory-domain/src/service/namespaces.rs`                      | L3      | `ukma://` namespace 服務                           |
+| `crates/memory-domain/src/domain/sessions.rs`                         | L3      | Session/Turn wire 型                               |
+| `crates/code-intelligence/src/tristream.rs`・`synthesis/`             | L3      | B2/C2 移植闸門與合成 passes                        |
+| `crates/traceability-engine/src/domain.rs`・`service.rs`              | L3      | TraceLink・ValidityVector・生命週期                |
+| `crates/document-intelligence/src/domain.rs`・`parsers/`              | L3      | 文件模型與 4 種 parsers                            |
+| `crates/database-intelligence/src/{domain,config,service}.rs`         | L3      | 連線 registry・設定檔・profile・查詢規劃           |
+| `crates/adapters/dbclient/src/`                                       | L1      | 外部資料庫驅動（sqlite/postgres/mysql features）   |
+| `crates/context-engine/src/gateway_loop.rs`                           | L3      | 11-step gateway 編排                               |
+| `crates/storage-ports/src/{ports,migration,snapshot,capabilities}.rs` | L2      | 11 個 port traits                                  |
+| `apps/ukma-server/src/{lib,webdav,sse,stream,studio,tls}.rs`          | L5      | HTTP 表面全組件                                    |
+| `web-studio/src/render.js`                                            | L5      | 操作面板渲染（scope 能見性）                       |
+| `vscode-extension/src/{readonly,queryTree,queryPanel,crossSearch}.ts` | L5      | 查詢面（歷史唯讀白名單記錄 30 op；本地拒絕已解除） |
 
 ---
 

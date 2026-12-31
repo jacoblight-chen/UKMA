@@ -4,7 +4,7 @@
 //! - MUST NOT depend on any database SDK or vendor driver crate (ADR-021):
 //!   connectivity, introspection and execution go through the
 //!   [`crate::service::DatabaseDriverPort`] trait; vendor drivers live in the
-//!   L1 adapter layer (`crates/adapters/dbclient`).
+//!   adapter stores (`crates/adapters/domain-stores`, L3 since OP-B3).
 //! - MUST NOT define a second public API registry or error enum outside the
 //!   closed union (ADR-034, ADR-035): every [`crate::domain::DatabaseError`]
 //!   variant maps to a code registered in

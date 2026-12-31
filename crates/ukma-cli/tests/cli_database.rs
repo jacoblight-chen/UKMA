@@ -19,9 +19,9 @@
 use std::sync::Arc;
 
 use serde_json::json;
-use ukma_adapter_dbclient::SqliteClient;
 use ukma_cli::{parse, run, CliError};
 use ukma_contracts::{Consistency, RequestContext, RequestEnvelope, ScopeRef};
+use ukma_domain_stores::SqliteClient;
 use ukma_mcp::{build, Gateway, Services};
 
 /// The six operations, both naming forms each.

@@ -1,17 +1,26 @@
-//! L1 drivers for the Database Intelligence domain (ADR-021): the vendor
-//! clients live here, behind [`database_intelligence::service::DatabaseDriverPort`].
+//! L3 domain-port stores: the adapter implementations of the ports the domain
+//! crates declare (code graph, connector delegation, live documents, external
+//! database drivers).
 //!
-//! Each driver is feature-gated so a deployment pulls only the clients it
-//! serves:
-//! - `sqlite` (default): SQLite database files / `:memory:` (bundled, no
-//!   system SQLite);
-//! - `postgres`: PostgreSQL servers (pure-Rust client, no TLS in this build —
-//!   terminate TLS at the network edge, stated plainly);
-//! - `mysql`: MySQL / MariaDB servers (pure-Rust client).
+//! Why this crate exists (OP-B3, `docs/UKMA_L0-L5_Optimization_Plan.md`): a
+//! port declared by an L3 domain crate and implemented by an adapter is an
+//! **inversion**, so the implementation has to see both sides — the domain
+//! types *and* the vendor SDK. Leaving that implementation inside the L1
+//! adapter made `adapters/*` depend on `*-intelligence` (4 upward edges). The
+//! vendor-neutral stores stay in L1 (`storage-ports`' 11 traits, `GraphStore`);
+//! the domain-shaped ones live here, at L3, and the L1 crates keep no
+//! dependency on any domain crate.
 //!
-//! No driver ever logs the credential; errors carry safe reasons only.
-
-use database_intelligence::domain::{DatabaseError, DbClientResult, Result, SchemaColumn};
+//! The crate sits under `crates/adapters/` on purpose: ARC-001 confines a
+//! backend SDK (`rusqlite`, `postgres`, `mysql`) to a path that names
+//! `adapters`, and the layering (`mc_debt_05`) reads the crate *name*, where
+//! this one is L3.
+//!
+//! Modules:
+//! - [`sqlite_graph`][] / [`postgres_graph`][]: `code_intelligence::persistence::CodeGraphStore`;
+//! - [`sqlite_delegation`][]: `code_intelligence::connector_delegation::DelegationBackend`;
+//! - [`sqlite_documents`][]: `document_intelligence::service::DocumentPersistencePort`;
+//! - the database drivers below: `database_intelligence::service::DatabaseDriverPort`.
 
 #[cfg(feature = "sqlite")]
 mod sqlite_driver;
@@ -32,6 +41,17 @@ pub use mysql_driver::MysqlClient;
 /// MySQL); tests only, see the module docs for the environment gates.
 #[cfg(test)]
 mod live_matrix;
+
+#[cfg(feature = "postgres")]
+pub mod postgres_graph;
+#[cfg(feature = "sqlite")]
+pub mod sqlite_delegation;
+#[cfg(feature = "sqlite")]
+pub mod sqlite_documents;
+#[cfg(feature = "sqlite")]
+pub mod sqlite_graph;
+
+use database_intelligence::domain::{DatabaseError, DbClientResult, Result, SchemaColumn};
 
 // ---------------------------------------------------------------------------
 // Environment wiring (the composition attach point)

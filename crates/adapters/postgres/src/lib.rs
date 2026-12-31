@@ -15,7 +15,6 @@
 //! unavailable when no DSN is supplied, so the router keeps failing closed
 //! instead of degrading silently (ADR-038).
 
-pub mod graph_persistence;
 pub mod graph_port;
 
 use std::collections::BTreeMap;
@@ -249,7 +248,10 @@ fn decode_value(raw: &str, column: &'static str) -> Result<Value, StorageError> 
 }
 
 /// Redacts credentials before a DSN reaches an error message.
-fn dsn_hint(dsn: &str) -> String {
+///
+/// Public since OP-B3: the code-graph store that used to live in this crate
+/// moved to ukma-domain-stores, and it redacts the same way.
+pub fn dsn_hint(dsn: &str) -> String {
     match dsn.rsplit_once('@') {
         Some((_, tail)) => format!("***@{tail}"),
         None => dsn.to_string(),

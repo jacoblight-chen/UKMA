@@ -4143,18 +4143,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
-name = "ukma-adapter-dbclient"
-version = "0.2.1"
-dependencies = [
- "database-intelligence",
- "mysql",
- "postgres",
- "rusqlite",
- "serde_json",
- "ukma-contracts",
-]
-
-[[package]]
 name = "ukma-adapter-embedded"
 version = "0.2.1"
 dependencies = [
@@ -4204,7 +4192,6 @@ dependencies = [
 name = "ukma-adapter-postgres"
 version = "0.2.1"
 dependencies = [
- "code-intelligence",
  "graph-engine",
  "postgres",
  "serde_json",
@@ -4229,8 +4216,6 @@ dependencies = [
 name = "ukma-adapter-sqlite"
 version = "0.2.1"
 dependencies = [
- "code-intelligence",
- "document-intelligence",
  "graph-engine",
  "rusqlite",
  "serde_json",
@@ -4286,13 +4271,13 @@ dependencies = [
  "sha2 0.10.9",
  "storage-ports",
  "traceability-engine",
- "ukma-adapter-dbclient",
  "ukma-adapter-sqlite",
  "ukma-bot",
  "ukma-composition",
  "ukma-config",
  "ukma-contracts",
  "ukma-crypto",
+ "ukma-domain-stores",
  "ukma-hooks",
  "ukma-mcp",
  "ukma-pack",
@@ -4325,6 +4310,7 @@ dependencies = [
  "ukma-config",
  "ukma-contracts",
  "ukma-crypto",
+ "ukma-domain-stores",
  "ukma-pack",
 ]
 
@@ -4368,6 +4354,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "ukma-domain-stores"
+version = "0.2.1"
+dependencies = [
+ "code-intelligence",
+ "database-intelligence",
+ "document-intelligence",
+ "mysql",
+ "postgres",
+ "rusqlite",
+ "serde_json",
+ "tempfile",
+ "ukma-adapter-postgres",
+ "ukma-contracts",
+ "ukma-types",
+]
+
+[[package]]
 name = "ukma-hooks"
 version = "0.2.1"
 dependencies = [
@@ -4398,7 +4401,6 @@ dependencies = [
  "storage-ports",
  "storage-router",
  "traceability-engine",
- "ukma-adapter-dbclient",
  "ukma-adapter-embedded",
  "ukma-adapter-filesystem",
  "ukma-adapter-neo4j",
@@ -4408,6 +4410,7 @@ dependencies = [
  "ukma-cli",
  "ukma-composition",
  "ukma-contracts",
+ "ukma-domain-stores",
  "ukma-hooks",
  "ukma-mcp",
  "ukma-pack",
@@ -4433,12 +4436,12 @@ dependencies = [
  "sha2 0.10.9",
  "storage-ports",
  "traceability-engine",
- "ukma-adapter-dbclient",
  "ukma-adapter-sqlite",
  "ukma-composition",
  "ukma-config",
  "ukma-contracts",
  "ukma-crypto",
+ "ukma-domain-stores",
  "ukma-hooks",
  "ukma-pack",
  "ukma-security",
@@ -4532,9 +4535,9 @@ dependencies = [
  "rustls-pemfile",
  "serde_json",
  "traceability-engine",
- "ukma-adapter-dbclient",
  "ukma-composition",
  "ukma-contracts",
+ "ukma-domain-stores",
  "ukma-hooks",
  "ukma-mcp",
  "ukma-pack",

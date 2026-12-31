@@ -123,5 +123,5 @@ ukma-pack = { path = "../../crates/ukma-pack" }
 # driver attaches to the test gateway, and rusqlite seeds the target file.
 # Dev-only: `apps/ukma-server` is not a domain crate (the ARC-001/DB-001
 # gates' production view does not scan this manifest's dev set).
-ukma-adapter-dbclient = { path = "../../crates/adapters/dbclient" }
+ukma-domain-stores = { path = "../../crates/adapters/domain-stores" }
 rusqlite = { version = "0.32", features = ["bundled"] }

@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use serde_json::{json, Value};
-use ukma_adapter_dbclient::SqliteClient;
+use ukma_domain_stores::SqliteClient;
 use ukma_integration::{ctx, env_with_services};
 use ukma_mcp::Services;
 
@@ -186,7 +186,7 @@ fn a_passthrough_statement_is_validated_against_the_profile() {
     // The ceiling LIMIT is appended, never silently dropped — and it is
     // `max_rows + 1` by contract (the planner fetches one row beyond the
     // ceiling so truncation is an observed fact, not a guess; see the
-    // planner's stated contract and `dbclient`'s truncation reporting).
+    // planner's stated contract and the driver store's truncation reporting).
     assert!(
         execution["plan"]["sql"]
             .as_str()

@@ -1,0 +1,39 @@
+[package]
+name = "ukma-domain-stores"
+version = "0.2.1"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "L3 domain-port stores: the adapter implementations of the code-graph, connector-delegation, live-document and database-driver ports."
+
+[features]
+default = ["sqlite", "postgres"]
+# SQLite code-graph store, delegation backend, live-document store and the
+# SQLite database driver (rusqlite, bundled — no system SQLite).
+sqlite = ["dep:rusqlite"]
+# PostgreSQL code-graph store and the PostgreSQL database driver.
+postgres = ["dep:postgres", "dep:ukma-adapter-postgres"]
+# MySQL / MariaDB database driver (pure-Rust client).
+mysql = ["dep:mysql"]
+
+[dependencies]
+code-intelligence = { path = "../../code-intelligence" }
+database-intelligence = { path = "../../database-intelligence" }
+document-intelligence = { path = "../../document-intelligence" }
+ukma-contracts = { path = "../../ukma-contracts" }
+# The shared core's poisoned-lock policy (OP-A3), used by every mutex here.
+ukma-types = { path = "../../ukma-types" }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"], optional = true }
+postgres = { version = "0.19", optional = true, features = [
+    "with-serde_json-1",
+] }
+mysql = { version = "25", optional = true, default-features = false, features = [
+    "minimal",
+] }
+# `postgres_graph` asks the adapter for its DSN hint (the endpoint redaction rule
+# lives with the adapter that owns the DSN format).
+ukma-adapter-postgres = { path = "../postgres", optional = true }
+
+[dev-dependencies]
+tempfile = "3"

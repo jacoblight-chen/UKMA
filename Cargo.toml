@@ -12,7 +12,7 @@ members = [
     "crates/adapters/qdrant",
     "crates/adapters/neo4j",
     "crates/adapters/embedded",
-    "crates/adapters/dbclient",
+    "crates/adapters/domain-stores",
     "crates/adapters/sqlite",
     "crates/code-intelligence",
     "crates/context-engine",

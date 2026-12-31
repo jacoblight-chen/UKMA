@@ -40,7 +40,7 @@ pub fn db_setup(parsed: &Parsed) -> Result<String, crate::CliError> {
     if parsed.db_list_engines {
         let mut out = String::new();
         let _ = writeln!(&mut out, "engines with a driver in this build:");
-        let engines = ukma_adapter_dbclient::compiled_engines();
+        let engines = ukma_domain_stores::compiled_engines();
         if engines.is_empty() {
             let _ = writeln!(&mut out, "  (none)");
         }
@@ -244,11 +244,11 @@ fn check_entry(entry: &DbConnectionConfig) -> String {
         Err(reason) => return format!("skipped ({reason})"),
     };
     let driver: Option<Arc<dyn DatabaseDriverPort>> = match engine {
-        DatabaseEngine::Sqlite => Some(Arc::new(ukma_adapter_dbclient::SqliteClient)),
+        DatabaseEngine::Sqlite => Some(Arc::new(ukma_domain_stores::SqliteClient)),
         DatabaseEngine::Postgres => {
             #[cfg(feature = "db-postgres")]
             {
-                Some(Arc::new(ukma_adapter_dbclient::PostgresClient))
+                Some(Arc::new(ukma_domain_stores::PostgresClient))
             }
             #[cfg(not(feature = "db-postgres"))]
             {
@@ -258,7 +258,7 @@ fn check_entry(entry: &DbConnectionConfig) -> String {
         DatabaseEngine::Mysql => {
             #[cfg(feature = "db-mysql")]
             {
-                Some(Arc::new(ukma_adapter_dbclient::MysqlClient))
+                Some(Arc::new(ukma_domain_stores::MysqlClient))
             }
             #[cfg(not(feature = "db-mysql"))]
             {
@@ -416,7 +416,7 @@ mod tests {
             database: String::new(),
             credential_env: None,
         };
-        // sqlite always compiles (the CLI's dbclient default feature); the
+        // sqlite always compiles (the CLI's `ukma-domain-stores` default features); the
         // probe of `:memory:` always succeeds.
         assert_eq!(check_entry(&entry), "reachable");
     }

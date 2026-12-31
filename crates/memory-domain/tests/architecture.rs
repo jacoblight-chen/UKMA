@@ -560,3 +560,283 @@ fn p4c_domain_split_is_bounded() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// OP-B1: the layer table of `docs/UKMA_v0.2.0_Full_Spec.md` §2.1, enforced.
+//
+// `mc_debt_03` only blocked two narrow shapes (intelligence-core vs four
+// domain crates; "pure domains" vs adapters). The 2026-12-31 re-audit measured
+// eight upward edges that escaped it, so the direction is now a rule driven by
+// the layer table itself. This table carries OP-B2's target classification
+// (`ukma-privacy` and `ukma-config` in L2a, `ukma-pack` in L3); OP-B2 writes
+// the same values into §2.1/§2.2.
+// ---------------------------------------------------------------------------
+
+/// Crate → layer (0 = contracts, 6 = access surfaces).
+const LAYERS: &[(&str, u8)] = &[
+    ("ukma-contracts", 0),
+    ("ukma-contract-check", 0),
+    // L1: storage adapters (vendor SDK isolation).
+    ("ukma-adapter-embedded", 1),
+    ("ukma-adapter-filesystem", 1),
+    ("ukma-adapter-sqlite", 1),
+    ("ukma-adapter-postgres", 1),
+    ("ukma-adapter-mysql", 1),
+    ("ukma-adapter-qdrant", 1),
+    ("ukma-adapter-neo4j", 1),
+    // L2a: shared core (types, graph, ports, router, crypto, config).
+    ("intelligence-core", 2),
+    ("graph-engine", 2),
+    ("ukma-types", 2),
+    ("storage-ports", 2),
+    ("storage-router", 2),
+    ("ukma-crypto", 2),
+    ("ukma-config", 2),
+    ("ukma-privacy", 2),
+    // L2-pre: pure algorithm cores.
+    ("context-engine", 2),
+    ("indexing-engine", 2),
+    // L2b: shared services.
+    ("retrieval-engine", 3),
+    ("embedding-engine", 3),
+    // L3: domain services.
+    ("code-intelligence", 4),
+    ("database-intelligence", 4),
+    ("document-intelligence", 4),
+    ("memory-domain", 4),
+    ("memory-extraction", 4),
+    ("traceability-engine", 4),
+    ("ukma-pack", 4),
+    // OP-B3: the domain-port adapter implementations (the SQLite/PostgreSQL
+    // code-graph store, the delegation backend, the live-document store and
+    // the database drivers) need the domain types *and* the vendor SDK, so
+    // they sit above both; the L1 adapters keep no domain dependency.
+    ("ukma-domain-stores", 4),
+    // L4: orchestration and gateway.
+    ("ukma-mcp", 5),
+    ("ukma-composition", 5),
+    ("ukma-hooks", 5),
+    ("ukma-security", 5),
+    ("ukma-worker", 5),
+    ("ukma-napi", 5),
+    // L5: access surfaces.
+    ("ukma-cli", 6),
+    ("ukma-server", 6),
+    ("ukma-bot", 6),
+];
+
+/// The ports an L1 adapter is expected to implement live in the shared core
+/// (L2a: `storage-ports`, `graph-engine`), and the adapter may also use the
+/// shared core directly (e.g. `ukma-types`' lock helper). So `L1 -> L2a` is
+/// the one upward shape the layering allows; reaching a *domain* crate (L3)
+/// from an adapter is still an offense.
+const SHARED_CORE_LAYER: u8 = 2;
+
+/// Upward edges that still exist: bounded debt. **Empty since OP-B3** — the
+/// four domain persistence ports that lived in L3 crates were moved into
+/// `ukma-domain-stores` (L3), so no L1 adapter reaches a domain crate any
+/// more. Like `KNOWN_LARGE`, the list may only shrink: a new entry needs the
+/// same kind of recorded decision, and a stale one fails the test.
+const KNOWN_UPWARD: &[(&str, &str)] = &[];
+
+fn layer_of(crate_name: &str) -> Option<u8> {
+    LAYERS
+        .iter()
+        .find(|(name, _)| *name == crate_name)
+        .map(|(_, layer)| *layer)
+}
+
+/// The crate's name and its **normal** dependency names.
+///
+/// `[dev-dependencies]` are excluded on purpose: `storage-router ->
+/// ukma-adapter-sqlite` and `ukma-napi -> ukma-server` are test-only and the
+/// layer rule is about the shipped graph. Both `name = { .. }` lines under
+/// `[dependencies]` and `[dependencies.name]` tables are recognised (the
+/// gateway declares its optional feature deps in the table form).
+fn manifest_dependencies(text: &str) -> (Option<String>, Vec<String>) {
+    let mut name = None;
+    let mut deps = Vec::new();
+    let mut in_package = false;
+    let mut in_deps = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            let section = trimmed.trim_start_matches('[').trim_end_matches(']').trim();
+            in_package = section == "package";
+            in_deps = section == "dependencies";
+            if let Some(rest) = section.strip_prefix("dependencies.") {
+                if !rest.is_empty() && !rest.contains('[') {
+                    deps.push(rest.to_string());
+                }
+            }
+            continue;
+        }
+        if in_package && trimmed.starts_with("name") {
+            if let Some((_, value)) = trimmed.split_once('=') {
+                name = Some(value.trim().trim_matches('"').to_string());
+            }
+            continue;
+        }
+        if in_deps {
+            if let Some((key, _)) = trimmed.split_once('=') {
+                let key = key.trim();
+                if !key.is_empty() && !key.contains(' ') {
+                    deps.push(key.to_string());
+                }
+            }
+        }
+    }
+    (name, deps)
+}
+
+/// Is `(crate -> dep)` an upward edge the layering does not allow?
+///
+/// Pure so the exemptions can be pinned with synthetic inputs: an upward edge
+/// is an offence unless it is the port/adapter inversion or a `KNOWN_UPWARD`
+/// entry.
+fn is_upward_offence(
+    crate_name: &str,
+    self_layer: u8,
+    dep: &str,
+    dep_layer: u8,
+    allow: &[(&str, &str)],
+) -> bool {
+    if dep_layer <= self_layer {
+        return false;
+    }
+    if self_layer == 1 && dep_layer == SHARED_CORE_LAYER {
+        return false;
+    }
+    !allow
+        .iter()
+        .any(|(from, to)| *from == crate_name && *to == dep)
+}
+
+#[test]
+fn mc_debt_05_no_crate_depends_on_a_layer_above_it() {
+    let root = repo_root();
+    let mut manifests: Vec<(String, Vec<String>)> = Vec::new();
+    let mut stack = vec![root.join("crates"), root.join("apps")];
+    while let Some(directory) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&directory) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if path.file_name().is_some_and(|name| name == "target") {
+                    continue;
+                }
+                stack.push(path);
+            } else if path.file_name().is_some_and(|name| name == "Cargo.toml") {
+                let Ok(text) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                let (name, deps) = manifest_dependencies(&text);
+                if let Some(name) = name {
+                    manifests.push((name, deps));
+                }
+            }
+        }
+    }
+    assert!(
+        manifests.len() >= 30,
+        "the manifest walk found only {} crates",
+        manifests.len()
+    );
+
+    let mut offenders = Vec::new();
+    let mut seen: Vec<(String, String)> = Vec::new();
+    for (name, deps) in &manifests {
+        let Some(self_layer) = layer_of(name) else {
+            continue;
+        };
+        for dep in deps {
+            let Some(dep_layer) = layer_of(dep) else {
+                continue;
+            };
+            if !is_upward_offence(name, self_layer, dep, dep_layer, KNOWN_UPWARD) {
+                if dep_layer > self_layer
+                    && KNOWN_UPWARD
+                        .iter()
+                        .any(|(from, to)| from == name && to == dep)
+                {
+                    seen.push((name.clone(), dep.clone()));
+                }
+                continue;
+            }
+            offenders.push(format!("{name} (L{self_layer}) -> {dep} (L{dep_layer})"));
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "a crate depends on a layer above it (fix the edge, or record the \
+         decision in docs/UKMA_L0-L5_Optimization_Plan.md §9):\n{}",
+        offenders.join("\n")
+    );
+    // Self-enforcing in the other direction: an allow-list entry that is no
+    // longer a violation must be deleted, so the debt cannot hide.
+    let stale: Vec<String> = KNOWN_UPWARD
+        .iter()
+        .filter(|(from, to)| !seen.iter().any(|(a, b)| a == from && b == to))
+        .map(|(from, to)| format!("{from} -> {to}"))
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "stale KNOWN_UPWARD entries (the edge is gone — remove them):\n{}",
+        stale.join("\n")
+    );
+}
+
+/// The classifier itself: an upward edge is refused, the two exemptions pass,
+/// and a downward edge is never an offence.
+#[test]
+fn mc_debt_05_classifier_allows_downward_and_port_inversion_only() {
+    let allow: &[(&str, &str)] = &[("left", "right")];
+    // Downward (and same-layer) edges are fine.
+    assert!(!is_upward_offence("app", 5, "lib", 4, allow));
+    assert!(!is_upward_offence("app", 5, "sibling", 5, allow));
+    // The port/adapter inversion: an L1 adapter implementing an L2a port, and
+    // using any other shared-core crate (the lock helper lives in `ukma-types`).
+    assert!(!is_upward_offence("adapter", 1, "storage-ports", 2, allow));
+    assert!(!is_upward_offence("adapter", 1, "graph-engine", 2, allow));
+    assert!(!is_upward_offence("adapter", 1, "ukma-types", 2, allow));
+    // ... but an L1 adapter reaching into an L3 domain is an offence.
+    assert!(is_upward_offence("adapter", 1, "memory-domain", 4, allow));
+    // An allow-listed pair passes; any other upward pair does not.
+    assert!(!is_upward_offence("left", 1, "right", 4, allow));
+    assert!(is_upward_offence("other", 4, "top", 5, allow));
+}
+
+/// The manifest parser keeps `[dev-dependencies]` out and reads the
+/// `[dependencies.<name>]` table form.
+#[test]
+fn mc_debt_05_manifest_parser_ignores_dev_dependencies() {
+    let text = r#"
+[package]
+name = "demo"
+
+[dependencies]
+serde = "1"
+storage-ports = { path = "../storage-ports" }
+
+[dependencies.memory-extraction]
+path = "../memory-extraction"
+optional = true
+
+[dev-dependencies]
+ukma-adapter-sqlite = { path = "../adapters/sqlite" }
+"#;
+    let (name, deps) = manifest_dependencies(text);
+    assert_eq!(name.as_deref(), Some("demo"));
+    assert!(deps.iter().any(|dep| dep == "serde"));
+    assert!(deps.iter().any(|dep| dep == "storage-ports"));
+    assert!(
+        deps.iter().any(|dep| dep == "memory-extraction"),
+        "the [dependencies.<name>] table form must be read: {deps:?}"
+    );
+    assert!(
+        !deps.iter().any(|dep| dep == "ukma-adapter-sqlite"),
+        "a dev-dependency is not part of the shipped graph: {deps:?}"
+    );
+}

@@ -48,7 +48,7 @@ pub const MAX_QUERY_ROWS: usize = 1_000;
 
 /// Port: reach one external database — probe, introspect, execute.
 ///
-/// Implemented by the L1 driver adapters (`crates/adapters/dbclient`); this
+/// Implemented by the driver stores (`crates/adapters/domain-stores`, L3); this
 /// domain links no vendor SDK (ADR-021). Implementations must be `Send + Sync`
 /// and must not log credentials.
 pub trait DatabaseDriverPort: Send + Sync {

@@ -45,7 +45,7 @@ ukma-adapter-postgres = { path = "../adapters/postgres" }
 ukma-adapter-qdrant = { path = "../adapters/qdrant" }
 ukma-adapter-neo4j = { path = "../adapters/neo4j" }
 ukma-adapter-sqlite = { path = "../adapters/sqlite" }
-ukma-adapter-dbclient = { path = "../adapters/dbclient" }
+ukma-domain-stores = { path = "../adapters/domain-stores" }
 # Seeds the SQLite fixture of the database-surface E2E (the same bundled
 # build the sqlite adapter uses — no new compilation unit).
 rusqlite = { version = "0.32", features = ["bundled"] }

@@ -57,6 +57,9 @@ ukma-contracts = { path = "../ukma-contracts" }
 ukma-pack = { path = "../ukma-pack" }
 ukma-adapter-filesystem = { path = "../adapters/filesystem" }
 ukma-adapter-sqlite = { path = "../adapters/sqlite" }
+# The domain-port stores (L3, OP-B3): the sqlite live-document store the
+# document domain's `DocumentPersistencePort` is wired to.
+ukma-domain-stores = { path = "../adapters/domain-stores" }
 # The embedded JSON canonical store (the `embedded` single-host profile): pure
 # Rust, no external service, so it is wired unconditionally like sqlite.
 ukma-adapter-embedded = { path = "../adapters/embedded" }

@@ -2,7 +2,8 @@
 //! [`DocumentPersistencePort`] (one SQLite file, WAL + busy timeout like the
 //! other adapters in this crate).
 //!
-//! This is **not** the init cache (`.ukma/documents.db`, [`crate::documents`]):
+//! This is **not** the init cache (`.ukma/documents.db`, the scan store in
+//! `ukma-adapter-sqlite`'s `documents` module):
 //! that store holds the parse projection `ukma init` scanned, while this holds
 //! the live index's committed mutations so an agent's knowledge survives a
 //! restart. The two never share a file.

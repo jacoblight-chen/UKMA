@@ -1,3 +1,4 @@
+#![cfg(feature = "postgres")]
 //! PostgreSQL code graph persistence contract (Phase 11 S03, ADR-092).
 //!
 //! The same three scenarios the SQLite graph store passes, run against a real
@@ -9,7 +10,7 @@
 //!
 //! ```text
 //! set UKMA_POSTGRES_DSN=host=127.0.0.1 port=55432 user=postgres dbname=postgres
-//! cargo test -p ukma-adapter-postgres
+//! cargo test -p ukma-domain-stores --test postgres_graph
 //! ```
 //!
 //! Without the variable the tests report a skip and pass: a machine without a
@@ -21,9 +22,9 @@ use code_intelligence::persistence::{
     CodeGraphStore, PersistedCodeRevision, PERSISTED_REVISION_SCHEMA,
 };
 use code_intelligence::{CodeAnalysisManifest, CodeError};
-use ukma_adapter_postgres::graph_persistence::PostgresCodeGraphStore;
 use ukma_adapter_postgres::DSN_ENV;
 use ukma_contracts::ScopeRef;
+use ukma_domain_stores::postgres_graph::PostgresCodeGraphStore;
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 

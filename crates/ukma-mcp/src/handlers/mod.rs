@@ -476,7 +476,7 @@ impl Services {
     /// `CAPABILITY_UNAVAILABLE` — never empty rows.
     pub fn with_db_drivers_from_env(self) -> Self {
         #[cfg(feature = "dbclients")]
-        ukma_adapter_dbclient::attach_drivers_from_env(&self.database);
+        ukma_domain_stores::attach_drivers_from_env(&self.database);
         self
     }
 

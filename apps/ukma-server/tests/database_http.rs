@@ -12,7 +12,7 @@
 use std::sync::Arc;
 
 use serde_json::{json, Value};
-use ukma_adapter_dbclient::SqliteClient;
+use ukma_domain_stores::SqliteClient;
 use ukma_mcp::build;
 use ukma_server::{HttpRequest, HttpResponse, Server};
 

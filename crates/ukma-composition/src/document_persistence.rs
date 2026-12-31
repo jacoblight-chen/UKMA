@@ -35,7 +35,7 @@ pub fn shared_document_persistence_from_env(
         AdapterProfileKind::Sqlite { path } => {
             let store_path = documents_store_path(&path)?;
             let store =
-                ukma_adapter_sqlite::live_documents::SqliteDocumentPersistence::open(&store_path)
+                ukma_domain_stores::sqlite_documents::SqliteDocumentPersistence::open(&store_path)
                     .map_err(|error| error.to_string())?;
             Ok(Some(Arc::new(store)))
         }

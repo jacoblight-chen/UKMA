@@ -41,14 +41,12 @@ media = [
     "document-intelligence/ocr-tesseract",
 ]
 # External database drivers for the Database Intelligence domain
-# (DBAPI-01..06). Off by default: a deployment opts in per engine by enabling
-# the matching `ukma-adapter-dbclient` feature; with the feature on, drivers
-# attach from `UKMA_DB_*_ENDPOINT` variables automatically.
+# (DBAPI-01..06). The driver stores live in `ukma-domain-stores` (L3);
+# with the feature on, drivers attach from `UKMA_DB_*_ENDPOINT` variables
+# automatically, and `mysql` is the opt-in engine.
 dbclients = [
-    "dep:ukma-adapter-dbclient",
-    "ukma-adapter-dbclient/sqlite",
-    "ukma-adapter-dbclient/postgres",
-    "ukma-adapter-dbclient/mysql",
+    "dep:ukma-domain-stores",
+    "ukma-domain-stores/mysql",
 ]
 # The init-documents bridge: imports `.ukma/documents.db` (the scan
 # `ukma init` records) into the live document service at boot, so the
@@ -83,8 +81,8 @@ ukma-types = { path = "../ukma-types" }
 path = "../ukma-composition"
 optional = true
 
-[dependencies.ukma-adapter-dbclient]
-path = "../adapters/dbclient"
+[dependencies.ukma-domain-stores]
+path = "../adapters/domain-stores"
 optional = true
 
 [dependencies.ukma-adapter-sqlite]
