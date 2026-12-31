@@ -339,9 +339,108 @@ fn validate_compiled(compiled: &jsonschema::JSONSchema, instance: &Value) -> Res
 /// once per fixture. Each entry keeps the composed document its compile was
 /// built from: a key that is handed a *different* schema is a hard failure of
 /// the check, never a silent validation against the wrong schema.
+/// OP-D1 measurement counters (nanoseconds, one slot per phase):
+/// 0 = fingerprint (the cache-key guard), 1 = schema compile, 2 = validate on a
+/// freshly compiled schema, 3 = validate on a cached schema, 4 = `compose`.
+struct SchemaCacheStats {
+    nanos: [std::sync::atomic::AtomicU64; 5],
+    calls: [std::sync::atomic::AtomicU64; 5],
+}
+
+impl SchemaCacheStats {
+    fn add(&self, slot: usize, elapsed: std::time::Duration) {
+        self.nanos[slot].fetch_add(
+            elapsed.as_nanos() as u64,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        self.calls[slot].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn print(&self) {
+        let names = [
+            "fingerprint",
+            "compile",
+            "validate-new",
+            "validate-cached",
+            "compose",
+        ];
+        for (slot, name) in names.iter().enumerate() {
+            let nanos = self.nanos[slot].load(std::sync::atomic::Ordering::Relaxed);
+            let calls = self.calls[slot].load(std::sync::atomic::Ordering::Relaxed);
+            let seconds = nanos as f64 / 1e9;
+            eprintln!("[schema-cache] {name:<16} calls={calls:<5} total={seconds:.2}s");
+        }
+    }
+}
+
+static SCHEMA_CACHE_STATS: SchemaCacheStats = SchemaCacheStats {
+    nanos: [
+        std::sync::atomic::AtomicU64::new(0),
+        std::sync::atomic::AtomicU64::new(0),
+        std::sync::atomic::AtomicU64::new(0),
+        std::sync::atomic::AtomicU64::new(0),
+        std::sync::atomic::AtomicU64::new(0),
+    ],
+    calls: [
+        std::sync::atomic::AtomicU64::new(0),
+        std::sync::atomic::AtomicU64::new(0),
+        std::sync::atomic::AtomicU64::new(0),
+        std::sync::atomic::AtomicU64::new(0),
+        std::sync::atomic::AtomicU64::new(0),
+    ],
+};
+
 #[derive(Default)]
 struct SchemaCache {
-    entries: std::collections::HashMap<String, (Value, jsonschema::JSONSchema)>,
+    /// key -> (fingerprint of the schema the entry was built from, composed
+    /// document, compiled schema). The composed document stays for the
+    /// collision message; readiness is decided by the fingerprint.
+    entries: std::collections::HashMap<String, (u64, Value, jsonschema::JSONSchema)>,
+}
+
+/// Order-independent-enough fingerprint of a JSON value: `Value` implements no
+/// `Hash`, and hashing the serialized text would allocate on every call, so the
+/// tree is walked and fed to a SipHash directly. `serde_json::Map` is ordered,
+/// so the same schema always yields the same fingerprint.
+fn fingerprint(value: &Value) -> u64 {
+    use std::hash::{Hash, Hasher};
+
+    fn feed(value: &Value, hasher: &mut std::collections::hash_map::DefaultHasher) {
+        match value {
+            Value::Null => 0u8.hash(hasher),
+            Value::Bool(flag) => {
+                1u8.hash(hasher);
+                flag.hash(hasher);
+            }
+            Value::Number(number) => {
+                2u8.hash(hasher);
+                number.to_string().hash(hasher);
+            }
+            Value::String(text) => {
+                3u8.hash(hasher);
+                text.hash(hasher);
+            }
+            Value::Array(items) => {
+                4u8.hash(hasher);
+                items.len().hash(hasher);
+                for item in items {
+                    feed(item, hasher);
+                }
+            }
+            Value::Object(map) => {
+                5u8.hash(hasher);
+                map.len().hash(hasher);
+                for (name, item) in map {
+                    name.hash(hasher);
+                    feed(item, hasher);
+                }
+            }
+        }
+    }
+
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    feed(value, &mut hasher);
+    hasher.finish()
 }
 
 impl SchemaCache {
@@ -353,19 +452,36 @@ impl SchemaCache {
         wire_defs: &Value,
         instance: &Value,
     ) -> Result<(), String> {
-        let composed = compose(schema, shared_defs, wire_defs);
-        if let Some((cached_document, compiled)) = self.entries.get(key) {
-            if *cached_document != composed {
+        // OP-D1 (2026-12-31): `compose` used to run on **every** call — 1,752
+        // calls for 674 schemas, 13.76 s of an 18 s run — only to answer "is this
+        // the same schema the entry was built from?". The guard now compares a
+        // fingerprint of the input, and composing happens on a miss only.
+        let started = std::time::Instant::now();
+        let schema_fingerprint = fingerprint(schema);
+        SCHEMA_CACHE_STATS.add(0, started.elapsed());
+        if let Some((cached_fingerprint, _composed, compiled)) = self.entries.get(key) {
+            if *cached_fingerprint != schema_fingerprint {
                 return Err(format!(
                     "schema cache key collision: `{key}` was already compiled from a different schema"
                 ));
             }
-            return validate_compiled(compiled, instance);
+            let started = std::time::Instant::now();
+            let outcome = validate_compiled(compiled, instance);
+            SCHEMA_CACHE_STATS.add(3, started.elapsed());
+            return outcome;
         }
+        let started = std::time::Instant::now();
+        let composed = compose(schema, shared_defs, wire_defs);
+        SCHEMA_CACHE_STATS.add(4, started.elapsed());
+        let started = std::time::Instant::now();
         let compiled = jsonschema::JSONSchema::compile(&composed)
             .map_err(|error| format!("schema: {error}"))?;
+        SCHEMA_CACHE_STATS.add(1, started.elapsed());
+        let started = std::time::Instant::now();
         let outcome = validate_compiled(&compiled, instance);
-        self.entries.insert(key.to_string(), (composed, compiled));
+        SCHEMA_CACHE_STATS.add(2, started.elapsed());
+        self.entries
+            .insert(key.to_string(), (schema_fingerprint, composed, compiled));
         outcome
     }
 }
@@ -383,6 +499,18 @@ fn section_of(registry: &Yaml) -> Vec<String> {
 }
 
 fn main() -> ExitCode {
+    // OP-D1: set `UKMA_CONTRACT_TIMINGS=1` to print one line per section. The
+    // measurement must not change what is checked: every `lap` only reads the
+    // clock, so a run with the variable unset behaves exactly as before.
+    let timings = std::env::var("UKMA_CONTRACT_TIMINGS").is_ok();
+    let mut clock = std::time::Instant::now();
+    let mut lap = |label: &str| {
+        if timings {
+            eprintln!("[timing] {label}: {:.2?}", clock.elapsed());
+        }
+        clock = std::time::Instant::now();
+    };
+    lap("registry-load");
     let mut report = Report::default();
 
     let registry = match load_yaml(REGISTRY) {
@@ -440,6 +568,7 @@ fn main() -> ExitCode {
         .map(|seq| seq.iter().collect())
         .unwrap_or_default();
 
+    lap("DOC-01 / DOC-03");
     // ---------- DOC-01 / DOC-03: operation catalog ----------
     let expected_total: usize = expected_counts().values().sum();
     let expected_domain = expected_total - expected_counts()["system"];
@@ -514,6 +643,7 @@ fn main() -> ExitCode {
     }
     let ids = section_of(&registry);
 
+    lap("§41.1");
     // ---------- §41.1: 15 fields, uri/tool derivation, idempotency coherence ----------
     for operation in &operations {
         let id = get(operation, "operation_id")
@@ -551,6 +681,7 @@ fn main() -> ExitCode {
         });
     }
 
+    lap("DOC-02");
     // ---------- DOC-02: closed error codes / scopes / events ----------
     for operation in &operations {
         let id = get(operation, "operation_id")
@@ -579,6 +710,7 @@ fn main() -> ExitCode {
         }
     }
 
+    lap("SCHEMA-02");
     // ---------- SCHEMA-02: event registry fields + payload schemas ----------
     for entry in &event_entries {
         let event_type = get(entry, "event_type")
@@ -611,6 +743,7 @@ fn main() -> ExitCode {
         }
     }
 
+    lap("SCHEMA-01");
     // ---------- SCHEMA-01: operation schemas ----------
     let shared_path = Path::new(SCHEMA_DIR).join("shared.schema.json");
     let shared = match load_json(&shared_path) {
@@ -649,6 +782,7 @@ fn main() -> ExitCode {
         .cloned()
         .unwrap_or_default();
 
+    lap("DOC-02 (reverse)");
     // ---------- DOC-02 (reverse): the closed `ErrorCode` enum must cover the
     // registry. Without this, an error registered later (and declared by an
     // operation) can never be expressed by a response that validates.
@@ -679,6 +813,7 @@ fn main() -> ExitCode {
         });
     }
 
+    lap("SCHEMA-02");
     // ---------- SCHEMA-02: envelope coverage + payload identity + $ref resolution ----------
     let envelope_path = get(&event_registry, "envelope_schema")
         .and_then(as_str)
@@ -884,6 +1019,7 @@ fn main() -> ExitCode {
         }
     }
 
+    lap("SCHEMA-01 (reverse)");
     // ---------- SCHEMA-01 (reverse): every schema file belongs to a registered
     // operation. The forward direction (operation → its two schema files) cannot
     // see an orphan file: a schema left behind by a renamed or removed operation
@@ -928,6 +1064,7 @@ fn main() -> ExitCode {
         format!("schema files with no registered operation: {orphan_schemas:?}")
     });
 
+    lap("SCHEMA-03 (reverse)");
     // ---------- SCHEMA-03 (reverse): the generated wire payload table cannot
     // name an operation the registry does not have.
     let mut wire_only: Vec<String> = wire_operations
@@ -940,6 +1077,7 @@ fn main() -> ExitCode {
         format!("wire.schema.json `x-operations` names unregistered operations: {wire_only:?}")
     });
 
+    lap("§41.3");
     // ---------- §41.3: fixtures behave as declared ----------
     // RM-F1: one compiled schema per schema id, reused by every fixture of that
     // operation.
@@ -1081,6 +1219,7 @@ fn main() -> ExitCode {
         });
     }
 
+    lap("PROP-10");
     // ---------- PROP-10: drift against generated Rust bindings ----------
     let generated = &ukma_contracts::generated::OPERATIONS;
     report.check("DRIFT", generated.len() == operations.len(), || {
@@ -1140,6 +1279,7 @@ fn main() -> ExitCode {
         );
     }
 
+    lap("PROP-10");
     // ---------- PROP-10: drift against the MCP manifest ----------
     match load_json(Path::new(MCP_MANIFEST)) {
         Ok(manifest) => {
@@ -1207,6 +1347,7 @@ fn main() -> ExitCode {
         Err(error) => report.fail("DRIFT", error),
     }
 
+    lap("SCHEMA-03");
     // ---------- SCHEMA-03: no unresolved payload placeholders anywhere ----------
     for directory in [SCHEMA_DIR, "contracts/mcp/tools"] {
         let mut scanned = 0;
@@ -1234,6 +1375,7 @@ fn main() -> ExitCode {
         });
     }
 
+    lap("DOC-04");
     // ---------- DOC-04: orthogonal execution/commit/projection (§40.4) ----------
     // A submit operation returns a JobHandle; the orthogonal phases must be
     // observable through a registered polling operation returning
@@ -1266,6 +1408,10 @@ fn main() -> ExitCode {
         "no job_submit operations found — registry inconsistent".to_string()
     });
 
+    lap("output ----------");
+    if timings {
+        SCHEMA_CACHE_STATS.print();
+    }
     // ---------- output ----------
     println!("UKMA v1.2.3 contract-closure check");
     println!("{}", "-".repeat(60));
@@ -1386,6 +1532,47 @@ mod tests {
             1,
             "the refused schema must not be cached under the taken key"
         );
+    }
+
+    /// OP-D1: the cache-key guard now compares a fingerprint of the input schema
+    /// instead of recomposing the document on every call (the recomposition cost
+    /// 13.76 s of an 18 s run). These are the properties the guard rests on:
+    /// deterministic, discriminating, and blind to key order.
+    #[test]
+    fn the_cache_guard_fingerprint_is_deterministic_and_discriminating() {
+        let (shared, wire) = schemas();
+        let schema = object_schema("Payload");
+        assert_eq!(
+            fingerprint(&schema),
+            fingerprint(&schema.clone()),
+            "the same schema must always fingerprint the same"
+        );
+        assert_ne!(
+            fingerprint(&schema),
+            fingerprint(&object_schema("Other")),
+            "two different schemas must not share a fingerprint"
+        );
+        // Same tree, different key order: the guard must not fire on formatting.
+        let reordered = json!({
+            "required": ["payload"],
+            "properties": {"payload": {"$ref": "wire.schema.json#/$defs/Payload"}},
+            "type": "object"
+        });
+        assert_eq!(
+            fingerprint(&schema),
+            fingerprint(&reordered),
+            "key order must not change the fingerprint"
+        );
+        // And the collision still fires through the fingerprint path.
+        let mut cache = SchemaCache::default();
+        let instance = json!({"payload": {"m": "x"}});
+        assert!(cache
+            .validate("k", &object_schema("Other"), &shared, &wire, &instance)
+            .is_ok());
+        let error = cache
+            .validate("k", &schema, &shared, &wire, &instance)
+            .expect_err("a different schema under the same key is still refused");
+        assert!(error.contains("schema cache key collision"), "got: {error}");
     }
 
     /// Failure path: a schema that cannot compile is an error, and nothing is
