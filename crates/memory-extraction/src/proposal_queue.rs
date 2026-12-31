@@ -1,5 +1,8 @@
 //! One-proposal-per-turn extractor behind a queue (M9-S13-T6).
 //!
+//! UNWIRED (2026-12-31, OP-C2): no production caller — this module is driven by
+//! its own tests only. See `docs/UKMA_L0-L5_Optimization_Plan.md` OP-C2.
+//!
 //! Prevents LLM overload by ensuring at most one extraction proposal is
 //! processed per turn. Proposals that cannot be processed immediately are
 //! queued and drained on subsequent turns or an explicit flush.

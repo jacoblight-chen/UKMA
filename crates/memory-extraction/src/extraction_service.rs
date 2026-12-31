@@ -1,5 +1,10 @@
 //! Extraction orchestration (M9-S04, ADR-065).
 //!
+//! UNWIRED (2026-12-31, OP-C2): no production caller — `ExtractionService` is
+//! built only by tests (the composition entry `extraction_service_from_env` is
+//! called by a test too). A client extracts and submits `memory.extract`. See
+//! `docs/UKMA_L0-L5_Optimization_Plan.md` OP-C2.
+//!
 //! Turns conversation turns into *proposals* that `memory.extract` can record.
 //! This is the only code path in the workspace that calls a model, and it is
 //! deliberately outside `memory-domain`:

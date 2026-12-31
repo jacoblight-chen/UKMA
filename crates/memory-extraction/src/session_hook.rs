@@ -1,5 +1,9 @@
 //! Session commit hook (P3-T6, §7.5).
 //!
+//! UNWIRED (2026-12-31, OP-C2): no production caller — the pipeline below is
+//! driven by its own tests only; the shipped path is a caller submitting
+//! `memory.extract`. See `docs/UKMA_L0-L5_Optimization_Plan.md` OP-C2.
+//!
 //! Hooks into the session lifecycle to trigger extraction at the right
 //! moments: on turn completion, on session close, and on explicit flush.
 //! Coordinates the ReactExtractor → BatchMerger → MemoryService pipeline.

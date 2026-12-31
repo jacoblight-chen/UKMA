@@ -17,9 +17,18 @@
 //!
 //! Honest boundary (ADR-065): the hook process holds no model. It *recalls*
 //! (search) and *captures* (appends turns + commits the session); it does not
-//! invent memory proposals. Turn→memory extraction is the `ReactExtractor` /
-//! `SessionCommitHook` path. Every failure degrades to `None` (or a
-//! `TurnResult` with a warning) so a hook can never block or fail the agent.
+//! invent memory proposals.
+//!
+//! **Where extraction actually happens (OP-C2, 2026-12-31)**: a caller performs
+//! the extraction and submits the proposals through `memory.extract` (the
+//! domain's `store_extraction` handler); nothing in the gateway calls a model.
+//! The in-process pipeline this comment used to name (`ExtractionService` /
+//! `SessionCommitHook`) is **unwired** — it has no production caller anywhere
+//! in the workspace (`docs/UKMA_L0-L5_Optimization_Plan.md` OP-C2). Wiring it
+//! needs an explicit seam at L4 plus a design note; it is not a missing line.
+//!
+//! Every failure degrades to `None` (or a `TurnResult` with a warning) so a
+//! hook can never block or fail the agent.
 
 use std::sync::{Arc, Mutex};
 
@@ -168,7 +177,8 @@ impl AgentHook for UkmaAgentHook {
             return None;
         }
         // Honest boundary: the hook holds no model, so it records the turns but
-        // extracts no memory facts here (that is the ReactExtractor path).
+        // extracts no memory facts here — no in-process extractor is wired
+        // (OP-C2); a client submits proposals via `memory.extract`.
         Some(TurnResult {
             new_memories: 0,
             warnings: Vec::new(),
@@ -356,5 +366,57 @@ mod tests {
         assert_eq!(hook.session_id().as_deref(), Some(SESSION));
         let result = hook.on_turn_end("bound", "ok").expect("captured");
         assert!(result.warnings.is_empty());
+    }
+
+    /// OP-C2: `on_session_end` commits the session and **extracts nothing**.
+    ///
+    /// The hook holds no model (ADR-065) and the in-process extraction pipeline
+    /// (`ExtractionService` / `SessionCommitHook`) has no production caller, so
+    /// the commit is an archive operation only. Pinned so that a future wiring
+    /// of that pipeline has to come with its own test and a design note
+    /// (`docs/UKMA_L0-L5_Optimization_Plan.md` OP-C2), rather than quietly
+    /// turning this hook into an LLM caller.
+    #[test]
+    fn on_session_end_commits_the_session_and_extracts_nothing() {
+        let service = service();
+        let hook = hook(service.clone());
+        hook.on_turn_end("what is the deploy command?", "run `ukma sync`")
+            .expect("turn captured");
+        let context = hook_context(TENANT, PROJECT, AGENT, SESSION);
+        let before = service
+            .memory_stats(&context, &memory_domain::domain::GetMemoryStats)
+            .expect("stats before");
+
+        hook.on_session_end(SESSION);
+
+        let view = service
+            .session_get(
+                &context,
+                &memory_domain::domain::GetSession {
+                    session_id: SESSION.into(),
+                    include_turns: false,
+                },
+            )
+            .expect("session readable");
+        assert!(
+            view.archived_through.is_some() && !view.archives.is_empty(),
+            "the commit archives the turns (the session state itself stays active): {view:?}"
+        );
+        let after = service
+            .memory_stats(&context, &memory_domain::domain::GetMemoryStats)
+            .expect("stats after");
+        assert_eq!(
+            after.total, before.total,
+            "no memory record is invented by the hook (no extractor is wired)"
+        );
+        assert_eq!(
+            after.by_kind.len(),
+            before.by_kind.len(),
+            "the kind breakdown does not grow"
+        );
+        // The commit is also idempotent from the hook's point of view: a second
+        // end-of-session call must not fail the agent (its result is swallowed).
+        hook.on_session_end(SESSION);
+        assert_eq!(hook.session_id().as_deref(), Some(SESSION));
     }
 }

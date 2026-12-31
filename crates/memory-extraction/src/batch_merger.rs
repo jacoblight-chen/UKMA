@@ -1,5 +1,9 @@
 //! Streaming batch merge (P3-T5, §7.5).
 //!
+//! UNWIRED (2026-12-31, OP-C2): no production caller — reached only through
+//! `SessionCommitHook`, which is itself test-only. See
+//! `docs/UKMA_L0-L5_Optimization_Plan.md` OP-C2.
+//!
 //! Batches multiple extractions before running merge decisions, reducing
 //! redundant LLM calls and enabling cross-extraction deduplication within
 //! a single session turn.
