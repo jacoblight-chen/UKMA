@@ -655,3 +655,107 @@ fn a_failed_review_does_not_consume_the_key() {
         "a failed review must not consume the key"
     );
 }
+
+/// ML-A6 (2027-01-01 fix): the review-time cache feed carries the proposal's
+/// `translator_version` into the cache key (it used to be hard-coded, so two
+/// translator versions collided), and `translation_cache_warm` rebuilds the
+/// derived cache from the canonical approved translation at the same key —
+/// no LLM, no review re-run.
+#[test]
+fn the_translation_cache_feed_keeps_the_version_and_warm_rebuilds_it() {
+    use memory_domain::jobs::JobKind;
+    use memory_domain::language::TranslationCacheKey;
+    use memory_domain::service::{MemoryClock, SystemClock, TranslationCachePort};
+    use memory_domain::translation_cache::InMemoryTranslationCache;
+    use sha2::Digest;
+    use std::sync::Arc;
+
+    let content = "the sky is blue";
+    let cache = Arc::new(InMemoryTranslationCache::new());
+    let service = MemoryService::new().with_translation_cache(cache.clone());
+    let mut first = proposal("sky", content);
+    first.translation = Some(memory_domain::extraction::TranslationProposal {
+        language: "zh-Hant".into(),
+        text: "天空是藍色的".into(),
+        translator_version: "translator-9".into(),
+    });
+    let extraction = store(&service, vec![first]);
+    let receipt = service
+        .review_extraction(&context(TENANT), &review(&extraction, true, None))
+        .expect("review");
+    let etag = receipt.applied[0].etag.clone();
+    let now = SystemClock.now();
+    // The key the review path should have written: source text hash, the
+    // decided source language (`the` + `is` ⇒ `en`), the proposal's target
+    // language AND its translator version, the ACL scope and the head etag.
+    let digest = sha2::Sha256::digest(content.as_bytes());
+    let text_hash = format!(
+        "sha256:{}",
+        digest
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    );
+    let key = TranslationCacheKey::new(
+        text_hash,
+        "en",
+        "zh-Hant",
+        "translator-9",
+        format!("{TENANT}␟{PROJECT}"),
+        &etag,
+    )
+    .expect("complete key");
+    assert_eq!(
+        cache.get(&key, now).expect("cache read").as_deref(),
+        Some("天空是藍色的"),
+        "the review feed must key by the proposal's translator_version (not a constant)"
+    );
+
+    // A fresh cache on the same service state: a warm rebuilds the entry from
+    // the canonical `translations[]` at the very same key.
+    let fresh = Arc::new(InMemoryTranslationCache::new());
+    let service = service.with_translation_cache(fresh.clone());
+    let report = service
+        .run_maintenance(JobKind::TranslationCacheWarm, now)
+        .expect("warm runs");
+    assert!(
+        report.touched >= 1,
+        "the canonical approved translation must be offered as a seed: {report:?}"
+    );
+    assert_eq!(
+        fresh.get(&key, now).expect("cache read").as_deref(),
+        Some("天空是藍色的"),
+        "a warm must reproduce the review-time key from the canonical record"
+    );
+
+    // Failure path: a translation without a translator version cannot be
+    // keyed — it is skipped, never stored under a fabricated version.
+    let mut unversioned = proposal("sky2", "another claim entirely");
+    unversioned.translation = Some(memory_domain::extraction::TranslationProposal {
+        language: "zh-Hant".into(),
+        text: "另一個主張".into(),
+        translator_version: String::new(),
+    });
+    let extraction = store(&service, vec![unversioned]);
+    let decided = service
+        .review_extraction(
+            &context(TENANT),
+            &ReviewExtraction {
+                extraction_id: extraction.clone(),
+                decisions: vec![ExtractionReviewDecision {
+                    proposal_id: format!("{extraction}:0"),
+                    accept: true,
+                    reason: None,
+                }],
+            },
+        )
+        .expect("the review itself still succeeds");
+    assert_eq!(decided.applied[0].change, "created");
+    // The canonical attachment is the record; the cache simply holds nothing
+    // it cannot key.
+    assert_eq!(
+        fresh.len(),
+        1,
+        "no entry was fabricated for the unversioned translation"
+    );
+}

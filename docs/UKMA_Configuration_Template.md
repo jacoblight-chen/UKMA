@@ -177,7 +177,7 @@ ukma config show      # 印出解析後的有效設定（憑證遮罩）＋來�
 
   // ── 語言（多語檢索：CJK 分析器／變音符號折疊） ───────────────────
   "language": {
-    "analyzer": null, // CJK 分析器："jieba"（詞典分詞）／"char"／"none"；預設 None
+    "analyzer": "jieba", // CJK 分析器："jieba"（詞典分詞，ML-B1 預設；未設／null 亦同）／"char"（單字元，歷史行為）／"none"；非法值＝具名啟動錯誤（ML-E1）
     "folding": false, // 查詢／索引變音符號折疊（ML-B7）；預設 false
     "cross_lingual_expansion": false, // 保留：跨語言擴展（本計畫未啟用）
     "detection": null, // 保留：語言偵測開關（偵測一律執行；有效預設 true）

@@ -97,7 +97,12 @@ const KNOWN_LARGE: [(&str, usize); 5] = [
     // that `system.capabilities` projects — the getters read the service's own
     // attached-analyser / embedder state, so they live with it. Split-or-extend
     // decision: extend.
-    ("crates/memory-domain/src/service/mod.rs", 2_953),
+    // +19 lines (2027-01-01 review fixes — docs/UKMA_L0-L5_Multilingual_Plan.md
+    // §12.1): the seeded `TranslationCachePort::warm` signature (ML-A6), the
+    // `TranslationSeed` re-export, the skill-index fold (ML-B7) and the
+    // corrected `with_translation_cache` doc. Split-or-extend decision:
+    // extend (all are service-level seams with no other home).
+    ("crates/memory-domain/src/service/mod.rs", 2_972),
     // The gateway domain (Phase 12 S01-S04) lives in one module by design
     // (ADR-101..ADR-104): upstreams, profiles, keys, capture and the S04
     // proxy data plane share the sealed-key invariants (INV-18). The
@@ -141,7 +146,8 @@ const KNOWN_LARGE: [(&str, usize); 5] = [
     // the recorded size, forcing a deliberate split-or-extend decision.
     // +313 lines: the W-1.4 Class-B batch (4 `security_check_*` harness-only
     // detectors + their 8 unit tests + the report-assembly wiring).
-    ("crates/code-intelligence/src/pro/service.rs", 2_978), // The composition root. It had already grown close to the ceiling from
+    ("crates/code-intelligence/src/pro/service.rs", 2_978),
+    // The composition root. It had already grown close to the ceiling from
     // earlier batches (the profile selection, the shared router wiring and
     // the env-guarded attach tests all live here by design).
     // +42 lines (2027-01, ML-B7 — docs/UKMA_L0-L5_Multilingual_Plan.md): the
@@ -151,7 +157,13 @@ const KNOWN_LARGE: [(&str, usize); 5] = [
     // wiring and its env-guarded tests belong together; the crate's test
     // convention keeps every attach test beside the root, and moving only
     // this one would fragment it).
-    ("crates/ukma-composition/src/lib.rs", 2_023),
+    // +140 lines (2027-01-01 review fixes — docs/UKMA_L0-L5_Multilingual_Plan.md
+    // §12.1): the ML-B1/ML-E1 `attach_cjk_analyzer` tests (default jieba,
+    // closed-set refusal, env override, empty env), the ML-B8 default-embedder
+    // test's hermetic `UKMA_ONNX_MODELS_DIR` sandbox, and the `?` on the
+    // analyzer attach. Split-or-extend decision: extend (attach tests stay
+    // beside the root by the crate's convention).
+    ("crates/ukma-composition/src/lib.rs", 2_163),
 ];
 
 const MAX_LINES: usize = 2_000;

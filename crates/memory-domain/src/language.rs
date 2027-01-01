@@ -144,18 +144,25 @@ pub fn segment(text: &str) -> Vec<Segment> {
     segments
 }
 
-/// Whether the text mixes scripts (ML-001).
+/// Whether the text mixes writing-system families (ML-001).
+///
+/// Hiragana and Katakana are one family (kana): a normal Japanese sentence
+/// mixes them ("これはテストです") and is **not** a mixed-script text. Counting
+/// them as two scripts marked every Japanese query `multilingual` (2027-01-01
+/// fix); the family-collapsed decision matches ML-A1's script evidence.
 pub fn is_mixed_script(text: &str) -> bool {
-    let mut seen: Vec<Script> = Vec::new();
+    let mut families: Vec<Script> = Vec::new();
     for segment in segment(text) {
-        if segment.script == Script::Other || segment.script == Script::Latin {
-            continue;
-        }
-        if !seen.contains(&segment.script) {
-            seen.push(segment.script);
+        let family = match segment.script {
+            Script::Other => continue,
+            Script::Katakana => Script::Hiragana,
+            other => other,
+        };
+        if !families.contains(&family) {
+            families.push(family);
         }
     }
-    seen.len() > 1 || (seen.len() == 1 && segment(text).iter().any(|s| s.script == Script::Latin))
+    families.len() > 1
 }
 
 /// Candidate tags of every script seen, in first-appearance order.
@@ -220,9 +227,11 @@ const VOCABULARY_EN: &[&str] = &[
     "on", "you", "this", "but", "not", "have", "has", "had", "be", "they", "from", "or", "an",
     "at", "by", "your", "what", "how", "why", "please",
 ];
+// 2027-01-01 fix: `made` is English, not a German stopword — it was removed
+// (it made an English sentence containing "made" score a German hit).
 const VOCABULARY_DE: &[&str] = &[
     "der", "die", "das", "und", "ist", "nicht", "für", "mit", "auf", "eines", "einen", "zu", "im",
-    "wir", "ich", "sind", "wurde", "aber", "oder", "nach", "bei", "made",
+    "wir", "ich", "sind", "wurde", "aber", "oder", "nach", "bei",
 ];
 const VOCABULARY_FR: &[&str] = &[
     "le", "la", "les", "des", "une", "et", "est", "dans", "pour", "que", "qui", "vous", "nous",
@@ -421,11 +430,21 @@ pub fn detect_language(text: &str) -> LanguageDetection {
 /// answer. The basis travels with the tag ([`DetectionBasis`]); this function
 /// is the gate that keeps the guessy half out of the ranking.
 pub fn decided_query_language(text: &str) -> Option<String> {
+    decided_query_detection(text).map(|detection| detection.tag)
+}
+
+/// The **decided** detection of a text with its basis (ML-A1): the tag and
+/// the [`DetectionBasis`] travel together so a caller can record *why* the
+/// answer is a decision (`vocabulary` / `script`) and not a candidate.
+///
+/// Same gate as [`decided_query_language`]: an undetermined answer or an
+/// `und-*` candidate returns `None`.
+pub fn decided_query_detection(text: &str) -> Option<LanguageDetection> {
     let detection = detect_language(text);
     match detection.basis {
         DetectionBasis::Undetermined => None,
         _ if detection.tag.starts_with("und-") => None,
-        _ => Some(detection.tag),
+        _ => Some(detection),
     }
 }
 
@@ -769,6 +788,11 @@ mod tests {
         assert!(is_mixed_script("订单 shipped"));
         assert!(!is_mixed_script("只是中文"));
         assert!(!is_mixed_script("only latin text"));
+        // 2027-01-01 fix: Hiragana + Katakana is one family (kana) — an
+        // ordinary Japanese sentence is not a mixed-script text, while Han +
+        // kana (or Han + Latin) is.
+        assert!(!is_mixed_script("これはテストです"));
+        assert!(is_mixed_script("訂單はテスト"));
         let tags = candidate_tags("订单 shipped");
         assert_eq!(tags, vec!["und-Hans", "und-Latn"]);
         assert_eq!(Script::Han.candidate_tag(), "und-Hans");
@@ -927,6 +951,22 @@ mod tests {
         // Empty / punctuation-only: undetermined.
         assert_eq!(decided_query_language(""), None);
         assert_eq!(decided_query_language("1234 !!! ???"), None);
+    }
+
+    /// ML-A1: the decided detection carries its basis (vocabulary / script)
+    /// with the tag — the report records `detected:<tag>/<basis>`.
+    #[test]
+    fn the_decided_query_detection_carries_its_basis() {
+        let vocabulary = decided_query_detection("The quick brown fox is not happy.")
+            .expect("a vocabulary decision");
+        assert_eq!(vocabulary.tag, "en");
+        assert_eq!(vocabulary.basis, DetectionBasis::Vocabulary);
+        let script = decided_query_detection("これはテストです").expect("a script decision");
+        assert_eq!(script.tag, "ja");
+        assert_eq!(script.basis, DetectionBasis::Script);
+        // The gate is the same as `decided_query_language`.
+        assert!(decided_query_detection("订单 shipped 已到").is_none());
+        assert!(decided_query_detection("1234 !!!").is_none());
     }
 
     #[test]

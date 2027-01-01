@@ -34,6 +34,12 @@ pub struct Translation {
     pub text: String,
     /// Whether the translation was independently verified.
     pub verified: bool,
+    /// Translator version that produced `text` (ML-A6): the translation-cache
+    /// key carries it, so two versions of a translator never share an entry.
+    /// Empty for records persisted before this field existed
+    /// (`#[serde(default)]` keeps old snapshots loadable).
+    #[serde(default)]
+    pub translator_version: String,
 }
 
 /// One semantic claim (§21.4).
@@ -211,6 +217,15 @@ pub fn provenance_valid(fact: &SemanticFact) -> bool {
         )
 }
 
+/// Whether two claims share one language tag after the shared ML-A2 shallow
+/// normalisation (`zh-Hant` ≡ `zh-hant` ≡ `zh_Hant`). A raw `trim`-equality
+/// made a spelling variant of the same language look cross-lingual and
+/// routed it through the merge gate (2027-01-01 fix).
+fn same_language(left: &SemanticFact, right: &SemanticFact) -> bool {
+    storage_ports::normalize_language_tag(&left.language)
+        == storage_ports::normalize_language_tag(&right.language)
+}
+
 /// The §25.4 merge-gate decision for one encounter of a canonical concept
 /// (ML-A5). Same-language pairs never meet the gate (`None` — they keep the
 /// direct [`classify`] path); cross-lingual pairs must pass entity match,
@@ -220,15 +235,15 @@ pub fn provenance_valid(fact: &SemanticFact) -> bool {
 /// The calibrated similarity of an encounter: textually aligned objects are
 /// perfectly aligned (`1.0`); differing surface objects carry no calibrated
 /// similarity in the store, so the pair sits in the [`THETA_CROSS`] recall
-/// band and can never prove equivalence. The language comparison is a plain
-/// trim-equality: a false "cross-lingual" verdict only costs a gate run the
-/// pair passes when everything else is valid, while a false "same-language"
-/// verdict would silently skip a refusal.
+/// band and can never prove equivalence. The language comparison is the
+/// normalised tag identity (ML-A2): a false "cross-lingual" verdict only
+/// costs a gate run the pair passes when everything else is valid, while a
+/// false "same-language" verdict would silently skip a refusal.
 pub fn cross_lingual_gate_decision(
     left: &SemanticFact,
     right: &SemanticFact,
 ) -> Option<crate::language::CrossLingualGate> {
-    if left.language.trim() == right.language.trim() {
+    if same_language(left, right) {
         return None;
     }
     let calibrated_similarity = if normalised(&left.object) == normalised(&right.object) {
@@ -259,7 +274,7 @@ pub fn cross_lingual_gate_decision(
 ///   `Contradicts`: the refusal travels the existing conflict channel
 ///   ([`find_conflicts`]), never a silent overwrite.
 pub fn gated_relation(left: &SemanticFact, right: &SemanticFact) -> ClaimRelation {
-    if left.language.trim() == right.language.trim() {
+    if same_language(left, right) {
         return classify(left, right, 1.0);
     }
     if !same_entity(left, right) || normalised(&left.object) != normalised(&right.object) {
@@ -310,7 +325,7 @@ pub fn decide_group(facts: &[&SemanticFact]) -> Result<GroupDecision> {
     let gate_refused = facts.iter().any(|left| {
         facts.iter().any(|right| {
             left.id != right.id
-                && left.language.trim() != right.language.trim()
+                && !same_language(left, right)
                 && gated_relation(left, right) == ClaimRelation::Contradicts
         })
     });
@@ -1041,6 +1056,25 @@ mod tests {
                 .code(),
             "INVALID_ARGUMENT"
         );
+    }
+
+    /// A spelling variant of the same language (`zh-Hant` vs `zh-hant`) is the
+    /// same language: the ML-A2 shallow normalisation decides, so the pair
+    /// never meets the cross-lingual gate (2027-01-01 fix).
+    #[test]
+    fn spelling_variants_of_one_language_are_not_cross_lingual() {
+        let left = fact();
+        let mut variant = fact();
+        variant.id = "fact:2".into();
+        variant.language = left.language.to_uppercase();
+        variant.verification = VerificationState::Rejected;
+        assert!(
+            cross_lingual_gate_decision(&left, &variant).is_none(),
+            "a case variant is the same language"
+        );
+        // Same-language path: `classify` at 1.0 (the gate is not consulted,
+        // so a rejected same-language twin stays Equivalent, as before).
+        assert_eq!(gated_relation(&left, &variant), ClaimRelation::Equivalent);
     }
 
     #[test]

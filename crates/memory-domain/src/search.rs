@@ -330,20 +330,20 @@ pub fn rerank_and_fuse(
 /// [`rerank_and_fuse`] with an optional **detected** query language (ML-A1).
 ///
 /// `detected` is the caller's decided detection result (vocabulary-decided,
-/// or script-unique `ja`/`ko`); it sits between the declared `query.language`
-/// and the learned `preferred` in the effective-language chain that drives
-/// the §8.6 cross-lingual trust product. `und-*` candidates and undetermined
-/// answers must never be passed here — the caller gates on
-/// [`crate::language::detect_language`]'s basis (an `und-*` tag would score
-/// every record `Other`, a penalty, not an answer). `None` reproduces
-/// [`rerank_and_fuse`] exactly.
+/// or script-unique `ja`/`ko`) with its [`crate::language::DetectionBasis`];
+/// it sits between the declared `query.language` and the learned `preferred`
+/// in the effective-language chain that drives the §8.6 cross-lingual trust
+/// product. `und-*` candidates and undetermined answers must never be passed
+/// here — the caller gates on [`crate::language::decided_query_detection`]
+/// (an `und-*` tag would score every record `Other`, a penalty, not an
+/// answer). `None` reproduces [`rerank_and_fuse`] exactly.
 pub fn rerank_and_fuse_with(
     query: &MemoryQuery,
     documents: &[SearchDocument],
     channels: Channels,
     now: i64,
     preferred: Option<&str>,
-    detected: Option<&str>,
+    detected: Option<(&str, crate::language::DetectionBasis)>,
 ) -> Result<SearchOutcome> {
     validate_query(query)?;
     let after = match &query.after {
@@ -417,25 +417,20 @@ pub fn rerank_and_fuse_with(
     // ML-A1: the query-language provenance, recorded so a caller can tell
     // "the query declared a language" from "we detected one" from "a learned
     // preference reordered" — an answer that cannot name its basis is not an
-    // answer (the same rule as `DetectionBasis`).
-    let query_language_basis = if query.language.is_some() {
-        "declared"
-    } else if detected.is_some() {
-        "detected"
+    // answer (the same rule as `DetectionBasis`). The value is exactly one of
+    // `declared` / `detected:<tag>/<basis>` / `preference` / `none`.
+    let query_language_basis: String = if query.language.is_some() {
+        "declared".to_string()
+    } else if let Some((tag, basis)) = detected {
+        format!("detected:{tag}/{}", basis.as_str())
     } else if preferred.is_some() {
-        "preference"
+        "preference".to_string()
     } else {
-        "none"
+        "none".to_string()
     };
-    report.defaults.push((
-        "query_language",
-        format!(
-            "basis: {query_language_basis}{}",
-            detected
-                .map(|tag| format!(" (tag {tag})"))
-                .unwrap_or_default()
-        ),
-    ));
+    report
+        .defaults
+        .push(("query_language", query_language_basis));
     // Per-document language factor: an explicit query language is checked per
     // record, and without one the learned preference gives the preferred
     // language the full factor and other languages the cross-lingual factor.
@@ -450,6 +445,13 @@ pub fn rerank_and_fuse_with(
             ));
         }
     }
+    // ML-A1 (2027-01-01 fix): the detected query language takes the same place
+    // in the effective-language chain for BOTH factors: declared > detected >
+    // preferred. Before the fix the per-document factor still keyed off the
+    // corpus preference while the trust product used the detection, so in a
+    // corpus whose preference was another language the two signals penalized
+    // opposite records and nearly cancelled (`0.85` vs `0.855`).
+    let detected_tag: Option<&str> = detected.map(|(tag, _)| tag);
     let lang_factor = |document: &SearchDocument| -> LangMatch {
         // ML-A2: the comparison is normalised on both sides, so a record
         // stored as `zh-hant` matches a query declared as `ZH_HANT`.
@@ -459,12 +461,18 @@ pub fn rerank_and_fuse_with(
                 LangMatch::Same
             }
             Some(_) => LangMatch::Other,
-            None => match preferred {
-                Some(wanted) if actual == storage_ports::normalize_language_tag(wanted) => {
+            None => match detected_tag {
+                Some(tag) if actual == storage_ports::normalize_language_tag(tag) => {
                     LangMatch::Same
                 }
                 Some(_) => LangMatch::VerifiedTranslation,
-                None => LangMatch::Same,
+                None => match preferred {
+                    Some(wanted) if actual == storage_ports::normalize_language_tag(wanted) => {
+                        LangMatch::Same
+                    }
+                    Some(_) => LangMatch::VerifiedTranslation,
+                    None => LangMatch::Same,
+                },
             },
         }
     };
@@ -472,7 +480,7 @@ pub fn rerank_and_fuse_with(
     // boundary carries `trust * omega_lang_src * omega_trans`; the effective
     // query language is the declared one, else the decided detection (ML-A1),
     // else the learned preference.
-    let effective_lang: Option<&str> = query.language.as_deref().or(detected).or(preferred);
+    let effective_lang: Option<&str> = query.language.as_deref().or(detected_tag).or(preferred);
     if effective_lang.is_some() {
         report.defaults.push((
             "cross_lingual_trust",
@@ -1211,7 +1219,7 @@ mod tests {
             score_corpus(&request, &documents, None, "profile"),
             0,
             None,
-            Some("en"),
+            Some(("en", crate::language::DetectionBasis::Vocabulary)),
         )
         .unwrap();
         let base_en = base.hits.iter().find(|hit| hit.id == "en").unwrap().score;
@@ -1241,8 +1249,51 @@ mod tests {
             .defaults
             .iter()
             .any(|(key, value)| key.eq_ignore_ascii_case("query_language")
-                && value.contains("detected")
-                && value.contains("en")));
+                && *value == "detected:en/vocabulary"));
+    }
+
+    /// ML-A1 (2027-01-01 fix): a decided detection outranks the corpus
+    /// preference for the per-document language factor as well as for the
+    /// trust product — the two signals no longer penalize opposite records in
+    /// a corpus whose preference is another language.
+    #[test]
+    fn a_detected_language_takes_precedence_over_the_corpus_preference() {
+        let documents = vec![
+            document("en", "alpha beta gamma", 0),
+            SearchDocument {
+                language: "zh-Hant".to_string(),
+                ..document("zh", "alpha beta gamma", 0)
+            },
+        ];
+        let request = query("alpha beta");
+        let base = rerank_and_fuse(
+            &request,
+            &documents,
+            score_corpus(&request, &documents, None, "profile"),
+            0,
+            None,
+        )
+        .unwrap();
+        let outranked = rerank_and_fuse_with(
+            &request,
+            &documents,
+            score_corpus(&request, &documents, None, "profile"),
+            0,
+            Some("zh-Hant"),
+            Some(("en", crate::language::DetectionBasis::Vocabulary)),
+        )
+        .unwrap();
+        let score = |outcome: &SearchOutcome, id: &str| {
+            outcome.hits.iter().find(|hit| hit.id == id).unwrap().score
+        };
+        assert!(
+            (score(&outranked, "en") - score(&base, "en")).abs() < 1e-12,
+            "the detected language's record keeps the full factor; the corpus preference must not penalize it"
+        );
+        assert!(
+            score(&outranked, "zh") < score(&base, "zh"),
+            "the other-language record is the one that takes the cross-lingual factors"
+        );
     }
 
     /// ML-A1 (negative): `None` detection reproduces the historical ranking

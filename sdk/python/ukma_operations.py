@@ -1791,6 +1791,7 @@ class SystemCapabilitiesResponse:
     operations_count: Optional[int] = None
     limits: Optional[Any] = None
     adapters: Optional[List[Any]] = None
+    language: Optional[Dict[str, Any]] = None
     @classmethod
     def from_data(cls, data: Dict[str, Any]) -> "SystemCapabilitiesResponse":
         return cls(
@@ -1798,6 +1799,7 @@ class SystemCapabilitiesResponse:
             operations_count=data.get("operations_count"),
             limits=data.get("limits"),
             adapters=data.get("adapters"),
+            language=data.get("language"),
         )
 
 

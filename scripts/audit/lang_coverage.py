@@ -66,6 +66,30 @@ def rust_files():
                     yield os.path.join(dp, n)
 
 
+def strip_line_comment(line):
+    """Cut a Rust line at the first `//` outside a string literal (A.6).
+
+    T1 counts call sites, not prose: a doc comment that *names* a symbol
+    (`[`crate::language::detect_language`]`) is not a call.
+    """
+    in_string = False
+    escaped = False
+    for i, c in enumerate(line):
+        if in_string:
+            if escaped:
+                escaped = False
+            elif c == "\\":
+                escaped = True
+            elif c == '"':
+                in_string = False
+            continue
+        if c == '"':
+            in_string = True
+        elif c == "/" and line[i + 1 : i + 2] == "/":
+            return line[:i]
+    return line
+
+
 def t1_symbol_calls():
     print("== T1 language-signal call sites (production code only) ==")
     files = {p: production_text(read(p)) for p in rust_files()}
@@ -75,10 +99,11 @@ def t1_symbol_calls():
         for path, text in files.items():
             rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
             for i, line in enumerate(text.split("\n"), 1):
-                if symbol in line:
+                code = strip_line_comment(line)
+                if symbol in code:
                     # Skip the definition line itself (`pub fn`/`pub const`).
                     if re.search(
-                        r"(pub fn |pub const |fn |const )" + re.escape(symbol), line
+                        r"(pub fn |pub const |fn |const )" + re.escape(symbol), code
                     ):
                         continue
                     sites.append(f"{rel}:{i}")
@@ -135,7 +160,19 @@ def t3_analyzer_declarations():
         rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
         text = production_text(read(path))
         for m in re.finditer(r'fulltext_analyzers:\s*vec!\[([^\]]*)\]', text):
-            ids = re.findall(r'"([^"]+)"', m.group(1))
+            inner = m.group(1)
+            ids = re.findall(r'"([^"]+)"', inner)
+            # Resolve string constants declared in the same file (ML-B5's
+            # `CJK_ANALYZER_ID`): the declaration is the declared id too.
+            for ident in re.findall(r'\b[A-Z][A-Z0-9_]*\b', inner):
+                const = re.search(
+                    r'(?:pub\s+)?const\s+'
+                    + re.escape(ident)
+                    + r'\s*:\s*&str\s*=\s*"([^"]+)"',
+                    text,
+                )
+                if const and const.group(1) not in ids:
+                    ids.append(const.group(1))
             if ids:
                 declared[rel] = ids
     for rel, ids in sorted(declared.items()):

@@ -556,6 +556,7 @@ fn ml_b3_document_search_folds_unicode_lowercase() {
     const MULTI: &str = "\
 MÜNCHEN ist eine Stadt.
 unicode lowercase test line.
+İSTANBUL bir şehir.
 日本語のテキストです。
 中文測試內容。
 ";
@@ -608,6 +609,14 @@ unicode lowercase test line.
     // lowercase leaves "MÜNCHEN" as "mÜnchen", which "münchen" is not a
     // substring of.
     assert!(!search("münchen").items.is_empty(), "German Ü must fold");
+    // Turkish dotted İ (the plan's ML-B3 case): Unicode lowercase maps it to
+    // `i̇` (i + combining dot), so the document's `İSTANBUL` and the query
+    // `İstanbul` fold to the same string and match. (The ASCII-`i` spelling is
+    // a different string under the Unicode rule — not a defect, not guessed.)
+    assert!(
+        !search("İstanbul").items.is_empty(),
+        "Turkish İ must fold under the Unicode lowercase rule"
+    );
     // A CJK substring and a multi-word English query fold too.
     assert!(!search("中文").items.is_empty(), "CJK substring must match");
     assert!(!search("日本語").items.is_empty(), "kana must match");

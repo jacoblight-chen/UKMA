@@ -11,7 +11,7 @@ pub use gateway::{
     AtRestEncryption, CipherEncryption, GatewayProxy, DEFAULT_GATEWAY_PORT, GATEWAY_PORT_ENV,
 };
 pub use maintenance::{
-    ConsolidationCandidate, ConsolidationPort, MaintenanceReport, PackCompleted,
+    ConsolidationCandidate, ConsolidationPort, MaintenanceReport, PackCompleted, TranslationSeed,
 };
 
 pub(crate) use std::collections::{BTreeMap, BTreeSet};
@@ -84,7 +84,15 @@ pub trait CompileAuthorPort: Send + Sync {
 /// fed by `memory.review_extraction`'s accepted translations. The absence of
 /// an attached cache is still reported honestly (never a silent skip).
 pub trait TranslationCachePort: Send + Sync {
-    fn warm(&self, language: &str, now: i64) -> Result<u64>;
+    /// Warm the cache for `language` (the source language to count) from the
+    /// approved translations the service offers (`seeds`) and the entries the
+    /// cache already holds; returns the live entries counted for `language`.
+    ///
+    /// `seeds` is the canonical projection (`MemoryItem.translations`): a warm
+    /// rebuilds the derived cache from it without an LLM (ML-A6). A cache that
+    /// cannot hold seeds (a read-only double) may ignore them — the canonical
+    /// `translations[]` stays the record.
+    fn warm(&self, language: &str, now: i64, seeds: &[TranslationSeed]) -> Result<u64>;
 
     /// Record one accepted translation under its full key (ML-A6).
     ///
@@ -1021,10 +1029,12 @@ impl MemoryService {
     /// `translation_cache_warm` maintenance job; without it the job stays
     /// `CAPABILITY_UNAVAILABLE` (INV-06).
     ///
-    /// **Kept as an interface with no implementation (OP-C1)**: nothing in this
-    /// workspace implements `TranslationCachePort`, so this setter has no
-    /// production caller. Do not delete it to make a `dead_public` list empty —
-    /// the seam is the point, and the port's absence is recorded, not a bug.
+    /// ML-A6 (2027-01, docs/UKMA_L0-L5_Multilingual_Plan.md) ships the first
+    /// implementation — [`crate::translation_cache::InMemoryTranslationCache`]
+    /// — and the composition root attaches it, so this setter has a production
+    /// caller. The cache is a derived projection fed by
+    /// `memory.review_extraction`'s accepted translations and rebuilt by
+    /// `translation_cache_warm` from the canonical `translations[]`.
     pub fn with_translation_cache(mut self, port: Arc<dyn TranslationCachePort>) -> Self {
         self.translation_cache = Some(port);
         self
@@ -1492,7 +1502,16 @@ impl MemoryService {
                 let text = Self::skill_projection_text(skill);
                 // FC-C4: the skill projection and its query path must share
                 // one analyser, or their tokens are not comparable.
-                let tokens = crate::search::tokenize_with(&text, self.cjk_analyzer.as_deref());
+                // ML-B7: they must also fold together when `[language] folding`
+                // is on (the memory index and the skill index agree).
+                let folded;
+                let text_ref = if self.fold {
+                    folded = storage_ports::fold_diacritics(&text);
+                    &folded
+                } else {
+                    &text
+                };
+                let tokens = crate::search::tokenize_with(text_ref, self.cjk_analyzer.as_deref());
                 let vector = embeddings
                     .as_ref()
                     .and_then(|vectors| vectors.get(position))

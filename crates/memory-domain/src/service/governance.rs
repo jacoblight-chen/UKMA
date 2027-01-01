@@ -14,6 +14,7 @@ struct TranslationFeed {
     source_lang: String,
     translated_lang: String,
     translated_text: String,
+    translator_version: String,
     revision: String,
 }
 
@@ -528,18 +529,12 @@ impl MemoryService {
         let Some(port) = self.translation_cache.as_ref() else {
             return;
         };
-        let text_hash = format!(
-            "sha256:{}",
-            <sha2::Sha256 as sha2::Digest>::digest(feed.source_text.as_bytes())
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>()
-        );
+        let text_hash = super::maintenance::translation_text_hash(&feed.source_text);
         let Ok(key) = crate::language::TranslationCacheKey::new(
             text_hash,
             &feed.source_lang,
             &feed.translated_lang,
-            "review-extraction-v1",
+            &feed.translator_version,
             format!("{}␟{}", scope.tenant_id, scope.project_id),
             &feed.revision,
         ) else {
@@ -685,6 +680,7 @@ impl MemoryService {
                                 language: translation.language.clone(),
                                 text: translation.text.clone(),
                                 verified: true,
+                                translator_version: translation.translator_version.clone(),
                             });
                             translation_attached = true;
                         }
@@ -697,11 +693,20 @@ impl MemoryService {
                     // borrow, so `head_language(item)` still sees the item.
                     if translation_attached {
                         if let Some(translation) = &proposal.translation {
+                            // ML-A6: the source language follows the same rule
+                            // the warm projection uses (decided detection of
+                            // the body, else the item's declared language), so a
+                            // warm rebuilds the same cache key. Never an
+                            // `und-*` candidate (the ML-A1 hard rule).
+                            let source_lang =
+                                crate::language::decided_query_language(&source_for_cache)
+                                    .unwrap_or_else(|| head_language(item));
                             fed_translation = Some(TranslationFeed {
                                 source_text: source_for_cache,
-                                source_lang: head_language(item),
+                                source_lang,
                                 translated_lang: translation.language.clone(),
                                 translated_text: translation.text.clone(),
+                                translator_version: translation.translator_version.clone(),
                                 revision: etag.clone(),
                             });
                         }
@@ -736,18 +741,26 @@ impl MemoryService {
                                 language: translation.language.clone(),
                                 text: translation.text.clone(),
                                 verified: true,
+                                translator_version: translation.translator_version.clone(),
                             }]
                         })
                         .unwrap_or_default();
                     // ML-A6: a created item's translation feeds the cache too
                     // (the source text is the claim body just stored).
                     if let Some(translation) = &proposal.translation {
-                        let source_lang = crate::language::detect_language(&source_for_cache).tag;
+                        // A created item is a non-episode, so its declared
+                        // language (`head_language`) is the `"en"` fallback;
+                        // the decided detection of the body wins when there is
+                        // one — the same rule the warm projection applies.
+                        let source_lang =
+                            crate::language::decided_query_language(&source_for_cache)
+                                .unwrap_or_else(|| "en".to_string());
                         fed_translation = Some(TranslationFeed {
                             source_text: source_for_cache,
                             source_lang,
                             translated_lang: translation.language.clone(),
                             translated_text: translation.text.clone(),
+                            translator_version: translation.translator_version.clone(),
                             revision: etag.clone(),
                         });
                     }

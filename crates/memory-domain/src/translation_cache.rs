@@ -20,7 +20,7 @@ use std::sync::Mutex;
 
 use crate::domain::Result;
 use crate::language::{TranslationCacheKey, TRANSLATION_CACHE_TTL_HOURS};
-use crate::service::TranslationCachePort;
+use crate::service::{TranslationCachePort, TranslationSeed};
 
 /// One cached translation: the text plus when it was written.
 #[derive(Debug, Clone)]
@@ -59,27 +59,50 @@ impl InMemoryTranslationCache {
 // method below observes a healthy map either way.
 
 impl TranslationCachePort for InMemoryTranslationCache {
-    fn warm(&self, language: &str, now: i64) -> Result<u64> {
-        let guard = ukma_types::lock::lock_recover(&self.entries);
-        let mut live = 0u64;
-        // `retain` through the recovered lock: expired entries are pruned,
-        // live entries of the asked language are counted. The count is the
-        // maintenance report's `touched` — a fact, never a guess.
-        let mut pruned: Vec<String> = Vec::new();
-        for (key, entry) in guard.iter() {
-            if !TranslationCacheKey::is_fresh(entry.created_at, now) {
-                pruned.push(key.clone());
-            } else if entry.source_lang == language {
-                live += 1;
-            }
+    fn warm(&self, language: &str, now: i64, seeds: &[TranslationSeed]) -> Result<u64> {
+        let mut guard = ukma_types::lock::lock_recover(&self.entries);
+        // ML-A6: a warm rebuilds the derived projection from the approved
+        // translations the service offers (`seeds`). The cache is derived, not
+        // canonical: a seed carrying a blank key component is skipped (never
+        // stored under a fabricated key), and a seed of an existing key
+        // refreshes the entry. A warm is not an LLM call and never goes back
+        // to the translation source — the canonical `translations[]` is the
+        // source.
+        for seed in seeds {
+            let Ok(key) = TranslationCacheKey::new(
+                seed.text_hash.clone(),
+                seed.source_lang.clone(),
+                seed.target_lang.clone(),
+                seed.translator_version.clone(),
+                seed.acl_scope.clone(),
+                seed.source_revision.clone(),
+            ) else {
+                continue;
+            };
+            guard.insert(
+                key.cache_key(),
+                Entry {
+                    translated: seed.translated_text.clone(),
+                    source_lang: seed.source_lang.clone(),
+                    created_at: now,
+                },
+            );
         }
-        drop(guard);
-        if !pruned.is_empty() {
-            let mut guard = ukma_types::lock::lock_recover(&self.entries);
-            for key in pruned {
-                guard.remove(&key);
-            }
+        // Expired entries are pruned; live entries of the asked language are
+        // counted. The count is the maintenance report's `touched` — a fact,
+        // never a guess.
+        let pruned: Vec<String> = guard
+            .iter()
+            .filter(|(_, entry)| !TranslationCacheKey::is_fresh(entry.created_at, now))
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in pruned {
+            guard.remove(&key);
         }
+        let live = guard
+            .values()
+            .filter(|entry| entry.source_lang == language)
+            .count() as u64;
         Ok(live)
     }
 
@@ -231,10 +254,58 @@ mod tests {
                 now - (TRANSLATION_CACHE_TTL_HOURS as i64 + 1) * 3_600,
             )
             .unwrap();
-        let warmed = cache.warm("en", now).unwrap();
+        let warmed = cache.warm("en", now, &[]).unwrap();
         assert_eq!(warmed, 1, "only the live entry counts");
         assert_eq!(cache.len(), 1, "the expired entry is pruned");
         // A language with no live entries counts zero, never an error.
-        assert_eq!(cache.warm("de", now).unwrap(), 0);
+        assert_eq!(cache.warm("de", now, &[]).unwrap(), 0);
+    }
+
+    /// Warm (ML-A6): the seeds are the canonical approved translations — a
+    /// fresh cache is populated from them without a `put` from the review
+    /// path, the seed's full key (including the translator version) is kept,
+    /// and a blank-component seed is skipped rather than stored.
+    #[test]
+    fn warm_seeds_the_cache_from_approved_translations() {
+        let cache = InMemoryTranslationCache::new();
+        let seed = TranslationSeed {
+            text_hash: "sha256:order".into(),
+            source_lang: "en".into(),
+            target_lang: "zh".into(),
+            translator_version: "translator-9".into(),
+            acl_scope: "tenant-a␟project-b".into(),
+            source_revision: "rev-1".into(),
+            translated_text: "訂單".into(),
+        };
+        // A seed with a blank component (a record persisted before the
+        // translator version existed) is skipped, not stored under a guess.
+        let blank = TranslationSeed {
+            translator_version: String::new(),
+            ..seed.clone()
+        };
+        let warmed = cache.warm("en", NOW, &[seed.clone(), blank]).unwrap();
+        assert_eq!(warmed, 1, "only the valid seed is counted");
+        let key = TranslationCacheKey::new(
+            "sha256:order",
+            "en",
+            "zh",
+            "translator-9",
+            "tenant-a␟project-b",
+            "rev-1",
+        )
+        .unwrap();
+        assert_eq!(cache.get(&key, NOW).unwrap().as_deref(), Some("訂單"));
+        // The version is part of the keyed identity: another version is not
+        // this entry.
+        let other_version = TranslationCacheKey::new(
+            "sha256:order",
+            "en",
+            "zh",
+            "translator-10",
+            "tenant-a␟project-b",
+            "rev-1",
+        )
+        .unwrap();
+        assert_eq!(cache.get(&other_version, NOW).unwrap(), None);
     }
 }

@@ -1175,8 +1175,9 @@ impl MemoryService {
             // above with a precise reason (the lexical channel IS the bm25
             // channel), so only the strategies this path does not otherwise
             // account for are merged: graph, temporal and cross-language.
-            let multilingual = crate::language::is_mixed_script(&request.query.query)
-                || crate::language::candidate_tags(&request.query.query).len() > 1;
+            // `is_mixed_script` collapses Hiragana/Katakana into one family
+            // (2027-01-01 fix): a Japanese query is not a multilingual query.
+            let multilingual = crate::language::is_mixed_script(&request.query.query);
             let plan = retrieval_engine::plan(retrieval_engine::QueryHints {
                 exact_identifier: false,
                 vector_available: state.index.has_vectors() && self.embedder.is_some(),
@@ -1188,6 +1189,15 @@ impl MemoryService {
                 cross_lingual_available: false,
                 multilingual,
             });
+            for strategy in &plan.executed {
+                let name = strategy.as_str();
+                if name == "vector" || name == "bm25" {
+                    continue;
+                }
+                if !report.executed.contains(&name) {
+                    report.executed.push(name);
+                }
+            }
             for (strategy, reason) in &plan.skipped {
                 let name = strategy.as_str();
                 if name == "vector" || name == "bm25" {
@@ -1242,17 +1252,20 @@ impl MemoryService {
         // threshold gate lives in `confident_preferred_language` — a weak
         // prior yields `None`, i.e. no reordering.
         let preferred = Self::confident_language_preference(&docs);
-        // ML-A1: the decided detection of the query text sits between the
-        // declared language and the learned preference in the effective-
-        // language chain (und-* and undetermined answers gate to `None`).
-        let detected = crate::language::decided_query_language(&request.query.query);
+        // ML-A1: the decided detection of the query text (tag + basis) sits
+        // between the declared language and the learned preference in the
+        // effective-language chain (und-* and undetermined answers gate to
+        // `None`).
+        let detected = crate::language::decided_query_detection(&request.query.query);
         let mut outcome = search::rerank_and_fuse_with(
             &request.query,
             &docs,
             channels,
             now,
             preferred.as_deref(),
-            detected.as_deref(),
+            detected
+                .as_ref()
+                .map(|detection| (detection.tag.as_str(), detection.basis)),
         )?;
         // ADR-071: an optional cross-encoder pass over the fused head.
         //
@@ -1570,7 +1583,7 @@ impl MemoryService {
         for (query, channels) in plan.queries.iter().zip(per_query_channels.iter()) {
             // ML-A1: per-subquery decided detection (a plan can rewrite the
             // text, so the detection belongs to the subquery, not the plan).
-            let detected = crate::language::decided_query_language(&query.text);
+            let detected = crate::language::decided_query_detection(&query.text);
             let outcome = search::rerank_and_fuse_with(
                 &crate::domain::MemoryQuery {
                     query: query.text.clone(),
@@ -1581,7 +1594,9 @@ impl MemoryService {
                 channels.clone(),
                 now,
                 preferred.as_deref(),
-                detected.as_deref(),
+                detected
+                    .as_ref()
+                    .map(|detection| (detection.tag.as_str(), detection.basis)),
             )?;
             for (rank, hit) in outcome.hits.iter().enumerate() {
                 let id = hit.id.clone();

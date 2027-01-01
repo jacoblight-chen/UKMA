@@ -314,10 +314,11 @@ pub struct SecurityFile {
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LanguageFile {
-    /// The CJK analyser: `jieba` (dictionary segmentation, the default when
-    /// the section is present), `char` (single-character granularity, the
-    /// historical behaviour) or `none` (disable). Unrecognised values are a
-    /// parse error, never a silent fallback.
+    /// The CJK analyser: `jieba` (dictionary segmentation — the default when
+    /// neither this field nor `UKMA_CJK_ANALYZER` is set, ML-B1), `char`
+    /// (single-character granularity) or `none` (disable). An unrecognised
+    /// value is a named startup error when the composition root attaches the
+    /// analyser, never a silent fallback.
     #[serde(default)]
     pub analyzer: Option<String>,
     /// Diacritic folding (ML-B7). Off by default; `true` (or
@@ -1277,17 +1278,18 @@ fn resolve(merged: &UkmaConfigFile) -> UkmaConfig {
             ),
         },
         // ML-E1 (docs/UKMA_L0-L5_Multilingual_Plan.md): the `[language]`
-        // section. `analyzer` keeps the historical env-var-only behaviour when
-        // unset (`None` = the domain's default char granularity); a file or env
-        // value is validated against the closed set at attach time, never
-        // silently downgraded. `folding` is wired (ML-B7: conservative diacritic
-        // fold, default off); cross-lingual expansion and detection stay
-        // reserved (off / on, unwired).
+        // section. `analyzer` defaults to `jieba` (ML-B1 — the dictionary
+        // analyser is the shipped default; `char` / `none` keep the
+        // historical single-character granularity). An unrecognised value is
+        // validated by the attach step, which refuses it by name (ML-E1 —
+        // never silently downgraded). `folding` is wired (ML-B7: conservative
+        // diacritic fold, default off); cross-lingual expansion and detection
+        // stay reserved (off / on, unwired).
         language: LanguageSettings {
             analyzer: resolve_option_string(
                 "UKMA_CJK_ANALYZER",
                 language.and_then(|language| language.analyzer.as_deref()),
-                None,
+                Some("jieba"),
             ),
             folding: resolve_bool(
                 "UKMA_LANGUAGE_FOLDING",
@@ -1665,5 +1667,103 @@ mod tests {
             .iter()
             .any(|warning| warning.contains("UKMA_DB_CONFIG")));
         std::env::remove_var("UKMA_DB_CONFIG");
+    }
+
+    /// Clear the `[language]` environment overrides (the tests set them).
+    fn clear_language_env() {
+        for name in [
+            "UKMA_CJK_ANALYZER",
+            "UKMA_LANGUAGE_FOLDING",
+            "UKMA_LANGUAGE_CROSS_LINGUAL_EXPANSION",
+            "UKMA_LANGUAGE_DETECTION",
+        ] {
+            std::env::remove_var(name);
+        }
+    }
+
+    /// ML-E1: a missing `[language]` section resolves to the documented
+    /// defaults — `analyzer = jieba` (ML-B1's shipped default), folding off,
+    /// cross-lingual expansion off, detection on — all from `Source::Default`.
+    #[test]
+    fn the_language_section_defaults_apply_when_unset() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        clear_language_env();
+        let config = load_with(None, None);
+        assert_eq!(config.language.analyzer.value.as_deref(), Some("jieba"));
+        assert_eq!(config.language.analyzer.source, Source::Default);
+        assert!(!config.language.folding.value);
+        assert_eq!(config.language.folding.source, Source::Default);
+        assert!(!config.language.cross_lingual_expansion.value);
+        assert!(config.language.detection.value);
+    }
+
+    /// ML-E1: the file states the section; the environment overrides it
+    /// (the same env>file precedence as every other section). A `[language]`
+    /// section without `analyzer` still takes the default `jieba`.
+    #[test]
+    fn the_language_section_reads_the_file_and_the_env_wins() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        clear_language_env();
+        let project = temp("language-file");
+        write(
+            &project,
+            r#"{"language": {"analyzer": "char", "folding": true}}"#,
+        );
+        let config = load_with(Some(&project), None);
+        assert_eq!(config.language.analyzer.value.as_deref(), Some("char"));
+        assert_eq!(config.language.analyzer.source, Source::File);
+        assert!(config.language.folding.value);
+        assert_eq!(config.language.folding.source, Source::File);
+
+        // The environment wins over the file.
+        std::env::set_var("UKMA_CJK_ANALYZER", "jieba");
+        let config = load_with(Some(&project), None);
+        assert_eq!(config.language.analyzer.value.as_deref(), Some("jieba"));
+        assert_eq!(config.language.analyzer.source, Source::Env);
+        std::env::remove_var("UKMA_CJK_ANALYZER");
+
+        // A section present without the field takes the default jieba.
+        write(&project, r#"{"language": {"folding": true}}"#);
+        let config = load_with(Some(&project), None);
+        assert_eq!(config.language.analyzer.value.as_deref(), Some("jieba"));
+        assert_eq!(config.language.analyzer.source, Source::Default);
+        std::fs::remove_file(&project).unwrap();
+    }
+
+    /// ML-E1: an unrecognised `analyzer` value is **kept** by the config layer
+    /// (never coerced to a default); the composition root's attach step
+    /// refuses it by name (covered in `ukma-composition`).
+    #[test]
+    fn an_unrecognised_language_analyzer_value_is_kept_not_coerced() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        clear_language_env();
+        let project = temp("language-invalid");
+        write(&project, r#"{"language": {"analyzer": "klingon"}}"#);
+        let config = load_with(Some(&project), None);
+        assert_eq!(config.language.analyzer.value.as_deref(), Some("klingon"));
+        assert_eq!(config.language.analyzer.source, Source::File);
+        std::fs::remove_file(&project).unwrap();
+    }
+
+    /// ML-E1: the `[language]` section round-trips through serialization with
+    /// every field preserved (the file format is the contract).
+    #[test]
+    fn the_language_section_round_trips_through_serialization() {
+        let file = UkmaConfigFile {
+            language: Some(LanguageFile {
+                analyzer: Some("char".into()),
+                folding: Some(true),
+                cross_lingual_expansion: Some(false),
+                detection: Some(true),
+            }),
+            ..UkmaConfigFile::default()
+        };
+        let text = serde_json::to_string_pretty(&file).unwrap();
+        let back: UkmaConfigFile = serde_json::from_str(&text).unwrap();
+        let language = back.language.expect("the section survives");
+        assert_eq!(language.analyzer.as_deref(), Some("char"));
+        assert_eq!(language.folding, Some(true));
+        assert_eq!(language.cross_lingual_expansion, Some(false));
+        assert_eq!(language.detection, Some(true));
     }
 }

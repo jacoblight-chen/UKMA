@@ -140,7 +140,12 @@ fn translation_cache_warm_is_unavailable_without_an_attached_cache() {
     // Positive: a host that does attach a port gets the job it asks for.
     struct CountingCache;
     impl memory_domain::service::TranslationCachePort for CountingCache {
-        fn warm(&self, language: &str, _now: i64) -> memory_domain::domain::Result<u64> {
+        fn warm(
+            &self,
+            language: &str,
+            _now: i64,
+            _seeds: &[memory_domain::service::TranslationSeed],
+        ) -> memory_domain::domain::Result<u64> {
             Ok(language.len() as u64)
         }
     }

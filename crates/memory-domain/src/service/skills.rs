@@ -525,9 +525,17 @@ impl MemoryService {
         }
         // Lexical arm: normalised token-overlap score in `[0,1]`. The query
         // is tokenized with the same analyser the skill projection was built
-        // with (FC-C4), so the overlap compares like with like.
-        let query_tokens =
-            crate::search::tokenize_with(&request.query, self.cjk_analyzer.as_deref());
+        // with (FC-C4) and — when `[language] folding` is on — folded the same
+        // way the projection folds (ML-B7), so the overlap compares like with
+        // like.
+        let folded_query;
+        let query_ref: &str = if self.fold {
+            folded_query = storage_ports::fold_diacritics(&request.query);
+            &folded_query
+        } else {
+            &request.query
+        };
+        let query_tokens = crate::search::tokenize_with(query_ref, self.cjk_analyzer.as_deref());
         let distinct_query: std::collections::BTreeSet<&str> =
             query_tokens.iter().map(String::as_str).collect();
         let denominator = distinct_query.len().max(1) as f64;

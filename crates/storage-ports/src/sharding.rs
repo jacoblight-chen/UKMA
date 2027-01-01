@@ -69,9 +69,13 @@ pub fn normalize_language_tag(tag: &str) -> String {
 ///
 /// The tag is normalised ([`normalize_language_tag`]) before hashing, so
 /// case and separator spelling cannot split one language across shards
-/// (ML-A2). `None` is the no-language-signal case and routes to shard 0. A
-/// `shard_count` of 0 is refused with `None` — there is no shard to route to,
-/// and returning an index into an empty shard set would be a fabrication.
+/// (ML-A2). `None` is the no-language-signal case and routes to shard 0; an
+/// empty (or all-whitespace) tag normalises to the empty string and takes
+/// the same shard-0 home (2027-01-01 fix: the normalisation contract already
+/// says an empty tag is "no language" — routing it by a hash of "" put a
+/// metadata-less-signal item on a non-zero shard). A `shard_count` of 0 is
+/// refused with `None` — there is no shard to route to, and returning an
+/// index into an empty shard set would be a fabrication.
 pub fn language_shard(language: Option<&str>, shard_count: usize) -> Option<usize> {
     if shard_count == 0 {
         return None;
@@ -80,6 +84,9 @@ pub fn language_shard(language: Option<&str>, shard_count: usize) -> Option<usiz
         return Some(0);
     };
     let tag = normalize_language_tag(tag);
+    if tag.is_empty() {
+        return Some(0);
+    }
     let mut hash = FNV_OFFSET;
     for byte in tag.as_bytes() {
         hash ^= u64::from(*byte);
@@ -278,19 +285,17 @@ mod tests {
         assert_ne!(ja, zh);
     }
 
-    /// Failure path (ML-A2): an empty tag hashes like its own normalised form,
-    /// never like `None` (shard 0 is the no-signal home, not the empty tag's).
+    /// Failure path (ML-A2): an empty or all-whitespace tag normalises to the
+    /// empty string and routes to shard 0 like the absent language — the
+    /// routing agrees with the normalisation contract ("callers treat it as
+    /// no language").
     #[test]
-    fn an_empty_tag_is_not_the_absent_language() {
-        // The empty tag normalises to "", which still hashes to *some* shard;
-        // the contract only promises determinism, not shard 0. What matters is
-        // that `None` and `Some("")` are distinguishable inputs that both work.
-        let empty = language_shard(Some("   "), 4);
-        assert!(
-            empty.is_some(),
-            "an empty tag still routes deterministically"
-        );
-        assert_eq!(language_shard(None, 4), Some(0));
+    fn an_empty_tag_takes_the_no_language_home() {
+        for shard_count in [1usize, 2, 4, 64] {
+            assert_eq!(language_shard(Some(""), shard_count), Some(0));
+            assert_eq!(language_shard(Some("   "), shard_count), Some(0));
+            assert_eq!(language_shard(None, shard_count), Some(0));
+        }
     }
 
     /// Failure path: an empty shard set is refused, never indexed into.

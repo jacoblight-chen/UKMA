@@ -62,6 +62,46 @@ pub struct MaintenanceReport {
 /// Records smaller than this are never summarisation candidates.
 const ENTROPY_MIN_BYTES: usize = 1024;
 
+/// One approved translation offered to a [`crate::service::TranslationCachePort`]
+/// for warming (ML-A6).
+///
+/// The cache is a derived projection: `translation_cache_warm` projects the
+/// canonical approved translations (the `translations[]` of live items) into
+/// seeds so a fresh process can rebuild the cache without an LLM and without
+/// going back to the translation source. Every component of the cache key
+/// travels in the seed; the cache skips a seed carrying a blank component
+/// rather than storing it under a fabricated key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TranslationSeed {
+    /// `sha256:` hash of the source text.
+    pub text_hash: String,
+    /// Source language tag.
+    pub source_lang: String,
+    /// Target language tag.
+    pub target_lang: String,
+    /// Translator version that produced `translated_text`.
+    pub translator_version: String,
+    /// ACL scope (`tenant␟project`).
+    pub acl_scope: String,
+    /// Source revision (the item head etag at approval time).
+    pub source_revision: String,
+    /// The approved translated text.
+    pub translated_text: String,
+}
+
+/// `sha256:<hex>` of a translation's source text — the cache key's
+/// `text_hash`. One helper so the review-time `put` and the warm-time seed
+/// compute the same hash for the same source text.
+pub(super) fn translation_text_hash(text: &str) -> String {
+    format!(
+        "sha256:{}",
+        <sha2::Sha256 as sha2::Digest>::digest(text.as_bytes())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    )
+}
+
 impl MemoryService {
     /// Whether this build can actually run `kind`.
     ///
@@ -195,9 +235,12 @@ impl MemoryService {
     /// Warm the translation cache for the corpus's working language (ML-A6).
     ///
     /// The working language is the corpus's confident preferred language when
-    /// there is one; otherwise the warm still runs (an empty or all-language
-    /// cache answers its own count) with the historical `"en"` default. The
-    /// language travels in the summary so the report names what it warmed.
+    /// there is one; otherwise the warm still runs with the historical `"en"`
+    /// default. The *seeds* are the canonical approved translations: the cache
+    /// is a derived projection, so a warm rebuilds it from `translations[]`
+    /// (no LLM, no translation source — the card's "用已核准譯本預熱"). The
+    /// count is the live entries for the asked language; the report names the
+    /// language it warmed and how many approved translations were offered.
     fn warm_translation_cache(&self, now: i64) -> Result<MaintenanceReport> {
         let Some(port) = &self.translation_cache else {
             return Err(MemoryError::CapabilityUnavailable {
@@ -208,12 +251,56 @@ impl MemoryService {
             });
         };
         let language = self.working_language();
-        let touched = port.warm(&language, now)?;
+        let seeds = self.approved_translation_seeds();
+        let touched = port.warm(&language, now, &seeds)?;
         Ok(MaintenanceReport {
-            summary: format!("warmed {touched} translation entries for `{language}`"),
+            summary: format!(
+                "warmed {touched} translation entries for `{language}` from {} approved translations",
+                seeds.len()
+            ),
             touched,
             checkpoint: Some(format!("translation_warm:{touched}")),
         })
+    }
+
+    /// Project the canonical approved translations into cache seeds (ML-A6).
+    ///
+    /// A translation is approved when it is attached to a live item with
+    /// `verified = true` (the review gate is the authorization). The source
+    /// text is the item head's **content** — the exact text
+    /// `review_extraction` hashed when it fed the cache — and the revision is
+    /// the head etag, so a warm reproduces the keys the review path wrote.
+    /// The source language is the decided detection of that text, else the
+    /// item's declared language (`head_language`) — the same rule the review
+    /// path applies; an `und-*` candidate never becomes a source language.
+    fn approved_translation_seeds(&self) -> Vec<TranslationSeed> {
+        let state = self.lock();
+        let mut seeds = Vec::new();
+        for item in state.items.values() {
+            if item.tombstoned || item.translations.is_empty() {
+                continue;
+            }
+            let head = item.revisions.head();
+            let source_lang = crate::language::decided_query_language(&head.content)
+                .unwrap_or_else(|| head_language(item));
+            let text_hash = translation_text_hash(&head.content);
+            let acl_scope = format!("{}␟{}", item.scope.tenant_id, item.scope.project_id);
+            for translation in &item.translations {
+                if !translation.verified {
+                    continue;
+                }
+                seeds.push(TranslationSeed {
+                    text_hash: text_hash.clone(),
+                    source_lang: source_lang.clone(),
+                    target_lang: translation.language.clone(),
+                    translator_version: translation.translator_version.clone(),
+                    acl_scope: acl_scope.clone(),
+                    source_revision: head.etag.clone(),
+                    translated_text: translation.text.clone(),
+                });
+            }
+        }
+        seeds
     }
 
     /// The corpus's confident preferred language, or `"en"` (ML-A6).

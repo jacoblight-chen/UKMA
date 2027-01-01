@@ -131,22 +131,14 @@ pub fn attach_reranker(service: MemoryService) -> Result<MemoryService, String> 
 ///   `UKMA_ONNX_MODEL_PATH` / `[embedding] onnx_model_path`, else the
 ///   `ukma model install` ledger — and needs the `onnx` build feature.
 ///
-/// Unstated keeps the service untouched (lexical-only retrieval, the
-/// historical default). A stated-but-unhonourable embedder is a startup
+/// Unstated: ML-B8 (step 4) — the default `bge-m3-int8` is attached when the
+/// provisioning ledger carries it; an unprovisioned default keeps lexical-only
+/// retrieval and is recorded, never a startup error (a default is not the
+/// operator's statement). A stated-but-unhonourable embedder is a startup
 /// **error**: the same rule as [`attach_reranker`] — an explicit request that
 /// cannot be honoured is never silently dropped.
 pub fn attach_embedder(service: MemoryService) -> Result<MemoryService, String> {
     let config = ukma_config::load();
-    let Some(model) = config
-        .embedding
-        .model
-        .value
-        .as_deref()
-        .map(str::trim)
-        .filter(|model| !model.is_empty())
-    else {
-        return Ok(service);
-    };
     let remote = config
         .embedding
         .base_url
@@ -155,6 +147,26 @@ pub fn attach_embedder(service: MemoryService) -> Result<MemoryService, String> 
         .map(str::trim)
         .filter(|url| !url.is_empty())
         .map(String::from);
+    let stated = config
+        .embedding
+        .model
+        .value
+        .as_deref()
+        .map(str::trim)
+        .filter(|model| !model.is_empty())
+        .map(String::from);
+    let Some(model) = stated else {
+        // ML-B8 (step 4): an unstated `[embedding] model` means the default
+        // `bge-m3-int8` — attached only when the provisioning ledger carries
+        // it, otherwise lexical-only and recorded (a default is not the
+        // operator's statement, so it is never a startup error). A remote
+        // endpoint without a model names nothing to serve: ignored as before.
+        if remote.is_some() {
+            return Ok(service);
+        }
+        return Ok(attach_default_embedder(service, &config));
+    };
+    let model = model.as_str();
     if let Some(base_url) = remote {
         #[cfg(feature = "openai")]
         {
@@ -220,51 +232,7 @@ pub fn attach_embedder(service: MemoryService) -> Result<MemoryService, String> 
                 model_path.display()
             ));
         }
-        let (pooling, max_len) = embedding_pooling(m);
-        let model_str = model_path.to_string_lossy().into_owned();
-        let tokenizer = config
-            .embedding
-            .onnx_tokenizer_path
-            .value
-            .as_deref()
-            .map(str::trim)
-            .filter(|path| !path.is_empty())
-            .map(String::from)
-            .or_else(|| {
-                model_path
-                    .parent()
-                    .map(|dir| dir.join("tokenizer.json").to_string_lossy().into_owned())
-            })
-            .filter(|path| std::path::Path::new(path).is_file());
-        let real = match tokenizer {
-            Some(path) => match embedding_engine::HfTokenizer::from_file(&path) {
-                Ok(tok) => embedding_engine::RealOnnxEmbedder::load_with_config(
-                    &model_str,
-                    m.profile_id(),
-                    m.dimension(),
-                    Box::new(tok),
-                    pooling,
-                    max_len,
-                ),
-                // An unreadable tokenizer falls back to the wiring
-                // tokenizer: a provisioned model still loads.
-                Err(_) => embedding_engine::RealOnnxEmbedder::load(
-                    &model_str,
-                    m.profile_id(),
-                    m.dimension(),
-                ),
-            },
-            None => {
-                embedding_engine::RealOnnxEmbedder::load(&model_str, m.profile_id(), m.dimension())
-            }
-        }
-        .map_err(|error| {
-            format!(
-                "embedding model `{model}` could not be loaded from {}: {error}",
-                model_path.display()
-            )
-        })?;
-        return Ok(service.with_embedder(Arc::new(real), m.profile_id()));
+        return Ok(service.with_embedder(load_local_onnx(&config, m, &model_path)?, m.profile_id()));
     }
     #[cfg(not(feature = "onnx"))]
     {
@@ -289,6 +257,118 @@ pub fn attach_embedder(service: MemoryService) -> Result<MemoryService, String> 
     }
 }
 
+/// Attach the **default** embedding model when the operator stated none
+/// (ML-B8 step 4): `bge-m3-int8` when the provisioning ledger carries it.
+///
+/// A default is not the operator's statement: an unprovisioned default keeps
+/// lexical-only retrieval and is **recorded** on stderr — never a startup
+/// error. Likewise a provisioned asset that fails to load degrades to
+/// lexical-only with the failure named on stderr (failing startup over an
+/// unrequested default would be worse than the missing vector channel).
+#[cfg(feature = "onnx")]
+fn attach_default_embedder(
+    service: MemoryService,
+    config: &ukma_config::UkmaConfig,
+) -> MemoryService {
+    let m = embedding_engine::EmbeddingModel::DEFAULT;
+    let Some(dir) = embedding_engine::resolve_onnx_model_dir(m.name()) else {
+        eprintln!(
+            "ukma-composition: no [embedding] model is stated; the default `{}` has no \
+             provisioning root — keeping lexical-only retrieval",
+            m.name()
+        );
+        return service;
+    };
+    let model_path = dir.join("model.onnx");
+    if !model_path.is_file() {
+        eprintln!(
+            "ukma-composition: no [embedding] model is stated; the default `{}` is not \
+             provisioned (no {}) — keeping lexical-only retrieval (run `ukma model install \
+             {} --from <dir>` to enable it)",
+            m.name(),
+            model_path.display(),
+            m.name()
+        );
+        return service;
+    }
+    match load_local_onnx(config, m, &model_path) {
+        Ok(port) => service.with_embedder(port, m.profile_id()),
+        Err(error) => {
+            eprintln!(
+                "ukma-composition: the default embedding model `{}` could not be loaded \
+                 ({error}); keeping lexical-only retrieval",
+                m.name()
+            );
+            service
+        }
+    }
+}
+
+/// The no-`onnx` twin: the default `bge-m3-int8` is an ONNX model, so a build
+/// without the runtime cannot serve it. A default is not an operator
+/// statement — the build's missing feature is the recorded reason, never a
+/// startup error.
+#[cfg(not(feature = "onnx"))]
+fn attach_default_embedder(
+    service: MemoryService,
+    _config: &ukma_config::UkmaConfig,
+) -> MemoryService {
+    service
+}
+
+/// Load a provisioned ONNX embedding model from `model_path` with the
+/// configured pooling and tokenizer. Shared by the stated-model path and the
+/// ML-B8 default path so the two cannot drift on pooling or tokenizer rules.
+#[cfg(feature = "onnx")]
+fn load_local_onnx(
+    config: &ukma_config::UkmaConfig,
+    m: embedding_engine::EmbeddingModel,
+    model_path: &std::path::Path,
+) -> Result<Arc<dyn embedding_engine::EmbeddingPort>, String> {
+    let (pooling, max_len) = embedding_pooling(m);
+    let model_str = model_path.to_string_lossy().into_owned();
+    let tokenizer = config
+        .embedding
+        .onnx_tokenizer_path
+        .value
+        .as_deref()
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .map(String::from)
+        .or_else(|| {
+            model_path
+                .parent()
+                .map(|dir| dir.join("tokenizer.json").to_string_lossy().into_owned())
+        })
+        .filter(|path| std::path::Path::new(path).is_file());
+    let real = match tokenizer {
+        Some(path) => match embedding_engine::HfTokenizer::from_file(&path) {
+            Ok(tok) => embedding_engine::RealOnnxEmbedder::load_with_config(
+                &model_str,
+                m.profile_id(),
+                m.dimension(),
+                Box::new(tok),
+                pooling,
+                max_len,
+            ),
+            // An unreadable tokenizer falls back to the wiring tokenizer: a
+            // provisioned model still loads.
+            Err(_) => {
+                embedding_engine::RealOnnxEmbedder::load(&model_str, m.profile_id(), m.dimension())
+            }
+        },
+        None => embedding_engine::RealOnnxEmbedder::load(&model_str, m.profile_id(), m.dimension()),
+    }
+    .map_err(|error| {
+        format!(
+            "embedding model `{}` could not be loaded from {}: {error}",
+            m.name(),
+            model_path.display()
+        )
+    })?;
+    Ok(Arc::new(real))
+}
+
 /// Per-model pooling and context window for the real ONNX embedder (the
 /// ground truth from each model's HF config / official pooling; the same map
 /// the CLI's `--embedding-model` resolution uses).
@@ -307,40 +387,51 @@ fn embedding_pooling(
     }
 }
 
-/// Attach the dictionary-driven CJK analyser when the operator opts in
-/// (FC-C4 / ML-E1): the `[language] analyzer` setting (`jieba` wires
-/// [`cjk::JiebaCjkAnalyzer`]; `char` / `none` / unset keep the domain's
-/// historical single-character CJK granularity), with `UKMA_CJK_ANALYZER` as a
-/// backwards-compatible override. An unrecognised value is a named refusal —
-/// never a silent downgrade.
+/// Attach the dictionary-driven CJK analyser (FC-C4 / ML-B1 / ML-E1).
 ///
-/// CJK segmentation is part of the index's tokenization contract, so upgrading
-/// it is a deployment decision, never a silent default. With the analyser
-/// attached, the first index rebuild after start re-tokenizes every document,
-/// so an existing deployment sees word-level retrieval after one rebuild — no
-/// manual migration step.
-pub fn attach_cjk_analyzer(service: MemoryService) -> MemoryService {
-    // `UKMA_CJK_ANALYZER` stays the override (backwards compatible); the
-    // `[language] analyzer` file setting is the configured source. The config
-    // layer already applies env > file precedence, so reading the resolved
-    // `language.analyzer()` covers both — but the env var is also read
-    // directly so a value set *after* config load still takes effect.
+/// The source is `UKMA_CJK_ANALYZER` when set and non-empty (the
+/// backwards-compatible override), else the `[language] analyzer` setting
+/// (the config layer resolves the file layer; an empty env var is "unset",
+/// matching the config layer's own precedence).
+///
+/// Semantics (ML-B1):
+/// - `jieba` wires [`cjk::JiebaCjkAnalyzer`] and is the **default** when
+///   nothing is stated (`None`, empty or `jieba`);
+/// - `char` / `none` keep the domain's historical single-character CJK
+///   granularity;
+/// - any other value is a named **startup error** (ML-E1) — never a silent
+///   downgrade to char granularity.
+///
+/// CJK segmentation is part of the index's tokenization contract. With the
+/// analyser attached, the first index rebuild after start re-tokenizes every
+/// document, so an existing deployment sees word-level retrieval after one
+/// rebuild — no manual migration step.
+pub fn attach_cjk_analyzer(service: MemoryService) -> Result<MemoryService, String> {
+    let config = ukma_config::load();
     let configured = std::env::var("UKMA_CJK_ANALYZER")
         .ok()
-        .or_else(|| ukma_config::load().language.analyzer.value.clone());
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .or_else(|| {
+            config
+                .language
+                .analyzer
+                .value
+                .as_deref()
+                .map(|value| value.trim().to_string())
+        });
     match configured.as_deref() {
-        None | Some("") | Some("char") | Some("none") => service,
-        Some("jieba") => service.with_cjk_analyzer(Arc::new(cjk::JiebaCjkAnalyzer::new())),
-        Some(other) => {
-            // A value outside the closed set is a deployment error, named — not
-            // a silent fallback to char granularity (INV-06).
-            eprintln!(
-                "ukma-composition: UKMA_CJK_ANALYZER / [language] analyzer has an \
-                 unrecognised value `{other}`; keeping the default char granularity \
-                 (expected one of: jieba, char, none)"
-            );
-            service
+        // ML-B1: the default is `jieba` — the dictionary analyser is the
+        // shipped behaviour when nothing (or an empty value) is stated.
+        None | Some("") | Some("jieba") => {
+            Ok(service.with_cjk_analyzer(Arc::new(cjk::JiebaCjkAnalyzer::new())))
         }
+        Some("char") | Some("none") => Ok(service),
+        Some(other) => Err(format!(
+            "UKMA_CJK_ANALYZER / [language] analyzer has an unrecognised value `{other}`; \
+             expected one of: jieba, char, none (a named startup refusal, never a \
+             silent fallback to char granularity)"
+        )),
     }
 }
 

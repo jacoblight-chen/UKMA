@@ -742,7 +742,7 @@ pub fn memory_service_on(
             .as_deref()
             .is_some_and(|model| !model.trim().is_empty()),
     );
-    let service = attach_cjk_analyzer(service);
+    let service = attach_cjk_analyzer(service)?;
     // ML-B7 (docs/UKMA_L0-L5_Multilingual_Plan.md): `[language] folding`
     // (default off) upgrades index and query tokenization together so an
     // accented document meets a plain query. Off keeps the historical tokens
@@ -1925,6 +1925,11 @@ mod tests {
         std::env::remove_var("UKMA_EMBED_DIMENSION");
         std::env::remove_var("UKMA_ONNX_MODEL_PATH");
         std::env::remove_var("UKMA_ONNX_TOKENIZER_PATH");
+        // Hermetic provisioning root: an empty temp dir so the ML-B8 default
+        // (`bge-m3-int8` when provisioned) never picks up a host model.
+        let models = dir.join("models");
+        std::fs::create_dir_all(&models).expect("models dir");
+        std::env::set_var("UKMA_ONNX_MODELS_DIR", &models);
         previous
     }
 
@@ -1942,18 +1947,25 @@ mod tests {
             "UKMA_EMBED_DIMENSION",
             "UKMA_ONNX_MODEL_PATH",
             "UKMA_ONNX_TOKENIZER_PATH",
+            "UKMA_ONNX_MODELS_DIR",
         ] {
             std::env::remove_var(name);
         }
     }
 
-    /// Positive: with no `[embedding]` setting the service comes back
-    /// untouched — lexical-only retrieval stays the default.
+    /// Positive (ML-B8 step 4): with no `[embedding]` setting and nothing
+    /// provisioned, the default `bge-m3-int8` is not attached — lexical-only
+    /// retrieval stands and it is not a startup error (a default is not the
+    /// operator's statement).
     #[test]
     fn unstated_embedding_keeps_the_service_untouched() {
         let _guard = lock_env_tests();
         let previous = embed_test_sandbox("unstated");
-        attach_embedder(MemoryService::new()).expect("unstated must be kept");
+        let service = attach_embedder(MemoryService::new()).expect("unstated must be kept");
+        assert!(
+            service.embedding_model().is_none(),
+            "an unprovisioned default keeps lexical-only retrieval"
+        );
         restore_user_config(previous);
     }
 
@@ -2019,5 +2031,133 @@ mod tests {
             "the refusal must name the endpoint and the missing feature, got: {error}"
         );
         restore_user_config(previous);
+    }
+
+    /// Hermetic config sandbox for the `[language]` attach tests: both config
+    /// layers point at temp paths (so no host file states an analyzer) and
+    /// `UKMA_CJK_ANALYZER` is cleared. Returns the temp dir + the previous
+    /// `(UKMA_CONFIG, UKMA_USER_CONFIG, UKMA_CJK_ANALYZER)` values.
+    fn analyzer_test_sandbox(name: &str) -> (std::path::PathBuf, [Option<String>; 3]) {
+        let dir = std::env::temp_dir().join(format!("ukma-analyzer-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let previous = [
+            std::env::var("UKMA_CONFIG").ok(),
+            std::env::var("UKMA_USER_CONFIG").ok(),
+            std::env::var("UKMA_CJK_ANALYZER").ok(),
+        ];
+        std::env::set_var("UKMA_CONFIG", dir.join("project.json"));
+        std::env::set_var("UKMA_USER_CONFIG", dir.join("user.json"));
+        std::env::remove_var("UKMA_CJK_ANALYZER");
+        (dir, previous)
+    }
+
+    fn restore_analyzer_sandbox(dir: &std::path::Path, previous: [Option<String>; 3]) {
+        std::env::remove_var("UKMA_CJK_ANALYZER");
+        for (index, name) in ["UKMA_CONFIG", "UKMA_USER_CONFIG"].iter().enumerate() {
+            match &previous[index] {
+                Some(value) => std::env::set_var(name, value),
+                None => std::env::remove_var(name),
+            }
+        }
+        if let Some(value) = &previous[2] {
+            std::env::set_var("UKMA_CJK_ANALYZER", value);
+        }
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// ML-B1: the shipped default is `jieba` — an unstated analyzer attaches
+    /// the dictionary analyser (never the old single-character fallback).
+    #[test]
+    fn the_default_cjk_analyzer_is_jieba() {
+        let _guard = lock_env_tests();
+        let (dir, previous) = analyzer_test_sandbox("default");
+        let service = attach_cjk_analyzer(MemoryService::new()).expect("the default attaches");
+        assert_eq!(
+            service.cjk_analyzer().expect("an analyzer").name(),
+            "cjk-jieba",
+            "the default analyzer is the dictionary segmentation (ML-B1)"
+        );
+        restore_analyzer_sandbox(&dir, previous);
+    }
+
+    /// ML-E1: `[language] analyzer` selects the analyser; `char` / `none`
+    /// keep single-character granularity; `UKMA_CJK_ANALYZER` overrides the
+    /// file; an empty env var does not shadow the file.
+    #[test]
+    fn the_language_analyzer_setting_selects_the_analyzer() {
+        let _guard = lock_env_tests();
+        let (dir, previous) = analyzer_test_sandbox("select");
+        let user = dir.join("user.json");
+        // Explicit `char` keeps the historical single-character granularity.
+        std::fs::write(&user, r#"{"language": {"analyzer": "char"}}"#).expect("write");
+        assert!(attach_cjk_analyzer(MemoryService::new())
+            .expect("char is valid")
+            .cjk_analyzer()
+            .is_none());
+        // `none` is the same.
+        std::fs::write(&user, r#"{"language": {"analyzer": "none"}}"#).expect("write");
+        assert!(attach_cjk_analyzer(MemoryService::new())
+            .expect("none is valid")
+            .cjk_analyzer()
+            .is_none());
+        // Explicit `jieba` attaches.
+        std::fs::write(&user, r#"{"language": {"analyzer": "jieba"}}"#).expect("write");
+        assert_eq!(
+            attach_cjk_analyzer(MemoryService::new())
+                .expect("jieba is valid")
+                .cjk_analyzer()
+                .expect("attached")
+                .name(),
+            "cjk-jieba"
+        );
+        // The environment overrides the file in both directions.
+        std::env::set_var("UKMA_CJK_ANALYZER", "char");
+        assert!(attach_cjk_analyzer(MemoryService::new())
+            .expect("env char")
+            .cjk_analyzer()
+            .is_none());
+        std::env::set_var("UKMA_CJK_ANALYZER", "jieba");
+        std::fs::write(&user, r#"{"language": {"analyzer": "char"}}"#).expect("write");
+        assert!(attach_cjk_analyzer(MemoryService::new())
+            .expect("env jieba")
+            .cjk_analyzer()
+            .is_some());
+        // An empty env var is "unset" and does NOT shadow the file.
+        std::env::set_var("UKMA_CJK_ANALYZER", "   ");
+        std::fs::write(&user, r#"{"language": {"analyzer": "jieba"}}"#).expect("write");
+        assert!(
+            attach_cjk_analyzer(MemoryService::new())
+                .expect("empty env falls back to the file")
+                .cjk_analyzer()
+                .is_some(),
+            "an empty UKMA_CJK_ANALYZER must not shadow [language] analyzer"
+        );
+        restore_analyzer_sandbox(&dir, previous);
+    }
+
+    /// ML-E1: an unrecognised analyzer value is a named startup error (the
+    /// error names the value and the closed set) — never a silent downgrade.
+    #[test]
+    fn an_unrecognised_language_analyzer_is_a_named_startup_error() {
+        let _guard = lock_env_tests();
+        let (dir, previous) = analyzer_test_sandbox("invalid");
+        std::env::set_var("UKMA_CJK_ANALYZER", "klingon");
+        let error = attach_cjk_analyzer(MemoryService::new())
+            .expect_err("an unknown analyzer must be refused");
+        assert!(
+            error.contains("klingon") && error.contains("jieba") && error.contains("char"),
+            "the refusal must name the value and the closed set, got: {error}"
+        );
+        // The file layer is refused the same way (no env var set).
+        std::env::remove_var("UKMA_CJK_ANALYZER");
+        std::fs::write(
+            dir.join("user.json"),
+            r#"{"language": {"analyzer": "klingon"}}"#,
+        )
+        .expect("write");
+        let error = attach_cjk_analyzer(MemoryService::new())
+            .expect_err("the file's unknown analyzer must be refused too");
+        assert!(error.contains("klingon"), "{error}");
+        restore_analyzer_sandbox(&dir, previous);
     }
 }
