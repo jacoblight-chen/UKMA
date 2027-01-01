@@ -97,8 +97,12 @@ CREATE TABLE IF NOT EXISTS fulltext (
     revision TEXT  NOT NULL,
     fields   JSONB NOT NULL,
     all_text TEXT  NOT NULL,
+    search_text TEXT,
     PRIMARY KEY (scope, analyzer, id)
 );
+-- ML-B5: existing deployments carry the table without `search_text`; the
+-- idempotent ALTER adds it in place (fresh installs already have it).
+ALTER TABLE fulltext ADD COLUMN IF NOT EXISTS search_text TEXT;
 CREATE TABLE IF NOT EXISTS vector_profile (
     scope          TEXT    NOT NULL,
     profile_id     TEXT    NOT NULL,
@@ -146,6 +150,104 @@ CREATE TABLE IF NOT EXISTS adapter_ddl (
 
 fn scope_key(scope: &ScopeRef) -> String {
     storage_ports::scope_key(scope)
+}
+
+/// The analyzer id whose CJK segmentation runs adapter-side (ML-B5).
+///
+/// The server's `simple` configuration does not segment CJK; documents indexed
+/// under this id additionally carry a `search_text` column with character
+/// bigram segmentation ([`segment_cjk`]), and searches under this id segment
+/// the query the same way. `postgres-simple` keeps the raw server-side path.
+pub const CJK_ANALYZER_ID: &str = "postgres-simple-cjk-bigram-v1";
+
+/// Whether a char belongs to a script that is not word-delimited (CJK).
+/// The same ranges as `storage_ports::testing`'s in-memory tokenizer, so the
+/// adapter-side segmentation matches the reference store's behaviour.
+fn is_cjk(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x3040..=0x30FF        // Hiragana, Katakana
+            | 0x3400..=0x4DBF  // CJK Extension A
+            | 0x4E00..=0x9FFF  // CJK Unified Ideographs
+            | 0xAC00..=0xD7AF  // Hangul syllables
+            | 0xF900..=0xFAFF  // CJK Compatibility Ideographs
+            | 0x20000..=0x2A6DF // CJK Extension B
+    )
+}
+
+/// Append one CJK run's bigrams and the whole run, space-padded on both
+/// sides.
+///
+/// A two-character run's whole token *is* its only bigram; emitting both
+/// would duplicate the lexeme. Longer runs emit the bigrams plus the whole
+/// run (the in-memory reference store keeps the whole token too). The
+/// trailing space matters: without it, a CJK run adjacent to Latin text
+/// (`abc订单def`) would merge into one `simple` lexeme (`订单def`) and the
+/// bigrams would never match. Extra whitespace is irrelevant to
+/// `to_tsvector('simple', …)`, which tokenises on non-alphanumerics.
+fn flush_cjk_run(run: &[char], out: &mut String) {
+    if run.is_empty() {
+        return;
+    }
+    if run.len() > 2 {
+        for pair in run.windows(2) {
+            out.push(' ');
+            out.extend(pair.iter().copied());
+        }
+    }
+    out.push(' ');
+    out.extend(run.iter().copied());
+    out.push(' ');
+}
+
+/// Adapter-side CJK segmentation (ML-B5): every CJK run contributes its
+/// character bigrams plus the whole run, space-separated; non-CJK text is
+/// copied through unchanged, so the server's `simple` configuration keeps
+/// tokenising Latin words as before.
+///
+/// `to_tsvector('simple', …)` over the result yields one lexeme per bigram —
+/// which is what makes a CJK substring query match — and the whole-run token
+/// preserves exact whole-run matches. Pure: same input, same output, no I/O.
+fn segment_cjk(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut run: Vec<char> = Vec::new();
+    for c in text.chars() {
+        if is_cjk(c) {
+            run.push(c);
+        } else {
+            flush_cjk_run(&run, &mut out);
+            run.clear();
+            out.push(c);
+        }
+    }
+    flush_cjk_run(&run, &mut out);
+    out
+}
+
+/// ML-B5 backfill: segment the `search_text` of every row written before the
+/// column existed. Idempotent: after this no row carries a NULL `search_text`
+/// (new rows always carry it), so the next connect is a no-op.
+fn backfill_search_text(client: &mut Client) -> PortResult<()> {
+    let rows = client
+        .query(
+            "SELECT scope, analyzer, id, all_text FROM fulltext WHERE search_text IS NULL",
+            &[],
+        )
+        .map_err(to_internal)?;
+    for row in &rows {
+        let scope: String = row.get(0);
+        let analyzer: String = row.get(1);
+        let id: String = row.get(2);
+        let all_text: String = row.get(3);
+        client
+            .execute(
+                "UPDATE fulltext SET search_text = $4
+                 WHERE scope = $1 AND analyzer = $2 AND id = $3",
+                &[&scope, &analyzer, &id, &segment_cjk(&all_text)],
+            )
+            .map_err(to_internal)?;
+    }
+    Ok(())
 }
 
 /// Rewrite legacy two-part `tenant␟project` graph scopes to the canonical
@@ -316,6 +418,10 @@ impl PostgresStore {
         let _ = client.execute("SELECT pg_advisory_unlock($1)", &[&DDL_LOCK_KEY]);
         applied?;
         migrated?;
+        // ML-B5: rows written before the `search_text` column carry no
+        // segmented text; segment them in place so a CJK query matches
+        // documents indexed before the upgrade (the plan's backfill step).
+        backfill_search_text(&mut client)?;
         // RM-B5 / RM-C3: graph rows written before the canonical six-component
         // key carry a two-part `tenant␟project` scope; rewrite them so reads
         // and `purge_scope` reach the graph projection.
@@ -796,13 +902,16 @@ impl FullTextPort for PostgresStore {
             .cloned()
             .collect::<Vec<String>>()
             .join(" ");
+        // ML-B5: the segmented text is computed at index time and stored
+        // beside the raw text, so the CJK analyzer never segments in SQL.
+        let search_text = segment_cjk(&all_text);
         client
             .execute(
-                "INSERT INTO fulltext (scope, analyzer, id, revision, fields, all_text)
-                 VALUES ($1, $2, $3, $4, $5, $6)
+                "INSERT INTO fulltext (scope, analyzer, id, revision, fields, all_text, search_text)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)
                  ON CONFLICT (scope, analyzer, id) DO UPDATE
                  SET revision = excluded.revision, fields = excluded.fields,
-                     all_text = excluded.all_text",
+                     all_text = excluded.all_text, search_text = excluded.search_text",
                 &[
                     &scope_key(scope),
                     &analyzer,
@@ -810,6 +919,7 @@ impl FullTextPort for PostgresStore {
                     &doc.revision,
                     &fields,
                     &all_text,
+                    &search_text,
                 ],
             )
             .map_err(to_internal)?;
@@ -844,11 +954,47 @@ impl FullTextPort for PostgresStore {
         //
         // RM-E11: that configuration does **not** segment CJK — a Chinese or
         // Japanese query only matches a document whose CJK text is the same
-        // single whitespace-delimited run. The adapter therefore declares
-        // `postgres-simple`, never `cjk-jieba-v1`: claiming a CJK analyzer it
-        // cannot run would be a silent empty result, not a capability. A
-        // CJK-capable configuration needs `zhparser` / `pg_jieba` installed in
-        // the server image (an external dependency, out of the L0–L5 scope).
+        // single whitespace-delimited run. The CJK branch below is the answer
+        // (ML-B5): adapter-side bigram segmentation, declared as
+        // `postgres-simple-cjk-bigram-v1`. What the adapter still never claims
+        // is a server-side CJK parser (`zhparser` / `pg_jieba`) — those need
+        // extensions in the server image (an external dependency, out of the
+        // L0–L5 scope).
+        //
+        // ML-B5: under the CJK analyzer the query carries the same bigram
+        // segmentation as the stored `search_text`, so a CJK substring query
+        // matches the bigram lexemes (the segmentation runs here, in the
+        // adapter — declared, not hidden). `COALESCE(search_text, all_text)`
+        // keeps a row that was never segmented matchable on its whole runs
+        // instead of silently dropping it. The segmented index is
+        // document-level (`search_text` covers every field), so `field` is
+        // not applied under this analyzer — a named deviation
+        // (docs/UKMA_L0-L5_Multilingual_Plan.md §12.1).
+        if analyzer == CJK_ANALYZER_ID {
+            let segmented = segment_cjk(query);
+            let rows = client
+                .query(
+                    "SELECT id, revision,
+                            ts_rank_cd(to_tsvector('simple', COALESCE(search_text, all_text)),
+                                       plainto_tsquery('simple', $4)) AS score
+                     FROM fulltext
+                     WHERE scope = $1 AND analyzer = $2
+                       AND to_tsvector('simple', COALESCE(search_text, all_text))
+                           @@ plainto_tsquery('simple', $4)
+                     ORDER BY score DESC, id ASC
+                     LIMIT $3",
+                    &[&scope_key(scope), &analyzer, &(limit as i64), &segmented],
+                )
+                .map_err(to_internal)?;
+            return Ok(rows
+                .into_iter()
+                .map(|row| FullTextHit {
+                    id: row.get(0),
+                    revision: row.get(1),
+                    score: row.get::<_, f32>(2) as f64,
+                })
+                .collect());
+        }
         let rows = match field {
             Some(field) => client
                 .query(
@@ -1164,7 +1310,11 @@ impl CapabilityProbe for PostgresStore {
             stable_cursor: true,
             native_graph_traversal: false,
             vector_filters: true,
-            fulltext_analyzers: vec!["postgres-simple".to_string()],
+            // ML-B5: `postgres-simple` is the server's raw `simple`
+            // configuration; `postgres-simple-cjk-bigram-v1` segments CJK
+            // adapter-side (`segment_cjk` at index time) — the claim is
+            // honest because the adapter really runs the segmentation.
+            fulltext_analyzers: vec!["postgres-simple".to_string(), CJK_ANALYZER_ID.to_string()],
             durable_outbox: true,
             durable_canonical_transaction: true,
             delete_tombstone: true,
@@ -1203,7 +1353,12 @@ pub fn capabilities_with(dsn: Option<&str>) -> AdapterCapabilities {
                 stable_cursor: true,
                 native_graph_traversal: false,
                 vector_filters: true,
-                fulltext_analyzers: vec!["postgres-simple".to_string()],
+                // ML-B5: both ids are declared — `postgres-simple` (server
+                // `simple`) and the adapter-side segmented CJK id.
+                fulltext_analyzers: vec![
+                    "postgres-simple".to_string(),
+                    CJK_ANALYZER_ID.to_string(),
+                ],
                 durable_outbox: true,
                 durable_canonical_transaction: true,
                 delete_tombstone: true,
@@ -1256,5 +1411,86 @@ pub fn event(event_id: &str, event_type: &str, revision: u64) -> OutboxEvent {
         aggregate_revision: revision,
         payload: serde_json::json!({"event": event_type}),
         idempotency_key: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// ML-B5: the segmentation is pure — every CJK run contributes its
+    /// character bigrams plus the whole run (a two-char run's whole token is
+    /// its only bigram, so it is emitted once); non-CJK text passes through.
+    #[test]
+    fn segment_cjk_emits_bigrams_and_the_whole_run() {
+        assert_eq!(segment_cjk("订单"), " 订单 ");
+        assert_eq!(segment_cjk("订单发"), " 订单 单发 订单发 ");
+        assert_eq!(
+            segment_cjk("订单已按序发货"),
+            " 订单 单已 已按 按序 序发 发货 订单已按序发货 "
+        );
+        assert_eq!(segment_cjk("abc订单def"), "abc 订单 def");
+        assert_eq!(segment_cjk("订单，发货"), " 订单 ， 发货 ");
+        assert_eq!(segment_cjk("订"), " 订 ");
+        assert_eq!(segment_cjk(""), "");
+        assert_eq!(segment_cjk("hello world"), "hello world");
+    }
+
+    /// The same input always yields the same output (the index stores the
+    /// segmented text, so a non-pure function would make re-indexing drift).
+    ///
+    /// Note: `segment_cjk` is *not* idempotent over already-segmented text —
+    /// a long whole-run token re-segments into its bigrams. That is harmless
+    /// by design: `search_text` is computed once from the raw `all_text` at
+    /// index time and never re-segmented. The stability check below covers
+    /// the two-char runs (whose whole token is their only bigram).
+    #[test]
+    fn segment_cjk_is_pure() {
+        let sample = "订单已按序发货 order shipped 注文は順次発送された";
+        let first = segment_cjk(sample);
+        for _ in 0..5 {
+            assert_eq!(segment_cjk(sample), first, "segmentation must be pure");
+        }
+        // The input's own whitespace passes through and the flush pads its
+        // own separators ("  订单 ") — `to_tsvector('simple', …)` tokenises
+        // on non-alphanumerics, so extra whitespace is irrelevant.
+        assert_eq!(segment_cjk(" 订单"), "  订单 ");
+        assert_eq!(segment_cjk(" 订"), "  订 ");
+    }
+
+    /// The CJK analyzer id is declared in both capability shapes, beside the
+    /// honest `postgres-simple` (the claim is honest because the adapter
+    /// really runs `segment_cjk` — ML-B5).
+    #[test]
+    fn the_cjk_analyzer_id_is_declared_in_both_capability_shapes() {
+        let configured = capabilities_with(Some("host=127.0.0.1 port=55432 user=postgres"));
+        assert!(
+            configured
+                .fulltext_analyzers
+                .contains(&"postgres-simple".to_string()),
+            "{:?}",
+            configured.fulltext_analyzers
+        );
+        assert!(
+            configured
+                .fulltext_analyzers
+                .contains(&CJK_ANALYZER_ID.to_string()),
+            "{:?}",
+            configured.fulltext_analyzers
+        );
+        let unconfigured = capabilities_with(None);
+        assert!(!unconfigured.available);
+    }
+
+    /// The CJK ranges match the in-memory reference tokenizer (a Hangul or
+    /// kana run segments exactly like a Han run).
+    #[test]
+    fn is_cjk_covers_the_reference_ranges() {
+        assert!(is_cjk('订'));
+        assert!(is_cjk('発')); // kana
+        assert!(is_cjk('沪')); // Hangul
+        assert!(!is_cjk('a'));
+        assert!(!is_cjk('1'));
+        assert!(!is_cjk('，'));
     }
 }

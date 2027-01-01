@@ -155,9 +155,12 @@ pub fn register_config_ops(
     // into the project layer. The typed decode (`UkmaConfigFile`,
     // `deny_unknown_fields`) is the whole validation: an unknown section or a
     // plaintext credential field (e.g. `llm.api_key`) is an INVALID_SCHEMA,
-    // the same refusal the file itself makes. Absent fields keep the file's
-    // (or the default's) values; a present field overwrites. The effective
-    // values take effect at the next gateway boot (`restart_required`).
+    // the same refusal the file itself makes. The merge set mirrors every
+    // `UkmaConfigFile` section — `language` included (the published request
+    // schema still lists the original thirteen; recorded deviation). Absent
+    // fields keep the file's (or the default's) values; a present field
+    // overwrites. The effective values take effect at the next gateway boot
+    // (`restart_required`).
     {
         let ops = Arc::clone(system_ops);
         gateway.register(
@@ -178,6 +181,7 @@ pub fn register_config_ops(
                     file_input.extraction.is_some(),
                     file_input.media.is_some(),
                     file_input.security.is_some(),
+                    file_input.language.is_some(),
                 ]
                 .into_iter()
                 .any(|present| present);
@@ -274,6 +278,7 @@ pub fn register_config_ops(
                 merge_section!(extraction, compile_model);
                 merge_section!(media, tesseract_bin, base_url, api_key_env, model);
                 merge_section!(security, root_api_key_env);
+                merge_section!(language, analyzer, folding, cross_lingual_expansion, detection);
                 if let Some(parent) = path.parent() {
                     std::fs::create_dir_all(parent).map_err(|error| {
                         GatewayError::internal(format!("cannot create parent: {error}"))

@@ -1,11 +1,11 @@
 # Traceability Engine 規格書（Traceability Engine Domain Specification）
 
-| 項目         | 內容                                                                                      |
-| ------------ | ----------------------------------------------------------------------------------------- |
-| 文件狀態     | 現行版本（2026-12-27 依程式碼實作掃描撰寫；章節規劃比照 `docs/UKMA_v0.2.0_Full_Spec.md`） |
-| 契約版本     | `spec_version 0.2.1`・`api_major 1`・`SCHEMA_CLOSED`                                      |
-| 機器可讀權威 | `contracts/`（operation / error / scope / event registry、JSON Schema、fixtures）         |
-| 上位文件     | `docs/UKMA_v0.2.0_Full_Spec.md`（系統總規格）                                             |
+| 項目         | 內容                                                                                                                             |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| 文件狀態     | 現行版本（2026-12-31 依兩輪修正與最佳化計畫改寫；2026-12-27 程式碼實作掃描為基線；章節規劃比照 `docs/UKMA_v0.2.0_Full_Spec.md`） |
+| 契約版本     | `spec_version 0.2.1`・`api_major 1`・`SCHEMA_CLOSED`                                                                             |
+| 機器可讀權威 | `contracts/`（operation / error / scope / event registry、JSON Schema、fixtures）                                                |
+| 上位文件     | `docs/UKMA_v0.2.0_Full_Spec.md`（系統總規格）                                                                                    |
 
 > **權威順序**：契約以 `contracts/` 目錄為準；本文件為 Traceability Engine 網域的系統性說明規格。兩者不一致時，以 registry 與 schemas 為準（ADR：契約先於文件）。
 
@@ -54,12 +54,12 @@
 
 Traceability Engine 位於 **L3 網域服務層**，是 L3 內部依賴鏈的末端（**code → memory → traceability**）：
 
-| 依賴             | 用途                                                          |
-| ---------------- | ------------------------------------------------------------- |
-| `storage-ports`  | Metadata/Outbox ports（TraceLink・Endpoint・Evidence 持久化） |
-| `ukma-types`     | 共用 wire 型別                                                |
-| `ukma-contracts` | 生成契約型別（schema feature 發 JSON Schema）                 |
-| 被依賴           | `memory-domain`（DerivationProvenance・追溯銜接）             |
+| 依賴             | 用途                                                                                                                                                                                                                 |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `storage-ports`  | Metadata/Outbox ports（TraceLink・Endpoint・Evidence 持久化）＋正規 6 段 `scope_key`（`tenant␟project␟repo␟workspace␟agent␟session`，U+1F 分隔符、單一契約函式；legacy 舊行於 open 時 rekey，RM-B1..B5，2026-12-31） |
+| `ukma-types`     | 共用 wire 型別                                                                                                                                                                                                       |
+| `ukma-contracts` | 生成契約型別（schema feature 發 JSON Schema）                                                                                                                                                                        |
+| 被依賴           | `memory-domain`（DerivationProvenance・追溯銜接）                                                                                                                                                                    |
 
 ### 2.2 架構結構圖
 
@@ -133,7 +133,7 @@ sequenceDiagram
 
 1. **Derivation Provenance**：`derivation_record` 記錄 U8 血緣（memory 派生鏈的 produced target）；`memory.derivation.recorded` 事件與本網域的 derivation 操作銜接；precondition `derivation_wellformed` 在 gateway 检查。
 2. **追溯建链来源**：document 域的需求候選（approved）與 code 域的 symbol 為 endpoint 主要来源；`find_related_tests`（code 域）輔助 VERIFIES 链。
-3. **設計缺口闭环**：`find_design_gaps`＋document 域 `design_gaps`／`verify_design` 提供需求↔設計↞實作的雙向缺口報告。
+3. **設計缺口闭环**：`find_design_gaps`＋document 域 `design_gaps`／`verify_design` 提供需求↔設計↞實作的雙向缺口報告（document 域兩者屬 `PENDING_WID_OPS`：handler 落地前誠實回報 `CAPABILITY_UNAVAILABLE`，2026-12-31 核准）。
 
 ---
 
@@ -209,11 +209,11 @@ erDiagram
 
 **重驗證與血緣**
 
-| 操作                                                    | Scope                         | 語意                        |
-| ------------------------------------------------------- | ----------------------------- | --------------------------- |
-| `traceability.revalidate_stale`・`get_revalidation_job` | `trace:verify`／`trace:read`  | 重驗證佇列                  |
-| `traceability.revalidation_policy_set`                  | `trace:approve`               | 重驗證政策                  |
-| `traceability.derivation_record`・`derivation_get`      | `trace:approve`／`trace:read` | Derivation Provenance（U8） |
+| 操作                                                    | Scope                         | 語意                                                                                                            |
+| ------------------------------------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `traceability.revalidate_stale`・`get_revalidation_job` | `trace:verify`／`trace:read`  | 重驗證佇列                                                                                                      |
+| `traceability.revalidation_policy_set`                  | `trace:approve`               | 重驗證政策（屬 `PENDING_WID_OPS`：handler 落地前誠實回報 `CAPABILITY_UNAVAILABLE`；2026-12-31 wire 語意已核准） |
+| `traceability.derivation_record`・`derivation_get`      | `trace:approve`／`trace:read` | Derivation Provenance（U8）                                                                                     |
 
 ### 5.2 驗證鏈
 
@@ -221,7 +221,7 @@ erDiagram
 
 ### 5.3 錯誤契約
 
-適用碼：`INVALID_SCHEMA`・`FORBIDDEN`・`NOT_FOUND`・`ETAG_MISMATCH`・`INVALID_ARGUMENT`・`INTERNAL`。狀態機不允许的轉換（如對 rejected 链 accept）回明確拒絕（非靜默 no-op）。
+適用碼：`INVALID_SCHEMA`・`FORBIDDEN`・`NOT_FOUND`・`ETAG_MISMATCH`・`INVALID_ARGUMENT`・`CAPABILITY_UNAVAILABLE`（PENDING op）・`INTERNAL`。狀態機不允许的轉換（如對 rejected 链 accept）回明確拒絕（非靜默 no-op）。
 
 ### 5.4 事件契約（6 個封閉事件）
 

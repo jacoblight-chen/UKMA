@@ -182,6 +182,164 @@ pub fn is_recall_candidate(similarity: f64) -> bool {
     similarity.is_finite() && (THETA_CROSS..THETA_ALIGN).contains(&similarity)
 }
 
+/// Whether two claims share the same canonical entity: normalised subject and
+/// predicate (§25.4 entity match — the first condition of [`classify`],
+/// extracted so the cross-lingual gate and the classifier share one rule,
+/// ML-A5).
+pub fn same_entity(left: &SemanticFact, right: &SemanticFact) -> bool {
+    normalised(&left.subject) == normalised(&right.subject)
+        && normalised(&left.predicate) == normalised(&right.predicate)
+}
+
+/// Whether two claims carry compatible qualifiers (both absent counts as
+/// compatible) — the [`classify`] condition, extracted for the shared gate
+/// call (ML-A5).
+pub fn qualifiers_compatible(left: &SemanticFact, right: &SemanticFact) -> bool {
+    compatible_qualifiers(left.qualifier.as_deref(), right.qualifier.as_deref())
+}
+
+/// Whether a claim's provenance is valid for a cross-lingual merge (§25.4,
+/// ML-A5): the claim is neither reviewer-rejected nor stale, and keeps at
+/// least one evidence item. `propose_fact` validates the evidence at
+/// proposal time; a rejection or a moved-on source invalidates the
+/// provenance afterwards.
+pub fn provenance_valid(fact: &SemanticFact) -> bool {
+    !fact.evidence.is_empty()
+        && !matches!(
+            fact.verification,
+            VerificationState::Rejected | VerificationState::Stale
+        )
+}
+
+/// The §25.4 merge-gate decision for one encounter of a canonical concept
+/// (ML-A5). Same-language pairs never meet the gate (`None` — they keep the
+/// direct [`classify`] path); cross-lingual pairs must pass entity match,
+/// calibrated similarity, qualifier compatibility and provenance validity
+/// before the claims may be treated as one concept.
+///
+/// The calibrated similarity of an encounter: textually aligned objects are
+/// perfectly aligned (`1.0`); differing surface objects carry no calibrated
+/// similarity in the store, so the pair sits in the [`THETA_CROSS`] recall
+/// band and can never prove equivalence. The language comparison is a plain
+/// trim-equality: a false "cross-lingual" verdict only costs a gate run the
+/// pair passes when everything else is valid, while a false "same-language"
+/// verdict would silently skip a refusal.
+pub fn cross_lingual_gate_decision(
+    left: &SemanticFact,
+    right: &SemanticFact,
+) -> Option<crate::language::CrossLingualGate> {
+    if left.language.trim() == right.language.trim() {
+        return None;
+    }
+    let calibrated_similarity = if normalised(&left.object) == normalised(&right.object) {
+        1.0
+    } else {
+        THETA_CROSS
+    };
+    Some(crate::language::cross_lingual_gate(
+        same_entity(left, right),
+        calibrated_similarity,
+        qualifiers_compatible(left, right),
+        provenance_valid(left) && provenance_valid(right),
+    ))
+}
+
+/// The relation of a concept encounter under the §25.4 cross-lingual merge
+/// gate (ML-A5).
+///
+/// Same-language pairs keep the direct [`classify`] path at maximal
+/// similarity (the 1.0 that separates Equivalent from Contradicts on
+/// qualifiers) — the gate is never consulted for them. Cross-lingual pairs:
+///
+/// * different entity or differing surface objects → `Unrelated`: no
+///   calibrated similarity exists in the store, so the pair is a recall
+///   candidate at best — a translation is not a denial;
+/// * gate allowed → `Equivalent`: the claims may merge as one concept;
+/// * gate refused (incompatible qualifier or invalid provenance) →
+///   `Contradicts`: the refusal travels the existing conflict channel
+///   ([`find_conflicts`]), never a silent overwrite.
+pub fn gated_relation(left: &SemanticFact, right: &SemanticFact) -> ClaimRelation {
+    if left.language.trim() == right.language.trim() {
+        return classify(left, right, 1.0);
+    }
+    if !same_entity(left, right) || normalised(&left.object) != normalised(&right.object) {
+        return ClaimRelation::Unrelated;
+    }
+    match cross_lingual_gate_decision(left, right) {
+        Some(gate) if gate.merge_allowed => ClaimRelation::Equivalent,
+        // Entity match and aligned objects are established above, so a
+        // refusal can only carry `incompatible_qualifier` or
+        // `invalid_provenance` — both are merge refusals reported through
+        // the conflict channel.
+        Some(_) => ClaimRelation::Contradicts,
+        None => ClaimRelation::Unrelated,
+    }
+}
+
+/// Outcome of the merge decision for one Align group (§25.4 + ML-A5).
+#[derive(Debug, Clone, PartialEq)]
+pub enum GroupDecision {
+    /// Merge the group with this calibrated confidence.
+    Merge {
+        /// Calibrated confidence in `[0,1]`.
+        confidence: f64,
+    },
+    /// Keep the group split — never a silent merge.
+    Split {
+        /// `true` when the §25.4 cross-lingual merge gate refused the merge.
+        gate_refused: bool,
+    },
+}
+
+/// The merge decision for one Align group (ML-A5):
+///
+/// * a cross-lingual gate refusal (incompatible qualifier or invalid
+///   provenance) keeps the group split outright — a refusal is never a
+///   silent merge;
+/// * a contested group (any `Contradicts` pair on the same-language path)
+///   calibrates conservatively to its weakest member;
+/// * an uncontested group merges with the independent-source confidence;
+/// * a calibration drop beyond [`FALSE_FRIEND_DROP`] below the strongest
+///   source splits the group (false friend, FMA §15.2).
+pub fn decide_group(facts: &[&SemanticFact]) -> Result<GroupDecision> {
+    let confidences: Vec<f64> = facts.iter().map(|fact| fact.confidence).collect();
+    let primary = confidences
+        .iter()
+        .cloned()
+        .fold(f64::NEG_INFINITY, f64::max);
+    let gate_refused = facts.iter().any(|left| {
+        facts.iter().any(|right| {
+            left.id != right.id
+                && left.language.trim() != right.language.trim()
+                && gated_relation(left, right) == ClaimRelation::Contradicts
+        })
+    });
+    if gate_refused {
+        return Ok(GroupDecision::Split { gate_refused: true });
+    }
+    let contested = facts.iter().any(|left| {
+        facts.iter().any(|right| {
+            left.id != right.id && gated_relation(left, right) == ClaimRelation::Contradicts
+        })
+    });
+    let merged = merge_confidence(&confidences)?;
+    let calibrated = if contested {
+        confidences.iter().cloned().fold(f64::INFINITY, f64::min)
+    } else {
+        merged
+    };
+    let guard = false_friend_check(primary, calibrated);
+    if guard.split {
+        Ok(GroupDecision::Split {
+            gate_refused: false,
+        })
+    } else {
+        Ok(GroupDecision::Merge {
+            confidence: calibrated,
+        })
+    }
+}
+
 /// Merge the confidences of *independent* language-specific claims of one fact
 /// (§25.4, FMA §10.5): `c_merged = min(1 - ∏(1 - cᵢ), 0.99)`.
 ///
@@ -533,6 +691,12 @@ pub fn verify(
 }
 
 /// Find the facts that conflict with `target` (§34.2 MAPI-12).
+///
+/// ML-A5: encounters are gated — a cross-lingual merge refusal (incompatible
+/// qualifier or invalid provenance) is reported here through the existing
+/// contradiction channel, while a translated object (no calibrated similarity
+/// in the store) is a recall candidate, never a conflict. Same-language pairs
+/// keep the direct `classify` relation.
 pub fn find_conflicts<'a>(
     target: &SemanticFact,
     candidates: impl IntoIterator<Item = &'a SemanticFact>,
@@ -547,7 +711,7 @@ pub fn find_conflicts<'a>(
     let mut conflicts: Vec<&SemanticFact> = candidates
         .into_iter()
         .filter(|candidate| candidate.id != target.id)
-        .filter(|candidate| classify(target, candidate, THETA_ALIGN) == ClaimRelation::Contradicts)
+        .filter(|candidate| gated_relation(target, candidate) == ClaimRelation::Contradicts)
         .collect();
     conflicts.sort_by(|left, right| left.id.cmp(&right.id));
     conflicts.truncate(max_results);
@@ -876,6 +1040,183 @@ mod tests {
                 .unwrap_err()
                 .code(),
             "INVALID_ARGUMENT"
+        );
+    }
+
+    #[test]
+    fn cross_lingual_gate_is_only_consulted_across_languages() {
+        let left = fact();
+        // Same-language pairs never meet the gate — even when one twin's
+        // provenance is invalid: the gate (which would refuse on
+        // provenance) is skipped and the direct classify path answers.
+        let mut rejected_same_language = fact();
+        rejected_same_language.id = "fact:2".into();
+        rejected_same_language.verification = VerificationState::Rejected;
+        assert!(cross_lingual_gate_decision(&left, &left).is_none());
+        assert!(
+            cross_lingual_gate_decision(&left, &rejected_same_language).is_none(),
+            "the same-language path never meets the gate"
+        );
+        assert_eq!(
+            gated_relation(&left, &rejected_same_language),
+            ClaimRelation::Equivalent
+        );
+        // Across the boundary the same pair meets the gate and is refused.
+        let mut rejected_cross = fact();
+        rejected_cross.id = "fact:3".into();
+        rejected_cross.language = "zh".into();
+        rejected_cross.verification = VerificationState::Rejected;
+        let gate = cross_lingual_gate_decision(&left, &rejected_cross)
+            .expect("a cross-lingual encounter meets the gate");
+        assert!(!gate.merge_allowed);
+        assert!(gate.reasons.contains(&"invalid_provenance"));
+        assert_eq!(
+            gated_relation(&left, &rejected_cross),
+            ClaimRelation::Contradicts
+        );
+    }
+
+    #[test]
+    fn cross_lingual_equivalent_twins_may_merge_as_one_concept() {
+        let left = fact();
+        let mut right = fact();
+        right.id = "fact:2".into();
+        right.language = "zh".into();
+        let gate = cross_lingual_gate_decision(&left, &right)
+            .expect("a cross-lingual encounter meets the gate");
+        assert!(gate.merge_allowed, "{gate:?}");
+        assert_eq!(gated_relation(&left, &right), ClaimRelation::Equivalent);
+    }
+
+    #[test]
+    fn cross_lingual_qualifier_incompatibility_is_a_conflict() {
+        let left = fact();
+        let mut right = fact();
+        right.id = "fact:2".into();
+        right.language = "zh".into();
+        right.qualifier = Some("not".into());
+        let gate = cross_lingual_gate_decision(&left, &right)
+            .expect("a cross-lingual encounter meets the gate");
+        assert!(!gate.merge_allowed);
+        assert!(gate.reasons.contains(&"incompatible_qualifier"));
+        assert_eq!(gated_relation(&left, &right), ClaimRelation::Contradicts);
+    }
+
+    #[test]
+    fn cross_lingual_translated_objects_are_not_contradictions() {
+        let left = fact();
+        let mut right = fact();
+        right.id = "fact:2".into();
+        right.language = "zh".into();
+        right.object = "已發貨".into();
+        assert_eq!(
+            gated_relation(&left, &right),
+            ClaimRelation::Unrelated,
+            "a translation is not a denial: differing surface objects across a \
+             language boundary are a recall candidate, never a contradiction"
+        );
+    }
+
+    #[test]
+    fn entity_mismatch_across_languages_is_unrelated() {
+        let left = fact();
+        let mut right = fact();
+        right.id = "fact:2".into();
+        right.language = "zh".into();
+        right.predicate = "狀態".into();
+        let gate = cross_lingual_gate_decision(&left, &right)
+            .expect("a cross-lingual encounter meets the gate");
+        assert!(!gate.merge_allowed);
+        assert!(gate.reasons.contains(&"entity_mismatch"));
+        assert_eq!(gated_relation(&left, &right), ClaimRelation::Unrelated);
+    }
+
+    #[test]
+    fn find_conflicts_reports_cross_lingual_gate_refusals_only() {
+        let target = fact();
+        let mut translated = fact();
+        translated.id = "fact:a".into();
+        translated.language = "zh".into();
+        translated.object = "已發貨".into();
+        let mut rejected_twin = fact();
+        rejected_twin.id = "fact:b".into();
+        rejected_twin.language = "zh".into();
+        rejected_twin.verification = VerificationState::Rejected;
+        let mut rejected_same_language = fact();
+        rejected_same_language.id = "fact:c".into();
+        rejected_same_language.verification = VerificationState::Rejected;
+        let candidates = [translated, rejected_twin, rejected_same_language];
+
+        let conflicts = find_conflicts(&target, candidates.iter(), 10).unwrap();
+        let ids: Vec<&str> = conflicts
+            .iter()
+            .map(|conflict| conflict.id.as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            vec!["fact:b"],
+            "only the cross-lingual provenance refusal is a conflict: a \
+             translation is not a denial and the same-language path never \
+             meets the gate"
+        );
+    }
+
+    #[test]
+    fn decide_group_merges_contests_and_refuses() {
+        // Uncontested group (same language, valid provenance): merges with
+        // the independent-source confidence (1 - (1-0.7)^2 = 0.91).
+        let a = fact();
+        let mut b = fact();
+        b.id = "fact:2".into();
+        match decide_group(&[&a, &b]).expect("decision") {
+            GroupDecision::Merge { confidence } => {
+                assert!((confidence - 0.91).abs() < 1e-9, "{confidence}");
+            }
+            other => panic!("expected a merge: {other:?}"),
+        }
+        // A cross-lingual group with valid provenance merges the same way.
+        let mut cross = fact();
+        cross.id = "fact:2".into();
+        cross.language = "zh".into();
+        match decide_group(&[&a, &cross]).expect("decision") {
+            GroupDecision::Merge { confidence } => {
+                assert!((confidence - 0.91).abs() < 1e-9, "{confidence}");
+            }
+            other => panic!("expected a merge: {other:?}"),
+        }
+        // Contested group (same-language qualifier disagreement, small drop):
+        // calibrates conservatively to the weakest member (0.55).
+        let mut contested = fact();
+        contested.id = "fact:2".into();
+        contested.confidence = 0.55;
+        contested.qualifier = Some("not".into());
+        match decide_group(&[&a, &contested]).expect("decision") {
+            GroupDecision::Merge { confidence } => {
+                assert!((confidence - 0.55).abs() < 1e-9, "{confidence}");
+            }
+            other => panic!("expected a conservative merge: {other:?}"),
+        }
+        // False friend: the conservative calibration drops more than 30%
+        // below the strongest source (0.7 → 0.4), so the group stays split.
+        let mut false_friend = fact();
+        false_friend.id = "fact:2".into();
+        false_friend.confidence = 0.4;
+        false_friend.qualifier = Some("not".into());
+        assert_eq!(
+            decide_group(&[&a, &false_friend]).expect("decision"),
+            GroupDecision::Split {
+                gate_refused: false
+            }
+        );
+        // Cross-lingual gate refusal (invalid provenance): the group stays
+        // split outright — a refusal is never a silent merge.
+        let mut refused = fact();
+        refused.id = "fact:2".into();
+        refused.language = "zh".into();
+        refused.verification = VerificationState::Rejected;
+        assert_eq!(
+            decide_group(&[&a, &refused]).expect("decision"),
+            GroupDecision::Split { gate_refused: true }
         );
     }
 }

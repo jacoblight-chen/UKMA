@@ -63,7 +63,9 @@ pub use document_persistence::shared_document_persistence_from_env;
 /// unified configuration (split out of the root; re-exported below).
 mod attach;
 
-pub use attach::{attach_cjk_analyzer, attach_embedder, attach_llm_ports, attach_reranker};
+pub use attach::{
+    attach_cjk_analyzer, attach_diacritic_fold, attach_embedder, attach_llm_ports, attach_reranker,
+};
 
 /// The process-wide shared runtime: one durable memory service (plus its
 /// storage status and event outbox) per process (split out of the root;
@@ -741,6 +743,18 @@ pub fn memory_service_on(
             .is_some_and(|model| !model.trim().is_empty()),
     );
     let service = attach_cjk_analyzer(service);
+    // ML-B7 (docs/UKMA_L0-L5_Multilingual_Plan.md): `[language] folding`
+    // (default off) upgrades index and query tokenization together so an
+    // accented document meets a plain query. Off keeps the historical tokens
+    // exactly, so this is a pure opt-in.
+    let service = attach_diacritic_fold(service);
+    // ML-A6 (docs/UKMA_L0-L5_Multilingual_Plan.md): the in-process translation
+    // cache — fed by `memory.review_extraction`'s accepted translations, so
+    // `translation_cache_warm` is runnable in every composition build. The
+    // cache is a derived projection: a put refusal never fails a review.
+    let service = service.with_translation_cache(Arc::new(
+        memory_domain::translation_cache::InMemoryTranslationCache::new(),
+    ));
     let service = attach_reranker(service)?;
     let service = attach_embedder(service)?;
     service.restore().map_err(|error| error.to_string())?;
@@ -1856,6 +1870,41 @@ mod tests {
         );
 
         std::env::remove_var("UKMA_RERANKER_MODEL");
+        match previous {
+            Some(value) => std::env::set_var("UKMA_USER_CONFIG", value),
+            None => std::env::remove_var("UKMA_USER_CONFIG"),
+        }
+    }
+
+    /// ML-B7: the `[language] folding` opt-in. Unset keeps the historical
+    /// tokens (folding off, the default); `1` turns folding on so the index
+    /// and the query path fold together. The retrieval behaviour itself is
+    /// pinned in memory-domain's `tests/fold_search.rs`.
+    #[test]
+    fn the_language_folding_setting_opts_the_retrieval_path_in() {
+        let _guard = lock_env_tests();
+        // Hermetic file layer: no file states a folding setting.
+        let dir = std::env::temp_dir().join(format!("ukma-fold-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let previous = std::env::var("UKMA_USER_CONFIG").ok();
+        std::env::set_var("UKMA_USER_CONFIG", dir.join("ukma.json"));
+
+        // Unset (default): folding stays off — tokens are produced exactly as
+        // before, so this is a pure opt-in upgrade.
+        std::env::remove_var("UKMA_LANGUAGE_FOLDING");
+        assert!(
+            !attach_diacritic_fold(MemoryService::new()).diacritic_fold(),
+            "unset must keep folding off (the default)"
+        );
+
+        // Stated: folding on — the index and the query path fold together.
+        std::env::set_var("UKMA_LANGUAGE_FOLDING", "1");
+        assert!(
+            attach_diacritic_fold(MemoryService::new()).diacritic_fold(),
+            "a stated opt-in must enable folding"
+        );
+
+        std::env::remove_var("UKMA_LANGUAGE_FOLDING");
         match previous {
             Some(value) => std::env::set_var("UKMA_USER_CONFIG", value),
             None => std::env::remove_var("UKMA_USER_CONFIG"),

@@ -474,13 +474,14 @@ impl MemoryService {
                 }
                 crate::consolidation::Stage::Calibrate => {
                     // Turn the Align merge plan into calibrated confidences
-                    // (§25.4): an uncontested group merges with the
-                    // independent-source formula `1 - ∏(1 - cᵢ)`; a group
-                    // whose members disagree on the qualifier calibrates
-                    // conservatively to its weakest member; and when that
-                    // calibration drops more than 30% below the strongest
-                    // source, the group is a false friend and stays split
-                    // (the claims are never merged into one).
+                    // (§25.4): `decide_group` merges an uncontested group with
+                    // the independent-source formula `1 - ∏(1 - cᵢ)`,
+                    // calibrates a contested group conservatively to its
+                    // weakest member, splits a false friend (a calibration drop
+                    // beyond 30% below the strongest source) — and, ML-A5,
+                    // keeps a group split outright when the §25.4 cross-lingual
+                    // merge gate refused one of its cross-lingual encounters
+                    // (a refusal is never a silent merge).
                     let mut plan: Vec<String> = Vec::new();
                     let mut splits: Vec<String> = Vec::new();
                     for group in &merge_groups {
@@ -489,33 +490,13 @@ impl MemoryService {
                         if facts.len() < 2 {
                             continue;
                         }
-                        let confidences: Vec<f64> =
-                            facts.iter().map(|fact| fact.confidence).collect();
-                        let primary = confidences
-                            .iter()
-                            .cloned()
-                            .fold(f64::NEG_INFINITY, f64::max);
-                        // A qualifier disagreement inside the group makes it
-                        // contested: `classify` with a maximal similarity
-                        // separates Equivalent from Contradicts on qualifiers.
-                        let contested = facts.iter().any(|left| {
-                            facts.iter().any(|right| {
-                                left.id != right.id
-                                    && crate::facts::classify(left, right, 1.0)
-                                        == crate::facts::ClaimRelation::Contradicts
-                            })
-                        });
-                        let merged = crate::facts::merge_confidence(&confidences)?;
-                        let calibrated = if contested {
-                            confidences.iter().cloned().fold(f64::INFINITY, f64::min)
-                        } else {
-                            merged
-                        };
-                        let guard = crate::facts::false_friend_check(primary, calibrated);
-                        if guard.split {
-                            splits.push(group.join("~"));
-                        } else {
-                            plan.push(format!("{}={calibrated:.4}", group.join("~")));
+                        match crate::facts::decide_group(&facts)? {
+                            crate::facts::GroupDecision::Merge { confidence } => {
+                                plan.push(format!("{}={confidence:.4}", group.join("~")));
+                            }
+                            crate::facts::GroupDecision::Split { .. } => {
+                                splits.push(group.join("~"));
+                            }
                         }
                     }
                     let mut tokens = plan;

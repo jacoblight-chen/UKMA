@@ -266,11 +266,11 @@ pub struct FullTextHit {
 /// Full-text index.
 ///
 /// An `analyzer` is a versioned **index namespace**: two analyzer ids keep two
-/// separate indexes, and a document indexed under `icu-v1` is invisible to
-/// `cjk-jieba-v1` (§24.2). Adapters that tokenise in-process also segment CJK
-/// text (a run of ideographs contributes its character bigrams), so a
-/// substring query matches inside Chinese/Japanese text rather than never
-/// matching a whole-run token.
+/// separate indexes, and a document indexed under `unicode-lower-v1` is
+/// invisible to `cjk-bigram-v1` (§24.2). Adapters that tokenise in-process
+/// also segment CJK text (a run of ideographs contributes its character
+/// bigrams), so a substring query matches inside Chinese/Japanese text rather
+/// than never matching a whole-run token.
 pub trait FullTextPort: Send + Sync {
     /// Index or replace a document under a specific analyzer version.
     fn index(&self, scope: &ScopeRef, analyzer: &str, doc: &FullTextDoc) -> PortResult<()>;

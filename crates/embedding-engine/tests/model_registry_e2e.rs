@@ -148,15 +148,10 @@ fn the_test_double_is_deterministic_and_dimension_exact() {
 
 #[test]
 fn the_selectable_model_table_is_consistent() {
-    // The default is the registered 1024-dim INT8 model.
-    assert_eq!(
-        EmbeddingModel::default(),
-        EmbeddingModel::Qwen3Embedding06bInt8
-    );
-    assert_eq!(
-        EmbeddingModel::DEFAULT,
-        EmbeddingModel::Qwen3Embedding06bInt8
-    );
+    // The default is the registered 1024-dim multilingual INT8 model
+    // (`bge-m3-int8`, ML-B8); qwen3 stays selectable but is not the default.
+    assert_eq!(EmbeddingModel::default(), EmbeddingModel::BgeM3Int8);
+    assert_eq!(EmbeddingModel::DEFAULT, EmbeddingModel::BgeM3Int8);
 
     // Every name parses back to itself, and the CodeGraph aliases resolve to
     // the static channel.

@@ -32,6 +32,29 @@ fn bytes(value: &str) -> MySqlValue {
 
 const MATCH_SQL: &str = "MATCH(all_text) AGAINST(? IN NATURAL LANGUAGE MODE)";
 
+/// The search SQL for a (optionally field-scoped) query, extracted so the
+/// query construction is testable without a live server (ML-B6). The
+/// placeholder order is: SELECT MATCH(?), scope, analyzer, WHERE MATCH(?),
+/// and (unscoped only) LIMIT ? — the query binds to both MATCH clauses.
+fn search_sql(field: Option<&str>) -> String {
+    if field.is_some() {
+        format!(
+            "SELECT id, revision, fields, {MATCH_SQL} AS score
+             FROM fulltext_doc
+             WHERE scope = ? AND analyzer = ? AND {MATCH_SQL}
+             ORDER BY score DESC, id ASC"
+        )
+    } else {
+        format!(
+            "SELECT id, revision, {MATCH_SQL} AS score
+             FROM fulltext_doc
+             WHERE scope = ? AND analyzer = ? AND {MATCH_SQL}
+             ORDER BY score DESC, id ASC
+             LIMIT ?"
+        )
+    }
+}
+
 impl FullTextPort for MysqlStore {
     fn index(&self, scope: &ScopeRef, analyzer: &str, doc: &FullTextDoc) -> PortResult<()> {
         super::validate_scope(scope)?;
@@ -88,22 +111,7 @@ impl FullTextPort for MysqlStore {
         // The candidate set is the native match set (native scores, native
         // ranking). The LIMIT is applied in-process for the field-scoped
         // path, where filtering happens after scoring.
-        let sql = if field.is_some() {
-            format!(
-                "SELECT id, revision, fields, {MATCH_SQL} AS score
-                 FROM fulltext_doc
-                 WHERE scope = ? AND analyzer = ? AND {MATCH_SQL}
-                 ORDER BY score DESC, id ASC"
-            )
-        } else {
-            format!(
-                "SELECT id, revision, {MATCH_SQL} AS score
-                 FROM fulltext_doc
-                 WHERE scope = ? AND analyzer = ? AND {MATCH_SQL}
-                 ORDER BY score DESC, id ASC
-                 LIMIT ?"
-            )
-        };
+        let sql = search_sql(field);
         // The placeholder order is: SELECT MATCH(?), scope, analyzer,
         // WHERE MATCH(?), and (unscoped only) LIMIT ? — the query binds to
         // both MATCH clauses.
@@ -182,5 +190,29 @@ impl FullTextPort for MysqlStore {
                 .collect(),
             Err(_) => Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// ML-B6: the query construction is pure and shape-stable — both MATCH
+    /// clauses bind the query (the native candidate set), and only the
+    /// unscoped path carries the LIMIT (the field-scoped path filters
+    /// in-process after scoring, so it cannot push the LIMIT into SQL).
+    #[test]
+    fn search_sql_binds_the_query_to_both_match_clauses() {
+        let unscoped = search_sql(None);
+        assert_eq!(unscoped.matches("MATCH(all_text)").count(), 2, "{unscoped}");
+        assert!(unscoped.contains("LIMIT ?"), "{unscoped}");
+        assert!(unscoped.contains("SELECT id, revision,"), "{unscoped}");
+        let scoped = search_sql(Some("body"));
+        assert_eq!(scoped.matches("MATCH(all_text)").count(), 2, "{scoped}");
+        assert!(
+            !scoped.contains("LIMIT"),
+            "the field-scoped path filters in-process: {scoped}"
+        );
+        assert!(scoped.contains("SELECT id, revision, fields,"), "{scoped}");
     }
 }

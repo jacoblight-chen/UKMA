@@ -255,6 +255,9 @@ impl MemoryService {
                 owner_agent_id: ctx.scope.agent_id.clone(),
                 attrs: std::collections::BTreeMap::new(),
                 attrs_revision: 0,
+                // ML-C2: no content detection for injected bootstrap nodes —
+                // the honest absence (the vector routes to shard 0).
+                language: None,
             },
         );
         if let Some(idempotency_key) = &ctx.idempotency_key {

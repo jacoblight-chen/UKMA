@@ -77,15 +77,43 @@ pub trait CompileAuthorPort: Send + Sync {
 /// A translation cache the maintenance worker can warm without the domain
 /// owning a model. `language` is the source language tag to warm.
 ///
-/// Audit note (2026-12 L0–L5 inventory): no implementation ships yet — the
-/// maintenance report states the cache as unavailable when none is attached
-/// (honest, never a silent skip). Kept as the seam a future translation
-/// model would attach through; do not read its absence as a wiring defect.
-/// **OP-C1 (docs/UKMA_L0-L5_Optimization_Plan.md): deliberately unwired** —
-/// no crate implements it (`scripts/audit/port_impl_crates.py`), so the
-/// `translation_cache_warm` kind is unavailable in every build by design.
+/// History: OP-C1 (2026-12) recorded the port as deliberately unwired — no
+/// implementation existed anywhere, so `translation_cache_warm` was
+/// unavailable by design. **ML-A6 (2027-01, docs/UKMA_L0-L5_Multilingual_Plan.md)
+/// adds the first implementation**: [`crate::translation_cache::InMemoryTranslationCache`],
+/// fed by `memory.review_extraction`'s accepted translations. The absence of
+/// an attached cache is still reported honestly (never a silent skip).
 pub trait TranslationCachePort: Send + Sync {
     fn warm(&self, language: &str, now: i64) -> Result<u64>;
+
+    /// Record one accepted translation under its full key (ML-A6).
+    ///
+    /// The default is a **named refusal** (INV-06): a read-only cache never
+    /// pretends to have written. Implementations that store entries override
+    /// it; the producer (`review_extraction`) treats a refusal as "the cache
+    /// is a derived projection" and keeps the canonical attachment.
+    fn put(
+        &self,
+        _key: &crate::language::TranslationCacheKey,
+        _translated: &str,
+        _now: i64,
+    ) -> Result<()> {
+        Err(MemoryError::CapabilityUnavailable {
+            capability: "translation cache write".into(),
+        })
+    }
+
+    /// Read one entry back, or `None` when absent **or expired** (ML-A6).
+    ///
+    /// The default answers `Ok(None)`: a cache that never stored anything is
+    /// honestly empty, never an error.
+    fn get(
+        &self,
+        _key: &crate::language::TranslationCacheKey,
+        _now: i64,
+    ) -> Result<Option<String>> {
+        Ok(None)
+    }
 }
 
 /// Scope needed to read memory.
@@ -638,6 +666,14 @@ struct NamespaceResource {
     /// The attributes revision (a changed attribute set advances it; a
     /// content write keeps it).
     attrs_revision: u64,
+    /// The resource's detected language tag (ML-C2): set on a content write
+    /// from a **decided** detection only (vocabulary or script-unique; an
+    /// `und-*` candidate or an undetermined answer is never stored — the
+    /// honest absence, which routes the vector to shard 0). Carried forward
+    /// on move/copy (same content, same language). `#[serde(default)]` keeps
+    /// pre-ML-C2 persisted resources loadable.
+    #[serde(default)]
+    language: Option<String>,
 }
 
 /// Read projection of a namespace resource (ADR-083 WebDAV surface).
@@ -805,6 +841,11 @@ pub struct MemoryService {
     /// granularity; a composition-attached analyser upgrades both the indexed
     /// documents and the query tokens together (the two must never diverge).
     cjk_analyzer: Option<Arc<dyn crate::search::CjkAnalyzer>>,
+    /// Diacritic folding for the retrieval index and the query path (ML-B7,
+    /// `[language] folding`). Off by default. When on, the index folds document
+    /// text and the query path folds the query, so `café` meets `cafe`; both
+    /// sides are toggled together (the two must never diverge).
+    fold: bool,
 }
 
 /// A recorded event enqueue failure (the INV-06 audit trail).
@@ -859,6 +900,7 @@ impl MemoryService {
             encryption: None,
             bootstrap_source: None,
             cjk_analyzer: None,
+            fold: false,
         }
     }
 
@@ -869,6 +911,46 @@ impl MemoryService {
     pub fn with_cjk_analyzer(mut self, analyzer: Arc<dyn crate::search::CjkAnalyzer>) -> Self {
         self.cjk_analyzer = Some(analyzer);
         self
+    }
+
+    /// Toggle diacritic folding for retrieval (ML-B7, `[language] folding`).
+    ///
+    /// Off by default. When on, the retrieval index folds document text and the
+    /// query path folds the query, so an accented document meets a plain query
+    /// (`café` ↔ `cafe`). Wire this before the first write and before the first
+    /// search: the index and the query path must fold the same way, or their
+    /// tokens stop matching. Enabling it later requires a full index rebuild to
+    /// re-tokenize existing documents (the same contract as the CJK analyser).
+    pub fn with_diacritic_fold(mut self, fold: bool) -> Self {
+        self.fold = fold;
+        self
+    }
+
+    /// Whether diacritic folding is enabled for this service's retrieval path
+    /// (ML-B7). A status probe: the composition root and the operator's config
+    /// check can read it back without touching the index.
+    pub fn diacritic_fold(&self) -> bool {
+        self.fold
+    }
+
+    /// The CJK analyser attached for retrieval (ML-D2): the status probe the
+    /// capability surface (`system.capabilities`) projects. `None` is the
+    /// historical single-character CJK granularity — the absence of an
+    /// analyser, reported honestly rather than as a named one.
+    pub fn cjk_analyzer(&self) -> Option<&Arc<dyn crate::search::CjkAnalyzer>> {
+        self.cjk_analyzer.as_ref()
+    }
+
+    /// The active embedding profile when an embedder is wired (ML-D2): the
+    /// capability surface projects this as the deployment's embedding model.
+    /// `None` when no embedder is attached (lexical-only retrieval) — an
+    /// honest absence, never a fabricated model name.
+    pub fn embedding_model(&self) -> Option<&str> {
+        if self.embedder.is_some() {
+            Some(self.embedding_profile.as_str())
+        } else {
+            None
+        }
     }
 
     /// Attach at-rest sealing for gateway secrets (Phase 12 S01, ADR-101,
@@ -1224,6 +1306,15 @@ impl MemoryService {
         self.lock().index.len() as u64
     }
 
+    /// The profile id the retrieval index's vector channel was built for
+    /// (`None` when the vector channel is off). ML-B8: exposed so an operator
+    /// (and the same-dimension profile-switch test) can see which model the
+    /// index currently embeds under; `rebuild_index` re-keys it when the active
+    /// `embedding_profile` changes.
+    pub fn index_vector_profile(&self) -> Option<String> {
+        self.lock().index.vector_profile_id().map(str::to_string)
+    }
+
     /// The published index generation (§31.5).
     ///
     /// Reported to the client as `index_generation` and named back by a strict
@@ -1293,7 +1384,18 @@ impl MemoryService {
             .as_ref()
             .and_then(|vectors| vectors.first().map(Vec::len))
         {
-            if !state.index.has_vectors() || dimension != state.index.vector_dimension() {
+            // ML-B8 (docs/UKMA_L0-L5_Multilingual_Plan.md): a model switch is a
+            // profile switch. Two models can share a dimension (both 1024d:
+            // `bge-m3-int8-1024` and `qwen3-embedding-0.6b-int8-1024`), so the
+            // dimension-only condition below would NOT rebuild on a same-dim
+            // switch and the index would keep embedding queries with the OLD
+            // profile id. Compare the profile id too.
+            let profile_switched =
+                state.index.vector_profile_id() != Some(self.embedding_profile.as_str());
+            if !state.index.has_vectors()
+                || dimension != state.index.vector_dimension()
+                || profile_switched
+            {
                 state.index =
                     crate::index::MemoryIndex::with_vectors(&self.embedding_profile, dimension)
                         .unwrap_or_default();
@@ -1337,8 +1439,10 @@ impl MemoryService {
         // FC-C4: the analyser is part of the index's tokenization contract —
         // set it immediately before the full rebuild so every document in the
         // new generation is tokenized with the same analyser the query path
-        // will use.
+        // will use. ML-B7: folding rides the same contract — set it with the
+        // analyser so indexed documents and query tokens fold the same way.
         state.index.set_cjk_analyzer(self.cjk_analyzer.clone());
+        state.index.set_fold(self.fold);
         state.index.rebuild(rebuilt);
         // §5.2.5 per-translation max scoring: the concatenated `indexed_text`
         // stays the recall field (postings), while each language variant

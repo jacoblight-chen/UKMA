@@ -1,11 +1,11 @@
 # Fractal Memory 規格書（Fractal Memory Domain Specification）
 
-| 項目         | 內容                                                                                                                                |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| 文件狀態     | 現行版本（2026-12-27 依程式碼實作掃描撰寫，含 FC-C1/C2/C3/D1 檢索品質與語言分片實作；章節規劃比照 `docs/UKMA_v0.2.0_Full_Spec.md`） |
-| 契約版本     | `spec_version 0.2.1`・`api_major 1`・`SCHEMA_CLOSED`                                                                                |
-| 機器可讀權威 | `contracts/`（operation / error / scope / event registry、JSON Schema、fixtures）                                                   |
-| 上位文件     | `docs/UKMA_v0.2.0_Full_Spec.md`（系統總規格）；設計背景：`docs/fractal-memory-architecture.md`（FMA v3.0 詳細設計提案）             |
+| 項目         | 內容                                                                                                                                                                       |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 文件狀態     | 現行版本（2026-12-31 依兩輪修正與最佳化計畫改寫，含 FC-C1/C2/C3/D1 檢索品質與語言分片實作；2026-12-27 程式碼實作掃描為基線；章節規劃比照 `docs/UKMA_v0.2.0_Full_Spec.md`） |
+| 契約版本     | `spec_version 0.2.1`・`api_major 1`・`SCHEMA_CLOSED`                                                                                                                       |
+| 機器可讀權威 | `contracts/`（operation / error / scope / event registry、JSON Schema、fixtures）                                                                                          |
+| 上位文件     | `docs/UKMA_v0.2.0_Full_Spec.md`（系統總規格）；設計背景：`docs/fractal-memory-architecture.md`（FMA v3.0 詳細設計提案）                                                    |
 
 > **權威順序**：契約以 `contracts/` 目錄為準；本文件為 Fractal Memory 網域的系統性說明規格。兩者不一致時，以 registry 與 schemas 為準（ADR：契約先於文件）。設計提案文件（FMA v3.0）描述設計意圖，**實作是其權威**。
 
@@ -25,16 +25,16 @@
 - **四層記憶**：Working（block 級、可 page out/in）・Episodic（episode＋key_facts、TTL）・Semantic（fact、propose→verify lifecycle）・Procedural（procedure candidate→review→outcome）。
 - **排程與衰減**：FSRS 排程（S・D）＋ TTL 衰減（72h/2^d）；`memory-domain/src/{fsrs,entropy,reconsolidation}.rs`。
 - **折疊與 budget**：三級折疊（PRESERVE／SUMMARIZE／FOLD）＋ safety preserve gate（`memory.fold`・`memory:fold` scope）；折疊決策的 `model_score` 槽接受啟發式基線（`BaselineScorer`・§22.2 之 22 維特徵；權重為文件化的設計選擇、**永不作為學習證據引用**）或已接線的訓練模型（`MlpScorer`・folding-MLP 22 維輸入，FC-C1）；context budget（`get_budget`・`compile_context`）由 `context-engine`（B_eff=min(C_usable,131072)）承載。
-- **檢索品質鏈（FC-C2/C3/C4）**：兩段式 Matryoshka 向量召回——256d 粗排（`COARSE_OVERFETCH=4` 擴張）→ 全維重打分，**截斷段永不作為最終分數出廠**；多通道融合後可選 cross-encoder rerank（`RerankerPort`・`RealOnnxReranker` sequence-classification session・頭部 ≤`MAX_RERANK_CANDIDATES=32`；部署以 `UKMA_RERANKER_MODEL` env opt-in，set-but-unloadable 為啟動錯誤）；CJK 分析器（`attach_cjk_analyzer`）取代單字元粒度。任何品質組件不可執行時為**誠實跳過而非錯誤**——search report 的 `executed`／`skipped`／`defaults` 如實記錄。
+- **檢索品質鏈（FC-C2/C3/C4）**：兩段式 Matryoshka 向量召回——256d 粗排（`COARSE_OVERFETCH=4` 擴張）→ 全維重打分，**截斷段永不作為最終分數出廠**；多通道融合後可選 cross-encoder rerank（`RerankerPort`・`RealOnnxReranker` sequence-classification session・頭部 ≤`MAX_RERANK_CANDIDATES=32`；部署以 `UKMA_RERANKER_MODEL` env opt-in，set-but-unloadable 為啟動錯誤）；CJK 分析器（`attach_cjk_analyzer`；2027-01-01 ML-B1：`[language] analyzer` 設定、預設 `jieba` 詞典分詞（`cjk-jieba`/`v1`），`UKMA_CJK_ANALYZER` env 保留為覆寫）取代單字元粒度；diacritic fold（`storage_ports::fold`，ML-B7，預設 **off**）啟用時索引與查詢兩側同折——保守表、fold≠transliteration。任何品質組件不可執行時為**誠實跳過而非錯誤**——search report 的 `executed`／`skipped`／`defaults` 如實記錄。
 - **折疊品質度量與晉升閘（FC-C1）**：`measure_quality`（同一標註樣本集上 baseline vs model 的 recall@k「被後續引用項」；training／product 雙域宣告）＋ `promotion_decision`（training 域、少於 `PRODUCT_DOMAIN_MIN_SAMPLES=200` 樣本、平手或劣於基線，皆具名拒絕——**拒絕是誠實預設**，基線留任）。
-- **使用者訊號與譯本**：`memory.user_signal_record`（MAPI-54）append-only 記錄明確回饋，作為晉升審查的排序輸入（不改寫內容、驗證或 ACL）；`review_extraction` 核准的 translations 進入索引正文——以譯本語言的查詢可命中原記錄。
-- **語言分片（FC-D1）**：`ukma.language` metadata → FNV-1a 穩定路由（`DEFAULT_LANGUAGE_SHARD_COUNT=4`；無語言訊號 → shard 0）；`ShardedVectorStore` 為物理分割（寫入落單分片、讀取 fan-out 合併——分割改變位元組位置，永不改變可見性）；`VectorPort::shard_count()` 為物理事實探針，storage-router fail-closed 驗證（宣告 > 實體 = InvalidArgument）。
+- **使用者訊號與譯本**：`memory.user_signal_record`（MAPI-54）append-only 記錄明確回饋，作為晉升審查的排序輸入（不改寫內容、驗證或 ACL）；`review_extraction` 核准的 translations 進入索引正文——以譯本語言的查詢可命中原記錄；翻譯快取（`InMemoryTranslationCache`，ML-A6）已接進 composition root——derived projection、`put` 拒絕不\_fail review、`translation_cache_warm` 以已核准譯本預熱（不呼叫 LLM）。
+- **語言分片（FC-D1；2027-01-01 ML-C2 生產者落地）**：`ukma.language` metadata → FNV-1a 穩定路由（`DEFAULT_LANGUAGE_SHARD_COUNT=4`；無語言訊號 → shard 0）；**生產者**：`namespace_write` 在有 vector port attachment 時 best-effort 讀 artifact 內容，只在 **decided 偵測**（vocabulary 或 script-unique：kana→ja、Hangul→ko）時寫入 `ukma.language`；`und-*`／undetermined → 誠實 absence（無 key → shard 0、永不猜）；move／copy 承載 source 的語言（不重偵測）。`ShardedVectorStore` 為物理分割（寫入落單分片、讀取 fan-out 合併——分割改變位元組位置，永不改變可見性）；`VectorPort::shard_count()` 為物理事實探針，storage-router fail-closed 驗證（宣告 > 實體 = InvalidArgument）。
 - **九階段 consolidation**：`memory.consolidate`（job）＋ begin/commit_reconsolidation 交易；`merge_gate` 閘門。
 - **bi-temporal 有效性**：`validity.rs`——transaction time（revision 鏈）與 valid time（historical/current/index 三維）兩個獨立維度；validity 不進入 FSRS。
 - **Session**：不可變 turns（`session_append` idempotent）→ `session_commit` 封存 → archive；`session_delete` = tombstone；retention/auto-commit policy。
 - **Namespace 與 ACL**：`ukma://` scheme（foreign scheme 以 INVALID_ARGUMENT 拒絕）；ACL（READ/WRITE/MANAGE）；skill/rule 資產。
 - **隱私與刪除**：`privacy_upsert/get/activate/scan`（ukma-privacy）；`forget`（policy 授權刪除＋deletion receipt）；`code_link`/`code_unlink`（記憶↔程式碼連結）。
-- **LLM 抽取（memory-extraction）**：`extraction_service`・`merge_engine`（Insert/Update/Merge/Skip，相似度閾值 0.92/0.80）・`chat_agent`・`react_extractor`・`reader_model`・`map_reduce_author`／`compile_author`（skill 驅動 LLM 編譯）・`in_place_consolidation`。
+- **LLM 抽取（memory-extraction）**：`extraction_service`・`merge_engine`（Insert/Update/Merge/Skip，相似度閾值 0.92/0.80）・`chat_agent`・`react_extractor`・`reader_model`・`map_reduce_author`／`compile_author`（skill 驅動 LLM 編譯）・`in_place_consolidation`。（**生產路徑誠實註記（OP-C2，2026-12-31）**：in-process pipeline（`ExtractionService`／`ProposalQueue`／`SessionCommitHook`／`BatchMerger`）為 **test-only**；生產抽取唯一路徑為 caller 提交的 `memory.extract`（gateway handler 綁定 `store_extraction`）；`on_session_end` 只 commit session、不抽取——測試鎖定）
 
 ### 1.2 規模快照（2026-12-27 實測）
 
@@ -246,6 +246,8 @@ erDiagram
 ### 4.2 關鍵模型規則
 
 - **記憶沙箱**：Episodic 記錄以 `(tenant, project, session, agent)` 四元組隔離；search ctx 的 `session_id`/`agent_id` 必須與 Stored 記錄**完全相符**——`None`-identity ctx 找不到 `Some("s1")` 的記錄（靜默回空集合，不是錯誤）。
+- **租戶/專案 scope 隔離（RM-B1..B5，2026-12-31）**：idempotency key 統一於單一投影點 `OpContext::to_request_context()` 投出 `tenant␟project␟key`；儲存隔離經 `storage_ports::scope_key` 的**正規 6 段鍵** `tenant␟project␟repo␟workspace␟agent␟session`（U+1F 分隔符，單一契約函式），legacy 2/3 段舊行於 open 時 rekey（sqlite `UPDATE OR IGNORE`；postgres `INSERT…ON CONFLICT DO NOTHING`＋`DELETE`；mysql `INSERT IGNORE`＋`DELETE`）；`begin_turn`／token 計數以 `(tenant, project)` 為界（簽名 `(ctx, session_id, agent_id)`）。
+- **key_facts 寫入遮罩（RM-B4）**：`store_episode` 的 `key_facts` 與 summary 同一 `mask_on_write` 遮罩；遮罩失敗 → 整筆記錄拒絕（不半寫）；遮罩後值進入 fingerprint/revision。Fact 讀取 scope 限定（`scoped_facts`）：foreign tenant id 回 `NOT_FOUND`（不洩漏存在性）；`verify_fact` 跨 scope 回 `CROSS_SCOPE_DENIED`（handler 映射為 `NOT_FOUND`）。
 - **Revision 鏈**：`MemoryRevision` append-only；bi-temporal：transaction time（`created_at`→`superseded_at`）與 valid time（`ValidityVector`：historical/current/index）為獨立維度；validity 不進入 FSRS。
 - **etag**：所有寫入操作 etag CAS（`ETAG_MISMATCH` 拒絕）；`recall_policy_set` 的 etag 為可選守衛（registry 宣告 `not_applicable`——fresh deployment 上初始 etag 不可發現，宣告與服務語意以 pinned tests 為準）。
 - **Namespace**：自有 `ukma://` scheme；foreign scheme（如 `viking://`）INVALID_ARGUMENT 拒絕（golden test 鎖定）；vector 同步四規則（write/move/remove/copy）。
@@ -275,7 +277,7 @@ erDiagram
 
 **Session**：`session_append`・`session_commit`（write）・`session_delete`・`session_auto_commit_policy_set`（`memory:session_manage`）・`import_history`（write）。
 
-**隱私與連結**：`privacy_upsert/activate`（write）・`privacy_get/scan`（read）・`code_link`（write）・`code_unlink`（`memory:forget`）・`extract`・`review_extraction`・`refresh_summary`（write）。
+**隱私與連結**：`privacy_upsert/activate`（write）・`privacy_get/scan`（read）・`code_link`（write）・`code_unlink`（`memory:forget`）・`extract`・`review_extraction`・`refresh_summary`（write）。（`code_link`／`code_unlink` 屬 `PENDING_WID_OPS`：handler 落地前誠實回報 `CAPABILITY_UNAVAILABLE`；2026-12-31 wire 語意已核准）
 
 ### 5.2 驗證鏈
 
@@ -283,7 +285,9 @@ erDiagram
 
 ### 5.3 錯誤契約
 
-適用碼：`INVALID_SCHEMA`・`FORBIDDEN`・`NOT_FOUND`・`ETAG_MISMATCH`・`IDEMPOTENCY_CONFLICT`・`RESOURCE_LIMIT`・`CAPABILITY_UNAVAILABLE`（LLM/embedder 未接線）・`INTERNAL`。
+適用碼：`INVALID_SCHEMA`・`FORBIDDEN`・`NOT_FOUND`・`ETAG_MISMATCH`・`IDEMPOTENCY_CONFLICT`・`RESOURCE_LIMIT`・`CAPABILITY_UNAVAILABLE`（LLM/embedder 未接線・PENDING op）・`INTERNAL`。
+
+**鎖中毒恢復（OP-A1..A3，2026-12-31）**：`memory-domain` 的鎖取得一律經 `ukma_types::lock::lock_recover`（recover-and-count 語意；`MemoryService::recovered_lock_count()` 供查詢）；gateway `dispatch` 比對 `poison_recovered_count()` 差額並推送 `POISON_RECOVERED` 至 response `warnings`（不新增 wire 欄位）。
 
 ### 5.4 事件契約（30 個封閉事件）
 
@@ -406,7 +410,7 @@ FMA v3.0（`docs/fractal-memory-architecture.md`）的設計要點與其間實�
 
 1. **碎形隔離（P1）**：`open/close_agent_scope`（`memory:delegate`）開啟衰減的 sub-agent scope；子代理僅回傳折疊結果（`fold` 三級）；容量/TTL 隨深度縮放（`B(d)`・`TTL(d)` 公式為設計目標，實作以 scope＋TTL 參數承載）。
 2. **信任隨深度衰減（P4）**：`trust.rs`＋`poisoning.rs`——來源可信度與中毒防護；`source_guard.rs` 復用 code 域的遠端來源守衛（D6）。
-3. **多語言記憶**：`language.rs` 語言感知；BGE-M3 統一向量空間由 embedding-engine profiles 承載（4 個 embedder profiles）；per-language shard 已有路由契約與物理分割實作（`storage-ports::sharding`：FNV-1a 路由・`ShardedVectorStore`・`DEFAULT_LANGUAGE_SHARD_COUNT=4`，FC-D1）。
+3. **多語言記憶**：`language.rs` 語言感知（2027-01-01 ML-A1／A2：查詢語言偵測接進搜尋路徑——`decided_query_language`；標籤正規化只做浅正規化、無前綴匹配）；BGE-M3 統一向量空間由 embedding-engine profiles 承載（4 個 embedder profiles）；per-language shard 有路由契約、物理分割與**生產者實作**（`storage-ports::sharding`：FNV-1a 路由・`ShardedVectorStore`・`DEFAULT_LANGUAGE_SHARD_COUNT=4`，FC-D1；ML-C2：`ukma.language` 只在 decided 偵測時寫入、undetermined → 無 key → shard 0）。
 4. **檢索驅動儲存（P3）與 context 防爆（#3）**：eviction 計畫（`evaluate_eviction`）與 budget 組裝（`get_budget`・`compile_context`）為目前實作面；RL 淘汰等 FMA 提案屬設計背景。
 5. **實作 vs 提案的界線**：FMA 文件的 MLP 重要性評分已實作——啟發式基線（`BaselineScorer`）與訓練模型槽（`MlpScorer`）＋產品域晉升閘（`measure_quality`・`promotion_decision`，FC-C1）；RL 淘汰、PPO 回饋仍未實作。本文件以 operation registry 與 `memory-domain` 源碼為準。
 

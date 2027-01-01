@@ -99,6 +99,8 @@ pub struct UkmaConfigFile {
     pub media: Option<MediaFile>,
     #[serde(default)]
     pub security: Option<SecurityFile>,
+    #[serde(default)]
+    pub language: Option<LanguageFile>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -304,6 +306,35 @@ pub struct SecurityFile {
     pub root_api_key_env: Option<String>,
 }
 
+/// The `[language]` section (ML-E1, docs/UKMA_L0-L5_Multilingual_Plan.md):
+/// language-processing settings that previously lived only as the ad-hoc
+/// `UKMA_CJK_ANALYZER` environment variable. Every field is optional; the
+/// environment variable `UKMA_CJK_ANALYZER` remains as an override of
+/// `analyzer` (backwards compatible).
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct LanguageFile {
+    /// The CJK analyser: `jieba` (dictionary segmentation, the default when
+    /// the section is present), `char` (single-character granularity, the
+    /// historical behaviour) or `none` (disable). Unrecognised values are a
+    /// parse error, never a silent fallback.
+    #[serde(default)]
+    pub analyzer: Option<String>,
+    /// Diacritic folding (ML-B7). Off by default; `true` (or
+    /// `UKMA_LANGUAGE_FOLDING=1`) makes the retrieval index and the query path
+    /// fold diacritics together, so an accented document meets a plain query.
+    /// The fold table is conservative (see `storage_ports::fold`).
+    #[serde(default)]
+    pub folding: Option<bool>,
+    /// Cross-lingual query expansion. Reserved: not enabled in this plan.
+    #[serde(default)]
+    pub cross_lingual_expansion: Option<bool>,
+    /// Language detection on write. Reserved: detection always runs; the
+    /// switch is a future gate.
+    #[serde(default)]
+    pub detection: Option<bool>,
+}
+
 // -- the resolved config -----------------------------------------------------
 
 macro_rules! settings {
@@ -390,6 +421,15 @@ settings!(
         tesseract_bin: String, "UKMA_TESSERACT_BIN", "tesseract".to_string();
         base_url: Option<String>, "UKMA_MEDIA_BASE_URL", None;
         model: Option<String>, "UKMA_MEDIA_MODEL", None
+    }
+);
+
+settings!(
+    LanguageSettings, {
+        analyzer: Option<String>, "UKMA_CJK_ANALYZER", None;
+        folding: bool, "UKMA_LANGUAGE_FOLDING", false;
+        cross_lingual_expansion: bool, "UKMA_LANGUAGE_CROSS_LINGUAL_EXPANSION", false;
+        detection: bool, "UKMA_LANGUAGE_DETECTION", true
     }
 );
 
@@ -739,6 +779,7 @@ pub struct UkmaConfig {
     pub daemon: DaemonSettings,
     pub extraction: ExtractionSettings,
     pub media: MediaSettings,
+    pub language: LanguageSettings,
     /// The variable the root API key lives in (file layer only).
     pub root_api_key_env: Resolved<Option<String>>,
     /// The variable the VLM API key lives in (file layer only).
@@ -837,6 +878,7 @@ fn merge_files(user: Option<UkmaConfigFile>, project: Option<UkmaConfigFile>) ->
     merge_opt!(extraction);
     merge_opt!(media);
     merge_opt!(security);
+    merge_opt!(language);
     out
 }
 
@@ -955,6 +997,7 @@ fn resolve(merged: &UkmaConfigFile) -> UkmaConfig {
     let media = merged.media.as_ref();
     let security = merged.security.as_ref();
     let encryption = merged.encryption.as_ref();
+    let language = merged.language.as_ref();
 
     // A profile kind that is set but unrecognised is a refusal, not a
     // default: a typo in the deployment must not silently switch backends.
@@ -1231,6 +1274,35 @@ fn resolve(merged: &UkmaConfigFile) -> UkmaConfig {
                 "UKMA_MEDIA_MODEL",
                 media.and_then(|media| media.model.as_deref()),
                 None,
+            ),
+        },
+        // ML-E1 (docs/UKMA_L0-L5_Multilingual_Plan.md): the `[language]`
+        // section. `analyzer` keeps the historical env-var-only behaviour when
+        // unset (`None` = the domain's default char granularity); a file or env
+        // value is validated against the closed set at attach time, never
+        // silently downgraded. `folding` is wired (ML-B7: conservative diacritic
+        // fold, default off); cross-lingual expansion and detection stay
+        // reserved (off / on, unwired).
+        language: LanguageSettings {
+            analyzer: resolve_option_string(
+                "UKMA_CJK_ANALYZER",
+                language.and_then(|language| language.analyzer.as_deref()),
+                None,
+            ),
+            folding: resolve_bool(
+                "UKMA_LANGUAGE_FOLDING",
+                language.and_then(|language| language.folding),
+                false,
+            ),
+            cross_lingual_expansion: resolve_bool(
+                "UKMA_LANGUAGE_CROSS_LINGUAL_EXPANSION",
+                language.and_then(|language| language.cross_lingual_expansion),
+                false,
+            ),
+            detection: resolve_bool(
+                "UKMA_LANGUAGE_DETECTION",
+                language.and_then(|language| language.detection),
+                true,
             ),
         },
         root_api_key_env: env_name(

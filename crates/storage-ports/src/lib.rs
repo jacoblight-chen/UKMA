@@ -19,6 +19,7 @@
 
 pub mod capabilities;
 pub mod error;
+pub mod fold;
 pub mod migration;
 pub mod migrations;
 pub mod ports;
@@ -26,7 +27,8 @@ pub mod sharding;
 pub mod snapshot;
 pub mod testing;
 
-pub use sharding::{language_shard, DEFAULT_LANGUAGE_SHARD_COUNT};
+pub use fold::{fold_char, fold_diacritics};
+pub use sharding::{language_shard, normalize_language_tag, DEFAULT_LANGUAGE_SHARD_COUNT};
 
 pub use capabilities::{AdapterCapabilities, BackendKind, CapabilityProbe, TransactionScope};
 pub use error::{io_error, PortResult, StorageError};

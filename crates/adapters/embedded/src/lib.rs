@@ -693,7 +693,9 @@ impl CapabilityProbe for EmbeddedStore {
             stable_cursor: true,
             native_graph_traversal: false,
             vector_filters: true,
-            fulltext_analyzers: vec!["icu-v1".to_string(), "cjk-jieba-v1".to_string()],
+            // Honest ids (ML-B2): the FTS engine is `InMemoryFullText`
+            // (Unicode-lowercase + CJK bigrams), not ICU/jieba.
+            fulltext_analyzers: vec!["unicode-lower-v1".to_string(), "cjk-bigram-v1".to_string()],
             durable_outbox: true,
             durable_canonical_transaction: true,
             delete_tombstone: true,

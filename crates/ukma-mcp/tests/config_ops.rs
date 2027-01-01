@@ -465,6 +465,53 @@ fn the_config_set_rejects_an_empty_request_and_plain_credentials_and_unknown_sec
 }
 
 #[test]
+fn the_config_set_writes_the_language_section_and_refuses_unknown_keys_inside_it() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = temp_dir("set-language");
+    point_at(&dir);
+    // The environment wins over the file at read time; the round trip must
+    // test the file path, so the language variables stay unset.
+    std::env::remove_var("UKMA_CJK_ANALYZER");
+    std::env::remove_var("UKMA_LANGUAGE_FOLDING");
+    let gateway = grant(default_gateway(), &["system:read", "system:manage"]);
+    // `language` is a section of `UkmaConfigFile` (the file format ML-E1
+    // shipped): the merge honors it, alone as well as alongside other
+    // sections. The read path (`system.config_get`) does not project it —
+    // the published response schema is a frozen wire contract (deviation).
+    let data = data_of(
+        &gateway,
+        "system.config_set",
+        json!({"language": {"analyzer": "jieba", "folding": true}}),
+    );
+    assert_eq!(data["written"], true);
+    let sections = data["sections"].as_array().expect("an array");
+    assert_eq!(
+        sections.len(),
+        1,
+        "only the provided section is reported: {sections:?}"
+    );
+    assert_eq!(sections[0], "language");
+    // The on-disk file carries the language section verbatim.
+    let on_disk: Value = serde_json::from_str(
+        &std::fs::read_to_string(dir.join("ukma.json")).expect("file written"),
+    )
+    .expect("file is JSON");
+    assert_eq!(on_disk["language"]["analyzer"], "jieba");
+    assert_eq!(on_disk["language"]["folding"], true);
+    // An unknown key *inside* the section is the file's own refusal
+    // (deny_unknown_fields on LanguageFile): never silently accepted.
+    assert_eq!(
+        code_of(
+            &gateway,
+            "system.config_set",
+            json!({"language": {"bogus": true}})
+        ),
+        "INVALID_SCHEMA"
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
 fn the_config_set_replays_the_recorded_result_for_the_same_key() {
     let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = temp_dir("set-replay");

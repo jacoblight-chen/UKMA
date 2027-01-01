@@ -1002,6 +1002,13 @@ pub fn capabilities_with(dsn: Option<&str>) -> AdapterCapabilities {
             stable_cursor: true,
             native_graph_traversal: false,
             vector_filters: true,
+            // ML-B6 behaviour note: the server's ngram parser emits 2-gram
+            // tokens — a valid segmentation for CJK (no word segmenter
+            // needed), but Latin text splits into 2-character fragments, so
+            // recall is high while precision drops (every 2-letter fragment
+            // of a query matches any document containing it). Queries
+            // shorter than the n-gram size cannot match (stated in the
+            // module doc). The id describes the real parser: `ngram-v1`.
             fulltext_analyzers: vec!["ngram-v1".to_string()],
             durable_outbox: true,
             durable_canonical_transaction: true,
@@ -1054,5 +1061,27 @@ pub fn event(event_id: &str, event_type: &str, revision: u64) -> OutboxEvent {
         aggregate_revision: revision,
         payload: serde_json::json!({"event": event_type}),
         idempotency_key: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// ML-B6: the `ngram-v1` declaration is DB-free and describes the real
+    /// parser (the server's ngram, 2-gram; the behaviour note lives at the
+    /// declaration site). The unconfigured variant stays unavailable with a
+    /// named reason.
+    #[test]
+    fn the_ngram_analyzer_declaration_is_db_free_and_honest() {
+        let configured = capabilities_with(Some("mysql://user@127.0.0.1:33306/ukma_test"));
+        assert_eq!(configured.fulltext_analyzers, vec!["ngram-v1".to_string()]);
+        let unconfigured = capabilities_with(None);
+        assert!(!unconfigured.available);
+        assert!(
+            unconfigured.unavailable_reason.contains("UKMA_MYSQL_DSN"),
+            "{:?}",
+            unconfigured.unavailable_reason
+        );
     }
 }

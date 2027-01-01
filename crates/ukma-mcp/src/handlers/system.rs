@@ -201,6 +201,7 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
     }
     {
         let llm = llm.clone();
+        let memory = Arc::clone(memory);
         gateway.register(
             "system.capabilities",
             Arc::new(move |_ctx: &OpContext, _input: &Value| {
@@ -233,6 +234,7 @@ pub(crate) fn register_system(gateway: &mut Gateway, deps: &SystemDeps) -> Resul
                     "system_operations": system_tools,
                     "schemas": "preliminary (JSON Schemas are not claimed closed)",
                     "llm": llm,
+                    "language": super::language_capability(&memory),
                 })))
             }),
         )?;

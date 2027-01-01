@@ -368,7 +368,7 @@ mod tests {
             stable_cursor: true,
             native_graph_traversal: true,
             vector_filters: true,
-            fulltext_analyzers: vec!["icu-v1".into()],
+            fulltext_analyzers: vec!["unicode-lower-v1".into()],
             durable_outbox: true,
             durable_canonical_transaction: true,
             delete_tombstone: true,

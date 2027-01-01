@@ -948,7 +948,7 @@
           "test": "ml002_icu_and_cjk_analyzers_are_same_version_reproducible"
         }
       ],
-      "note": "the tokenizer is pure and the cjk-jieba-v1 analyzer returns identical hits across repeated searches; analyzer versions keep separate indexes"
+      "note": "the tokenizer is pure and the cjk-bigram-v1 analyzer returns identical hits across repeated searches; analyzer versions keep separate indexes (ML-B2 renamed the declared ids from icu-v1/cjk-jieba-v1 to unicode-lower-v1/cjk-bigram-v1; the test id is unchanged)"
     },
     {
       "id": "ML-003",

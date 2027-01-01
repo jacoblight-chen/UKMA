@@ -269,3 +269,91 @@ fn rerank_off_skips_the_vector_channel() {
         "rerank=off must never embed the query"
     );
 }
+
+/// ML-C1 (docs/UKMA_L0-L5_Multilingual_Plan.md): the planner's skipped set is
+/// merged into the internal `ChannelReport` — a strategy that cannot run is
+/// reported with its reason, never disguised as an empty result. A mixed-script
+/// query marks the query multilingual, and the cross-language strategy is then
+/// skipped as "capability unavailable" (no cross-lingual index exists); a
+/// single-script query skips it as "not multilingual".
+#[test]
+fn ml_c1_the_plan_skips_cross_language_with_a_named_reason() {
+    let embedder = HashEmbedder::new(64);
+    let service = MemoryService::new().with_embedder(Arc::new(embedder), "hash-64");
+    store(&service, 1, "kubernetes autoscaling policy".to_string());
+
+    // A mixed-script query (Latin + CJK) is multilingual.
+    let (_, mixed_report) = service
+        .search_with_report(&context(), &query("kubernetes autoscaling 订单", 5))
+        .expect("mixed search");
+    let cross = mixed_report
+        .skipped
+        .iter()
+        .find(|(name, _)| *name == "cross_language")
+        .map(|(_, reason)| reason.as_str());
+    assert_eq!(
+        cross,
+        Some("capability unavailable on the active adapter"),
+        "a multilingual query skips cross_language as capability-unavailable: {:#?}",
+        mixed_report.skipped
+    );
+
+    // A single-script (Latin-only) query is not multilingual.
+    let (_, single_report) = service
+        .search_with_report(&context(), &query("kubernetes autoscaling", 5))
+        .expect("single search");
+    let cross = single_report
+        .skipped
+        .iter()
+        .find(|(name, _)| *name == "cross_language")
+        .map(|(_, reason)| reason.as_str());
+    assert_eq!(
+        cross,
+        Some("query is not multilingual"),
+        "a single-script query skips cross_language as not-multilingual: {:#?}",
+        single_report.skipped
+    );
+}
+
+/// ML-B8 (docs/UKMA_L0-L5_Multilingual_Plan.md): a model switch is a profile
+/// switch. Two models can share a dimension (the 1024d `bge-m3-int8-1024` and
+/// `qwen3-embedding-0.6b-int8-1024`), so the dimension-only rebuild condition
+/// would NOT re-key the index on a same-dimension switch — the index would keep
+/// embedding queries under the OLD profile id. The rebuild must compare the
+/// profile id too.
+#[test]
+fn ml_b8_a_same_dimension_model_switch_rekeys_the_index() {
+    // One embedder, two profile ids of the same dimension (1024): the switch is
+    // purely a profile identity change, exactly the case the dimension-only
+    // condition misses.
+    let embedder = HashEmbedder::new(1024);
+    let service = MemoryService::new().with_embedder(Arc::new(embedder), "bge-m3-int8-1024");
+    store(&service, 1, "kubernetes autoscaling policy".to_string());
+
+    // First build: the index keys under the first profile.
+    service.rebuild_index_now();
+    assert_eq!(
+        service.index_vector_profile().as_deref(),
+        Some("bge-m3-int8-1024"),
+        "the first build keys under its profile"
+    );
+
+    // Switch to a same-dimension profile and rebuild: the index must re-key,
+    // not keep the old profile's vectors.
+    let service = service.with_embedder(
+        Arc::new(HashEmbedder::new(1024)),
+        "qwen3-embedding-0.6b-int8-1024",
+    );
+    service.rebuild_index_now();
+    assert_eq!(
+        service.index_vector_profile().as_deref(),
+        Some("qwen3-embedding-0.6b-int8-1024"),
+        "a same-dimension profile switch must re-key the index (the dimension-only \
+         condition would keep the old profile)"
+    );
+    // And retrieval still works under the new profile.
+    let page = service
+        .search(&context(), &query("kubernetes autoscaling", 5))
+        .expect("search");
+    assert!(!page.items.is_empty(), "retrieval works after the switch");
+}

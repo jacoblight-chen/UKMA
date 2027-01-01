@@ -506,6 +506,92 @@ fn the_system_operations_describe_the_registry() {
 }
 
 #[test]
+fn the_capabilities_surface_projects_the_language_block() {
+    // ML-D2: language capability is visible on `system.capabilities`,
+    // projected entirely from existing runtime facts. The default (in-memory)
+    // service attaches no CJK analyser and no embedder, so the honest
+    // projection is `analyzer: null`, `embedding_model: null`,
+    // `multilingual: false`, plus the detector's static decided-language set.
+    let gateway = default_gateway();
+    let capabilities = data_of(&gateway, "system.capabilities", json!({}));
+    let language = &capabilities["language"];
+    assert!(
+        language.is_object(),
+        "the language block is present: {capabilities}"
+    );
+    assert!(
+        language["analyzer"].is_null(),
+        "no analyser attached: char granularity, got {}",
+        language["analyzer"]
+    );
+    assert!(
+        language["embedding_model"].is_null(),
+        "no embedder wired: lexical-only retrieval, got {}",
+        language["embedding_model"]
+    );
+    assert_eq!(
+        language["multilingual"], false,
+        "no language-aware retrieval configured"
+    );
+    // The decided set: the twelve vocabulary languages plus the two
+    // script-unique answers (ja, ko). Shared-script families (Han, Cyrillic,
+    // Arabic) stay `und-*` candidates and are deliberately absent — listing
+    // them would overstate what the detector decides.
+    let detection = language["detection_languages"]
+        .as_array()
+        .expect("detection_languages is an array");
+    assert_eq!(
+        detection.len(),
+        14,
+        "exactly the decided set, no und-* candidates: {detection:?}"
+    );
+    for expected in [
+        "en", "de", "fr", "es", "pt", "it", "nl", "sv", "pl", "tr", "id", "vi", "ja", "ko",
+    ] {
+        assert!(
+            detection.iter().any(|tag| tag == expected),
+            "{expected} is a decided language"
+        );
+    }
+}
+
+#[test]
+fn the_capabilities_language_block_names_the_attached_analyser() {
+    // ML-D2: with a CJK analyser attached, the block names it (name + version)
+    // and `multilingual` flips to true — the projection reads the service's
+    // runtime facts, not a config re-read.
+    struct ProbeAnalyzer;
+    impl memory_domain::search::CjkAnalyzer for ProbeAnalyzer {
+        fn analyze(&self, run: &str) -> Vec<String> {
+            vec![run.to_string()]
+        }
+        fn name(&self) -> &'static str {
+            "probe-analyzer"
+        }
+        fn version(&self) -> &'static str {
+            "v9"
+        }
+    }
+    let mut services = Services::in_memory();
+    services.memory = Arc::new(
+        memory_domain::service::MemoryService::new().with_cjk_analyzer(Arc::new(ProbeAnalyzer)),
+    );
+    let gateway = ukma_mcp::gateway::local_trusted(build(&services).expect("wires"));
+    let capabilities = data_of(&gateway, "system.capabilities", json!({}));
+    let language = &capabilities["language"];
+    assert_eq!(language["analyzer"]["name"], "probe-analyzer");
+    assert_eq!(language["analyzer"]["version"], "v9");
+    assert_eq!(
+        language["multilingual"], true,
+        "an analyser is language-aware retrieval"
+    );
+    assert!(
+        language["embedding_model"].is_null(),
+        "no embedder wired even with an analyser"
+    );
+}
+
+#[test]
 fn storage_status_reports_the_configured_profile() {
     let services = Services::in_memory().with_storage_status(ukma_contracts::StorageStatus {
         profile: "sqlite".into(),

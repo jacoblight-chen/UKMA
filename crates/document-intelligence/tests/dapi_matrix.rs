@@ -544,6 +544,215 @@ fn dapi06_search_matches_terms_and_respects_scope_and_kinds() {
 }
 
 // ---------------------------------------------------------------------------
+// ML-B3 (docs/UKMA_L0-L5_Multilingual_Plan.md) — document.search Unicode fold
+// ---------------------------------------------------------------------------
+
+/// A self-contained multilingual fixture. It deliberately does **not** use the
+/// shared `docs()`/`service()` helpers: those fixtures are English-only and a
+/// heading here would change DAPI-06's unfiltered heading count. Paragraphs
+/// only, and no word that collides with the shared search terms.
+#[test]
+fn ml_b3_document_search_folds_unicode_lowercase() {
+    const MULTI: &str = "\
+MÜNCHEN ist eine Stadt.
+unicode lowercase test line.
+日本語のテキストです。
+中文測試內容。
+";
+    let mut store = InMemoryDocuments::new();
+    let hash = store.put_text("artifact:multi", MULTI);
+    let svc = DocumentService::new(Arc::new(DocumentParsers::new()), Arc::new(store));
+    let ctx = full_ctx();
+    let handle = svc
+        .ingest(
+            &ctx,
+            &DocumentIngest {
+                source: DocumentSource {
+                    source_uri: "file:///multi.md".to_string(),
+                    media_type: "text/markdown".to_string(),
+                    content_hash: hash,
+                    revision: "rev-multi".to_string(),
+                    language_hint: None,
+                    artifact_ref: "artifact:multi".to_string(),
+                },
+                parser_profile: "markdown/1".to_string(),
+                include_images: false,
+                asynchronous: true,
+                max_characters: None,
+                media_capability: None,
+            },
+        )
+        .expect("ingest");
+    let document = document_id(&svc, &ctx, &handle.job_id);
+
+    let search = |query: &str| {
+        svc.search(
+            &ctx,
+            &SearchDocument {
+                tenant_id: TENANT.to_string(),
+                project_id: PROJECT.to_string(),
+                query: query.to_string(),
+                document_refs: vec![document.clone()],
+                languages: Vec::new(),
+                block_kinds: Vec::new(),
+                page: PageRequest::new(10),
+                tags: Vec::new(),
+                attrs: BTreeMap::new(),
+            },
+        )
+        .expect("search")
+    };
+
+    // The discriminating case: "MÜNCHEN" (non-ASCII uppercase Ü) only matches
+    // the lowercased query "münchen" under Unicode lowercase — ASCII
+    // lowercase leaves "MÜNCHEN" as "mÜnchen", which "münchen" is not a
+    // substring of.
+    assert!(!search("münchen").items.is_empty(), "German Ü must fold");
+    // A CJK substring and a multi-word English query fold too.
+    assert!(!search("中文").items.is_empty(), "CJK substring must match");
+    assert!(!search("日本語").items.is_empty(), "kana must match");
+    assert_eq!(search("unicode lowercase").items[0].score, 100);
+    // Negative: an absent term yields zero hits.
+    assert!(search("zzzabsentterm").items.is_empty());
+    // Failure path (unchanged by ML-B3): an empty query is INVALID_ARGUMENT.
+    assert_eq!(
+        svc.search(
+            &ctx,
+            &SearchDocument {
+                tenant_id: TENANT.to_string(),
+                project_id: PROJECT.to_string(),
+                query: "   ".to_string(),
+                document_refs: Vec::new(),
+                languages: Vec::new(),
+                block_kinds: Vec::new(),
+                page: PageRequest::new(10),
+                tags: Vec::new(),
+                attrs: BTreeMap::new(),
+            },
+        )
+        .unwrap_err()
+        .code(),
+        "INVALID_ARGUMENT"
+    );
+}
+
+#[test]
+fn ml_d1_document_search_language_filter_is_enforced_and_fail_closed() {
+    // ML-D1 (docs/UKMA_L0-L5_Multilingual_Plan.md): `document.search.languages`
+    // was a silent no-op; it is now a real filter. A document's language is its
+    // declared `language_hint` (normalised, ML-A2); a document with no hint has
+    // no language and is **excluded** by any language filter (fail-closed — the
+    // honest absence, never "matches everything").
+    //
+    // Three documents all contain the term "order" so the query matches all of
+    // them; the language filter is the only thing that separates them.
+    let mut store = InMemoryDocuments::new();
+    let zh_hash = store.put_text("artifact:zh", "订单 order system 已建立。\n");
+    let en_hash = store.put_text("artifact:en", "The order system is ready.\n");
+    let none_hash = store.put_text("artifact:none", "order neutral content block.\n");
+    let svc = DocumentService::new(Arc::new(DocumentParsers::new()), Arc::new(store));
+    let ctx = full_ctx();
+
+    let ingest_with =
+        |artifact: &str, revision: &str, hash: String, hint: Option<&str>| -> String {
+            let handle = svc
+                .ingest(
+                    &ctx,
+                    &DocumentIngest {
+                        source: DocumentSource {
+                            source_uri: format!("file:///{artifact}.md"),
+                            media_type: "text/markdown".to_string(),
+                            content_hash: hash,
+                            revision: revision.to_string(),
+                            language_hint: hint.map(str::to_string),
+                            artifact_ref: artifact.to_string(),
+                        },
+                        parser_profile: "markdown/1".to_string(),
+                        include_images: false,
+                        asynchronous: true,
+                        max_characters: None,
+                        media_capability: None,
+                    },
+                )
+                .expect("ingest");
+            document_id(&svc, &ctx, &handle.job_id)
+        };
+
+    let zh = ingest_with("artifact:zh", "rev-zh", zh_hash, Some("zh"));
+    let en = ingest_with("artifact:en", "rev-en", en_hash, Some("en"));
+    let no_lang = ingest_with("artifact:none", "rev-none", none_hash, None);
+
+    let search = |query: &str, languages: &[&str]| -> Vec<String> {
+        let mut ids: Vec<String> = svc
+            .search(
+                &ctx,
+                &SearchDocument {
+                    tenant_id: TENANT.to_string(),
+                    project_id: PROJECT.to_string(),
+                    query: query.to_string(),
+                    document_refs: Vec::new(),
+                    languages: languages.iter().map(|tag| tag.to_string()).collect(),
+                    block_kinds: Vec::new(),
+                    page: PageRequest::new(50),
+                    tags: Vec::new(),
+                    attrs: BTreeMap::new(),
+                },
+            )
+            .expect("search")
+            .items
+            .into_iter()
+            .map(|hit| hit.document_id)
+            .collect();
+        ids.sort();
+        ids
+    };
+
+    // Positive: `languages=["zh"]` returns only the zh document (the en and the
+    // language-less document are excluded even though their text also matches).
+    assert_eq!(search("order", &["zh"]), vec![zh.clone()]);
+    // The same filter with the other language returns only that document.
+    assert_eq!(search("order", &["en"]), vec![en.clone()]);
+    // Negative: a language no document carries → an empty page.
+    assert!(search("order", &["fr"]).is_empty(), "fr matches nothing");
+    // Version (case): tag casing does not affect the match — normalisation
+    // lowercases both sides, so "ZH" matches the `zh` document.
+    assert_eq!(search("order", &["ZH"]), vec![zh.clone()]);
+    // Fail-closed: with an empty filter (a no-op) **all three** documents match,
+    // including the language-less one — proving the language-less document is
+    // excluded by the filter (above), not broken, and that an empty filter is a
+    // no-op (existing callers unaffected).
+    let mut all = search("order", &[]);
+    all.sort();
+    let mut expected = vec![zh.clone(), en.clone(), no_lang.clone()];
+    expected.sort();
+    assert_eq!(
+        all, expected,
+        "an empty language filter matches every document"
+    );
+    // Authorization (unchanged): a context without read scope is refused before
+    // the filter runs — the filter does not widen access.
+    let no_read = base_ctx(&[SCOPE_INDEX]);
+    assert!(
+        svc.search(
+            &no_read,
+            &SearchDocument {
+                tenant_id: TENANT.to_string(),
+                project_id: PROJECT.to_string(),
+                query: "order".to_string(),
+                document_refs: Vec::new(),
+                languages: vec!["zh".to_string()],
+                block_kinds: Vec::new(),
+                page: PageRequest::new(50),
+                tags: Vec::new(),
+                attrs: BTreeMap::new(),
+            },
+        )
+        .is_err(),
+        "a context without read scope must be refused"
+    );
+}
+
+// ---------------------------------------------------------------------------
 // DAPI-07 / DAPI-08
 // ---------------------------------------------------------------------------
 

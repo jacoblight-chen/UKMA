@@ -959,6 +959,20 @@ impl MemoryService {
     /// to **matches** rather than to the whole store, and a 1M-record corpus stays
     /// queryable.
     pub fn search(&self, ctx: &RequestContext, request: &SearchMemory) -> Result<Page<MemoryView>> {
+        self.search_with_report(ctx, request).map(|(page, _)| page)
+    }
+
+    /// ML-C1 (docs/UKMA_L0-L5_Multilingual_Plan.md): `search` plus the internal
+    /// `ChannelReport`. The report is **not** a wire field (the v1.2.3 response
+    /// schema has no `report`); it exists so an operator — and the same-process
+    /// tests — can see which channels ran and which were skipped with why
+    /// (graph / temporal / cross-language), never disguised as an empty result.
+    #[doc(hidden)]
+    pub fn search_with_report(
+        &self,
+        ctx: &RequestContext,
+        request: &SearchMemory,
+    ) -> Result<(Page<MemoryView>, search::ChannelReport)> {
         self.authorizer.require_scope(ctx, SCOPE_READ)?;
         if request.query.tenant_wide {
             // Gated: a `tenant_wide` search widens the sandbox check to
@@ -970,8 +984,16 @@ impl MemoryService {
         let now = self.now();
         // FC-C4: the query is tokenized with the same analyser the index was
         // rebuilt with, so CJK terms compare like with like.
-        let query_tokens =
-            search::tokenize_with(&request.query.query, self.cjk_analyzer.as_deref());
+        // ML-B7: fold the query when folding is enabled, matching the index's
+        // folded document tokens so `café` (indexed) meets `cafe` (queried).
+        let folded_query;
+        let query_ref: &str = if self.fold {
+            folded_query = storage_ports::fold_diacritics(&request.query.query);
+            &folded_query
+        } else {
+            &request.query.query
+        };
+        let query_tokens = search::tokenize_with(query_ref, self.cjk_analyzer.as_deref());
 
         // RM-F4: the embedder is I/O (a model call) and the shared service
         // state is one lock — the query vector is computed BEFORE the lock is
@@ -1145,6 +1167,37 @@ impl MemoryService {
                 ));
             }
 
+            // ML-C1 (docs/UKMA_L0-L5_Multilingual_Plan.md): the planner runs on
+            // the query/adapter hints and its executed/skipped set is merged
+            // into the *internal* report (no new wire field). A channel that
+            // cannot run is reported, never disguised as an empty result
+            // (§24.1). The `vector` and `bm25` strategies are already reported
+            // above with a precise reason (the lexical channel IS the bm25
+            // channel), so only the strategies this path does not otherwise
+            // account for are merged: graph, temporal and cross-language.
+            let multilingual = crate::language::is_mixed_script(&request.query.query)
+                || crate::language::candidate_tags(&request.query.query).len() > 1;
+            let plan = retrieval_engine::plan(retrieval_engine::QueryHints {
+                exact_identifier: false,
+                vector_available: state.index.has_vectors() && self.embedder.is_some(),
+                // The memory search path carries no graph or temporal channel.
+                graph_available: false,
+                temporal_available: false,
+                bm25_available: true,
+                // No cross-lingual index implementation exists (named, not faked).
+                cross_lingual_available: false,
+                multilingual,
+            });
+            for (strategy, reason) in &plan.skipped {
+                let name = strategy.as_str();
+                if name == "vector" || name == "bm25" {
+                    continue;
+                }
+                if !report.skipped.iter().any(|(existing, _)| *existing == name) {
+                    report.skipped.push((name, (*reason).to_string()));
+                }
+            }
+
             // Build the bounded candidate documents used for filtering/scoring.
             let mut ids: BTreeSet<&String> = candidate_ids.iter().collect();
             ids.extend(vector.iter().map(|(id, _)| id));
@@ -1189,8 +1242,18 @@ impl MemoryService {
         // threshold gate lives in `confident_preferred_language` — a weak
         // prior yields `None`, i.e. no reordering.
         let preferred = Self::confident_language_preference(&docs);
-        let mut outcome =
-            search::rerank_and_fuse(&request.query, &docs, channels, now, preferred.as_deref())?;
+        // ML-A1: the decided detection of the query text sits between the
+        // declared language and the learned preference in the effective-
+        // language chain (und-* and undetermined answers gate to `None`).
+        let detected = crate::language::decided_query_language(&request.query.query);
+        let mut outcome = search::rerank_and_fuse_with(
+            &request.query,
+            &docs,
+            channels,
+            now,
+            preferred.as_deref(),
+            detected.as_deref(),
+        )?;
         // ADR-071: an optional cross-encoder pass over the fused head.
         //
         // A reranker that cannot run is a quality regression, not an error: the
@@ -1262,7 +1325,8 @@ impl MemoryService {
                 })?;
             views.push(self.view(item, request.query.detail, request.query.max_tokens, false)?);
         }
-        build_page(views, &PageRequest::new(request.query.max_results))
+        let page = build_page(views, &PageRequest::new(request.query.max_results))?;
+        Ok((page, outcome.report))
     }
 
     /// `memory.search` with the plan it ran (ADR-071).
@@ -1311,7 +1375,19 @@ impl MemoryService {
         let all_query_tokens: Vec<Vec<String>> = plan
             .queries
             .iter()
-            .map(|q| search::tokenize_with(&q.text, self.cjk_analyzer.as_deref()))
+            .map(|q| {
+                // ML-B7: fold each planned query when folding is enabled, so
+                // every planned query meets the index's folded tokens the same
+                // way the single-query path does.
+                let folded;
+                let text_ref: &str = if self.fold {
+                    folded = storage_ports::fold_diacritics(&q.text);
+                    &folded
+                } else {
+                    &q.text
+                };
+                search::tokenize_with(text_ref, self.cjk_analyzer.as_deref())
+            })
             .collect();
 
         // RM-F4: every planned query's vector is computed BEFORE the lock is
@@ -1492,7 +1568,10 @@ impl MemoryService {
         let mut views: BTreeMap<String, MemoryView> = BTreeMap::new();
         let mut query_results: Vec<QueryResult> = Vec::new();
         for (query, channels) in plan.queries.iter().zip(per_query_channels.iter()) {
-            let outcome = search::rerank_and_fuse(
+            // ML-A1: per-subquery decided detection (a plan can rewrite the
+            // text, so the detection belongs to the subquery, not the plan).
+            let detected = crate::language::decided_query_language(&query.text);
+            let outcome = search::rerank_and_fuse_with(
                 &crate::domain::MemoryQuery {
                     query: query.text.clone(),
                     plan: false,
@@ -1502,6 +1581,7 @@ impl MemoryService {
                 channels.clone(),
                 now,
                 preferred.as_deref(),
+                detected.as_deref(),
             )?;
             for (rank, hit) in outcome.hits.iter().enumerate() {
                 let id = hit.id.clone();

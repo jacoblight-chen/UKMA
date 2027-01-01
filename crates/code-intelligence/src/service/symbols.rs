@@ -32,12 +32,15 @@ impl CodeIntelligenceService {
         let mut state = self.lock();
         self.ensure_revision(ctx, &mut state, &request.repository_id, &request.revision)?;
         let index = self.index_for(ctx, &state, &request.repository_id, &request.revision)?;
-        let needle = request.query.to_ascii_lowercase();
+        // ML-B4 (docs/UKMA_L0-L5_Multilingual_Plan.md): Unicode lowercase, not
+        // ASCII — a symbol named `Größe` or `日本語関数` matches its own
+        // lowercased query; ASCII lowercase left non-ASCII names unmatched.
+        let needle = request.query.to_lowercase();
         let mut items: Vec<Symbol> = Vec::new();
         for symbol in index.symbols_in_path_order() {
             if !needle.is_empty()
-                && !symbol.name.to_ascii_lowercase().contains(&needle)
-                && !symbol.qualified_name.to_ascii_lowercase().contains(&needle)
+                && !symbol.name.to_lowercase().contains(&needle)
+                && !symbol.qualified_name.to_lowercase().contains(&needle)
             {
                 continue;
             }

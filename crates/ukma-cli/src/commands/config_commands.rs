@@ -127,6 +127,19 @@ fn show() -> Result<String, CliError> {
     );
     let _ = writeln!(
         out,
+        "  language: analyzer={}, folding={}, cross_lingual_expansion={}, detection={}",
+        config
+            .language
+            .analyzer
+            .value
+            .as_deref()
+            .unwrap_or("(unset)"),
+        config.language.folding.value,
+        config.language.cross_lingual_expansion.value,
+        config.language.detection.value
+    );
+    let _ = writeln!(
+        out,
         "  db: {} connection(s)",
         config.db.connections.value.len()
     );
@@ -439,6 +452,35 @@ mod tests {
         );
         assert!(out.contains("api_key=set"), "{out}");
         std::env::remove_var("UKMA_LLM_API_KEY");
+        clear_env();
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_show_output_projects_the_language_section() {
+        let _guard = env_guard();
+        let dir =
+            std::env::temp_dir().join(format!("ukma-config-show-lang-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        point_at(&dir);
+        // The environment wins over the file: unset the language variables so
+        // the file's values are what `show` reports.
+        std::env::remove_var("UKMA_CJK_ANALYZER");
+        std::env::remove_var("UKMA_LANGUAGE_FOLDING");
+        std::env::remove_var("UKMA_LANGUAGE_CROSS_LINGUAL_EXPANSION");
+        std::env::remove_var("UKMA_LANGUAGE_DETECTION");
+        std::fs::write(
+            dir.join("ukma.json"),
+            r#"{"language":{"analyzer":"jieba","folding":true}}"#,
+        )
+        .expect("write unified");
+        let out = show().expect("show runs");
+        assert!(
+            out.contains(
+                "language: analyzer=jieba, folding=true, cross_lingual_expansion=false, detection=true"
+            ),
+            "{out}"
+        );
         clear_env();
         std::fs::remove_dir_all(&dir).ok();
     }

@@ -883,6 +883,29 @@ impl document_intelligence::service::ArchitectureFactsPort for ArchitectureFacts
         })
     }
 }
+/// The `system.capabilities` language block (ML-D2), projected entirely from
+/// the memory service's existing runtime facts (no new measurement):
+/// `analyzer` is the attached CJK analyser (name + version) or `null` for the
+/// historical single-character granularity; `detection_languages` is the
+/// detector's decided set (static); `embedding_model` is the active embedding
+/// profile or `null` when no embedder is wired; `multilingual` is true when
+/// language-aware retrieval (analyser or folding) is configured. It lives here
+/// (the handlers root) so the `system.capabilities` binding in `system.rs`
+/// stays within the handler god-file ceiling.
+pub(crate) fn language_capability(memory: &MemoryService) -> Value {
+    let analyzer = memory.cjk_analyzer().map(|analyser| {
+        serde_json::json!({
+            "name": analyser.name(),
+            "version": analyser.version(),
+        })
+    });
+    serde_json::json!({
+        "analyzer": analyzer,
+        "detection_languages": memory_domain::language::detection_languages(),
+        "embedding_model": memory.embedding_model(),
+        "multilingual": memory.cjk_analyzer().is_some() || memory.diacritic_fold(),
+    })
+}
 pub fn build(services: &Services) -> Result<Gateway, String> {
     let mut gateway = Gateway::new().with_directory(Arc::clone(&services.directory));
     // §31.5 consistency: the published index generation travels on every

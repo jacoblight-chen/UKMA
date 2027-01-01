@@ -308,22 +308,58 @@ fn embedding_pooling(
 }
 
 /// Attach the dictionary-driven CJK analyser when the operator opts in
-/// (FC-C4): `UKMA_CJK_ANALYZER` set (any value) wires
-/// [`cjk::JiebaCjkAnalyzer`]; unset keeps the domain's historical
-/// single-character CJK granularity.
+/// (FC-C4 / ML-E1): the `[language] analyzer` setting (`jieba` wires
+/// [`cjk::JiebaCjkAnalyzer`]; `char` / `none` / unset keep the domain's
+/// historical single-character CJK granularity), with `UKMA_CJK_ANALYZER` as a
+/// backwards-compatible override. An unrecognised value is a named refusal —
+/// never a silent downgrade.
 ///
-/// The gate is an explicit env var, mirroring `UKMA_COMPILE_MODEL`: CJK
-/// segmentation is part of the index's tokenization contract, so upgrading it
-/// is a deployment decision, never a silent default. With the analyser
+/// CJK segmentation is part of the index's tokenization contract, so upgrading
+/// it is a deployment decision, never a silent default. With the analyser
 /// attached, the first index rebuild after start re-tokenizes every document,
 /// so an existing deployment sees word-level retrieval after one rebuild — no
 /// manual migration step.
 pub fn attach_cjk_analyzer(service: MemoryService) -> MemoryService {
-    if std::env::var_os("UKMA_CJK_ANALYZER").is_some() {
-        service.with_cjk_analyzer(Arc::new(cjk::JiebaCjkAnalyzer::new()))
-    } else {
-        service
+    // `UKMA_CJK_ANALYZER` stays the override (backwards compatible); the
+    // `[language] analyzer` file setting is the configured source. The config
+    // layer already applies env > file precedence, so reading the resolved
+    // `language.analyzer()` covers both — but the env var is also read
+    // directly so a value set *after* config load still takes effect.
+    let configured = std::env::var("UKMA_CJK_ANALYZER")
+        .ok()
+        .or_else(|| ukma_config::load().language.analyzer.value.clone());
+    match configured.as_deref() {
+        None | Some("") | Some("char") | Some("none") => service,
+        Some("jieba") => service.with_cjk_analyzer(Arc::new(cjk::JiebaCjkAnalyzer::new())),
+        Some(other) => {
+            // A value outside the closed set is a deployment error, named — not
+            // a silent fallback to char granularity (INV-06).
+            eprintln!(
+                "ukma-composition: UKMA_CJK_ANALYZER / [language] analyzer has an \
+                 unrecognised value `{other}`; keeping the default char granularity \
+                 (expected one of: jieba, char, none)"
+            );
+            service
+        }
     }
+}
+
+/// Attach diacritic folding when the operator opts in (ML-B7): the
+/// `[language] folding` setting (default off), with `UKMA_LANGUAGE_FOLDING` as
+/// the environment override the config layer already resolves. Off is the
+/// historical behaviour — tokens are produced exactly as before, so the
+/// attachment is a pure opt-in upgrade.
+///
+/// Folding is part of the index's tokenization contract (like the CJK
+/// analyser): the index and the query path must fold the same way, or their
+/// tokens stop matching. With folding on, the first index rebuild after start
+/// re-tokenizes every document, so an existing deployment sees folded retrieval
+/// after one rebuild — no manual migration step.
+pub fn attach_diacritic_fold(service: MemoryService) -> MemoryService {
+    // The config layer applies env > file precedence, so the resolved boolean
+    // covers both sources.
+    let fold = ukma_config::load().language.folding.value;
+    service.with_diacritic_fold(fold)
 }
 
 /// Attach the process-wide LLM runtime's ports to a memory service

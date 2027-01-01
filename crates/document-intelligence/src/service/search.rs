@@ -17,10 +17,14 @@ impl DocumentService {
                 actual: format!("{}/{}", ctx.scope.tenant_id, ctx.scope.project_id),
             });
         }
+        // ML-B3 (docs/UKMA_L0-L5_Multilingual_Plan.md): Unicode lowercase, not
+        // ASCII — a query or block in German (`Ä`/`ä`), Turkish (`İ`), Japanese
+        // or Chinese folds consistently. ASCII lowercasing left non-ASCII
+        // terms unmatched against their own lowercased text.
         let terms: Vec<String> = request
             .query
             .split_whitespace()
-            .map(|term| term.to_ascii_lowercase())
+            .map(|term| term.to_lowercase())
             .collect();
         if terms.is_empty() {
             return Err(DocumentError::InvalidArgument {
@@ -41,6 +45,34 @@ impl DocumentService {
                 && !request.document_refs.contains(&index.document_id)
             {
                 continue;
+            }
+            // ML-D1 (docs/UKMA_L0-L5_Multilingual_Plan.md): the language filter
+            // (`document.search.languages` fulfillment — it was a silent no-op).
+            // A document's language is the caller-declared `language_hint`,
+            // normalised with the shallow ML-A2 rule (trim / lowercase /
+            // `_`→`-`); matching is exact after normalisation (no prefix
+            // matching — that is the `[WIRE]` deviation ML-A2 recorded, so
+            // `zh` does not match a `zh-Hant` document). A document with **no**
+            // hint has no language and never matches a language-filtered search
+            // (fail-closed: the honest absence, never "matches everything").
+            // Auto-detection is out of scope for this crate (no detector here;
+            // "don't guess" — §12.1). An empty `languages` is a no-op (existing
+            // callers are unaffected).
+            if !request.languages.is_empty() {
+                let doc_lang = index
+                    .source
+                    .language_hint
+                    .as_deref()
+                    .map(storage_ports::normalize_language_tag);
+                let matches = doc_lang.as_deref().is_some_and(|doc_lang| {
+                    request
+                        .languages
+                        .iter()
+                        .any(|wanted| storage_ports::normalize_language_tag(wanted) == doc_lang)
+                });
+                if !matches {
+                    continue;
+                }
             }
             // Content metadata filter (ADR-108, S09): AND semantics — a
             // document matches only when it carries **all** of the requested
@@ -65,7 +97,7 @@ impl DocumentService {
                 if !request.block_kinds.is_empty() && !request.block_kinds.contains(&block.kind) {
                     continue;
                 }
-                let lower = text.to_ascii_lowercase();
+                let lower = text.to_lowercase();
                 let matched = terms.iter().filter(|term| lower.contains(*term)).count();
                 if matched == 0 {
                     continue;

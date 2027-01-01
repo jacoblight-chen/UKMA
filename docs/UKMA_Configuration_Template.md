@@ -10,9 +10,9 @@
 
 UKMA 只有**一個**設定檔表面，分兩層；每個欄位Independent解析（12-factor 優先序）：
 
-| 層級 | 路徑 | 覆寫環境變數 |
-| --- | --- | --- |
-| 專案層 | `<project>/.ukma/ukma.json` | `UKMA_CONFIG` |
+| 層級     | 路徑                                                            | 覆寫環境變數       |
+| -------- | --------------------------------------------------------------- | ------------------ |
+| 專案層   | `<project>/.ukma/ukma.json`                                     | `UKMA_CONFIG`      |
 | 使用者層 | `~/.ukma/ukma.json`（Windows：`%USERPROFILE%\.ukma\ukma.json`） | `UKMA_USER_CONFIG` |
 
 > **`ukma init` 会播种專案層**：init 在写 manifest 的同时，若 `.ukma/ukma.json`
@@ -58,7 +58,7 @@ ukma config show      # 印出解析後的有效設定（憑證遮罩）＋來�
 
 ---
 
-## 2. 完整範本（全部 13 個區段）
+## 2. 完整範本（全部 14 個區段）
 
 以下範本包含**每個**已知欄位。所有欄位都是可選的——不寫的欄位走
 下一層或預設值。請按需刪除不需要的區段；**空檔案 `{}` 完全合法**。
@@ -67,113 +67,121 @@ ukma config show      # 印出解析後的有效設定（憑證遮罩）＋來�
 {
   // ── 儲存／記憶域 profile（工廠輸入：選 adapter 組合） ─────────────
   "profile": {
-    "kind": "memory",                    // "memory"（全記憶）/ "embedded"（單主機 JSON canonical store）/ "sqlite" / "postgres" / "mysql"；預設 ""（執行期決定）
-    "db_path": "./.ukma/data/ukma.db",   // 儲存檔案路徑（kind=sqlite 時為 SQLite 檔；kind=embedded 時為 JSON store 檔）
-    "tenant_id": "tenant-dev",           // 多租戶隔離；預設 "default"
-    "project_id": "project-dev",         // 專案隔離；預設 "default"
-    "postgres_url": "",                  // Postgres DSN（kind=postgres 時）
-    "qdrant_url": "",                    // Qdrant 位址（向量埠，kind=postgres 時）
-    "mysql_url": "mysql://root@127.0.0.1:3306/ukma_test",  // MySQL DSN（kind=mysql 時；缺 DSN 是有名稱的拒絕）
-    "neo4j_url": ""                      // Neo4j HTTP 端點（kind=postgres 的選填圖附加元件；設定後 Graph 埠由 Neo4j 承擔，
-                                         // 需 `--features pgqdrant,neo4jprofile`；憑證留在環境變數 UKMA_NEO4J_USER/PASSWORD/DATABASE）
+    "kind": "memory", // "memory"（全記憶）/ "embedded"（單主機 JSON canonical store）/ "sqlite" / "postgres" / "mysql"；預設 ""（執行期決定）
+    "db_path": "./.ukma/data/ukma.db", // 儲存檔案路徑（kind=sqlite 時為 SQLite 檔；kind=embedded 時為 JSON store 檔）
+    "tenant_id": "tenant-dev", // 多租戶隔離；預設 "default"
+    "project_id": "project-dev", // 專案隔離；預設 "default"
+    "postgres_url": "", // Postgres DSN（kind=postgres 時）
+    "qdrant_url": "", // Qdrant 位址（向量埠，kind=postgres 時）
+    "mysql_url": "mysql://root@127.0.0.1:3306/ukma_test", // MySQL DSN（kind=mysql 時；缺 DSN 是有名稱的拒絕）
+    "neo4j_url": "", // Neo4j HTTP 端點（kind=postgres 的選填圖附加元件；設定後 Graph 埠由 Neo4j 承擔，
+    // 需 `--features pgqdrant,neo4jprofile`；憑證留在環境變數 UKMA_NEO4J_USER/PASSWORD/DATABASE）
   },
 
   // ── 靜態加密（at-rest encryption key） ───────────────────────────
   "encryption": {
-    "key_env": "UKMA_ENCRYPTION_KEY",    // 密鑰所在的環境變數「名稱」；預設即 UKMA_ENCRYPTION_KEY
-    "key_id": "kid-1",                   // 密鑰識別（鑰匙輪換時記錄用）；預設 None
-    "required": false                    // true 時：密鑰缺席是「有報告的失敗」，不靜默降級為明文
+    "key_env": "UKMA_ENCRYPTION_KEY", // 密鑰所在的環境變數「名稱」；預設即 UKMA_ENCRYPTION_KEY
+    "key_id": "kid-1", // 密鑰識別（鑰匙輪換時記錄用）；預設 None
+    "required": false, // true 時：密鑰缺席是「有報告的失敗」，不靜默降級為明文
   },
 
   // ── LLM 模型端點 ─────────────────────────────────────────────────
   "llm": {
-    "base_url": "https://api.openai.com/v1",  // OpenAI 相容端點
-    "api_key_env": "UKMA_LLM_API_KEY",        // API key 環境變數「名稱」
-    "model": "gpt-4o-mini",                   // 模型名
-    "timeout_secs": 120,                      // 請求逾時；預設 120
-    "via_gateway": null,                      // "1" 時模型埠改走本地 gateway proxy（ADR-104）
-    "gateway_key_env": "UKMA_GATEWAY_KEY",    // gateway 簽發 key 環境變數「名稱」
-    "gateway_port": 8787                      // gateway proxy 埠；預設 8787
+    "base_url": "https://api.openai.com/v1", // OpenAI 相容端點
+    "api_key_env": "UKMA_LLM_API_KEY", // API key 環境變數「名稱」
+    "model": "gpt-4o-mini", // 模型名
+    "timeout_secs": 120, // 請求逾時；預設 120
+    "via_gateway": null, // "1" 時模型埠改走本地 gateway proxy（ADR-104）
+    "gateway_key_env": "UKMA_GATEWAY_KEY", // gateway 簽發 key 環境變數「名稱」
+    "gateway_port": 8787, // gateway proxy 埠；預設 8787
   },
 
   // ── VLM（視覺模型，影像理解用） ─────────────────────────────────
   "vlm": {
-    "base_url": "https://api.openai.com/v1",  // 預設 None（未設定即「unwired」）
-    "api_key_env": "UKMA_VLM_API_KEY",        // API key 環境變數「名稱」
-    "model": "gpt-4o-mini"                    // 預設 "gpt-4o-mini"
+    "base_url": "https://api.openai.com/v1", // 預設 None（未設定即「unwired」）
+    "api_key_env": "UKMA_VLM_API_KEY", // API key 環境變數「名稱」
+    "model": "gpt-4o-mini", // 預設 "gpt-4o-mini"
   },
 
   // ── Embedding（遠端 API 或本地 ONNX 二選一） ────────────────────
   "embedding": {
-    "base_url": null,                        // 遠端 API 端點（例如 OpenAI embeddings）
-    "api_key_env": "UKMA_EMBED_API_KEY",     // API key 環境變數「名稱」
-    "model": null,                           // 遠端模型名
-    "dimension": 1536,                       // 向量維度
-    "onnx_model_path": null,                 // 本地 ONNX 路徑（model_int8.onnx）
-    "onnx_tokenizer_path": null,             // 本地 tokenizer 路徑（tokenizer.json）
-    "onnx_models_dir": null                  // 本地模型根目錄
+    "base_url": null, // 遠端 API 端點（例如 OpenAI embeddings）
+    "api_key_env": "UKMA_EMBED_API_KEY", // API key 環境變數「名稱」
+    "model": null, // 遠端模型名
+    "dimension": 1536, // 向量維度
+    "onnx_model_path": null, // 本地 ONNX 路徑（model_int8.onnx）
+    "onnx_tokenizer_path": null, // 本地 tokenizer 路徑（tokenizer.json）
+    "onnx_models_dir": null, // 本地模型根目錄
   },
 
   // ── Rerank（cross-encoder 重新排序，選用） ───────────────────────
   "rerank": {
-    "model_dir": null,                       // 已佈建的 cross-encoder 目錄
-    "model": null                            // 操作者選擇性啟用的 reranker 模型名
+    "model_dir": null, // 已佈建的 cross-encoder 目錄
+    "model": null, // 操作者選擇性啟用的 reranker 模型名
   },
 
   // ── 資料庫連線（gateway 開機時自動連線一次） ────────────────────
   "db": {
-    "tenant_id": "tenant-dev",               // 預設 "tenant-dev"
-    "project_id": "project-dev",             // 預設 "project-dev"
+    "tenant_id": "tenant-dev", // 預設 "tenant-dev"
+    "project_id": "project-dev", // 預設 "project-dev"
     "connections": [
       {
-        "connection_id": "analytics",        // 可選識別名（缺自動派生）
-        "engine": "postgres",                // "sqlite" / "postgres" / "mysql"（必填）
-        "endpoint": "db.example.com:5432",   // host:port 或 SQLite 檔案路徑（必填）
-        "database": "metrics",               // database/schema（SQLite 留空）
-        "credential_env": "UKMA_DB_PG_PASSWORD"  // 憑證環境變數「名稱」（憑證值永不落盤）
-      }
-    ]
+        "connection_id": "analytics", // 可選識別名（缺自動派生）
+        "engine": "postgres", // "sqlite" / "postgres" / "mysql"（必填）
+        "endpoint": "db.example.com:5432", // host:port 或 SQLite 檔案路徑（必填）
+        "database": "metrics", // database/schema（SQLite 留空）
+        "credential_env": "UKMA_DB_PG_PASSWORD", // 憑證環境變數「名稱」（憑證值永不落盤）
+      },
+    ],
   },
 
   // ── 遠端 gateway（嵌入式引擎之外的 remote 模式） ─────────────────
   "gateway": {
-    "url": "http://127.0.0.1:8080",          // 遠端 gateway URL；預設 http://127.0.0.1:8080
-    "key_env": "UKMA_GATEWAY_KEY",           // gateway key 環境變數「名稱」
-    "port": null                             // gateway proxy 埠；預設 None
+    "url": "http://127.0.0.1:8080", // 遠端 gateway URL；預設 http://127.0.0.1:8080
+    "key_env": "UKMA_GATEWAY_KEY", // gateway key 環境變數「名稱」
+    "port": null, // gateway proxy 埠；預設 None
   },
 
   // ── Hooks（host 生命週期事件的授權範圍） ─────────────────────────
   "hooks": {
-    "scopes": "memory:read,memory:write",    // hook 使用的 scope 清單（逗號分隔）
-    "tenant_id": "tenant-dev",               // 預設 "default"
-    "project_id": "project-dev",             // 預設 "default"
-    "agent_id": null,                        // hook 綁定的 agent；預設 None
-    "session_id": null                       // hook 綁定的 session；預設 None
+    "scopes": "memory:read,memory:write", // hook 使用的 scope 清單（逗號分隔）
+    "tenant_id": "tenant-dev", // 預設 "default"
+    "project_id": "project-dev", // 預設 "default"
+    "agent_id": null, // hook 綁定的 agent；預設 None
+    "session_id": null, // hook 綁定的 session；預設 None
   },
 
   // ── Daemon（背景索引 daemon 的時序） ─────────────────────────────
   "daemon": {
-    "poll_secs": 30,                         // 輪詢間隔；預設 30
-    "idle_secs": 3600                        // 閒置逾時（自動停止）；預設 3600
+    "poll_secs": 30, // 輪詢間隔；預設 30
+    "idle_secs": 3600, // 閒置逾時（自動停止）；預設 3600
   },
 
   // ── 知識抽取 ─────────────────────────────────────────────────────
   "extraction": {
-    "compile_model": null                    // 編譯用的模型名；預設 None
+    "compile_model": null, // 編譯用的模型名；預設 None
   },
 
   // ── 媒體（OCR／轉錄） ────────────────────────────────────────────
   "media": {
-    "tesseract_bin": "tesseract",            // Tesseract 執行檔；預設 "tesseract"
-    "base_url": null,                        // 媒體服務端點（預設 None）
-    "api_key_env": "UKMA_MEDIA_API_KEY",     // API key 環境變數「名稱」
-    "model": null                            // 媒體模型名；預設 None
+    "tesseract_bin": "tesseract", // Tesseract 執行檔；預設 "tesseract"
+    "base_url": null, // 媒體服務端點（預設 None）
+    "api_key_env": "UKMA_MEDIA_API_KEY", // API key 環境變數「名稱」
+    "model": null, // 媒體模型名；預設 None
   },
 
   // ── 安全（root API key 開機 bootstrap） ──────────────────────────
   "security": {
-    "root_api_key_env": "UKMA_ROOT_API_KEY"  // root API key 環境變數「名稱」
-  }
+    "root_api_key_env": "UKMA_ROOT_API_KEY", // root API key 環境變數「名稱」
+  },
+
+  // ── 語言（多語檢索：CJK 分析器／變音符號折疊） ───────────────────
+  "language": {
+    "analyzer": null, // CJK 分析器："jieba"（詞典分詞）／"char"／"none"；預設 None
+    "folding": false, // 查詢／索引變音符號折疊（ML-B7）；預設 false
+    "cross_lingual_expansion": false, // 保留：跨語言擴展（本計畫未啟用）
+    "detection": null, // 保留：語言偵測開關（偵測一律執行；有效預設 true）
+  },
 }
 ```
 
@@ -194,19 +202,19 @@ ukma config show      # 印出解析後的有效設定（憑證遮罩）＋來�
     "kind": "sqlite",
     // 本機磁碟上的專用共用目錄（非 .ukma/、非網路磁碟、非雲端同步目錄）。
     // 目錄必須已存在：自訂 db_path 的父目錄缺席是有名稱的錯誤，不靜默 mkdir。
-    "db_path": "D:\\ukma-shared\\ukma-team.sqlite",   // Windows 範例
+    "db_path": "D:\\ukma-shared\\ukma-team.sqlite", // Windows 範例
     // "db_path": "/var/lib/ukma/ukma-team.sqlite",   // Linux/macOS 範例
     // 每人／每團隊設不同的 tenant/project：預設都是 "default"，
     // 不设就会全部落进同一个 scope（等于没有隔离）。
     "tenant_id": "team-acme",
-    "project_id": "default"
+    "project_id": "default",
   },
   "encryption": {
     // 共用檔案是團隊共有的實體資產：建議啟用 at-rest 加密。
     "key_env": "UKMA_ENCRYPTION_KEY",
     "key_id": "kid-1",
-    "required": true
-  }
+    "required": true,
+  },
 }
 ```
 
@@ -242,8 +250,8 @@ filesystem。适合单进程、单写入者的本机部署。
     // JSON store 档路径。父目录必须已存在；档在首次 flush 时建立。
     "db_path": "D:\\ukma-embedded\\ukma.json",
     "tenant_id": "team-acme",
-    "project_id": "default"
-  }
+    "project_id": "default",
+  },
 }
 ```
 
@@ -289,57 +297,57 @@ filesystem。适合单进程、单写入者的本机部署。
 
 環境變數是最高優先層；每個欄位都有專屬的 12-factor 變數：
 
-| 區段.欄位 | 環境變數 | 預設值 |
-| --- | --- | --- |
-| （檔案路徑） | `UKMA_CONFIG` / `UKMA_USER_CONFIG` | `.ukma/ukma.json` / `~/.ukma/ukma.json` |
-| profile.kind | `UKMA_PROFILE` | `""` |
-| profile.db_path | `UKMA_DB_PATH` | `""` |
-| profile.tenant_id | `UKMA_TENANT_ID` | `"default"` |
-| profile.project_id | `UKMA_PROJECT_ID` | `"default"` |
-| profile.postgres_url | `UKMA_PG_URL` | `""` |
-| profile.qdrant_url | `UKMA_QDRANT_URL` | `""` |
-| profile.mysql_url | `UKMA_MYSQL_URL` | `""` |
-| profile.neo4j_url | `UKMA_NEO4J_URL` | `""` |
-| encryption.key_env | （檔名本身是變數名；變數預設 `UKMA_ENCRYPTION_KEY`） | `UKMA_ENCRYPTION_KEY` |
-| encryption.key_id | `UKMA_ENCRYPTION_KEY_ID` | `None` |
-| encryption.required | `UKMA_ENCRYPTION_REQUIRED` | `false` |
-| llm.base_url | `UKMA_LLM_BASE_URL` | `None` |
-| llm.model | `UKMA_LLM_MODEL` | `None` |
-| llm.timeout_secs | `UKMA_LLM_TIMEOUT_SECS` | `120` |
-| llm.via_gateway | `UKMA_LLM_VIA_GATEWAY` | `None` |
-| llm.gateway_port | `UKMA_GATEWAY_PORT` | `8787` |
-| llm 憑證 | `UKMA_LLM_API_KEY`（直接）或檔案 `api_key_env` 指向的變數 | 未設定 → unwired |
-| vlm.base_url | `UKMA_VLM_BASE_URL` | `None` |
-| vlm.model | `UKMA_VLM_MODEL` | `"gpt-4o-mini"` |
-| vlm 憑證 | `UKMA_VLM_API_KEY`（直接）或檔案 `api_key_env` | 未設定 |
-| embedding.base_url | `UKMA_EMBED_BASE_URL` | `None` |
-| embedding.model | `UKMA_EMBED_MODEL` | `None` |
-| embedding.dimension | `UKMA_EMBED_DIMENSION` | `None` |
-| embedding.onnx_model_path | `UKMA_ONNX_MODEL_PATH` | `None` |
-| embedding.onnx_tokenizer_path | `UKMA_ONNX_TOKENIZER_PATH` | `None` |
-| embedding.onnx_models_dir | `UKMA_ONNX_MODELS_DIR` | `None` |
-| embedding 憑證 | `UKMA_EMBED_API_KEY`（直接）或檔案 `api_key_env` | 未設定 |
-| rerank.model_dir | `UKMA_RERANKER_MODEL_DIR` | `None` |
-| rerank.model | `UKMA_RERANKER_MODEL` | `None` |
-| db.tenant_id | `UKMA_DB_TENANT_ID` | `"tenant-dev"` |
-| db.project_id | `UKMA_DB_PROJECT_ID` | `"project-dev"` |
-| db.connections | （無環境變數；僅檔案層） | `[]` |
-| gateway.url | `UKMA_GATEWAY_URL` | `"http://127.0.0.1:8080"` |
-| gateway.port | `UKMA_GATEWAY_PROXY_PORT` | `None` |
-| gateway 憑證 | `UKMA_GATEWAY_KEY`（直接）或檔案 `key_env` | 未設定 |
-| hooks.scopes | `UKMA_HOOK_SCOPES` | `None` |
-| hooks.tenant_id | `UKMA_TENANT_ID` | `"default"` |
-| hooks.project_id | `UKMA_PROJECT_ID` | `"default"` |
-| hooks.agent_id | `UKMA_AGENT_ID` | `None` |
-| hooks.session_id | `UKMA_SESSION_ID` | `None` |
-| daemon.poll_secs | `UKMA_DAEMON_POLL_SECS` | `30` |
-| daemon.idle_secs | `UKMA_DAEMON_IDLE_SECS` | `3600` |
-| extraction.compile_model | `UKMA_COMPILE_MODEL` | `None` |
-| media.tesseract_bin | `UKMA_TESSERACT_BIN` | `"tesseract"` |
-| media.base_url | `UKMA_MEDIA_BASE_URL` | `None` |
-| media.model | `UKMA_MEDIA_MODEL` | `None` |
-| media 憑證 | `UKMA_MEDIA_API_KEY`（直接）或檔案 `api_key_env` | 未設定 |
-| security 憑證 | `UKMA_ROOT_API_KEY`（直接）或檔案 `root_api_key_env` | 未設定 |
+| 區段.欄位                     | 環境變數                                                  | 預設值                                  |
+| ----------------------------- | --------------------------------------------------------- | --------------------------------------- |
+| （檔案路徑）                  | `UKMA_CONFIG` / `UKMA_USER_CONFIG`                        | `.ukma/ukma.json` / `~/.ukma/ukma.json` |
+| profile.kind                  | `UKMA_PROFILE`                                            | `""`                                    |
+| profile.db_path               | `UKMA_DB_PATH`                                            | `""`                                    |
+| profile.tenant_id             | `UKMA_TENANT_ID`                                          | `"default"`                             |
+| profile.project_id            | `UKMA_PROJECT_ID`                                         | `"default"`                             |
+| profile.postgres_url          | `UKMA_PG_URL`                                             | `""`                                    |
+| profile.qdrant_url            | `UKMA_QDRANT_URL`                                         | `""`                                    |
+| profile.mysql_url             | `UKMA_MYSQL_URL`                                          | `""`                                    |
+| profile.neo4j_url             | `UKMA_NEO4J_URL`                                          | `""`                                    |
+| encryption.key_env            | （檔名本身是變數名；變數預設 `UKMA_ENCRYPTION_KEY`）      | `UKMA_ENCRYPTION_KEY`                   |
+| encryption.key_id             | `UKMA_ENCRYPTION_KEY_ID`                                  | `None`                                  |
+| encryption.required           | `UKMA_ENCRYPTION_REQUIRED`                                | `false`                                 |
+| llm.base_url                  | `UKMA_LLM_BASE_URL`                                       | `None`                                  |
+| llm.model                     | `UKMA_LLM_MODEL`                                          | `None`                                  |
+| llm.timeout_secs              | `UKMA_LLM_TIMEOUT_SECS`                                   | `120`                                   |
+| llm.via_gateway               | `UKMA_LLM_VIA_GATEWAY`                                    | `None`                                  |
+| llm.gateway_port              | `UKMA_GATEWAY_PORT`                                       | `8787`                                  |
+| llm 憑證                      | `UKMA_LLM_API_KEY`（直接）或檔案 `api_key_env` 指向的變數 | 未設定 → unwired                        |
+| vlm.base_url                  | `UKMA_VLM_BASE_URL`                                       | `None`                                  |
+| vlm.model                     | `UKMA_VLM_MODEL`                                          | `"gpt-4o-mini"`                         |
+| vlm 憑證                      | `UKMA_VLM_API_KEY`（直接）或檔案 `api_key_env`            | 未設定                                  |
+| embedding.base_url            | `UKMA_EMBED_BASE_URL`                                     | `None`                                  |
+| embedding.model               | `UKMA_EMBED_MODEL`                                        | `None`                                  |
+| embedding.dimension           | `UKMA_EMBED_DIMENSION`                                    | `None`                                  |
+| embedding.onnx_model_path     | `UKMA_ONNX_MODEL_PATH`                                    | `None`                                  |
+| embedding.onnx_tokenizer_path | `UKMA_ONNX_TOKENIZER_PATH`                                | `None`                                  |
+| embedding.onnx_models_dir     | `UKMA_ONNX_MODELS_DIR`                                    | `None`                                  |
+| embedding 憑證                | `UKMA_EMBED_API_KEY`（直接）或檔案 `api_key_env`          | 未設定                                  |
+| rerank.model_dir              | `UKMA_RERANKER_MODEL_DIR`                                 | `None`                                  |
+| rerank.model                  | `UKMA_RERANKER_MODEL`                                     | `None`                                  |
+| db.tenant_id                  | `UKMA_DB_TENANT_ID`                                       | `"tenant-dev"`                          |
+| db.project_id                 | `UKMA_DB_PROJECT_ID`                                      | `"project-dev"`                         |
+| db.connections                | （無環境變數；僅檔案層）                                  | `[]`                                    |
+| gateway.url                   | `UKMA_GATEWAY_URL`                                        | `"http://127.0.0.1:8080"`               |
+| gateway.port                  | `UKMA_GATEWAY_PROXY_PORT`                                 | `None`                                  |
+| gateway 憑證                  | `UKMA_GATEWAY_KEY`（直接）或檔案 `key_env`                | 未設定                                  |
+| hooks.scopes                  | `UKMA_HOOK_SCOPES`                                        | `None`                                  |
+| hooks.tenant_id               | `UKMA_TENANT_ID`                                          | `"default"`                             |
+| hooks.project_id              | `UKMA_PROJECT_ID`                                         | `"default"`                             |
+| hooks.agent_id                | `UKMA_AGENT_ID`                                           | `None`                                  |
+| hooks.session_id              | `UKMA_SESSION_ID`                                         | `None`                                  |
+| daemon.poll_secs              | `UKMA_DAEMON_POLL_SECS`                                   | `30`                                    |
+| daemon.idle_secs              | `UKMA_DAEMON_IDLE_SECS`                                   | `3600`                                  |
+| extraction.compile_model      | `UKMA_COMPILE_MODEL`                                      | `None`                                  |
+| media.tesseract_bin           | `UKMA_TESSERACT_BIN`                                      | `"tesseract"`                           |
+| media.base_url                | `UKMA_MEDIA_BASE_URL`                                     | `None`                                  |
+| media.model                   | `UKMA_MEDIA_MODEL`                                        | `None`                                  |
+| media 憑證                    | `UKMA_MEDIA_API_KEY`（直接）或檔案 `api_key_env`          | 未設定                                  |
+| security 憑證                 | `UKMA_ROOT_API_KEY`（直接）或檔案 `root_api_key_env`      | 未設定                                  |
 
 憑證解析順序一律是：**直接環境變數** → **檔案 `*_env` 指向的變數**。
 兩者都未設定 = 該能力「unconfigured」（誠實狀態，不是錯誤）。
@@ -366,20 +374,20 @@ filesystem。适合单进程、单写入者的本机部署。
 
 ## 5. 修改後何時生效？
 
-| 途徑 | 生效時機 |
-| --- | --- |
-| 直接編輯檔案 | **下次啟動**（runtime 元件每進程只讀一次檔案） |
-| `ukma llm-setup` / `ukma db-setup` wizard | 寫入同一檔案；wizard 執行期即用新值 |
-| gateway `system.config_set`（SYS-54） | 寫檔後回傳 `restart_required: true` |
-| 環境變數 | 每次使用時讀取（憑證類）或下次啟動（其餘） |
+| 途徑                                      | 生效時機                                       |
+| ----------------------------------------- | ---------------------------------------------- |
+| 直接編輯檔案                              | **下次啟動**（runtime 元件每進程只讀一次檔案） |
+| `ukma llm-setup` / `ukma db-setup` wizard | 寫入同一檔案；wizard 執行期即用新值            |
+| gateway `system.config_set`（SYS-54）     | 寫檔後回傳 `restart_required: true`            |
+| 環境變數                                  | 每次使用時讀取（憑證類）或下次啟動（其餘）     |
 
 ## 6. 線路操作（無 shell 存取時的遠端介面）
 
-| 操作 | 權限 | 用途 |
-| --- | --- | --- |
-| `system.config_get`（SYS-53） | `system:read` | 解析後有效值（13 區段）＋層級載入報告；憑證遮罩 |
-| `system.config_set`（SYS-54） | `system:manage`（冪等鍵） | 欄位層級合併部分 `UkmaConfigFile`；拒未知區段／明文憑證 |
-| `system.update_configuration`（SYS-47） | `system:manage` | **僅 runtime**：改執行中進程的 key map，不落盤 |
+| 操作                                    | 權限                      | 用途                                                    |
+| --------------------------------------- | ------------------------- | ------------------------------------------------------- |
+| `system.config_get`（SYS-53）           | `system:read`             | 解析後有效值（13 區段）＋層級載入報告；憑證遮罩         |
+| `system.config_set`（SYS-54）           | `system:manage`（冪等鍵） | 欄位層級合併部分 `UkmaConfigFile`；拒未知區段／明文憑證 |
+| `system.update_configuration`（SYS-47） | `system:manage`           | **僅 runtime**：改執行中進程的 key map，不落盤          |
 
 web-studio 的 System → Models & configuration 頁（ADR-105 統一設定檔頁面）
 版面：**Status**（模型接線＋storage profile 摘要，Refresh 同時拉

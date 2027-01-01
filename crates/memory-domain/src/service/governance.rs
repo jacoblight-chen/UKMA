@@ -5,6 +5,18 @@
 
 use super::*;
 
+/// ML-A6: one accepted translation queued for the cache feed (the source text
+/// and its language, the translated language and text, and the source
+/// revision). Grouped into a struct so `cache_translation` stays within the
+/// argument-count lint.
+struct TranslationFeed {
+    source_text: String,
+    source_lang: String,
+    translated_lang: String,
+    translated_text: String,
+    revision: String,
+}
+
 impl MemoryService {
     // -- MAPI-38..41 ---------------------------------------------------------
 
@@ -505,6 +517,38 @@ impl MemoryService {
         })
     }
 
+    /// ML-A6: feed one accepted translation into the translation cache.
+    ///
+    /// This is a *derived-projection* write: a cache that refuses (a
+    /// read-only port) or fails does **not** fail the review — the canonical
+    /// `translations[]` attachment is the record, and a full warm rebuilds
+    /// the cache. The key follows §25.4: text hash + language pair +
+    /// translator version + ACL scope + source revision.
+    fn cache_translation(&self, feed: &TranslationFeed, scope: &ItemScope, now: i64) {
+        let Some(port) = self.translation_cache.as_ref() else {
+            return;
+        };
+        let text_hash = format!(
+            "sha256:{}",
+            <sha2::Sha256 as sha2::Digest>::digest(feed.source_text.as_bytes())
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        );
+        let Ok(key) = crate::language::TranslationCacheKey::new(
+            text_hash,
+            &feed.source_lang,
+            &feed.translated_lang,
+            "review-extraction-v1",
+            format!("{}␟{}", scope.tenant_id, scope.project_id),
+            &feed.revision,
+        ) else {
+            // An incomplete key is not cached; the canonical attachment stands.
+            return;
+        };
+        let _ = port.put(&key, &feed.translated_text, now);
+    }
+
     // -- MAPI-35 -------------------------------------------------------------
 
     /// `memory.review_extraction` ? accept or reject proposals.
@@ -607,7 +651,15 @@ impl MemoryService {
                 continue;
             }
             let body = proposal.body();
+            // ML-A6: the cache feed needs the source text, and both branches
+            // below move `body` into the revision machinery — take the clone
+            // here (reviews are gated and rare; one clone is negligible).
+            let source_for_cache = body.clone();
             let sequence = state.next_sequence();
+            // ML-A6: the accepted translation to feed the cache after the
+            // match (source text, source language, translated language,
+            // translated text, revision).
+            let mut fed_translation: Option<TranslationFeed> = None;
             let target = Self::live_item_for(&state, &requested, proposal.kind, &proposal.key)
                 .map(|(id, _)| id.clone());
             let (item_id, etag, change) = match target {
@@ -638,6 +690,22 @@ impl MemoryService {
                         }
                     }
                     let etag = item.revisions.head().etag.clone();
+                    // ML-A6: feed the accepted translation to the cache (a
+                    // derived projection; a refusal here never fails the
+                    // review — the canonical attachment above is the record).
+                    // Captured before `state.index_stale` ends the `item`
+                    // borrow, so `head_language(item)` still sees the item.
+                    if translation_attached {
+                        if let Some(translation) = &proposal.translation {
+                            fed_translation = Some(TranslationFeed {
+                                source_text: source_for_cache,
+                                source_lang: head_language(item),
+                                translated_lang: translation.language.clone(),
+                                translated_text: translation.text.clone(),
+                                revision: etag.clone(),
+                            });
+                        }
+                    }
                     if translation_attached {
                         state.index_stale = true;
                     }
@@ -671,6 +739,18 @@ impl MemoryService {
                             }]
                         })
                         .unwrap_or_default();
+                    // ML-A6: a created item's translation feeds the cache too
+                    // (the source text is the claim body just stored).
+                    if let Some(translation) = &proposal.translation {
+                        let source_lang = crate::language::detect_language(&source_for_cache).tag;
+                        fed_translation = Some(TranslationFeed {
+                            source_text: source_for_cache,
+                            source_lang,
+                            translated_lang: translation.language.clone(),
+                            translated_text: translation.text.clone(),
+                            revision: etag.clone(),
+                        });
+                    }
                     state.items.insert(
                         item_id.clone(),
                         MemoryItem {
@@ -689,6 +769,13 @@ impl MemoryService {
                     (item_id, etag, "created")
                 }
             };
+            // ML-A6: flush the accepted translation to the cache. A refusal
+            // (a read-only cache) is not an error here: the translation is
+            // canonically attached to the item above, and the cache is a
+            // derived projection that a full warm rebuilds.
+            if let Some(feed) = fed_translation.take() {
+                self.cache_translation(&feed, &requested, now);
+            }
             let record = state
                 .extractions
                 .get_mut(&request.extraction_id)

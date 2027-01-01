@@ -203,17 +203,22 @@ fn relative_segments(root: &[String], uri: &[String]) -> String {
     }
 }
 
-/// A copy-plan node (source path, copied ref, content, owner, attrs).
+/// A copy-plan node (source path, copied ref, content, owner, attrs, language
+/// — ML-C2 carries the source's detected language forward).
 type CopyNode = (
     String,
     NamespaceRef,
     String,
     Option<String>,
     std::collections::BTreeMap<String, String>,
+    Option<String>,
 );
 
-/// The pre-existing target node's state (content, revision, domain, entity id).
-type PreExisting = Option<(String, String, String, String)>;
+/// The pre-existing target state snapshotted before a copy's vector writes
+/// (ADR-080 INV-12 rollback): content, revision, domain, entity and — since
+/// ML-C2 — the language, so a rollback restores the target's vector metadata
+/// faithfully instead of dropping the tag.
+type PreExisting = Option<(String, String, String, String, Option<String>)>;
 
 /// A composite map key: owning scope + canonical path. A foreign tenant builds a
 /// different key and therefore never sees another tenant's resources
@@ -316,16 +321,27 @@ fn validate_ref(resource: &NamespaceRef) -> Result<()> {
 }
 
 /// The metadata carried by a namespace vector: the content `uri` (updated on a
-/// move — ADR-080 "update-uri on move") plus the revision and domain.
+/// move — ADR-080 "update-uri on move") plus the revision and domain, and —
+/// when the resource has a **decided** language (ML-C2) — the `ukma.language`
+/// tag that `ShardedVectorStore` routes the vector by. An absent language is
+/// the honest absence (no decided detection): the vector routes to shard 0,
+/// never to a guessed shard.
 fn ns_metadata(
     resource: &NamespaceRef,
     revision: &str,
+    language: Option<&str>,
 ) -> std::collections::BTreeMap<String, String> {
     let mut metadata = std::collections::BTreeMap::new();
     metadata.insert("uri".to_string(), resource.path.clone());
     metadata.insert("domain".to_string(), resource.domain.clone());
     metadata.insert("entity_id".to_string(), resource.entity_id.clone());
     metadata.insert("revision".to_string(), revision.to_string());
+    if let Some(language) = language {
+        metadata.insert(
+            storage_ports::sharding::LANGUAGE_METADATA_KEY.to_string(),
+            language.to_string(),
+        );
+    }
     metadata
 }
 
@@ -538,13 +554,19 @@ impl MemoryService {
         let etag = resource_etag(&request.resource.path, &revision, attrs_revision);
         // Vector synchronisation (re-embed): a failure fails the operation and
         // rolls back — no state commit, no event (ADR-080 INV-12).
+        // ML-C2: the resource's language is detected here (best-effort, only
+        // when a vector port is attached — the tag's only consumer is the
+        // vector metadata) and recorded on the resource so a later move/copy
+        // carries it forward without re-reading the content.
+        let mut language: Option<String> = None;
         if let Some(port) = &self.vector {
             let dim = ensure_profile(port.as_ref(), scope_ref, &self.namespace_profile)?;
+            language = self.detect_content_language(scope_ref, &request.content_ref);
             let item = storage_ports::VectorItem {
                 id: request.resource.path.clone(),
                 revision: revision.clone(),
                 vector: derived_vector(&request.content_ref, dim),
-                metadata: ns_metadata(&request.resource, &revision),
+                metadata: ns_metadata(&request.resource, &revision, language.as_deref()),
             };
             if let Err(error) = port.upsert(scope_ref, &self.namespace_profile, &[item]) {
                 return Err(MemoryError::SourceUnavailable {
@@ -578,6 +600,7 @@ impl MemoryService {
                 owner_agent_id,
                 attrs,
                 attrs_revision,
+                language,
             },
         );
         if let Some(key) = &ctx.idempotency_key {
@@ -608,6 +631,24 @@ impl MemoryService {
             revision,
             idempotent_replay: false,
         })
+    }
+
+    /// Best-effort language detection for a namespace resource's content
+    /// (ML-C2). Only a **decided** detection produces a tag
+    /// ([`crate::language::decided_query_language`]: vocabulary evidence or a
+    /// script-unique answer); an `und-*` candidate, an undetermined answer, an
+    /// unreadable artifact, non-UTF-8 content or no artifact store at all all
+    /// return `None` — the honest absence, which routes the vector to shard 0
+    /// and is never stored as a language claim (the ML-A1 hard rule).
+    fn detect_content_language(
+        &self,
+        scope: &ukma_contracts::ScopeRef,
+        content_ref: &str,
+    ) -> Option<String> {
+        let artifacts = self.artifacts.as_ref()?;
+        let bytes = artifacts.get(scope, content_ref).ok()?;
+        let text = String::from_utf8(bytes).ok()?;
+        crate::language::decided_query_language(&text)
     }
 
     /// `namespace.edit` — a targeted search-and-replace edit of a resource's
@@ -805,6 +846,9 @@ impl MemoryService {
         let source_owner = source.owner_agent_id.clone();
         // A move preserves the resource's attributes (ADR-109).
         let (source_attrs, source_attrs_revision) = (source.attrs.clone(), source.attrs_revision);
+        // ML-C2: a move preserves the resource's language (same content, same
+        // language) — carried forward without re-reading the content.
+        let source_language = source.language.clone();
         let now = self.now();
         let revision = format!(
             "ns:{}",
@@ -823,7 +867,7 @@ impl MemoryService {
                 id: request.target.path.clone(),
                 revision: revision.clone(),
                 vector: derived_vector(&source_content, dim),
-                metadata: ns_metadata(&request.target, &revision),
+                metadata: ns_metadata(&request.target, &revision, source_language.as_deref()),
             };
             let delete_result =
                 port.delete(scope_ref, &self.namespace_profile, &request.source.path);
@@ -835,7 +879,7 @@ impl MemoryService {
                     id: request.source.path.clone(),
                     revision: "ns:rollback".to_string(),
                     vector: derived_vector(&source_content, dim),
-                    metadata: ns_metadata(&request.source, "rollback"),
+                    metadata: ns_metadata(&request.source, "rollback", source_language.as_deref()),
                 };
                 let _ = port.upsert(scope_ref, &self.namespace_profile, &[source_item]);
                 let _ = port.delete(scope_ref, &self.namespace_profile, &request.target.path);
@@ -864,6 +908,7 @@ impl MemoryService {
                 owner_agent_id: source_owner,
                 attrs: source_attrs,
                 attrs_revision: source_attrs_revision,
+                language: source_language,
             },
         );
         if let Some(key) = &ctx.idempotency_key {
@@ -1116,7 +1161,7 @@ impl MemoryService {
                 }
             }
             // Plan the copy (owned data, so the state is free to commit):
-            // (source path, the copied ref, content, owner, attrs).
+            // (source path, the copied ref, content, owner, attrs, language).
             let plan = source_items
                 .iter()
                 .map(|resource| {
@@ -1126,6 +1171,9 @@ impl MemoryService {
                         resource.content_ref.clone(),
                         resource.owner_agent_id.clone(),
                         resource.attrs.clone(),
+                        // ML-C2: a copy carries the source's language forward
+                        // (same content, same language) — no re-detection.
+                        resource.language.clone(),
                     )
                 })
                 .collect();
@@ -1135,7 +1183,7 @@ impl MemoryService {
         // Snapshot the pre-existing target state (for the vector rollback).
         let pre_existing: Vec<(String, PreExisting)> = plan
             .iter()
-            .map(|(_, ref_, _, _, _)| {
+            .map(|(_, ref_, _, _, _, _)| {
                 let existing = state.namespaces.get(&ns_key(ctx, &ref_.path));
                 (
                     ref_.path.clone(),
@@ -1145,6 +1193,7 @@ impl MemoryService {
                             resource.revision.clone(),
                             resource.domain.clone(),
                             resource.entity_id.clone(),
+                            resource.language.clone(),
                         )
                     }),
                 )
@@ -1156,7 +1205,7 @@ impl MemoryService {
         if let Some(port) = &self.vector {
             let dim = ensure_profile(port.as_ref(), scope_ref, &self.namespace_profile)?;
             let mut items: Vec<storage_ports::VectorItem> = Vec::with_capacity(plan.len());
-            for (source_path, ref_, content, _, _) in &plan {
+            for (source_path, ref_, content, _, _, language) in &plan {
                 let revision = format!(
                     "ns:{}",
                     request_fingerprint(
@@ -1168,7 +1217,7 @@ impl MemoryService {
                     id: ref_.path.clone(),
                     revision: revision.clone(),
                     vector: derived_vector(content, dim),
-                    metadata: ns_metadata(ref_, &revision),
+                    metadata: ns_metadata(ref_, &revision, language.as_deref()),
                 });
             }
             if let Err(error) = port.upsert(scope_ref, &self.namespace_profile, &items) {
@@ -1176,7 +1225,7 @@ impl MemoryService {
                 // targets, remove the newly written ones (ADR-080 INV-12).
                 for (target_path, existing) in &pre_existing {
                     match existing {
-                        Some((content, revision, domain, entity_id)) => {
+                        Some((content, revision, domain, entity_id, language)) => {
                             let item = storage_ports::VectorItem {
                                 id: target_path.clone(),
                                 revision: revision.clone(),
@@ -1188,6 +1237,7 @@ impl MemoryService {
                                         entity_id: entity_id.clone(),
                                     },
                                     revision,
+                                    language.as_deref(),
                                 ),
                             };
                             let _ = port.upsert(scope_ref, &self.namespace_profile, &[item]);
@@ -1209,7 +1259,7 @@ impl MemoryService {
         // re-copy overwrites the target). The two trees are independent
         // from here on (a fresh revision on every copied node).
         let mut copied = 0u32;
-        for (source_path, ref_, content, owner, attrs) in &plan {
+        for (source_path, ref_, content, owner, attrs, language) in &plan {
             let revision = format!(
                 "ns:{}",
                 request_fingerprint(
@@ -1231,6 +1281,7 @@ impl MemoryService {
                     owner_agent_id: owner.clone(),
                     attrs: attrs.clone(),
                     attrs_revision: 0,
+                    language: language.clone(),
                 },
             );
             copied += 1;
@@ -1382,6 +1433,8 @@ impl MemoryService {
                 owner_agent_id: ctx.scope.agent_id.clone(),
                 attrs: std::collections::BTreeMap::new(),
                 attrs_revision: 0,
+                // ML-C2: a directory is structural, not content — no language.
+                language: None,
             },
         );
         if let Some(key) = &ctx.idempotency_key {

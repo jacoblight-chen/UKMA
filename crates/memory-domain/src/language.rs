@@ -33,6 +33,13 @@ pub const LANGUAGE_SHARD_COUNT: usize = storage_ports::DEFAULT_LANGUAGE_SHARD_CO
 /// The vector shard a language routes to (FC-D1): the deterministic
 /// `storage_ports::language_shard` mapping within [`LANGUAGE_SHARD_COUNT`].
 /// `None` (no language signal) routes to shard 0.
+///
+/// **Status (ML-C3, kept by decision):** the domain's shard-accounting seam.
+/// No product caller today — the vector write path and the `ukma.language`
+/// producer route through `storage_ports` directly — but kept (OP-D3
+/// keep-and-annotate) as the named answer to "which shard would this language
+/// land in," tied to the domain's [`LANGUAGE_SHARD_COUNT`], for a deployment
+/// or embedder that asks it.
 pub fn shard_of(language: Option<&str>) -> Option<usize> {
     storage_ports::language_shard(language, LANGUAGE_SHARD_COUNT)
 }
@@ -229,6 +236,38 @@ const VOCABULARY_PT: &[&str] = &[
     "os", "as", "do", "da", "não", "com", "uma", "no", "na", "nos", "nas", "pelo", "pela", "você",
     "isso", "mas", "muito", "estado", "são",
 ];
+// ML-A4 (2027-01-01): the vocabulary grew from 5 to 12 languages. The sets
+// stay deliberately overlap-free — a word in two sets would create a tie the
+// scorer then *refuses* to decide (a tie is an abstention, not a decision),
+// so every addition was checked against the five sets above.
+const VOCABULARY_IT: &[&str] = &[
+    "che", "per", "non", "ma", "uno", "una", "sono", "della", "anche", "molto", "questo", "quello",
+    "quale", "essere", "dove", "dopo", "prima", "ancora", "nello", "senza",
+];
+const VOCABULARY_NL: &[&str] = &[
+    "het", "een", "van", "niet", "dat", "ook", "zijn", "met", "voor", "nog", "kan", "word", "maar",
+    "dus", "meer", "alles", "heeft", "deze", "geen", "worden",
+];
+const VOCABULARY_SV: &[&str] = &[
+    "och", "att", "som", "på", "var", "sig", "hen", "dem", "blir", "skulle", "inte", "genom",
+    "mig", "oss", "dig", "dess", "varje", "denna", "sina", "haft",
+];
+const VOCABULARY_PL: &[&str] = &[
+    "się", "nie", "dla", "przez", "ale", "jest", "są", "był", "była", "tak", "ten", "ta", "jego",
+    "jej", "nam", "tobie", "bardzo", "też",
+];
+const VOCABULARY_TR: &[&str] = &[
+    "ve", "bir", "bu", "için", "ile", "değil", "ama", "fakat", "daha", "gibi", "olan", "ise",
+    "evet", "hayır", "neden", "kim",
+];
+const VOCABULARY_ID: &[&str] = &[
+    "yang", "dan", "di", "ke", "dengan", "untuk", "saya", "kamu", "mereka", "ini", "itu", "ada",
+    "tidak", "bukan", "juga", "akan", "telah", "bisa", "dapat", "dari",
+];
+const VOCABULARY_VI: &[&str] = &[
+    "và", "của", "là", "không", "có", "các", "tôi", "bạn", "trong", "với", "cho", "một", "được",
+    "khi", "những", "này", "đó", "chúng", "đang", "cần",
+];
 
 /// The vocabulary languages in scoring order; ties break toward the earlier
 /// entry only when the hit counts differ, never on equal evidence.
@@ -238,6 +277,13 @@ const VOCABULARY_LANGUAGES: &[(&str, &[&str])] = &[
     ("fr", VOCABULARY_FR),
     ("es", VOCABULARY_ES),
     ("pt", VOCABULARY_PT),
+    ("it", VOCABULARY_IT),
+    ("nl", VOCABULARY_NL),
+    ("sv", VOCABULARY_SV),
+    ("pl", VOCABULARY_PL),
+    ("tr", VOCABULARY_TR),
+    ("id", VOCABULARY_ID),
+    ("vi", VOCABULARY_VI),
 ];
 
 /// Minimum vocabulary hits for a decided answer.
@@ -362,6 +408,40 @@ pub fn detect_language(text: &str) -> LanguageDetection {
         basis: DetectionBasis::Undetermined,
         confidence: 0.0,
     }
+}
+
+/// The **decided** query language of a text, for the effective-language
+/// chain (ML-A1).
+///
+/// Only a decided answer is returned: vocabulary-decided languages, and the
+/// script-unique answers (`ja` from kana, `ko` from Hangul). `und-*`
+/// candidates and undetermined answers return `None` — an `und-*` tag passed
+/// as the effective language would mark every real record `Other` (the 0.425
+/// factor plus the cross-lingual trust product), which is a penalty, not an
+/// answer. The basis travels with the tag ([`DetectionBasis`]); this function
+/// is the gate that keeps the guessy half out of the ranking.
+pub fn decided_query_language(text: &str) -> Option<String> {
+    let detection = detect_language(text);
+    match detection.basis {
+        DetectionBasis::Undetermined => None,
+        _ if detection.tag.starts_with("und-") => None,
+        _ => Some(detection.tag),
+    }
+}
+
+/// The language tags the detector can **decide** (ML-D2: the capability
+/// surface `system.capabilities` projects this set). It is the twelve
+/// vocabulary languages plus the two script-unique answers (kana ⇒ `ja`,
+/// Hangul ⇒ `ko`). Scripts shared by many languages (Han, Cyrillic, Arabic)
+/// stay `und-*` *candidates* — never a decided language — so they are
+/// deliberately absent: listing them would overstate what the detector can
+/// decide. This is a static fact about the detector, not a measurement.
+pub fn detection_languages() -> Vec<&'static str> {
+    let mut languages: Vec<&'static str> =
+        VOCABULARY_LANGUAGES.iter().map(|(tag, _)| *tag).collect();
+    languages.push("ja");
+    languages.push("ko");
+    languages
 }
 
 /// Language relationship of a hit to the query (§24.2, §25.4).
@@ -640,6 +720,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_decided_language_set_is_the_vocabulary_plus_the_two_script_unique() {
+        // ML-D2: the capability surface projects exactly the decided set — the
+        // twelve vocabulary languages plus `ja`/`ko`. Shared-script families
+        // stay `und-*` candidates and must not appear (that would overstate
+        // what the detector decides).
+        let languages = detection_languages();
+        assert_eq!(
+            languages.len(),
+            14,
+            "12 vocabulary + ja + ko, no duplicates"
+        );
+        for expected in [
+            "en", "de", "fr", "es", "pt", "it", "nl", "sv", "pl", "tr", "id", "vi", "ja", "ko",
+        ] {
+            assert!(
+                languages.contains(&expected),
+                "{expected} is a decided language"
+            );
+        }
+        // No `und-*` candidate leaks into the decided set.
+        assert!(
+            !languages.iter().any(|tag| tag.starts_with("und-")),
+            "und-* candidates are never decided languages"
+        );
+    }
+
+    #[test]
     fn segmentation_keeps_original_byte_offsets() {
         let text = "订单 shipped 已到";
         let segments = segment(text);
@@ -747,6 +854,79 @@ mod tests {
         assert_eq!(DetectionBasis::Vocabulary.as_str(), "vocabulary");
         assert_eq!(DetectionBasis::Script.as_str(), "script");
         assert_eq!(DetectionBasis::Undetermined.as_str(), "undetermined");
+    }
+
+    /// ML-A4 (positive): every added vocabulary language decides its own
+    /// stopword sentence, and the decision is exclusive (no other set fires).
+    #[test]
+    fn the_extended_vocabulary_decides_each_added_language() {
+        let samples = [
+            ("it", "non c'è molto da fare, ma questo non è un problema"),
+            ("nl", "niet het een, maar ook wel voor dat"),
+            ("sv", "och att som på, var sig hen dem blir inte"),
+            ("pl", "się nie dla przez ale jest są, ten ta jego"),
+            ("tr", "bu bir için değil, ama daha gibi, neden kim"),
+            (
+                "id",
+                "yang dan di ke dengan untuk saya kamu, itu tidak bukan",
+            ),
+            ("vi", "và của là không có các tôi bạn trong với cho"),
+        ];
+        for (expected, text) in samples {
+            let detection = detect_language(text);
+            assert_eq!(detection.tag, expected, "text: {text}");
+            assert_eq!(detection.basis, DetectionBasis::Vocabulary);
+        }
+    }
+
+    /// ML-A4 (negative): one hit is below `MIN_VOCABULARY_HITS` — abstain.
+    #[test]
+    fn a_single_stopword_hit_is_not_a_decision() {
+        let detection = detect_language("the strange xylophone");
+        assert_eq!(detection.tag, "und-Latn");
+        assert_eq!(detection.basis, DetectionBasis::Undetermined);
+    }
+
+    /// ML-A4 (negative): equal hits in two sets are a tie — abstain, never
+    /// break toward the earlier entry on equal evidence.
+    #[test]
+    fn equal_hits_in_two_vocabularies_abstain() {
+        // "non" is Italian, "und" is German: 2 hits each, equal rate.
+        let detection = detect_language("non non und und");
+        assert_eq!(detection.tag, "und-Latn");
+        assert_eq!(detection.basis, DetectionBasis::Undetermined);
+    }
+
+    /// ML-A1 (positive): the decided query language passes only decided tags.
+    #[test]
+    fn the_decided_query_language_passes_decided_answers_only() {
+        // Vocabulary-decided: en.
+        assert_eq!(
+            decided_query_language("The quick brown fox is not happy with this query.").as_deref(),
+            Some("en")
+        );
+        // Script-unique: ja / ko.
+        assert_eq!(
+            decided_query_language("これはテストです").as_deref(),
+            Some("ja")
+        );
+        assert_eq!(
+            decided_query_language("안녕하세요 테스트입니다").as_deref(),
+            Some("ko")
+        );
+    }
+
+    /// ML-A1 (negative): `und-*` candidates and undetermined answers gate to
+    /// `None` — they must never enter the effective-language chain.
+    #[test]
+    fn the_decided_query_language_never_passes_an_und_candidate() {
+        // Han is a shared script: an `und-Hans` candidate, not a decision.
+        assert_eq!(decided_query_language("订单 shipped 已到"), None);
+        // Latin without vocabulary evidence: undetermined.
+        assert_eq!(decided_query_language("kxbrj qwt zpvhl fmngp dwqrt"), None);
+        // Empty / punctuation-only: undetermined.
+        assert_eq!(decided_query_language(""), None);
+        assert_eq!(decided_query_language("1234 !!! ???"), None);
     }
 
     #[test]

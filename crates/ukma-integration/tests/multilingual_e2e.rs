@@ -9,9 +9,14 @@
 //!   original language text verbatim (the extractive digest of this build
 //!   keeps every fact and evidence reference, §28.3).
 
+use std::sync::Arc;
+
 use serde_json::{json, Value};
 use ukma_contracts::RequestContext;
-use ukma_integration::{ctx, env_with_documents, episode, etag_of, sandbox};
+use ukma_integration::{
+    ctx, env, env_with_documents, env_with_services, episode, etag_of, sandbox,
+};
+use ukma_mcp::Services;
 
 /// Canonical concept id shared by the cross-lingual facts (§25.4: canonical
 /// concept id + original utterances, the original is never overwritten).
@@ -246,4 +251,373 @@ fn fo005_multilingual_fold_preserves_original_propositions() {
         trust > 0.0 && trust < 1.0,
         "the fold-level trust discount must stay in (0,1): {trust}"
     );
+}
+
+/// ML-A5 (§25.4): the cross-lingual merge gate at a concept encounter.
+///
+/// * compatible cross-lingual twins (same canonical concept, predicate and
+///   object) are not conflicts, and consolidation runs the gate without
+///   quarantining — the job commits (the merge is allowed);
+/// * a cross-lingual twin whose provenance was rejected by review is
+///   reported through the existing conflict channel (the gate refusal —
+///   never a silent overwrite);
+/// * the same-language twin with the same rejection is NOT a conflict: the
+///   gate is only consulted across a language boundary (the same-language
+///   path keeps `classify` at 1.0).
+#[test]
+fn ml_a5_cross_lingual_merge_gate_decides_concept_encounters() {
+    let (env, _) = env_with_documents(Vec::new());
+    let context = ctx();
+    let memory_ctx = sandbox(context.clone(), "s-gate", "agent-gate");
+
+    // Three twins of one proposition: en (target), zh (cross-lingual) and
+    // en2 (same-language control) — same canonical concept, predicate and
+    // object surface, one evidence item each.
+    let propose_twin = |language: &str, evidence_id: &str| {
+        env.ok(
+            "memory.propose_fact",
+            &memory_ctx,
+            json!({
+                "input": {
+                    "subject": { "id": CONCEPT, "kind": "semantic", "revision": "\"1\"" },
+                    "predicate": "status",
+                    "object": "shipped",
+                    "language": language,
+                    "evidence": [{
+                        "evidence_id": evidence_id,
+                        "source_ref": "artifact:sha256:bb",
+                        "confidence": 0.9,
+                        "source_group": "group-1"
+                    }],
+                    "confidence": 0.8
+                }
+            }),
+        )
+    };
+    let en = propose_twin("en", "ev-gate-en");
+    let zh = propose_twin("zh", "ev-gate-zh");
+    let en2 = propose_twin("en", "ev-gate-en2");
+
+    // Compatible twins: no conflict, and consolidation runs the gate without
+    // quarantining — the job commits.
+    assert!(
+        find_conflicts(&env, &memory_ctx, &en).is_empty(),
+        "compatible cross-lingual twins are not conflicts"
+    );
+    let receipt = env.ok(
+        "memory.store_episode",
+        &memory_ctx,
+        episode("s-gate", "agent-gate", "the order shipped"),
+    );
+    let handle = env.ok(
+        "memory.consolidate",
+        &memory_ctx,
+        json!({
+            "episode_refs": [{
+                "id": receipt["resource_id"].as_str().expect("id"),
+                "kind": "episodic",
+                "revision": etag_of(&receipt)
+            }],
+            "policy_id": "policy:default",
+            "asynchronous": true
+        }),
+    );
+    assert_eq!(
+        handle["stage"].as_str().expect("stage"),
+        "committed",
+        "the gate runs inside consolidation without quarantining: {handle}"
+    );
+    assert_eq!(
+        handle["kind"].as_str().expect("kind"),
+        "memory.consolidation"
+    );
+
+    // Review rejects the cross-lingual twin and the same-language control.
+    for (twin, evidence_id) in [(&zh, "ev-gate-zh"), (&en2, "ev-gate-en2")] {
+        let expected_etag = twin["revision"].as_str().expect("revision").to_string();
+        env.ok(
+            "memory.verify_fact",
+            &memory_ctx,
+            json!({
+                "fact": twin,
+                "evidence_ids": [evidence_id],
+                "decision": "reject",
+                "expected_etag": expected_etag
+            }),
+        );
+    }
+
+    // The gate refusal travels the conflict channel — but only across the
+    // language boundary: the same-language rejected twin is not a conflict.
+    let conflicts = find_conflicts(&env, &memory_ctx, &en);
+    let ids: Vec<String> = conflicts
+        .iter()
+        .filter_map(|view| view["reference"]["id"].as_str().map(str::to_string))
+        .collect();
+    assert_eq!(
+        ids,
+        vec![zh["id"].as_str().expect("id").to_string()],
+        "only the cross-lingual provenance refusal is a conflict — the same-language \
+         twin keeps the ungated classify path: {conflicts:?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// ML-F1: the multilingual quality gate — script pairs, the analyzer contrast
+// and rebuild determinism (the E2E arm of the L0–L5 plan).
+// ---------------------------------------------------------------------------
+
+/// The card's seven script groups: one document per language, and no two
+/// groups share a surface token (different scripts; the zh-Hant and ja texts
+/// share no character).
+const SCRIPT_SAMPLES: &[(&str, &str)] = &[
+    ("zh-Hant", "訂單已按序出貨"),
+    ("ja", "注文は順次発送された"),
+    ("ko", "주문이 순차적으로 발송되었다"),
+    ("de", "Die Bestellung wurde pünktlich versandt"),
+    ("ar", "تم شحن الطلب في الوقت المناسب"),
+    ("ru", "Заказ был отправлен вовремя"),
+    ("th", "คำสั่งซื้อถูกจัดส่งทันเวลา"),
+];
+
+/// Store one episode carrying `language` in its own sandbox.
+fn store_labeled(
+    env: &ukma_integration::Env,
+    ctx: &RequestContext,
+    session: &str,
+    agent: &str,
+    language: &str,
+    text: &str,
+) {
+    let mut body = episode(session, agent, text);
+    body["input"]["language"] = json!(language);
+    env.ok("memory.store_episode", ctx, body);
+}
+
+/// One unscoped search for `text`, returning the item views.
+fn search_unscoped(env: &ukma_integration::Env, ctx: &RequestContext, text: &str) -> Vec<Value> {
+    let found = env.ok(
+        "memory.search",
+        ctx,
+        json!({
+            "query": {
+                "query": text,
+                "kinds": [],
+                "language": null,
+                "after": null,
+                "before": null,
+                "min_trust": null,
+                "max_results": 20,
+                "detail": "title",
+                "max_tokens": 512
+            }
+        }),
+    );
+    found["items"].as_array().expect("items").clone()
+}
+
+/// ML-F1 item 1 — one group per supported script: the same-language query
+/// hits its own record (scoped and unscoped alike), and every other group's
+/// text misses it. Without a reviewed translation there is no shared surface
+/// to match — the honest cross-language absence.
+#[test]
+fn ml_f1_each_script_group_hits_same_language_and_never_cross_matches() {
+    let (env, _) = env_with_documents(Vec::new());
+    let memory_ctx = sandbox(ctx(), "s-scripts", "agent-scripts");
+
+    for (language, text) in SCRIPT_SAMPLES {
+        store_labeled(
+            &env,
+            &memory_ctx,
+            "s-scripts",
+            "agent-scripts",
+            language,
+            text,
+        );
+    }
+
+    for (language, text) in SCRIPT_SAMPLES {
+        // Scoped: the language filter keeps only its own record.
+        let scoped = env.ok(
+            "memory.search",
+            &memory_ctx,
+            json!({
+                "query": {
+                    "query": text,
+                    "kinds": [],
+                    "language": language,
+                    "after": null,
+                    "before": null,
+                    "min_trust": null,
+                    "max_results": 20,
+                    "detail": "title",
+                    "max_tokens": 512
+                }
+            }),
+        );
+        let items = scoped["items"].as_array().expect("items");
+        assert_eq!(
+            items.len(),
+            1,
+            "the {language}-scoped query matches only the {language} record: {scoped}"
+        );
+        assert_eq!(items[0]["language"], *language);
+
+        // Unscoped: still exactly one hit — the other six script groups all
+        // missed (the cross-language honesty without translation).
+        let items = search_unscoped(&env, &memory_ctx, text);
+        assert_eq!(
+            items.len(),
+            1,
+            "the {language} query must not cross-match another script group: {items:?}"
+        );
+        assert_eq!(items[0]["language"], *language);
+    }
+}
+
+/// ML-F1 item 2 — the analyzer on/off contrast (ML-B1's `[BEHAV]` evidence):
+/// at the default single-character granularity a cross-boundary fragment hits
+/// (its characters all exist in the document); with the dictionary analyser
+/// wired the same fragment misses (neither of its characters is a token of
+/// the document's segmentation) while the whole-word query hits in both (no
+/// regression). The fragment 好影 straddles the 偏好 / 影片 word boundary:
+/// measured against the bundled dictionary, jieba cuts the document into
+/// [使用者, 偏好, 影片, 學, 習, 方式] — 好 and 影 are characters of those
+/// words, never tokens of their own.
+#[test]
+fn ml_f1_analyzer_contrast_changes_what_a_fragment_query_retrieves() {
+    let document = "使用者偏好影片學習方式";
+    let fragment = "好影"; // straddles the 偏好 / 影片 word boundary
+    let whole_word = "學習方式";
+
+    // Default wiring: CJK runs tokenize per character.
+    let plain_env = env();
+    let plain_ctx = sandbox(ctx(), "s-contrast-off", "agent-contrast");
+    store_labeled(
+        &plain_env,
+        &plain_ctx,
+        "s-contrast-off",
+        "agent-contrast",
+        "zh-Hant",
+        document,
+    );
+    assert_eq!(
+        search_unscoped(&plain_env, &plain_ctx, fragment).len(),
+        1,
+        "character granularity retrieves the cross-boundary fragment"
+    );
+    assert_eq!(
+        search_unscoped(&plain_env, &plain_ctx, whole_word).len(),
+        1,
+        "character granularity retrieves the whole word too (no regression)"
+    );
+
+    // Analyzer wired (jieba dictionary cut): the fragment's characters are
+    // not tokens of the document's segmentation, so it misses; the whole
+    // word still hits.
+    let mut services = Services::in_memory();
+    services.memory = Arc::new(
+        memory_domain::service::MemoryService::new()
+            .with_cjk_analyzer(Arc::new(ukma_composition::cjk::JiebaCjkAnalyzer::new())),
+    );
+    let jieba_env = env_with_services(services);
+    let jieba_ctx = sandbox(ctx(), "s-contrast-on", "agent-contrast");
+    store_labeled(
+        &jieba_env,
+        &jieba_ctx,
+        "s-contrast-on",
+        "agent-contrast",
+        "zh-Hant",
+        document,
+    );
+    assert_eq!(
+        search_unscoped(&jieba_env, &jieba_ctx, fragment).len(),
+        0,
+        "word granularity does not retrieve the cross-boundary fragment: the \
+         dictionary cut carries 偏好/影片 as words, not their boundary characters"
+    );
+    assert_eq!(
+        search_unscoped(&jieba_env, &jieba_ctx, whole_word).len(),
+        1,
+        "word granularity retrieves the whole word (the composition-root \
+         behaviour holds end-to-end)"
+    );
+}
+
+/// ML-F1 item 3 — rebuild determinism: the same analyzer version tokenizes
+/// identically on re-runs (the contract a version bump guards), a fresh
+/// analyzer of the same version agrees, and two identically wired services
+/// retrieve identically.
+#[test]
+fn ml_f1_rebuild_determinism_tokens_and_retrieval_are_stable() {
+    use memory_domain::search::CjkAnalyzer;
+
+    // The analyzer names itself (ML-B1): the version is part of the
+    // tokenization contract — a segmentation change is a version bump.
+    let analyzer = ukma_composition::cjk::JiebaCjkAnalyzer::new();
+    assert_eq!(analyzer.name(), "cjk-jieba");
+    assert_eq!(analyzer.version(), "v1");
+
+    let text = "學習方式";
+    let first = memory_domain::search::tokenize_with(text, Some(&analyzer));
+    let second = memory_domain::search::tokenize_with(text, Some(&analyzer));
+    assert_eq!(
+        first, second,
+        "the same analyzer version must re-tokenize identically"
+    );
+    let fresh = ukma_composition::cjk::JiebaCjkAnalyzer::new();
+    let third = memory_domain::search::tokenize_with(text, Some(&fresh));
+    assert_eq!(
+        first, third,
+        "a fresh analyzer of the same version must agree"
+    );
+
+    // The default (no analyzer) is deterministic, and differs from the
+    // analyzed cut — the `[BEHAV]` the version bump guards.
+    let plain = memory_domain::search::tokenize_with(text, None);
+    assert_eq!(
+        plain,
+        memory_domain::search::tokenize_with(text, None),
+        "the default tokenizer must also be deterministic"
+    );
+    assert_ne!(
+        first, plain,
+        "the dictionary cut must differ from single characters: {first:?} vs {plain:?}"
+    );
+
+    // Service level: two identically wired environments retrieve identically
+    // (same query, same record, same language tag), and a second run over
+    // one of them is stable too.
+    let query_text = "訂單已按序出貨";
+    let a = env();
+    let b = env();
+    let ctx_a = sandbox(ctx(), "s-rebuild", "agent-rebuild");
+    let ctx_b = sandbox(ctx(), "s-rebuild", "agent-rebuild");
+    store_labeled(
+        &a,
+        &ctx_a,
+        "s-rebuild",
+        "agent-rebuild",
+        "zh-Hant",
+        query_text,
+    );
+    store_labeled(
+        &b,
+        &ctx_b,
+        "s-rebuild",
+        "agent-rebuild",
+        "zh-Hant",
+        query_text,
+    );
+    let items_a = search_unscoped(&a, &ctx_a, query_text);
+    let items_b = search_unscoped(&b, &ctx_b, query_text);
+    assert_eq!(items_a.len(), 1, "env a retrieves: {items_a:?}");
+    assert_eq!(items_b.len(), 1, "env b retrieves: {items_b:?}");
+    assert_eq!(
+        items_a[0]["language"], items_b[0]["language"],
+        "identically wired services retrieve identically"
+    );
+    let again = search_unscoped(&a, &ctx_a, query_text);
+    assert_eq!(again.len(), items_a.len());
+    assert_eq!(again[0]["language"], items_a[0]["language"]);
 }

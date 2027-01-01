@@ -40,6 +40,17 @@ impl CjkAnalyzer for JiebaCjkAnalyzer {
             .filter(|token| !token.is_empty())
             .collect()
     }
+
+    /// ML-B1: the dictionary-driven analyser names itself, so the
+    /// `ChannelReport` can say *which* segmentation ran (and a segmentation
+    /// change is a version bump, not a silent re-tokenization).
+    fn name(&self) -> &'static str {
+        "cjk-jieba"
+    }
+
+    fn version(&self) -> &'static str {
+        "v1"
+    }
 }
 
 #[cfg(test)]

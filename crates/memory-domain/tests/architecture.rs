@@ -2,7 +2,7 @@
 //!
 //! Four checks, each machine-verifiable from the repository itself:
 //!
-//! - **file size.** No source file carries a whole domain. Four files are still
+//! - **file size.** No source file carries a whole domain. Five files are still
 //!   above the ceiling and are listed with their measured size, so the test fails
 //!   when one of *those* grows or when a new file crosses it — an allow-list that
 //!   has to be edited deliberately is the only kind that stays honest.
@@ -72,7 +72,32 @@ const KNOWN_LARGE: [(&str, usize); 5] = [
     // +5 lines: the 2026-12 L0–L5 audit's keep-all documentation notes on
     // `TranslationCachePort` (the honest-unavailable seam a future translation
     // model attaches through) — bounded debt, split-or-extend decision taken.
-    ("crates/memory-domain/src/service/mod.rs", 2_850),
+    // +48 lines (2027-01, ML-A6/ML-B8 — docs/UKMA_L0-L5_Multilingual_Plan.md):
+    // ML-A6 gave `TranslationCachePort` its first contract (the `put` named
+    // refusal + the `get` honest-empty defaults, plus the history note) and
+    // ML-B8 added `index_vector_profile` + the same-dimension profile-switch
+    // gate in `rebuild_index`. Both are service-level seams consumed by the
+    // index projections / the review-extraction path — they live here by the
+    // module's own design logic. Split-or-extend decision: extend (the port
+    // skeleton, field and builder predate this batch; a port-only split would
+    // not clear the ceiling anyway).
+    // +25 lines (2027-01, ML-B7 — docs/UKMA_L0-L5_Multilingual_Plan.md): the
+    // diacritic-fold seam — the `fold` field, `with_diacritic_fold` /
+    // `diacritic_fold`, and the fold wiring in `rebuild_index`. Folding is
+    // service-level retrieval configuration consumed by the index projection
+    // and the query path together (the two must never diverge), so it lives
+    // with the other index-projection seams. Split-or-extend decision: extend.
+    // +8 lines (2027-01, ML-C2 — docs/UKMA_L0-L5_Multilingual_Plan.md): the
+    // `NamespaceResource.language` field (`#[serde(default)]`, decided
+    // detections only) — the shard-routing producer's state belongs to the
+    // resource struct itself, beside the other namespace state. Split-or-
+    // extend decision: extend.
+    // +20 lines (2027-01, ML-D2 — docs/UKMA_L0-L5_Multilingual_Plan.md): the
+    // capability-surface status probes (`cjk_analyzer` / `embedding_model`)
+    // that `system.capabilities` projects — the getters read the service's own
+    // attached-analyser / embedder state, so they live with it. Split-or-extend
+    // decision: extend.
+    ("crates/memory-domain/src/service/mod.rs", 2_953),
     // The gateway domain (Phase 12 S01-S04) lives in one module by design
     // (ADR-101..ADR-104): upstreams, profiles, keys, capture and the S04
     // proxy data plane share the sealed-key invariants (INV-18). The
@@ -92,17 +117,18 @@ const KNOWN_LARGE: [(&str, usize); 5] = [
     // interlocked and split only by the `~` boundary. The gap-filling batch
     // (2026-12-17, CAPI-59) added `namespace.read` (the multi-URI read
     // projection) here with the namespace FS by design.
-    ("crates/memory-domain/src/service/namespaces.rs", 2_310),
-    // The code-intelligence synthesis module. One module by design: every
-    // `LanguageSynthesizer` (framework route/field/flow → handler synthesizer)
-    // shares the same `SynthesisContext` helpers (`children_of`,
-    // `decorator_tokens`, `route_handler`, `route_edge`) and the honest
-    // unresolved-edge convention (INV-11: ties/unreadable handlers are never
-    // guessed). Splitting is a deferred god-file refactor, not part of the
-    // current knowledge-unification batches; it is recorded here as bounded
-    // debt — the test fails if it grows past the recorded size, forcing a
-    // deliberate split-or-extend decision.
-    ("crates/code-intelligence/src/synthesis/tb3.rs", 12_970),
+    // +40 lines (2027-01, ML-C2 — docs/UKMA_L0-L5_Multilingual_Plan.md): the
+    // `ukma.language` shard-routing producer — `detect_content_language`
+    // (decided detections only), the `ns_metadata` language parameter, and
+    // the language carry-forward in write/move/copy. The producer belongs to
+    // the vector-sync paths it feeds, which live here. Split-or-extend
+    // decision: extend (the sync paths are interlocked with the ops).
+    ("crates/memory-domain/src/service/namespaces.rs", 2_350),
+    // The code-intelligence synthesis module was split by OP-D4 (2026-12-31):
+    // `synthesis/tb3.rs` (12,944 lines) became `synthesis/tb3/{mod,common,
+    // part1..part6}.rs` + `tb3/tests/{mod,t1..t3}.rs`, every file under the
+    // 2,000-line ceiling, so the bounded-debt entry is gone — this is the
+    // deliberate split-or-extend decision the entry asked for.
     // The Pro analysis service. One module by design: every Pro analyzer
     // (19 baseline + the 8 Tier-3 security detectors added by the
     // Tier-3/B5 gap close-out = 27 analyzers, + the 4 harness-only Tier-3
@@ -115,7 +141,17 @@ const KNOWN_LARGE: [(&str, usize); 5] = [
     // the recorded size, forcing a deliberate split-or-extend decision.
     // +313 lines: the W-1.4 Class-B batch (4 `security_check_*` harness-only
     // detectors + their 8 unit tests + the report-assembly wiring).
-    ("crates/code-intelligence/src/pro/service.rs", 2_978),
+    ("crates/code-intelligence/src/pro/service.rs", 2_978), // The composition root. It had already grown close to the ceiling from
+    // earlier batches (the profile selection, the shared router wiring and
+    // the env-guarded attach tests all live here by design).
+    // +42 lines (2027-01, ML-B7 — docs/UKMA_L0-L5_Multilingual_Plan.md): the
+    // `attach_diacritic_fold` re-export, the composition-root wiring call and
+    // the env-guarded `[language] folding` opt-in test — this batch crossed
+    // the 2,000-line ceiling. Split-or-extend decision: extend (the root's
+    // wiring and its env-guarded tests belong together; the crate's test
+    // convention keeps every attach test beside the root, and moving only
+    // this one would fragment it).
+    ("crates/ukma-composition/src/lib.rs", 2_023),
 ];
 
 const MAX_LINES: usize = 2_000;

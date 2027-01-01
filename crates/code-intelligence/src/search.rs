@@ -52,7 +52,9 @@ impl Default for SearchPolicy {
 
 /// Tokeniser: lowercase, split on non-alphanumerics and at camelCase
 /// boundaries (`getUserById` -> `get user by id`), so the keyword and
-/// semantic channels see the same vocabulary.
+/// semantic channels see the same vocabulary. A CJK run is not
+/// word-delimited, so it also contributes its character bigrams
+/// (ML-B4); see [`flush_token`].
 pub fn tokenize(text: &str) -> Vec<String> {
     let mut tokens = Vec::new();
     let mut current = String::new();
@@ -61,27 +63,28 @@ pub fn tokenize(text: &str) -> Vec<String> {
     for ch in text.chars() {
         if ch.is_alphanumeric() {
             if prev_alpha && prev_lower && ch.is_ascii_uppercase() && !current.is_empty() {
-                tokens.push(std::mem::take(&mut current));
+                flush_token(&mut tokens, std::mem::take(&mut current));
             }
             current.extend(ch.to_lowercase());
             prev_alpha = true;
             prev_lower = !ch.is_ascii_uppercase();
         } else if prev_alpha {
             if !current.is_empty() {
-                tokens.push(std::mem::take(&mut current));
+                flush_token(&mut tokens, std::mem::take(&mut current));
             }
             prev_alpha = false;
         }
     }
     if !current.is_empty() {
-        tokens.push(current);
+        flush_token(&mut tokens, current);
     }
     tokens
 }
 
 /// Tokeniser without the camelCase split (CodeGraph `--split-identifiers
 /// off` parity): lowercase, split on non-alphanumerics only
-/// (`getUserById` -> `getuserbyid`).
+/// (`getUserById` -> `getuserbyid`). CJK runs contribute their bigrams
+/// too (ML-B4), via the same [`flush_token`].
 pub fn tokenize_raw(text: &str) -> Vec<String> {
     let mut tokens = Vec::new();
     let mut current = String::new();
@@ -89,13 +92,60 @@ pub fn tokenize_raw(text: &str) -> Vec<String> {
         if ch.is_alphanumeric() {
             current.extend(ch.to_lowercase());
         } else if !current.is_empty() {
-            tokens.push(std::mem::take(&mut current));
+            flush_token(&mut tokens, std::mem::take(&mut current));
         }
     }
     if !current.is_empty() {
-        tokens.push(current);
+        flush_token(&mut tokens, current);
     }
     tokens
+}
+
+/// Push one token, and the character bigrams of its CJK runs first (ML-B4,
+/// docs/UKMA_L0-L5_Multilingual_Plan.md).
+///
+/// CJK text is not word-delimited: a Unicode word splitter keeps a whole run
+/// of ideographs as ONE token, so no fragment ever matches a query. Every
+/// CJK run therefore also contributes its adjacent character pairs, so a CJK
+/// substring query matches — the same method as
+/// `storage_ports::testing::tokenize` (the shipped fulltext tokenizer). The
+/// whole token stays, so an exact-token match still scores.
+///
+/// Cost (documented per the plan): the token count rises for CJK-heavy
+/// corpora — every CJK run of n characters adds n-1 bigrams. A two-character
+/// run emits its bigram and the whole token (the pair), mirroring the
+/// reference tokenizer exactly rather than inventing a second variant.
+fn flush_token(tokens: &mut Vec<String>, token: String) {
+    let mut run: Vec<char> = Vec::new();
+    for c in token.chars() {
+        if is_cjk(c) {
+            run.push(c);
+        } else {
+            push_cjk_bigrams(&run, tokens);
+            run.clear();
+        }
+    }
+    push_cjk_bigrams(&run, tokens);
+    tokens.push(token);
+}
+
+/// Whether a char belongs to a script that is not word-delimited (CJK).
+fn is_cjk(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x3040..=0x30FF         // Hiragana, Katakana
+            | 0x3400..=0x4DBF  // CJK Extension A
+            | 0x4E00..=0x9FFF  // CJK Unified Ideographs
+            | 0xAC00..=0xD7AF  // Hangul syllables
+            | 0xF900..=0xFAFF  // CJK Compatibility Ideographs
+            | 0x20000..=0x2A6DF // CJK Extension B
+    )
+}
+
+fn push_cjk_bigrams(run: &[char], out: &mut Vec<String>) {
+    for pair in run.windows(2) {
+        out.push(pair.iter().collect());
+    }
 }
 
 /// Tokenise according to a policy: split camelCase when
@@ -385,6 +435,23 @@ mod tests {
             tokenize_raw("snake_case_name"),
             vec!["snake", "case", "name"]
         );
+    }
+
+    /// ML-B4 (docs/UKMA_L0-L5_Multilingual_Plan.md): a CJK run is not
+    /// word-delimited, so it also contributes its character bigrams — the
+    /// same method as the shipped fulltext tokenizer — while the whole run
+    /// stays a token so an exact match still scores.
+    #[test]
+    fn tokenize_emits_cjk_bigrams_beside_the_whole_run() {
+        // A three-character run: the two adjacent pairs, then the whole run.
+        assert_eq!(tokenize("订单行"), vec!["订单", "单行", "订单行"]);
+        // Mixed script: the camel split still applies to the Latin part; the
+        // CJK run keeps its bigram beside the whole (lowercased) token.
+        assert_eq!(tokenize("getUser订单"), vec!["get", "订单", "user订单"]);
+        // The raw tokeniser (no camel split) takes the same bigram path.
+        assert_eq!(tokenize_raw("订单行"), vec!["订单", "单行", "订单行"]);
+        // Pure ASCII is untouched: no bigram machinery fires.
+        assert_eq!(tokenize("getUserById"), vec!["get", "user", "by", "id"]);
     }
 
     #[test]

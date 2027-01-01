@@ -97,6 +97,12 @@ pub struct MemoryIndex {
     /// produced by the same analyser, so [`Self::set_cjk_analyzer`] belongs
     /// immediately before a full [`Self::rebuild`].
     cjk_analyzer: Option<std::sync::Arc<dyn crate::search::CjkAnalyzer>>,
+    /// Diacritic folding applied to document text before tokenization (ML-B7,
+    /// `[language] folding`). Off by default: when off, tokens are produced
+    /// exactly as before. When on, the index and the query path fold together
+    /// so `café` meets `cafe`; the two must never diverge, so [`Self::set_fold`]
+    /// belongs immediately before a full [`Self::rebuild`], like the analyser.
+    fold: bool,
 }
 
 impl std::fmt::Debug for MemoryIndex {
@@ -128,6 +134,7 @@ impl MemoryIndex {
             vectors: None,
             coarse: None,
             cjk_analyzer: None,
+            fold: false,
         }
     }
 
@@ -142,6 +149,16 @@ impl MemoryIndex {
         analyzer: Option<std::sync::Arc<dyn crate::search::CjkAnalyzer>>,
     ) {
         self.cjk_analyzer = analyzer;
+    }
+
+    /// Toggle diacritic folding for document text (ML-B7).
+    ///
+    /// Set this immediately before a full [`Self::rebuild`], like
+    /// [`Self::set_cjk_analyzer`]: documents indexed with folding off carry
+    /// unfolded tokens, and the query path must fold the same way for them to
+    /// meet. Off by default — turning it on is a deployment decision.
+    pub fn set_fold(&mut self, fold: bool) {
+        self.fold = fold;
     }
 
     /// Empty index that also maintains one HNSW collection per memory kind.
@@ -244,6 +261,15 @@ impl MemoryIndex {
             .unwrap_or(0)
     }
 
+    /// The profile id the vector channel was built for (`None` when the
+    /// vector channel is off). ML-B8: `rebuild_index` compares this against
+    /// the service's active `embedding_profile` so a same-dimension model
+    /// switch (e.g. `bge-m3-int8-1024` ↔ `qwen3-embedding-0.6b-int8-1024`)
+    /// rebuilds instead of silently keeping the old profile's vectors.
+    pub fn vector_profile_id(&self) -> Option<&str> {
+        self.vectors.as_ref().map(|space| space.profile_id.as_str())
+    }
+
     /// Drop everything. The generation advances so readers can tell.
     pub fn clear(&mut self) {
         let profile = self
@@ -273,7 +299,16 @@ impl MemoryIndex {
         vector: Option<&[f32]>,
     ) {
         self.remove(id);
-        let tokens = tokenize_with(text, self.cjk_analyzer.as_deref());
+        // ML-B7: fold diacritics before tokenizing when enabled, so an accented
+        // document meets a plain query. Off by default — tokens unchanged.
+        let folded;
+        let text_ref = if self.fold {
+            folded = storage_ports::fold_diacritics(text);
+            &folded
+        } else {
+            text
+        };
+        let tokens = tokenize_with(text_ref, self.cjk_analyzer.as_deref());
         let mut term_freqs: BTreeMap<String, u32> = BTreeMap::new();
         for token in &tokens {
             *term_freqs.entry(token.clone()).or_insert(0) += 1;
@@ -359,11 +394,21 @@ impl MemoryIndex {
         // Clone the analyzer handle up front: `doc` mutably borrows
         // `self.docs` for the whole assignment below.
         let analyzer = self.cjk_analyzer.clone();
+        let fold = self.fold;
         doc.rank_fields = texts
             .iter()
             .filter(|text| !text.trim().is_empty())
             .map(|text| {
-                let tokens = tokenize_with(text, analyzer.as_deref());
+                // ML-B7: fold each rank-field text before tokenizing, matching
+                // the `upsert` path so every indexed text folds the same way.
+                let folded;
+                let text_ref = if fold {
+                    folded = storage_ports::fold_diacritics(text);
+                    &folded
+                } else {
+                    *text
+                };
+                let tokens = tokenize_with(text_ref, analyzer.as_deref());
                 let mut term_freqs: BTreeMap<String, u32> = BTreeMap::new();
                 for token in &tokens {
                     *term_freqs.entry(token.clone()).or_insert(0) += 1;
@@ -616,11 +661,13 @@ impl MemoryIndex {
         let coarse = self.coarse.take();
         let analyzer = self.cjk_analyzer.take();
         let generation = self.generation;
+        let fold = self.fold;
         *self = Self::new();
         self.vectors = vectors;
         self.coarse = coarse;
         self.cjk_analyzer = analyzer;
         self.generation = generation;
+        self.fold = fold;
         for (id, kind, tenant_id, project_id, text, vector) in documents {
             self.upsert(id, kind, tenant_id, project_id, text, vector);
         }

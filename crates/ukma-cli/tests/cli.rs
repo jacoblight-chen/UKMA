@@ -127,8 +127,9 @@ fn the_worker_runs_one_pass_and_reports_the_gaps() {
     // rest. The report's availability is a fact about the ports this build
     // wired, so the assertion checks the build-independent structure of that
     // set rather than a fixed count:
-    // - `translation_cache_warm` is always unavailable: the worker service
-    //   wires no translation-cache port.
+    // - `translation_cache_warm` is always runnable: the composition root
+    //   (`memory_service_on`) wires the in-process translation cache, so the
+    //   kind never lands in the unavailable set (ML-A6).
     // - `watch_refresh` is always unavailable: a loud refusal in the domain
     //   (ADR-084 — it runs in the document service, which this service cannot
     //   reach).
@@ -152,12 +153,13 @@ fn the_worker_runs_one_pass_and_reports_the_gaps() {
     let mut build_independent = unavailable.clone();
     build_independent.retain(|kind| kind != "consolidation");
     build_independent.sort();
+    // `translation_cache_warm` is runnable (the composition root wires the
+    // in-process cache), so the only build-independent unavailable kind left is
+    // `watch_refresh`. If the cache wiring is ever removed, `translation_cache_warm`
+    // reappears here and this assertion fails — pinning the ML-A6 behaviour.
     assert_eq!(
         build_independent,
-        vec![
-            "translation_cache_warm".to_string(),
-            "watch_refresh".to_string()
-        ],
+        vec!["watch_refresh".to_string()],
         "only `consolidation` may be build-dependent: {report}"
     );
 

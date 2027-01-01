@@ -364,6 +364,11 @@ fn tokenize(text: &str) -> Vec<String> {
         // run of ideographs as ONE token, so no fragment ever matches a query.
         // Every CJK run therefore also contributes its character bigrams. The
         // whole token stays, so an exact-token match still scores.
+        //
+        // These two behaviours are the declared analyzer ids (ML-B2 — the
+        // declaration describes the real tokenizer): `unicode-lower-v1` (this
+        // Unicode lowercasing + alphanumeric splitting) and `cjk-bigram-v1`
+        // (the CJK bigram pass). Neither is ICU segmentation nor jieba.
         let mut run: Vec<char> = Vec::new();
         for c in token.chars() {
             if is_cjk(c) {
@@ -514,7 +519,11 @@ impl FullTextPort for InMemoryFullText {
     }
 
     fn analyzers(&self) -> Vec<String> {
-        vec!["icu-v1".to_string(), "cjk-jieba-v1".to_string()]
+        // Honest ids (ML-B2): the shipped tokenizer is Unicode-lowercase +
+        // CJK bigrams — not ICU segmentation, not jieba. The old
+        // `icu-v1`/`cjk-jieba-v1` declarations named capabilities this store
+        // never had; the ids now describe the real behaviour.
+        vec!["unicode-lower-v1".to_string(), "cjk-bigram-v1".to_string()]
     }
 }
 
@@ -895,7 +904,7 @@ impl CapabilityProbe for InMemoryMetadata {
             stable_cursor: true,
             native_graph_traversal: true,
             vector_filters: true,
-            fulltext_analyzers: vec!["icu-v1".to_string()],
+            fulltext_analyzers: vec!["unicode-lower-v1".to_string(), "cjk-bigram-v1".to_string()],
             durable_outbox: false,
             durable_canonical_transaction: false,
             delete_tombstone: false,

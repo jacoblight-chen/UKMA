@@ -239,7 +239,9 @@ impl CapabilityProbe for SqliteFullTextStore {
             stable_cursor: false,
             native_graph_traversal: false,
             vector_filters: false,
-            fulltext_analyzers: vec!["icu-v1".to_string(), "cjk-jieba-v1".to_string()],
+            // Honest ids (ML-B2): the engine is `InMemoryFullText`
+            // (Unicode-lowercase + CJK bigrams), not ICU/jieba.
+            fulltext_analyzers: vec!["unicode-lower-v1".to_string(), "cjk-bigram-v1".to_string()],
             durable_outbox: false,
             durable_canonical_transaction: false,
             delete_tombstone: false,

@@ -271,8 +271,8 @@ pub struct Parsed {
     /// The selectable embedding model (`--embedding-model`): `bge-small`,
     /// `jina-code-v2`, `granite-97m`, `qwen3-embedding-0.6b-int8`,
     /// `bge-m3-int8`, `static` (aliases: `static-code`, `model2vec`). When
-    /// absent, the default model `qwen3-embedding-0.6b-int8` is selected
-    /// (see [`ukma_mcp::EmbeddingModel::DEFAULT`]).
+    /// absent, the default model `bge-m3-int8` is selected (ML-B8; see
+    /// [`ukma_mcp::EmbeddingModel::DEFAULT`]).
     pub embedding_model: Option<String>,
     /// The domain filter for `tools`.
     pub domain: Option<String>,
@@ -404,8 +404,8 @@ impl Parsed {
 
     /// The effective mode after the RAM gate (CodeGraph
     /// `CODEGRAPH_SKIP_MEMORY_CHECK` parity). A model that requires the ONNX
-    /// runtime — including the default `qwen3-embedding-0.6b-int8` —
-    /// degrades to `GraphOnly` when its gate fails; `static` never does.
+    /// runtime — including the default `bge-m3-int8` — degrades to `GraphOnly`
+    /// when its gate fails; `static` never does.
     pub fn backend_mode(&self) -> ukma_mcp::BackendMode {
         let model = self.selected_model();
         if model.requires_onnx() {
@@ -419,8 +419,8 @@ impl Parsed {
     }
 
     /// The effective selectable model: the one from `--embedding-model`, or
-    /// [`ukma_mcp::EmbeddingModel::DEFAULT`] (`qwen3-embedding-0.6b-int8`)
-    /// when none was specified.
+    /// [`ukma_mcp::EmbeddingModel::DEFAULT`] (`bge-m3-int8`, ML-B8) when none
+    /// was specified.
     pub fn selected_model(&self) -> ukma_mcp::EmbeddingModel {
         self.embedding_model
             .as_deref()
@@ -429,9 +429,9 @@ impl Parsed {
     }
 
     /// The embedding port + selected profile and the effective mode
-    /// (CodeGraph `--embedding-model` parity). The selected model defaults
-    /// to `qwen3-embedding-0.6b-int8`; an unavailable ONNX profile degrades
-    /// the semantic channel to the static fallback at query time.
+    /// (CodeGraph `--embedding-model` parity). The selected model defaults to
+    /// `bge-m3-int8` (ML-B8); an unavailable ONNX profile degrades the
+    /// semantic channel to the static fallback at query time.
     pub fn embedding_backend(&self) -> EmbeddingBackend {
         let m = self.selected_model();
         // Static model2vec channel (feature `onnx`): `static` /
@@ -1297,25 +1297,44 @@ mod tests {
     }
 
     /// With no `--embedding-model`, the default model
-    /// (`qwen3-embedding-0.6b-int8`) is selected: `selected_model()` reports
-    /// it, and `embedding_backend()` wires its profile (degrading to the
-    /// deterministic static fallback when the ONNX runtime is absent).
+    /// (`bge-m3-int8`, ML-B8) is selected: `selected_model()` reports it, and
+    /// `embedding_backend()` wires its profile (degrading to the deterministic
+    /// static fallback when the ONNX runtime is absent).
     #[test]
-    fn no_model_flag_selects_the_default_qwen3_model() {
+    fn no_model_flag_selects_the_default_bge_m3_model() {
         let parsed = parse(&args(&[])).expect("no flags");
         assert_eq!(
             parsed.selected_model(),
-            ukma_mcp::EmbeddingModel::Qwen3Embedding06bInt8,
-            "the default model is qwen3-embedding-0.6b-int8"
+            ukma_mcp::EmbeddingModel::BgeM3Int8,
+            "the default model is bge-m3-int8"
         );
         let (embedder, _mode) = parsed.embedding_backend();
         let Some((_, profile)) = embedder.as_ref() else {
             panic!("the default model wires an embedder")
         };
         assert_eq!(
-            profile, "qwen3-embedding-0.6b-int8-1024",
-            "the default model wires the qwen3 INT8 profile"
+            profile, "bge-m3-int8-1024",
+            "the default model wires the bge-m3 INT8 profile"
         );
+    }
+
+    /// ML-B8: an explicit `--embedding-model qwen3-embedding-0.6b-int8` still
+    /// selects qwen3 even though the default moved to bge-m3 — both stay
+    /// first-class and selectable.
+    #[test]
+    fn an_explicit_qwen3_flag_still_selects_qwen3() {
+        let parsed =
+            parse(&args(&["--embedding-model", "qwen3-embedding-0.6b-int8"])).expect("qwen3");
+        assert_eq!(
+            parsed.selected_model(),
+            ukma_mcp::EmbeddingModel::Qwen3Embedding06bInt8,
+            "qwen3 stays selectable after the default moved to bge-m3"
+        );
+        let (embedder, _mode) = parsed.embedding_backend();
+        let Some((_, profile)) = embedder.as_ref() else {
+            panic!("qwen3 wires an embedder")
+        };
+        assert_eq!(profile, "qwen3-embedding-0.6b-int8-1024");
     }
 
     /// An explicit `--embedding-model` overrides the default: `static` stays

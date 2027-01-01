@@ -1,11 +1,11 @@
 # Document Intelligence 規格書（Document Intelligence Domain Specification）
 
-| 項目         | 內容                                                                                      |
-| ------------ | ----------------------------------------------------------------------------------------- |
-| 文件狀態     | 現行版本（2026-12-27 依程式碼實作掃描撰寫；章節規劃比照 `docs/UKMA_v0.2.0_Full_Spec.md`） |
-| 契約版本     | `spec_version 0.2.1`・`api_major 1`・`SCHEMA_CLOSED`                                      |
-| 機器可讀權威 | `contracts/`（operation / error / scope / event registry、JSON Schema、fixtures）         |
-| 上位文件     | `docs/UKMA_v0.2.0_Full_Spec.md`（系統總規格）                                             |
+| 項目         | 內容                                                                                                                             |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| 文件狀態     | 現行版本（2026-12-31 依兩輪修正與最佳化計畫改寫；2026-12-27 程式碼實作掃描為基線；章節規劃比照 `docs/UKMA_v0.2.0_Full_Spec.md`） |
+| 契約版本     | `spec_version 0.2.1`・`api_major 1`・`SCHEMA_CLOSED`                                                                             |
+| 機器可讀權威 | `contracts/`（operation / error / scope / event registry、JSON Schema、fixtures）                                                |
+| 上位文件     | `docs/UKMA_v0.2.0_Full_Spec.md`（系統總規格）                                                                                    |
 
 > **權威順序**：契約以 `contracts/` 目錄為準；本文件為 Document Intelligence 網域的系统性說明規格。兩者不一致時，以 registry 與 schemas 為準（ADR：契約先於文件）。
 
@@ -20,9 +20,9 @@
 - **多格式解析**：4 種 parsers（`parsers/{markdown,pdf,docx,html}.rs`；PDF 用 lopdf 取文本層、DOCX 用 zip+quick-xml 解 container）；區塊化（heading／paragraph／list／code）與 `content_hash`（sha256）指紋。
 - **Ingest 工作流**：`document.ingest`（非同步 job）→ `get_ingest_job`／`cancel_ingest_job`；`reindex`・`remove_source`・`invalidate_revision` 生命週期。
 - **需求抽取與 review**：`extract_requirements`・`list_requirements`・`review_requirement`（approved/rejected lifecycle）；`extract_relations`（文件間關係候選）。
-- **檢索與 span**：`document.search`（混合檢索）・`get_document`・`get_source_span`・`parse_preview`・`list_doc_sources`。
+- **檢索與 span**：`document.search`（混合檢索；tokenize 為 Unicode 小寫——ML-B3；**語言過濾（ML-D1，2027-01-01）**：可選 `languages` 以**呼叫端宣告**的 `language_hint` 經浅正規化（ML-A2：trim／小寫／`_`→`-`）後**精確比對**；**無 hint→不命中**（fail-closed、誠實 absence）；空 `languages`＝no-op；document 域無語言偵測器——自動偵測違反「不猜」原則）・`get_document`・`get_source_span`・`parse_preview`・`list_doc_sources`。
 - **架構文件渲染**：`document.generate_architecture_doc` 從 `ArchitectureFactsPort`（程式碼事實）渲染；**未接線 port 時誠實拒絕**（不產出虛構文件）。
-- **設計一致性**：`verify_consistency`・`design_gaps`・`verify_design`（與 traceability 域的 design gap 分析銜接）。
+- **設計一致性**：`verify_consistency`・`design_gaps`・`verify_design`（與 traceability 域的 design gap 分析銜接；`design_gaps`／`verify_design` 屬 `PENDING_WID_OPS`：handler 落地前誠實回報 `CAPABILITY_UNAVAILABLE`，2026-12-31 核准）。
 - **媒體與 watch**：`describe_media`・`download`・`watch`／`unwatch`／`watch_list`（URL 來源 watching）；`layers`（多層視圖）。
 - **標籤與屬性**：`set_tags`・`batch_set_tags`・`set_attrs`（metadata 面）。
 
@@ -92,6 +92,7 @@ flowchart TB
 - **job 化 ingest**：ingest 為非同步 job（`job_submit` 狀態機）；job 狀態經 `get_ingest_job` 觀察、Outbox 事件（`document.ingest.accepted`）廣播；HTTP 表面另有 SSE stream。
 - **media provider 分層**：本地來源走 `FileDocumentSourcePort`；`describe_media` 的轉錄/VLM 描述走 `http-media` feature 的 OpenAI 相容 adapter（預設關，關閉時拒絕）。
 - **in-memory artifacts**：`service/inmemory_artifacts.rs` 供測試與無 adapter 部署；產品部署用 ArtifactPort adapter。
+- **Outbox seq 原子性（RM-C5，2026-12-31）**：outbox `seq` 原子分配——sqlite 單句 `INSERT … SELECT COALESCE(MAX(seq),0)+1 … ON CONFLICT(scope,event_id) DO NOTHING`（不再以 `INSERT OR IGNORE` 靜默丟失）；postgres 用 `pg_advisory_xact_lock`；mysql 用 `ON DUPLICATE KEY UPDATE seq = seq`。冪等重投不重新編號、也不丟事件。
 
 ---
 
@@ -215,11 +216,11 @@ erDiagram
 
 **抽取與分析**
 
-| 操作                                                                                                                                    | Scope              | 語意                   |
-| --------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ---------------------- |
-| `document.extract_requirements`・`extract_relations`・`verify_consistency`・`generate_architecture_doc`・`design_gaps`・`verify_design` | `document:analyze` | 抽取／一致性／架構渲染 |
-| `document.list_requirements`                                                                                                            | `document:read`    | 需求清單               |
-| `document.review_requirement`                                                                                                           | `document:review`  | approve/reject 候選    |
+| 操作                                                                                                                                    | Scope              | 語意                                                                                                                           |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `document.extract_requirements`・`extract_relations`・`verify_consistency`・`generate_architecture_doc`・`design_gaps`・`verify_design` | `document:analyze` | 抽取／一致性／架構渲染（`design_gaps`／`verify_design` 屬 `PENDING_WID_OPS`：handler 落地前誠實回報 `CAPABILITY_UNAVAILABLE`） |
+| `document.list_requirements`                                                                                                            | `document:read`    | 需求清單                                                                                                                       |
+| `document.review_requirement`                                                                                                           | `document:review`  | approve/reject 候選                                                                                                            |
 
 ### 5.2 驗證鏈
 
@@ -227,7 +228,7 @@ erDiagram
 
 ### 5.3 錯誤契約
 
-適用碼：`INVALID_SCHEMA`・`FORBIDDEN`・`NOT_FOUND`・`ETAG_MISMATCH`・`IDEMPOTENCY_CONFLICT`・`RESOURCE_LIMIT`・`SOURCE_UNAVAILABLE`（http(s) fail-closed 等）・`CAPABILITY_UNAVAILABLE`（未接線 port／未開 feature）・`INTERNAL`。
+適用碼：`INVALID_SCHEMA`・`FORBIDDEN`・`NOT_FOUND`・`ETAG_MISMATCH`・`IDEMPOTENCY_CONFLICT`・`RESOURCE_LIMIT`・`SOURCE_UNAVAILABLE`（http(s) fail-closed 等）・`CAPABILITY_UNAVAILABLE`（未接線 port／未開 feature／PENDING op）・`INTERNAL`。
 
 ### 5.4 事件契約（11 個封閉事件）
 

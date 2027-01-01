@@ -1,11 +1,11 @@
 # Database Intelligence 規格書（Database Intelligence Domain Specification）
 
-| 項目         | 內容                                                                                      |
-| ------------ | ----------------------------------------------------------------------------------------- |
-| 文件狀態     | 現行版本（2026-12-27 依程式碼實作掃描撰寫；章節規劃比照 `docs/UKMA_v0.2.0_Full_Spec.md`） |
-| 契約版本     | `spec_version 0.2.1`・`api_major 1`・`SCHEMA_CLOSED`                                      |
-| 機器可讀權威 | `contracts/`（operation / error / scope / event registry、JSON Schema、fixtures）         |
-| 上位文件     | `docs/UKMA_v0.2.0_Full_Spec.md`（系統總規格；其第 11 章為本網域原摘述）                   |
+| 項目         | 內容                                                                                                                             |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| 文件狀態     | 現行版本（2026-12-31 依兩輪修正與最佳化計畫改寫；2026-12-27 程式碼實作掃描為基線；章節規劃比照 `docs/UKMA_v0.2.0_Full_Spec.md`） |
+| 契約版本     | `spec_version 0.2.1`・`api_major 1`・`SCHEMA_CLOSED`                                                                             |
+| 機器可讀權威 | `contracts/`（operation / error / scope / event registry、JSON Schema、fixtures）                                                |
+| 上位文件     | `docs/UKMA_v0.2.0_Full_Spec.md`（系統總規格；其第 11 章為本網域原摘述）                                                          |
 
 > **權威順序**：契約以 `contracts/` 目錄為準；本文件為 Database Intelligence 網域的系统性說明規格。兩者不一致時，以 registry 與 schemas 為準（ADR：契約先於文件）。
 
@@ -24,17 +24,17 @@
 
 ### 1.2 規模快照（2026-12-27 實測）
 
-| 量       | 值                                                                                                  |
-| -------- | --------------------------------------------------------------------------------------------------- |
-| 註冊操作 | **6**（`database.connect`・`disconnect`・`connections`・`profile`・`query`・`generate`）            |
-| Scope    | **3**：`database:connect`・`database:read`・`database:query`                                        |
-| 註冊事件 | **0**（本網域目前不發布封閉事件；狀態經 wire config 面 SYS-49..52 觀察）                            |
-| 驅動     | `crates/adapters/dbclient`：sqlite（預設 feature）・postgres・mysql（feature-gated）                |
-| 測試     | `crates/database-intelligence/tests/service_matrix.rs`＋gateway 接線/設定檔/端到端測試（見第 8 章） |
+| 量       | 值                                                                                                                                                        |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 註冊操作 | **6**（`database.connect`・`disconnect`・`connections`・`profile`・`query`・`generate`）                                                                  |
+| Scope    | **3**：`database:connect`・`database:read`・`database:query`                                                                                              |
+| 註冊事件 | **0**（本網域目前不發布封閉事件；狀態經 wire config 面 SYS-49..52 觀察）                                                                                  |
+| 驅動     | `ukma-domain-stores`（L3；物理路徑 `crates/adapters/domain-stores`）：`DatabaseDriverPort` 實作——sqlite（預設 feature）・postgres・mysql（feature-gated） |
+| 測試     | `crates/database-intelligence/tests/service_matrix.rs`＋gateway 接線/設定檔/端到端測試（見第 8 章）                                                       |
 
 ### 1.3 設計原則
 
-1. **vendor SDK 隔離（ADR-021）**：網域只依賴 `DatabaseDriverPort`／`ContentGenerationPort` traits；驅動位於 `crates/adapters/dbclient`，`ukma-contracts` 不依賴任何資料庫。
+1. **vendor SDK 隔離（ADR-021）**：網域只依賴 `DatabaseDriverPort`／`ContentGenerationPort` traits；驅動位於 `ukma-domain-stores`（L3；物理路徑 `crates/adapters/domain-stores`；原 `adapters/dbclient` 已於 2026-12-31 移除，OP-B1..B3），`ukma-contracts` 不依賴任何資料庫。
 2. **fail-closed**：未 attach 驅動時回 `CAPABILITY_UNAVAILABLE`，永不回空 profile／空 rows；query 必須先有 profile（否則 `INVALID_ARGUMENT` 並指明 `database.profile`）。
 3. **credential 永不外洩**：credential 不進 wire 型、不進 view、不進錯誤訊息或日誌；設定檔只存環境變數**名稱**（`credential_env`）。
 4. **誠實回報**：探測結果（`last_probe`）、truncation、generator 名與實際 rows 如實回報；「尚未設定」是狀態（`configured: false`）不是失敗。
@@ -47,11 +47,11 @@
 
 Database Intelligence 位於 **L3 網域服務層**，是依賴面最窄的網域之一（`Cargo.toml` 實測）：僅依賴 `serde`・`serde_json`・`sha2`・`ukma-contracts`（可選 `schemars`）——**不依賴** storage-ports／graph/retrieval 引擎；資料庫連線經 port trait 由 composition 層注入驅動。
 
-| 依賴                             | 用途                                                     |
-| -------------------------------- | -------------------------------------------------------- |
-| `ukma-contracts`                 | 生成契約型別（wire schema 閉合，ADR-058）                |
-| `serde`・`sha2`                  | 序列化與 connection id 派生 hash（不含 credential）      |
-| `crates/adapters/dbclient`（L1） | sqlite/postgres/mysql 驅動（feature-gated；sqlite 預設） |
+| 依賴                       | 用途                                                                                                                          |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `ukma-contracts`           | 生成契約型別（wire schema 閉合，ADR-058）                                                                                     |
+| `serde`・`sha2`            | 序列化與 connection id 派生 hash（不含 credential）                                                                           |
+| `ukma-domain-stores`（L3） | `DatabaseDriverPort` 實作：sqlite/postgres/mysql 驅動（feature-gated；sqlite 預設；物理路徑 `crates/adapters/domain-stores`） |
 
 ### 2.2 架構結構圖
 
@@ -75,7 +75,7 @@ flowchart TB
     CFG -.->|"開機自動連線"| CONN
     SVC["composition<br/>attach_drivers_from_env・attach_drivers_from_config"] --> CONN
     CONN --> DRV["DatabaseDriverPort（trait・storage 中立）"]
-    DRV --> ADAPTER["adapters/dbclient（L1）<br/>sqlite・postgres・mysql"]
+    DRV --> ADAPTER["ukma-domain-stores（L3）<br/>sqlite・postgres・mysql"]
     ADAPTER --> EXT[("外部資料庫")]
     GEN --> CG["ContentGenerationPort<br/>（dev: rule-based/1・LLM 由 composition 接入）"]
 ```
@@ -116,7 +116,7 @@ sequenceDiagram
     participant AG as Agent（MCP client）
     participant GW as Gateway（ukma-mcp）
     participant DB as database-intelligence service
-    participant DRV as dbclient 驅動（sqlite/postgres/mysql）
+    participant DRV as domain-stores 驅動（sqlite/postgres/mysql）
     participant CG as ContentGenerationPort
 
     AG->>GW: database.connect（scope: database:connect）
@@ -222,12 +222,12 @@ fixtures：`contracts/fixtures/v1/database.*`（contract-check FIXTURES 闸門�
 
 ## 7. 應用程式介面（Application Interface）
 
-| 表面   | 進入點                                         | database 網域投影                                           |
-| ------ | ---------------------------------------------- | ----------------------------------------------------------- |
-| MCP    | `ukma --mcp`                                   | 6 tools；驅動需 `ukma-mcp` 的 `dbclients` feature（預設關） |
-| HTTP   | `apps/ukma-server`                             | `POST /api/v1/database/<op>`                                |
-| CLI    | `ukma db-setup`・`ukma call database.<op>`     | 設定精靈＋逃逸閘                                            |
-| 設定檔 | `~/.ukma/db.json`（`UKMA_DB_CONFIG` 覆寫路徑） | 開機自動連線宣告                                            |
+| 表面   | 進入點                                         | database 網域投影                                                                                   |
+| ------ | ---------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| MCP    | `ukma --mcp`                                   | 6 tools；驅動位於 `ukma-domain-stores`，需對應 feature（`ukma-mcp` 側 `dbclients` feature，預設關） |
+| HTTP   | `apps/ukma-server`                             | `POST /api/v1/database/<op>`                                                                        |
+| CLI    | `ukma db-setup`・`ukma call database.<op>`     | 設定精靈＋逃逸閘                                                                                    |
+| 設定檔 | `~/.ukma/db.json`（`UKMA_DB_CONFIG` 覆寫路徑） | 開機自動連線宣告                                                                                    |
 
 ---
 
@@ -269,23 +269,25 @@ crates/
 │   │   ├── lib.rs・domain.rs・config.rs
 │   │   └── service/{connections,profile,planner,query,generate}.rs
 │   └── tests/service_matrix.rs
-└── adapters/dbclient/        # L1 驅動：sqlite（預設）・postgres・mysql features
+└── adapters/domain-stores/   # L3 網域 ports 實作（物理路徑；原 `adapters/dbclient` 已於 2026-12-31 移除，OP-B1..B3）
+    ├── Cargo.toml          # 驅動 feature：sqlite（預設）・postgres・mysql
+    └── src/{sqlite,postgres,mysql}_driver.rs   # DatabaseDriverPort
 ```
 
 ---
 
 ## 10. 檔案與元件對照表
 
-| 檔案／路徑                                                   | 說明                                    |
-| ------------------------------------------------------------ | --------------------------------------- |
-| `contracts/api/operation-registry.yaml`（`database.*` 6 條） | 操作契約權威                            |
-| `contracts/api/scope-registry.yaml`（3 個 database scopes）  | scope 定義                              |
-| `contracts/fixtures/v1/database.<op>/`                       | fixtures（contract-check 闸門）         |
-| `crates/database-intelligence/src/config.rs`                 | `db.json` schema 與 credential_env 規則 |
-| `crates/database-intelligence/src/service/planner.rs`        | row ceiling 與 passthrough 驗證         |
-| `crates/adapters/dbclient/src/`                              | 外部資料庫驅動（feature-gated）         |
-| `crates/ukma-mcp/src/`（dbclients feature）                  | gateway 側驅動 attach 與 handlers       |
-| `~/.ukma/db.json`                                            | 連線宣告設定檔（只存 `credential_env`） |
+| 檔案／路徑                                                   | 說明                                                           |
+| ------------------------------------------------------------ | -------------------------------------------------------------- |
+| `contracts/api/operation-registry.yaml`（`database.*` 6 條） | 操作契約權威                                                   |
+| `contracts/api/scope-registry.yaml`（3 個 database scopes）  | scope 定義                                                     |
+| `contracts/fixtures/v1/database.<op>/`                       | fixtures（contract-check 闸門）                                |
+| `crates/database-intelligence/src/config.rs`                 | `db.json` schema 與 credential_env 規則                        |
+| `crates/database-intelligence/src/service/planner.rs`        | row ceiling 與 passthrough 驗證                                |
+| `crates/adapters/domain-stores/src/`                         | `DatabaseDriverPort` 實作：外部資料庫驅動（feature-gated；L3） |
+| `crates/ukma-mcp/src/`（`dbclients` feature，預設關）        | gateway 側驅動 attach 與 handlers                              |
+| `~/.ukma/db.json`                                            | 連線宣告設定檔（只存 `credential_env`）                        |
 
 ---
 
@@ -293,7 +295,7 @@ crates/
 
 **兩層部署設定（composition 接線）**：
 
-1. **引擎啟用層（環境變數，僅開關）**：`UKMA_DB_SQLITE_ENDPOINT`／`UKMA_DB_POSTGRES_ENDPOINT`／`UKMA_DB_MYSQL_ENDPOINT` 設定後（且 `ukma-adapter-dbclient` 對應 feature 開啟），gateway 啟動時 attach 該引擎的驅動。變數值本身不是連線位址。
+1. **引擎啟用層（環境變數，僅開關）**：`UKMA_DB_SQLITE_ENDPOINT`／`UKMA_DB_POSTGRES_ENDPOINT`／`UKMA_DB_MYSQL_ENDPOINT` 設定後（且 `ukma-domain-stores` 對應 feature 開啟；`ukma-mcp` 側為 `dbclients` feature，預設關），gateway 啟動時 attach 該引擎的驅動。變數值本身不是連線位址。
 2. **連線宣告層（設定檔）**：`~/.ukma/db.json`；gateway 啟動時自動註冊 well-formed entries（註冊不需驅動）；連線 landing scope 由檔内 `tenant_id`／`project_id` 宣告（預設 `tenant-dev`／`project-dev`）。
 3. **Wire 設定面（SYS-49..52）**：`system.db_config_get`／`set`（`system:read`／`system:manage`）。寫入在下次 gateway 啟動生效（response 帶 `restart_required`，如實声明而不靜默吞掉）；malformed／缺檔讀取回 `configured: false`，不是錯誤。
 

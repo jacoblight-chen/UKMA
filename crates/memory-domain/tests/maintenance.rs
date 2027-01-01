@@ -10,7 +10,7 @@ use memory_domain::domain::{
     BeginReconsolidation, EpisodeInput, EpisodeOutcome, EpisodeType, MemoryKind, Ref, StoreEpisode,
 };
 use memory_domain::jobs::JobKind;
-use memory_domain::service::{FixedClock, MemoryService};
+use memory_domain::service::{FixedClock, MemoryService, TranslationCachePort};
 use ukma_contracts::{Consistency, RequestContext, ScopeRef};
 
 const TENANT: &str = "tenant-m";
@@ -102,29 +102,26 @@ fn availability_and_gaps_agree() {
     assert_eq!(
         service.maintenance_gap(JobKind::TranslationCacheWarm),
         Some(
-            "no TranslationCachePort implementation exists: the port is a seam with no \
-             implementer in this workspace (OP-C1 records the kind as deliberately unwired)"
+            "no TranslationCachePort is attached: attach InMemoryTranslationCache (or a \
+             model-backed cache) to enable this kind (ML-A6)"
         )
     );
 }
 
-/// OP-C1: the translation-cache port is a seam with no implementer anywhere in
-/// the workspace, so the kind is unavailable in every build. This pins the three
-/// halves of that statement: the gap names the missing *implementation* (not a
-/// wiring mistake), the run refuses loudly with `CapabilityUnavailable` rather
-/// than succeeding as a no-op, and the seam itself still works the moment a host
-/// attaches a port (so the refusal is about the absence, not about the kind).
+/// ML-A6 (supersedes the OP-C1 pin): an implementation now exists
+/// (`InMemoryTranslationCache`), but a service with **no cache attached**
+/// still refuses the kind loudly. This pins the three halves: the gap names
+/// what is missing (an attached cache), the run refuses with
+/// `CapabilityUnavailable` rather than succeeding as a no-op, and the seam
+/// works the moment a host attaches a port.
 #[test]
-fn translation_cache_warm_is_unavailable_for_want_of_an_implementation() {
+fn translation_cache_warm_is_unavailable_without_an_attached_cache() {
     let service = MemoryService::new();
     assert!(!service.maintenance_available(JobKind::TranslationCacheWarm));
     let gap = service
         .maintenance_gap(JobKind::TranslationCacheWarm)
         .expect("the kind must explain itself");
-    assert!(
-        gap.contains("no TranslationCachePort implementation exists"),
-        "{gap}"
-    );
+    assert!(gap.contains("no TranslationCachePort is attached"), "{gap}");
     let refusal = service
         .run_maintenance(JobKind::TranslationCacheWarm, 1_700_000_100)
         .expect_err("an unwired port must refuse, never no-op");
@@ -156,6 +153,37 @@ fn translation_cache_warm_is_unavailable_for_want_of_an_implementation() {
         .run_maintenance(JobKind::TranslationCacheWarm, 1_700_000_100)
         .expect("a wired port makes the kind runnable");
     assert_eq!(report.touched, 2, "{report:?}");
+}
+
+/// ML-A6 (positive): the shipped in-process cache makes the kind runnable on
+/// a default service — an empty cache warms to zero, never an error, and the
+/// report names the working language it warmed.
+#[test]
+fn the_in_memory_translation_cache_makes_the_kind_runnable() {
+    let cache = Arc::new(memory_domain::translation_cache::InMemoryTranslationCache::new());
+    let service = MemoryService::new().with_translation_cache(cache.clone());
+    assert!(service.maintenance_available(JobKind::TranslationCacheWarm));
+    let report = service
+        .run_maintenance(JobKind::TranslationCacheWarm, 1_700_000_100)
+        .expect("an attached cache makes the kind runnable");
+    assert_eq!(report.touched, 0, "an empty cache warms to zero");
+    assert!(report.summary.contains("translation entries"), "{report:?}");
+    // A put entry then warms as a count for its source language.
+    let key = memory_domain::language::TranslationCacheKey::new(
+        "sha256:abc",
+        "en",
+        "zh",
+        "review-extraction-v1",
+        "tenant-a␟project-b",
+        "rev-1",
+    )
+    .expect("complete key");
+    cache.put(&key, "訂單", 1_700_000_000).expect("put");
+    let report = service
+        .run_maintenance(JobKind::TranslationCacheWarm, 1_700_000_100)
+        .expect("second run");
+    assert_eq!(report.touched, 1, "{report:?}");
+    assert!(report.summary.contains("`en`"), "{report:?}");
 }
 
 #[test]

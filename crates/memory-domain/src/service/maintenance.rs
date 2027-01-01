@@ -87,13 +87,13 @@ impl MemoryService {
             JobKind::Consolidation if self.consolidation.is_none() => Some(
                 "consolidation needs a ConsolidationPort; the domain never calls a model (ADR-065)",
             ),
-            // OP-C1 (docs/UKMA_L0-L5_Optimization_Plan.md): no implementation of
-            // the port exists anywhere in this workspace, so no build can enable
-            // the kind. The message names the missing capability rather than a
-            // wiring mistake, because there is nothing to wire yet.
+            // ML-A6 (docs/UKMA_L0-L5_Multilingual_Plan.md): an implementation
+            // now exists (`InMemoryTranslationCache`, fed by review_extraction),
+            // but this service has none attached. The message names what is
+            // missing — an attached cache — and points at the implementation.
             JobKind::TranslationCacheWarm if self.translation_cache.is_none() => Some(
-                "no TranslationCachePort implementation exists: the port is a seam with no \
-                 implementer in this workspace (OP-C1 records the kind as deliberately unwired)",
+                "no TranslationCachePort is attached: attach InMemoryTranslationCache (or a \
+                 model-backed cache) to enable this kind (ML-A6)",
             ),
             JobKind::WatchRefresh => Some(
                 "watch refresh runs in the document service (ADR-084); the domain never runs it silently",
@@ -192,7 +192,12 @@ impl MemoryService {
         })
     }
 
-    /// Warm the translation cache for the service's working language.
+    /// Warm the translation cache for the corpus's working language (ML-A6).
+    ///
+    /// The working language is the corpus's confident preferred language when
+    /// there is one; otherwise the warm still runs (an empty or all-language
+    /// cache answers its own count) with the historical `"en"` default. The
+    /// language travels in the summary so the report names what it warmed.
     fn warm_translation_cache(&self, now: i64) -> Result<MaintenanceReport> {
         let Some(port) = &self.translation_cache else {
             return Err(MemoryError::CapabilityUnavailable {
@@ -202,12 +207,31 @@ impl MemoryService {
                     .to_string(),
             });
         };
-        let touched = port.warm("en", now)?;
+        let language = self.working_language();
+        let touched = port.warm(&language, now)?;
         Ok(MaintenanceReport {
-            summary: format!("warmed {touched} translation entries"),
+            summary: format!("warmed {touched} translation entries for `{language}`"),
             touched,
             checkpoint: Some(format!("translation_warm:{touched}")),
         })
+    }
+
+    /// The corpus's confident preferred language, or `"en"` (ML-A6).
+    fn working_language(&self) -> String {
+        let state = self.lock();
+        let mut counts: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
+        for item in state.items.values() {
+            if item.tombstoned {
+                continue;
+            }
+            let language = head_language(item);
+            if !language.trim().is_empty() {
+                *counts.entry(language).or_default() += 1;
+            }
+        }
+        crate::language::confident_preferred_language(&counts, None)
+            .map(|(language, _)| language)
+            .unwrap_or_else(|| "en".to_string())
     }
 
     /// The records the entropy scan flags as redundant, self-contained

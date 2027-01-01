@@ -280,31 +280,31 @@
     {
       "file": "crates/document-intelligence/tests/dapi_matrix.rs",
       "id": "DAPI-07",
-      "line": 550,
+      "line": 759,
       "test": "dapi07_requirements_are_candidates_with_a_strength_and_id"
     },
     {
       "file": "crates/document-intelligence/tests/dapi_matrix.rs",
       "id": "DAPI-08",
-      "line": 550,
+      "line": 759,
       "test": "dapi07_requirements_are_candidates_with_a_strength_and_id"
     },
     {
       "file": "crates/document-intelligence/tests/dapi_matrix.rs",
       "id": "DAPI-11",
-      "line": 790,
+      "line": 999,
       "test": "dapi11_consistency_reports_dangling_anchors_unverified_and_ambiguity"
     },
     {
       "file": "crates/document-intelligence/tests/dapi_matrix.rs",
       "id": "DAPI-12",
-      "line": 858,
+      "line": 1067,
       "test": "dapi12_compare_revisions_classifies_changes"
     },
     {
       "file": "crates/document-intelligence/tests/dapi_matrix.rs",
       "id": "DAPI-13",
-      "line": 903,
+      "line": 1112,
       "test": "dapi13_invalidate_is_stale_not_delete"
     },
     {
@@ -322,7 +322,7 @@
     {
       "file": "crates/document-intelligence/tests/dapi_matrix.rs",
       "id": "DAPI-17",
-      "line": 1173,
+      "line": 1382,
       "test": "dapi17_remove_source_positive_and_tombstone"
     },
     {

@@ -22,7 +22,7 @@ use storage_ports::{
 };
 use storage_ports::{EmbeddingProfile, FullTextDoc, FullTextPort, Metric, VectorItem, VectorPort};
 use ukma_adapter_embedded::EmbeddedStore;
-use ukma_adapter_postgres::{capabilities_with, event, PostgresStore, DSN_ENV};
+use ukma_adapter_postgres::{capabilities_with, event, PostgresStore, CJK_ANALYZER_ID, DSN_ENV};
 use ukma_contracts::ScopeRef;
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
@@ -277,20 +277,16 @@ fn the_adapter_is_available_only_with_a_dsn_and_then_meets_the_minimum_profile()
         !configured.backup_restore,
         "backup_restore has no port to rest on; the declaration must be false"
     );
-    // RM-E11: the tokenisation is the server's `simple` configuration, which
-    // does not segment CJK, so the adapter must not claim a CJK analyzer it
-    // cannot run (a Chinese query would silently return nothing).
+    // RM-E11 / ML-B5: the server's `simple` configuration does not segment
+    // CJK, so the raw path keeps `postgres-simple`; the adapter additionally
+    // declares `postgres-simple-cjk-bigram-v1`, whose CJK segmentation runs
+    // adapter-side (`segment_cjk` at index time + the segmented query). The
+    // claim is honest because the adapter really runs the segmentation. What
+    // it still never claims is a server-side CJK parser (zhparser / pg_jieba
+    // need extensions in the server image — an external dependency).
     assert_eq!(
         configured.fulltext_analyzers,
-        vec!["postgres-simple".to_string()]
-    );
-    assert!(
-        !configured
-            .fulltext_analyzers
-            .iter()
-            .any(|analyzer| analyzer.contains("cjk") || analyzer.contains("jieba")),
-        "no CJK analyzer is claimed: {:?}",
-        configured.fulltext_analyzers
+        vec!["postgres-simple".to_string(), CJK_ANALYZER_ID.to_string()]
     );
 }
 

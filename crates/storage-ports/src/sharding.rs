@@ -42,9 +42,34 @@ const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 /// FNV-1a prime (64-bit).
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
+/// Normalise a BCP-47-style tag for comparison and routing (ML-A2).
+///
+/// The normalisation is deliberately shallow — trim, lowercase, `_` → `-` —
+/// because a tag's *identity* for filtering and sharding is its byte content:
+/// `zh-Hant`, `zh-hant` and `zh_hant` name the same language and must not
+/// filter to different record sets or hash to different shards. Subtag order
+/// and case distinctions beyond ASCII casing are **not** canonicalised (a
+/// full BCP-47 canonicaliser is out of scope; the shallow rule is the
+/// contract). An all-whitespace tag normalises to the empty string, which
+/// callers treat as "no language".
+pub fn normalize_language_tag(tag: &str) -> String {
+    tag.trim()
+        .chars()
+        .map(|c| {
+            if c == '_' {
+                '-'
+            } else {
+                c.to_lowercase().next().unwrap_or(c)
+            }
+        })
+        .collect()
+}
+
 /// The shard index a language tag routes to, in `0..shard_count`.
 ///
-/// `None` is the no-language-signal case and routes to shard 0. A
+/// The tag is normalised ([`normalize_language_tag`]) before hashing, so
+/// case and separator spelling cannot split one language across shards
+/// (ML-A2). `None` is the no-language-signal case and routes to shard 0. A
 /// `shard_count` of 0 is refused with `None` — there is no shard to route to,
 /// and returning an index into an empty shard set would be a fabrication.
 pub fn language_shard(language: Option<&str>, shard_count: usize) -> Option<usize> {
@@ -54,6 +79,7 @@ pub fn language_shard(language: Option<&str>, shard_count: usize) -> Option<usiz
     let Some(tag) = language else {
         return Some(0);
     };
+    let tag = normalize_language_tag(tag);
     let mut hash = FNV_OFFSET;
     for byte in tag.as_bytes() {
         hash ^= u64::from(*byte);
@@ -221,6 +247,52 @@ mod tests {
         assert_eq!(language_shard(None, 1), Some(0));
     }
 
+    /// Positive (ML-A2): the normalisation is shallow and stable.
+    #[test]
+    fn the_normalisation_trims_lowercases_and_unifies_separators() {
+        assert_eq!(normalize_language_tag("  zh-Hant "), "zh-hant");
+        assert_eq!(normalize_language_tag("zh_hant"), "zh-hant");
+        assert_eq!(normalize_language_tag("ZH-HANT"), "zh-hant");
+        assert_eq!(normalize_language_tag("  "), "");
+        assert_eq!(normalize_language_tag(""), "");
+    }
+
+    /// Positive (ML-A2): spelling variants of one tag route to one shard.
+    #[test]
+    fn spelling_variants_of_a_tag_share_one_shard() {
+        for shard_count in [2usize, 4] {
+            let home = language_shard(Some("zh-Hant"), shard_count);
+            assert_eq!(language_shard(Some("zh_hant"), shard_count), home);
+            assert_eq!(language_shard(Some("ZH-HANT"), shard_count), home);
+            assert_eq!(language_shard(Some("  zh-hant  "), shard_count), home);
+        }
+    }
+
+    /// Negative (ML-A2): a different primary language keeps its own routing.
+    #[test]
+    fn a_different_language_is_not_folded_into_a_variant() {
+        // Whatever shard "ja" routes to, "zh" routing must not equal it by
+        // accident of normalisation: normalisation only folds spelling.
+        let ja = language_shard(Some("ja"), 64).expect("shard");
+        let zh = language_shard(Some("ZH"), 64).expect("shard");
+        assert_ne!(ja, zh);
+    }
+
+    /// Failure path (ML-A2): an empty tag hashes like its own normalised form,
+    /// never like `None` (shard 0 is the no-signal home, not the empty tag's).
+    #[test]
+    fn an_empty_tag_is_not_the_absent_language() {
+        // The empty tag normalises to "", which still hashes to *some* shard;
+        // the contract only promises determinism, not shard 0. What matters is
+        // that `None` and `Some("")` are distinguishable inputs that both work.
+        let empty = language_shard(Some("   "), 4);
+        assert!(
+            empty.is_some(),
+            "an empty tag still routes deterministically"
+        );
+        assert_eq!(language_shard(None, 4), Some(0));
+    }
+
     /// Failure path: an empty shard set is refused, never indexed into.
     #[test]
     fn an_empty_shard_set_is_refused() {
@@ -295,6 +367,79 @@ mod tests {
         let store = sharded(4);
         assert_eq!(store.shard_count(), 4);
         assert_eq!(store.shard_count(), DEFAULT_LANGUAGE_SHARD_COUNT);
+    }
+
+    /// ML-C2 (docs/UKMA_L0-L5_Multilingual_Plan.md): the two-shard acceptance
+    /// the card asks for. `en` and `zh-Hant` are verified (via `language_shard`,
+    /// not by guessing) to route to different shards of a 2-shard store, so the
+    /// two vectors land in **different** physical sub-stores — and a search
+    /// still sees both (partitioning changes layout, never visibility).
+    #[test]
+    fn two_tags_routed_to_different_shards_land_in_different_sub_stores() {
+        // The routing precondition: the pair must hash apart, verified with the
+        // same mapping the store uses — never assumed.
+        assert_ne!(
+            language_shard(Some("en"), 2),
+            language_shard(Some("zh-Hant"), 2),
+            "the test pair must route apart in a 2-shard store"
+        );
+        let shards: Vec<Arc<InMemoryVector>> =
+            (0..2).map(|_| Arc::new(InMemoryVector::new())).collect();
+        let store = ShardedVectorStore::new(
+            shards
+                .iter()
+                .map(|s| s.clone() as Arc<dyn VectorPort>)
+                .collect(),
+        )
+        .expect("shards");
+        let scope = scope();
+        store
+            .declare_profile(&scope, &profile())
+            .expect("declare everywhere");
+        store
+            .upsert(
+                &scope,
+                "shard-test-4",
+                &[
+                    item("en-1", [1.0, 0.0, 0.0, 0.0], Some("en")),
+                    item("zh-1", [0.0, 1.0, 0.0, 0.0], Some("zh-Hant")),
+                ],
+            )
+            .expect("upsert");
+        // Each vector lives in exactly one sub-store, and the two live in
+        // *different* ones (one hit per shard, disjoint ids).
+        let mut en_shard = None;
+        let mut zh_shard = None;
+        for (index, shard) in shards.iter().enumerate() {
+            let hits = shard
+                .search(&scope, "shard-test-4", &[1.0, 0.0, 0.0, 0.0], 10, None)
+                .expect("per-shard search");
+            for hit in hits {
+                if hit.id == "en-1" {
+                    assert!(en_shard.is_none(), "en-1 must live in exactly one shard");
+                    en_shard = Some(index);
+                } else if hit.id == "zh-1" {
+                    assert!(zh_shard.is_none(), "zh-1 must live in exactly one shard");
+                    zh_shard = Some(index);
+                }
+            }
+        }
+        assert_eq!(
+            (en_shard.as_ref(), zh_shard.as_ref()),
+            (
+                Some(&language_shard(Some("en"), 2).unwrap()),
+                Some(&language_shard(Some("zh-Hant"), 2).unwrap())
+            ),
+            "each vector must land in the shard its tag routes to"
+        );
+        assert_ne!(en_shard, zh_shard, "the two tags land in different shards");
+        // The fan-out search sees both — partitioning is layout, not visibility.
+        let merged = store
+            .search(&scope, "shard-test-4", &[1.0, 0.0, 0.0, 0.0], 10, None)
+            .expect("merged search");
+        let mut ids: Vec<&str> = merged.iter().map(|hit| hit.id.as_str()).collect();
+        ids.sort();
+        assert_eq!(ids, vec!["en-1", "zh-1"], "the search sees both shards");
     }
 
     /// Positive: writes land in exactly one sub-store (the partition is

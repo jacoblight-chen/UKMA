@@ -381,9 +381,9 @@ impl EmbeddingPort for HashEmbedder {
 
 /// Named selectable embedding models (CodeGraph `--embedding-model` parity).
 ///
-/// The default model is [`EmbeddingModel::Qwen3Embedding06bInt8`]
-/// (`qwen3-embedding-0.6b-int8`, 1024 dimensions, INT8-quantized ONNX);
-/// see [`EmbeddingModel::default`] / [`EmbeddingModel::DEFAULT`].
+/// The default model is [`EmbeddingModel::BgeM3Int8`] (`bge-m3-int8`, 1024
+/// dimensions, INT8-quantized ONNX, multilingual); see
+/// [`EmbeddingModel::default`] / [`EmbeddingModel::DEFAULT`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EmbeddingModel {
     /// bge-small: 384 dimensions, fast ONNX transformer.
@@ -399,17 +399,21 @@ pub enum EmbeddingModel {
     /// token-statistics channel answers.
     Static,
     /// qwen3-embedding-0.6b-int8: 1024 dimensions, INT8-quantized ONNX.
-    /// This is the **default** selectable model.
+    /// Selectable as `qwen3-embedding-0.6b-int8`; 1024d with LastToken
+    /// pooling (ML-B8: kept first-class alongside the default).
     Qwen3Embedding06bInt8,
     /// bge-m3-int8: 1024 dimensions, INT8-quantized ONNX, multilingual.
+    /// This is the **default** selectable model (ML-B8).
     BgeM3Int8,
 }
 
 impl EmbeddingModel {
-    /// The default selectable model: `qwen3-embedding-0.6b-int8` (1024
-    /// dimensions, INT8-quantized ONNX). Used when no model is explicitly
-    /// selected (CodeGraph `--embedding-model` parity).
-    pub const DEFAULT: Self = Self::Qwen3Embedding06bInt8;
+    /// The default selectable model: `bge-m3-int8` (1024 dimensions,
+    /// INT8-quantized ONNX, multilingual). Used when no model is explicitly
+    /// selected (CodeGraph `--embedding-model` parity). ML-B8 changed the
+    /// default from `qwen3-embedding-0.6b-int8` to the multilingual
+    /// `bge-m3-int8`; `qwen3-embedding-0.6b-int8` stays selectable.
+    pub const DEFAULT: Self = Self::BgeM3Int8;
 
     /// The six selectable model names.
     pub const NAMES: &'static [&'static str] = &[
@@ -482,7 +486,7 @@ impl EmbeddingModel {
 }
 
 impl Default for EmbeddingModel {
-    /// The default model is `qwen3-embedding-0.6b-int8` (see
+    /// The default model is `bge-m3-int8` (see
     /// [`EmbeddingModel::DEFAULT`]).
     fn default() -> Self {
         Self::DEFAULT
@@ -945,18 +949,20 @@ mod tests {
         assert!(EmbeddingModel::from_name("bogus").is_none());
     }
 
-    /// The default model is `qwen3-embedding-0.6b-int8` (1024 dimensions,
-    /// INT8 ONNX), reachable through both the `Default` impl and the
-    /// `DEFAULT` constant, and resolvable by name.
+    /// The default model is `bge-m3-int8` (1024 dimensions, INT8 ONNX,
+    /// multilingual), reachable through both the `Default` impl and the
+    /// `DEFAULT` constant, and resolvable by name. ML-B8 changed the default
+    /// from qwen3 to bge-m3; qwen3 stays selectable (the round-trip below is
+    /// kept for it as a named, non-default model).
     #[test]
-    fn embedding_model_default_is_qwen3_embedding_06b_int8() {
+    fn embedding_model_default_is_bge_m3_int8() {
         let default = EmbeddingModel::default();
         assert_eq!(default, EmbeddingModel::DEFAULT);
-        assert_eq!(default, EmbeddingModel::Qwen3Embedding06bInt8);
+        assert_eq!(default, EmbeddingModel::BgeM3Int8);
         assert_eq!(
             default.profile_id(),
-            "qwen3-embedding-0.6b-int8-1024",
-            "the default resolves to the qwen3 INT8 profile"
+            "bge-m3-int8-1024",
+            "the default resolves to the bge-m3 INT8 profile"
         );
         assert_eq!(default.dimension(), 1024);
         assert!(
@@ -964,11 +970,16 @@ mod tests {
             "the default requires the ONNX runtime"
         );
         assert_eq!(
-            EmbeddingModel::from_name("qwen3-embedding-0.6b-int8")
-                .expect("the default name parses"),
+            EmbeddingModel::from_name("bge-m3-int8").expect("the default name parses"),
             EmbeddingModel::default(),
             "the default name round-trips to the default"
         );
+        // ML-B8: qwen3 stays a first-class, selectable model — it simply is
+        // not the default any more.
+        let qwen3 =
+            EmbeddingModel::from_name("qwen3-embedding-0.6b-int8").expect("qwen3 stays selectable");
+        assert_eq!(qwen3, EmbeddingModel::Qwen3Embedding06bInt8);
+        assert_ne!(qwen3, EmbeddingModel::default(), "qwen3 is not the default");
     }
 
     #[test]

@@ -98,6 +98,22 @@ pub trait CjkAnalyzer: Send + Sync {
     /// The run is guaranteed non-empty and to contain only [`is_cjk`]
     /// characters; an empty result simply contributes no tokens for the run.
     fn analyze(&self, run: &str) -> Vec<String>;
+
+    /// The analyser's stable name (ML-B1). A default of `"cjk"` keeps every
+    /// existing implementation source-compatible; an analyser that segments
+    /// differently (e.g. a dictionary-driven one) overrides it so the
+    /// `ChannelReport` can say *which* segmentation ran, not just that one did.
+    fn name(&self) -> &'static str {
+        "cjk"
+    }
+
+    /// The analyser's version (ML-B1). A default of `"v1"` keeps existing
+    /// implementations source-compatible; the version is part of the
+    /// tokenization contract, so a segmentation change bumps it and the first
+    /// rebuild after the bump re-tokenizes.
+    fn version(&self) -> &'static str {
+        "v1"
+    }
 }
 
 /// Lower-cased tokenizer: alphanumeric runs plus single CJK characters.
@@ -252,7 +268,13 @@ fn passes_filter(
         return false;
     }
     if let Some(language) = &query.language {
-        if &document.language != language {
+        // ML-A2: the filter compares normalised tags — `zh-hant`, `zh_Hant`
+        // and `ZH-HANT` name the same language and must not filter to
+        // different record sets. The shallow normalisation (trim/lowercase/
+        // `_`→`-`) is the storage-ports contract, shared with shard routing.
+        let wanted = storage_ports::normalize_language_tag(language);
+        let actual = storage_ports::normalize_language_tag(&document.language);
+        if actual != wanted {
             return false;
         }
     }
@@ -301,6 +323,27 @@ pub fn rerank_and_fuse(
     channels: Channels,
     now: i64,
     preferred: Option<&str>,
+) -> Result<SearchOutcome> {
+    rerank_and_fuse_with(query, documents, channels, now, preferred, None)
+}
+
+/// [`rerank_and_fuse`] with an optional **detected** query language (ML-A1).
+///
+/// `detected` is the caller's decided detection result (vocabulary-decided,
+/// or script-unique `ja`/`ko`); it sits between the declared `query.language`
+/// and the learned `preferred` in the effective-language chain that drives
+/// the §8.6 cross-lingual trust product. `und-*` candidates and undetermined
+/// answers must never be passed here — the caller gates on
+/// [`crate::language::detect_language`]'s basis (an `und-*` tag would score
+/// every record `Other`, a penalty, not an answer). `None` reproduces
+/// [`rerank_and_fuse`] exactly.
+pub fn rerank_and_fuse_with(
+    query: &MemoryQuery,
+    documents: &[SearchDocument],
+    channels: Channels,
+    now: i64,
+    preferred: Option<&str>,
+    detected: Option<&str>,
 ) -> Result<SearchOutcome> {
     validate_query(query)?;
     let after = match &query.after {
@@ -371,10 +414,35 @@ pub fn rerank_and_fuse(
         "novelty_bonus",
         "no novelty model in this build; factor recorded as 1.0".to_string(),
     ));
+    // ML-A1: the query-language provenance, recorded so a caller can tell
+    // "the query declared a language" from "we detected one" from "a learned
+    // preference reordered" — an answer that cannot name its basis is not an
+    // answer (the same rule as `DetectionBasis`).
+    let query_language_basis = if query.language.is_some() {
+        "declared"
+    } else if detected.is_some() {
+        "detected"
+    } else if preferred.is_some() {
+        "preference"
+    } else {
+        "none"
+    };
+    report.defaults.push((
+        "query_language",
+        format!(
+            "basis: {query_language_basis}{}",
+            detected
+                .map(|tag| format!(" (tag {tag})"))
+                .unwrap_or_default()
+        ),
+    ));
     // Per-document language factor: an explicit query language is checked per
     // record, and without one the learned preference gives the preferred
     // language the full factor and other languages the cross-lingual factor.
-    if query.language.is_none() {
+    // A detected language does not change the per-document factor (it is a
+    // weaker signal than a declaration; only the trust product below uses
+    // it) — recorded so the choice is auditable.
+    if query.language.is_none() && detected.is_none() {
         if let Some(preferred) = preferred {
             report.defaults.push((
                 "language_preference",
@@ -383,11 +451,18 @@ pub fn rerank_and_fuse(
         }
     }
     let lang_factor = |document: &SearchDocument| -> LangMatch {
+        // ML-A2: the comparison is normalised on both sides, so a record
+        // stored as `zh-hant` matches a query declared as `ZH_HANT`.
+        let actual = storage_ports::normalize_language_tag(&document.language);
         match &query.language {
-            Some(language) if document.language == *language => LangMatch::Same,
+            Some(language) if actual == storage_ports::normalize_language_tag(language) => {
+                LangMatch::Same
+            }
             Some(_) => LangMatch::Other,
             None => match preferred {
-                Some(wanted) if document.language == *wanted => LangMatch::Same,
+                Some(wanted) if actual == storage_ports::normalize_language_tag(wanted) => {
+                    LangMatch::Same
+                }
                 Some(_) => LangMatch::VerifiedTranslation,
                 None => LangMatch::Same,
             },
@@ -395,8 +470,9 @@ pub fn rerank_and_fuse(
     };
     // §8.6 cross-lingual trust product: a hit retrieved across a language
     // boundary carries `trust * omega_lang_src * omega_trans`; the effective
-    // query language is the explicit one, else the learned preference.
-    let effective_lang: Option<&str> = query.language.as_deref().or(preferred);
+    // query language is the declared one, else the decided detection (ML-A1),
+    // else the learned preference.
+    let effective_lang: Option<&str> = query.language.as_deref().or(detected).or(preferred);
     if effective_lang.is_some() {
         report.defaults.push((
             "cross_lingual_trust",
@@ -940,6 +1016,50 @@ mod tests {
         assert_eq!(filtered.hits[0].id, "en");
     }
 
+    /// ML-A2 (positive): the filter compares normalised tags — spelling
+    /// variants of one language select the same record set.
+    #[test]
+    fn the_language_filter_normalises_spelling_variants() {
+        let documents = vec![SearchDocument {
+            language: "zh-Hant".to_string(),
+            ..document("zh", "alpha", 0)
+        }];
+        for variant in ["zh-hant", "zh_Hant", "ZH-HANT", "  zh-hant "] {
+            let mut request = query("alpha");
+            request.language = Some(variant.to_string());
+            let outcome = rerank_and_fuse(
+                &request,
+                &documents,
+                score_corpus(&request, &documents, None, "profile"),
+                0,
+                None,
+            )
+            .unwrap();
+            assert_eq!(outcome.hits.len(), 1, "variant {variant} must match");
+            assert_eq!(outcome.hits[0].id, "zh");
+        }
+    }
+
+    /// ML-A2 (negative): a different primary language never matches.
+    #[test]
+    fn the_language_filter_still_separates_languages() {
+        let documents = vec![SearchDocument {
+            language: "zh-hant".to_string(),
+            ..document("zh", "alpha", 0)
+        }];
+        let mut request = query("alpha");
+        request.language = Some("ja".to_string());
+        let outcome = rerank_and_fuse(
+            &request,
+            &documents,
+            score_corpus(&request, &documents, None, "profile"),
+            0,
+            None,
+        )
+        .unwrap();
+        assert!(outcome.hits.is_empty(), "ja must not match zh-hant");
+    }
+
     #[test]
     fn a_confident_preference_prioritizes_its_language_without_excluding_others() {
         // Two identical-content records in different languages: the fused
@@ -1063,6 +1183,107 @@ mod tests {
             .any(|(key, _)| key.eq_ignore_ascii_case("cross_lingual_trust")));
     }
 
+    /// ML-A1 (positive): a decided detection between the declared language and
+    /// the preference drives the trust product — the same-language hit keeps
+    /// its score, the other-language hit carries the product, and the report
+    /// names the basis `detected` with the tag.
+    #[test]
+    fn a_detected_query_language_drives_the_trust_product() {
+        let documents = vec![
+            document("en", "alpha beta gamma", 0),
+            SearchDocument {
+                language: "zh-Hant".to_string(),
+                ..document("zh", "alpha beta gamma", 0)
+            },
+        ];
+        let request = query("alpha beta");
+        let base = rerank_and_fuse(
+            &request,
+            &documents,
+            score_corpus(&request, &documents, None, "profile"),
+            0,
+            None,
+        )
+        .unwrap();
+        let detected = rerank_and_fuse_with(
+            &request,
+            &documents,
+            score_corpus(&request, &documents, None, "profile"),
+            0,
+            None,
+            Some("en"),
+        )
+        .unwrap();
+        let base_en = base.hits.iter().find(|hit| hit.id == "en").unwrap().score;
+        let det_en = detected
+            .hits
+            .iter()
+            .find(|hit| hit.id == "en")
+            .unwrap()
+            .score;
+        let base_zh = base.hits.iter().find(|hit| hit.id == "zh").unwrap().score;
+        let det_zh = detected
+            .hits
+            .iter()
+            .find(|hit| hit.id == "zh")
+            .unwrap()
+            .score;
+        assert!(
+            (det_en - base_en).abs() < 1e-12,
+            "the same-language hit keeps its score: {det_en} vs {base_en}"
+        );
+        assert!(
+            det_zh < base_zh,
+            "the cross-lingual hit must carry the trust product: {det_zh} < {base_zh}"
+        );
+        assert!(detected
+            .report
+            .defaults
+            .iter()
+            .any(|(key, value)| key.eq_ignore_ascii_case("query_language")
+                && value.contains("detected")
+                && value.contains("en")));
+    }
+
+    /// ML-A1 (negative): `None` detection reproduces the historical ranking
+    /// exactly, and the report says `none`.
+    #[test]
+    fn an_undecided_detection_leaves_the_ranking_untouched() {
+        let documents = vec![
+            document("en", "alpha beta gamma", 0),
+            SearchDocument {
+                language: "zh-Hant".to_string(),
+                ..document("zh", "alpha beta gamma", 0)
+            },
+        ];
+        let request = query("alpha beta");
+        let base = rerank_and_fuse(
+            &request,
+            &documents,
+            score_corpus(&request, &documents, None, "profile"),
+            0,
+            None,
+        )
+        .unwrap();
+        let none = rerank_and_fuse_with(
+            &request,
+            &documents,
+            score_corpus(&request, &documents, None, "profile"),
+            0,
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(base.hits.len(), none.hits.len());
+        for (left, right) in base.hits.iter().zip(none.hits.iter()) {
+            assert_eq!(left.id, right.id);
+            assert!((left.score - right.score).abs() < 1e-12);
+        }
+        assert!(none.report.defaults.iter().any(|(key, value)| key
+            .eq_ignore_ascii_case("query_language")
+            && value.contains("none")));
+    }
+
     #[test]
     fn a_missing_embedding_model_is_reported_as_partial() {
         let documents = vec![document("m1", "alpha", 0)];
@@ -1183,15 +1404,19 @@ mod ml002_analyzer_tests {
     use storage_ports::{FullTextDoc, FullTextPort};
     use ukma_contracts::ScopeRef;
 
-    /// ML-002: the ICU/CJK analyzers are same-version reproducible.
+    /// ML-002: the declared analyzers are same-version reproducible.
+    ///
+    /// ML-B2 renamed the declared ids to describe the real tokenizer
+    /// (`unicode-lower-v1` / `cjk-bigram-v1`); the test id keeps its original
+    /// name (registry ids never change — §12 rule 7).
     ///
     /// 1. The tokenizer is pure: repeated runs over mixed zh/en/ja text
     ///    yield identical token sequences.
-    /// 2. The FTS port under `cjk-jieba-v1` returns identical hits (id,
+    /// 2. The FTS port under `cjk-bigram-v1` returns identical hits (id,
     ///    score, order) across repeated searches of one indexed corpus —
     ///    the same analyzer version gives reproducible results.
     /// 3. Analyzer versions keep separate indexes: a document indexed under
-    ///    `cjk-jieba-v1` is invisible to `icu-v1`.
+    ///    `cjk-bigram-v1` is invisible to `unicode-lower-v1`.
     #[test]
     fn ml002_icu_and_cjk_analyzers_are_same_version_reproducible() {
         let samples = [
@@ -1222,13 +1447,18 @@ mod ml002_analyzer_tests {
         let index = InMemoryFullText::new();
         let analyzers = index.analyzers();
         assert!(
-            analyzers.contains(&"cjk-jieba-v1".to_string()),
+            analyzers.contains(&"cjk-bigram-v1".to_string()),
             "{analyzers:?}"
         );
-        assert!(analyzers.contains(&"icu-v1".to_string()), "{analyzers:?}");
+        assert!(
+            analyzers.contains(&"unicode-lower-v1".to_string()),
+            "{analyzers:?}"
+        );
 
-        // CJK word-segmented documents (jieba-style tokens, one per word).
-        let cjk = "cjk-jieba-v1";
+        // CJK word-segmented documents (jieba-style tokens, one per word)
+        // under the `cjk-bigram-v1` namespace — the store's tokenizer is the
+        // same lowercase + bigram pipeline for every namespace (ML-B2).
+        let cjk = "cjk-bigram-v1";
         index
             .index(
                 &scope,
@@ -1274,10 +1504,12 @@ mod ml002_analyzer_tests {
         assert_eq!(ja_hits[0].id, "d2");
 
         // Analyzer versions keep separate indexes.
-        let other = index.search(&scope, "icu-v1", None, "订单", 10).unwrap();
+        let other = index
+            .search(&scope, "unicode-lower-v1", None, "订单", 10)
+            .unwrap();
         assert!(
             other.is_empty(),
-            "a document indexed under cjk-jieba-v1 must be invisible to icu-v1: {other:?}"
+            "a document indexed under cjk-bigram-v1 must be invisible to unicode-lower-v1: {other:?}"
         );
     }
 }

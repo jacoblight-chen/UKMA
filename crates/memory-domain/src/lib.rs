@@ -44,6 +44,7 @@ pub mod skill_source;
 pub mod source_guard;
 pub mod summary;
 pub mod time;
+pub mod translation_cache;
 pub mod trust;
 pub mod validity;
 
@@ -58,8 +59,9 @@ pub use domain::{
 pub use episodic::{Episode, SweepAction, SweepDecision};
 pub use extraction::{ExtractionRecord, ExtractionState, ProposalDecision, ProposalRecord};
 pub use facts::{
-    false_friend_check, merge_confidence, promotion_score, ClaimRelation, FalseFriendCheck,
-    PromotionGate, SemanticFact, UserSignal, FALSE_FRIEND_DROP, PROMOTION_SCORE_THRESHOLD,
+    decide_group, false_friend_check, gated_relation, merge_confidence, promotion_score,
+    ClaimRelation, FalseFriendCheck, GroupDecision, PromotionGate, SemanticFact, UserSignal,
+    FALSE_FRIEND_DROP, PROMOTION_SCORE_THRESHOLD,
 };
 pub use fsrs::{FsrsState, RetentionError, RetentionGate, RetentionStage};
 pub use procedures::{Procedure, ProcedureReview};

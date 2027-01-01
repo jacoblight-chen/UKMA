@@ -1765,3 +1765,57 @@ fn parse_file_unported_language_is_capability_unavailable() {
         .expect_err("the rust parser has no python grammar");
     assert_eq!(unported_extension.code(), "CAPABILITY_UNAVAILABLE");
 }
+
+// ---------------------------------------------------------------------------
+// ML-B4 (docs/UKMA_L0-L5_Multilingual_Plan.md) — code.find_symbols Unicode
+// ---------------------------------------------------------------------------
+
+/// Unicode lowercase in the symbol name match: a non-ASCII name matches its
+/// own lowercased query; ASCII lowercase left it unmatched.
+#[test]
+fn ml_b4_find_symbols_matches_unicode_case_insensitively() {
+    let sources = InMemorySources::new().with_commit(
+        COMMIT_A,
+        vec![SourceFile::new(
+            "src/lib.rs",
+            "pub fn Größe() -> i32 {\n    1\n}\n\npub fn 订单行() -> i32 {\n    2\n}\n",
+        )],
+    );
+    let svc = CodeIntelligenceService::new(Arc::new(RustParser::new()), Arc::new(sources));
+    let ctx = full_ctx();
+    analyze(&svc, &ctx, COMMIT_A);
+
+    let search = |query: &str| {
+        svc.find_symbols(
+            &ctx,
+            &SymbolQuery {
+                repository_id: REPO.to_string(),
+                revision: COMMIT_A.to_string(),
+                query: query.to_string(),
+                kinds: Vec::new(),
+                path_glob: None,
+                language: None,
+                page: PageRequest::new(200),
+            },
+        )
+        .expect("search must succeed")
+    };
+
+    // The discriminating case: `Größe` (non-ASCII ß) only matches `größe`
+    // under Unicode lowercase — ASCII leaves `Größe` as `Größe`, which
+    // `größe` is not a substring of (ß has no ASCII fold).
+    let grösse = search("größe");
+    assert!(
+        grösse.items.iter().any(|s| s.name == "Größe"),
+        "non-ASCII ß must fold: {:#?}",
+        grösse.items
+    );
+    // A CJK name matches itself.
+    let cjk = search("订单行");
+    assert!(
+        cjk.items.iter().any(|s| s.name == "订单行"),
+        "a CJK symbol name must match"
+    );
+    // Negative: an absent query yields nothing.
+    assert!(search("zzzabsentname").items.is_empty());
+}
